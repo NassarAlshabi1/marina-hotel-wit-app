@@ -82,7 +82,7 @@ permissions:
   security-events: write
 
 env:
-  FLUTTER_VERSION: '3.44.4'
+  FLUTTER_VERSION: '3.44.6'
   DART_VERSION: '3.8.0'
   WORKING_DIRECTORY: 'mobile'
   ANALYSIS_OPTIONS: 'mobile/analysis_options.yaml'

@@ -167,7 +167,7 @@ You can customize the workflow by modifying these environment variables at the t
 
 ```yaml
 env:
-  FLUTTER_VERSION: '3.44.4'    # Flutter SDK version
+  FLUTTER_VERSION: '3.44.6'    # Flutter SDK version
   DART_VERSION: '3.8.0'        # Dart SDK version
   WORKING_DIRECTORY: 'mobile'  # Project directory
   MIN_COVERAGE: 60             # Default minimum coverage
