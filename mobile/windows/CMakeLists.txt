@@ -63,6 +63,13 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# firebase_auth 6.5.4 uses an MSVC extension when taking the address of a
+# provider returned by value (C4238). Newer MSVC promotes that plugin warning
+# to an error through /WX. Suppress only C4238 for this third-party target;
+# keep warnings-as-errors enabled for the rest of the application and plugins.
+if(MSVC AND TARGET firebase_auth_plugin)
+  target_compile_options(firebase_auth_plugin PRIVATE /wd4238)
+endif()
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
