@@ -60,6 +60,7 @@ typedef _OutboxUploadResult = ({
   int undeliveredBefore,
   int pushed,
   int remaining,
+  int quarantined,
 });
 
 // ═══════════════════════════════════════════════════════════════
@@ -1102,9 +1103,18 @@ class _SettingsMaintenanceScreenState
                             undeliveredBefore: undeliveredBefore,
                             pushed: 0,
                             remaining: 0,
+                            quarantined: 0,
                           );
                         }
 
+                        // أخطاء طول Appwrite دائمة: نعزلها مع إبقاء payload
+                        // الخام كما هو، حتى لا تعود كل دورة مزامنة إلى الفشل
+                        // نفسه ولا نضطر إلى قص البيانات.
+                        final quarantined = await outboxDao
+                            .quarantinePermanentValidationFailures(
+                              sources: const ['local'],
+                              undeliveredToPrimaryOnly: true,
+                            );
                         await outboxDao.resetErrors(
                           sources: const ['local'],
                           undeliveredToPrimaryOnly: true,
@@ -1121,6 +1131,7 @@ class _SettingsMaintenanceScreenState
                           undeliveredBefore: undeliveredBefore,
                           pushed: pushed,
                           remaining: remaining,
+                          quarantined: quarantined,
                         );
                       },
                     );
@@ -1141,7 +1152,14 @@ class _SettingsMaintenanceScreenState
                 } else if (result.remaining > 0) {
                   _showSnack(
                     'تم رفع ${result.pushed} عنصرًا، وبقي ${result.remaining} '
-                    'في Outbox لإعادة المحاولة.',
+                    'في Outbox لإعادة المحاولة.'
+                    '${result.quarantined > 0 ? ' تم عزل ${result.quarantined} سجل دائم للمراجعة بسبب خطأ Appwrite.' : ''}',
+                    color: Colors.orange,
+                  );
+                } else if (result.quarantined > 0) {
+                  _showSnack(
+                    'تم عزل ${result.quarantined} سجل بسبب خطأ دائم في طول حقل Appwrite. '
+                    'لم تُقصّ أي حمولة ولم تُحذف البيانات؛ راجع السجل وعدّل الحقل ثم أعد تفعيله.',
                     color: Colors.orange,
                   );
                 } else {

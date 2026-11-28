@@ -722,6 +722,40 @@ void main() {
       final reclaimed = await outboxDao.reclaimForPush();
       expect(reclaimed, 0);
     });
+
+    test('يعزل خطأ طول Appwrite ويحافظ على payload دون قص', () async {
+      final notes = 'x' * 1855;
+      final id = await outboxDao.merge(
+        entity: 'bookings',
+        op: 'update',
+        localUuid: 'booking-oversized-notes',
+        payload: {'notes': notes},
+        clientTs: 100,
+        source: 'local',
+      );
+      await outboxDao.setError(
+        id,
+        'Appwrite string length 1855 exceeds the configured limit 1000',
+        1,
+      );
+
+      final quarantined = await outboxDao
+          .quarantinePermanentValidationFailures(
+            sources: const ['local'],
+            undeliveredToPrimaryOnly: true,
+          );
+      final updated = await (db.select(
+        db.outbox,
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      expect(quarantined, 1);
+      expect(updated.processingStatus, 'dead');
+      expect(updated.lastError, contains('configured limit'));
+      expect(
+        (jsonDecode(updated.payload) as Map<String, dynamic>)['notes'],
+        notes,
+      );
+    });
   });
 
   group('OutboxDao — retryFailedWithBackoff', () {

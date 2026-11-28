@@ -3774,16 +3774,30 @@ class AppwriteSyncManager {
         context: 'push:${entry.entity}:${entry.op}',
         stackTrace: stackTrace,
       );
-      await outboxDao.setError(
-        entry.id,
-        parsed.message,
-        entry.attempts + 1,
-        workerId: entry.processingWorker,
-        processingPayloadVersion: entry.processingPayloadVersion,
-      );
-      await outboxDao.markFailed([entry.id]);
+      final attempts = entry.attempts + 1;
+      // Appwrite لا يستطيع قبول هذه الحمولة حتى مع اتصال سليم. لا نقص
+      // النص ولا نعتبر الفشل نجاحاً؛ نعزل السجل مع إبقاء payload الخام
+      // للمراجعة/الإصلاح اليدوي بدلاً من إعادة المحاولة بلا نهاية.
+      if (_isPermanentValidationError(parsed.message)) {
+        await outboxDao.setDead(entry.id, parsed.message, attempts);
+      } else {
+        await outboxDao.setError(
+          entry.id,
+          parsed.message,
+          attempts,
+          workerId: entry.processingWorker,
+          processingPayloadVersion: entry.processingPayloadVersion,
+        );
+        await outboxDao.markFailed([entry.id]);
+      }
       return false;
     }
+  }
+
+  bool _isPermanentValidationError(String message) {
+    final normalized = message.toLowerCase();
+    return normalized.contains('string length') &&
+        normalized.contains('configured limit');
   }
 
   Map<String, dynamic> _addIdempotencyKey(
