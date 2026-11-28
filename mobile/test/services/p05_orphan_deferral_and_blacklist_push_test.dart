@@ -43,6 +43,8 @@ class _RecordingAppwriteService implements AppwriteService {
   final upsertedBlacklist = <String>[];
   final deletedBlacklist = <String>[];
   int getDocumentCalls = 0;
+  int deleteGuestInfoCalls = 0;
+  bool failDocumentUpsert = false;
 
   @override
   Future<models.Document> getDocument({
@@ -61,12 +63,24 @@ class _RecordingAppwriteService implements AppwriteService {
     required String documentId,
     required Map<String, dynamic> data,
   }) async {
+    if (failDocumentUpsert) {
+      throw AppwriteException(
+        'network unavailable',
+        503,
+        'service_unavailable',
+      );
+    }
     upsertedDocuments.add((
       collectionId: collectionId,
       documentId: documentId,
       data: Map<String, dynamic>.from(data),
     ));
     return _fakeDoc(documentId, collectionId, data);
+  }
+
+  @override
+  Future<void> deleteGuestInfo(String localUuid) async {
+    deleteGuestInfoCalls++;
   }
 
   @override
@@ -143,6 +157,8 @@ void main() {
     fakeService.upsertedBlacklist.clear();
     fakeService.deletedBlacklist.clear();
     fakeService.getDocumentCalls = 0;
+    fakeService.deleteGuestInfoCalls = 0;
+    fakeService.failDocumentUpsert = false;
   });
 
   group('guest_infos: رفع عناصر outbox إلى Appwrite', () {
@@ -234,6 +250,47 @@ void main() {
         expect(fakeService.getDocumentCalls, 1);
       },
     );
+
+    test('فشل رفع tombstone لا يتحول إلى hard delete ويبقي Outbox', () async {
+      final repo = GuestInfosRepository(db);
+      final id = await repo.create(
+        roomNumber: '803',
+        guestName: 'ضيف tombstone فاشل',
+        nationality: 'يمني',
+        idNumber: '80334455',
+      );
+      await repo.delete(id);
+
+      final batch = await outboxDao.takeBatch(5, sources: const ['local']);
+      expect(batch, hasLength(1));
+      // repository يحافظ على العملية كـ update عند حذف صف موجود؛ المعالج
+      // يكتشف غياب الصف المحلي ويحوّلها إلى tombstone.
+      expect(batch.single.op, 'update');
+      fakeService.failDocumentUpsert = true;
+
+      await expectLater(
+        manager.processGuestInfoEntryForTesting(batch.single),
+        throwsA(isA<AppwriteException>()),
+      );
+
+      expect(
+        fakeService.deleteGuestInfoCalls,
+        0,
+        reason: 'لا يُنفذ hard delete عند فشل رفع tombstone',
+      );
+      expect(fakeService.upsertedDocuments, isEmpty);
+      final retained = await (db.select(
+        db.outbox,
+      )..where((t) => t.id.equals(batch.single.id))).getSingleOrNull();
+      expect(
+        retained,
+        isNotNull,
+        reason: 'تبقى حمولة الحذف قابلة لإعادة المحاولة',
+      );
+      expect(retained!.op, 'update');
+      expect(retained.deliveredToPrimary, isFalse);
+      expect(retained.processingStatus, 'processing');
+    });
   });
 
   Future<int> addEmployeeWithServerId({int id = 42, String uuid = 'uuid-42'}) =>

@@ -409,7 +409,10 @@ void main() {
         )).single;
 
         expect(workerB.id, id);
-        expect(workerA.processingPayloadVersion, isNot(workerB.processingPayloadVersion));
+        expect(
+          workerA.processingPayloadVersion,
+          isNot(workerB.processingPayloadVersion),
+        );
         expect(workerB.processingWorker, 'worker-B');
 
         await outboxDao.markDeliveredToPrimary(
@@ -739,11 +742,10 @@ void main() {
         1,
       );
 
-      final quarantined = await outboxDao
-          .quarantinePermanentValidationFailures(
-            sources: const ['local'],
-            undeliveredToPrimaryOnly: true,
-          );
+      final quarantined = await outboxDao.quarantinePermanentValidationFailures(
+        sources: const ['local'],
+        undeliveredToPrimaryOnly: true,
+      );
       final updated = await (db.select(
         db.outbox,
       )..where((t) => t.id.equals(id))).getSingle();
@@ -1021,22 +1023,41 @@ void main() {
     });
 
     test(
-      'cleanupOrphanedEntries يحذف السجلات الفاشلة كثيرة المحاولات',
+      'cleanupOrphanedEntries retains failed payloads regardless of age or error',
       () async {
-        final id = await outboxDao.merge(
+        final unknownEntityId = await outboxDao.merge(
           entity: 'rooms',
           op: 'create',
-          localUuid: 'orphan',
-          payload: {},
+          localUuid: 'orphan-unknown-entity',
+          payload: {'roomNumber': '501'},
           clientTs: 100,
           source: 'local',
         );
-        await outboxDao.setError(id, 'Unknown entity', 10);
+        final networkFailureId = await outboxDao.merge(
+          entity: 'rooms',
+          op: 'update',
+          localUuid: 'orphan-network-failure',
+          payload: {'roomNumber': '502'},
+          clientTs: 100,
+          source: 'local',
+        );
+        await outboxDao.setError(unknownEntityId, 'Unknown entity', 10);
+        await outboxDao.setError(networkFailureId, 'Network timeout', 10);
+
         final deleted = await outboxDao.cleanupOrphanedEntries(
           maxAttempts: 5,
           olderThan: const Duration(days: 1),
         );
-        expect(deleted, 1);
+
+        expect(deleted, 0, reason: 'لا حذف تلقائي لحمولات المستخدم');
+        final retainedRows = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.isIn([unknownEntityId, networkFailureId]))).get();
+        expect(retainedRows, hasLength(2));
+        expect(
+          retainedRows.map((row) => row.payload),
+          containsAll(['{"roomNumber":"501"}', '{"roomNumber":"502"}']),
+        );
       },
     );
 

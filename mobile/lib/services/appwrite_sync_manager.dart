@@ -4026,41 +4026,26 @@ class AppwriteSyncManager {
       // الآن: نُنفّذ upsert مع `deletedAt = now` كـ durable tombstone. الأجهزة
       // الأخرى تسحب هذا الـ tombstone عبر delta sync وتطبّق الحذف محلياً.
       //
-      // Fallback: إذا فشل upsert (مثلاً collection لا يدعم tombstone)، نُحاول
-      // hard delete كحل أخير.
-      try {
-        await _pushTombstone(
-          entity: 'rooms',
-          localUuid: entry.localUuid,
-          entry: entry,
-        );
-      } catch (e) {
-        // ✅ Fallback: hard delete كحل أخير (غير آمن للأجهزة offline)
-        _logger.warning(
-          '⚠️ Tombstone push failed for room ${entry.localUuid}, falling back to hard delete: $e',
-          tag: 'SYNC',
-        );
-        await _deleteSilently(
-          () => appwriteService.deleteRoom(entry.localUuid),
-        );
-      }
+      // لا يوجد hard-delete fallback: إذا تعذر رفع tombstone يجب أن تفشل
+      // العملية وتبقى قابلة لإعادة المحاولة، وإلا قد تعيد الأجهزة offline السجل.
+      await _pushTombstone(
+        entity: 'rooms',
+        localUuid: entry.localUuid,
+        entry: entry,
+      );
       return true;
     }
     final room = await _getRoomByLocalUuid(entry.localUuid);
     if (room == null) {
       // ✅ الكيان محذوف محلياً فعلياً — لكن نُنفّذ tombstone على الخادم
-      // بدلاً من hard delete (لتمكين الأجهزة الأخرى من اكتشاف الحذف).
-      try {
-        await _pushTombstone(
-          entity: 'rooms',
-          localUuid: entry.localUuid,
-          entry: entry,
-        );
-      } catch (_) {
-        await _deleteSilently(
-          () => appwriteService.deleteRoom(entry.localUuid),
-        );
-      }
+      // بدلاً من hard delete (لتمكين الأجهزة الأخرى من اكتشاف الحذف). إذا
+      // فشل الرفع، نترك الاستثناء يصل إلى معالج Outbox لتسجيل الفشل وإعادة
+      // المحاولة؛ hard delete هنا قد يسبب إحياء السجل على جهاز غير متصل.
+      await _pushTombstone(
+        entity: 'rooms',
+        localUuid: entry.localUuid,
+        entry: entry,
+      );
       return true;
     }
     final payload = _roomToRemote(room);
@@ -4417,30 +4402,6 @@ class AppwriteSyncManager {
     return true;
   }
 
-  Future<void> _deleteSilently(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (error) {
-      if (error is AppwriteError && error.code == 'NOT_FOUND') {
-        _logger.debug(
-          'Delete target not found (AppwriteError): ${error.message}',
-          tag: 'SYNC',
-        );
-        return;
-      }
-
-      final message = error.toString().toLowerCase();
-      if (message.contains('404') ||
-          message.contains('not found') ||
-          message.contains('not_found') ||
-          message.contains('document_not_found')) {
-        _logger.debug('Delete target not found: $message', tag: 'SYNC');
-        return;
-      }
-      rethrow;
-    }
-  }
-
   /// ✅ Sync Safety Wave 4 (2026-08-12) / Wave 5 (2026-08-12): Upsert tombstone
   /// بدلاً من hard delete — مُعمّم على جميع الكيانات المتزامنة.
   ///
@@ -4459,13 +4420,13 @@ class AppwriteSyncManager {
   /// - `lastModified = now` (لتفعيل update detection)
   /// - `vectorClock` (إذا متوفر من الـ entry payload)
   ///
-  /// **Fallback**: إذا فشل upsert (مثلاً collection لا يدعم tombstone)، نُحاول
-  /// hard delete عبر [hardDeleteFallback] كحل أخير — لكن نسجّل تحذيراً لأن هذا
-  /// يكسر durable tombstone.
+  /// لا ننفذ hard delete عند فشل upsert: نعيد الخطأ إلى معالج Outbox ليحتفظ
+  /// بعملية الحذف ويعيد محاولتها. الحذف النهائي يمنع الأجهزة offline من رؤية
+  /// tombstone وقد يؤدي إلى عودة السجل عند مزامنته لاحقاً.
   ///
   /// **Wave 5 تعميم**: تُستدعى من جميع `_process*Entry` methods لكل الكيانات
   /// المتزامنة (bookings, payments, employees, booking_nights, etc.) بدلاً من
-  /// `_deleteSilently` المباشر.
+  /// hard delete المباشر.
   Future<void> _pushTombstone({
     required String entity,
     required String localUuid,
@@ -4474,15 +4435,16 @@ class AppwriteSyncManager {
   }) async {
     final collectionId = _entityToCollectionId(entity);
     if (collectionId == null) {
-      // كيان غير معروف — لا يمكننا upsert، نُحاول hard delete
-      _logger.warning(
-        '⚠️ Cannot push tombstone for unknown entity=$entity — falling back to hard delete (no tombstone propagation)',
-        tag: 'SYNC',
-      );
       if (hardDeleteFallback != null) {
-        await _deleteSilently(hardDeleteFallback);
+        _logger.warning(
+          'Unsafe hard-delete fallback suppressed for unknown entity=$entity; '
+          'the Outbox entry must remain retryable.',
+          tag: 'SYNC',
+        );
       }
-      return;
+      throw StateError(
+        'Cannot push tombstone for unregistered sync entity: $entity',
+      );
     }
 
     final nowSec = Time.nowEpoch();
@@ -4525,16 +4487,21 @@ class AppwriteSyncManager {
         tag: 'SYNC',
       );
     } catch (e) {
-      // إذا فشل upsert، نُحاول hard delete كحل أخير
+      // فشل الشبكة/الخادم ليس نجاحاً: لا نحذف المستند نهائياً ولا نُسقط
+      // عملية الحذف من Outbox؛ أعد الخطأ كي يعيدها المدير لاحقاً.
       _logger.warning(
-        '⚠️ Tombstone upsert failed for $entity/$localUuid: $e — falling back to hard delete (offline devices may resurrect)',
+        'Tombstone upsert failed for $entity/$localUuid; retaining the delete '
+        'operation for retry. Unsafe hard-delete fallback was not executed: $e',
         tag: 'SYNC',
       );
       if (hardDeleteFallback != null) {
-        await _deleteSilently(hardDeleteFallback);
-      } else {
-        rethrow;
+        _logger.warning(
+          'Configured hard-delete fallback was suppressed for '
+          '$entity/$localUuid to preserve multi-device tombstone delivery.',
+          tag: 'SYNC',
+        );
       }
+      rethrow;
     }
   }
 
@@ -4542,7 +4509,7 @@ class AppwriteSyncManager {
   ///
   /// يُستدعى من كل `_process*Entry` methods. يُغلف منطق:
   /// 1. محاولة `_pushTombstone` أولاً (durable delete)
-  /// 2. fallback لـ hard delete إذا فشل upsert
+  /// 2. إبقاء العملية قابلة لإعادة المحاولة عند فشل upsert (بلا hard delete)
   ///
   /// هذا يضمن أن جميع الكيانات تستخدم نفس مسار الـ tombstone بدلاً من تكرار
   /// المنطق في كل `_process*Entry`.
