@@ -156,6 +156,26 @@ class _RemoteNewerResult {
   bool get hasMerge => mergedData != null;
 }
 
+/// نتيجة داخلية لمسار السحب تميّز بين اكتمال الدورة وبين وجود تغييرات.
+/// `pullRemoteChanges()` يبقي معناه الحالي (هل سُحبت سجلات؟)، بينما يحتاج
+/// مسار التثبيت الأول إلى معرفة أن كل المجموعات المطلوبة اكتملت حتى لو كانت
+/// قاعدة Appwrite فارغة.
+class _PullExecutionOutcome {
+  const _PullExecutionOutcome({
+    required this.completed,
+    this.recordsPulled = 0,
+    this.failedCollections = const [],
+  });
+
+  const _PullExecutionOutcome.skipped() : this(completed: false);
+
+  final bool completed;
+  final int recordsPulled;
+  final List<String> failedCollections;
+
+  bool get succeeded => completed && failedCollections.isEmpty;
+}
+
 /// ✅ Resumable Full Sync (2026-09-21): مدخل كتابة مجمّعة لليلة واحدة في
 /// [_syncBookingNights] — يحمل الـ companion الجاهز + المعرف المحلي الموجود
 /// (إن وُجد) + البيانات الخام للـ fallback الفردي عند فشل الدفعة.
@@ -175,6 +195,25 @@ class _NightUpsertEntry {
 
 /// مدير المزامنة الثنائية
 class AppwriteSyncManager {
+  static const String lastSuccessfulPullPreferenceKey =
+      'appwrite_last_successful_pull_time';
+  static const Duration foregroundPullInterval = Duration(hours: 1);
+
+  /// True when no fully successful pull is recorded, or the interval elapsed.
+  /// A future timestamp (for example, after a device clock correction) is
+  /// treated as due rather than suppressing pulls indefinitely.
+  static bool isForegroundPullDue({
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (lastSuccessfulPullEpoch == null) return true;
+    final lastSuccessfulPull = DateTime.fromMillisecondsSinceEpoch(
+      lastSuccessfulPullEpoch,
+    );
+    return lastSuccessfulPull.isAfter(now) ||
+        now.difference(lastSuccessfulPull) >= foregroundPullInterval;
+  }
+
   factory AppwriteSyncManager({
     required AppwriteService appwriteService,
     required AppDatabase database,
@@ -280,6 +319,7 @@ class AppwriteSyncManager {
   Timer? _failedRetryTimer;
   Timer? _cleanupTimer;
   Timer? _stuckRecoveryTimer;
+  Future<bool>? _foregroundPullInFlight;
   double get _initialBatchSize =>
       (SyncPerformanceOptimizer.instance
                   .getCurrentPerformanceSettings()['batchSize']
@@ -7523,8 +7563,71 @@ class AppwriteSyncManager {
         .toList(growable: false);
   }
 
-  /// سحب التغييرات من Appwrite
-  /// يُرجع true إذا كانت هناك تغييرات جديدة تم تطبيقها
+  /// سحب التغييرات من Appwrite. يبقى معنى الإرجاع متوافقاً: true عند تطبيق
+  /// سجل واحد أو أكثر، وfalse عند عدم وجود تغييرات أو عند عدم بدء السحب.
+  Future<bool> pullRemoteChanges() async {
+    final outcome = await _pullRemoteChangesDetailed();
+    return outcome.recordsPulled > 0;
+  }
+
+  /// Pull on app foreground no more than once per hour after a fully
+  /// successful cycle. Failed, partial, Outbox-blocked, or concurrent pulls
+  /// are not recorded as successful and can therefore be retried promptly.
+  Future<bool> pullOnForegroundIfDue() async {
+    final inFlight = _foregroundPullInFlight;
+    if (inFlight != null) return inFlight;
+
+    final operation = _pullOnForegroundIfDue();
+    _foregroundPullInFlight = operation;
+    try {
+      return await operation;
+    } finally {
+      if (identical(_foregroundPullInFlight, operation)) {
+        _foregroundPullInFlight = null;
+      }
+    }
+  }
+
+  Future<bool> _pullOnForegroundIfDue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final lastSuccessfulPullEpoch = prefs.getInt(
+        lastSuccessfulPullPreferenceKey,
+      );
+      final now = DateTime.now();
+      if (!isForegroundPullDue(
+        lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+        now: now,
+      )) {
+        _logger.info(
+          'Foreground Appwrite pull skipped; last successful pull is less '
+          'than one hour old',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+
+      final outcome = await _pullRemoteChangesDetailed();
+      if (!outcome.succeeded) {
+        _logger.warning(
+          'Foreground Appwrite pull did not complete successfully; it will '
+          'be retried on a later foreground event',
+          tag: 'SYNC',
+        );
+      }
+      return outcome.succeeded;
+    } catch (e, stackTrace) {
+      _logger.error(
+        'Foreground Appwrite pull failed',
+        error: e,
+        stackTrace: stackTrace,
+        tag: 'SYNC',
+      );
+      return false;
+    }
+  }
+
+  /// ينفذ دورة السحب ويعيد نجاحها مستقلاً عن عدد السجلات المسحوبة.
   /// Guarded by [SyncLocks.appwriteSyncLock] to prevent concurrent pulls.
   ///
   /// ⚠️ INVARIANT — لا تلف دورة السحب في `database.transaction` واحدة:
@@ -7536,7 +7639,7 @@ class AppwriteSyncManager {
   /// النهائي بعد دقائق. كل صفحة/مهمة تُطبَّق الآن بذرّيتها الخاصة
   /// (db.batch داخل `_syncBookingNights`) والمؤشرات تُثبَّت تدريجياً —
   /// محروس باختبار pull_commit_visibility_test.dart.
-  Future<bool> pullRemoteChanges() async {
+  Future<_PullExecutionOutcome> _pullRemoteChangesDetailed() async {
     final pendingLocalChanges = await outboxDao.countUndeliveredToPrimary();
     if (!OutboxPullPolicy.canPull(
       undeliveredOutboxCount: pendingLocalChanges,
@@ -7545,13 +7648,13 @@ class AppwriteSyncManager {
         'Direct pull blocked — $pendingLocalChanges undelivered local Outbox entries',
         tag: 'SYNC',
       );
-      return false;
+      return const _PullExecutionOutcome.skipped();
     }
 
     return SyncLocks.appwriteSyncLock.synchronized(() async {
       if (_currentStatus == SyncStatus.syncing) {
         _logger.warning('⏸️ تخطي السحب - المزامنة جارية', tag: 'SYNC');
-        return false;
+        return const _PullExecutionOutcome.skipped();
       }
 
       try {
@@ -7622,11 +7725,22 @@ class AppwriteSyncManager {
 
         if (recordsPulled > 0) {
           _logger.info('✅ تم سحب $recordsPulled سجل من Appwrite', tag: 'SYNC');
-          return true;
         } else {
           _logger.info('ℹ️ لا توجد تغييرات جديدة من Appwrite', tag: 'SYNC');
-          return false;
         }
+        final outcome = _PullExecutionOutcome(
+          completed: true,
+          recordsPulled: recordsPulled,
+          failedCollections: List.unmodifiable(failedCollections),
+        );
+        if (outcome.succeeded) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setInt(
+            lastSuccessfulPullPreferenceKey,
+            DateTime.now().millisecondsSinceEpoch,
+          );
+        }
+        return outcome;
       } catch (e, stackTrace) {
         _logger.error(
           '❌ خطأ في سحب التغييرات من Appwrite',
@@ -7639,7 +7753,7 @@ class AppwriteSyncManager {
           error: e,
           stackTrace: stackTrace,
         );
-        return false;
+        return const _PullExecutionOutcome(completed: false);
       }
     }, timeout: const Duration(minutes: 5));
   }
@@ -7652,10 +7766,10 @@ class AppwriteSyncManager {
   /// يُستخدم عند التثبيت الأول (المتابعة بدون مزامنة)
   /// ✅ إصلاح: لم نعد نعطل FK — ترتيب السحب يضمن وجود الآباء قبل الأبناء
   /// ونمط التأجيل/إعادة المحاولة يعالج الحالات الاستثنائية
-  Future<void> pullAllDataWithDisabledFK() async {
+  Future<bool> pullAllDataWithDisabledFK() async {
     if (_currentStatus == SyncStatus.syncing) {
       _logger.warning('⏸️ تخطي السحب - المزامنة جارية', tag: 'SYNC');
-      return;
+      return false;
     }
 
     _logger.info(
@@ -7665,8 +7779,20 @@ class AppwriteSyncManager {
 
     // ✅ لم نعد نعطل FOREIGN KEY — ترتيب السحب + نمط التأجيل يكفيان
     try {
-      await pullRemoteChanges();
-      _logger.info('✅ تم السحب الشامل بنجاح', tag: 'SYNC');
+      final outcome = await _pullRemoteChangesDetailed();
+      if (!outcome.succeeded) {
+        _logger.warning(
+          '⚠️ لم يكتمل السحب الأولي بالكامل. '
+          'Failed collections: ${outcome.failedCollections.join(', ')}',
+          tag: 'SYNC',
+        );
+        return false;
+      }
+      _logger.info(
+        '✅ اكتمل السحب الأولي من Appwrite (${outcome.recordsPulled} سجل)',
+        tag: 'SYNC',
+      );
+      return true;
     } finally {
       // ✅ تحقق من سلامة المفاتيح الأجنبية بعد السحب
       try {

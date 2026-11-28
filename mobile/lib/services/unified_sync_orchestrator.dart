@@ -297,7 +297,9 @@ class UnifiedSyncOrchestrator {
       var success = true;
 
       if (appwriteEnabled) {
-        success = await _syncAppwrite(push: push, pull: pull) && success;
+        success =
+            await _syncAppwrite(push: push, pull: pull, reason: reason) &&
+            success;
       }
 
       if (googleDriveEnabled) {
@@ -487,7 +489,11 @@ class UnifiedSyncOrchestrator {
     );
   }
 
-  Future<bool> _syncAppwrite({required bool push, required bool pull}) async {
+  Future<bool> _syncAppwrite({
+    required bool push,
+    required bool pull,
+    String reason = 'manual',
+  }) async {
     final manager = await _ensureAppwriteManager();
     if (manager == null) {
       return false;
@@ -504,12 +510,16 @@ class UnifiedSyncOrchestrator {
       success = (pushed >= 0) && success;
     }
     if (pull) {
-      // تفويض السحب للمسار الموحد: pull خلفي/تلقائي = دلتا عبر
-      // checkpoints لكل مجموعة — لا Full Sync من الخلفية أبداً
-      // (Bootstrap الصريح وحده يبدأ السحب الكامل). اليدوي يمر عبر فرع
-      // push&&pull أعلاه حيث يبقى السحب الكامل قراراً مرئياً.
-      final result = await manager.sync(push: false, pull: true);
-      success = result.isSuccess && success;
+      if (!push && reason == 'app_foreground') {
+        // سحب الواجهة لا يُجرى إلا عند غياب سحب ناجح في آخر ساعة.
+        // حالات الفشل الجزئي وOutbox المعلّق لا تحدّث الطابع الزمني.
+        success = await manager.pullOnForegroundIfDue() && success;
+      } else {
+        // السحب اليدوي/المباشر يحتفظ بسلوكه الحالي: Delta عبر checkpoints
+        // لكل مجموعة، بينما Bootstrap الصريح وحده يبدأ السحب الكامل.
+        final result = await manager.sync(push: false, pull: true);
+        success = result.isSuccess && success;
+      }
     }
 
     return success;

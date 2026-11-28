@@ -753,9 +753,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // ✅ الربط الرجعي للدفعات غير المرتبطة محلياً (bookingLocalId=NULL
         // مع UUID قابل للحل) — يعالج السكان الحاليين من نمط سحب المزامنة
         // (المرحلة 2.2)؛ idempotent ولا يرفع شيئاً للسحابة.
-        await PaymentsBookingLinkBackfillService.instance.runIfNeeded(
-          database,
-        );
+        await PaymentsBookingLinkBackfillService.instance.runIfNeeded(database);
         await AppSessionManager.onAppOpen();
         _sessionConfigured = true;
         _startRealtimeSync();
@@ -998,28 +996,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
 
   /// رفع التغييرات المعلقة عند العودة للتطبيق.
   ///
-  /// ✅ Forensic audit fix (2026-07-22):
-  /// كان الكود السابق ينفذ sync(push: true, pull: true) — أي push + pull
-  /// كامل (20 listDocuments API calls). لكن UnifiedSyncOrchestrator.onAppForeground()
-  /// (main.dart:861) ينفذ بالفعل syncNow(push: false, pull: true) — أي pull كامل.
-  /// النتيجة: pull مزدوج عند كل عودة من الخلفية (40 listDocuments بدل 20).
-  ///
-  /// الإصلاح: تحويل _syncOnResume ليعمل push فقط (sync(push: true, pull: false)).
-  /// هذا يحافظ على الوظيفة الحرجة (رفع التغييرات المعلقة في outbox عند العودة)
-  /// ويزيل pull المكرر الذي يغطيه UnifiedSyncOrchestrator.onAppForeground.
-  ///
-  /// للتراجع: أعد pull: true (الافتراضي) في السطر التالي.
-  /// للقياس: شغّل التطبيق على جهازين، أنشئ حجزاً على أحدهما، أخرج للخلفية،
-  /// عُد للتطبيق، وتحقق من وصول التغيير للجهاز الثاني + راقب Appwrite Console
-  /// → Usage → Database Reads قبل وبعد هذا التغيير.
+  /// يبقى الرفع عند العودة مستقلاً عن السحب: السحب عند الفتح/العودة يمر
+  /// عبر UnifiedSyncOrchestrator، حيث يفرض AppwriteSyncManager مهلة الساعة
+  /// منذ آخر دورة سحب ناجحة بالكامل.
   Future<void> _syncOnResume() async {
     try {
       final syncManager = ref.read(appwrite.appwriteSyncManagerProvider);
-      // push فقط — pull يُغطَّى بواسطة UnifiedSyncOrchestrator.onAppForeground()
+      // Push فقط — سحب Appwrite له مسار منفصل ومقيّد بآخر سحب ناجح.
       await syncManager.sync(pull: false);
-      dlog(
-        '✅ Push on resume completed (pull handled by UnifiedSyncOrchestrator)',
-      );
+      dlog('✅ Push on resume completed');
     } catch (e) {
       dwarn(() => 'Sync on resume error: $e');
     }
@@ -1202,16 +1187,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             (Object e, StackTrace s) =>
                 derr(() => 'Error in refreshSignInStatus: $e\n$s'),
           );
-      // ✅ تحسين أداء: تقليل تكرار المزامنة عند العودة — مزامنة واحدة فقط
-      // سابقاً: 4 عمليات مزامنة متوازية (consumePendingAndSync + _syncOnResume +
-      // UnifiedSyncOrchestrator.onAppForeground + SyncGuardian.onAppForeground)
-      // الآن: _syncOnResume كعملية أساسية + إشعار UnifiedSyncOrchestrator بدون مزامنة مستقلة
+      // يحتفظ الرفع بمعالجة Outbox، بينما طلبات السحب المباشرة والمتأخرة
+      // تمر جميعها ببوابة واحدة ذات ساعة وبتجميع الطلبات الجارية داخل المدير.
       unawaited(_syncOnResume());
       // ✅ (2026-08-31) Realtime كامل: أعد محاولة الاشتراك إذا كان WebSocket
       // قد استسل أثناء الغياب (استنفد max reconnect attempts) — fallback
       // polling كان يغطي الفجوة، وعند العودة نستعيد التحديث الفوري.
       unawaited(AppwriteRealtimeSync().start());
-      // إشعار خدمات المزامنة بالعودة — بدون بدء مزامنة مستقلة (ستكتفي بالتحقق)
+      // طلب السحب الفوري، وSyncGuardian يعيد طلبه بعد مهلة؛ المدير يدمج
+      // التداخل ويمنع دورة سحب ثانية ضمن الساعة.
       UnifiedSyncOrchestrator.instance.onAppForeground().catchError(
         (Object e, StackTrace s) =>
             derr(() => 'Error in UnifiedSync onAppForeground: $e\n$s'),
@@ -1309,6 +1293,16 @@ class HomeShell extends ConsumerStatefulWidget {
 
 class _HomeShellState extends ConsumerState<HomeShell> {
   String _currentRoute = '/dashboard';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(UnifiedSyncOrchestrator.instance.onAppForeground());
+      }
+    });
+  }
 
   /// قائمة بالمسارات الصالحة (للتحقق من الصلاحيات)
   static const _validRoutes = [
