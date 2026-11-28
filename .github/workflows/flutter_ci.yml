@@ -13,7 +13,7 @@
 #      flutter-ci:
 #        uses: ./.github/workflows/flutter_ci.yml
 #        with:
-#          flutter_version: '3.44.4'
+#          flutter_version: '3.44.6'
 #          min_coverage: 0
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -26,7 +26,7 @@ on:
         description: 'Flutter SDK version'
         required: false
         type: string
-        default: '3.44.4'
+        default: '3.44.6'
       working_directory:
         description: 'Working directory for Flutter commands'
         required: false
@@ -139,6 +139,15 @@ jobs:
 
       - name: 📦 Install Dependencies
         run: flutter pub get
+
+      - name: 🛠️ Apply Dart fixes and verify clean diff
+        run: |
+          dart fix --apply
+          if ! git diff --quiet -- .; then
+            echo "::error::dart fix --apply produced changes; apply and review them locally, then commit the fixes."
+            git --no-pager diff -- .
+            exit 1
+          fi
 
       - name: 🏗️ Run Build Runner
         if: inputs.run_build_runner == true
