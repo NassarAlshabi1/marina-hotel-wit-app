@@ -183,6 +183,42 @@ void main() {
       },
     );
 
+    test(
+      'يحافظ على notes بطول 1855 حرفاً في Outbox ويرفضه دون قص أو تعديل',
+      () async {
+        final notes = 'ن' * 1855;
+        await outboxDao.merge(
+          entity: 'bookings',
+          op: 'update',
+          localUuid: 'booking-notes-1855',
+          payload: {'notes': notes},
+          clientTs: 5000,
+          source: 'local',
+        );
+
+        final saved = await (db.select(db.outbox)).getSingle();
+        final rawOutboxPayload = saved.payload;
+        final savedPayload = jsonDecode(saved.payload) as Map<String, dynamic>;
+
+        expect(savedPayload['notes'], notes);
+        expect(
+          () => AppwriteSyncUtils.filterPayloadForCollection(
+            'bookings',
+            savedPayload,
+          ),
+          throwsArgumentError,
+        );
+
+        final savedAfterFiltering = await (db.select(db.outbox)).getSingle();
+        expect(savedAfterFiltering.payload, rawOutboxPayload);
+        expect(
+          (jsonDecode(savedAfterFiltering.payload)
+              as Map<String, dynamic>)['notes'],
+          notes,
+        );
+      },
+    );
+
     test('يبقي deviceId الأطول من حد المخطط محفوظاً خاماً في Outbox', () async {
       final deviceId = 'd' * 101;
       await outboxDao.merge(
