@@ -1911,19 +1911,16 @@ class AppwriteSyncManager {
   /// 1. إذا كان البعيد يحدث قبل المحلي (happensBefore) → المحلي أحدث → تجاهل البعيد
   /// 2. إذا كان المحلي يحدث قبل البعيد → البعيد أحدث → طبّق البعيد
   /// 3. إذا كانا متساويين → لا حاجة للتحديث
-  /// 4. إذا كانا متزامنين (concurrent) → ⚠️ تعارض حقيقي!
-  ///    → ✅ (وثيقة §7.5 — 2026-11-04) **Cloud Wins**: تُطبَّق نسخة Appwrite
-  ///      كاملة — لا دمج حقول (أُزيل SmartConflictResolver من هذا المسار)
-  ///      ولا LWW بالساعة؛ عمليات Outbox المحلية المتعارضة تُعلَّم
-  ///      `superseded_by_cloud` ولا يُعاد رفعها، ويُسجّل التعارض في
-  ///      sync_conflicts كأثر تشخيصي فقط.
+  /// 4. إذا كانا متزامنين (concurrent)، يفوض الحسم إلى SyncPullService:
+  ///    دمج ثلاثي فقط إذا وُجد ancestor وكانت التغييرات مستقلة وغير مالية؛
+  ///    وإلا تُحفظ النسختان ويُعلّق Outbox للمراجعة. Cloud Wins يخص فقط
+  ///    فحص OCC عند الرفع عندما تكون نسخة Appwrite أحدث من payload المحلي.
   ///
   /// Vector Clock يكتشف التعارضات المتزامنة حتى لو كانت ساعات الأجهزة
   /// متطابقة أو متزامنة، لأنه يعتمد على العلاقة السببية وليس الزمن الفيزيائي.
   ///
-  /// ✅ (2026-11-04) أثر الدمج القديم: كانت نتيجة الدمج تُطبَّق محلياً وتُرفع
-  /// للسحابة (mergedData + pushedToRemote) — أُزيلت من هذا المسار؛ Cloud Wins
-  /// يعني اعتماد السجل السحابي كاملاً دون كتابة مشتقة من نسخة الجهاز.
+  /// عند نجاح الدمج الثلاثي، تُطبّق الحمولة المدمجة وتُدرج في Outbox لإعادة
+  /// رفعها؛ لا يُستخدم LWW لحسم تعارضات السحب المتزامنة.
   Future<_RemoteNewerResult> _isRemoteDataNewer(
     Map<String, dynamic> remoteData,
     int? localLastModified, {
@@ -1950,7 +1947,7 @@ class AppwriteSyncManager {
     );
 
     // ✅ Sync Safety Fix (2026-08-10): End-to-end conflict resolution.
-    // عندما يُنتج SmartConflictResolver بيانات مدمجة (3-way merge) ويضع
+    // عندما يُنتج SyncPullService دمجاً ثلاثياً آمناً ويضع
     // علامة pushedToRemote=true، يجب رفع النتيجة للسحابة. سابقاً، كانت
     // البيانات المدمجة تُكتب محلياً فقط عبر adapter.upsertFromJson، بينما
     // تظل السحابة تحمل النسخة القديمة المتعارضة. الحل: إضافة outbox entry
@@ -2169,6 +2166,8 @@ class AppwriteSyncManager {
         await _logConcurrentConflict(
           entity: entityName ?? 'unknown',
           uuid: localUuid ?? remoteData['localUuid']?.toString() ?? '',
+          conflictType: 'vector_clock_concurrent_legacy',
+          resolution: 'cloud_wins_legacy_path',
           localVc: localVectorClock ?? '{}',
           remoteVc: remoteVcStr,
           localLastModified: localLastModified,
@@ -2391,6 +2390,8 @@ class AppwriteSyncManager {
   Future<void> _logConcurrentConflict({
     required String entity,
     required String uuid,
+    required String conflictType,
+    required String resolution,
     required String localVc,
     required String remoteVc,
     required int localLastModified,
@@ -2402,13 +2403,12 @@ class AppwriteSyncManager {
       final conflictData = {
         'entity': entity,
         'uuid': uuid,
-        'type': 'concurrent',
+        'type': conflictType,
         'localVectorClock': localVc,
         'remoteVectorClock': remoteVc,
         'localLastModified': localLastModified,
         'remoteLastModified': remoteLastModified,
-        'resolution':
-            'LWW (remote=${remoteLastModified > localLastModified ? "wins" : "loses"})',
+        'resolution': resolution,
         'timestamp': DateTime.now().toIso8601String(),
       };
       // تسجيل في السجلات للتشخيص الفوري
@@ -2439,6 +2439,7 @@ class AppwriteSyncManager {
               checksumMatched: const drift.Value(0),
               createdAt: createdAt,
               completedAt: drift.Value(createdAt),
+              status: const drift.Value('conflict_cloud_wins'),
             ),
           );
 
@@ -2449,8 +2450,7 @@ class AppwriteSyncManager {
               logId: logId,
               targetTable: entity,
               uuid: uuid,
-              resolution:
-                  'LWW (remote=${remoteLastModified > localLastModified ? "wins" : "loses"})',
+              resolution: resolution,
               localPayload: jsonEncode(localData ?? conflictData),
               remotePayload: jsonEncode(remoteData ?? conflictData),
               createdAt: createdAt,
@@ -4001,8 +4001,9 @@ class AppwriteSyncManager {
   /// [localPayload] — الحمولة المحلية المراد دفعها
   /// [entity] — اسم الكيان (للتشخيص والتسجيل)
   ///
-  /// يُرجع: الحمولة النهائية للدفع، أو `null` = تعارض Cloud Wins —
-  /// **تخطَّ الدفع** (العملية حُسمت لصالح السحابة).
+  /// يُرجع الحمولة النهائية للدفع، أو `null` إذا حُسم التعارض لصالح السحابة.
+  /// أخطاء القراءة غير 404 تُرمى عمداً ليبقى Outbox قابلاً لإعادة المحاولة؛
+  /// لا نرفع حمولة محلية إذا تعذر التحقق من النسخة الحالية في Appwrite.
   Future<Map<String, dynamic>?> _occCheckAndMerge({
     required String collectionId,
     required String documentId,
@@ -4044,6 +4045,8 @@ class AppwriteSyncManager {
         await _logConcurrentConflict(
           entity: entity,
           uuid: documentId,
+          conflictType: 'remote_version_newer',
+          resolution: 'cloud_wins_remote_version',
           localVc:
               (localPayload['vectorClock'] as String?) ??
               (localPayload['vector_clock'] as String?) ??
@@ -4072,30 +4075,29 @@ class AppwriteSyncManager {
       // `null` = تخطَّ الدفع — العملية حُسمت لصالح نسخة السحابة.
       return null;
     } on AppwriteException catch (e) {
-      // ✅ Sync Safety Fix (2026-08-10): تفريق صريح بين 404 وفشل شبكة.
-      // 404 يعني أن المستند غير موجود → جديد → لا تعارض ممكن → متابعة الدفع.
-      // أي خطأ آخر (شبكة، timeout، 500) → لا نعرف حالة الخادم →
-      // نُعيد localPayload لكن نُسجل تحذيراً لأن قد يكون هناك تعارض غير مكتشف.
-      if (e.code == 404) {
+      // نسمح بالإنشاء فقط عند document_not_found الصريح؛ 404 لمجموعة/قاعدة
+      // أو صلاحية/مسار غير صحيح ليس دليلاً على أن المستند جديد.
+      // أي خطأ آخر يجعل حالة الخادم مجهولة، لذا نفشل مغلقاً ونبقي Outbox للمحاولة.
+      if (e.code == 404 && e.type == 'document_not_found') {
         // مستند جديد — سلوك متوقع
         return localPayload;
       }
       // فشل شبكة/قراءة — لا نعرف حالة الخادم الحقيقية
       _logger.warning(
         '⚠️ OCC check failed (network/error): entity=$entity, uuid=$documentId, '
-        'code=${e.code}, message=${e.message} — proceeding with local payload '
-        '(potential undetected conflict)',
+        'code=${e.code}, message=${e.message} — failing closed; '
+        'Outbox must retry after the remote state can be checked',
         tag: 'OCC',
       );
-      return localPayload;
+      rethrow;
     } catch (e) {
-      // أخطاء غير AppwriteException (Dart exceptions)
+      // أخطاء غير AppwriteException: حالة السحابة غير معروفة، لذا fail closed.
       _logger.warning(
         '⚠️ OCC check failed (unexpected): entity=$entity, uuid=$documentId, '
-        'error=$e — proceeding with local payload',
+        'error=$e — failing closed; Outbox must retry',
         tag: 'OCC',
       );
-      return localPayload;
+      rethrow;
     }
   }
 

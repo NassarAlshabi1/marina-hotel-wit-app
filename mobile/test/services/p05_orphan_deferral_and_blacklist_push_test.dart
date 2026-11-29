@@ -45,6 +45,7 @@ class _RecordingAppwriteService implements AppwriteService {
   int getDocumentCalls = 0;
   int deleteGuestInfoCalls = 0;
   bool failDocumentUpsert = false;
+  AppwriteException? getDocumentFailure;
 
   @override
   Future<models.Document> getDocument({
@@ -53,6 +54,7 @@ class _RecordingAppwriteService implements AppwriteService {
     bool suppressErrorLog = false,
   }) async {
     getDocumentCalls++;
+    if (getDocumentFailure != null) throw getDocumentFailure!;
     // المستند البعيد غير موجود → مسار create نظيف (نفس سلوك OCC مع 404).
     throw AppwriteException('document_not_found', 404, 'document_not_found');
   }
@@ -159,9 +161,57 @@ void main() {
     fakeService.getDocumentCalls = 0;
     fakeService.deleteGuestInfoCalls = 0;
     fakeService.failDocumentUpsert = false;
+    fakeService.getDocumentFailure = null;
   });
 
   group('guest_infos: رفع عناصر outbox إلى Appwrite', () {
+    test(
+      'فشل فحص OCC لا يرفع payload محلياً ويُبقي Outbox قابلاً للاستعادة',
+      () async {
+        final repo = GuestInfosRepository(db);
+        await repo.create(
+          roomNumber: '803',
+          guestName: 'ضيف فحص OCC',
+          nationality: 'يمني',
+          idNumber: '80312233',
+          issueDate: '2025-01-01',
+          issuePlace: 'عدن',
+          governorate: 'عدن',
+          notes: 'اختبار فشل OCC',
+          entryDate: '2025-01-03',
+        );
+        final batch = await outboxDao.takeBatch(5, sources: const ['local']);
+        expect(batch, hasLength(1));
+
+        for (final failure in [
+          AppwriteException(
+            'remote state unavailable',
+            503,
+            'service_unavailable',
+          ),
+          AppwriteException(
+            'collection not found',
+            404,
+            'collection_not_found',
+          ),
+        ]) {
+          fakeService.getDocumentFailure = failure;
+          await expectLater(
+            manager.processGuestInfoEntryForTesting(batch.single),
+            throwsA(isA<AppwriteException>()),
+          );
+        }
+
+        expect(fakeService.upsertedDocuments, isEmpty);
+        final retained =
+            await (db.select(db.outbox)
+                  ..where((o) => o.localUuid.equals(batch.single.localUuid)))
+                .getSingle();
+        expect(retained.processingStatus, 'processing');
+        expect(retained.deliveredToPrimary, isFalse);
+      },
+    );
+
     test('الرفع الفعلي يرسل الحقول الاختيارية الممسوحة كـ null', () async {
       final repo = GuestInfosRepository(db);
       final id = await repo.create(
