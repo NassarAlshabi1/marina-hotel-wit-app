@@ -208,10 +208,7 @@ class EnhancedPdfUtils {
   }
 
   /// خلط لون مع الأبيض لتوليد درجة أفتح للتدرجات.
-  static PdfColor _mixWithWhite(
-    PdfColor color, {
-    required double whiteRatio,
-  }) {
+  static PdfColor _mixWithWhite(PdfColor color, {required double whiteRatio}) {
     return PdfColor(
       color.red + (1.0 - color.red) * whiteRatio,
       color.green + (1.0 - color.green) * whiteRatio,
@@ -407,19 +404,14 @@ class EnhancedPdfUtils {
 
     return pw.Container(
       height: 64,
-      padding: const pw.EdgeInsets.symmetric(
-        horizontal: 7,
-        vertical: 7,
-      ),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 7, vertical: 7),
       decoration: pw.BoxDecoration(
         gradient: pw.LinearGradient(
           colors: [color, lighterColor],
           begin: pw.Alignment.topRight,
           end: pw.Alignment.bottomLeft,
         ),
-        borderRadius: const pw.BorderRadius.all(
-          pw.Radius.circular(4),
-        ),
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
       ),
       child: pw.Column(
         mainAxisAlignment: pw.MainAxisAlignment.center,
@@ -456,17 +448,12 @@ class EnhancedPdfUtils {
   }
 
   /// شبكة بطاقات إحصاءات بعرض ثابت مضغوط لكل بطاقة.
-  static pw.Widget buildStatisticsGrid({
-    required List<pw.Widget> items,
-  }) {
+  static pw.Widget buildStatisticsGrid({required List<pw.Widget> items}) {
     return pw.Wrap(
       spacing: 6,
       runSpacing: 6,
       children: items.map((item) {
-        return pw.SizedBox(
-          width: 120,
-          child: item,
-        );
+        return pw.SizedBox(width: 120, child: item);
       }).toList(),
     );
   }
@@ -483,13 +470,8 @@ class EnhancedPdfUtils {
       margin: const pw.EdgeInsets.only(bottom: 8),
       decoration: pw.BoxDecoration(
         color: PdfColors.cardBackground,
-        borderRadius: const pw.BorderRadius.all(
-          pw.Radius.circular(4),
-        ),
-        border: pw.Border.all(
-          color: PdfColors.border,
-          width: 0.5,
-        ),
+        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        border: pw.Border.all(color: PdfColors.border, width: 0.5),
       ),
       // ✅ (2026-11-01، من فرع الأداء) إصلاح «Widget won't fit … height
       // (Infinity)»: Row + crossAxisAlignment.stretch داخل MultiPage يفرض
@@ -507,24 +489,13 @@ class EnhancedPdfUtils {
           pw.TableRow(
             verticalAlignment: pw.TableCellVerticalAlignment.full,
             children: [
-              pw.Container(
-                width: 4,
-                color: color,
-              ),
+              pw.Container(width: 4, color: color),
               pw.Padding(
-                padding: const pw.EdgeInsets.fromLTRB(
-                  10,
-                  8,
-                  10,
-                  9,
-                ),
+                padding: const pw.EdgeInsets.fromLTRB(10, 8, 10, 9),
                 child: pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text(
-                      title,
-                      style: PdfTextStyles.sectionTitle(fonts),
-                    ),
+                    pw.Text(title, style: PdfTextStyles.sectionTitle(fonts)),
                     pw.SizedBox(height: 5),
                     ...content,
                   ],
@@ -621,15 +592,9 @@ class EnhancedPdfUtils {
       return pw.TextAlign.right;
     }
 
-    const insideBorder = pw.BorderSide(
-      color: PdfColors.border,
-      width: 0.55,
-    );
+    const insideBorder = pw.BorderSide(color: PdfColors.border, width: 0.55);
 
-    const outsideBorder = pw.BorderSide(
-      color: PdfColors.primary,
-      width: 0.75,
-    );
+    const outsideBorder = pw.BorderSide(color: PdfColors.primary, width: 0.75);
 
     final effectiveHeaderColor = headerColor ?? PdfColors.primary;
     final effectiveStripeColor = alternateRowColor ?? PdfColors.tableStripe;
@@ -639,9 +604,7 @@ class EnhancedPdfUtils {
       child: pw.Container(
         decoration: const pw.BoxDecoration(
           color: PdfColors.cardBackground,
-          borderRadius: pw.BorderRadius.all(
-            pw.Radius.circular(3),
-          ),
+          borderRadius: pw.BorderRadius.all(pw.Radius.circular(3)),
         ),
         child: pw.Table(
           columnWidths: columnWidths.isEmpty ? null : columnWidths,
@@ -663,9 +626,7 @@ class EnhancedPdfUtils {
           children: [
             /// رأس الجدول.
             pw.TableRow(
-              decoration: pw.BoxDecoration(
-                color: effectiveHeaderColor,
-              ),
+              decoration: pw.BoxDecoration(color: effectiveHeaderColor),
               children: List.generate(headers.length, (columnIndex) {
                 return pw.Padding(
                   padding: const pw.EdgeInsets.symmetric(
@@ -808,9 +769,7 @@ class EnhancedPdfUtils {
   ];
 
   /// تحويل عنصر حجز إلى صف جدول.
-  static List<String> reservationToRow(
-    ReservationReportItem reservation,
-  ) {
+  static List<String> reservationToRow(ReservationReportItem reservation) {
     return [
       reservation.bookingNumber,
       reservation.guestName,

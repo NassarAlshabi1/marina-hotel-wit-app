@@ -9,8 +9,8 @@ import '../utils/weak_device_optimizer.dart';
 import 'app_db_connection_web.dart'
     if (dart.library.io) 'app_db_connection_io.dart';
 
-
 part 'local_db.g.dart';
+
 /// ✅ (migration 75) «وثيقة الربط والمزامنة الموحدة» §4.1 — فهارس روابط
 /// UUID المرجعية بصيغها الفعلية المطابقة لمخطط Drift الحالي.
 const List<String> kUuidLinkIndexStatements = [
@@ -44,7 +44,6 @@ const List<String> kPendingLinksIndexStatements = [
   'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time '
       'ON orphan_quarantine (quarantined_at)',
 ];
-
 
 const String _dbFileName = 'marina_hotel.db';
 
@@ -1363,7 +1362,6 @@ class SyncRemoteMeta extends Table {
   @override
   Set<Column> get primaryKey => {collection, docId};
 }
-
 
 /// ✅ (من فرع الأداء — جدول الروابط المعلقة) سجلات واردة تعذّر تطبيقها
 /// لغياب الأب (موظف/مصروف) — تُطبَّق تلقائياً عند وصول الأب.
@@ -4238,10 +4236,7 @@ class AppDatabase extends _$AppDatabase {
           }
           await delete(table).go();
           await batch((batch) {
-            batch.insertAll(
-              table,
-              rows.map(fromJson).toList(),
-            );
+            batch.insertAll(table, rows.map(fromJson).toList());
           });
         }
 

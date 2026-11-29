@@ -586,8 +586,14 @@ void main() {
               lastModified: _kBaseEpochSec,
             ),
           );
-      final nightUuidA = IdGen.bookingNightUuid(bookingUuid: dashedUuid, hotelDayKey: '2026-11-01');
-      final nightUuidB = IdGen.bookingNightUuid(bookingUuid: compactUuid, hotelDayKey: '2026-11-01');
+      final nightUuidA = IdGen.bookingNightUuid(
+        bookingUuid: dashedUuid,
+        hotelDayKey: '2026-11-01',
+      );
+      final nightUuidB = IdGen.bookingNightUuid(
+        bookingUuid: compactUuid,
+        hotelDayKey: '2026-11-01',
+      );
       expect(
         nightUuidA,
         equals(nightUuidB),
