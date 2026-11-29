@@ -57,7 +57,6 @@ import 'sync_pull_scope.dart';
 import 'sync_enums.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
-import '../utils/id.dart';
 import '../utils/secure_storage.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -89,14 +88,13 @@ mixin CloudflareLegacyDocumentSync {
 
   double _adaptiveBatchSize = 20;
   SyncStatus _legacyCurrentStatus = SyncStatus.idle;
-  DateTime? _lastSyncTime;
   int _lastPullRecords = 0;
   DateTime? _lastPullAt;
+
+  /// ✅ (مطابقة بيانات المزامنة 2026-11-29) هوية الجهاز لمحرك السحب —
+  /// تُضبط عبر [legacyBindDeviceIdentity] من `cf_device_id` (المصدر القانوني
+  /// الذي يقرأه ويكتبه CloudflareSyncManager._initializeInternal).
   String? _currentDeviceId;
-  String? _deviceLocalUuid;
-  int? _deviceVersion;
-  int? _deviceCreatedAtEpoch;
-  String? _fcmToken;
   int? _maxUpdatedAtInPull;
 
   final _syncController = StreamController<SyncStatus>.broadcast();
@@ -129,7 +127,11 @@ mixin CloudflareLegacyDocumentSync {
       );
       _pullService!.setAncestorCacheDao(
         _ancestorCacheDao,
-        deviceId: _currentDeviceId,
+        // ✅ (مطابقة بيانات المزامنة) الهوية القانونية cf_dev_* من المصدر
+        // الثابت — يغطي إعادة الاستدعاء بعد اكتمال initialize()
+        // (أول استدعاء يُستكمل عبر legacyBindDeviceIdentity أدناه).
+        deviceId:
+            _currentDeviceId ?? CloudflareSyncManager.currentDeviceIdStatic,
       );
       _checkpointStore = SyncCheckpointStore(db);
       _unifiedPull = UnifiedPullEngine(
@@ -180,33 +182,23 @@ mixin CloudflareLegacyDocumentSync {
   }
 
 
-  /// تحميل الإعدادات
-  Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    // قراءة الإعدادات المحفوظة (بدون تغييرها)
-    _currentDeviceId = prefs.getString('cloudflare_device_id');
-
-    final lastSyncEpoch = prefs.getInt('cloudflare_last_sync_time');
-    _lastSyncTime = lastSyncEpoch != null
-        ? DateTime.fromMillisecondsSinceEpoch(lastSyncEpoch)
-        : null;
-
-    _deviceLocalUuid = prefs.getString('appwrite_device_local_uuid');
-    if (_deviceLocalUuid == null || _deviceLocalUuid!.trim().isEmpty) {
-      _deviceLocalUuid = IdGen.uuid();
-      await prefs.setString('appwrite_device_local_uuid', _deviceLocalUuid!);
-    }
-    CloudflareSyncManager.updateStaticDeviceId(
-      _currentDeviceId ?? _deviceLocalUuid,
-    );
-    // ✅ propagate the real deviceId now that it is known
+  /// ✅ (مطابقة بيانات المزامنة 2026-11-29) ربط هوية الجهاز بمحرك السحب.
+  ///
+  /// يستدعيه CloudflareSyncManager._initializeInternal فور تحميل
+  /// `cf_device_id` (المفتاح القانوني الذي يقرأه ويكتبه المدير نفسه).
+  ///
+  /// قبل هذا الربط كانت هوية السحب null دائماً — كانت تُحمَّل من
+  /// `cloudflare_device_id`، وهو مفتاح لا يكتبه أحد في المستودع كله،
+  /// وكانت قاعدة كسر التعادل LWW على تساوي الطوابع تحسم دائماً لصالح
+  /// النسخة المحلية (remoteDeviceId.compareTo('') > 0)، وسجلات التعارض
+  /// تُنسب إلى 'unknown' في جدول sync_logs.
+  void legacyBindDeviceIdentity(String? deviceId) {
+    if (deviceId == null || deviceId.trim().isEmpty) return;
+    _currentDeviceId = deviceId;
     _pullService?.setAncestorCacheDao(
       _ancestorCacheDao,
-      deviceId: _currentDeviceId,
+      deviceId: deviceId,
     );
-    _deviceVersion = prefs.getInt('appwrite_device_version');
-    _deviceCreatedAtEpoch = prefs.getInt('appwrite_device_created_at');
-    _fcmToken = prefs.getString('fcm_token');
   }
 
   Future<T> _timePhase<T>(

@@ -568,6 +568,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
     setStaticDeviceId(_deviceId!);
 
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29) اربط هوية الجهاز بمحرك
+    // السحب القديم — كسر تعادل LWW ونسبة سجلات التعارض كانتا تعملان
+    // على null (كان المصدر مفتاحاً لا يكتبه أحد).
+    legacyBindDeviceIdentity(_deviceId);
+
     // ✅ RemoteChangeNotifier: اضبط معرّف جهازنا الحالي لتمييز تغييراتنا
     // عن تغييرات الأجهزة الأخرى.
     RemoteChangeNotifier.instance.setMyDeviceId(_deviceId!);
