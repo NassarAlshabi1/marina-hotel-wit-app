@@ -178,13 +178,20 @@ class PayloadMapper {
       'vectorClock': expense.vectorClock,
       'deviceId': expense.deviceId,
     };
-    putIfNotNull(data, 'relatedId', expense.relatedId);
-    putIfNotNull(data, 'cashTransactionId', expense.cashTransactionId);
+    // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+    // إصلاح «تعارضات المصروفات ومصروفات الرواتب»: أُزيل رفع relatedId
+    // و cashTransactionId — معرفات رقمية محلية لجهاز بعينه (autoincrement)
+    // لا معنى لها على الأجهزة الأخرى، ورفعها كان يشوّه مستند السحابة
+    // ويغذّي ping-pong الدمج. روابط الهوية المحمولة هي:
+    //   employeeUuid (الموظف) / withdrawalUuid (سحبة الراتب) /
+    //   cashFlowUuid (حركة النقد) / categoryUuid (التصنيف).
     putIfNotNull(data, 'serverId', expense.serverId);
     putIfNotNull(data, 'deletedAt', expense.deletedAt);
     putIfStringNotEmpty(data, 'hotelDayKey', expense.hotelDayKey);
     putIfStringNotEmpty(data, 'categoryUuid', expense.categoryUuid);
     putIfStringNotEmpty(data, 'cashFlowUuid', expense.cashFlowUuid);
+    // ✅ (migration 68) uuid سحبة المرآة — الرابط العكسي الدائم.
+    putIfStringNotEmpty(data, 'withdrawalUuid', expense.withdrawalUuid);
     putIfStringNotEmpty(data, 'createdAtIso', expense.createdAtIso);
     putIfStringNotEmpty(data, 'updatedAtIso', expense.updatedAtIso);
     putIfStringNotEmpty(data, 'deletedAtIso', expense.deletedAtIso);
@@ -816,7 +823,12 @@ class PayloadMapper {
       'vectorClock': withdrawal.vectorClock,
       'deviceId': withdrawal.deviceId,
       // تمت إزالة 'id'
-      'employeeId': withdrawal.employeeId,
+      // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+      // أُزيل رفع employeeId و expenseId الرقميين — معرفات محلية لجهاز
+      // بعينه (نفس مبررات migration 68: الرقمي لا يقابل أي صف على
+      // الأجهزة الأخرى). الروابط المحمولة:
+      //   employeeUuid / employeeLocalUuid (الموظف)
+      //   expenseUuid (مصروف المرآة).
       'amount': withdrawal.amount,
       'withdrawDate': effectiveWithdrawDate,
       'withdrawalDate': effectiveWithdrawDate,
@@ -830,7 +842,10 @@ class PayloadMapper {
     putIfStringNotEmpty(data, 'hotelDayKey', withdrawal.hotelDayKey);
     putIfStringNotEmpty(data, 'withdrawalType', withdrawal.withdrawalType);
     putIfStringNotEmpty(data, 'description', withdrawal.description);
-    putIfNotNull(data, 'expenseId', withdrawal.expenseId);
+    // ✅ (2026-11-02 فرع الأداء): expenseId الرقمي أُزيل من الرفع —
+    // نفس علة employeeId أعلاه؛ الرابط عبر expenseUuid.
+    // expenseUuid (migration 68) هو الرابط الدائم.
+    putIfStringNotEmpty(data, 'expenseUuid', withdrawal.expenseUuid);
     putIfStringNotEmpty(data, 'idempotencyKey', withdrawal.idempotencyKey);
 
     if (employeeUuid != null && employeeUuid.isNotEmpty) {

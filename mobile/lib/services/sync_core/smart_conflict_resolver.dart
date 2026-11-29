@@ -390,6 +390,20 @@ class SmartConflictResolver {
       );
     }
 
+    // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+    // درع دوران ping-pong: بعد استبعاد الحقول المحلية لكل جهاز
+    // (ConflictDetector._deviceLocalIdFields)، قد يظهر تعارض «متزامن»
+    // لا يحمل أي تغيير فعلي قابل للدمج (حالتا changed فارغتان). الدمج
+    // حينها كان يرفع version+1 وlastModified ويعيد الرفع بلا أي تغيير
+    // حقيقي — وقود دوراني لا ينتهي. القرار الصحيح: المحلي يفوز بلا رفع.
+    if (detection.localChangedFields.isEmpty &&
+        detection.remoteChangedFields.isEmpty) {
+      return ResolutionResult(
+        mergedData: localData!,
+        strategy: ResolutionStrategy.localWins,
+      );
+    }
+
     // جميع التعارضات المتزامنة تُحل تلقائياً على مستوى الحقل
     return _autoMerge(
       entity: entity,

@@ -25,6 +25,19 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
   final OutboxDao outboxDao;
   final AdapterRegistry adapters;
 
+  /// ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+  /// متغيرات شكل UUID الحجز (مع/بلا شرطات) — المطابقة
+  /// عبر bookingUuidCache تقبل الصيغتين مهما كان مصدر التوليد.
+  List<String> _bookingUuidVariants(String? rawUuid) {
+    final trimmed = (rawUuid ?? '').trim();
+    if (trimmed.isEmpty) return const [];
+    final compact = trimmed.replaceAll('-', '');
+    return <String>{
+      trimmed,
+      if (compact.isNotEmpty) compact,
+    }.toList(growable: false);
+  }
+
   Future<List<Payment>> list({
     int? bookingLocalId,
     String? from,
@@ -47,7 +60,19 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.isPendingBalance.equals(false));
     }
     if (bookingLocalId != null) {
-      q.where((t) => t.bookingLocalId.equals(bookingLocalId));
+      // ✅ (مطابقة بيانات المزامنة) دفعة مربوطة بـ UUID الحجز فقط
+      // (bookingLocalId = null عند الجهاز المستقبل) تظهر في قائمة
+      // دفعات الحجز من خلال مطابقة bookingUuidCache.
+      final booking = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull();
+      final variants = _bookingUuidVariants(booking?.localUuid);
+      q.where(
+        (t) => variants.isEmpty
+            ? t.bookingLocalId.equals(bookingLocalId)
+            : (t.bookingLocalId.equals(bookingLocalId) |
+                  t.bookingUuidCache.isIn(variants)),
+      );
     }
     if (revenueType != null && revenueType.isNotEmpty) {
       q.where((t) => t.revenueType.equals(revenueType));
@@ -111,12 +136,40 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     int? limit,
     int offset = 0,
   }) {
+    if (bookingLocalId != null) {
+      // ✅ (مطابقة بيانات المزامنة) مراقبة حساسة لصف الحجز نفسه:
+      // تغيّر UUID الحجز (مثل إعادة الربط بعد السحب) يعيد
+      // إصدار الاستعلام فتتماشى المطابقة بـ variants.
+      final bookingStream = (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
+      return bookingStream.asyncExpand((booking) {
+        final scopedQuery = select(payments);
+        if (!includeDeleted) {
+          scopedQuery.where((t) => t.deletedAt.isNull());
+        }
+        final variants = _bookingUuidVariants(booking?.localUuid);
+        scopedQuery.where(
+          (t) => variants.isEmpty
+              ? t.bookingLocalId.equals(bookingLocalId)
+              : (t.bookingLocalId.equals(bookingLocalId) |
+                    t.bookingUuidCache.isIn(variants)),
+        );
+        scopedQuery.orderBy([
+          (t) =>
+              OrderingTerm(expression: t.paymentDate, mode: OrderingMode.desc),
+          (t) => OrderingTerm(expression: t.id, mode: OrderingMode.desc),
+        ]);
+        if (limit != null) {
+          scopedQuery.limit(limit, offset: offset);
+        }
+        return scopedQuery.watch();
+      });
+    }
+
     final q = select(payments);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
-    }
-    if (bookingLocalId != null) {
-      q.where((t) => t.bookingLocalId.equals(bookingLocalId));
     }
     // ✅ إصلاح PR review: ترتيب deterministic قبل LIMIT لمنع تذبذب الصفحات
     // عبر التحديثات. id كـ tie-breaker يضمن استقرار الترتيب.
@@ -386,6 +439,12 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       if (existing == null) {
         return 0;
       }
+      // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+      // السجلات المالية المحصّنة لا تتغيّر إلا عبر عملية نطاق
+      // مصرّحة مسبقاً مدقّقة (مثل PaymentVoidService).
+      if (existing.isImmutable && !originIsServer) {
+        return 0;
+      }
       // ✅ إصلاح: عند originIsServer=true، نستخدم lastModified من البيانات الواردة
       // بدلاً من تعيين now، لمنع إعادة رفع البيانات المسحوبة من السيرفر
       final effectiveLastModified = originIsServer && data.lastModified.present
@@ -411,11 +470,21 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(
+    int id, {
+    bool originIsServer = false,
+    String? deletedByDevice,
+    String? deletedByName,
+  }) async {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
       if (existing == null) {
+        return 0;
+      }
+      // ✅ (2026-11-02 فرع الأداء) المحصّن يمنع الحذف العادي —
+      // المسح النهائي يمر حصراً عبر عملية مدقّقة.
+      if (existing.isImmutable && !originIsServer) {
         return 0;
       }
       final rows = await (update(payments)..where((t) => t.id.equals(id)))
@@ -424,6 +493,9 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
               deletedAt: Value(now),
               updatedAt: Value(now),
               lastModified: Value(now),
+              // ملاحظة: عمداويا هوية الحاذف
+              // (deletedByDevice/deletedByName — migration 73 فرع الأداء) لم
+              // تُضف إلى مخطط فرع Cloudflare بعد.
             ),
           );
       if (rows > 0 && !originIsServer) {
@@ -509,7 +581,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
             bookingUuidCache: Value(payment.bookingUuidCache),
             cashTransactionLocalId: Value(payment.cashTransactionLocalId),
             cashTransactionServerId: Value(payment.cashTransactionServerId),
-            localUuid: Value(payment.localUuid),
             serverId: Value(payment.serverId),
             createdAt: Value(payment.createdAt),
             updatedAt: Value(payment.updatedAt),
@@ -520,6 +591,27 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
             receivedByUserId: Value(payment.receivedByUserId),
             receivedByName: Value(payment.receivedByName),
             receivedSessionUuid: Value(payment.receivedSessionUuid),
+            receivedByCloudId: Value(payment.receivedByCloudId),
+            // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
+            // أعلام الإلغاء والحصانة كانت تسقط عند
+            // الاستيراد — فيعود السجل حياً وقابلاً للتعديل بعد
+            // كل إعادة استيراد (إلغاء حقوق مفقودة).
+            isVoided: Value(payment.isVoided),
+            voidedAt: Value(payment.voidedAt),
+            voidedBy: Value(payment.voidedBy),
+            voidReason: Value(payment.voidReason),
+            isPendingBalance: Value(payment.isPendingBalance),
+            isImmutable: Value(payment.isImmutable),
+            // حقول المزامنة المتبقية — طاقم السجل كاملاً.
+            localUuid: Value(_canonicalPaymentUuid(payment.localUuid)),
+            createdAtIso: Value(payment.createdAtIso),
+            updatedAtIso: Value(payment.updatedAtIso),
+            deletedAtIso: Value(payment.deletedAtIso),
+            createdAtEpoch: Value(payment.createdAtEpoch),
+            lastModifiedEpoch: Value(payment.lastModifiedEpoch),
+            deviceId: Value(payment.deviceId),
+            vectorClock: Value(payment.vectorClock),
+            idempotencyKey: Value(payment.idempotencyKey),
           ),
         );
       }

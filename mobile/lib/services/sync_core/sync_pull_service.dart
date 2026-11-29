@@ -197,7 +197,13 @@ class SyncPullService {
       final normalizedLocalTs = localLastModified > 10000000000
           ? localLastModified ~/ 1000
           : localLastModified;
-      final remoteDeviceId = (remoteData['deviceId'] as String?) ?? '';
+      // ✅ (مطابقة بيانات المزامنة 2026-11-29) احتياط الصيغة المزدوجة
+      // مثل بقية الحقول — عامل Cloudflare يُرجع device_id (snake_case)
+      // في SyncRecord، ومسار REST المحاكي لـ Appwrite يُرجع deviceId.
+      final remoteDeviceId =
+          (remoteData['deviceId'] as String?) ??
+          (remoteData['device_id'] as String?) ??
+          '';
       final localDeviceId = _currentDeviceId ?? '';
       return RemoteCheckResult(
         shouldApplyRemote:
