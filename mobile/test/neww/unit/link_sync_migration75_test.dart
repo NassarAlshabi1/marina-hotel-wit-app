@@ -1,12 +1,19 @@
 // ✅ (migrations 75+76) اختبارات «وثيقة الربط والمزامنة الموحدة» — PR-1
-// (متطلبات قاعدة البيانات المحلية §4.1) + قرار المالك (2026-11-04):
-// **لا عمود expense_kind** — التصنيف من عمود expense_type الموجود.
+// (متطلبات قاعدة البيانات المحلية §4.1).
+//
+// ✅ (تكييف Cloudflare 2026-11-29): على فرع الأداء كان هنا قرار مالك
+// (2026-11-04) بلا عمود expense_kind — لكن فرع Cloudflare مختلف
+// معماريّاً: الـ Worker يحسب expense_kind (worker/src/expense-kind.ts)
+// ويرافقه worker/migrations/0015_expense_kind.sql، ومخطط Drift هنا
+// يعرّفه، ومدقق الهوية قبل الرفع يصنّف به المصروفات الراتبية. لذا
+// العقد على هذا الفرع: **العمود موجود** وbeforeOpen يضمن وجوده
+// (idempotent) لتغطية جهاز نفّذ حذفاً خاطئاً منقولاً سابقاً.
 //
 // تغطي:
 // 1. جدولا pending_links/orphan_quarantine يعملان عبر ORM في مخطط جديد
 //    + قيود الفريدية (entity, local_uuid).
-// 2. **لا عمود expense_kind في المخطط الجديد** (قرار المالك) — والترحيل 76
-//    ينظّفه وفهرسه من جهاز سبق له تشغيل الترحيل 75 القديم.
+// 2. عمود expense_kind موجود في المخطط الجديد (توافق Worker 0015)
+//    والتصنيف من expense_type يعمل أيضاً عبر classifier المشترك.
 // 3. الفهارس المرجعية §4.1 موجودة فعلياً في المخطط الجديد، وصيغ
 //    IF NOT EXISTS تُعيد إنشاءها بنجاح (تطابق أسماء الأعمدة الفعلية).
 // 4. حارس الفهرس الفريد للمرآة: لا يُفرض فوق تكرارات نشطة ولا تُحذف
@@ -82,49 +89,41 @@ Future<bool> _columnExists(AppDatabase db, String column) async {
   return (row.data['c'] as int? ?? 0) > 0;
 }
 
-/// محاكاة جهاز سبق له تشغيل الترحيل 75 القديم: إضافة العمود والفهرس
-/// اليدوياً ثم تنفيذ صيغ التنظيف نفسها التي ينفذها onUpgrade (from < 76).
-Future<void> _simulateLegacy75ThenCleanup(AppDatabase db) async {
-  await db.customStatement('ALTER TABLE expenses ADD COLUMN expense_kind TEXT');
-  await db.customStatement(
-    'CREATE INDEX IF NOT EXISTS idx_exp_kind_day '
-    'ON expenses (expense_kind, hotel_day_key)',
-  );
-  expect(await _columnExists(db, 'expense_kind'), isTrue);
-  expect(await _indexExists(db, 'idx_exp_kind_day'), isTrue);
+/// محاكاة جهاز نفّذ حذف العمود الخاطئ (المنقول من فرع الأداء سابقاً)
+/// ثم مرّ على beforeOpen الحالي: عبارة الضمان idempotent نفسها
+/// (ALTER TABLE ADD COLUMN داخل try/catch) تعيد العمود بلا مسّ للبيانات.
+Future<void> _simulateDroppedKindThenRepair(AppDatabase db) async {
+  await db.customStatement('ALTER TABLE expenses DROP COLUMN expense_kind');
+  await db.customStatement('DROP INDEX IF EXISTS idx_exp_kind_day');
+  expect(await _columnExists(db, 'expense_kind'), isFalse);
 
-  // نفس عبارات onUpgrade (from < 76) — الترتيب والفحص مطابقان
-  final kindCol = await db
-      .customSelect(
-        "SELECT COUNT(*) AS c FROM pragma_table_info('expenses') "
-        "WHERE name = 'expense_kind'",
-      )
-      .getSingle();
-  if ((kindCol.data['c'] as int? ?? 0) > 0) {
-    for (final ddl in kExpenseKindCleanupStatements) {
-      try {
-        await db.customStatement(ddl);
-      } catch (_) {
-        // DROP COLUMN قد يفشل على SQLite قديمة — نفس تسامح الترحيل
-      }
-    }
+  // نفس عبارة beforeOpen — الترتيب والتسامح مطابقان
+  try {
+    await db.customStatement(
+      'ALTER TABLE expenses ADD COLUMN expense_kind TEXT',
+    );
+  } catch (_) {
+    // العمود موجود أصلاً — لا شيء لإضافته (نفس تسامح beforeOpen).
   }
+  expect(await _columnExists(db, 'expense_kind'), isTrue);
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('migration 75/76: fresh schema (§4.1)', () {
-    test('1. لا عمود expense_kind في المخطط الجديد (قرار المالك) '
-        'والتصنيف من expense_type', () async {
+    test('1. عمود expense_kind موجود في المخطط الجديد (توافق Worker 0015) '
+        'والتصنيف من expense_type يعمل أيضاً', () async {
       final db = _db();
       addTearDown(db.close);
 
-      expect(await _columnExists(db, 'expense_kind'), isFalse);
+      // ✅ عقد Cloudflare: العمود جزء من المخطط (Drift) ويضمنه beforeOpen
+      // — الـ Worker يحسبه (0015) ومدقق الهوية يصنّف به.
+      expect(await _columnExists(db, 'expense_kind'), isTrue);
       expect(await _columnExists(db, 'expense_type'), isTrue);
 
       // التصنيف الراتبي يعمل من نص expense_type عبر classifier المشترك
-      // (SalaryExpenseClassifier) — ليس من عمود مكرر.
+      // (SalaryExpenseClassifier) — كطبقة توافق محلية بجانب العمود.
       final id = await _insertExpense(
         db,
         localUuid: 'exp-75-1',
@@ -224,9 +223,9 @@ void main() {
     });
   });
 
-  group('migration 76: expense_kind cleanup', () {
+  group('migration 76: expense_kind ensure (عقد Cloudflare)', () {
     test(
-      '4. جهاز تشغّل 75 القديم: العمود والفهرس يُنظّفان بلا مسّ للبيانات',
+      '4. جهاز حُذف فيه العمود (نقل خاطئ سابق): الضمان يعيده بلا مسّ للبيانات',
       () async {
         final db = _db();
         addTearDown(db.close);
@@ -246,12 +245,13 @@ void main() {
             )
             .getSingle();
 
-        await _simulateLegacy75ThenCleanup(db);
+        await _simulateDroppedKindThenRepair(db);
 
-        expect(await _columnExists(db, 'expense_kind'), isFalse);
+        expect(await _columnExists(db, 'expense_kind'), isTrue);
+        // فهرس التصنيف القديم من ترحيل 75 المعياري لا وجود له هنا
         expect(await _indexExists(db, 'idx_exp_kind_day'), isFalse);
 
-        // بيانات المصروف سليمة — التنظيف بنيوي فقط (لا version/lastModified)
+        // بيانات المصروف سليمة — الضمان بنيوي فقط (لا version/lastModified)
         final after = await db
             .customSelect(
               'SELECT * FROM expenses WHERE id = ?',
@@ -273,17 +273,29 @@ void main() {
       },
     );
 
-    test('5. جهاز نظيف (أنشأ القاعدة عند v76): التنظيف يتجاوز بأمان', () async {
-      final db = _db();
-      addTearDown(db.close);
+    test(
+      '5. جهاز نظيف: عبارة الضمان idempotent — تتخطى العمود الموجود بأمان',
+      () async {
+        final db = _db();
+        addTearDown(db.close);
 
-      expect(await _columnExists(db, 'expense_kind'), isFalse);
+        expect(await _columnExists(db, 'expense_kind'), isTrue);
 
-      // تنفيذ الصيغ مباشرة — DROP INDEX IF EXISTS يتجاوز، وDROP COLUMN
-      // لن يُنفّذ أصلاً لأن فحص وجود العمود يسبقه في onUpgrade.
-      await db.customStatement(kExpenseKindCleanupStatements.first);
-      expect(await _columnExists(db, 'expense_kind'), isFalse);
-    });
+        // تنفيذ الصيغة مباشرة — ALTER على عمود موجود يجب أن تفشل بـ
+        // duplicate column ويُلتقط بنفس تسامح beforeOpen؛ العمود يبقى
+        // كما هو بلا أي أثر جانبي.
+        var threw = false;
+        try {
+          await db.customStatement(
+            'ALTER TABLE expenses ADD COLUMN expense_kind TEXT',
+          );
+        } catch (_) {
+          threw = true; // duplicate column — نفس تسامح beforeOpen
+        }
+        expect(threw, isTrue, reason: 'ALTER على عمود موجود يجب أن تفشل');
+        expect(await _columnExists(db, 'expense_kind'), isTrue);
+      },
+    );
   });
 
   group('migration 75: §4.1 indexes', () {
