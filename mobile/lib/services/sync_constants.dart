@@ -125,13 +125,6 @@ class SyncConstants {
     milliseconds: 1000,
   );
 
-  /// الفترة الزمنية الدنيا بين سحبين تلقائيين عند فتح التطبيق
-  /// إذا مرت أقل من هذه المدة منذ آخر سحب تلقائي، يتم تخطي السحب
-  static const Duration appOpenSyncInterval = Duration(hours: 1);
-
-  /// مفتاح SharedPreferences لحفظ وقت آخر سحب تلقائي عند فتح التطبيق
-  static const String lastAppOpenPullKey = 'last_app_open_pull_epoch_ms';
-
   /// ✅ (2026-08-30) حارس مركزي: الفاصل الأدنى بين دورتي سحب من أي مدخل
   /// (شاشة/جلسة/زر/مؤقت). يُقاس من **وقت الجهاز لآخر مزامنة مكتملة**
   /// (appwrite_last_sync_time) — وليس من lastPullTs لأنه أقصى $updatedAt

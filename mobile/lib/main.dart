@@ -742,7 +742,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             final prefs = await SharedPreferences.getInstance();
             return prefs.getString('appwrite_device_id');
           },
-          syncManager: ref.read(appwrite.appwriteSyncManagerProvider),
         );
         // لا تُضاف بيانات تجريبية تلقائياً؛ تبدأ قاعدة الإنتاج فارغة.
         // ✅ إصلاح hotelDayKey القديم (14:00 → 14:01) لجميع الجداول

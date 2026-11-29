@@ -200,6 +200,21 @@ class AppwriteSyncManager {
       'appwrite_last_successful_pull_time';
   static const Duration foregroundPullInterval = Duration(hours: 1);
 
+  /// Reads the persisted completion time as epoch milliseconds.
+  static int? readLastSuccessfulPullEpoch(SharedPreferences preferences) =>
+      preferences.getInt(lastSuccessfulPullPreferenceKey);
+
+  /// Persists a completed pull time as epoch milliseconds (not an attempt time).
+  static Future<void> saveLastSuccessfulPullTime(
+    SharedPreferences preferences,
+    DateTime completedAt,
+  ) async {
+    await preferences.setInt(
+      lastSuccessfulPullPreferenceKey,
+      completedAt.millisecondsSinceEpoch,
+    );
+  }
+
   /// True when no fully successful pull is recorded, or the interval elapsed.
   /// A future timestamp (for example, after a device clock correction) is
   /// treated as due rather than suppressing pulls indefinitely.
@@ -7619,9 +7634,14 @@ class AppwriteSyncManager {
   Future<bool> _pullOnForegroundIfDue() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final lastSuccessfulPullEpoch = prefs.getInt(
-        lastSuccessfulPullPreferenceKey,
-      );
+      if (!(prefs.getBool('appwrite_sync_enabled') ?? true)) {
+        _logger.info(
+          'Foreground Appwrite pull skipped because sync is disabled in settings',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+      final lastSuccessfulPullEpoch = readLastSuccessfulPullEpoch(prefs);
       final now = DateTime.now();
       if (!isForegroundPullDue(
         lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
@@ -7777,10 +7797,7 @@ class AppwriteSyncManager {
         );
         if (outcome.succeeded) {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt(
-            lastSuccessfulPullPreferenceKey,
-            DateTime.now().millisecondsSinceEpoch,
-          );
+          await saveLastSuccessfulPullTime(prefs, DateTime.now());
         }
         return outcome;
       } catch (e, stackTrace) {

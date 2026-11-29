@@ -1,7 +1,43 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('Appwrite successful pull timestamp persistence', () {
+    test(
+      'stores and reads epoch milliseconds after preferences reload',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final preferences = await SharedPreferences.getInstance();
+        final completedAt = DateTime.utc(2026, 11, 29, 12, 34, 56, 789);
+
+        expect(
+          AppwriteSyncManager.readLastSuccessfulPullEpoch(preferences),
+          isNull,
+        );
+        await AppwriteSyncManager.saveLastSuccessfulPullTime(
+          preferences,
+          completedAt,
+        );
+
+        await preferences.reload();
+        final reloadedPreferences = await SharedPreferences.getInstance();
+        expect(
+          reloadedPreferences.getInt(
+            AppwriteSyncManager.lastSuccessfulPullPreferenceKey,
+          ),
+          completedAt.millisecondsSinceEpoch,
+        );
+        expect(
+          AppwriteSyncManager.readLastSuccessfulPullEpoch(reloadedPreferences),
+          completedAt.millisecondsSinceEpoch,
+        );
+      },
+    );
+  });
+
   group('Appwrite foreground pull interval', () {
     final now = DateTime.utc(2026, 11, 29, 12);
 

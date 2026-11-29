@@ -17,6 +17,7 @@ import '../../providers/auto_sync_engine_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
+import '../../services/appwrite_sync_manager.dart';
 import '../../services/local_db.dart' show DatabaseManager;
 import '../../services/sqlite_backup_restore.dart';
 import '../../services/sync/sync_gate.dart';
@@ -1335,7 +1336,8 @@ class _SettingsMaintenanceScreenState
                               'delta_sync_enabled',
                               'backup_mode',
                               'appwrite_last_delta_sync',
-                              'last_app_open_pull',
+                              AppwriteSyncManager
+                                  .lastSuccessfulPullPreferenceKey,
                               'device_id',
                               'appwrite_delta_device_id',
                             ];
