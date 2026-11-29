@@ -270,7 +270,7 @@ void main() {
       await db.delete(db.outbox).go();
 
       final live = await salaryRepo.listActive();
-      final result = await dedupeMirrorDuplicates(
+      final result = await dedupeMirrorDuplicatesInDb(
         db,
         withdrawals: live,
         fromHotelDay: date,
@@ -290,7 +290,7 @@ void main() {
       );
       await _expectBothStampsOnWire(
         rows.single,
-        why: 'dedupeMirrorDuplicates في تقرير السحوبات',
+        why: 'dedupeMirrorDuplicatesInDb في تقرير السحوبات',
       );
 
       // ومحلياً: السحوبات الباقية تحمل طابعين متساويين

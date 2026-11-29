@@ -3,7 +3,7 @@
 //
 //  تغطية SalaryMirrorMatcher (UUID references + legacy compatibility)
 //  ووظيفة التنظيف
-//  dedupeMirrorDuplicates في تقرير سحبيات الرواتب:
+//  dedupeMirrorDuplicatesInDb في تقرير سحبيات الرواتب:
 //
 //   • السحوبات التي تُحلّ لنفس مصروف حقيقي واحد → تُدمج
 //     (تبقى الأحدث تحديثاً فقط) مع حذف ناعم + مزامنة outbox.
@@ -162,7 +162,7 @@ Future<List<SalaryWithdrawal>> _reportRows(
 Future<MirrorDedupeResult> _runDedupe(
   AppDatabase db,
   List<SalaryWithdrawal> rows,
-) => dedupeMirrorDuplicates(
+) => dedupeMirrorDuplicatesInDb(
   db,
   withdrawals: rows,
   fromHotelDay: _fromDay,

@@ -21,6 +21,7 @@ void main() {
       AdapterRegistry.initialize(db);
       final repository = PaymentsRepository(db);
       const paymentDate = '2026-08-21T15:00:00.000Z';
+      final hotelDay = HotelTimeEngine.getHotelDayKeyFromIso(paymentDate);
 
       PaymentSessionContext.start(
         userId: 1,
@@ -68,7 +69,9 @@ void main() {
         const PaymentsCompanion(isVoided: Value(true)),
       );
 
-      final total = await repository.watchTotalByCurrentPaymentSession().first;
+      final total = await repository
+          .watchTotalByCurrentPaymentSession(hotelDay)
+          .first;
 
       expect(total, 100);
       expect(pendingId, greaterThan(0));
@@ -76,10 +79,13 @@ void main() {
   );
 
   test(
-    'current session total spans hotel-day boundary (no clip at 14:01)',
+    'current session total is scoped per hotel day (clip at 14:01)',
     () async {
-      // ✅ (2026-09-05) النوبة قد تعبر حد 14:01 فتتوزع استلاماتها على
-      // مفتاحي يوم فندقي — الإجمالي الصحيح «أثناء النوبة» = الكل.
+      // ✅ (مطابقة عقد watchTotalByCurrentPaymentSession(hotelDayKey))
+      // بطاقة «نوبتي الحالية» تعرض ما استُلم في الجلسة خلال اليوم
+      // الفندقي المعروض — النوبة العابرة لحد 14:01 تُقتطع عمداً عند
+      // حدود اليوم الفندقي: جزء 300 (13:00) يظهر في يومه الفندقي
+      // وجزء 450 (15:00) في يومه (نفس قرار اقتطاع بطاقات اليوم الفندقي).
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(() async {
         PaymentSessionContext.clear();
@@ -119,8 +125,14 @@ void main() {
         revenueType: 'room',
       );
 
-      final total = await repository.watchTotalByCurrentPaymentSession().first;
-      expect(total, 750);
+      final totalDayA = await repository
+          .watchTotalByCurrentPaymentSession(keyA)
+          .first;
+      final totalDayB = await repository
+          .watchTotalByCurrentPaymentSession(keyB)
+          .first;
+      expect(totalDayA, 300, reason: 'جزء النوبة قبل حد 14:01 يظهر في يومه');
+      expect(totalDayB, 450, reason: 'جزء النوبة بعد حد 14:01 يظهر في يومه');
     },
   );
 
