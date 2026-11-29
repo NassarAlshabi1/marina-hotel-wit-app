@@ -821,43 +821,19 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // refactor/performance-fixes-v2 — محرك السحب الموحد (checkpoints
         // لكل مجموعة) هو المسؤول عن انتظام السحب الآن.
 
-        // سحب البيانات عند فتح التطبيق — مع فحص ذكي (مرة كل ساعة)
+        // سحب عند فتح التطبيق فقط بعد فحص الاتصال، وبوابة تعتمد آخر سحب
+        // ناجح بالكامل (لا وقت المحاولة). يُطلق دون تعطيل متابعة الإقلاع.
         try {
-          final prefs = await SharedPreferences.getInstance();
-          final lastPullEpochMs = prefs.getInt(
-            SyncConstants.lastAppOpenPullKey,
-          );
-          bool shouldSync = true;
-
-          if (lastPullEpochMs != null) {
-            final lastPull = DateTime.fromMillisecondsSinceEpoch(
-              lastPullEpochMs,
-            );
-            final elapsed = DateTime.now().difference(lastPull);
-            if (elapsed < SyncConstants.appOpenSyncInterval) {
-              final remaining = SyncConstants.appOpenSyncInterval - elapsed;
-              dlog(
-                () =>
-                    '⏭️ تخطي المزامنة عند بدء التطبيق — مرت ${elapsed.inMinutes} دقيقة فقط '
-                    '(متبقي ${remaining.inMinutes} دقيقة)',
-              );
-              shouldSync = false;
-            }
-          }
-
-          if (shouldSync) {
-            dlog('📥 Pulling latest data from Appwrite on app start...');
-            // push + pull معاً — لا نرفع بدون سحب
-            await syncManager.sync();
-            // تسجيل وقت هذا السحب
-            await prefs.setInt(
-              SyncConstants.lastAppOpenPullKey,
-              DateTime.now().millisecondsSinceEpoch,
-            );
-            dlog('✅ Initial sync on app start completed');
+          final isOnline = await ConnectivityService.instance
+              .checkConnectivity();
+          if (isOnline) {
+            dlog('📥 Checking whether an Appwrite foreground pull is due...');
+            unawaited(syncManager.pullOnForegroundIfDue());
+          } else {
+            dlog('⏸️ Startup Appwrite pull skipped while offline');
           }
         } catch (e) {
-          dwarn(() => 'Initial sync on app start failed: $e');
+          dwarn(() => 'Startup Appwrite pull check failed: $e');
         }
 
         var deviceId = syncManager.currentDeviceId;

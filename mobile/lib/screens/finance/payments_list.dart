@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
@@ -480,7 +481,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     final methodColor = _getMethodColor(payment.paymentMethod as String);
     final methodIcon = _getMethodIcon(payment.paymentMethod as String);
     final revenueLabel = _getRevenueLabel(payment.revenueType as String);
-    final formattedDate = _formatDate(payment.paymentDate as String);
+    final formattedDate = _formatDate(payment);
     final isToday = _isToday(payment);
 
     return Card(
@@ -685,7 +686,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   void _showPaymentDetails(dynamic payment) {
     final methodColor = _getMethodColor(payment.paymentMethod as String);
     final revenueLabel = _getRevenueLabel(payment.revenueType as String);
-    final formattedDate = _formatDate(payment.paymentDate as String);
+    final formattedDate = _formatDate(payment);
     final isToday = _isToday(payment);
 
     showDialog<void>(
@@ -959,13 +960,14 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     }
   }
 
-  String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr);
-      return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return dateStr;
-    }
+  String _formatDate(dynamic payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey as String?,
+      paymentDate: payment.paymentDate as String,
+    );
+    return date == null
+        ? payment.paymentDate as String
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
   }
 
   bool _isToday(dynamic payment) {

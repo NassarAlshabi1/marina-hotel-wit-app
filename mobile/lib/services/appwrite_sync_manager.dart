@@ -215,6 +215,17 @@ class AppwriteSyncManager {
         now.difference(lastSuccessfulPull) >= foregroundPullInterval;
   }
 
+  /// Additional local safeguards before a foreground pull; the pull engine
+  /// repeats the Outbox and lock checks as the final source of truth.
+  static bool canAttemptForegroundPull({
+    required bool isOnline,
+    required bool syncInProgress,
+    required int undeliveredOutboxCount,
+  }) =>
+      isOnline &&
+      !syncInProgress &&
+      OutboxPullPolicy.canPull(undeliveredOutboxCount: undeliveredOutboxCount);
+
   factory AppwriteSyncManager({
     required AppwriteService appwriteService,
     required AppDatabase database,
@@ -7619,6 +7630,20 @@ class AppwriteSyncManager {
         _logger.info(
           'Foreground Appwrite pull skipped; last successful pull is less '
           'than one hour old',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+
+      final isOnline = await _hasNetworkConnection();
+      final pendingLocalChanges = await outboxDao.countUndeliveredToPrimary();
+      if (!canAttemptForegroundPull(
+        isOnline: isOnline,
+        syncInProgress: _currentStatus == SyncStatus.syncing,
+        undeliveredOutboxCount: pendingLocalChanges,
+      )) {
+        _logger.info(
+          'Foreground Appwrite pull skipped by connectivity, sync, or Outbox guard',
           tag: 'SYNC',
         );
         return true;

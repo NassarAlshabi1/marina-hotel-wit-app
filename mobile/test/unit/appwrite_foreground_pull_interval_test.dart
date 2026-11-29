@@ -37,6 +37,55 @@ void main() {
       );
     });
 
+    test('pulls when more than one hour has elapsed', () {
+      final lastPull = now.subtract(const Duration(hours: 1, minutes: 1));
+      expect(
+        AppwriteSyncManager.isForegroundPullDue(
+          lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      'does not attempt when offline, busy, or Outbox has pending changes',
+      () {
+        expect(
+          AppwriteSyncManager.canAttemptForegroundPull(
+            isOnline: false,
+            syncInProgress: false,
+            undeliveredOutboxCount: 0,
+          ),
+          isFalse,
+        );
+        expect(
+          AppwriteSyncManager.canAttemptForegroundPull(
+            isOnline: true,
+            syncInProgress: true,
+            undeliveredOutboxCount: 0,
+          ),
+          isFalse,
+        );
+        expect(
+          AppwriteSyncManager.canAttemptForegroundPull(
+            isOnline: true,
+            syncInProgress: false,
+            undeliveredOutboxCount: 1,
+          ),
+          isFalse,
+        );
+        expect(
+          AppwriteSyncManager.canAttemptForegroundPull(
+            isOnline: true,
+            syncInProgress: false,
+            undeliveredOutboxCount: 0,
+          ),
+          isTrue,
+        );
+      },
+    );
+
     test('pulls if the device clock moved behind the saved timestamp', () {
       final lastPull = now.add(const Duration(minutes: 1));
       expect(

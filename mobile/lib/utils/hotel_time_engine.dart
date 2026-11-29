@@ -187,6 +187,36 @@ class HotelTimeEngine {
     }
   }
 
+  /// Date/time for display: hotel-day calendar date plus the actual hotel-local
+  /// time at which the payment was received. The stored instant is unchanged.
+  static DateTime? paymentHotelDateTime({
+    required String? storedHotelDayKey,
+    required String paymentDate,
+  }) {
+    final hotelDayKey = resolvePaymentHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      paymentDate: paymentDate,
+    );
+    if (hotelDayKey == null) return null;
+    final hotelDay = DateTime.tryParse(hotelDayKey);
+    if (hotelDay == null) return null;
+    try {
+      final hotelTime = HotelTimezone.parseHotelDateTime(paymentDate);
+      return DateTime(
+        hotelDay.year,
+        hotelDay.month,
+        hotelDay.day,
+        hotelTime.hour,
+        hotelTime.minute,
+        hotelTime.second,
+        hotelTime.millisecond,
+        hotelTime.microsecond,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   // ═══════════════════════════════════════════════════════════════
   // حساب الليالي (المصدر الوحيد)
   // ═══════════════════════════════════════════════════════════════

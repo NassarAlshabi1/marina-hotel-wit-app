@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
@@ -153,7 +155,10 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   Widget _buildQuickStats(List<db.Payment> payments) {
     final today = DateTime.now();
     final hotelDay = HotelTimeEngine.getHotelDayKey();
-    final startOfMonth = DateTime(today.year, today.month);
+    final hotelDayDate = DateTime.tryParse(hotelDay) ?? today;
+    final hotelMonthPrefix =
+        '${hotelDayDate.year.toString().padLeft(4, '0')}-'
+        '${hotelDayDate.month.toString().padLeft(2, '0')}';
 
     // حساب المبالغ — الرصيد الفعلي: تُستثنى الدفعات الملغاة والمعلّقة
     // من كل الإحصاءات (نفس قاعدة المحرك الموحد والتقارير).
@@ -180,12 +185,11 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
 
     // مدفوعات هذا الشهر — على الدفعات الفعلية فقط
     final monthlyPayments = activePayments.where((p) {
-      try {
-        final date = DateTime.parse(p.paymentDate);
-        return date.isAfter(startOfMonth);
-      } catch (e) {
-        return false;
-      }
+      final paymentHotelDay = HotelTimeEngine.resolvePaymentHotelDayKey(
+        storedHotelDayKey: p.hotelDayKey,
+        paymentDate: p.paymentDate,
+      );
+      return paymentHotelDay?.startsWith(hotelMonthPrefix) ?? false;
     }).toList();
     final monthlyAmount = monthlyPayments.fold<double>(
       0,
@@ -309,6 +313,16 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     );
   }
 
+  String _formatPaymentDate(db.Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
+  }
+
   Widget _buildRecentPayments(List<db.Payment> payments) {
     // عرض مدفوعات اليوم الفندقي الحالي — الفعلية فقط (غير الملغاة/المعلّقة)
     final hotelDay = HotelTimeEngine.getHotelDayKey();
@@ -365,7 +379,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                   ),
                   title: Text(CurrencyFormatter.formatAmount(payment.amount)),
                   subtitle: Text(
-                    '${payment.paymentMethod} • ${payment.paymentDate}',
+                    '${payment.paymentMethod} • ${_formatPaymentDate(payment)}',
                   ),
                   trailing: payment.roomNumber != null
                       ? Chip(
@@ -686,7 +700,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (context, setDialogState) => Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: ui.TextDirection.rtl,
             child: AlertDialog(
               title: const Row(
                 children: [
