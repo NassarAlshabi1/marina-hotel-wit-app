@@ -250,7 +250,7 @@ void main() {
     await db.delete(db.cashTransactions).go();
     await db.delete(db.expenses).go();
     await db.delete(db.guestInfos).go();
-    await db.delete(db.blacklist).go();
+    await db.delete(db.blacklistEntries).go();
     await db.delete(db.shiftNotes).go();
     await db.delete(db.priceAdjustments).go();
     await db.delete(db.auditLogs).go();
@@ -343,7 +343,7 @@ void main() {
       goodDoc: _goodBlacklistDoc(),
       badDoc: _badBlacklistDoc(),
       goodRowExists: () async =>
-          (await (db.select(db.blacklist)
+          (await (db.select(db.blacklistEntries)
                     ..where((b) => b.localUuid.equals(_kGoodUuid))
                     ..limit(1))
                   .get())

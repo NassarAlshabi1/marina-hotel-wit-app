@@ -529,31 +529,11 @@ class BlacklistEntries extends Table with SyncFields {
   ];
 }
 
-class Blacklist extends Table with SyncFields {
-  IntColumn get id => integer().autoIncrement()();
-  TextColumn get name => text()();
-  TextColumn get nationality => text().nullable()();
-  TextColumn get nationalId => text().nullable()();
-  TextColumn get phone => text().nullable()();
-  TextColumn get reason => text().nullable()();
-  TextColumn get notes => text().nullable()();
-  TextColumn get reportedBy => text().withDefault(const Constant('police'))();
-  BoolColumn get active => boolean().withDefault(const Constant(true))();
-  // ✅ override لـ SyncFields.createdAt (نفس النوع) — يبطل تحذير annotate_overrides.
-  @override
-  IntColumn get createdAt => integer()();
-
-  List<Index> get indexes => [
-    Index(
-      'idx_blacklist_name',
-      'CREATE INDEX idx_blacklist_name ON blacklist (name)',
-    ),
-    Index(
-      'idx_blacklist_active',
-      'CREATE INDEX idx_blacklist_active ON blacklist (active)',
-    ),
-  ];
-}
+// ✅ (تصحيح نقل 2026-11-29) أُزيل كلاس Blacklist المكرر (جدول blacklist)
+// — جاء بالخطأ من فرع الأداء مع النقل. عقد فرع Cloudflare: الجدول المحلي
+// للقائمة السوداء هو blacklist_entries وحده (migration 73، مواءمة Android)
+// بينما اسم blacklist محجوز لجدول D1 فقط (عقد ENTITY_TABLES في الـ Worker،
+// وcloudflare_full_chain_contract يفحص حرفيّاً غيابه محلياً).
 
 @DataClassName('BookingNight')
 class BookingNights extends Table with SyncFields {

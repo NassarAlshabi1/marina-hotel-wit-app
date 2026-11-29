@@ -136,7 +136,7 @@ void main() {
     await db.delete(db.shiftNotes).go();
     // ✅ (migration 72) جدول القائمة السوداء المستقل يُنظَّف أيضاً —
     // UNIQUE(local_uuid) كان يفجّر الإدخال الثاني لـ bl-1 بين الاختبارات.
-    await db.delete(db.blacklist).go();
+    await db.delete(db.blacklistEntries).go();
     await db.delete(db.employees).go();
     fakeService.upsertedDocuments.clear();
     fakeService.upsertedBlacklist.clear();
@@ -393,12 +393,12 @@ void main() {
   // ═══════════════════════════════════════════════════════════════════════
   group('blacklist: رفع القائمة السوداء بلا حذف سحابي', () {
     // ✅ تحديث (2026-10-11) لمعمارية migration 72: الصف يُزرع في جدول
-    // blacklist المستقل بدل shift_notes بـ content JSON — نفس عقد الرفع:
+    // blacklist_entries المستقل بدل shift_notes بـ content JSON — نفس عقد الرفع:
     // upsert واحد بلا حذف سحابي، والمُلقٍ القديم يبقى أعمى عن الصف.
     Future<int> addBlacklistRow({String uuid = 'bl-1'}) => db
-        .into(db.blacklist)
+        .into(db.blacklistEntries)
         .insert(
-          BlacklistCompanion(
+          BlacklistEntriesCompanion(
             name: const d.Value('أورمو محمد'),
             nationality: const d.Value('EG'),
             nationalId: const d.Value('123'),
