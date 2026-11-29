@@ -1468,7 +1468,6 @@ class OrphanQuarantine extends Table {
     Bookings,
     BookingNotes,
     ShiftNotes,
-    Blacklist,
     BlacklistEntries,
     CustomListItems,
     Employees,
