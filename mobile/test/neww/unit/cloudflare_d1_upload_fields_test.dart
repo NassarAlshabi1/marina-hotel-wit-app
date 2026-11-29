@@ -36,6 +36,7 @@ import 'package:http/testing.dart';
 import 'package:marina_hotel_mobile/screens/settings/backup/tabs/cloudflare_d1_tab.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_d1_app_users_source.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_d1_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
 /// الخريطة المرجعية — اسم الحقل بصيغة Dart/Appwrite (camelCase) إلى اسم
@@ -447,15 +448,20 @@ void main() {
       expect(kAppwriteSyncedTables, isNotEmpty);
 
       final failures = <String>[];
-      for (final table in kAppwriteSyncedTables) {
-        final columns = await tableColumns(table);
+      for (final entity in kAppwriteSyncedTables) {
+        // ✅ (تكييف Cloudflare) اسم الكيان قد يختلف عن الجدول المحلي:
+        // blacklist → blacklist_entries (CloudflareConfig.entityToTable —
+        // migration 73) بينما اسم جدول D1 يبقى blacklist.
+        final localTable = CloudflareConfig.tableNameFor(entity) ?? entity;
+        final columns = await tableColumns(localTable);
 
         for (final entry in kExpectedSyncFieldMapping.entries) {
           final dartField = entry.key;
           final expectedColumn = entry.value;
           if (!columns.contains(expectedColumn)) {
             failures.add(
-              '$table: عمود "$expectedColumn" (من $dartField) غير موجود. '
+              '$entity ($localTable): عمود "$expectedColumn" '
+              '(من $dartField) غير موجود. '
               'الأعمدة الفعلية: ${columns.toList()..sort()}',
             );
           }
