@@ -849,7 +849,6 @@ void main() {
           db,
           empId,
           100,
-          foreignExpenseId: 962,
           expenseUuid: 'exp-eq-2',
           localUuid: 'sw-eq-2',
         );
@@ -936,7 +935,6 @@ void main() {
           db,
           empId,
           100,
-          foreignExpenseId: 962,
           localUuid: 'sw-amb-2',
         );
 

@@ -24,14 +24,14 @@
 import 'package:collection/collection.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_checkpoint_store.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_pull_service.dart';
 import 'package:marina_hotel_mobile/services/sync_core/unified_pull_engine.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 CloudflareDocument _doc(
   String id,
@@ -45,7 +45,6 @@ CloudflareDocument _doc(
     $databaseId: 'test_db',
     $createdAt: '2026-09-01T00:00:00.000Z',
     $updatedAt: updatedAt,
-    $permissions: const <String>[],
     data: data,
   );
 }
@@ -147,8 +146,8 @@ void main() {
         ')',
       );
       await db.customStatement(
-        "INSERT INTO legacy_checkpoints "
-        "(collection_name, last_pull_ts, full_sync_complete, updated_at) "
+        'INSERT INTO legacy_checkpoints '
+        '(collection_name, last_pull_ts, full_sync_complete, updated_at) '
         "VALUES ('booking_nights', 500, 1, 1)",
       );
 
@@ -188,7 +187,7 @@ void main() {
       expect(
         queries.where((q) => q.contains('orderAsc')).length,
         1,
-        reason: 'ترتيب \$id مطلوب في كل صفحة',
+        reason: r'ترتيب $id مطلوب في كل صفحة',
       );
       expect(
         queries
@@ -228,7 +227,7 @@ void main() {
           fetchPage: (queries) async {
             final cursor = queries
                 .where((q) => q.contains('cursorAfter'))
-                .map((q) => _cursorValueOf(q))
+                .map(_cursorValueOf)
                 .firstOrNull;
             fetchCursors.add(cursor);
             final start = cursor != null
@@ -264,7 +263,7 @@ void main() {
         expect(
           await checkpoints.getLastPullTs('booking_nights'),
           UnifiedPullEngine.updatedAtSecOf(
-            _doc('x', {}, updatedAt: '2026-09-21T10:00:00.000Z'),
+            _doc('x', {}),
           ),
         );
         expect(await checkpoints.isFullSyncComplete('booking_nights'), isTrue);
@@ -285,7 +284,7 @@ void main() {
           fetchCalls++;
           final cursor = queries
               .where((q) => q.contains('cursorAfter'))
-              .map((q) => _cursorValueOf(q))
+              .map(_cursorValueOf)
               .firstOrNull;
           lastSeenCursorInFetch = cursor;
           if (fetchCalls == failOnPage) {
@@ -390,7 +389,7 @@ void main() {
           await checkpoints.isFullSyncComplete('rooms'),
           isTrue,
           reason:
-              'commit الكلاسيكي: setLastPullTs(max \$updatedAt) يعلن '
+              r'commit الكلاسيكي: setLastPullTs(max $updatedAt) يعلن '
               'الاكتمال كما قبل التعديل',
         );
       },
@@ -451,7 +450,7 @@ void main() {
     });
 
     test('localId محلي مسموح', () async {
-      final id = await resolver.resolveBooking(localId: 3, fromRemote: false);
+      final id = await resolver.resolveBooking(localId: 3);
       expect(id, 3);
     });
 
@@ -483,10 +482,10 @@ String? _cursorValueOf(String query) {
 Future<void> _seedBookings(AppDatabase db) async {
   const now = 1700000000;
   await db.customStatement(
-    "INSERT INTO rooms (room_number, type, price, status, image_url, "
-    "cleaning_status, local_uuid, server_id, created_at, updated_at, "
-    "deleted_at, last_modified, created_at_epoch, last_modified_epoch, "
-    "version, origin, vector_clock, device_id, sync_timestamp) VALUES ("
+    'INSERT INTO rooms (room_number, type, price, status, image_url, '
+    'cleaning_status, local_uuid, server_id, created_at, updated_at, '
+    'deleted_at, last_modified, created_at_epoch, last_modified_epoch, '
+    'version, origin, vector_clock, device_id, sync_timestamp) VALUES ('
     "'101', 'standard', 100.0, 'available', NULL, 'clean', "
     "'room-uuid-1', NULL, $now, $now, NULL, $now, $now, $now, 1, "
     "'local', '{}', 'device-A', $now)",
@@ -494,11 +493,11 @@ Future<void> _seedBookings(AppDatabase db) async {
   Future<void> insertBooking(int id, String uuid, int? serverId) async {
     final sid = serverId?.toString() ?? 'NULL';
     await db.customStatement(
-      "INSERT INTO bookings (room_number, guest_name, guest_phone, "
-      "guest_nationality, checkin_date, status, local_uuid, server_booking_id, "
-      "created_at, updated_at, last_modified, created_at_epoch, "
-      "last_modified_epoch, version, origin, vector_clock, device_id, "
-      "sync_timestamp) VALUES ("
+      'INSERT INTO bookings (room_number, guest_name, guest_phone, '
+      'guest_nationality, checkin_date, status, local_uuid, server_booking_id, '
+      'created_at, updated_at, last_modified, created_at_epoch, '
+      'last_modified_epoch, version, origin, vector_clock, device_id, '
+      'sync_timestamp) VALUES ('
       "'101', 'Guest $id', '000$id', 'N/A', '2026-09-01 14:00:00', 'active', "
       "'$uuid', $sid, $now, $now, $now, $now, $now, 1, 'local', '{}', "
       "'device-A', $now)",

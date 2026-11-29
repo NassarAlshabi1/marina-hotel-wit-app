@@ -64,7 +64,6 @@ class PaymentUserHotelDaySummary {
   final int paymentCount;
 }
 
-
 /// ✅ (من فرع الأداء) ملخّص استلامات هوية مستخدم واحدة بحسب اليوم
 /// الفندقي — يستخدمه مسار إيصالات الورديات السحابي.
 class PaymentShiftSummary {
@@ -151,7 +150,6 @@ class PaymentsRepository {
         );
   }
 
-
   // ✅ (مطابقة بيانات المزامنة 2026-11-29 — إصلاح SQL من فرع الأداء)
   // طابع UTC منتهٍ بـ Z يُحوّل إلى +3 ساعات (توقيت عدن) قبل
   // المقارنة بحدود 14:01 الجدارية — بدونه كان الـ SQL الساذج يقارن
@@ -159,15 +157,15 @@ class PaymentsRepository {
   // مؤثرة. الطابع الجداري (بلا منطقة) يُقارن كما هو.
   String _hotelDayPaymentPredicate() =>
       "(hotel_day_key = ? OR ((hotel_day_key IS NULL OR TRIM(hotel_day_key) = '') "
-      "AND ((LENGTH(TRIM(payment_date)) <= 10 "
-      "AND SUBSTR(TRIM(payment_date), 1, 10) = ?) "
-      "OR (LENGTH(TRIM(payment_date)) > 10 "
-      "AND (CASE "
+      'AND ((LENGTH(TRIM(payment_date)) <= 10 '
+      'AND SUBSTR(TRIM(payment_date), 1, 10) = ?) '
+      'OR (LENGTH(TRIM(payment_date)) > 10 '
+      'AND (CASE '
       "WHEN TRIM(payment_date) GLOB '*Z' "
       "OR TRIM(payment_date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
       "THEN datetime(replace(TRIM(payment_date), ' ', 'T'), '+3 hours') "
       "ELSE datetime(replace(TRIM(payment_date), ' ', 'T')) END) >= datetime(?) "
-      "AND (CASE "
+      'AND (CASE '
       "WHEN TRIM(payment_date) GLOB '*Z' "
       "OR TRIM(payment_date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
       "THEN datetime(replace(TRIM(payment_date), ' ', 'T'), '+3 hours') "
@@ -420,10 +418,9 @@ class PaymentsRepository {
     int bookingLocalId, {
     String? bookingUuid,
   }) {
-    final bookingStream =
-        (db.select(
-              db.bookings,
-            )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
+    final bookingStream = (db.select(
+      db.bookings,
+    )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
 
     return bookingStream.asyncExpand((booking) {
       // ✅ (فرع الأداء B7) هوية الحجز تُحل تلقائياً من صف الحجز —

@@ -8,13 +8,14 @@ import 'package:share_plus/share_plus.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../services/appwrite_logger.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../../utils/debug_log.dart';
 
 class CloudflareLogsScreen extends ConsumerStatefulWidget {
   const CloudflareLogsScreen({super.key});
 
   @override
-  ConsumerState<CloudflareLogsScreen> createState() => _AppwriteLogsScreenState();
+  ConsumerState<CloudflareLogsScreen> createState() =>
+      _AppwriteLogsScreenState();
 }
 
 class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {

@@ -45,7 +45,7 @@ void main() {
   /// → إجمالي الاستحقاق = 12 × 1000 = 12000 بشكل حتمي.
   Future<int> createEmployee() async {
     final now = DateTime.now();
-    final hire = DateTime(now.year - 1, now.month, 1);
+    final hire = DateTime(now.year - 1, now.month);
     final hireStr = '${hire.year}-${padded(hire.month)}-01';
     return db
         .into(db.employees)

@@ -209,7 +209,6 @@ class _AppwriteConnectionSettingsScreenState
                 : 'فشل اختبار الاتصال${error == null ? '' : ': $error'}',
           ),
           backgroundColor: success ? Colors.green : Colors.red,
-          duration: const Duration(seconds: 4),
         ),
       );
     } catch (e) {

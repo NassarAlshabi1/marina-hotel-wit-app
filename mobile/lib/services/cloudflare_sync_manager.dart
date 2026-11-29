@@ -20,6 +20,7 @@ import 'appwrite_models.dart' show AppwriteDevice;
 import 'booking_derived_fields_service.dart';
 import 'cloudflare_config.dart';
 import 'cloudflare_dual_run_service.dart';
+import 'cloudflare_legacy_document_sync.dart';
 import 'cloudflare_realtime_sync.dart';
 import 'daos/outbox_dao.dart';
 import 'hotel_day_key_fix_service.dart';
@@ -37,7 +38,6 @@ import 'sync_enums.dart';
 import 'sync_locks.dart';
 import 'vector_clock_service.dart';
 import 'worker_endpoints.dart';
-import 'cloudflare_legacy_document_sync.dart';
 
 // ✅ المرحلة 3: التنفيذ الكامل للـ Realtime في cloudflare_realtime_sync.dart
 // (WebSocket على SyncLockDO) — الاستيراد أعلاه + هذا الـ export يحفظان
@@ -414,6 +414,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   String? get initError => _initError;
   String? get lastError => _lastError;
   SyncStatus get currentStatus => _currentStatus;
+  @override
   String? get currentDeviceId => _deviceId;
 
   /// ✅ P0-B: هل اكتملت المزامنة الكاملة؟ (للـ UI ولفظ السلوك)
@@ -488,7 +489,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     _httpClient = httpClient;
     _token = token;
     _deviceId = deviceId ?? 'test-device';
-    setStaticDeviceId(_deviceId!);
+    setStaticDeviceId(_deviceId);
     _fullSyncCompleted = fullSyncCompleted;
     _timestampNormalizationDone = false;
     _lastPullCursor = lastPullCursor;
@@ -566,7 +567,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       _deviceId = _generateDeviceId();
       await prefs.setString('cf_device_id', _deviceId!);
     }
-    setStaticDeviceId(_deviceId!);
+    setStaticDeviceId(_deviceId);
 
     // ✅ (مطابقة بيانات المزامنة 2026-11-29) اربط هوية الجهاز بمحرك
     // السحب القديم — كسر تعادل LWW ونسبة سجلات التعارض كانتا تعملان

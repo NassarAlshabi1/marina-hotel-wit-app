@@ -200,7 +200,6 @@ void main() {
           localVectorClock: '{"device-A": 2, "device-B": 1}',
           entityName: 'bookings',
           localUuid: localUuid,
-          localData: null,
         ),
         throwsA(isA<StateError>()),
       );
@@ -289,7 +288,6 @@ void main() {
         localVectorClock: '{"device-A": 2}',
         entityName: 'bookings',
         localUuid: localUuid,
-        localData: null,
       );
 
       expect(
@@ -316,7 +314,6 @@ void main() {
           remoteUpdatedAtSec: 2000,
           entityName: 'bookings',
           localUuid: localUuid,
-          localData: null,
         );
 
         expect(

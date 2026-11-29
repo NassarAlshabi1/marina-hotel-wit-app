@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/sync/blacklist_timestamp_compat.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/sync/blacklist_timestamp_compat.dart';
 
 CloudflareDocument _doc(String id, {required Map<String, dynamic> data}) {
   return CloudflareDocument(
@@ -10,7 +10,6 @@ CloudflareDocument _doc(String id, {required Map<String, dynamic> data}) {
     $databaseId: 'test_db',
     $createdAt: '2026-11-26T00:00:00.000Z',
     $updatedAt: '2026-11-26T00:00:00.000Z',
-    $permissions: const <String>[],
     data: data,
   );
 }

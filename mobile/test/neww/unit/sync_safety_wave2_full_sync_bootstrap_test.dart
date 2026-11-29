@@ -127,9 +127,9 @@ void main() {
               'delta sync',
         );
         expect(
-          deltaQueries.first.toString(),
+          deltaQueries.first,
           contains(r'$updatedAt'),
-          reason: 'delta query يجب أن يفلتر بـ \$updatedAt',
+          reason: r'delta query يجب أن يفلتر بـ $updatedAt',
         );
       },
     );
@@ -488,7 +488,7 @@ void main() {
         // 4. دورة 3: يجب أن تستخدم delta sync الآن
         final deltaQueries = await pullService.buildDeltaQueries(2000);
         expect(deltaQueries, isNotEmpty);
-        expect(deltaQueries.first.toString(), contains(r'$updatedAt'));
+        expect(deltaQueries.first, contains(r'$updatedAt'));
       },
     );
 

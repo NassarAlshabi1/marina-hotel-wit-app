@@ -38,10 +38,12 @@ void main() {
               lastModified: d.Value(1),
             ),
           );
-      await db.customStatement('''INSERT INTO salary_withdrawals
+      await db.customStatement('''
+INSERT INTO salary_withdrawals
       (employee_id, employee_uuid, amount, withdraw_date, local_uuid, created_at, updated_at, last_modified, version, origin)
       VALUES (1, 'EMP-A', 100, '2026-10-01', 'SW-A', 1, 1, 1, 1, 'local')''');
-      await db.customStatement('''INSERT INTO salary_withdrawals
+      await db.customStatement('''
+INSERT INTO salary_withdrawals
       (employee_id, employee_uuid, amount, withdraw_date, local_uuid, created_at, updated_at, last_modified, version, origin)
       VALUES (1, 'EMP-B', 900, '2026-10-01', 'SW-B', 1, 1, 1, 1, 'local')''');
 

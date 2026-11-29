@@ -413,7 +413,7 @@ void main() {
           'isFullyPaid': true,
           'lastModified': 1,
         };
-        const refs = ResolveResult(bookingLocalId: null, lastModifiedEpoch: 1);
+        const refs = ResolveResult(lastModifiedEpoch: 1);
         final companion = adapter.fromJson(
           json,
           src: Source.appwrite,

@@ -326,7 +326,6 @@ void main() {
         localUuid: 'cyc-1',
         employeeId: emp2.id, // ❌ يشير لموظف آخر
         employeeUuid: emp.localUuid,
-        cycleKey: '2026-10',
       );
       await _insertWithdrawal(
         db,
@@ -660,7 +659,6 @@ void main() {
         localUuid: 'exp-t1',
         relatedId: emp.id,
         employeeUuid: emp.localUuid,
-        amount: 100,
       );
       await _insertWithdrawal(
         db,

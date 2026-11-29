@@ -132,7 +132,6 @@ class HotelDayKeyFixService {
 
   /// تشغيل الإصلاح (مرة واحدة فقط لكل جلسة)
   Future<void> runIfNeeded(AppDatabase db) async {
-
     dlog('🔧 HotelDayKeyFixService: بدء فحص وإصلاح hotelDayKey...');
 
     int totalFixed = 0;
@@ -382,7 +381,7 @@ class HotelDayKeyFixService {
           parsed.year.toString().padLeft(4, '0') != trimmed.substring(0, 4) ||
           parsed.month.toString().padLeft(2, '0') != trimmed.substring(5, 7) ||
           parsed.day.toString().padLeft(2, '0') != trimmed.substring(8, 10)) {
-        throw FormatException('invalid calendar date: \$trimmed');
+        throw const FormatException(r'invalid calendar date: $trimmed');
       }
       return HotelTimeEngine.getHotelDayKey(
         dateTime: DateTime(parsed.year, parsed.month, parsed.day, 14, 1),
@@ -393,7 +392,8 @@ class HotelDayKeyFixService {
         ? trimmed
         : trimmed.replaceFirst(' ', 'T');
     final parsed = DateTime.tryParse(normalized);
-    if (parsed == null) throw FormatException('invalid date/time: \$trimmed');
+    if (parsed == null)
+      throw const FormatException(r'invalid date/time: $trimmed');
     return HotelTimeEngine.getHotelDayKeyFromIso(normalized);
   }
 

@@ -13,59 +13,45 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
-import 'dart:io';
 
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
-import 'cloudflare_app_config.dart';
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
-import 'cloudflare_sync_manager.dart';
-import 'cloudflare_error_handler.dart';
-import 'secondary_cloudflare_service.dart';
+import '../utils/debug_log.dart';
+import '../utils/status_utils.dart';
+import '../utils/time.dart';
 import 'adapters/adapter_registry.dart';
+import 'adapters/debts_adapter.dart' show DebtsAdapter;
 import 'adapters/id_resolver.dart';
 import 'adapters/salary_withdrawals_adapter.dart';
 import 'adapters/source.dart';
 import 'appwrite_logger.dart';
-import 'appwrite_models.dart';
 import 'appwrite_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
+import 'cloudflare_app_config.dart';
+import 'cloudflare_error_handler.dart';
+import 'cloudflare_sdk_compat.dart';
+import 'cloudflare_service.dart';
+import 'cloudflare_sync_manager.dart';
 import 'crashlytics_service.dart';
-import 'hotel_day_key_fix_service.dart';
-import 'remote_change_notification_service.dart';
 import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
+import 'remote_change_notification_service.dart';
 import 'repositories/bookings_repository.dart';
 import 'repositories/rooms_repository.dart';
-import 'salary_fix_helper.dart';
-import 'salary_expense_classifier.dart';
+import 'sync/payload_mapper.dart';
 import 'sync_constants.dart';
 import 'sync_core/pending_links_service.dart';
 import 'sync_core/sync_checkpoint_store.dart';
 import 'sync_core/sync_pull_service.dart';
 import 'sync_core/unified_pull_engine.dart';
-import 'sync/payload_mapper.dart';
-import 'sync_guard.dart';
-import 'sync_pull_scope.dart';
 import 'sync_enums.dart';
-import '../utils/app_logger.dart';
-import '../utils/debug_log.dart';
-import '../utils/secure_storage.dart';
-import '../utils/status_utils.dart';
-import '../utils/time.dart';
-import '../utils/weak_device_optimizer.dart';
 
 /// محرك مزامنة المستندات القديم — يُطبَّق على CloudflareSyncManager.
 mixin CloudflareLegacyDocumentSync {
-
-
   // ─── حالة المحرك (تُهيأ عبر legacyInit) ───
   CloudflareService legacyCloudService = CloudflareService();
   AppDatabase? _legacyDb;
@@ -86,9 +72,9 @@ mixin CloudflareLegacyDocumentSync {
   bool _retryingPendingLinks = false;
   final PayloadMapper _payloadMapper = const PayloadMapper();
 
-  double _adaptiveBatchSize = 20;
-  SyncStatus _legacyCurrentStatus = SyncStatus.idle;
-  int _lastPullRecords = 0;
+  final double _adaptiveBatchSize = 20;
+  final SyncStatus _legacyCurrentStatus = SyncStatus.idle;
+  final int _lastPullRecords = 0;
   DateTime? _lastPullAt;
 
   /// ✅ (مطابقة بيانات المزامنة 2026-11-29) هوية الجهاز لمحرك السحب —
@@ -170,7 +156,7 @@ mixin CloudflareLegacyDocumentSync {
       if (decoded is! List) return <Map<String, dynamic>>[];
       return decoded
           .whereType<Map<String, dynamic>>()
-          .map((e) => Map<String, dynamic>.from(e))
+          .map(Map<String, dynamic>.from)
           .toList();
     } catch (e) {
       _logger.warning(
@@ -180,7 +166,6 @@ mixin CloudflareLegacyDocumentSync {
       return <Map<String, dynamic>>[];
     }
   }
-
 
   /// ✅ (مطابقة بيانات المزامنة 2026-11-29) ربط هوية الجهاز بمحرك السحب.
   ///
@@ -232,7 +217,7 @@ mixin CloudflareLegacyDocumentSync {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return trimmed;
     final compact = trimmed.replaceAll('-', '');
-    if (compact.length == 32 && !compact.contains(RegExp(r'[^0-9a-fA-F]'))) {
+    if (compact.length == 32 && !compact.contains(RegExp('[^0-9a-fA-F]'))) {
       return '${compact.substring(0, 8)}-${compact.substring(8, 12)}-'
               '${compact.substring(12, 16)}-${compact.substring(16, 20)}-'
               '${compact.substring(20)}'
@@ -457,7 +442,6 @@ mixin CloudflareLegacyDocumentSync {
       payload: mergedData,
       clientTs: clientTs,
       serverId: serverId,
-      source: 'local',
     );
     _logger.info(
       '📤 Enqueued 3-way merge result for cloud push: '
@@ -615,12 +599,10 @@ mixin CloudflareLegacyDocumentSync {
     ).toIso8601String();
     return CloudflareDocument(
       $id: row.localUuid,
-      $sequence: 0,
       $collectionId: row.entity,
       $databaseId: 'pending_links',
       $createdAt: ts,
       $updatedAt: ts,
-      $permissions: const [],
       data: data,
     );
   }
@@ -1016,20 +998,23 @@ mixin CloudflareLegacyDocumentSync {
       _syncBlacklist(documents);
 
   @visibleForTesting
-  Future<int> syncInventoryItemsForTesting(List<CloudflareDocument> documents) =>
-      _syncInventoryItems(documents);
+  Future<int> syncInventoryItemsForTesting(
+    List<CloudflareDocument> documents,
+  ) => _syncInventoryItems(documents);
 
   @visibleForTesting
   Future<int> syncShiftNotesForTesting(List<CloudflareDocument> documents) =>
       _syncShiftNotes(documents);
 
   @visibleForTesting
-  Future<int> syncCashTransactionsForTesting(List<CloudflareDocument> documents) =>
-      _syncCashTransactions(documents);
+  Future<int> syncCashTransactionsForTesting(
+    List<CloudflareDocument> documents,
+  ) => _syncCashTransactions(documents);
 
   @visibleForTesting
-  Future<int> syncPriceAdjustmentsForTesting(List<CloudflareDocument> documents) =>
-      _syncPriceAdjustments(documents);
+  Future<int> syncPriceAdjustmentsForTesting(
+    List<CloudflareDocument> documents,
+  ) => _syncPriceAdjustments(documents);
 
   @visibleForTesting
   Future<int> syncAuditLogsForTesting(List<CloudflareDocument> documents) =>
@@ -2010,7 +1995,7 @@ mixin CloudflareLegacyDocumentSync {
       // Duplicate copies are filtered before the apply loop, but still count
       // toward the server watermark so the checkpoint never falls behind.
       _extractUpdatedAtSec(doc);
-      final rawKey = (doc.data['localUuid']?.toString() ?? doc.$id);
+      final rawKey = doc.data['localUuid']?.toString() ?? doc.$id;
       final key = _canonicalDedupKey(rawKey);
       final prev = docsByUuid[key];
       if (prev == null) {
@@ -4035,8 +4020,9 @@ mixin CloudflareLegacyDocumentSync {
   /// وكل مسارات المُنشئ تعيينات حقول فقط (تم التحقق: CloudflareService
   /// المُنشئ فارغ، وcheckAndResolveConflict منطق CPU/DB بلا شبكة).
   @visibleForTesting
-  Future<int> applyBookingNightsForTesting(List<CloudflareDocument> documents) =>
-      _syncBookingNights(documents);
+  Future<int> applyBookingNightsForTesting(
+    List<CloudflareDocument> documents,
+  ) => _syncBookingNights(documents);
 
   Future<int> _syncBookingNights(List<CloudflareDocument> documents) async {
     if (documents.isEmpty) return 0;
@@ -4253,7 +4239,7 @@ mixin CloudflareLegacyDocumentSync {
           // تطبيق الدفعة سيؤدي إلى كتابة جزئية قبل رمي StateError لاحقاً.
           // أعد رمي التعارض فوراً كي لا تُستدعى _applyNightBatchEntries.
           if (e is StateError &&
-              e.message.toString().startsWith(
+              e.message.startsWith(
                 'conflicting booking_nights UUIDs for ',
               )) {
             rethrow;
@@ -4287,14 +4273,13 @@ mixin CloudflareLegacyDocumentSync {
     if (appliedNotifications.isNotEmpty) {
       try {
         for (final n in appliedNotifications) {
-          await RemoteChangeNotificationService.instance
-              .onRemoteRecordApplied(
-                entity: n.entity,
-                localUuid: n.localUuid,
-                remoteDeviceId: n.remoteDeviceId,
-                currentDeviceId: n.currentDeviceId,
-                lastModified: n.lastModified,
-              );
+          await RemoteChangeNotificationService.instance.onRemoteRecordApplied(
+            entity: n.entity,
+            localUuid: n.localUuid,
+            remoteDeviceId: n.remoteDeviceId,
+            currentDeviceId: n.currentDeviceId,
+            lastModified: n.lastModified,
+          );
         }
       } catch (e) {
         _logger.warning(
@@ -5069,7 +5054,6 @@ mixin CloudflareLegacyDocumentSync {
           data,
           existing?.timestamp,
           remoteUpdatedAtSec: _extractUpdatedAtSec(doc),
-          localVectorClock: null,
           entityName: 'audit_logs',
           localUuid: localUuid,
           // ✅ FIX: تمرير localData لتمكين SmartConflictResolver (3-way merge).
@@ -5290,7 +5274,9 @@ mixin CloudflareLegacyDocumentSync {
   /// سابقاً كان هذا الكيان موجوداً في مسار الدفع فقط (push) لكنه لم يكن
   /// يُسحب من Appwrite أبداً — فجوة معمارية مؤكدة. الآن يُسحب ضمن
   /// الدورة العادية عبر deltaQ (نفس نمط payment_voids و audit_logs).
-  Future<int> _syncSalaryCarryOverLogs(List<CloudflareDocument> documents) async {
+  Future<int> _syncSalaryCarryOverLogs(
+    List<CloudflareDocument> documents,
+  ) async {
     if (documents.isEmpty) return 0;
     var processed = 0;
     // ✅ (2026-11-03) درع فقدان صامت (تعميم عقد bookings — 724610cf):
@@ -5865,9 +5851,7 @@ mixin CloudflareLegacyDocumentSync {
       );
     }
   }
-
 }
-
 
 class _RemoteNewerResult {
   const _RemoteNewerResult({
@@ -5890,7 +5874,6 @@ class _RemoteNewerResult {
   bool get hasMerge => mergedData != null;
 }
 
-
 class _NightUpsertEntry {
   const _NightUpsertEntry({
     required this.localUuid,
@@ -5904,7 +5887,6 @@ class _NightUpsertEntry {
   final int? existingId;
   final Map<String, dynamic> remoteData;
 }
-
 
 enum _MirrorLinkOutcome {
   /// لا مطالبة أصلاً (سجل أقدم من الميزة أو نزعها حارس التحكيم —
@@ -5933,12 +5915,6 @@ enum _MirrorLinkOutcome {
 /// سجل إشعار تغيير بعيد مجمّع (نمط فرع الأداء) — يُفرَّغ عبر
 /// onRemoteRecordApplied فردياً على واجهة هذا الفرع.
 class _LegacyRemoteRecordApplied {
-  final String entity;
-  final String localUuid;
-  final String remoteDeviceId;
-  final String? currentDeviceId;
-  final int? lastModified;
-
   const _LegacyRemoteRecordApplied({
     required this.entity,
     required this.localUuid,
@@ -5946,4 +5922,9 @@ class _LegacyRemoteRecordApplied {
     required this.currentDeviceId,
     required this.lastModified,
   });
+  final String entity;
+  final String localUuid;
+  final String remoteDeviceId;
+  final String? currentDeviceId;
+  final int? lastModified;
 }

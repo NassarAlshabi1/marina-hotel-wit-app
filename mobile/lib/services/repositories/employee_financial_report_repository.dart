@@ -224,17 +224,14 @@ class EmployeeFinancialReportRepository {
           } else {
             withdrawalsTotal += m.amount;
           }
-          break;
         case 'deduction':
           deductionsTotal += m.amount;
-          break;
         case 'payment':
           if (m.category == 'تسديد سلفة نقدي') {
             repayCash += m.amount;
           } else {
             repayFromSalary += m.amount;
           }
-          break;
         default:
           break;
       }
@@ -361,9 +358,6 @@ class EmployeeFinancialReportRepository {
       reports.add(
         ExpenseMirrorMatchReport(
           expenseUuid: eu,
-          expenseType: null,
-          expenseAmount: null,
-          expenseEmployeeUuid: '',
           mirrorUuids: [w.localUuid],
           mirrorEmployeeUuids: [(w.employeeUuid ?? '').trim()],
           mirrorAmounts: [w.amount],
@@ -962,8 +956,8 @@ class EmployeeFinancialReportRepository {
     final directWithdrawalsTotal = withdrawals
         .where(
           (w) =>
-              ((w.expenseUuid ?? '').trim().isEmpty ||
-              !expenseUuidSet.contains((w.expenseUuid ?? '').trim())),
+              (w.expenseUuid ?? '').trim().isEmpty ||
+              !expenseUuidSet.contains((w.expenseUuid ?? '').trim()),
         )
         .fold<double>(0, (s, w) => s + w.amount);
     final reportTotal = perEmployee.values.fold<double>(

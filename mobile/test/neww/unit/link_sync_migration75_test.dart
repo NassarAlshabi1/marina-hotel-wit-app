@@ -70,7 +70,7 @@ Future<void> _runUuidLinkIndexStatements(AppDatabase db) async {
 Future<bool> _indexExists(AppDatabase db, String name) async {
   final row = await db
       .customSelect(
-        "SELECT COUNT(*) AS c FROM sqlite_master "
+        'SELECT COUNT(*) AS c FROM sqlite_master '
         "WHERE type = 'index' AND name = ?",
         variables: [d.Variable(name)],
       )
@@ -415,7 +415,7 @@ void main() {
         // محاكاة حارس onUpgrade (from < 75) — نفس عبارات SQL
         final uxRow = await db
             .customSelect(
-              "SELECT COUNT(*) AS c FROM sqlite_master "
+              'SELECT COUNT(*) AS c FROM sqlite_master '
               "WHERE type = 'index' "
               "AND name = 'ux_salary_withdrawals_expense_uuid_active'",
             )
@@ -536,7 +536,7 @@ void main() {
 
 /// استعلام التكرارات النشطة على رابط المرآة
 const String _migration75MirrorDuplicatesSql =
-    "SELECT expense_uuid, COUNT(*) AS c "
+    'SELECT expense_uuid, COUNT(*) AS c '
     'FROM salary_withdrawals '
     "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
     'AND deleted_at IS NULL '

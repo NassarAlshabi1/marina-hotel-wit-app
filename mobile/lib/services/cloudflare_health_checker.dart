@@ -1,11 +1,13 @@
 import 'dart:async';
-import 'cloudflare_sdk_compat.dart';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../utils/debug_log.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_config_manager.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'secondary_cloudflare_config.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// حالة كل وجهة من وجهات Appwrite
 enum EndpointHealth {
@@ -107,13 +109,12 @@ class AppwriteHealthState {
 /// الإصلاح: factory constructor يُرجع نفس الـ instance دائماً،
 /// مما يضمن أن main.dart و Riverpod يستخدمان نفس الـ object.
 class AppwriteHealthNotifier extends StateNotifier<AppwriteHealthState> {
+  /// Factory constructor يُرجع نفس الـ instance دائماً.
+  factory AppwriteHealthNotifier() => instance;
   AppwriteHealthNotifier._() : super(AppwriteHealthState.initial);
 
   /// Singleton instance — يُستخدم من main.dart و Riverpod provider.
   static final AppwriteHealthNotifier instance = AppwriteHealthNotifier._();
-
-  /// Factory constructor يُرجع نفس الـ instance دائماً.
-  factory AppwriteHealthNotifier() => instance;
 
   Timer? _checkTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;

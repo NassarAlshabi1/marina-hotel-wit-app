@@ -16,16 +16,15 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_schema_verifier.dart';
-import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
-import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/adapters/expenses_adapter.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/adapters/resolve_result.dart';
-import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/adapters/salary_withdrawals_adapter.dart';
+import 'package:marina_hotel_mobile/services/adapters/source.dart';
+import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_schema_verifier.dart';
+import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
 
 const _now = 1760000000; // epoch ثابت للاختبار
@@ -496,7 +495,7 @@ void main() {
 
     test('7. مواصفات مدقق المخطط تضم الخصائص السحابية الجديدة', () {
       final expensesSpec =
-          CloudflareSchemaVerifier.requiredCollections['expenses']!;
+          CloudflareSchemaVerifier.requiredCollections['expenses'];
       final expensesAttrs = (expensesSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])
@@ -504,7 +503,7 @@ void main() {
       expect(expensesAttrs, contains('withdrawalUuid'));
 
       final swSpec =
-          CloudflareSchemaVerifier.requiredCollections['salary_withdrawals']!;
+          CloudflareSchemaVerifier.requiredCollections['salary_withdrawals'];
       final swAttrs = (swSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])

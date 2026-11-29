@@ -1,6 +1,5 @@
-import 'cloudflare_sdk_compat.dart';
-
 import 'cloudflare_app_config.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
 import 'secondary_cloudflare_config.dart';
 
@@ -75,7 +74,8 @@ class GuestEntryDateBackfillService {
       final queries = <String>[
         CloudflareQuery.orderAsc(r'$id'),
         CloudflareQuery.limit(pageSize),
-        if (cursor != null && cursor.isNotEmpty) CloudflareQuery.cursorAfter(cursor),
+        if (cursor != null && cursor.isNotEmpty)
+          CloudflareQuery.cursorAfter(cursor),
       ];
       final documents = await _appwriteService.listDocumentsPage(
         collectionId: CloudflareAppConfig.guestInfosCollectionId,

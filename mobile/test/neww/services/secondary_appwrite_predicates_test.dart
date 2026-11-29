@@ -1,6 +1,6 @@
 // ignore_for_file: lines_longer_than_80_chars
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:marina_hotel_mobile/services/secondary_cloudflare_service.dart';
 
 /// اختبارات وحدوية لمصنّفات أخطاء upsert/delete في SecondaryCloudflareService
@@ -16,7 +16,9 @@ void main() {
   group('isNotFoundError', () {
     test('code 404 → true', () {
       expect(
-        SecondaryCloudflareService.isNotFoundError(CloudflareException('x', 404)),
+        SecondaryCloudflareService.isNotFoundError(
+          CloudflareException('x', 404),
+        ),
         isTrue,
       );
     });
@@ -228,7 +230,9 @@ void main() {
 
     test('canonical ثم alt: يعودان لنفس زوج الصيغتين (ذهاب وإياب)', () {
       const dashless = 'a30690998e9c4291991e6aeb60730d17';
-      final canonical = SecondaryCloudflareService.canonicalDocumentId(dashless);
+      final canonical = SecondaryCloudflareService.canonicalDocumentId(
+        dashless,
+      );
       expect(canonical.contains('-'), isTrue);
       // الصيغة البديلة للمعرّف القانوني تعود إلى الصيغة القديمة بدون شرطات.
       expect(SecondaryCloudflareService.altDocumentId(canonical), dashless);

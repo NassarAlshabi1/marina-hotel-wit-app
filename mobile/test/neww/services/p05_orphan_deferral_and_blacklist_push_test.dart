@@ -23,13 +23,13 @@ import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 /// CloudflareService مُسجِّل بلا شبكة.
 ///
@@ -99,7 +99,6 @@ class _RecordingCloudflareService implements CloudflareService {
     $databaseId: 'marina',
     $createdAt: '2026-10-05T00:00:00.000Z',
     $updatedAt: '2026-10-05T00:00:00.000Z',
-    $permissions: const <String>[],
     data: data,
   );
 }
@@ -167,10 +166,6 @@ void main() {
         guestName: guest.guestName,
         nationality: guest.nationality,
         idNumber: guest.idNumber,
-        issueDate: '',
-        issuePlace: '',
-        governorate: '',
-        notes: '',
       );
 
       final batch = await outboxDao.takeBatch(5, sources: const ['local']);
@@ -371,7 +366,7 @@ void main() {
         expect(pendingRow!.processingStatus, 'pending');
 
         // ✅ وصول الموظف (عبر المزامنة) ثم إعادة المحاولة → نجاح كامل.
-        await addEmployeeWithServerId(id: 42, uuid: 'uuid-42');
+        await addEmployeeWithServerId();
         final ok = await manager.processSalaryWithdrawalEntryForTesting(
           pendingRow,
         );

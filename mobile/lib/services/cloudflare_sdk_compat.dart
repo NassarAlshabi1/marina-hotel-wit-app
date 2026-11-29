@@ -24,11 +24,10 @@ import 'package:http/http.dart' as http;
 /// استثناء مكافئ لـ AppwriteException — نفس الوسائط الموضعية:
 /// `CloudflareException(message, code, type)`.
 class CloudflareException implements Exception {
+  CloudflareException([this.message, this.code, this.type]);
   String? message;
   int? code;
   String? type;
-
-  CloudflareException([this.message, this.code, this.type]);
 
   @override
   String toString() {
@@ -48,32 +47,21 @@ class CloudflareException implements Exception {
 
   /// هل الخطأ تعارض كتابة (409 / document_already_exists)؟
   bool get isConflict =>
-      code == 409 ||
-      type == 'document_already_exists' ||
-      type == 'conflict';
+      code == 409 || type == 'document_already_exists' || type == 'conflict';
 }
 
 /// مستند مكافئ لـ models.Document — يحمل نفس الحقول المسبوقة بـ $
 /// (بما فيها $sequence) وخريطة البيانات `data`.
 class CloudflareDocument {
-  final String $id;
-  final int $sequence;
-  final String $collectionId;
-  final String $databaseId;
-  final String $createdAt;
-  final String $updatedAt;
-  final List<String> $permissions;
-  final Map<String, dynamic> data;
-
   CloudflareDocument({
     required this.$id,
-    this.$sequence = 0,
     required this.$collectionId,
     required this.$databaseId,
     required this.$createdAt,
     required this.$updatedAt,
-    this.$permissions = const <String>[],
     required this.data,
+    this.$sequence = 0,
+    this.$permissions = const <String>[],
   });
 
   /// بناء مستند من خريطة JSON قادمة من الـ Worker — يُفصل حقول
@@ -107,19 +95,27 @@ class CloudflareDocument {
       data: docData,
     );
   }
+  final String $id;
+  final int $sequence;
+  final String $collectionId;
+  final String $databaseId;
+  final String $createdAt;
+  final String $updatedAt;
+  final List<String> $permissions;
+  final Map<String, dynamic> data;
 
   /// تمثيل JSON كامل (حقول النظام + البيانات) — الشكل الذي يُرسل
   /// ويُستقبل عبر REST الخاص بالـ Worker.
   Map<String, dynamic> toMap() => <String, dynamic>{
-        r'$id': $id,
-        r'$sequence': $sequence,
-        r'$collectionId': $collectionId,
-        r'$databaseId': $databaseId,
-        r'$createdAt': $createdAt,
-        r'$updatedAt': $updatedAt,
-        r'$permissions': $permissions,
-        ...data,
-      };
+    r'$id': $id,
+    r'$sequence': $sequence,
+    r'$collectionId': $collectionId,
+    r'$databaseId': $databaseId,
+    r'$createdAt': $createdAt,
+    r'$updatedAt': $updatedAt,
+    r'$permissions': $permissions,
+    ...data,
+  };
 
   @override
   String toString() => 'CloudflareDocument(${$id})';
@@ -127,10 +123,9 @@ class CloudflareDocument {
 
 /// قائمة مستندات مكافئة لـ models.DocumentList.
 class CloudflareDocumentList {
+  CloudflareDocumentList({required this.total, required this.documents});
   final int total;
   final List<CloudflareDocument> documents;
-
-  CloudflareDocumentList({required this.total, required this.documents});
 }
 
 /// بنّاؤو استعلامات مكافئون لـ Query في Appwrite SDK — ينتجون نفس
@@ -181,8 +176,7 @@ class CloudflareQuery {
     String attribute,
     Object start,
     Object end,
-  ) =>
-      _build('between', attribute: attribute, values: [start, end]);
+  ) => _build('between', attribute: attribute, values: [start, end]);
 
   static String startsWith(String attribute, String value) =>
       _build('startsWith', attribute: attribute, values: [value]);
@@ -214,14 +208,14 @@ class CloudflareQuery {
     // (فرع الأداء نجح بهذا الشكل ضد الـ SDK الحقيقي).
     return jsonEncode({
       'method': 'or',
-      'values': queries.map((q) => jsonDecode(q)).toList(),
+      'values': queries.map(jsonDecode).toList(),
     });
   }
 
   static String and(List<String> queries) {
     return jsonEncode({
       'method': 'and',
-      'queries': queries.map((q) => jsonDecode(q)).toList(),
+      'queries': queries.map(jsonDecode).toList(),
     });
   }
 }
@@ -267,9 +261,9 @@ class CloudflareClient {
       addHeader('X-Cloudflare-Key', devKey);
 
   Map<String, String> get effectiveHeaders => <String, String>{
-        'Content-Type': 'application/json',
-        ...headers,
-      };
+    'Content-Type': 'application/json',
+    ...headers,
+  };
 }
 
 /// طبقة قواعد البيانات المكافئة لـ Databases في Appwrite SDK —
@@ -280,16 +274,14 @@ class CloudflareClient {
 ///   PATCH  /api/documents/{documentId}
 ///   DELETE /api/documents/{documentId}
 class CloudflareDatabases {
-  final CloudflareClient client;
-
   CloudflareDatabases(this.client);
+  final CloudflareClient client;
 
   http.Client get _http => http.Client();
 
   Uri _uri(String path, [Map<String, String>? query]) =>
       Uri.parse('${client.endPoint}$path').replace(
-        queryParameters:
-            query == null || query.isEmpty ? null : query,
+        queryParameters: query == null || query.isEmpty ? null : query,
       );
 
   Never _throwForStatus(http.Response res) {
@@ -298,8 +290,8 @@ class CloudflareDatabases {
     try {
       final decoded = jsonDecode(res.body);
       if (decoded is Map<String, dynamic>) {
-        message =
-            (decoded['message'] ?? decoded['error'] ?? res.body).toString();
+        message = (decoded['message'] ?? decoded['error'] ?? res.body)
+            .toString();
         type = decoded['type']?.toString();
       }
     } catch (_) {
@@ -344,9 +336,11 @@ class CloudflareDatabases {
           ? ((decoded['total'] as num?)?.toInt() ?? docs.length)
           : docs.length,
       documents: docs
-          .map((d) => CloudflareDocument.fromMap(
-                Map<String, dynamic>.from(d as Map),
-              ))
+          .map(
+            (d) => CloudflareDocument.fromMap(
+              Map<String, dynamic>.from(d as Map),
+            ),
+          )
           .toList(),
     );
   }
@@ -374,8 +368,8 @@ class CloudflareDatabases {
   Future<CloudflareDocument> createDocument({
     required String databaseId,
     required String collectionId,
-    String? documentId,
     required Map<String, dynamic> data,
+    String? documentId,
     List<String>? permissions,
   }) async {
     final res = await _http.post(
@@ -435,7 +429,6 @@ class CloudflareDatabases {
     if (res.statusCode != 200 && res.statusCode != 204) _throwForStatus(res);
   }
 }
-
 
 /// ✅ حساب المستخدم — مكافئ Appwrite\Account لمسار Cloudflare.
 /// مسار Cloudflare يدير التفضيلات عبر Worker؛ التحديث المحلي no-op.

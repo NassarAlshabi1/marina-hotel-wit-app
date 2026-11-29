@@ -48,9 +48,9 @@ void main() {
   // يبدأ 2026-09-30 14:01، وبالتالي:
   //   • اللحظة 2026-10-04 10:00 = 4 ليالٍ بالضبط (30/9، 1/10، 2/10، 3/10)
   //   • اللحظة 2026-10-02 10:00 = ليلتان بالضبط (30/9، 1/10)
-  final checkin = DateTime(2026, 10, 1, 10, 0);
-  final fourNightsLater = DateTime(2026, 10, 4, 10, 0);
-  final afterTwoNights = DateTime(2026, 10, 2, 10, 0);
+  final checkin = DateTime(2026, 10, 1, 10);
+  final fourNightsLater = DateTime(2026, 10, 4, 10);
+  final afterTwoNights = DateTime(2026, 10, 2, 10);
 
   Future<Booking> fetchBooking(int id) =>
       (db.select(db.bookings)..where((b) => b.id.equals(id))).getSingle();
@@ -246,7 +246,7 @@ void main() {
         );
         expect(after.expectedNights, 4, reason: 'لا تمديد ولا ليالٍ إضافية');
         expect(
-          (await fetchNights(booking.id)),
+          await fetchNights(booking.id),
           hasLength(4),
           reason: 'لا سجلات ليالٍ وهمية',
         );
@@ -525,18 +525,18 @@ void main() {
           guestName: 'نزيل قديم',
           guestPhone: '0500000001',
           guestNationality: 'يمني',
-          checkinDate: DateTime(2026, 9, 1, 10, 0).toIso8601String(),
+          checkinDate: DateTime(2026, 9, 1, 10).toIso8601String(),
           status: 'نشط',
           expectedNights: 2,
         );
         final oldUuid = (await fetchBooking(oldId)).localUuid;
         await derivedService.refreshForBookingId(
           oldId,
-          now: DateTime(2026, 9, 2, 10, 0),
+          now: DateTime(2026, 9, 2, 10),
         );
         await bookingsRepo.update(
           oldId,
-          actualCheckout: DateTime(2026, 9, 2, 10, 0).toIso8601String(),
+          actualCheckout: DateTime(2026, 9, 2, 10).toIso8601String(),
         );
         expect(
           (await fetchBooking(oldId)).totalDueCached,
@@ -696,7 +696,6 @@ void main() {
           bookingLocalUuid: booking.localUuid,
           amount: 7000,
           type: AdjustmentType.surcharge,
-          mode: AdjustmentMode.perNight,
           effectiveHotelDay: '2026-09-30',
           reason: 'زيادة عادية من إدارة الضيوف',
           appliedBy: 'اختبار',

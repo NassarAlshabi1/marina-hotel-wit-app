@@ -6,12 +6,12 @@ void main() {
     // DateTime(2024, 1, 10, 10) with cutoff 14 → 10:00 is before 14:00
     // → subtract 14h → 2024-01-09 20:00 → dateToString → '2024-01-09'
     final t = DateTime(2024, 1, 10, 10);
-    expect(Time.hotelDayKey(now: t, cutoffHour: 14), '2024-01-09');
+    expect(Time.hotelDayKey(now: t), '2024-01-09');
 
     // DateTime(2024, 1, 10, 16) with cutoff 14 → 16:00 is after 14:00
     // → subtract 14h → 2024-01-10 02:00 → dateToString → '2024-01-10'
     final late = DateTime(2024, 1, 10, 16);
-    expect(Time.hotelDayKey(now: late, cutoffHour: 14), '2024-01-10');
+    expect(Time.hotelDayKey(now: late), '2024-01-10');
   });
 
   test('hotelDayKeyFromIso trims/normalizes and falls back on parse errors', () {
@@ -43,7 +43,7 @@ void main() {
       '2024-11-13T09:01:00',
     );
     expect(
-      Time.hotelDayEndIso('2024-11-13', cutoffHour: 14),
+      Time.hotelDayEndIso('2024-11-13'),
       '2024-11-14T14:01:00',
     );
   });
@@ -64,7 +64,7 @@ void main() {
     final checkin = DateTime(2024, 3, 1, 15);
     final checkout = DateTime(2024, 3, 2, 10);
     expect(
-      Time.nightsWithCutoff(checkin, checkout: checkout, cutoffHour: 14),
+      Time.nightsWithCutoff(checkin, checkout: checkout),
       1,
     );
 
@@ -79,7 +79,6 @@ void main() {
       Time.nightsWithCutoff(
         earlyCheckin,
         checkout: lateCheckout,
-        cutoffHour: 14,
       ),
       3,
     );
@@ -101,8 +100,6 @@ void main() {
       Time.nightsWithCutoff(
         checkin,
         checkout: checkout,
-        cutoffHour: 14,
-        cutoffMinute: 1,
       ),
       1,
       reason:
@@ -121,13 +118,11 @@ void main() {
     // duration = 24h = 86400s
     // nights = (86400 ~/ 86400) + 1 = 1 + 1 = 2
     final checkin = DateTime(2024, 3, 1, 15);
-    final checkout = DateTime(2024, 3, 2, 14, 1, 0);
+    final checkout = DateTime(2024, 3, 2, 14, 1);
     expect(
       Time.nightsWithCutoff(
         checkin,
         checkout: checkout,
-        cutoffHour: 14,
-        cutoffMinute: 1,
       ),
       2,
       reason: '14:01:00 exactly crosses into next hotel day, adding a night',
@@ -143,8 +138,6 @@ void main() {
       Time.nightsWithCutoff(
         checkin,
         checkout: checkout,
-        cutoffHour: 14,
-        cutoffMinute: 1,
       ),
       2,
       reason: 'Any time >= 14:01:00 starts a new hotel day',
@@ -158,13 +151,11 @@ void main() {
       // Checkout at midnight (00:00) day 2 — well before 14:01
       // Hotel day started at day 1 14:01, ends at day 2 14:00:59
       final checkin = DateTime(2024, 3, 1, 15);
-      final checkout = DateTime(2024, 3, 2, 0, 0, 0);
+      final checkout = DateTime(2024, 3, 2);
       expect(
         Time.nightsWithCutoff(
           checkin,
           checkout: checkout,
-          cutoffHour: 14,
-          cutoffMinute: 1,
         ),
         1,
         reason: 'Midnight is within the hotel day (14:01 to next 14:00:59)',
@@ -176,13 +167,11 @@ void main() {
     // Checkin Dec 31 15:00
     // Checkout Jan 1 14:01 — exactly at cutoff, new year
     final checkin = DateTime(2023, 12, 31, 15);
-    final checkout = DateTime(2024, 1, 1, 14, 1, 0);
+    final checkout = DateTime(2024, 1, 1, 14, 1);
     expect(
       Time.nightsWithCutoff(
         checkin,
         checkout: checkout,
-        cutoffHour: 14,
-        cutoffMinute: 1,
       ),
       2,
       reason: 'Year transition at 14:01 boundary adds night',

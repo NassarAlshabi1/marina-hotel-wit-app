@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as drift;
 
 import '../local_db.dart';
+import 'unified_pull_engine.dart' show UnifiedPullEngine, CollectionPullTask;
 
 /// ✅ Unified Pull (2026-08-31): Checkpoint لكل مجموعة في جدول SQLite مخصص.
 ///

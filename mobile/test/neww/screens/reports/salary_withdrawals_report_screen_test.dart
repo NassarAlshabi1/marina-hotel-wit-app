@@ -121,10 +121,9 @@ void main() {
         amount: 100, // المبلغ القديم قبل التعديل
         reason: 'exp_962',
         expenseId: 962,
-        updatedAt: 1000,
       );
 
-      final expenses = [expense(id: 10, relatedId: 5, amount: 150)];
+      final expenses = [expense(id: 10, relatedId: 5)];
       final result = dedupeMirrorDuplicates([anchored, orphan], expenses);
 
       expect(result, hasLength(1));
@@ -143,7 +142,6 @@ void main() {
       amount: 100,
       reason: 'exp_962',
       expenseId: 962,
-      updatedAt: 1000,
     );
     final newer = sw(
       id: 2,
@@ -287,7 +285,7 @@ void main() {
   });
 
   test('سحبة بلا أي علامة مرآة (سجل يدوي قديم) تبقى كما هي', () {
-    final legacy = sw(id: 1, employeeId: 5, amount: 100, reason: null);
+    final legacy = sw(id: 1, employeeId: 5, amount: 100);
 
     final result = dedupeMirrorDuplicates([legacy], const []);
 
@@ -298,7 +296,7 @@ void main() {
   group('activeEmployeesForPicker — الكومبو يعرض النشطين فقط', () {
     test('النشط (نشط/active) يظهر، والمنتهية خدمتهم لا يظهرون', () {
       final employees = [
-        _emp(1, 'أحمد', status: 'نشط'),
+        _emp(1, 'أحمد'),
         _emp(2, 'سارة', status: 'active'),
         _emp(3, 'مفصول سابقاً', status: 'مفصول'),
         _emp(4, 'مستقيل سابقاً', status: 'استقالة'),
@@ -326,7 +324,7 @@ void main() {
 
     test('المجمد و«غير نشط» والحالة الفارغة لا تظهر — فقط نشط/active', () {
       final employees = [
-        _emp(1, 'أحمد', status: 'نشط'),
+        _emp(1, 'أحمد'),
         _emp(2, 'مجمد سابقاً', status: 'مجمد'),
         _emp(3, 'غير نشط', status: 'غير نشط'),
         _emp(4, 'حالة فارغة قديمة', status: ''),

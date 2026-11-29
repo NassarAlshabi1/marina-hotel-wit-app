@@ -183,7 +183,6 @@ void main() {
         storedExpectedNights: 2,
         checkin: checkin,
         plannedCheckout: plannedCheckout,
-        actualCheckout: null,
         now: nowA,
       );
 
@@ -200,8 +199,6 @@ void main() {
         status: 'نشط',
         storedExpectedNights: 0,
         checkin: checkin,
-        plannedCheckout: null,
-        actualCheckout: null,
         now: nowA,
       );
 
@@ -215,7 +212,6 @@ void main() {
         storedExpectedNights: 0,
         checkin: checkin,
         plannedCheckout: plannedCheckout,
-        actualCheckout: null,
         now: nowA,
       );
 
@@ -228,7 +224,6 @@ void main() {
         status: 'مكتمل',
         storedExpectedNights: 0,
         checkin: DateTime.tryParse('garbage'),
-        plannedCheckout: null,
         actualCheckout: actualCheckout,
         now: nowA,
       );
@@ -239,7 +234,6 @@ void main() {
         status: 'مكتمل',
         storedExpectedNights: 7,
         checkin: DateTime.tryParse('garbage'),
-        plannedCheckout: null,
         actualCheckout: actualCheckout,
         now: nowA,
       );
@@ -294,7 +288,7 @@ void main() {
 
     test('actualCheckout عند 14:01:00 → 4 ليالٍ للقيمتين', () async {
       final booking = await seedLegacyCheckedOut(
-        actual: DateTime(2024, 3, 4, 14, 1, 0),
+        actual: DateTime(2024, 3, 4, 14, 1),
       );
       final nights = listNights(booking, now: nowA);
 

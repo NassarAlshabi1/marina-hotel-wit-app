@@ -1,20 +1,22 @@
 import 'dart:convert';
 
-import 'cloudflare_sdk_compat.dart';
 import 'package:flutter/foundation.dart';
 
+import '../utils/debug_log.dart';
 import 'adapters/id_resolver.dart';
 import 'appwrite_cache_manager.dart';
+import 'appwrite_logger.dart';
+import 'appwrite_sync_utils.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_config_manager.dart';
 import 'cloudflare_error_handler.dart';
 import 'cloudflare_health_checker.dart';
-import 'appwrite_logger.dart';
 import 'cloudflare_network_helper.dart';
-import 'appwrite_sync_utils.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'secondary_cloudflare_config.dart';
 import 'sync/blacklist_timestamp_compat.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import 'sync_core/sync_pull_service.dart' show SyncPullService;
+import 'sync_core/unified_pull_engine.dart' show UnifiedPullEngine;
 
 /// خدمة Appwrite الأساسية - CRUD Operations
 class CloudflareService {
@@ -1888,12 +1890,10 @@ class CloudflareService {
       );
       return CloudflareDocument(
         $id: documentId,
-        $sequence: 0,
         $collectionId: collectionId,
         $databaseId: CloudflareConfigManager.databaseId,
         $createdAt: '',
         $updatedAt: '',
-        $permissions: const [],
         data: data,
       );
     }

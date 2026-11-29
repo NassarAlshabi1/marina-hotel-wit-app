@@ -105,7 +105,7 @@ void main() {
               localUuid: Value(debtUuid),
               bookingLocalId: Value(bookingId),
               guestName: const Value('أحمد'),
-              checkinDate: Value(DateTime(2024, 10, 1).toIso8601String()),
+              checkinDate: Value(DateTime(2024, 10).toIso8601String()),
               checkoutDate: Value(DateTime(2024, 10, 4).toIso8601String()),
               totalAmount: const Value(1200),
               paidAmount: const Value(0),
@@ -359,7 +359,7 @@ void main() {
       );
       final change = computation.changes.first;
       expect(change.clientTimestamp, greaterThan(1000000000000));
-      expect((change.data['created_at'] as int), greaterThan(1000000000000));
+      expect(change.data['created_at'] as int, greaterThan(1000000000000));
     });
 
     test('detects updates after mirror persistence', () async {
@@ -381,15 +381,17 @@ void main() {
           );
       final firstComputation = await deltaService.compute();
       await deltaService.persistMirror(firstComputation);
-      await (database.into(database.syncState)).insertOnConflictUpdate(
-        SyncStateCompanion(
-          id: const Value(1),
-          lastPushTs: Value(now),
-          lastServerTs: const Value(0),
-          lastPullTs: const Value(0),
-          isSyncing: const Value(0),
-        ),
-      );
+      await database
+          .into(database.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion(
+              id: const Value(1),
+              lastPushTs: Value(now),
+              lastServerTs: const Value(0),
+              lastPullTs: const Value(0),
+              isSyncing: const Value(0),
+            ),
+          );
       final updateTs = now + 100;
       await (database.update(
         database.rooms,
@@ -430,15 +432,17 @@ void main() {
           );
       final initial = await deltaService.compute();
       await deltaService.persistMirror(initial);
-      await (database.into(database.syncState)).insertOnConflictUpdate(
-        SyncStateCompanion(
-          id: const Value(1),
-          lastPushTs: Value(now),
-          lastServerTs: const Value(0),
-          lastPullTs: const Value(0),
-          isSyncing: const Value(0),
-        ),
-      );
+      await database
+          .into(database.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion(
+              id: const Value(1),
+              lastPushTs: Value(now),
+              lastServerTs: const Value(0),
+              lastPullTs: const Value(0),
+              isSyncing: const Value(0),
+            ),
+          );
       final deleteTs = now + 200;
       await (database.update(
         database.rooms,

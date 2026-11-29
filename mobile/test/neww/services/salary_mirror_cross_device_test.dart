@@ -38,7 +38,7 @@ void main() {
   /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط → استحقاق 12000 حتمي.
   Future<int> createEmployee() async {
     final now = DateTime.now();
-    final hire = DateTime(now.year - 1, now.month, 1);
+    final hire = DateTime(now.year - 1, now.month);
     final hireStr = '${hire.year}-${padded(hire.month)}-01';
     return db
         .into(db.employees)

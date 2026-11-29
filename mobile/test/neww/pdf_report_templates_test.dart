@@ -30,9 +30,6 @@ import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pdf/pdf.dart' show PdfPageFormat;
-import 'package:pdf/widgets.dart' as pw;
-
 import 'package:marina_hotel_mobile/src/pdf/enhanced_pdf_utils.dart';
 import 'package:marina_hotel_mobile/src/pdf/report_pdf_builder.dart';
 import 'package:marina_hotel_mobile/src/pdf/report_templates/debts_report_pdf.dart';
@@ -42,6 +39,8 @@ import 'package:marina_hotel_mobile/src/pdf/report_templates/income_expense_repo
 import 'package:marina_hotel_mobile/src/pdf/report_templates/inventory_report_pdf.dart';
 import 'package:marina_hotel_mobile/src/pdf/report_templates/payments_report_pdf.dart';
 import 'package:marina_hotel_mobile/src/pdf/report_templates/salary_withdrawals_report_pdf.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:pdf/widgets.dart' as pw;
 
 /// التقاطات Printing.sharePdf المُحاكاة.
 final List<({String filename, Uint8List bytes})> _sharedPdfs =
@@ -94,7 +93,7 @@ void main() {
     _mockPrintingPlugin();
   });
 
-  setUp(() => _sharedPdfs.clear());
+  setUp(_sharedPdfs.clear);
 
   /// تحقق موحّد: نتيجة واحدة صالحة تبدأ بـ %PDF وحجم معقول.
   void expectOneValidPdf({int minBytes = 2000}) {
@@ -114,7 +113,7 @@ void main() {
     expect(pdf.filename.endsWith('.pdf'), isTrue);
   }
 
-  final from = DateTime(2026, 10, 1);
+  final from = DateTime(2026, 10);
   final to = DateTime(2026, 10, 31);
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -548,7 +547,7 @@ void main() {
     test('اسم موظف يحوي / لا يكسر المسار', () {
       final name = ReportPdfBuilder.generateFileName('سحبيات راتب محمد/علي');
       expect(name, isNot(contains('/')));
-      expect(name, isNot(contains('\\')));
+      expect(name, isNot(contains(r'\')));
     });
 
     test('كل الأحرف المحظورة في أنظمة الملفات تُنقّى', () {

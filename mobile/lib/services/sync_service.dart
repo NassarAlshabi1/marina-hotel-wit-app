@@ -22,13 +22,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/repository_providers.dart';
 import '../utils/debug_log.dart';
 import 'appwrite_sync_manager.dart' hide SyncStatus;
-import 'local_db.dart';
-import 'daos/rooms_dao.dart';
 import 'daos/bookings_dao.dart';
 import 'daos/employees_dao.dart';
 import 'daos/expenses_dao.dart';
-import 'daos/payments_dao.dart';
 import 'daos/outbox_dao.dart';
+import 'daos/payments_dao.dart';
+import 'daos/rooms_dao.dart';
+import 'local_db.dart';
 import 'sync_enums.dart' as cf;
 
 /// مراحل دورة المزامنة اليدوية كما تستهلكها الواجهات القائمة.
@@ -38,11 +38,11 @@ class SyncService {
   // ✅ (من فرع الأداء) مُوصّلات DAO — يستخدمها محرك المزامنة القديم
   // المنقول (cloudflare_legacy_document_sync) واختبارات test/neww.
   SyncService(this.db)
-      : roomsDao = RoomsDao(db, OutboxDao(db)),
-        bookingsDao = BookingsDao(db, OutboxDao(db)),
-        employeesDao = EmployeesDao(db, OutboxDao(db)),
-        expensesDao = ExpensesDao(db, OutboxDao(db)),
-        paymentsDao = PaymentsDao(db, OutboxDao(db));
+    : roomsDao = RoomsDao(db, OutboxDao(db)),
+      bookingsDao = BookingsDao(db, OutboxDao(db)),
+      employeesDao = EmployeesDao(db, OutboxDao(db)),
+      expensesDao = ExpensesDao(db, OutboxDao(db)),
+      paymentsDao = PaymentsDao(db, OutboxDao(db));
 
   final AppDatabase db;
 

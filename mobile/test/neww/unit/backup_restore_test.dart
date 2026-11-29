@@ -10,13 +10,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
+import 'package:marina_hotel_mobile/services/backup_data_service.dart'
+    as bds
+    show BackupFormat;
 import 'package:marina_hotel_mobile/services/backup_serializers.dart';
 import 'package:marina_hotel_mobile/services/google_drive_backup_service.dart'
     show BackupFormat, BackupMetadata, GoogleDriveBackupService;
 import 'package:marina_hotel_mobile/services/local_backup_service.dart'
     hide BackupFormat;
-import 'package:marina_hotel_mobile/services/backup_data_service.dart'
-    as bds show BackupFormat;
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sqlite_backup_restore.dart';
 import 'package:path/path.dart' as p;
@@ -400,7 +401,7 @@ void main() {
         );
 
         // ✅ التحقق: الحجم أصغر من JSON الخام (ضغط فعال)
-        final compressedSize = (await File(backupPath).length());
+        final compressedSize = await File(backupPath).length();
         expect(
           compressedSize,
           lessThan(jsonBytes.length),
@@ -740,7 +741,7 @@ void main() {
 
       // ✅ التحقق من header (نفس المنطق في _restoreFromSqliteBackup)
       final bytes = await File(fakePath).readAsBytes();
-      bool isValidSqlite =
+      final bool isValidSqlite =
           bytes.length >= 16 &&
           bytes[0] == 0x53 && // 'S'
           bytes[1] == 0x51 && // 'Q'
@@ -766,7 +767,7 @@ void main() {
 
       // ✅ التحقق من header
       final bytes = await File(dbPath).readAsBytes();
-      bool isValidSqlite =
+      final bool isValidSqlite =
           bytes.length >= 16 &&
           bytes[0] == 0x53 && // 'S'
           bytes[1] == 0x51 && // 'Q'

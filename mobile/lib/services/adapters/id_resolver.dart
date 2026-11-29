@@ -4,6 +4,7 @@ import '../../utils/app_logger.dart';
 import '../local_db.dart';
 
 class IdResolver {
+  IdResolver(this.db);
 
   // ─────────────────────────────────────────────────────────────────────
   // ✅ Bulk Booking Index — إصلاح P0 لأداء سحب booking_nights.
@@ -60,7 +61,6 @@ class IdResolver {
     _bookingServerIdIndex = null;
   }
 
-  IdResolver(this.db);
   final AppDatabase db;
 
   /// يحوّل UUID إلى الصيغة القياسية (بالشرطات).

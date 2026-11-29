@@ -135,7 +135,7 @@ CloudflareD1Service serviceFor(FakeD1 fake) => CloudflareD1Service(
 /// pragma_table_info وapp_backup_meta غير المقتبسين).
 String? insertTableOf(String sql) {
   final m = RegExp(
-    r'(?:INSERT INTO|INSERT OR IGNORE INTO|INSERT OR REPLACE INTO|ALTER TABLE) "([a-z0-9_]+)"',
+    '(?:INSERT INTO|INSERT OR IGNORE INTO|INSERT OR REPLACE INTO|ALTER TABLE) "([a-z0-9_]+)"',
   ).firstMatch(sql);
   return m?.group(1);
 }

@@ -15,8 +15,8 @@
 import 'package:drift/drift.dart';
 
 import 'local_db.dart';
-import 'sync/payload_mapper.dart';
 import 'salary_expense_classifier.dart';
+import 'sync/payload_mapper.dart';
 
 class SalaryMirrorMatcher {
   SalaryMirrorMatcher._();
@@ -160,8 +160,6 @@ class SalaryMirrorMatcher {
   /// - المستوى 1: عمود expense_id الرقمي (محلي فقط).
   /// - المستوى 2: نمط reason=exp_N.
   static bool isMirrorOfReadExpense({
-    String? expenseUuid,
-    String? withdrawalLocalUuid,
     required int? expenseId,
     required String? reason,
     required double amount,
@@ -169,6 +167,8 @@ class SalaryMirrorMatcher {
     required String withdrawDate,
     required int employeeId,
     required Iterable<MirrorExpenseCandidate> expenses,
+    String? expenseUuid,
+    String? withdrawalLocalUuid,
   }) {
     // ── الحارس: السحوبات المباشرة الحقيقية ليست مرايا أبداً ──
     // يُنشئها زر «سحب راتب» في شاشة الموظفين بلا مصروف مقابل — نقد خرج
@@ -239,10 +239,10 @@ class SalaryMirrorMatcher {
   }
 
   static int? resolveLinkedExpenseId({
-    String? expenseUuid,
     required int? expenseId,
     required String? reason,
     required Iterable<MirrorExpenseCandidate> expenses,
+    String? expenseUuid,
   }) {
     final rawReason = (reason ?? '').trim();
     if (rawReason.startsWith('direct_withdrawal_')) return null;
@@ -278,6 +278,7 @@ class SalaryMirrorMatcher {
     }
     return null;
   }
+
   static bool _sameDay(
     MirrorExpenseCandidate e,
     String? withdrawalHotelDayKey,
@@ -295,6 +296,17 @@ class SalaryMirrorMatcher {
 /// عن أنواع Drift. يستخدمه مسار سحوبات الرواتب وأداة تدقيق المرايا
 /// التاريخية (resolveLinkedExpenseId).
 class MirrorExpenseCandidate {
+  const MirrorExpenseCandidate({
+    required this.id,
+    required this.serverId,
+    required this.expenseType,
+    required this.amount,
+    required this.date,
+    required this.hotelDayKey,
+    required this.relatedId,
+    this.localUuid,
+    this.withdrawalUuid,
+  });
   final int id;
   final int? serverId;
   final String expenseType;
@@ -310,18 +322,6 @@ class MirrorExpenseCandidate {
   /// الختم العكسي: هوية المرآة المرتبطة بهذا المصروف
   /// (مصروف → سحبة). يُطابق ضد هوية السحبة في المستوى 0.
   final String? withdrawalUuid;
-
-  const MirrorExpenseCandidate({
-    required this.id,
-    required this.serverId,
-    required this.expenseType,
-    required this.amount,
-    required this.date,
-    required this.hotelDayKey,
-    required this.relatedId,
-    this.localUuid,
-    this.withdrawalUuid,
-  });
 
   /// مقارنة اليوم: hotelDayKey عند توفرهما، وإلا التاريخ التقويمي.
 }

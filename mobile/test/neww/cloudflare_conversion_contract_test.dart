@@ -51,9 +51,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_d1_identity_validator.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_d1_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_direct_api_service.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_d1_identity_validator.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/worker_endpoints.dart';
 import 'package:marina_hotel_mobile/utils/env.dart';
@@ -315,7 +315,7 @@ void main() {
         expect(WorkerEndpoints.builtin, isA<String>());
         expect(WorkerEndpoints.relay, isA<String>());
         expect(
-          CloudflareD1Config(
+          const CloudflareD1Config(
             accountId: kContractAccountId,
             databaseId: kContractDatabaseId,
             apiToken: kContractApiToken,
@@ -411,7 +411,7 @@ void main() {
       'probe(): توكن الحساب + سرد قواعد D1 + SELECT 1 عبر المسارات الصحيحة',
       () async {
         final client = _d1ProbeClient();
-        final config = CloudflareD1Config(
+        const config = CloudflareD1Config(
           accountId: CloudflareD1Settings.knownAccountId,
           databaseId: CloudflareD1Settings.knownDatabaseId,
           apiToken: kContractApiToken,
@@ -486,7 +486,7 @@ void main() {
       () async {
         final client = _cfatAccountTokenClient();
         final service = CloudflareDirectApiService(
-          CloudflareD1Config(
+          const CloudflareD1Config(
             accountId: '', // فارغ عمداً → يفرض الاكتشاف عبر GET /accounts
             databaseId: kContractDatabaseId,
             apiToken: kContractApiToken,
@@ -583,12 +583,12 @@ void main() {
     test(
       'خريطة الكيان → جدول D1: كلها snake_case مع استثناء القائمة السوداء',
       () {
-        final map = CloudflareConfig.entityToTable;
+        const map = CloudflareConfig.entityToTable;
         expect(map, isNotEmpty);
         for (final entry in map.entries) {
           expect(
             entry.value,
-            matches(RegExp('^[a-z0-9_]+\$')),
+            matches(RegExp(r'^[a-z0-9_]+$')),
             reason: '${entry.key} → ${entry.value}: اسم جدول غير snake_case',
           );
         }
@@ -600,7 +600,7 @@ void main() {
     );
 
     test('ترتيب الترحيل يحترم تبعيات FK — الآباء قبل الأبناء', () {
-      final order = CloudflareConfig.migrationOrder;
+      const order = CloudflareConfig.migrationOrder;
       expect(order.indexOf('rooms'), lessThan(order.indexOf('bookings')));
       expect(order.indexOf('bookings'), lessThan(order.indexOf('payments')));
       expect(

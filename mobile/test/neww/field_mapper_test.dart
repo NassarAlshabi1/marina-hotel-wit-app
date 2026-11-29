@@ -235,7 +235,7 @@ void main() {
         'localUuid': 'abc-123',
         'serverId': 5,
         'roomNumber': '101',
-        'createdAt': DateTime(2026, 1, 1),
+        'createdAt': DateTime(2026),
       };
 
       final php = FieldMapper.prepareForUpdate('rooms', flutter);

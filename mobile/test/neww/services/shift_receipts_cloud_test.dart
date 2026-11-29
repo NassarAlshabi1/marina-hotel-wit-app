@@ -8,8 +8,8 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/shift_receipts_cloud_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/shift_receipts_cloud_service.dart';
 
 CloudflareDocument _doc(String id, Map<String, dynamic> data) {
   return CloudflareDocument(
@@ -19,7 +19,6 @@ CloudflareDocument _doc(String id, Map<String, dynamic> data) {
     $databaseId: 'test_db',
     $createdAt: '2026-09-14T00:00:00.000Z',
     $updatedAt: '2026-09-14T00:00:00.000Z',
-    $permissions: const <String>[],
     data: data,
   );
 }
@@ -62,7 +61,7 @@ void main() {
   group('ShiftReceiptsCloudService.aggregatePayments', () {
     test('يجمع دفعات المستخدم نفسه في نفس الجلسة (500 ثم 1000 = 1500)', () {
       final docs = [
-        _doc('p1', _payment(amount: 500)),
+        _doc('p1', _payment()),
         _doc('p2', _payment(id: 'p2', amount: 1000)),
       ];
       final rows = ShiftReceiptsCloudService.aggregatePayments(docs);
@@ -75,7 +74,7 @@ void main() {
 
     test('يجمع كل جلسات اليوم الفندقي للمستخدم نفسه في سطر واحد', () {
       final docs = [
-        _doc('p1', _payment(amount: 500)),
+        _doc('p1', _payment()),
         _doc('p2', _payment(id: 'p2', amount: 700, sessionUuid: 'sess-2')),
         _doc('p3', _payment(id: 'p3', amount: 300, sessionUuid: 'sess-3')),
       ];

@@ -183,8 +183,8 @@ void main() {
             ..where((employee) => employee.id.equals(employeeId)))
           .write(const EmployeesCompanion(deletedAt: d.Value(2000)));
 
-      final from = DateTime(2026, 1, 1);
-      final to = DateTime(2026, 2, 1);
+      final from = DateTime(2026);
+      final to = DateTime(2026, 2);
       final account = await reports.buildEmployeeAccountStatement(
         employeeUuid: employeeUuid,
         fromDate: from,

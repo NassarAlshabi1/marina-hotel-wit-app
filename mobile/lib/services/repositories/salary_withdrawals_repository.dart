@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/app_logger.dart';
 import '../../utils/expense_reason_matcher.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/app_logger.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../adapters/source.dart';
-import '../daos/outbox_dao.dart';
 import '../appwrite_sync_manager.dart';
+import '../daos/outbox_dao.dart';
 import '../local_db.dart';
 import '../telegram/telegram_notification_service.dart';
 import '../telegram/whatsapp_notification_service.dart';
@@ -877,7 +877,7 @@ class SalaryWithdrawalsRepository {
     int? employeeId,
     String? employeeUuid,
   }) async {
-    List<SalaryWithdrawal> toDelete = [];
+    final List<SalaryWithdrawal> toDelete = [];
     bool containsId(int id) => toDelete.any((x) => x.id == id);
 
     // الطريقة 0 (هوية العملية): الرابط الدائم سحبة↔مصروف (هجرة 68).

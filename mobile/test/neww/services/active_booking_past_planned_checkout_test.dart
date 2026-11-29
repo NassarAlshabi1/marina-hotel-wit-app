@@ -46,7 +46,6 @@ void main() {
       checkinDate: checkin.toIso8601String(),
       checkoutDate: plannedCheckout.toIso8601String(),
       status: 'نشط',
-      expectedNights: 1,
     );
     return (db.select(db.bookings)..where((b) => b.id.equals(id))).getSingle();
   }

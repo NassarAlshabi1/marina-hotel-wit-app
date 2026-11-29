@@ -2,10 +2,10 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// ✅ (2026-09-19) اختبارات فجوة employee_uuid — Migration 67 وسلوك الإنشاء:
 ///
@@ -33,7 +33,7 @@ void main() {
   });
 
   Future<int> insertEmployee(String name, String uuid) async {
-    return await (db
+    return db
         .into(db.employees)
         .insert(
           EmployeesCompanion.insert(
@@ -45,7 +45,7 @@ void main() {
             updatedAt: 1,
             lastModified: 1,
           ),
-        ));
+        );
   }
 
   group('Migration 67 — أعمدة employee_uuid', () {
@@ -89,11 +89,11 @@ void main() {
 
       // سحبة مباشرة قديمة: employee_uuid فارغ والمعرف مضمّن في reason
       await db.customStatement(
-        "INSERT INTO salary_withdrawals "
-        "(local_uuid, employee_id, amount, withdraw_date, reason, "
-        " withdrawal_type, hotel_day_key, created_at, updated_at, "
-        " last_modified, created_at_epoch, last_modified_epoch, version, "
-        " origin, vector_clock) VALUES "
+        'INSERT INTO salary_withdrawals '
+        '(local_uuid, employee_id, amount, withdraw_date, reason, '
+        ' withdrawal_type, hotel_day_key, created_at, updated_at, '
+        ' last_modified, created_at_epoch, last_modified_epoch, version, '
+        ' origin, vector_clock) VALUES '
         "('wd-test-1', $empId, 1000.0, '2026-09-01', "
         " 'direct_withdrawal_$empUuid', 'سحب راتب', '2026-09-01', "
         " 1, 1, 1, 1, 1, 1, 'local', '{}')",
@@ -102,17 +102,17 @@ void main() {
       // نفس SQL الـ migration 67 (3-ب) — substr لأن '_' حرف بدل في LIKE
       // 'direct_withdrawal_' = 18 حرفاً → UUID من الموضع 19، الطول الكلي 54
       await db.customStatement(
-        "UPDATE salary_withdrawals SET employee_uuid = SUBSTR(reason, 19) "
-        "WHERE employee_uuid IS NULL "
+        'UPDATE salary_withdrawals SET employee_uuid = SUBSTR(reason, 19) '
+        'WHERE employee_uuid IS NULL '
         "AND SUBSTR(reason, 1, 18) = 'direct_withdrawal_' "
-        "AND LENGTH(reason) = 54 "
-        "AND EXISTS (SELECT 1 FROM employees e "
-        "  WHERE e.local_uuid = SUBSTR(reason, 19))",
+        'AND LENGTH(reason) = 54 '
+        'AND EXISTS (SELECT 1 FROM employees e '
+        '  WHERE e.local_uuid = SUBSTR(reason, 19))',
       );
 
       final rows = await db
           .customSelect(
-            "SELECT employee_uuid FROM salary_withdrawals "
+            'SELECT employee_uuid FROM salary_withdrawals '
             "WHERE local_uuid = 'wd-test-1'",
           )
           .get();
@@ -125,10 +125,10 @@ void main() {
       final empId = await insertEmployee('ناصر التجربة', empUuid);
 
       await db.customStatement(
-        "INSERT INTO salary_cycles "
-        "(local_uuid, employee_id, cycle_key, expected_amount, actual_paid, "
-        " remaining_amount, status, created_at, updated_at, last_modified, "
-        " created_at_epoch, last_modified_epoch, version, origin, vector_clock) "
+        'INSERT INTO salary_cycles '
+        '(local_uuid, employee_id, cycle_key, expected_amount, actual_paid, '
+        ' remaining_amount, status, created_at, updated_at, last_modified, '
+        ' created_at_epoch, last_modified_epoch, version, origin, vector_clock) '
         "VALUES ('cy-test-1', $empId, '2026-09#1', 0, 0, 0, 'draft', "
         " 1, 1, 1, 1, 1, 1, 'local', '{}')",
       );
@@ -139,8 +139,8 @@ void main() {
         ' WHERE e.id = salary_cycles.employee_id) '
         'WHERE employee_uuid IS NULL '
         'AND employee_id IS NOT NULL '
-        "AND EXISTS (SELECT 1 FROM employees e2 "
-        " WHERE e2.id = salary_cycles.employee_id)",
+        'AND EXISTS (SELECT 1 FROM employees e2 '
+        ' WHERE e2.id = salary_cycles.employee_id)',
       );
 
       final rows = await db
@@ -168,8 +168,8 @@ void main() {
 
       final rows = await db
           .customSelect(
-            "SELECT employee_uuid FROM salary_withdrawals "
-            "WHERE employee_uuid IS NOT NULL AND amount = 2000.0",
+            'SELECT employee_uuid FROM salary_withdrawals '
+            'WHERE employee_uuid IS NOT NULL AND amount = 2000.0',
           )
           .get();
       expect(
@@ -208,7 +208,7 @@ void main() {
 
       final rows = await db
           .customSelect(
-            "SELECT employee_uuid FROM salary_carry_over_logs "
+            'SELECT employee_uuid FROM salary_carry_over_logs '
             "WHERE local_uuid = 'co-test-1'",
           )
           .get();
@@ -221,22 +221,22 @@ void main() {
       // related_id = 999 بلا FK في expenses — السيناريو التاريخي الواقعي
       // للسجلات المنزّلة من السحابة بمعرفات أجهزة أخرى
       await db.customStatement(
-        "INSERT INTO expenses "
-        "(local_uuid, expense_type, related_id, description, amount, date, "
-        " hotel_day_key, created_at, updated_at, last_modified, "
-        " created_at_epoch, last_modified_epoch, version, origin, vector_clock) "
+        'INSERT INTO expenses '
+        '(local_uuid, expense_type, related_id, description, amount, date, '
+        ' hotel_day_key, created_at, updated_at, last_modified, '
+        ' created_at_epoch, last_modified_epoch, version, origin, vector_clock) '
         "VALUES ('ex-orphan-1', 'سحب راتب', 999, 'وصف', 3000.0, '2026-09-01', "
         " '2026-09-01', 1, 1, 1, 1, 1, 1, 'local', '{}')",
       );
 
       await db.customStatement(
-        "UPDATE expenses SET employee_uuid = "
-        "(SELECT e.local_uuid FROM employees e WHERE e.id = expenses.related_id) "
-        "WHERE employee_uuid IS NULL "
-        "AND related_id IS NOT NULL "
-        "AND TRIM(expense_type) IN "
+        'UPDATE expenses SET employee_uuid = '
+        '(SELECT e.local_uuid FROM employees e WHERE e.id = expenses.related_id) '
+        'WHERE employee_uuid IS NULL '
+        'AND related_id IS NOT NULL '
+        'AND TRIM(expense_type) IN '
         "('سحب راتب','خصم راتب','سحب من الراتب','خصم من الراتب','سلفة','رواتب') "
-        "AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = expenses.related_id)",
+        'AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = expenses.related_id)',
       );
 
       final rows = await db

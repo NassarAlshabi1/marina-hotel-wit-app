@@ -62,13 +62,13 @@ class BlacklistAlert {
 
 /// خدمة تنبيهات القائمة السوداء — Singleton
 class BlacklistAlertService {
+  BlacklistAlertService([BlacklistRepository? repo]) : _injectedRepo = repo;
   BlacklistAlertService._() : _injectedRepo = null;
   static final BlacklistAlertService instance = BlacklistAlertService._();
 
   /// ✅ (توافق فرع الأداء) بناء بخزنة محقونة — تستخدمه اختبارات
   /// test/neww التي تفحص التنبيه مباشرة دون المرور بقاعدة كاملة.
   final BlacklistRepository? _injectedRepo;
-  BlacklistAlertService([BlacklistRepository? repo]) : _injectedRepo = repo;
 
   /// ✅ (منقول من فرع الأداء) يفحص [guestName] ضد القائمة السوداء
   /// ويرسل إشعار نظام عند المطابقة. يعيد عنصر القائمة المطابق أو
@@ -84,8 +84,7 @@ class BlacklistAlertService {
       if (match == null) return null;
       try {
         final where = [
-          if (roomNumber != null && roomNumber.isNotEmpty)
-            'غرفة $roomNumber',
+          if (roomNumber != null && roomNumber.isNotEmpty) 'غرفة $roomNumber',
           if (bookingId != null) 'حجز #$bookingId',
         ].join(' — ');
         await SyncNotificationManager.instance.showSystemNotification(

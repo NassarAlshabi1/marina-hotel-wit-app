@@ -43,14 +43,13 @@ import 'dart:io';
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
+import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
+import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
-
-import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
-import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
-import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 const int _kPageSize = 100; // مطابق UnifiedPullEngine.fullSyncPageSize.
 const int _kTotalNights = 300; // 3 صفحات: فصلان للعقد + فصل التحكم.
@@ -61,7 +60,7 @@ const int _kBaseEpochSec = 1760000000;
 CloudflareDocument _nightDoc(int i) {
   final booking = i ~/ 20;
   final seq = i % 20;
-  final day = DateTime.utc(2026, 1, 1).add(Duration(days: i % 365));
+  final day = DateTime.utc(2026).add(Duration(days: i % 365));
   final nextDay = day.add(const Duration(days: 1));
   return CloudflareDocument(
     $id: 'night-$i',
@@ -70,7 +69,6 @@ CloudflareDocument _nightDoc(int i) {
     $databaseId: 'marina',
     $createdAt: '2026-01-01T00:00:00.000Z',
     $updatedAt: '2026-09-01T12:00:00.000Z',
-    $permissions: const <String>[],
     data: <String, dynamic>{
       'localUuid': 'night-uuid-$i',
       'bookingUuidCache': 'booking-uuid-$booking',
@@ -112,7 +110,7 @@ Future<void> _seedParents(AppDatabase db) async {
   final bookings = <BookingsCompanion>[];
   for (var b = 0; b < _kBookings; b++) {
     final roomNo = '2${(b % 5) + 1}${(b ~/ 70) + 1}';
-    final day = DateTime.utc(2026, 1, 1).add(Duration(days: b % 330));
+    final day = DateTime.utc(2026).add(Duration(days: b % 330));
     bookings.add(
       BookingsCompanion(
         roomNumber: d.Value(roomNo),
@@ -146,7 +144,7 @@ raw_sqlite.Database _openObserver(String path) {
 }
 
 int _observerNightCount(raw_sqlite.Database observer) =>
-    observer.select('SELECT COUNT(*) FROM booking_nights').first.values.first
+    observer.select('SELECT COUNT(*) FROM booking_nights').first.values.first!
         as int;
 
 /// هل يمكن لكاتب خارجي انتزاع write-lock الآن؟ (عقد «الواجهة غير مجمدة»)

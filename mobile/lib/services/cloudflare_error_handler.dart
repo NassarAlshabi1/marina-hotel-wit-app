@@ -1,6 +1,7 @@
-import 'cloudflare_sdk_compat.dart';
 import 'package:flutter/material.dart';
+
 import 'appwrite_logger.dart';
+import 'cloudflare_sdk_compat.dart';
 
 class AppwriteError {
   AppwriteError({

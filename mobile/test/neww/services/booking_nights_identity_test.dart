@@ -85,13 +85,11 @@ void main() {
     final id = await seedActiveBooking();
     final now = day(0, 10);
 
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
+    await engine.updateNightlyRecords(await fetchBooking(id), now: now);
     final first = await liveNights(id);
     expect(first.length, 4, reason: '4 ليالٍ حتى الآن (دخول بعد 14:01)');
 
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
+    await engine.updateNightlyRecords(await fetchBooking(id), now: now);
     final second = await liveNights(id);
 
     expect(
@@ -99,20 +97,21 @@ void main() {
       first.map((n) => n.localUuid).toList(),
       reason: 'نفس المعرفات — التحديث في المكان لا إعادة إدراج',
     );
-    expect((await allNights(id)).length, 4,
-        reason: 'لا صفوف مكررة ولا قبور');
+    expect((await allNights(id)).length, 4, reason: 'لا صفوف مكررة ولا قبور');
   });
 
   test('② تغيّر السعر ⇒ نفس المعرف بقيم جديدة', () async {
     final id = await seedActiveBooking();
     final booking = await fetchBooking(id);
     final now = day(0, 10);
-    await engine.updateNightlyRecords(booking, now: now, forceRebuild: true);
+    await engine.updateNightlyRecords(booking, now: now);
     final before = await liveNights(id);
 
     // خصم ليلي 20 من أول ليلة → السعر الفعلي 80
     final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    await db.into(db.bookingPriceAdjustments).insert(
+    await db
+        .into(db.bookingPriceAdjustments)
+        .insert(
           BookingPriceAdjustmentsCompanion.insert(
             localUuid: 'adj-identity-$nowEpoch',
             bookingLocalUuid: booking.localUuid,
@@ -129,81 +128,90 @@ void main() {
           ),
         );
 
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
+    await engine.updateNightlyRecords(await fetchBooking(id), now: now);
     final after = await liveNights(id);
 
-    expect(after.map((n) => n.localUuid).toList(),
-        before.map((n) => n.localUuid).toList(),
-        reason: 'التعديل يحدّث في المكان — نفس الهوية');
+    expect(
+      after.map((n) => n.localUuid).toList(),
+      before.map((n) => n.localUuid).toList(),
+      reason: 'التعديل يحدّث في المكان — نفس الهوية',
+    );
     expect(after.first.finalRate, 80.0);
     expect(after.first.baseRate, 100.0);
   });
 
-  test('③ تقصير الإقامة ⇒ حذف ناعم + قبر مُزامَن في outbox (لا حذف جذري)',
-      () async {
-    final id = await seedActiveBooking();
-    final now = day(0, 10);
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
-    final before = await liveNights(id);
-    expect(before.length, 4);
+  test(
+    '③ تقصير الإقامة ⇒ حذف ناعم + قبر مُزامَن في outbox (لا حذف جذري)',
+    () async {
+      final id = await seedActiveBooking();
+      final now = day(0, 10);
+      await engine.updateNightlyRecords(await fetchBooking(id), now: now);
+      final before = await liveNights(id);
+      expect(before.length, 4);
 
-    // مغادرة فعلية بعد ليلتين فقط → ليلتان زائدتان يجب دفنهما
-    await bookingsRepo.update(
-      id,
-      status: 'مكتمل',
-      actualCheckout: day(2, 12).toIso8601String(),
-    );
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
+      // مغادرة فعلية بعد ليلتين فقط → ليلتان زائدتان يجب دفنهما
+      await bookingsRepo.update(
+        id,
+        status: 'مكتمل',
+        actualCheckout: day(2, 12).toIso8601String(),
+      );
+      await engine.updateNightlyRecords(await fetchBooking(id), now: now);
 
-    final live = await liveNights(id);
-    expect(live.length, 2, reason: 'ليلتا الإقامة فقط تبقيان حيتين');
-    // المعرفان الباقيان لم يتغيرا
-    expect(
-      live.map((n) => n.localUuid).toList(),
-      before.take(2).map((n) => n.localUuid).toList(),
-    );
+      final live = await liveNights(id);
+      expect(live.length, 2, reason: 'ليلتا الإقامة فقط تبقيان حيتين');
+      // المعرفان الباقيان لم يتغيرا
+      expect(
+        live.map((n) => n.localUuid).toList(),
+        before.take(2).map((n) => n.localUuid).toList(),
+      );
 
-    // القبر: الصفوف الزائدة موجودة بـ deletedAt — لم تُمحَ جذرياً
-    final all = await allNights(id);
-    expect(all.length, 4, reason: 'الصفوف الزائدة محفوظة (حذف ناعم)');
-    final buried = all.where((n) => n.deletedAt != null).toList();
-    expect(buried.length, 2);
-    expect(
-      buried.map((n) => n.localUuid).toList(),
-      containsAll(before.skip(2).map((n) => n.localUuid).toList()),
-    );
+      // القبر: الصفوف الزائدة موجودة بـ deletedAt — لم تُمحَ جذرياً
+      final all = await allNights(id);
+      expect(all.length, 4, reason: 'الصفوف الزائدة محفوظة (حذف ناعم)');
+      final buried = all.where((n) => n.deletedAt != null).toList();
+      expect(buried.length, 2);
+      expect(
+        buried.map((n) => n.localUuid).toList(),
+        containsAll(before.skip(2).map((n) => n.localUuid).toList()),
+      );
 
-    // قبر مُزامَن: outbox يحمل op=delete لكل ليلة مدفونة
-    final tombstones =
-        await (db.select(db.outbox)
-              ..where((o) => o.entity.equals('booking_nights'))
-              ..where((o) => o.op.equals('delete')))
-            .get();
-    expect(tombstones.length, 2,
-        reason: 'آلية tombstone القائمة (Wave 5) تتسلم القبور');
-    expect(
-      tombstones.map((o) => o.localUuid).toList(),
-      containsAll(buried.map((n) => n.localUuid).toList()),
-    );
-  });
+      // قبر مُزامَن: outbox يحمل op=delete لكل ليلة مدفونة
+      final tombstones =
+          await (db.select(db.outbox)
+                ..where((o) => o.entity.equals('booking_nights'))
+                ..where((o) => o.op.equals('delete')))
+              .get();
+      expect(
+        tombstones.length,
+        2,
+        reason: 'آلية tombstone القائمة (Wave 5) تتسلم القبور',
+      );
+      expect(
+        tombstones.map((o) => o.localUuid).toList(),
+        containsAll(buried.map((n) => n.localUuid).toList()),
+      );
+    },
+  );
 
   test('④ لا تغيير ⇒ لا كتابة إطلاقاً', () async {
     final id = await seedActiveBooking();
     final now = day(0, 10);
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: true);
+    await engine.updateNightlyRecords(await fetchBooking(id), now: now);
     final before = await liveNights(id);
     final updatedBefore = before.map((n) => n.updatedAt).toList();
 
     // إعادة حساب بلا forceRebuild وبلا أي تغيير
-    await engine.updateNightlyRecords(await fetchBooking(id),
-        now: now, forceRebuild: false);
+    await engine.updateNightlyRecords(
+      await fetchBooking(id),
+      now: now,
+      forceRebuild: false,
+    );
 
     final after = await liveNights(id);
-    expect(after.map((n) => n.updatedAt).toList(), updatedBefore,
-        reason: 'لا كتابة عند عدم وجود فرق (كان الكود القديم يعيد الإدراج)');
+    expect(
+      after.map((n) => n.updatedAt).toList(),
+      updatedBefore,
+      reason: 'لا كتابة عند عدم وجود فرق (كان الكود القديم يعيد الإدراج)',
+    );
   });
 }

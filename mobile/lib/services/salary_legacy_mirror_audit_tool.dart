@@ -34,8 +34,8 @@ class LegacyMirrorSuspicion {
     required this.suspectedExpenseId,
     required this.suspectedExpenseType,
     required this.suspectedExpenseAmount,
-    this.suspectedExpenseLocalUuid,
     required this.amountDiffers,
+    this.suspectedExpenseLocalUuid,
   });
 
   final int withdrawalId;
@@ -145,18 +145,6 @@ class SalaryLegacyMirrorAuditTool {
 
 /// أبسط تمثيل لسحبة لغرض التدقيق التاريخي — يفصل الأداة عن أنواع Drift.
 class LegacyAuditWithdrawal {
-  final int id;
-  final String localUuid;
-  final int employeeId;
-  final int? expenseId;
-  final String? reason;
-
-  /// رابط الهوية الدائم (إن وُجد) — يُحسم به أولاً قبل أي استدلال.
-  final String? expenseUuid;
-  final double amount;
-  final String withdrawDate;
-  final String? hotelDayKey;
-
   const LegacyAuditWithdrawal({
     required this.id,
     required this.localUuid,
@@ -168,4 +156,15 @@ class LegacyAuditWithdrawal {
     required this.withdrawDate,
     required this.hotelDayKey,
   });
+  final int id;
+  final String localUuid;
+  final int employeeId;
+  final int? expenseId;
+  final String? reason;
+
+  /// رابط الهوية الدائم (إن وُجد) — يُحسم به أولاً قبل أي استدلال.
+  final String? expenseUuid;
+  final double amount;
+  final String withdrawDate;
+  final String? hotelDayKey;
 }

@@ -1,6 +1,5 @@
-
-import '../cloudflare_sdk_compat.dart';
 import '../../utils/weak_device_optimizer.dart';
+import '../cloudflare_sdk_compat.dart';
 import 'sync_checkpoint_store.dart';
 import 'sync_pull_service.dart';
 
@@ -42,7 +41,8 @@ class CollectionPullTask {
 
   /// جلب المستندات من Appwrite وفق خطة المجموعة (Full أو Delta) — المسار
   /// الكلاسيكي أحادي الطلبات (كل الصفحات تُجلب دفعة واحدة في الذاكرة).
-  final Future<List<CloudflareDocument>> Function(CollectionPullPlan plan) fetch;
+  final Future<List<CloudflareDocument>> Function(CollectionPullPlan plan)
+  fetch;
 
   /// تطبيق المستندات محلياً — يعيد عدد السجلات المطبَّقة.
   final Future<int> Function(List<CloudflareDocument> docs) apply;
@@ -55,7 +55,8 @@ class CollectionPullTask {
   /// صفحة → تطبيق → تقدّم مؤشر → صفحة. الذاكرة محدودة بحجم صفحة واحدة
   /// بغض النظر عن حجم المجموعة (عشرات آلاف الليالي)، والانقطاع (شبكة
   /// ضعيفة/قتل التطبيق) يُستأنف من آخر صفحة نجحت.
-  final Future<List<CloudflareDocument>> Function(List<String> queries)? fetchPage;
+  final Future<List<CloudflareDocument>> Function(List<String> queries)?
+  fetchPage;
 
   /// ✅ Resumable Full Sync: true → مسار Full لهذه المهمة يعمل تدفقياً
   /// (يتطلب [fetchPage]). false (الافتراضي) → السلوك الكلاسيكي كما هو —
@@ -332,9 +333,7 @@ class UnifiedPullEngine {
       // الأحداث بمعالجة أحداث الواجهة (فريمات/لمسات) أثناء سحب طويل،
       // وتقلل ضغط الذاكرة/الشبكة المتتالي على الجهاز.
       await Future<void>.delayed(
-        weakDevice
-            ? const Duration(milliseconds: 250)
-            : const Duration(milliseconds: 0),
+        weakDevice ? const Duration(milliseconds: 250) : const Duration(),
       );
     }
 

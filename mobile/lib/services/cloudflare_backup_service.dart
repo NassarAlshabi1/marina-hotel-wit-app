@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
-import 'cloudflare_sdk_compat.dart';
+
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
+
 import 'cloudflare_app_config.dart';
 import 'cloudflare_config_manager.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
 
 class AppwriteBackupResult {
@@ -62,7 +64,10 @@ class CloudflareBackupService {
         final result = await (_appwriteService.databases as dynamic)
             .listCollections(
               databaseId: CloudflareConfigManager.databaseId,
-              queries: [CloudflareQuery.limit(limit), CloudflareQuery.offset(offset)],
+              queries: [
+                CloudflareQuery.limit(limit),
+                CloudflareQuery.offset(offset),
+              ],
             );
         final batch = (result as dynamic).collections as List<dynamic>? ?? [];
         if (batch.isEmpty) {

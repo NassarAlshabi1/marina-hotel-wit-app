@@ -19,7 +19,7 @@ Widget _buildSettingsScreen() {
   return ProviderScope(
     overrides: [
       ap.connectionStatusProvider.overrideWith(
-        (ref) => _FakeConnectionStatusNotifier(ref),
+        _FakeConnectionStatusNotifier.new,
       ),
       ap.syncStatsProvider.overrideWith(
         (ref) async => <String, dynamic>{
@@ -192,7 +192,6 @@ void main() {
   ) async {
     await tester.pumpWidget(
       const ProviderScope(
-        overrides: [],
         child: MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,

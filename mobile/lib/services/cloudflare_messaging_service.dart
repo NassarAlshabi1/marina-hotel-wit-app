@@ -23,14 +23,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'cloudflare_sdk_compat.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
+import '../utils/debug_log.dart';
 import 'cloudflare_app_config.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// Topics المتاحة في Appwrite Messaging
 class MessagingTopics {
@@ -293,12 +293,7 @@ class CloudflareMessagingService {
 
       _realtimeSubscription = subscription.stream.listen(
         (event) {
-          final msg = event is RealtimeMessage
-              ? event
-              : RealtimeMessage(
-                  events: const <String>[],
-                  payload: const <String, dynamic>{},
-                );
+          final msg = event is RealtimeMessage ? event : RealtimeMessage();
           if (msg.events.contains('messages.create') ||
               msg.events.contains('messages.update')) {
             _handleIncomingMessage(msg.payload);

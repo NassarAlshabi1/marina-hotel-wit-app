@@ -488,7 +488,7 @@ class RestoreFixService {
         // الثابت المالي remaining = due − paid بلا قصّ:
         // فائض الدفع بعد المغادرة المبكّرة يظهر رصيداً دائناً
         // سالباً في شاشات الدفع ويُعالج بمسار الاسترداد.
-        final remainingBalance = (expectedTotal - totalPaid).toDouble();
+        final remainingBalance = expectedTotal - totalPaid;
         final isFullyPaid = remainingBalance <= 0;
 
         if (booking.totalDueCached != expectedTotal ||
@@ -548,7 +548,7 @@ class RestoreFixService {
               .get();
       if (debts.isNotEmpty && expectedTotal != null) {
         // ✅ (مطابقة بيانات المزامنة) نفس الثابت — بلا قصّ.
-        final remaining = (expectedTotal - totalPaid).toDouble();
+        final remaining = expectedTotal - totalPaid;
         final isSettled = remaining <= 0 ? 1 : 0;
         for (final debt in debts) {
           final shouldUpdate =

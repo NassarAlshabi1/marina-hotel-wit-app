@@ -29,11 +29,11 @@ import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -175,7 +175,6 @@ void main() {
       $databaseId: 'marina',
       $createdAt: '2026-10-01T00:00:00.000Z',
       $updatedAt: '2026-10-01T12:00:00.000Z',
-      $permissions: const <String>[],
       data: <String, dynamic>{
         'localUuid': uuid,
         'employeeUuid': employeeUuid,
@@ -215,7 +214,6 @@ void main() {
       uuid: 'sw-orig',
       employeeId: empId,
       employeeUuid: 'emp-a',
-      amount: 3000,
     );
 
     final manager = newManager();

@@ -2,12 +2,12 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 // local_db.dart exports ExpensesCompanion, EmployeesCompanion, etc.
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
 import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/utils/status_utils.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// ✅ اختبارات حارس حذف الموظفين (سياسة الفصل 2026-09-21):
 /// «إنهاء الخدمة» (تغيير حالة فقط) هو مسار الفصل — الحذف يتيّم التاريخ
@@ -132,7 +132,7 @@ void main() {
     test('سحب غير مرتبط بمصروف يُعدّ سجلاً مستقلاً', () async {
       final emp = await seedEmployee('خالد');
       await seedExpense(emp);
-      await seedWithdrawal(emp, expenseId: null);
+      await seedWithdrawal(emp);
 
       final count = await empRepo.financialRecordsCount(emp.id);
       expect(count, 2, reason: 'مصروف واحد + سحب مستقل = 2');
@@ -211,7 +211,7 @@ void main() {
     test('موظف منتهية خدمته تُعدّ سجلاته — الحارس يعمل بعد الإنهاء', () async {
       final emp = await seedEmployee('راشد');
       await seedExpense(emp);
-      await seedWithdrawal(emp, expenseId: null);
+      await seedWithdrawal(emp);
 
       // إنهاء الخدمة (تغيير حالة فقط) — التاريخ المالي يبقى
       await empRepo.terminate(
@@ -279,7 +279,7 @@ void main() {
       final empA = await seedEmployee('موظف أ');
       final empB = await seedEmployee('موظف ب');
       await seedExpense(empB);
-      await seedWithdrawal(empB, expenseId: null);
+      await seedWithdrawal(empB);
 
       final countA = await empRepo.financialRecordsCount(empA.id);
       expect(countA, 0, reason: 'العدّ دقيق — لا تسريب بين الموظفين');

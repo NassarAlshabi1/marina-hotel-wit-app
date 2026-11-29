@@ -168,7 +168,6 @@ void main() {
         guestName: 'فهد علي',
         nationality: 'سعودي',
         idNumber: '1122334455',
-        idType: 'بطاقة شخصية',
         issueDate: '2024-03-10',
         issuePlace: 'الرياض',
         governorate: 'الرياض',
@@ -196,7 +195,7 @@ void main() {
       // لا مفاتيح خارج مخطط Appwrite (يمنع خطأ Unknown attribute)
       for (final k in filtered.keys) {
         expect(
-          k == 'idempotencyKey' || k.startsWith('\$') ? false : true,
+          k == 'idempotencyKey' || k.startsWith(r'$') ? false : true,
           isTrue,
         );
       }
@@ -267,10 +266,6 @@ void main() {
         guestName: created.guestName,
         nationality: created.nationality,
         idNumber: created.idNumber,
-        issueDate: '',
-        issuePlace: '',
-        governorate: '',
-        notes: '',
       );
 
       final updated = await findByUuid(created.localUuid);
@@ -440,7 +435,7 @@ void main() {
     test('نسخة بعيدة أحدث تُحدَّث في المكان (نفس الصف)', () async {
       const uuid = 'gi-pull-upd-1';
       final firstId = await registry.guestInfos.upsertFromJson(
-        remoteDoc(uuid: uuid, version: 1),
+        remoteDoc(uuid: uuid),
         src: Source.appwrite,
       );
 

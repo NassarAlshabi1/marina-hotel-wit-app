@@ -1,23 +1,21 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
-import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
+import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 CloudflareDocument _doc({
   required String id,
   required Map<String, dynamic> data,
 }) => CloudflareDocument(
   $id: id,
-  $sequence: 0,
   $collectionId: 'expenses',
   $databaseId: 'marina',
   $createdAt: '2026-11-01T00:00:00.000Z',
   $updatedAt: '2026-11-01T12:00:00.000Z',
-  $permissions: const <String>[],
   data: data,
 );
 

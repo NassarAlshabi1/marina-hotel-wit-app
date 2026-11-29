@@ -70,7 +70,7 @@ void main() {
     test(
       '1e. payload لا يحتوي على amount عندما null (سلوك putIfNotNull)',
       () async {
-        final debt = await _insertDebt(db, amount: null);
+        final debt = await _insertDebt(db);
         final payload = payloadMapper.debtToRemote(debt);
         expect(
           payload.containsKey('amount'),
@@ -81,7 +81,7 @@ void main() {
     );
 
     test('1f. payload لا يحتوي على bookingUuidCache عندما null/فارغ', () async {
-      final debt = await _insertDebt(db, bookingUuidCache: null);
+      final debt = await _insertDebt(db);
       final payload = payloadMapper.debtToRemote(debt);
       // putIfStringNotEmpty لا يرسل القيم الفارغة
       expect(payload.containsKey('bookingUuidCache'), isFalse);
@@ -498,7 +498,7 @@ class _StubResolver implements IdResolver {
   }) async => localId;
 
   @override
-  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Helper: إنشاء Debt في DB بحقول إضافية.

@@ -21,8 +21,8 @@ import 'package:archive/archive.dart';
 import 'package:excel/excel.dart';
 import 'package:intl/intl.dart';
 
-import 'cloudflare_service.dart';
 import 'cloudflare_sdk_compat.dart';
+import 'cloudflare_service.dart';
 
 /// الجداول القابلة للتصدير: معرّف المجموعة على Appwrite → اسم الورقة بالعربية.
 ///
@@ -180,9 +180,9 @@ class CloudflareXlsxExportService {
       }
     }
     final columns = <String>[
-      '\$id',
-      '\$createdAt',
-      '\$updatedAt',
+      r'$id',
+      r'$createdAt',
+      r'$updatedAt',
       ...dataColumns,
     ];
     final rows = docs
@@ -190,9 +190,9 @@ class CloudflareXlsxExportService {
           (doc) => columns
               .map(
                 (c) => switch (c) {
-                  '\$id' => doc.$id,
-                  '\$createdAt' => doc.$createdAt,
-                  '\$updatedAt' => doc.$updatedAt,
+                  r'$id' => doc.$id,
+                  r'$createdAt' => doc.$createdAt,
+                  r'$updatedAt' => doc.$updatedAt,
                   _ => convertValue(doc.data[c]),
                 },
               )

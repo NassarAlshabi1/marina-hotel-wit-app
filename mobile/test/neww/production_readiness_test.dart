@@ -3,10 +3,9 @@
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/utils/weak_device_optimizer.dart';
 import 'package:marina_hotel_mobile/utils/circular_buffer_logger.dart';
+import 'package:marina_hotel_mobile/utils/weak_device_optimizer.dart';
 
 void main() {
   late AppDatabase db;

@@ -166,7 +166,7 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
     final trimmed = value?.trim();
     if (trimmed == null || trimmed.isEmpty) return null;
     final compact = trimmed.replaceAll('-', '');
-    if (compact.length == 32 && !compact.contains(RegExp(r'[^0-9a-fA-F]'))) {
+    if (compact.length == 32 && !compact.contains(RegExp('[^0-9a-fA-F]'))) {
       return '${compact.substring(0, 8)}-${compact.substring(8, 12)}-'
               '${compact.substring(12, 16)}-${compact.substring(16, 20)}-'
               '${compact.substring(20)}'

@@ -105,7 +105,6 @@ void main() {
       checkinDate: checkin.toIso8601String(),
       checkoutDate: plannedCheckout.toIso8601String(),
       status: 'نشط',
-      expectedNights: 1,
     );
     await paymentsRepo.create(
       bookingLocalId: id,
@@ -135,7 +134,6 @@ void main() {
       checkinDate: checkin.toIso8601String(),
       checkoutDate: plannedCheckout.toIso8601String(),
       status: 'نشط',
-      expectedNights: 1,
     );
     await paymentsRepo.create(
       bookingLocalId: id,
@@ -300,7 +298,7 @@ void main() {
       expect(
         Time.nightsWithCutoff(
           checkin,
-          checkout: DateTime(2024, 3, 4, 14, 1, 0),
+          checkout: DateTime(2024, 3, 4, 14, 1),
         ),
         4,
         reason: '14:01:00 يبدأ يوماً فندقياً جديداً — ليلة إضافية',
@@ -309,7 +307,7 @@ void main() {
 
     test('getHotelDay وisAfterCutoff وgetHotelDayRange عند الحدّ', () {
       final beforeCutoff = DateTime(2024, 3, 4, 14, 0, 59);
-      final atCutoff = DateTime(2024, 3, 4, 14, 1, 0);
+      final atCutoff = DateTime(2024, 3, 4, 14, 1);
 
       expect(HotelTimeEngine.getHotelDay(beforeCutoff), DateTime(2024, 3, 3));
       expect(HotelTimeEngine.getHotelDay(atCutoff), DateTime(2024, 3, 4));
@@ -346,7 +344,7 @@ void main() {
 
     test('actualCheckout عند 14:01:00 → 4 ليالٍ عبر مسار الإنتاج', () async {
       final booking = await seedCheckedOutBooking(
-        actual: DateTime(2024, 3, 4, 14, 1, 0),
+        actual: DateTime(2024, 3, 4, 14, 1),
       );
 
       final stay = StayBalanceCalculator.calculate(
@@ -359,7 +357,7 @@ void main() {
 
       final result = await calculator.calculateForBooking(booking, now: nowA);
       expect(result.financialSummary.totalNights, 4);
-      expectSameWallClock(result.checkout, DateTime(2024, 3, 4, 14, 1, 0));
+      expectSameWallClock(result.checkout, DateTime(2024, 3, 4, 14, 1));
     });
   });
 
@@ -378,7 +376,6 @@ void main() {
         checkinDate: utcCheckin.toIso8601String(),
         checkoutDate: utcCheckout.toIso8601String(),
         status: 'مكتمل',
-        expectedNights: 1,
       );
       await bookingsRepo.update(
         id,
@@ -409,9 +406,7 @@ void main() {
       checkinDate: checkinDate.toIso8601String(),
       checkoutDate: currentCheckout.toIso8601String(),
       status: 'مكتمل',
-      expectedNights: 1,
       discount: 20,
-      discountType: 'per_night',
     );
 
     final charge = await calculator.calculateManualExtensionCharge(

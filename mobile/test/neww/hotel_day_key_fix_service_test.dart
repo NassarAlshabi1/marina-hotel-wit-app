@@ -57,7 +57,7 @@ void main() {
         db,
       ); // replay is a no-op, no duplicate Outbox entries
       expect(await outbox.countPendingPushable(), 3);
-      expect(await (db.select(db.outbox)).get(), hasLength(3));
+      expect(await db.select(db.outbox).get(), hasLength(3));
     },
   );
 
@@ -65,9 +65,11 @@ void main() {
     'invalid/unknown date remains untouched rather than guessed as today',
     () async {
       await addPayment(uuid: 'unknown-date', key: null);
-      await (db.update(
-        db.payments,
-      )).write(const PaymentsCompanion(paymentDate: d.Value('not-a-date')));
+      await db
+          .update(
+            db.payments,
+          )
+          .write(const PaymentsCompanion(paymentDate: d.Value('not-a-date')));
       await HotelDayKeyFixService.instance.runIfNeeded(db);
       expect((await db.select(db.payments).getSingle()).hotelDayKey, isNull);
       expect(await outbox.countPendingPushable(), 0);

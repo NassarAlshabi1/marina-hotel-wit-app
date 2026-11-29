@@ -1,7 +1,7 @@
 // ignore_for_file: lines_longer_than_80_chars
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_network_helper.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 /// اختبارات وحدوية لـ CloudflareNetworkHelper.
 ///
@@ -92,7 +92,9 @@ void main() {
 
     test('500 قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(CloudflareException('internal 500', 500)),
+        helper.isRetriableErrorForTest(
+          CloudflareException('internal 500', 500),
+        ),
         isTrue,
       );
     });
@@ -115,7 +117,9 @@ void main() {
 
     test('401 غير قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(CloudflareException('unauthorized', 401)),
+        helper.isRetriableErrorForTest(
+          CloudflareException('unauthorized', 401),
+        ),
         isFalse,
       );
     });
@@ -190,7 +194,9 @@ void main() {
 
     test('429 حقيقي من السيرفر (بلا type breaker) → false', () {
       expect(
-        helper.isCircuitBreakerErrorForTest(CloudflareException('too many', 429)),
+        helper.isCircuitBreakerErrorForTest(
+          CloudflareException('too many', 429),
+        ),
         isFalse,
       );
     });
@@ -213,7 +219,9 @@ void main() {
 
     test('بلا نمط زمني → null', () {
       expect(
-        helper.extractRetryAfterForTest(CloudflareException('rate limited', 429)),
+        helper.extractRetryAfterForTest(
+          CloudflareException('rate limited', 429),
+        ),
         isNull,
       );
     });

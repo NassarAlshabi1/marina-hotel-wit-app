@@ -86,7 +86,7 @@ void main() {
     });
 
     test('إنشاء: مصروف + مرآة معاً مع تثبيت UUID في الطرفين', () async {
-      await _insertEmployee(database, uuid: 'emp-uuid-svc');
+      await _insertEmployee(database);
 
       final result = await service.saveSalaryExpense(
         const SalaryExpenseDraft(
@@ -121,7 +121,7 @@ void main() {
     test(
       'فشل إنشاء المرآة يلغي حفظ المصروف — transaction واحدة (§13)',
       () async {
-        await _insertEmployee(database, uuid: 'emp-uuid-svc');
+        await _insertEmployee(database);
         final failing = SalaryExpenseService(
           database,
           expensesRepo: expensesRepo,
@@ -154,7 +154,7 @@ void main() {
     );
 
     test('منع المرآة الثانية: حفظان متتاليان → مرآة نشطة واحدة', () async {
-      await _insertEmployee(database, uuid: 'emp-uuid-svc');
+      await _insertEmployee(database);
 
       final first = await service.saveSalaryExpense(
         const SalaryExpenseDraft(
@@ -212,7 +212,7 @@ void main() {
     });
 
     test('تسديد سلفة نقدي: مرآة سالبة بلا مصروف (§6.2)', () async {
-      await _insertEmployee(database, uuid: 'emp-uuid-svc');
+      await _insertEmployee(database);
 
       final result = await service.saveSalaryExpense(
         const SalaryExpenseDraft(
@@ -257,7 +257,7 @@ void main() {
     });
 
     test('حذف ذري: soft-delete للمصروف والمرآة معاً', () async {
-      await _insertEmployee(database, uuid: 'emp-uuid-svc');
+      await _insertEmployee(database);
 
       final created = await service.saveSalaryExpense(
         const SalaryExpenseDraft(

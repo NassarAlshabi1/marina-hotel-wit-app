@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_csv_export_service.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
 
 CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
   return CloudflareDocument(
@@ -14,7 +14,6 @@ CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
     $databaseId: 'test_db',
     $createdAt: '2026-09-14T00:00:00.000Z',
     $updatedAt: '2026-09-14T00:00:00.000Z',
-    $permissions: const <String>[],
     data: data,
   );
 }

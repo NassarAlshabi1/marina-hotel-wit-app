@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../utils/debug_log.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -9,7 +10,6 @@ import 'local_db.dart';
 import 'salary_cycle_calculator.dart';
 import 'salary_expense_classifier.dart';
 import 'salary_mirror_matcher.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class SalaryEntitlement {
   SalaryEntitlement({

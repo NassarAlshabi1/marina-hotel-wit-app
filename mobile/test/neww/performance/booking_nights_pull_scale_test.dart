@@ -37,14 +37,13 @@ import 'dart:io';
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
-import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
+import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// حجم فندق واقعي: ~25 غرفة × سنة ≈ 9125 ليلة؛ نستخدم 7000 (فوق سقف
 /// 1000 القديم بـ7× — نفس رقم السيناريو الذي أثبت فقدان ~85% قبل P0).
@@ -80,7 +79,7 @@ const int _kOldPathSampleSize = 300;
 CloudflareDocument _nightDoc(int i) {
   final booking = i ~/ 20;
   final seq = i % 20;
-  final day = DateTime.utc(2026, 1, 1).add(Duration(days: i % 365));
+  final day = DateTime.utc(2026).add(Duration(days: i % 365));
   final nextDay = day.add(const Duration(days: 1));
   return CloudflareDocument(
     $id: 'night-$i',
@@ -89,7 +88,6 @@ CloudflareDocument _nightDoc(int i) {
     $databaseId: 'marina',
     $createdAt: '2026-01-01T00:00:00.000Z',
     $updatedAt: '2026-09-01T12:00:00.000Z',
-    $permissions: const <String>[],
     data: <String, dynamic>{
       'localUuid': 'night-uuid-$i',
       'bookingUuidCache': 'booking-uuid-$booking',
@@ -220,7 +218,7 @@ void main() {
       final bookings = <BookingsCompanion>[];
       for (var b = 0; b < _kBookings; b++) {
         final roomNo = '2${(b % 5) + 1}${(b ~/ 70) + 1}';
-        final day = DateTime.utc(2026, 1, 1).add(Duration(days: b % 330));
+        final day = DateTime.utc(2026).add(Duration(days: b % 330));
         bookings.add(
           BookingsCompanion(
             roomNumber: d.Value(roomNo),
@@ -448,7 +446,7 @@ void main() {
         ..writeln('verdict=PASS');
       _writeMetricsFile(metrics.toString());
       // ignore: avoid_print
-      print(metrics.toString());
+      print(metrics);
     },
     timeout: const Timeout(Duration(minutes: 10)),
   );

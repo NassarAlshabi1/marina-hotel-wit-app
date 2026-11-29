@@ -20,19 +20,18 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/expenses_adapter.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/google_drive_delta_sync.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -82,8 +81,8 @@ void main() {
 
   /// إضافة موظف بمعرف محلي وUUID معلومين.
   Future<int> addEmployee({
-    int? id,
     required String uuid,
+    int? id,
     int? serverId,
     String name = 'موظف',
   }) {
@@ -275,7 +274,6 @@ void main() {
         employeeId: x,
         foreignExpenseId: 5,
         amount: 999,
-        date: '2026-01-01',
         uuid: 'sw-foreign-5',
       );
 
@@ -459,7 +457,6 @@ void main() {
         $databaseId: 'marina',
         $createdAt: '2026-10-01T00:00:00.000Z',
         $updatedAt: '2026-10-01T12:00:00.000Z',
-        $permissions: const <String>[],
         data: <String, dynamic>{
           'localUuid': uuid,
           'employeeId': remoteEmployeeId,

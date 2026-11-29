@@ -29,12 +29,10 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/ancestor_cache_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -42,6 +40,7 @@ import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
 import 'package:marina_hotel_mobile/services/sync_core/conflict_detector.dart';
 import 'package:marina_hotel_mobile/services/sync_core/smart_conflict_resolver.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_pull_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const int _kBaseEpochSec = 1760000000;
 
@@ -250,14 +249,12 @@ void main() {
           relatedId: 5,
           cashTransactionId: 7,
           rowId: 101,
-          vectorClock: '{"A":2}',
         );
         final remoteData = _expenseData(
           uuid: 'exp-1',
           relatedId: 12,
           cashTransactionId: 19,
           rowId: 250,
-          vectorClock: '{"A":2}',
         );
 
         final result = await pullService.checkAndResolveConflict(
@@ -353,20 +350,22 @@ void main() {
         // الموظف المحلي الصحيح (بـ uuid emp-uuid-1) له معرّف مختلف.
         expect(employeeLocalId, isNot(888));
 
-        await AdapterRegistry.instance.expenses
-            .upsertFromJson(<String, dynamic>{
-              'localUuid': 'exp-salary-1',
-              'expenseType': 'رواتب',
-              'description': 'راتب نوفمبر',
-              'amount': 250.0,
-              'date': '2026-11-01T10:00:00.000Z',
-              'relatedId': 888,
-              'employeeUuid': 'emp-uuid-1',
-              'lastModified': _kBaseEpochSec + 50,
-              'version': 2,
-              'vectorClock': '{"B":1}',
-              'deviceId': 'device-B',
-            }, src: Source.appwrite);
+        await AdapterRegistry.instance.expenses.upsertFromJson(
+          <String, dynamic>{
+            'localUuid': 'exp-salary-1',
+            'expenseType': 'رواتب',
+            'description': 'راتب نوفمبر',
+            'amount': 250.0,
+            'date': '2026-11-01T10:00:00.000Z',
+            'relatedId': 888,
+            'employeeUuid': 'emp-uuid-1',
+            'lastModified': _kBaseEpochSec + 50,
+            'version': 2,
+            'vectorClock': '{"B":1}',
+            'deviceId': 'device-B',
+          },
+          src: Source.appwrite,
+        );
 
         final row = await (db.select(
           db.expenses,
@@ -416,20 +415,22 @@ void main() {
     test(
       'C3. مصروف نقد من Appwrite بلا حركة نقد محلية بعد: لا ربط خاطئ',
       () async {
-        await AdapterRegistry.instance.expenses
-            .upsertFromJson(<String, dynamic>{
-              'localUuid': 'exp-pending-1',
-              'expenseType': 'مشتريات',
-              'description': 'مشتريات مطبخ',
-              'amount': 120.0,
-              'date': '2026-11-01T10:00:00.000Z',
-              'cashTransactionId': 999,
-              'cashFlowUuid': 'cash-uuid-NOT-ARRIVED',
-              'lastModified': _kBaseEpochSec + 50,
-              'version': 2,
-              'vectorClock': '{"B":1}',
-              'deviceId': 'device-B',
-            }, src: Source.appwrite);
+        await AdapterRegistry.instance.expenses.upsertFromJson(
+          <String, dynamic>{
+            'localUuid': 'exp-pending-1',
+            'expenseType': 'مشتريات',
+            'description': 'مشتريات مطبخ',
+            'amount': 120.0,
+            'date': '2026-11-01T10:00:00.000Z',
+            'cashTransactionId': 999,
+            'cashFlowUuid': 'cash-uuid-NOT-ARRIVED',
+            'lastModified': _kBaseEpochSec + 50,
+            'version': 2,
+            'vectorClock': '{"B":1}',
+            'deviceId': 'device-B',
+          },
+          src: Source.appwrite,
+        );
 
         final row = await (db.select(
           db.expenses,
@@ -635,7 +636,6 @@ void main() {
         uuid: 'exp-legacy-1',
         type: 'رواتب',
         relatedId: emp1Id,
-        employeeUuid: null,
       );
       expect(
         (await manager.expenseToRemoteWithEmployeeLinkForTesting(
@@ -667,7 +667,6 @@ void main() {
         uuid: 'exp-normal-2',
         type: 'ضيافة',
         relatedId: emp1Id,
-        employeeUuid: null,
       );
       expect(
         (await manager.expenseToRemoteWithEmployeeLinkForTesting(

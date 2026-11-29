@@ -61,7 +61,6 @@ void main() {
           localUuid: 'missing-pending',
           payload: {},
           clientTs: 100,
-          source: 'local',
         );
         expect(idPending, greaterThan(0));
 
@@ -72,7 +71,6 @@ void main() {
           localUuid: 'missing-failed',
           payload: {},
           clientTs: 200,
-          source: 'local',
         );
         await (db.update(db.outbox)..where((t) => t.id.equals(idFailed))).write(
           const OutboxCompanion(processingStatus: drift.Value('failed')),
@@ -85,7 +83,6 @@ void main() {
           localUuid: 'missing-completed',
           payload: {},
           clientTs: 300,
-          source: 'local',
         );
         await (db.update(
           db.outbox,
@@ -102,7 +99,7 @@ void main() {
 
         // فقط 1 يجب أن يُحذف (الـ completed)
         expect(cleaned, 1);
-        final remaining = await (db.select(db.outbox)).get();
+        final remaining = await db.select(db.outbox).get();
         expect(remaining.length, 2);
       },
     );
@@ -114,7 +111,6 @@ void main() {
         localUuid: 'test-pending',
         payload: {'data': 'important'},
         clientTs: 100,
-        source: 'local',
       );
 
       final cleaned = await outboxDao.cleanupForMissingEntities([
@@ -122,7 +118,7 @@ void main() {
       ]);
       expect(cleaned, 0, reason: 'عنصر pending يجب أن يُترك للأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
       expect(remaining.first.localUuid, 'test-pending');
       expect(remaining.first.payload, contains('important'));
@@ -135,7 +131,6 @@ void main() {
         localUuid: 'test-failed',
         payload: {'data': 'failed-change'},
         clientTs: 100,
-        source: 'local',
       );
       await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
         const OutboxCompanion(processingStatus: drift.Value('failed')),
@@ -146,7 +141,7 @@ void main() {
       ]);
       expect(cleaned, 0, reason: 'عنصر failed يجب أن يُترك للأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
     });
 
@@ -157,7 +152,6 @@ void main() {
         localUuid: 'test-completed',
         payload: {},
         clientTs: 100,
-        source: 'local',
       );
       await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
         const OutboxCompanion(processingStatus: drift.Value('completed')),
@@ -168,7 +162,7 @@ void main() {
       ]);
       expect(cleaned, 1, reason: 'عنصر completed يجب أن يُحذف بأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 0);
     });
 
@@ -188,7 +182,6 @@ void main() {
           localUuid: uuid,
           payload: {},
           clientTs: i,
-          source: 'local',
         );
         await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
           const OutboxCompanion(processingStatus: drift.Value('completed')),
@@ -219,7 +212,6 @@ void main() {
         localUuid: 'soft-deleted-room',
         payload: {'status': 'updated'},
         clientTs: 100,
-        source: 'local',
       );
       await (db.update(
         db.outbox,
@@ -233,7 +225,6 @@ void main() {
         localUuid: 'soft-deleted-room-delete',
         payload: {},
         clientTs: 200,
-        source: 'local',
       );
       // ترك pending (default)
 
@@ -244,7 +235,7 @@ void main() {
 
       // فقط الـ completed يجب أن يُحذف
       expect(cleaned, 1);
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
       expect(remaining.first.localUuid, 'soft-deleted-room-delete');
       expect(remaining.first.processingStatus, 'pending');
@@ -275,7 +266,6 @@ void main() {
           localUuid: 'coalesce-test',
           payload: {'value': 'v1'},
           clientTs: 100,
-          source: 'local',
         );
 
         // محاكاة التسليم للرئيسي
@@ -297,7 +287,6 @@ void main() {
           localUuid: 'coalesce-test',
           payload: {'value': 'v2'},
           clientTs: 200,
-          source: 'local',
         );
 
         // تحقق من الحالة بعد التحديث
@@ -327,7 +316,6 @@ void main() {
         localUuid: 'worker-test',
         payload: {'value': 'v1'},
         clientTs: 100,
-        source: 'local',
       );
 
       // محاكاة worker-A التقط السجل
@@ -346,7 +334,6 @@ void main() {
         localUuid: 'worker-test',
         payload: {'value': 'v2'},
         clientTs: 200,
-        source: 'local',
       );
 
       // الحالة الآن 'pending' (أعيدت من قبل merge)
@@ -459,7 +446,6 @@ void main() {
           'lastModified': 2000,
         },
         1000, // localLastModified (نشط)
-        localDeletedAt: null, // غير محذوف محلياً
         remoteUpdatedAtSec: 2000,
         localVectorClock: '{"A": 1}',
         entityName: 'rooms',

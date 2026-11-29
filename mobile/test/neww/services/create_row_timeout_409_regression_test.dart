@@ -1,9 +1,9 @@
 // ignore_for_file: lines_longer_than_80_chars
 import 'dart:async';
 
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_network_helper.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 
 /// اختبار انحدار لخطأ الإنتاج (2026-11-24 07:02):
@@ -147,7 +147,7 @@ void main() {
         // النهائي المرمي هو 409 نفسه (وليس TimeoutException) — وهذا ما
         // يصل createRow ليعامله كنجاح متكرر آمن.
         expect(finalError, isA<CloudflareException>());
-        final awExp = finalError as CloudflareException;
+        final awExp = finalError! as CloudflareException;
         expect(awExp.code, 409);
         expect(awExp.type, contains('document_already_exists'));
         expect(calls, 2);
@@ -157,8 +157,7 @@ void main() {
     test(
       'TimeoutException قابل لإعادة المحاولة — والـ 409 غير قابل فيمرَّر كما هو',
       () {
-        final timeoutExp =
-            TimeoutException('Operation timeout occurred');
+        final timeoutExp = TimeoutException('Operation timeout occurred');
         expect(helper.isRetriableErrorForTest(timeoutExp), isTrue);
 
         final conflictExp = CloudflareException(

@@ -2,19 +2,20 @@
 import 'dart:async';
 import 'dart:convert';
 
-import '../cloudflare_sdk_compat.dart';
 import 'package:collection/collection.dart';
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../cloudflare_app_config.dart';
 import '../appwrite_logger.dart';
+import '../cloudflare_app_config.dart';
+import '../cloudflare_sdk_compat.dart';
 import '../cloudflare_service.dart';
 import '../daos/ancestor_cache_dao.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart';
+import 'unified_pull_engine.dart' show UnifiedPullEngine;
 
 /// خدمة سحب التغييرات من Appwrite Cloud إلى القاعدة المحلية
 ///
@@ -486,7 +487,7 @@ class SyncPullService {
     };
     if (financialEntities.contains(entity)) return true;
     return RegExp(
-      r'(amount|price|paid|balance|total|discount|salary|cost|revenue|financial|payment|debt)',
+      '(amount|price|paid|balance|total|discount|salary|cost|revenue|financial|payment|debt)',
       caseSensitive: false,
     ).hasMatch(field);
   }
@@ -539,10 +540,10 @@ class SyncPullService {
       'createdAtIso',
       'updatedAtIso',
       'deletedAtIso',
-      '\$id',
-      '\$createdAt',
-      '\$updatedAt',
-      '\$permissions',
+      r'$id',
+      r'$createdAt',
+      r'$updatedAt',
+      r'$permissions',
       // ✅ (2026-11-02) معرفات FK الرقمية المحلية لكل جهاز — مطابقة لقائمة
       // ConflictDetector._deviceLocalIdFields: بدون تخطيها كانت مقارنة
       // المحتوى تفشل دائماً بين جهازين (relatedId/employeeId/… تختلف حتماً)
@@ -673,7 +674,10 @@ class SyncPullService {
       includeTombstones
       ? <String>[]
       : [
-          CloudflareQuery.or([CloudflareQuery.isNull('deletedAt'), CloudflareQuery.equal('deletedAt', 0)]),
+          CloudflareQuery.or([
+            CloudflareQuery.isNull('deletedAt'),
+            CloudflareQuery.equal('deletedAt', 0),
+          ]),
         ];
 
   /// ✅ Resumable Full Sync (2026-09-21): استعلام صفحة واحدة من السحب الكامل.

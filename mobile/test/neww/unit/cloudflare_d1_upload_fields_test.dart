@@ -34,9 +34,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:marina_hotel_mobile/screens/settings/backup/tabs/cloudflare_d1_tab.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_d1_app_users_source.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_d1_service.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
 /// الخريطة المرجعية — اسم الحقل بصيغة Dart/Appwrite (camelCase) إلى اسم
@@ -482,7 +482,7 @@ void main() {
   test(
     'لا يوجد عمود camelCase في جداول المزامنة (منع ازدواج الأعمدة في D1)',
     () async {
-      final camelRegExp = RegExp(r'[A-Z]');
+      final camelRegExp = RegExp('[A-Z]');
       final offenders = <String>[];
 
       for (final table in kAppwriteSyncedTables) {
@@ -1058,8 +1058,8 @@ void main() {
   });
 
   test('الفجوة F2: بناء صفوف app_users التركيبية — الدمج والأمان والثبات', () {
-    const localHash = 'pbkdf2_sha256\$100000\$localSalt\$localHash==';
-    const cloudHash = 'pbkdf2_sha256\$100000\$cloudSalt\$cloudHash==';
+    const localHash = r'pbkdf2_sha256$100000$localSalt$localHash==';
+    const cloudHash = r'pbkdf2_sha256$100000$cloudSalt$cloudHash==';
     final rows = buildAppUsersBackupRows(
       const AppUsersBackupInputs(
         localAccounts: {

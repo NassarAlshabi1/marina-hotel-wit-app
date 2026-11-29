@@ -169,8 +169,8 @@ void main() {
           );
       // يُختبر عبر SQL مباشر: العمود موجود في المخطط بعد migration 66
       await db.customStatement(
-        "INSERT INTO salary_withdrawals (local_uuid, employee_id, amount, "
-        "withdraw_date, created_at, updated_at, last_modified, device_id, "
+        'INSERT INTO salary_withdrawals (local_uuid, employee_id, amount, '
+        'withdraw_date, created_at, updated_at, last_modified, device_id, '
         "recorder_name) VALUES ('wd-rec-1', $employeeId, 19000, "
         "'2026-09-13', 1789329587, 1789329587, 1789329587, "
         "'marina_HNBRC-M1_be06acca', 'المدير')",

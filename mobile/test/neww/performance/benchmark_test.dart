@@ -27,10 +27,9 @@ import 'dart:async';
 import 'dart:convert' show jsonDecode;
 import 'dart:io' show Directory, File;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:marina_hotel_mobile/utils/performance_monitor.dart';
 
 void main() {
@@ -657,7 +656,7 @@ void main() {
 
       final grouped = <String, List<Map<String, dynamic>>>{};
       for (final r in records) {
-        grouped.putIfAbsent(r['status'] as String, () => []).add(r);
+        grouped.putIfAbsent(r['status']! as String, () => []).add(r);
       }
 
       stopwatch.stop();
@@ -679,7 +678,7 @@ void main() {
       final jsonLines = List.generate(
         100,
         (i) => '{"id":$i,"name":"Booking $i","status":"active"}\n',
-      ).join('');
+      ).join();
 
       final stopwatch = Stopwatch()..start();
 

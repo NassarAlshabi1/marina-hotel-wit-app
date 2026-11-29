@@ -1,17 +1,18 @@
 // ignore_for_file: prefer_final_locals
 import 'dart:convert';
-import 'cloudflare_sdk_compat.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/debug_log.dart';
 import 'adapters/id_resolver.dart';
-import 'cloudflare_app_config.dart';
 import 'appwrite_logger.dart';
-import 'cloudflare_network_helper.dart';
 import 'appwrite_sync_utils.dart';
+import 'cloudflare_app_config.dart';
+import 'cloudflare_network_helper.dart';
+import 'cloudflare_sdk_compat.dart';
 import 'local_db.dart';
 import 'secondary_cloudflare_config.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// خدمة Appwrite الثانوية — تستخدم Appwrite SDK الرسمي (مثل Primary)
 ///
@@ -31,7 +32,8 @@ class SecondaryCloudflareService {
   static SecondaryCloudflareService? _instance;
 
   // ignore: prefer_constructors_over_static_methods
-  static SecondaryCloudflareService get instance => SecondaryCloudflareService();
+  static SecondaryCloudflareService get instance =>
+      SecondaryCloudflareService();
 
   final _networkHelper = CloudflareNetworkHelper();
   final _logger = AppwriteLogger();
@@ -624,7 +626,8 @@ class SecondaryCloudflareService {
           prefs.getBool('telegram_daily_report_enabled') ?? false,
       'telegram_daily_report_time':
           prefs.getString('telegram_daily_report_time') ?? '',
-      'cloudflare_sync_interval': prefs.getInt('cloudflare_sync_interval') ?? 15,
+      'cloudflare_sync_interval':
+          prefs.getInt('cloudflare_sync_interval') ?? 15,
       // حقول المزامنة الأساسية (SyncFields)
       'deviceId': deviceId,
       'serverId': null,

@@ -19,11 +19,10 @@ import 'dart:io';
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
+import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
-import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/rooms_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -33,7 +32,6 @@ import 'package:marina_hotel_mobile/services/repositories/payments_repository.da
 
 const _runRemoteSync = bool.fromEnvironment(
   'RUN_CLOUDFLARE_SYNC_STRESS',
-  defaultValue: false,
 );
 
 String _isoForCycle(int cycle) =>

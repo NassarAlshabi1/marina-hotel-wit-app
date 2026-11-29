@@ -12,28 +12,25 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-import '../utils/debug_log.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:workmanager/workmanager.dart';
 
+import '../utils/debug_log.dart';
 import '../utils/debug_logs.dart';
 import '../utils/system_settings_keys.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
 import 'alarm_backup.dart';
-import 'cloudflare_service.dart';
 import 'appwrite_sync_manager.dart';
 import 'auto_backup_task.dart';
 import 'backup_serializers.dart';
+import 'cloudflare_service.dart';
 import 'google_drive_logger.dart';
 import 'google_drive_sign_in_manager.dart';
 import 'local_db.dart';
 import 'restore_fix_service.dart';
 import 'sqlite_backup_restore.dart';
 import 'sync_core/financial_link_relink_service.dart';
-import 'cloudflare_sdk_compat.dart';
-import 'repositories/blacklist_repository.dart';
 
 enum BackupFormat { json, sqlite }
 
@@ -392,7 +389,9 @@ class GoogleDriveBackupService {
       final bookingNightsData = await _loadTableBatched<BookingNight>(
         db.bookingNights,
       );
-      final ledgerData = await _loadTableBatched<HotelDayLedgerEntry>(db.hotelDayLedger);
+      final ledgerData = await _loadTableBatched<HotelDayLedgerEntry>(
+        db.hotelDayLedger,
+      );
       final shiftNotesData = await _loadTableBatched<ShiftNote>(db.shiftNotes);
       final employeesData = await _loadTableBatched<Employee>(db.employees);
       final expensesData = await _loadTableBatched<Expense>(db.expenses);
@@ -410,9 +409,10 @@ class GoogleDriveBackupService {
       final priceAdjustmentsData = await _loadTableBatched<PriceAdjustment>(
         db.priceAdjustments,
       );
-      final bookingPriceAdjData = await _loadTableBatched<BookingPriceAdjustment>(
-        db.bookingPriceAdjustments,
-      );
+      final bookingPriceAdjData =
+          await _loadTableBatched<BookingPriceAdjustment>(
+            db.bookingPriceAdjustments,
+          );
       final auditLogsData = await _loadTableBatched<AuditLog>(db.auditLogs);
       final paymentVoidsData = await _loadTableBatched<PaymentVoid>(
         db.paymentVoids,
@@ -421,15 +421,17 @@ class GoogleDriveBackupService {
       final salaryWithdrawalsData = await _loadTableBatched<SalaryWithdrawal>(
         db.salaryWithdrawals,
       );
-      final salaryCarryOverLogsData = await _loadTableBatched<SalaryCarryOverLog>(
-        db.salaryCarryOverLogs,
-      );
+      final salaryCarryOverLogsData =
+          await _loadTableBatched<SalaryCarryOverLog>(
+            db.salaryCarryOverLogs,
+          );
       final inventoryItemsData = await _loadTableBatched<InventoryItem>(
         db.inventoryItems,
       );
-      final inventoryTransactionsData = await _loadTableBatched<InventoryTransaction>(
-        db.inventoryTransactions,
-      );
+      final inventoryTransactionsData =
+          await _loadTableBatched<InventoryTransaction>(
+            db.inventoryTransactions,
+          );
 
       // استخراج عناصر القائمة السوداء من جدول blacklist_entries المستقل
       // (migration 73 على هذا الفرع). تُمرَّر إلى خريطة النسخة الاحتياطية
@@ -1214,8 +1216,8 @@ class GoogleDriveBackupService {
 
   Future<void> _restoreFromBackupInternal(
     Map<String, dynamic> backupData, {
-    void Function(int current, int total, String tableName)? onProgress,
     required bool syncToCloud,
+    void Function(int current, int total, String tableName)? onProgress,
   }) async {
     try {
       final db = DatabaseManager.instance;

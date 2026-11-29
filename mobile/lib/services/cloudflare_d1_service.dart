@@ -122,8 +122,6 @@ class CloudflareD1Service {
 
   static String _quoteIdent(String name) => name.replaceAll('"', '""');
 
-
-
   static String? _toIfNotExists(String ddl) {
     final m = RegExp(
       r'^\s*CREATE\s+(TABLE|UNIQUE\s+INDEX|INDEX|VIEW|TRIGGER)\s+(IF\s+NOT\s+EXISTS\s+)?',
@@ -669,10 +667,10 @@ class CloudflareD1Service {
         final nowIso = DateTime.now().toUtc().toIso8601String();
         final label = _sqlLiteral(deviceLabel ?? '');
         await executeStatements([
-          "INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) "
+          'INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) '
               "VALUES (1, '$nowIso', ${doneTables.length}, $rowsUploaded, $label) "
-              "ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, "
-              "tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label",
+              'ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, '
+              'tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label',
         ]);
         callCount++;
       } on CloudflareD1Exception catch (e) {

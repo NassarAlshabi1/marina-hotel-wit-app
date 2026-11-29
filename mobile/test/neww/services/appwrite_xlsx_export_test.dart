@@ -6,8 +6,8 @@ import 'dart:io';
 
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
 
 CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
   return CloudflareDocument(
@@ -17,7 +17,6 @@ CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
     $databaseId: 'test_db',
     $createdAt: '2026-09-14T00:00:00.000Z',
     $updatedAt: '2026-09-14T00:00:00.000Z',
-    $permissions: const <String>[],
     data: data,
   );
 }
@@ -63,9 +62,9 @@ void main() {
       final table = CloudflareXlsxExportService.buildTable(docs);
 
       expect(table.columns, const [
-        '\$id',
-        '\$createdAt',
-        '\$updatedAt',
+        r'$id',
+        r'$createdAt',
+        r'$updatedAt',
         'name',
         'price',
         'meta',
@@ -79,7 +78,10 @@ void main() {
 
     test('convertValue يحوّل الأنواع بشكل صحيح', () {
       final dt = DateTime.parse('2026-09-14T10:30:00');
-      expect(CloudflareXlsxExportService.convertValue(dt), '2026-09-14 10:30:00');
+      expect(
+        CloudflareXlsxExportService.convertValue(dt),
+        '2026-09-14 10:30:00',
+      );
       expect(CloudflareXlsxExportService.convertValue({'x': 1}), '{"x":1}');
       expect(CloudflareXlsxExportService.convertValue(null), isNull);
       expect(CloudflareXlsxExportService.convertValue(42), 42);
@@ -151,7 +153,7 @@ void main() {
       // ورقة الغرف: RTL + رأس أعمدة + صف بيانات
       final rooms = book.tables['الغرف']!;
       expect(rooms.isRTL, isTrue);
-      expect(_cellText(rooms.rows[0][0]), '\$id');
+      expect(_cellText(rooms.rows[0][0]), r'$id');
       expect(_cellText(rooms.rows[0][3]), 'number');
       expect(_cellText(rooms.rows[0][4]), 'guest');
       expect(_cellText(rooms.rows[1][0]), 'r1');

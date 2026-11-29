@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../utils/debug_log.dart';
 
 /// إعدادات الوجهة الثانوية لـ Appwrite (نسخة احتياطية/طوارئ)
 ///
@@ -23,7 +23,8 @@ class SecondaryCloudflareConfig {
   //  هذه القيم تُستخدم عندما لا يوجد إعداد محفوظ في SharedPreferences،
   //  ويُمكن للمستخدم تغييرها أو استعادتها في أي وقت.
   // ═══════════════════════════════════════════════════════════════════════
-  static const String defaultEndpoint = 'https://marina-hotel-api-relay.pages.dev';
+  static const String defaultEndpoint =
+      'https://marina-hotel-api-relay.pages.dev';
   static const String defaultProjectId = '6a4408f300217885fd7b';
   static const String defaultDatabaseId = '6a4409b50019dd39dde5';
   // ✅ SECURITY: API key via --dart-define, NOT hardcoded.
@@ -43,7 +44,8 @@ class SecondaryCloudflareConfig {
   static const String _keyPullEnabled = 'secondary_cloudflare_pull_enabled';
   static const String _keyLastSync = 'secondary_cloudflare_last_sync';
   static const String _keySyncStatus = 'secondary_cloudflare_sync_status';
-  static const String _keyFailoverActive = 'secondary_cloudflare_failover_active';
+  static const String _keyFailoverActive =
+      'secondary_cloudflare_failover_active';
 
   static SharedPreferences? _prefs;
 

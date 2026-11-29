@@ -143,49 +143,53 @@ void main() {
           .get();
 
   group('① منع عند الإدخال — خصم يصفّر ليلة يُرفض', () {
-    test('per_night بمبلغ = سعر الغرفة يُرفض برسالة «لا ليالٍ مجانية»', () async {
-      final booking = await seedActiveBooking();
-      expect(
-        () => adjustmentService.applyTemporaryAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 100, // = السعر كاملاً → ليلة مجانية
-          type: AdjustmentType.discount,
-          mode: AdjustmentMode.perNight,
-          effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-            dateTime: day(2),
+    test(
+      'per_night بمبلغ = سعر الغرفة يُرفض برسالة «لا ليالٍ مجانية»',
+      () async {
+        final booking = await seedActiveBooking();
+        expect(
+          () => adjustmentService.applyTemporaryAdjustment(
+            bookingLocalUuid: booking.localUuid,
+            amount: 100, // = السعر كاملاً → ليلة مجانية
+            type: AdjustmentType.discount,
+            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
+              dateTime: day(2),
+            ),
           ),
-        ),
-        throwsA(
-          isA<ArgumentError>().having(
-            (e) => e.message,
-            'message',
-            contains('لا ليالٍ مجانية'),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains('لا ليالٍ مجانية'),
+            ),
           ),
-        ),
-      );
-      // ولم يُدرج أي سجل بعد الرفض
-      expect(await activeAdjustments(booking), isEmpty);
-    });
+        );
+        // ولم يُدرج أي سجل بعد الرفض
+        expect(await activeAdjustments(booking), isEmpty);
+      },
+    );
 
-    test('per_night فوق الخصم الليلي القديم يُرفض (تراكم يصفّر الليلة)', () async {
-      // سعر 100 − خصم قديم 50 = قاعدة فعلية 50؛ خصم جديد 60 يصفّرها.
-      final booking = await seedActiveBooking(
-        discount: 50,
-        discountType: 'per_night',
-      );
-      expect(
-        () => adjustmentService.applyTemporaryAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 60,
-          type: AdjustmentType.discount,
-          mode: AdjustmentMode.perNight,
-          effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-            dateTime: day(1),
+    test(
+      'per_night فوق الخصم الليلي القديم يُرفض (تراكم يصفّر الليلة)',
+      () async {
+        // سعر 100 − خصم قديم 50 = قاعدة فعلية 50؛ خصم جديد 60 يصفّرها.
+        final booking = await seedActiveBooking(
+          discount: 50,
+          discountType: 'per_night',
+        );
+        expect(
+          () => adjustmentService.applyTemporaryAdjustment(
+            bookingLocalUuid: booking.localUuid,
+            amount: 60,
+            type: AdjustmentType.discount,
+            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
+              dateTime: day(1),
+            ),
           ),
-        ),
-        throwsA(isA<ArgumentError>()),
-      );
-    });
+          throwsA(isA<ArgumentError>()),
+        );
+      },
+    );
 
     test('total يغطي كامل الإقامة يُرفض (قسامة = السعر كاملاً)', () async {
       final booking = await seedActiveBooking(
@@ -194,8 +198,9 @@ void main() {
         calculatedNights: 3,
       );
       final startDay = HotelTimeEngine.getHotelDayKey(dateTime: day(3));
-      final endDay = DateTime.parse(startDay)
-          .add(const Duration(days: 2)); // نطاق 3 ليالٍ حتمي
+      final endDay = DateTime.parse(
+        startDay,
+      ).add(const Duration(days: 2)); // نطاق 3 ليالٍ حتمي
       expect(
         () => adjustmentService.applyTemporaryAdjustment(
           bookingLocalUuid: booking.localUuid,
@@ -221,7 +226,6 @@ void main() {
         bookingLocalUuid: booking.localUuid,
         amount: 60, // 100 − 60 = 40 > 0
         type: AdjustmentType.discount,
-        mode: AdjustmentMode.perNight,
         effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
           dateTime: day(1),
         ),
@@ -232,7 +236,6 @@ void main() {
         bookingLocalUuid: booking.localUuid,
         amount: 500, // زيادة — لا يمكنها تصفير ليلة
         type: AdjustmentType.surcharge,
-        mode: AdjustmentMode.perNight,
         effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
           dateTime: day(1),
         ),
@@ -243,16 +246,12 @@ void main() {
 
   group('② إنذار عند الحساب — ليلة صفرية السعر من بيانات قديمة', () {
     test('hasAnomaly + anomalyNights، لا عبور ولا عدّ يتجاوزها', () async {
-      final booking = await seedActiveBooking(
-        nightsAgo: 5,
-        due: 500,
-        paid: 500,
-        calculatedNights: 5,
-      );
+      final booking = await seedActiveBooking();
       // خصم قديم (بيانات مسحوبة) يساوي السعر كاملاً من الليلة الثالثة
       final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(5));
-      final thirdNight = DateTime.parse(checkinDay)
-          .add(const Duration(days: 2));
+      final thirdNight = DateTime.parse(
+        checkinDay,
+      ).add(const Duration(days: 2));
       await seedAdjustment(
         booking,
         amount: 100,
@@ -277,43 +276,41 @@ void main() {
       expect(result.coveredDates.length, 2);
     });
 
-    test('ليلة مقضية فعلياً بسعر صفري تُسجل شذوذاً ولا تضاف بتكلفة زائفة', () async {
-      final booking = await seedActiveBooking(
-        nightsAgo: 5,
-        due: 500,
-        paid: 300,
-        calculatedNights: 5,
-      );
-      final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(5));
-      await seedAdjustment(
-        booking,
-        amount: 100,
-        type: 0,
-        mode: 'per_night',
-        effectiveHotelDay: checkinDay, // من أول ليلة
-      );
+    test(
+      'ليلة مقضية فعلياً بسعر صفري تُسجل شذوذاً ولا تضاف بتكلفة زائفة',
+      () async {
+        final booking = await seedActiveBooking(
+          paid: 300,
+        );
+        final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(5));
+        await seedAdjustment(
+          booking,
+          amount: 100,
+          type: 0,
+          mode: 'per_night',
+          effectiveHotelDay: checkinDay, // من أول ليلة
+        );
 
-      final result = StayBalanceCalculator.calculate(
-        booking,
-        roomRate: 100,
-        priceAdjustments: await activeAdjustments(booking),
-        now: day(0, 10),
-      );
-      expect(result.hasAnomaly, isTrue);
-      expect(result.anomalyNights, isNotEmpty);
-    });
+        final result = StayBalanceCalculator.calculate(
+          booking,
+          roomRate: 100,
+          priceAdjustments: await activeAdjustments(booking),
+          now: day(0, 10),
+        );
+        expect(result.hasAnomaly, isTrue);
+        expect(result.anomalyNights, isNotEmpty);
+      },
+    );
   });
 
   group('③ سعر أساسي صفري مع مدفوعات ⇒ شذوذ معلن لا محاكاة صامتة', () {
     test('النتيجة الاحتياطية تحمل سبباً صريحاً', () async {
       final booking = await seedActiveBooking(
         due: 0,
-        paid: 500,
         calculatedNights: 0,
       );
       final result = StayBalanceCalculator.calculate(
         booking,
-        roomRate: null, // لا سعر ممرر
         now: day(0, 10),
       );
       expect(result.hasAnomaly, isTrue);
@@ -328,7 +325,6 @@ void main() {
       final booking = await seedActiveBooking(
         nightsAgo: 10,
         due: 1000,
-        paid: 500,
         calculatedNights: 10,
       );
       // تعديل إضافي لو طُبق لانقص 20/ليلة → احتساب مزدوج
@@ -343,7 +339,6 @@ void main() {
 
       final result = StayBalanceCalculator.calculate(
         booking,
-        roomRate: null, // يشتق من المخبأ → يجب ألا يطبق التعديلات ثانية
         priceAdjustments: await activeAdjustments(booking),
         now: day(0, 10),
       );
@@ -358,67 +353,67 @@ void main() {
   });
 
   group('⑤ توحيد توزيع total بمنطق المحرك (بند 3.1)', () {
-    test('خصم كلي 20,000 على 10 ليالٍ × 3,000 ⇒ 2,000/ليلة للإقامة فقط',
-        () async {
-      // حجز نشط 10 ليالٍ حتى الآن، سعر 3,000
-      await roomsRepo.create(
-        roomNumber: '102',
-        type: 'جناح',
-        price: 3000.0,
-        status: 'شاغرة',
-      );
-      final id = await bookingsRepo.create(
-        roomNumber: '102',
-        guestName: 'نزيل توحيد التوزيع',
-        guestPhone: '0500000001',
-        guestNationality: 'يمني',
-        checkinDate: day(10).toIso8601String(),
-        status: 'نشط',
-        expectedNights: 10,
-      );
-      await setCachedTotals(id, due: 30000, paid: 10000, nights: 10);
-      final booking = await fetchBooking(id);
+    test(
+      'خصم كلي 20,000 على 10 ليالٍ × 3,000 ⇒ 2,000/ليلة للإقامة فقط',
+      () async {
+        // حجز نشط 10 ليالٍ حتى الآن، سعر 3,000
+        await roomsRepo.create(
+          roomNumber: '102',
+          type: 'جناح',
+          price: 3000.0,
+          status: 'شاغرة',
+        );
+        final id = await bookingsRepo.create(
+          roomNumber: '102',
+          guestName: 'نزيل توحيد التوزيع',
+          guestPhone: '0500000001',
+          guestNationality: 'يمني',
+          checkinDate: day(10).toIso8601String(),
+          status: 'نشط',
+          expectedNights: 10,
+        );
+        await setCachedTotals(id, due: 30000, paid: 10000, nights: 10);
+        final booking = await fetchBooking(id);
 
-      final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(10));
-      // خصم كلي 20,000 بلا نهاية — الكود القديم وزعه على 365 يوماً (≈55/يوم)
-      await seedAdjustment(
-        booking,
-        amount: 20000,
-        type: 0,
-        mode: 'total',
-        effectiveHotelDay: checkinDay,
-      );
+        final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(10));
+        // خصم كلي 20,000 بلا نهاية — الكود القديم وزعه على 365 يوماً (≈55/يوم)
+        await seedAdjustment(
+          booking,
+          amount: 20000,
+          type: 0,
+          mode: 'total',
+          effectiveHotelDay: checkinDay,
+        );
 
-      final adjustments = await activeAdjustments(booking);
-      final result = StayBalanceCalculator.calculate(
-        booking,
-        roomRate: 3000,
-        priceAdjustments: adjustments,
-        now: day(0, 10), // قبل 15:00 → 10 ليالٍ مقضية بالضبط
-      );
+        final adjustments = await activeAdjustments(booking);
+        final result = StayBalanceCalculator.calculate(
+          booking,
+          roomRate: 3000,
+          priceAdjustments: adjustments,
+          now: day(0, 10), // قبل 15:00 → 10 ليالٍ مقضية بالضبط
+        );
 
-      // كل ليلة فعالة = 3000 − 2000 = 1000 → المدفوع 10,000 يغطي 10 ليالٍ
-      expect(result.totalPaidNights, 10,
-          reason: 'التوزيع الموحد: 20,000 على 10 ليالٍ = 2,000/ليلة');
-      expect(result.surplusAfterAllNights, 0);
+        // كل ليلة فعالة = 3000 − 2000 = 1000 → المدفوع 10,000 يغطي 10 ليالٍ
+        expect(
+          result.totalPaidNights,
+          10,
+          reason: 'التوزيع الموحد: 20,000 على 10 ليالٍ = 2,000/ليلة',
+        );
+        expect(result.surplusAfterAllNights, 0);
 
-      // ✅ نفس رقم المحرك الموحد: المستحق = 10×3000 − 20,000 = 10,000
-      final engine = EnhancedBookingCalculationService(db);
-      final financials = await engine.calculateFinancials(
-        booking,
-        now: day(0, 10),
-      );
-      expect(financials.totalDue, 10000);
-      expect(result.consumedCost, 10000);
-    });
+        // ✅ نفس رقم المحرك الموحد: المستحق = 10×3000 − 20,000 = 10,000
+        final engine = EnhancedBookingCalculationService(db);
+        final financials = await engine.calculateFinancials(
+          booking,
+          now: day(0, 10),
+        );
+        expect(financials.totalDue, 10000);
+        expect(result.consumedCost, 10000);
+      },
+    );
 
     test('تعديل خارج نطاق الإقامة لا يوزَّع زوراً على أيام التقويم', () async {
-      final booking = await seedActiveBooking(
-        nightsAgo: 5,
-        due: 500,
-        paid: 500,
-        calculatedNights: 5,
-      );
+      final booking = await seedActiveBooking();
       // تعديل كلي يبدأ بعد شهر (خارج نطاق الإقامة الحالي)
       final futureDay = DateTime.parse(
         HotelTimeEngine.getHotelDayKey(dateTime: day(5)),
@@ -440,8 +435,11 @@ void main() {
         null,
         distributionEnd: DateTime.now(),
       );
-      expect(map, isEmpty,
-          reason: 'نطاق التعديل خارج الإقامة → لا ليلة واحدة تتأثر');
+      expect(
+        map,
+        isEmpty,
+        reason: 'نطاق التعديل خارج الإقامة → لا ليلة واحدة تتأثر',
+      );
     });
   });
 }

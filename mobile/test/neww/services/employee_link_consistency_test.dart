@@ -100,7 +100,7 @@ void main() {
           '2026-08-02',
           'سحب راتب',
           '2026-08-02',
-          expenseId != null ? 'exp_$expenseId' : null,
+          if (expenseId != null) 'exp_$expenseId' else null,
           expenseId,
           localUuid,
           'server',
@@ -147,7 +147,6 @@ void main() {
       final expId = await createExpense(
         uuid: 'exp-2',
         relatedId: ormo,
-        employeeUuid: null,
       );
 
       final report = await consistency.repairLinksForEmployee(ormo);
@@ -210,7 +209,6 @@ void main() {
         final orphanUuid = await createOrphanWithdrawalRaw(
           deadEmployeeId: 999,
           expenseId: expId,
-          amount: 5000,
         );
 
         final report = await consistency.repairLinksForEmployee(ormo);
