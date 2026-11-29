@@ -1,9 +1,9 @@
 // ignore_for_file: lines_longer_than_80_chars
-import 'package:appwrite/appwrite.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/secondary_appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/secondary_cloudflare_service.dart';
 
-/// اختبارات وحدوية لمصنّفات أخطاء upsert/delete في SecondaryAppwriteService
+/// اختبارات وحدوية لمصنّفات أخطاء upsert/delete في SecondaryCloudflareService
 /// ولتطبيع المعرّف البديل (بدون شرطات).
 ///
 /// هذه الدوالّ هي قلب المسار الظاهر في سجلات الإنتاج:
@@ -16,15 +16,15 @@ void main() {
   group('isNotFoundError', () {
     test('code 404 → true', () {
       expect(
-        SecondaryAppwriteService.isNotFoundError(AppwriteException('x', 404)),
+        SecondaryCloudflareService.isNotFoundError(CloudflareException('x', 404)),
         isTrue,
       );
     });
 
     test('type document_not_found → true', () {
       expect(
-        SecondaryAppwriteService.isNotFoundError(
-          AppwriteException('missing', 400, 'document_not_found'),
+        SecondaryCloudflareService.isNotFoundError(
+          CloudflareException('missing', 400, 'document_not_found'),
         ),
         isTrue,
       );
@@ -33,8 +33,8 @@ void main() {
     test('رسالة تحتوي document_not_found → true', () {
       // كما في السجل: "Document with the requested ID ... could not be found."
       expect(
-        SecondaryAppwriteService.isNotFoundError(
-          AppwriteException(
+        SecondaryCloudflareService.isNotFoundError(
+          CloudflareException(
             "document_not_found: Document with the requested ID 'abc' could not be found.",
           ),
         ),
@@ -44,8 +44,8 @@ void main() {
 
     test('409 ليس not-found → false', () {
       expect(
-        SecondaryAppwriteService.isNotFoundError(
-          AppwriteException('exists', 409),
+        SecondaryCloudflareService.isNotFoundError(
+          CloudflareException('exists', 409),
         ),
         isFalse,
       );
@@ -53,8 +53,8 @@ void main() {
 
     test('429 ليس not-found → false', () {
       expect(
-        SecondaryAppwriteService.isNotFoundError(
-          AppwriteException('rate', 429),
+        SecondaryCloudflareService.isNotFoundError(
+          CloudflareException('rate', 429),
         ),
         isFalse,
       );
@@ -64,8 +64,8 @@ void main() {
   group('isAlreadyExistsError', () {
     test('code 409 → true', () {
       expect(
-        SecondaryAppwriteService.isAlreadyExistsError(
-          AppwriteException('x', 409),
+        SecondaryCloudflareService.isAlreadyExistsError(
+          CloudflareException('x', 409),
         ),
         isTrue,
       );
@@ -73,8 +73,8 @@ void main() {
 
     test('type document_already_exists → true', () {
       expect(
-        SecondaryAppwriteService.isAlreadyExistsError(
-          AppwriteException('dup', 400, 'document_already_exists'),
+        SecondaryCloudflareService.isAlreadyExistsError(
+          CloudflareException('dup', 400, 'document_already_exists'),
         ),
         isTrue,
       );
@@ -82,8 +82,8 @@ void main() {
 
     test('type conflict → true', () {
       expect(
-        SecondaryAppwriteService.isAlreadyExistsError(
-          AppwriteException('c', 400, 'conflict'),
+        SecondaryCloudflareService.isAlreadyExistsError(
+          CloudflareException('c', 400, 'conflict'),
         ),
         isTrue,
       );
@@ -91,8 +91,8 @@ void main() {
 
     test('404 ليس already-exists → false', () {
       expect(
-        SecondaryAppwriteService.isAlreadyExistsError(
-          AppwriteException('missing', 404),
+        SecondaryCloudflareService.isAlreadyExistsError(
+          CloudflareException('missing', 404),
         ),
         isFalse,
       );
@@ -102,8 +102,8 @@ void main() {
   group('isRateLimitError', () {
     test('code 429 → true', () {
       expect(
-        SecondaryAppwriteService.isRateLimitError(
-          AppwriteException('too many', 429),
+        SecondaryCloudflareService.isRateLimitError(
+          CloudflareException('too many', 429),
         ),
         isTrue,
       );
@@ -111,8 +111,8 @@ void main() {
 
     test('type rate_limit → true', () {
       expect(
-        SecondaryAppwriteService.isRateLimitError(
-          AppwriteException('x', 400, 'rate_limit'),
+        SecondaryCloudflareService.isRateLimitError(
+          CloudflareException('x', 400, 'rate_limit'),
         ),
         isTrue,
       );
@@ -120,8 +120,8 @@ void main() {
 
     test('type general_rate_limit_exceeded → true', () {
       expect(
-        SecondaryAppwriteService.isRateLimitError(
-          AppwriteException('x', 400, 'general_rate_limit_exceeded'),
+        SecondaryCloudflareService.isRateLimitError(
+          CloudflareException('x', 400, 'general_rate_limit_exceeded'),
         ),
         isTrue,
       );
@@ -129,8 +129,8 @@ void main() {
 
     test('404 ليس rate-limit → false', () {
       expect(
-        SecondaryAppwriteService.isRateLimitError(
-          AppwriteException('missing', 404),
+        SecondaryCloudflareService.isRateLimitError(
+          CloudflareException('missing', 404),
         ),
         isFalse,
       );
@@ -139,31 +139,31 @@ void main() {
 
   group('المصنّفات متعارضة صحيحاً (لا تتداخل خطأً)', () {
     test('404 حصراً not-found (ليس exists/rate)', () {
-      final e = AppwriteException('missing', 404, 'document_not_found');
-      expect(SecondaryAppwriteService.isNotFoundError(e), isTrue);
-      expect(SecondaryAppwriteService.isAlreadyExistsError(e), isFalse);
-      expect(SecondaryAppwriteService.isRateLimitError(e), isFalse);
+      final e = CloudflareException('missing', 404, 'document_not_found');
+      expect(SecondaryCloudflareService.isNotFoundError(e), isTrue);
+      expect(SecondaryCloudflareService.isAlreadyExistsError(e), isFalse);
+      expect(SecondaryCloudflareService.isRateLimitError(e), isFalse);
     });
 
     test('429 حصراً rate-limit (ليس not-found/exists)', () {
-      final e = AppwriteException('too many', 429);
-      expect(SecondaryAppwriteService.isRateLimitError(e), isTrue);
-      expect(SecondaryAppwriteService.isNotFoundError(e), isFalse);
-      expect(SecondaryAppwriteService.isAlreadyExistsError(e), isFalse);
+      final e = CloudflareException('too many', 429);
+      expect(SecondaryCloudflareService.isRateLimitError(e), isTrue);
+      expect(SecondaryCloudflareService.isNotFoundError(e), isFalse);
+      expect(SecondaryCloudflareService.isAlreadyExistsError(e), isFalse);
     });
 
     test('409 حصراً exists (ليس not-found/rate)', () {
-      final e = AppwriteException('dup', 409, 'document_already_exists');
-      expect(SecondaryAppwriteService.isAlreadyExistsError(e), isTrue);
-      expect(SecondaryAppwriteService.isNotFoundError(e), isFalse);
-      expect(SecondaryAppwriteService.isRateLimitError(e), isFalse);
+      final e = CloudflareException('dup', 409, 'document_already_exists');
+      expect(SecondaryCloudflareService.isAlreadyExistsError(e), isTrue);
+      expect(SecondaryCloudflareService.isNotFoundError(e), isFalse);
+      expect(SecondaryCloudflareService.isRateLimitError(e), isFalse);
     });
   });
 
   group('altDocumentId (تطبيع المعرّف بدون شرطات)', () {
     test('UUID بشرطات → يُزيلها', () {
       expect(
-        SecondaryAppwriteService.altDocumentId(
+        SecondaryCloudflareService.altDocumentId(
           'a3069099-8e9c-4291-991e-6aeb60730d17',
         ),
         'a30690998e9c4291991e6aeb60730d17',
@@ -172,7 +172,7 @@ void main() {
 
     test('معرّف بلا شرطات → سلسلة فارغة (لا بديل)', () {
       expect(
-        SecondaryAppwriteService.altDocumentId(
+        SecondaryCloudflareService.altDocumentId(
           'a30690998e9c4291991e6aeb60730d17',
         ),
         '',
@@ -180,18 +180,18 @@ void main() {
     });
 
     test('سلسلة فارغة → فارغة', () {
-      expect(SecondaryAppwriteService.altDocumentId(''), '');
+      expect(SecondaryCloudflareService.altDocumentId(''), '');
     });
 
     test('يُزيل كل الشرطات لا الأولى فقط', () {
-      expect(SecondaryAppwriteService.altDocumentId('x-y-z'), 'xyz');
+      expect(SecondaryCloudflareService.altDocumentId('x-y-z'), 'xyz');
     });
   });
 
   group('canonicalDocumentId (سياسة: المستند دائماً بشرطات)', () {
     test('صيغة قديمة بدون شرطات (32 حرف) → تُحوّل إلى شرطات', () {
       expect(
-        SecondaryAppwriteService.canonicalDocumentId(
+        SecondaryCloudflareService.canonicalDocumentId(
           'a30690998e9c4291991e6aeb60730d17',
         ),
         'a3069099-8e9c-4291-991e-6aeb60730d17',
@@ -200,19 +200,19 @@ void main() {
 
     test('معرّف بشرطات بالفعل → يبقى كما هو', () {
       const id = 'a3069099-8e9c-4291-991e-6aeb60730d17';
-      expect(SecondaryAppwriteService.canonicalDocumentId(id), id);
+      expect(SecondaryCloudflareService.canonicalDocumentId(id), id);
     });
 
     test('معرّف غير-UUID (whatsapp_settings) → يبقى كما هو', () {
       expect(
-        SecondaryAppwriteService.canonicalDocumentId('whatsapp_settings'),
+        SecondaryCloudflareService.canonicalDocumentId('whatsapp_settings'),
         'whatsapp_settings',
       );
     });
 
     test('مسافات بيضاء تُقتطع', () {
       expect(
-        SecondaryAppwriteService.canonicalDocumentId(
+        SecondaryCloudflareService.canonicalDocumentId(
           '  a3069099-8e9c-4291-991e-6aeb60730d17  ',
         ),
         'a3069099-8e9c-4291-991e-6aeb60730d17',
@@ -221,17 +221,17 @@ void main() {
 
     test('طول غير 32 وبدون شرطات → يبقى كما هو (ليس UUID)', () {
       expect(
-        SecondaryAppwriteService.canonicalDocumentId('short_id'),
+        SecondaryCloudflareService.canonicalDocumentId('short_id'),
         'short_id',
       );
     });
 
     test('canonical ثم alt: يعودان لنفس زوج الصيغتين (ذهاب وإياب)', () {
       const dashless = 'a30690998e9c4291991e6aeb60730d17';
-      final canonical = SecondaryAppwriteService.canonicalDocumentId(dashless);
+      final canonical = SecondaryCloudflareService.canonicalDocumentId(dashless);
       expect(canonical.contains('-'), isTrue);
       // الصيغة البديلة للمعرّف القانوني تعود إلى الصيغة القديمة بدون شرطات.
-      expect(SecondaryAppwriteService.altDocumentId(canonical), dashless);
+      expect(SecondaryCloudflareService.altDocumentId(canonical), dashless);
     });
   });
 }

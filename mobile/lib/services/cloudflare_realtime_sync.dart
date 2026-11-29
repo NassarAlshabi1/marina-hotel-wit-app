@@ -82,6 +82,28 @@ class CloudflareRealtimeMessage {
   }
 }
 
+/// A bounded ingress queue for remote Realtime notifications.
+/// It carries change hints only; documents are always read through Delta Pull.
+class RemoteChangeQueue {
+  final Set<String> _keys = <String>{};
+
+  int get length => _keys.length;
+  bool get isEmpty => _keys.isEmpty;
+
+  void add({required String collection, String? documentId, String? event}) {
+    _keys.add('$collection:${documentId ?? '*'}:${event ?? 'change'}');
+  }
+
+  Set<String> drain() {
+    final changes = Set<String>.from(_keys);
+    _keys.clear();
+    return changes;
+  }
+
+  void restore(Iterable<String> changes) => _keys.addAll(changes);
+  void clear() => _keys.clear();
+}
+
 /// Realtime عميل Cloudflare — WebSocket على `/api/realtime` (SyncLockDO).
 ///
 /// Singleton (نمط AppwriteRealtimeSync في فرع perf) — main.dart يحقن
@@ -95,6 +117,9 @@ class CloudflareRealtimeSync {
   // ─── شارة UI (نفس عقد الـ stub السابق — FcmService يستخدمهما) ──
   final pendingRemoteChangesCount = ValueNotifier<int>(0);
   final hasRemoteChanges = ValueNotifier<bool>(false);
+
+  /// ✅ طابور أحداث Remote المُجمَّعة (نفس عقد فرع perf).
+  final RemoteChangeQueue remoteChangeQueue = RemoteChangeQueue();
 
   /// حالة الاتصال للمراقبة/الاختبارات.
   final connected = ValueNotifier<bool>(false);
@@ -225,8 +250,17 @@ class CloudflareRealtimeSync {
   // ─── التهيئة والتوصيل ────────────────────────────────────────
 
   /// توافق مع عقد الـ stub السابق (main.dart/FCM كانا يستدعيانها).
-  Future<void> initialize({String? deviceId}) async {
+  ///
+  /// [deltaPull] — حقنة اختبارية/تهيئة مباشرة لمسار السحب (نفس توقيع
+  /// RemoteChangePull). إن مُرِّر يُسجَّل كمشغّل السحب للطابور.
+  Future<void> initialize({
+    String? deviceId,
+    Future<bool> Function()? deltaPull,
+  }) async {
     _currentDeviceId = deviceId;
+    if (deltaPull != null) {
+      _syncTrigger = deltaPull;
+    }
   }
 
   /// يُستدعى مرة واحدة من wiring التطبيق — token يُجلب حديثاً عند كل
@@ -282,6 +316,26 @@ class CloudflareRealtimeSync {
     connected.value = false;
     resetRemoteChangesFlag();
     _bumpDiagnostics();
+  }
+
+  /// ✅ بوابة اختبار عامة (نفس عقد فرع perf): إدخال حدث عبر مسار
+  /// الطابور الحقيقي — شارة UI + عدّاد + ديبونس السحب.
+  @visibleForTesting
+  void enqueueForTesting({
+    required String collection,
+    String? documentId,
+    String event = 'update',
+  }) {
+    remoteChangeQueue.add(
+      collection: collection,
+      documentId: documentId,
+      event: event,
+    );
+    if (!hasRemoteChanges.value) {
+      hasRemoteChanges.value = true;
+    }
+    pendingRemoteChangesCount.value = remoteChangeQueue.length;
+    _onChangeEvent();
   }
 
   /// تصفير شارة الـ UI بعد نجاح السحب — نفس عقد فرع perf
@@ -567,12 +621,15 @@ class CloudflareRealtimeSync {
     _pullQueued = false;
     _lastFireAt = clock.now();
     final RemoteChangePull? trigger = _syncTrigger;
+    // ✅ تُستهلك أحداث الطابور قبل السحب وتُستعاد عند فشله — لا ضياع.
+    final queuedChanges = remoteChangeQueue.drain();
     try {
       if (trigger != null) {
         final bool ok = await trigger();
         if (!ok) {
           dwarn(() => 'realtime: pull skipped/failed — follow-up queued');
           // فشل السحب لا يهضم الحدث: نجدول متابعة بعد cooldown
+          remoteChangeQueue.restore(queuedChanges);
           _pullQueued = true;
         } else {
           // نجاح السحب يستهلك الشارة (نفس عقد perf)
@@ -581,6 +638,7 @@ class CloudflareRealtimeSync {
       }
     } catch (e, st) {
       dwarn(() => 'realtime: pull error: $e\n$st');
+      remoteChangeQueue.restore(queuedChanges);
       _pullQueued = true;
     } finally {
       _triggerInFlight = false;

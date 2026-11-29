@@ -31,28 +31,28 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 const int _kBaseEpochSec = 1760000000;
 const String _kGoodUuid = 'good-uuid-1';
 const String _kBadUuid = ''; // معرّف فارغ → رفض الهوية في upsertFromJson
 
-models.Document _doc({
+CloudflareDocument _doc({
   required String id,
   required String collectionId,
   required Map<String, dynamic> data,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: id,
     $sequence: 0,
     $collectionId: collectionId,
@@ -74,7 +74,7 @@ Map<String, dynamic> _commonGood({int lastModified = _kBaseEpochSec + 10}) => {
 
 /// مستند فاشل للكيانات العاملة عبر upsertFromJson: هوية فارغة →
 /// StateError('... has no local_uuid') قبل أي كتابة.
-models.Document _badAdapterDoc(String collectionId) => _doc(
+CloudflareDocument _badAdapterDoc(String collectionId) => _doc(
   id: _kBadUuid,
   collectionId: collectionId,
   data: <String, dynamic>{
@@ -87,7 +87,7 @@ models.Document _badAdapterDoc(String collectionId) => _doc(
 
 // ── Fixtures: الحقول الإلزامية (NOT NULL بلا افتراضي) لكل كيان ──
 
-models.Document _goodExpenseDoc() => _doc(
+CloudflareDocument _goodExpenseDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'expenses',
   data: {
@@ -100,7 +100,7 @@ models.Document _goodExpenseDoc() => _doc(
   },
 );
 
-models.Document _goodGuestInfoDoc() => _doc(
+CloudflareDocument _goodGuestInfoDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'guest_infos',
   data: {
@@ -113,7 +113,7 @@ models.Document _goodGuestInfoDoc() => _doc(
   },
 );
 
-models.Document _goodBlacklistDoc() => _doc(
+CloudflareDocument _goodBlacklistDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'blacklist',
   data: {
@@ -128,7 +128,7 @@ models.Document _goodBlacklistDoc() => _doc(
 );
 
 /// مستند فاشل للقائمة السوداء: name من النوع الخاطئ → TypeError متوقع.
-models.Document _badBlacklistDoc() => _doc(
+CloudflareDocument _badBlacklistDoc() => _doc(
   id: 'blacklist-bad',
   collectionId: 'blacklist',
   data: {
@@ -139,7 +139,7 @@ models.Document _badBlacklistDoc() => _doc(
   },
 );
 
-models.Document _goodInventoryItemDoc() => _doc(
+CloudflareDocument _goodInventoryItemDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'inventory_items',
   data: {
@@ -150,7 +150,7 @@ models.Document _goodInventoryItemDoc() => _doc(
   },
 );
 
-models.Document _goodShiftNoteDoc() => _doc(
+CloudflareDocument _goodShiftNoteDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'shift_notes',
   data: {
@@ -161,7 +161,7 @@ models.Document _goodShiftNoteDoc() => _doc(
   },
 );
 
-models.Document _goodCashTransactionDoc() => _doc(
+CloudflareDocument _goodCashTransactionDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'cash_transactions',
   data: {
@@ -173,7 +173,7 @@ models.Document _goodCashTransactionDoc() => _doc(
   },
 );
 
-models.Document _goodPriceAdjustmentDoc() => _doc(
+CloudflareDocument _goodPriceAdjustmentDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'price_adjustments',
   data: {
@@ -189,7 +189,7 @@ models.Document _goodPriceAdjustmentDoc() => _doc(
   },
 );
 
-models.Document _goodAuditLogDoc() => _doc(
+CloudflareDocument _goodAuditLogDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'audit_logs',
   data: {
@@ -204,7 +204,7 @@ models.Document _goodAuditLogDoc() => _doc(
   },
 );
 
-models.Document _goodPaymentVoidDoc() => _doc(
+CloudflareDocument _goodPaymentVoidDoc() => _doc(
   id: _kGoodUuid,
   collectionId: 'payment_voids',
   data: {
@@ -233,7 +233,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     AdapterRegistry.initialize(db);
     manager = AppwriteSyncManager(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
     );
   });
@@ -261,9 +261,9 @@ void main() {
   /// العقد الكامل لكيان واحد: الفصل A (رمي + تطبيق جزئي) ثم الفصل B (شفاء).
   Future<void> assertContract({
     required String entityName,
-    required Future<void> Function(List<models.Document>) syncForTesting,
-    required models.Document goodDoc,
-    required models.Document badDoc,
+    required Future<void> Function(List<CloudflareDocument>) syncForTesting,
+    required CloudflareDocument goodDoc,
+    required CloudflareDocument badDoc,
     required Future<bool> Function() goodRowExists,
   }) async {
     // ═══ الفصل A — دفعة مختلطة: الفاشل يُفشل المهمة والسليم يُطبَّق ═══
@@ -586,8 +586,8 @@ void main() {
               lastModified: _kBaseEpochSec,
             ),
           );
-      final nightUuidA = IdGen.bookingNightUuid(dashedUuid, '2026-11-01');
-      final nightUuidB = IdGen.bookingNightUuid(compactUuid, '2026-11-01');
+      final nightUuidA = IdGen.bookingNightUuid(bookingUuid: dashedUuid, hotelDayKey: '2026-11-01');
+      final nightUuidB = IdGen.bookingNightUuid(bookingUuid: compactUuid, hotelDayKey: '2026-11-01');
       expect(
         nightUuidA,
         equals(nightUuidB),

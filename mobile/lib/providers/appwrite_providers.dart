@@ -7,8 +7,10 @@ import 'package:http/http.dart' as http;
 
 import '../services/appwrite_cache_manager.dart';
 import '../services/appwrite_logger.dart';
+import '../services/appwrite_models.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/cloudflare_config.dart';
+import '../services/cloudflare_service.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/providers.dart';
 import '../services/unified_sync_orchestrator.dart';
@@ -25,6 +27,11 @@ final appwriteSyncManagerProvider = Provider<AppwriteSyncManager>((ref) {
   ref.onDispose(manager.dispose);
 
   return manager;
+});
+
+/// ✅ مزود الخدمة (توافق أسماء فرع perf — CloudflareService فعلياً).
+final appwriteServiceProvider = Provider<CloudflareService>((ref) {
+  return CloudflareService();
 });
 
 /// ✅ (2026-09-10) مؤشرات المزامنة الحيّة — تدفق حالة
@@ -442,3 +449,29 @@ class _D1ProbeResult {
   final String? error;
   final D1ProbeFailure? failure;
 }
+
+
+// ═════ إحصائيات المزامنة والاتصال (عقد فرع perf) ═════
+
+/// مزود إحصائيات الكاش
+final cacheStatsProvider = Provider<CacheStatistics>((ref) {
+  final cacheManager = ref.watch(appwriteCacheManagerProvider);
+  return cacheManager.getStatistics();
+});
+
+/// مزود إحصائيات السجلات
+final logStatsProvider = Provider<Map<String, int>>((ref) {
+  final logger = ref.watch(appwriteLoggerProvider);
+  return logger.getStatistics();
+});
+
+/// مزود معلومات المشروع
+final projectInfoProvider = Provider<Map<String, String>>((ref) {
+  return CloudflareService().getProjectInfo();
+});
+
+/// مزود قائمة الأجهزة المسجلة (أحدث جهازين فقط)
+final devicesListProvider = FutureProvider.autoDispose((ref) async {
+  final syncManager = ref.watch(appwriteSyncManagerProvider);
+  return syncManager.getRegisteredDevices();
+});

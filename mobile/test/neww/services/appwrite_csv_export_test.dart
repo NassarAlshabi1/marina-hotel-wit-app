@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_csv_export_service.dart';
-import 'package:marina_hotel_mobile/services/appwrite_xlsx_export_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_csv_export_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-models.Document _doc(String id, {Map<String, dynamic> data = const {}}) {
-  return models.Document(
+CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
+  return CloudflareDocument(
     $id: id,
     $sequence: 1,
     $collectionId: 'test_collection',
@@ -20,11 +20,11 @@ models.Document _doc(String id, {Map<String, dynamic> data = const {}}) {
 }
 
 void main() {
-  group('AppwriteCsvExportService.encodeTable', () {
+  group('CloudflareCsvExportService.encodeTable', () {
     test(
       'escapes commas, quotes, and newlines while preserving Arabic text',
       () {
-        final csv = AppwriteCsvExportService.encodeTable(
+        final csv = CloudflareCsvExportService.encodeTable(
           const ExportTable(
             columns: ['name', 'notes'],
             rows: [
@@ -38,7 +38,7 @@ void main() {
     );
 
     test('neutralizes formula-like text when opened in spreadsheet apps', () {
-      final csv = AppwriteCsvExportService.encodeTable(
+      final csv = CloudflareCsvExportService.encodeTable(
         const ExportTable(
           columns: ['note'],
           rows: [
@@ -51,7 +51,7 @@ void main() {
     });
   });
 
-  group('AppwriteCsvExportService.exportCollection', () {
+  group('CloudflareCsvExportService.exportCollection', () {
     late Directory tempDir;
 
     setUp(() async {
@@ -66,7 +66,7 @@ void main() {
 
     test('exports only the selected table with a UTF-8 BOM', () async {
       final fetchCalls = <String>[];
-      final service = AppwriteCsvExportService(
+      final service = CloudflareCsvExportService(
         fetcher: (collectionId) async {
           fetchCalls.add(collectionId);
           return [
@@ -97,7 +97,7 @@ void main() {
 
     test('rejects collections outside the user-facing export list', () async {
       var fetchCalled = false;
-      final service = AppwriteCsvExportService(
+      final service = CloudflareCsvExportService(
         fetcher: (_) async {
           fetchCalled = true;
           return const [];

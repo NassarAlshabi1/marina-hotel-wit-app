@@ -125,6 +125,13 @@ class NightsAdapter
           : (src == Source.appwrite || src == Source.drive)
           ? const d.Value.absent()
           : _vInt(json, 'bookingLocalId', src, altKey: 'booking_local_id'),
+      // ✅ (من فرع الأداء) UUID الحجز يُحفظ دائماً — هوية الليلة العابرة
+      // للأجهزة وإعادة الربط المؤجلة عند غياب الحجز المحلي.
+      bookingUuidCache: d.Value(
+        refs.bookingUuidCache ??
+            _asString(json, 'bookingUuidCache', src) ??
+            _asString(json, 'booking_uuid_cache', src),
+      ),
       hotelDayKey: d.Value(hotelDayKey),
       nightStart: _vStr(
         json,
@@ -228,6 +235,9 @@ class NightsAdapter
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'bookingLocalId', 'booking_local_id'): model.bookingLocalId,
+      // ✅ (من فرع الأداء) UUID الحجز يُصدَّر في toJson — هوية الليلة عبر
+      // الأجهزة حتى حين يختلف bookingLocalId.
+      _k(src, 'bookingUuidCache', 'booking_uuid_cache'): model.bookingUuidCache,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
       _k(src, 'nightStart', 'night_start'): model.nightStart,
       _k(src, 'nightEnd', 'night_end'): model.nightEnd,

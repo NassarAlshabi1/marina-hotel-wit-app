@@ -9,6 +9,7 @@ import '../utils/time.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
 import 'appwrite_sync_manager.dart';
+import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
 
@@ -88,6 +89,14 @@ class PaymentVoidService {
           return false;
         }
 
+        // No currency scale is declared: do not silently round REAL amounts
+        // into the integer voidedAmount schema. Reject unrepresentable values.
+        if (!payment.amount.isFinite ||
+            payment.amount != payment.amount.roundToDouble()) {
+          dlog(() => 'PaymentVoid refused: amount requires rounding');
+          return false;
+        }
+
         final nowEpoch = Time.nowEpoch();
         final nowIso = DateTime.now().toIso8601String();
         final voidUuid = IdGen.uuid();
@@ -136,7 +145,7 @@ class PaymentVoidService {
                 originalPaymentUuid: paymentUuid,
                 originalPaymentId: payment.id,
                 bookingUuid: bookingUuid,
-                voidedAmount: payment.amount.round(),
+                voidedAmount: payment.amount.toInt(),
                 voidReason: voidReason,
                 voidedBy: voidedBy,
                 voidedAt: nowEpoch,
@@ -150,6 +159,37 @@ class PaymentVoidService {
                   AppwriteSyncManager.currentDeviceIdStatic ?? '',
                 ),
                 approvedBy: drift.Value(approvedBy),
+              ),
+            );
+
+
+        // Durable audit entry, in the same transaction as the void.
+        await _db
+            .into(_db.auditLogs)
+            .insert(
+              AuditLogsCompanion.insert(
+                localUuid: voidUuid,
+                operationType: 'void',
+                entityType: 'payments',
+                entityUuid: paymentUuid,
+                entityId: drift.Value(payment.id),
+                previousState: const drift.Value('{"isVoided":false}'),
+                newState: const drift.Value('{"isVoided":true}'),
+                changedFields: const drift.Value(
+                  'isVoided,voidedAt,voidedBy,voidReason',
+                ),
+                performedBy: voidedBy,
+                hotelDayKey: hotelDayKey,
+                timestamp: nowEpoch,
+                timestampIso: nowIso,
+                updatedAt: nowEpoch,
+                lastModified: nowEpoch,
+                isFinancial: const drift.Value(true),
+                amountImpact: drift.Value(payment.amount.toInt()),
+                deviceId: drift.Value(
+                  AppwriteSyncManager.currentDeviceIdStatic ?? '',
+                ),
+                createdAt: nowEpoch,
               ),
             );
 
@@ -213,6 +253,15 @@ class PaymentVoidService {
             _db,
           ).payments.toJsonForSource(freshPayment, src: Source.appwrite),
         );
+
+        // 6) تحديث الحقول المشتقة للحجز فوراً (الرصيد الفعلي) — حتى لا
+        // تبقى totalPaidCached/remainingBalanceCached تحسب الدفعة الملغاة
+        // إلى أن يُTrigger تحديث لاحق. معاملة متداخلة (savepoint) آمنة.
+        if (payment.bookingLocalId != null) {
+          await BookingDerivedFieldsService(
+            _db,
+          ).refreshForBookingId(payment.bookingLocalId!);
+        }
 
         dlog(() => '✅ PaymentVoid: تم إلغاء الدفعة $paymentUuid بنجاح');
         return true;

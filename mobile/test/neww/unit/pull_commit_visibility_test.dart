@@ -40,7 +40,6 @@
 
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,9 +47,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 const int _kPageSize = 100; // مطابق UnifiedPullEngine.fullSyncPageSize.
 const int _kTotalNights = 300; // 3 صفحات: فصلان للعقد + فصل التحكم.
@@ -58,12 +58,12 @@ const int _kRooms = 5; // غرف 211..251 — نفس صيغة scale harness.
 const int _kBookings = 15; // i ~/ 20 → 15 حجزاً لـ 300 ليلة.
 const int _kBaseEpochSec = 1760000000;
 
-models.Document _nightDoc(int i) {
+CloudflareDocument _nightDoc(int i) {
   final booking = i ~/ 20;
   final seq = i % 20;
   final day = DateTime.utc(2026, 1, 1).add(Duration(days: i % 365));
   final nextDay = day.add(const Duration(days: 1));
-  return models.Document(
+  return CloudflareDocument(
     $id: 'night-$i',
     $sequence: i,
     $collectionId: 'booking_nights',
@@ -188,14 +188,14 @@ void main() {
       // المدير الحقيقي (مُنشئ factory بلا شبكة — تعيينات حقول فقط،
       // كما تم التحقق في scale harness).
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
 
       final observer = _openObserver(dbPath);
-      addTearDown(observer.close);
+      addTearDown(observer.dispose);
 
-      final docs = List<models.Document>.generate(_kTotalNights, _nightDoc);
+      final docs = List<CloudflareDocument>.generate(_kTotalNights, _nightDoc);
 
       // ═══════════════════════════════════════════════════════════════
       // الفصل 1 — العقد A+B للبنية الحالية (بين الصفحتين 1 و 2)

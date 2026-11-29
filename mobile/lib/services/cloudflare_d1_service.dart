@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -26,6 +27,225 @@ class CloudflareD1Service {
   CloudflareD1Config config;
 
   final http.Client _client;
+
+  /// ✅ حتى هذا العدد من نداءات D1 في الطيران أثناء الرفع.
+  static const int _maxParallelCalls = 3;
+
+  /// حجم دفعة العبارات في النداء الواحد.
+  static const int _chunkSize = 1000;
+
+  /// ✅ (فرع الأداء) حجم دفعة العبارات لكل نداء D1.
+  static const int _statementBatch = 800;
+
+  /// ✅ (فرع الأداء) حد أحجام الدفعة الواحدة بالأحرف.
+  static const int _maxBatchChars = 128 * 1024;
+
+  bool _cancelled = false;
+
+  /// يُلغي الرفع الجاري (تعاوني — تُفحص بين الدفعات).
+  void cancel() => _cancelled = true;
+
+  static int _batchEnd(List<String> statements, int start) {
+    var chars = 0;
+    var end = start;
+    while (end < statements.length && end - start < _statementBatch) {
+      chars += statements[end].length + 2; // + الفاصل ";\n"
+      if (chars > _maxBatchChars && end > start) break;
+      end++;
+    }
+    return end;
+  }
+
+  static bool _hasUniqueLocalUuid(CloudflareD1SourceTable table) {
+    final inlineUnique = RegExp(
+      r'(?:(?:"local_uuid")|(?:`local_uuid`)|(?:\[local_uuid\])|(?:local_uuid))\s+[^,]*\bUNIQUE\b',
+      caseSensitive: false,
+    );
+    final tableUnique = RegExp(
+      r'\bUNIQUE\s*\(\s*(?:"local_uuid"|`local_uuid`|\[local_uuid\]|local_uuid)\s*\)',
+      caseSensitive: false,
+    );
+
+    for (final sql in table.createSqlList) {
+      if (inlineUnique.hasMatch(sql) || tableUnique.hasMatch(sql)) return true;
+      if (!RegExp(
+        r'^\s*CREATE\s+UNIQUE\s+INDEX\b',
+        caseSensitive: false,
+      ).hasMatch(sql)) {
+        continue;
+      }
+      final open = sql.indexOf('(');
+      final close = sql.lastIndexOf(')');
+      if (open < 0 || close <= open) continue;
+      final indexedColumns = sql
+          .substring(open + 1, close)
+          .split(',')
+          .map(
+            (column) => column
+                .replaceAll('"', '')
+                .replaceAll('`', '')
+                .replaceAll('[', '')
+                .replaceAll(']', '')
+                .trim()
+                .toLowerCase(),
+          )
+          .toList();
+      if (indexedColumns.length == 1 && indexedColumns.single == 'local_uuid') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool _isIdentityKey(String column) => column == 'id';
+
+  /// تحويل قيمة SQLite خام إلى literal آمن (للجداول العريضة فقط).
+  static String _sqlLiteral(Object? v) {
+    if (v == null) return 'NULL';
+    if (v is int) return v.toString();
+    if (v is double) {
+      if (v.isNaN || v.isInfinite) return 'NULL'; // SQLite لا يدعم NaN/Inf
+      return v.toString();
+    }
+    if (v is bool) return v ? '1' : '0';
+    if (v is Uint8List) {
+      return "X'${v.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'";
+    }
+    if (v is List<int>) {
+      return "X'${v.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'";
+    }
+    final s = v.toString().replaceAll("'", "''");
+    return "'$s'";
+  }
+
+  static String _quotedIdent(String name) => '"${_quoteIdent(name)}"';
+
+  static String _quoteIdent(String name) => name.replaceAll('"', '""');
+
+
+
+  static String? _toIfNotExists(String ddl) {
+    final m = RegExp(
+      r'^\s*CREATE\s+(TABLE|UNIQUE\s+INDEX|INDEX|VIEW|TRIGGER)\s+(IF\s+NOT\s+EXISTS\s+)?',
+      caseSensitive: false,
+    ).firstMatch(ddl);
+    if (m == null) return null; // DDL غير مدعوم — تجاهل بأمان
+    if (m.group(2) != null) return ddl.trim();
+    return 'CREATE ${m.group(1)!} IF NOT EXISTS ${ddl.substring(m.end)}'.trim();
+  }
+
+  static Map<String, String> _columnFragments(String createSql) {
+    final open = createSql.indexOf('(');
+    final close = createSql.lastIndexOf(')');
+    if (open < 0 || close <= open) return const <String, String>{};
+    final body = createSql.substring(open + 1, close);
+    final frags = <String, String>{};
+    final buffer = StringBuffer();
+    var depth = 0;
+    var inQuote = false;
+    void flush() {
+      final f = buffer.toString().trim();
+      buffer.clear();
+      if (f.isEmpty) return;
+      final m = RegExp(r'^"([^"]+)"\s+(.*)$', dotAll: true).firstMatch(f);
+      if (m != null) frags[m.group(1)!] = m.group(2)!.trim();
+    }
+
+    for (var i = 0; i < body.length; i++) {
+      final ch = body[i];
+      if (ch == "'") inQuote = !inQuote;
+      if (inQuote) {
+        buffer.write(ch);
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        depth--;
+      } else if (ch == ',' && depth == 0) {
+        flush();
+        continue;
+      }
+      buffer.write(ch);
+    }
+    flush();
+    return frags;
+  }
+
+  Future<void> _reconcileSchema(
+    CloudflareD1SourceTable t,
+    List<String> columns,
+    List<String> warnings,
+  ) async {
+    try {
+      final d1Cols = await _d1TableColumns(t.name);
+      // قائمة فارغة = الجدول غير موجود أصلاً؛ تُنشئه مرحلة DDL.
+      if (d1Cols.isEmpty) return;
+      final missing = columns.where((c) => !d1Cols.contains(c)).toList();
+      if (missing.isEmpty) return;
+      String? createSql;
+      for (final s in t.createSqlList) {
+        if (s.trim().toUpperCase().startsWith('CREATE TABLE')) {
+          createSql = s;
+          break;
+        }
+      }
+      if (createSql == null) return;
+      final frags = _columnFragments(createSql);
+      final alters = <String>[];
+      for (final c in missing) {
+        final raw = frags[c];
+        if (raw == null) continue;
+        final add = _toAddColumnFragment(raw);
+        if (add == null) continue;
+        alters.add(
+          'ALTER TABLE ${_quotedIdent(t.name)} ADD COLUMN ${_quotedIdent(c)} $add',
+        );
+      }
+      if (alters.isEmpty) return;
+      var ai = 0;
+      while (ai < alters.length) {
+        final end = _batchEnd(alters, ai);
+        await executeStatements(alters.sublist(ai, end));
+        ai = end;
+      }
+      warnings.add(
+        'مصالحة مخطط: أُضيف ${alters.length} عموداً غائباً في ${t.name}',
+      );
+    } on CloudflareD1Exception catch (e) {
+      // بلا صلاحية كتابة: يُسجّل تحذيراً ويفشل الجدول المتأثر بخطأ واضح.
+      warnings.add('تعذر مصالحة مخطط ${t.name}: ${e.message}');
+    }
+  }
+
+  Future<List<String>> _d1TableColumns(String table) async {
+    final safe = table.replaceAll("'", "''");
+    final sets = await _query("SELECT name FROM pragma_table_info('$safe')");
+    if (sets.isEmpty) return const <String>[];
+    final rows = (sets.first['results'] as List?) ?? const [];
+    return rows.map((r) => (r as Map)['name'].toString()).toList();
+  }
+
+  static String? _toAddColumnFragment(String fragment) {
+    var f = fragment
+        .replaceFirst(RegExp(r'\bPRIMARY\s+KEY\b', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'\bUNIQUE\b', caseSensitive: false), '')
+        .replaceFirst(
+          RegExp(r'\bREFERENCES\b.*$', caseSensitive: false, dotAll: true),
+          '',
+        )
+        .trim();
+    final hasDefault = RegExp(r'\bDEFAULT\b', caseSensitive: false).hasMatch(f);
+    final hasNotNull = RegExp(
+      r'\bNOT\s+NULL\b',
+      caseSensitive: false,
+    ).hasMatch(f);
+    if (hasNotNull && !hasDefault) {
+      f = f.replaceFirst(RegExp(r'\bNOT\s+NULL\b', caseSensitive: false), '');
+    }
+    f = f.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return f.isEmpty ? null : f;
+  }
 
   // ════════════════════════════════════════════════════════════════
   //  طبقة HTTP
@@ -236,11 +456,242 @@ class CloudflareD1Service {
   Future<CloudflareD1UploadResult> uploadData({
     required List<CloudflareD1SourceTable> tables,
     String? deviceLabel,
+    bool overwrite = false,
     void Function(CloudflareD1Progress progress)? onProgress,
-  }) {
-    throw UnsupportedError(
-      'الرفع المباشر إلى D1 معطّل لحماية سلامة البيانات؛ '
-      'استخدم مزامنة Worker الآمنة.',
+  }) async {
+    _cancelled = false;
+    final sw = Stopwatch()..start();
+    var rowsUploaded = 0;
+    final errors = <String>[];
+    final warnings = <String>[];
+    final doneTables = <String>[];
+    var callCount = 0;
+
+    // 1) نقل المخطط (CREATE ... IF NOT EXISTS) — قد يُرفض DDL بصلاحية
+    //    قراءة فقط؛ هذا ليس قاتلاً لأن مخطط D1 موجود مسبقاً، والجداول
+    //    الغائبة ستُرصد كأخطاء لكل جدول في مرحلة البيانات.
+    final ddl = <String>[];
+    for (final t in tables) {
+      for (final s in t.createSqlList) {
+        final rewritten = _toIfNotExists(s);
+        if (rewritten != null) ddl.add(rewritten);
+      }
+    }
+    var di = 0;
+    while (di < ddl.length) {
+      if (_cancelled) break;
+      final end = _batchEnd(ddl, di);
+      try {
+        await executeStatements(ddl.sublist(di, end));
+        callCount++;
+      } on CloudflareD1Exception catch (e) {
+        warnings.add('تخطي نقل المخطط (DDL): ${e.message}');
+        break; // DDL محجوب — لا داعي لمحاولة الدفعات الباقية
+      }
+      di = end;
+    }
+
+    // 2) بيانات الجداول.
+    final totalTables = tables.length;
+    for (var ti = 0; ti < totalTables; ti++) {
+      if (_cancelled) break;
+      final t = tables[ti];
+      onProgress?.call(
+        CloudflareD1Progress(
+          stage: 'نقل المخطط والبيانات',
+          currentTable: t.name,
+          tableIndex: ti,
+          tableCount: totalTables,
+          rowsDone: 0,
+          rowsTotal: t.rowCount,
+        ),
+      );
+
+      if (t.rowCount == 0) {
+        doneTables.add(t.name);
+        continue;
+      }
+
+      try {
+        var offset = 0;
+        List<Map<String, Object?>>? firstChunk;
+        List<String> columns = const [];
+        var rowsForTable = 0;
+        // ✅ تسريع (2026-10-12): حتى _maxParallelCalls دفعة في الطيران لهذا
+        // الجدول. الزمن الكلي يقوده زمن النداء الثابت (RTT) لا حجم العمل،
+        // فإخفاء زمن الشبكة بالتوازي مع دفعات أكبر (800 عبارة) يقلّص الزمن
+        // بعدد النداءات. النافذة تُفرَّغ قبل بدء الجدول التالي (والجداول نفسها
+        // بالتسلسل) حفظاً لترتيب علاقات FOREIGN KEY كما في المسار السابق.
+        final inFlight = <Future<void>>[];
+        Object? firstBatchError;
+        Future<void> awaitSlot() async {
+          if (inFlight.length < _maxParallelCalls) return;
+          await inFlight.removeAt(0);
+        }
+
+        Future<void> drainBatches() async {
+          while (inFlight.isNotEmpty) {
+            await inFlight.removeAt(0);
+          }
+        }
+
+        // عدد الأعمدة يُستنتج من أول دفعة (أسماء الأعمدة من SELECT *).
+        while (offset < t.rowCount) {
+          if (_cancelled || firstBatchError != null) break;
+          final chunk = await t.readChunk(_chunkSize, offset);
+          if (chunk.isEmpty) break;
+          firstChunk ??= chunk;
+          if (columns.isEmpty) {
+            // لا نستبعد id إلا عندما يكون local_uuid فريداً في DDL المحلي.
+            // في الجداول المحلية/المساعدة غير ذات الهوية الفريدة يبقى id
+            // مفتاحاً يمنع تكرار السجل عند تكرار رفع النسخة الاحتياطية.
+            final localIdIsAutoIncrement = t.createSqlList.any(
+              (sql) => RegExp(
+                r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
+                caseSensitive: false,
+              ).hasMatch(sql),
+            );
+            final hasStableLocalUuid =
+                firstChunk.first.containsKey('local_uuid') &&
+                _hasUniqueLocalUuid(t);
+            columns = firstChunk.first.keys
+                .where(
+                  (c) =>
+                      !(c == 'id' &&
+                          localIdIsAutoIncrement &&
+                          hasStableLocalUuid),
+                )
+                .toList();
+            // مصالحة المخطط قبل أول INSERT: أعمدة محلية غائبة عن D1 تُضاف
+            // بـ ALTER (مخطط D1 قد يكون أقدم من المخطط المحلي).
+            await _reconcileSchema(t, columns, warnings);
+          }
+          final colCount = columns.length;
+          if (colCount <= 0) {
+            offset += chunk.length;
+            continue;
+          }
+          // ✅ سياسة التعارض حسب الطلب: DO NOTHING (الافتراضي) يتخطى أي
+          // تعارض فريد (local_uuid أو id أو مفتاح مركّب) دون تغيير الصف
+          // الموجود. DO UPDATE (overwrite) يكتب فوق الصف القديم المتطابق
+          // بأحدث قيم. SET يشمل كل عمود مُرسل ما عدا مفاتيح الهوية نفسها
+          // (id يبقى خارج SET: القيمة المتعارضة عليه متطابقة أصلاً،
+          // وتحديثه من excluded قد يصطدم بصف آخر يحمل نفس id في D1) —
+          // حتى للجداول التي ترفع id (غير ذات local_uuid الفريد) يتم
+          // التحديث فوق الصف المتعارض على id ببقية الأعمدة.
+          // هذا مسار نسخ احتياطي فقط؛ لا يغيّر مزامنة Appwrite أو outbox.
+          final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
+          final conflictAction = overwrite && setColumns.isNotEmpty
+              ? setColumns
+                    .map(
+                      (c) => '${_quotedIdent(c)}=excluded.${_quotedIdent(c)}',
+                    )
+                    .join(', ')
+              : null;
+          final conflictClause =
+              'ON CONFLICT ${conflictAction == null ? 'DO NOTHING' : 'DO UPDATE SET $conflictAction'}';
+          final statements = <String>[];
+          for (final row in chunk) {
+            final values = columns.map((c) => _sqlLiteral(row[c])).join(',');
+            statements.add(
+              'INSERT INTO ${_quotedIdent(t.name)} '
+              '(${columns.map(_quotedIdent).join(',')}) VALUES ($values) '
+              '$conflictClause',
+            );
+          }
+          var bi = 0;
+          while (bi < statements.length) {
+            if (_cancelled || firstBatchError != null) break;
+            final end = _batchEnd(statements, bi);
+            final batch = statements.sublist(bi, end);
+            final batchRows = end - bi;
+            // ضغط خلفي: لا نبني الدفعة التالية قبل توفّر خانة في النافذة،
+            // فلا تتكدّس عبارات جدول كبير في الذاكرة.
+            await awaitSlot();
+            inFlight.add(() async {
+              try {
+                await executeStatements(batch);
+              } catch (e) {
+                // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
+                // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
+                firstBatchError ??= e;
+                return;
+              }
+              callCount++;
+              rowsForTable += batchRows;
+              onProgress?.call(
+                CloudflareD1Progress(
+                  stage: 'رفع البيانات',
+                  currentTable: t.name,
+                  tableIndex: ti,
+                  tableCount: totalTables,
+                  rowsDone: rowsForTable,
+                  rowsTotal: t.rowCount,
+                ),
+              );
+            }());
+            bi = end;
+          }
+          offset += chunk.length;
+        }
+        await drainBatches();
+        final batchError = firstBatchError;
+        if (batchError != null) {
+          if (batchError is CloudflareD1Exception) throw batchError;
+          throw CloudflareD1Exception(
+            '${t.name}: فشل تنفيذ دفعة',
+            details: batchError.toString(),
+          );
+        }
+        rowsUploaded += rowsForTable;
+        doneTables.add(t.name);
+      } on CloudflareD1Exception catch (e) {
+        errors.add(
+          '${t.name}: ${e.message}${e.details != null ? ' — ${e.details}' : ''}',
+        );
+      }
+    }
+
+    // 3) كتابة سجل metadata آخر عملية رفع.
+    // ملاحظة: البادئة _cf_ محمية على D1 (أي جدول _cf_* يُرفض بـ
+    // SQLITE_AUTH / HTTP 400 — مثبت تجريبياً 2026-09-05) لذا الاسم
+    // app_backup_meta بلا البادئة.
+    if (!_cancelled && errors.isEmpty && doneTables.isNotEmpty) {
+      try {
+        await executeStatements(const [
+          'CREATE TABLE IF NOT EXISTS app_backup_meta ('
+              'id INTEGER PRIMARY KEY CHECK (id = 1), '
+              'uploaded_at TEXT NOT NULL, '
+              'tables_count INTEGER NOT NULL, '
+              'rows_count INTEGER NOT NULL, '
+              'device_label TEXT)',
+        ]);
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        final label = _sqlLiteral(deviceLabel ?? '');
+        await executeStatements([
+          "INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) "
+              "VALUES (1, '$nowIso', ${doneTables.length}, $rowsUploaded, $label) "
+              "ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, "
+              "tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label",
+        ]);
+        callCount++;
+      } on CloudflareD1Exception catch (e) {
+        errors.add(
+          'app_backup_meta: ${e.message}${e.details != null ? ' — ${e.details}' : ''}',
+        );
+      }
+    }
+
+    sw.stop();
+    return CloudflareD1UploadResult(
+      ok: errors.isEmpty && !_cancelled,
+      cancelled: _cancelled,
+      tablesDone: doneTables.length,
+      rowsUploaded: rowsUploaded,
+      apiCalls: callCount,
+      errors: errors,
+      warnings: warnings,
+      elapsed: sw.elapsed,
     );
   }
 

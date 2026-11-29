@@ -41,9 +41,6 @@ class HotelDayKeyFixService {
   HotelDayKeyFixService._();
   static final HotelDayKeyFixService instance = HotelDayKeyFixService._();
 
-  /// هل تم الإصلاح بالفعل في هذه الجلسة؟
-  bool _applied = false;
-
   // ═══════════════════════════════════════════════════════════════
   // ✅ (2026-09-30) حارس البصمة — تخطي الفحص عند ثبات البيانات.
   //
@@ -127,7 +124,6 @@ class HotelDayKeyFixService {
 
   @visibleForTesting
   void resetForTesting() {
-    _applied = false;
     lastSweepRan.clear();
     _dirtyFlushTimer?.cancel();
     _dirtyFlushTimer = null;
@@ -136,8 +132,6 @@ class HotelDayKeyFixService {
 
   /// تشغيل الإصلاح (مرة واحدة فقط لكل جلسة)
   Future<void> runIfNeeded(AppDatabase db) async {
-    if (_applied) return;
-    _applied = true;
 
     dlog('🔧 HotelDayKeyFixService: بدء فحص وإصلاح hotelDayKey...');
 
@@ -379,26 +373,28 @@ class HotelDayKeyFixService {
   /// - تاريخ تقويمي (yyyy-MM-dd): يمرّر 14:01 لضمان اليوم الفندقي الصحيح
   /// - تاريخ ISO مع وقت (yyyy-MM-dd HH:mm): يستخدم الوقت مباشرة
   static String computeCorrectHotelDayKey(String date) {
-    try {
-      final trimmed = date.trim();
-      // إذا كان التاريخ يحتوي على وقت (مثل "2026-05-19 14:30")
-      if (trimmed.length > 10) {
-        return HotelTimeEngine.getHotelDayKeyFromIso(trimmed);
+    final trimmed = date.trim();
+    if (trimmed.isEmpty) throw const FormatException('empty date');
+    // A date-only value denotes that calendar day, independent of the host TZ.
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(trimmed)) {
+      final parsed = DateTime.tryParse(trimmed);
+      if (parsed == null ||
+          parsed.year.toString().padLeft(4, '0') != trimmed.substring(0, 4) ||
+          parsed.month.toString().padLeft(2, '0') != trimmed.substring(5, 7) ||
+          parsed.day.toString().padLeft(2, '0') != trimmed.substring(8, 10)) {
+        throw FormatException('invalid calendar date: \$trimmed');
       }
-      // تاريخ تقويمي بدون وقت — نمرّر 14:01:00
-      final parts = trimmed.split('-');
-      if (parts.length != 3) {
-        return HotelTimeEngine.getHotelDayKey();
-      }
-      final year = int.tryParse(parts[0]) ?? 1;
-      final month = int.tryParse(parts[1]) ?? 1;
-      final day = int.tryParse(parts[2]) ?? 1;
       return HotelTimeEngine.getHotelDayKey(
-        dateTime: DateTime(year, month, day, 14, 1),
+        dateTime: DateTime(parsed.year, parsed.month, parsed.day, 14, 1),
       );
-    } catch (_) {
-      return HotelTimeEngine.getHotelDayKey();
     }
+    // Do not reinterpret malformed or unknown UTC strings as today's date.
+    final normalized = trimmed.contains('T')
+        ? trimmed
+        : trimmed.replaceFirst(' ', 'T');
+    final parsed = DateTime.tryParse(normalized);
+    if (parsed == null) throw FormatException('invalid date/time: \$trimmed');
+    return HotelTimeEngine.getHotelDayKeyFromIso(normalized);
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -417,7 +413,12 @@ class HotelDayKeyFixService {
       final toFix =
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
-        final correctKey = computeCorrectHotelDayKey(row.date);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.date);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -476,7 +477,12 @@ class HotelDayKeyFixService {
       final toFix =
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
-        final correctKey = computeCorrectHotelDayKey(row.withdrawDate);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.withdrawDate);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -805,7 +811,12 @@ class HotelDayKeyFixService {
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
         if (row.paymentDate.isEmpty) continue;
-        final correctKey = computeCorrectHotelDayKey(row.paymentDate);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.paymentDate);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -863,7 +874,12 @@ class HotelDayKeyFixService {
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
         if (row.nightStart.isEmpty) continue;
-        final correctKey = computeCorrectHotelDayKey(row.nightStart);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.nightStart);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -921,7 +937,12 @@ class HotelDayKeyFixService {
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
         if (row.paymentDateIso.isEmpty) continue;
-        final correctKey = computeCorrectHotelDayKey(row.paymentDateIso);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.paymentDateIso);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -979,7 +1000,12 @@ class HotelDayKeyFixService {
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
         if (row.voidedAtIso.isEmpty) continue;
-        final correctKey = computeCorrectHotelDayKey(row.voidedAtIso);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.voidedAtIso);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,
@@ -1037,7 +1063,12 @@ class HotelDayKeyFixService {
           <({int id, String localUuid, String correctKey, int version})>[];
       for (final row in rows) {
         if (row.timestampIso.isEmpty) continue;
-        final correctKey = computeCorrectHotelDayKey(row.timestampIso);
+        final String correctKey;
+        try {
+          correctKey = computeCorrectHotelDayKey(row.timestampIso);
+        } on FormatException {
+          continue; // تاريخ غير صالح — لا يُخمَّن اليوم الحالي
+        }
         if (row.hotelDayKey != correctKey) {
           toFix.add((
             id: row.id,

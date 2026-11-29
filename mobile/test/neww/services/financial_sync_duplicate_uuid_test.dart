@@ -1,20 +1,20 @@
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-models.Document _expenseDoc({
+CloudflareDocument _expenseDoc({
   required String documentId,
   required int sequence,
   required int lastModified,
   required double amount,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: documentId,
     $sequence: sequence,
     $collectionId: 'expenses',
@@ -45,7 +45,7 @@ void main() {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     AdapterRegistry.initialize(db);
     final manager = AppwriteSyncManager(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
     );
     addTearDown(() async {
@@ -56,7 +56,7 @@ void main() {
 
     // The canonical Appwrite document ID is retained even if a legacy alias
     // claims a later timestamp; future pushes target this canonical UUID.
-    final applied = await manager.syncExpensesForTesting(<models.Document>[
+    final applied = await manager.syncExpensesForTesting(<CloudflareDocument>[
       _expenseDoc(
         documentId: 'salary-expense-uuid-1',
         sequence: 1,

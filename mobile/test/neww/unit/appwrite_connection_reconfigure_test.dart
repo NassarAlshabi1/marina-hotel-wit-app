@@ -18,9 +18,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_config.dart';
-import 'package:marina_hotel_mobile/services/appwrite_config_manager.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_config_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -36,7 +36,7 @@ void main() {
 
   setUpAll(() async {
     stableDocsDir = await Directory.systemTemp.createTemp(
-      'appwrite_reconfig_test_',
+      'cloudflare_reconfig_test_',
     );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -71,35 +71,35 @@ void main() {
 
   tearDown(() async {
     // إعادة الإعدادات الافتراضية — الحالة static مشتركة عبر الاختبارات
-    // في نفس الـ isolate (نفس singleton AppwriteService وConfigManager).
-    await AppwriteConfigManager.resetToDefaults();
-    await AppwriteService().reconfigure();
+    // في نفس الـ isolate (نفس singleton CloudflareService وConfigManager).
+    await CloudflareConfigManager.resetToDefaults();
+    await CloudflareService().reconfigure();
   });
 
   test('init loads the configured Appwrite Cloud defaults', () async {
     SharedPreferences.setMockInitialValues({});
 
-    await AppwriteConfigManager.init();
+    await CloudflareConfigManager.init();
 
-    expect(AppwriteConfigManager.endpoint, AppwriteConfig.endpoint);
-    expect(AppwriteConfigManager.projectId, '6a4408f300217885fd7b');
-    expect(AppwriteConfigManager.databaseId, '6a4409b50019dd39dde5');
-    expect(AppwriteConfigManager.apiKey, AppwriteConfig.defaultApiKey);
+    expect(CloudflareConfigManager.endpoint, CloudflareAppConfig.endpoint);
+    expect(CloudflareConfigManager.projectId, 'marina-hotel-api');
+    expect(CloudflareConfigManager.databaseId, 'marina');
+    expect(CloudflareConfigManager.apiKey, CloudflareAppConfig.defaultApiKey);
   });
 
   test('reconfigure يعيد بناء العميل بالإعدادات الجديدة فوراً', () async {
     // 1. التهيئة بالإعدادات الافتراضية (كما عند بدء التطبيق)
     SharedPreferences.setMockInitialValues({});
-    await AppwriteConfigManager.init();
-    final service = AppwriteService();
+    await CloudflareConfigManager.init();
+    final service = CloudflareService();
     await service.initialize();
     final clientBefore = service.client;
     final endpointBefore = clientBefore.endPoint;
 
     // 2. المستخدم يغيّر الإعدادات من شاشة إعدادات الاتصال ويحفظها
-    const newEndpoint = 'https://nyc.cloud.appwrite.io/v1';
+    const newEndpoint = 'https://marina-hotel-api-relay.pages.dev';
     const newProjectId = 'project_after_change_123';
-    await AppwriteConfigManager.saveConfig(
+    await CloudflareConfigManager.saveConfig(
       endpoint: newEndpoint,
       projectId: newProjectId,
       databaseId: 'db_after_change_123',
@@ -130,8 +130,8 @@ void main() {
 
   test('reconfigureIfNeeded لا يعيد البناء دون تغيير الإعدادات', () async {
     SharedPreferences.setMockInitialValues({});
-    await AppwriteConfigManager.init();
-    final service = AppwriteService();
+    await CloudflareConfigManager.init();
+    final service = CloudflareService();
     await service.initialize();
     final clientBefore = service.client;
 
@@ -147,15 +147,15 @@ void main() {
     'reconfigureIfNeeded يلتقط التغيير تلقائياً (مسار checkConnection)',
     () async {
       SharedPreferences.setMockInitialValues({});
-      await AppwriteConfigManager.init();
-      final service = AppwriteService();
+      await CloudflareConfigManager.init();
+      final service = CloudflareService();
       await service.initialize();
       final clientBefore = service.client;
 
       // المستخدم حفظ إعدادات جديدة من شاشة إعدادات الاتصال ثم ضغط
       // «اختبار الاتصال» في الشاشة الرئيسية:
-      await AppwriteConfigManager.saveConfig(
-        endpoint: 'https://tor.cloud.appwrite.io/v1',
+      await CloudflareConfigManager.saveConfig(
+        endpoint: 'https://marina-hotel-api-relay.pages.dev',
         projectId: 'project_picked_up_automatically',
         databaseId: 'db_auto_1',
         apiKey: 'standard_auto_key',
@@ -170,30 +170,30 @@ void main() {
         service.client.config['project'],
         'project_picked_up_automatically',
       );
-      expect(service.client.endPoint, 'https://tor.cloud.appwrite.io/v1');
+      expect(service.client.endPoint, 'https://marina-hotel-api-relay.pages.dev');
     },
   );
 
   test('resetToDefaults يعود للعميل الافتراضي بعد إعادة التعيين', () async {
     // البدء بإعدادات مخصصة محفوظة (كجهاز سبق أن غيّر إعداداته)
     SharedPreferences.setMockInitialValues({
-      'appwrite_endpoint': 'https://nyc.cloud.appwrite.io/v1',
-      'appwrite_project_id': 'custom_project_9',
-      'appwrite_database_id': 'custom_db_9',
-      'appwrite_api_key': 'standard_custom_9',
+      'cloudflare_endpoint': 'https://marina-hotel-api-relay.pages.dev',
+      'cloudflare_project_id': 'custom_project_9',
+      'cloudflare_database_id': 'custom_db_9',
+      'cloudflare_api_key': 'standard_custom_9',
     });
-    await AppwriteConfigManager.init();
-    final service = AppwriteService();
+    await CloudflareConfigManager.init();
+    final service = CloudflareService();
     // مثل بدء التطبيق على جهاز فيه إعدادات محفوظة مخصصة
     await service.reconfigure();
-    expect(service.client.endPoint, 'https://nyc.cloud.appwrite.io/v1');
+    expect(service.client.endPoint, 'https://marina-hotel-api-relay.pages.dev');
     expect(service.client.config['project'], 'custom_project_9');
 
     // المستخدم يضغط «إعادة تعيين» في شاشة إعدادات الاتصال
-    await AppwriteConfigManager.resetToDefaults();
+    await CloudflareConfigManager.resetToDefaults();
     await service.reconfigure();
 
-    expect(service.client.endPoint, AppwriteConfigManager.endpoint);
-    expect(service.client.config['project'], AppwriteConfigManager.projectId);
+    expect(service.client.endPoint, CloudflareConfigManager.endpoint);
+    expect(service.client.config['project'], CloudflareConfigManager.projectId);
   });
 }

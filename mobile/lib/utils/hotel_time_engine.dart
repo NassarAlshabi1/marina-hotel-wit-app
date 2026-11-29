@@ -125,7 +125,7 @@ class HotelTimeEngine {
       final normalized = isoString.trim().contains('T')
           ? isoString.trim()
           : isoString.trim().replaceFirst(' ', 'T');
-      final dt = DateTime.parse(normalized);
+      final dt = HotelTimezone.parseHotelDateTime(normalized);
       return getHotelDayKey(dateTime: dt);
     } catch (_) {
       return getHotelDayKey();
@@ -165,7 +165,9 @@ class HotelTimeEngine {
         ? rawDate
         : rawDate.replaceFirst(' ', 'T');
     try {
-      final parsedDate = DateTime.parse(normalized);
+      // ✅ (فرع الأداء) ISO بلا منطقة يُفسَّر كتوقيت جدار الفندق
+      // (Asia/Aden) — لا كتوقيت جهاز الاختبار.
+      final parsedDate = HotelTimezone.parseHotelDateTime(normalized);
       // التاريخ بلا وقت لا يمكن إسناده إلى صباح أو مساء؛ يُعامل كيوم
       // تقويمي محدد عند حد اليوم الفندقي، مثل HotelDayKeyFixService.
       if (rawDate.length == 10) {

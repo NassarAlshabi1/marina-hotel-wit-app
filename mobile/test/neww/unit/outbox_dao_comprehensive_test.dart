@@ -424,7 +424,7 @@ void main() {
           clientTs: 100,
           source: 'local',
         );
-        // delivered_to_secondary افتراضياً true (لأن SecondaryAppwriteConfig غير مُهيّأ)
+        // delivered_to_secondary افتراضياً true (لأن SecondaryCloudflareConfig غير مُهيّأ)
         // delivered_to_primary = false (افتراضي)
         // ✅ Sync Safety Fix: set to processing before markDelivered
         await (db.customStatement(
@@ -1214,7 +1214,7 @@ void main() {
     });
 
     test(
-      'merge يُحدّث delivered_to_secondary لكل استدعاء بناءً على SecondaryAppwriteConfig',
+      'merge يُحدّث delivered_to_secondary لكل استدعاء بناءً على SecondaryCloudflareConfig',
       () async {
         final id = await outboxDao.merge(
           entity: 'rooms',
@@ -1229,7 +1229,7 @@ void main() {
           'UPDATE outbox SET delivered_to_secondary = 0 WHERE id = ?',
           [id],
         );
-        // merge مجدداً — SecondaryAppwriteConfig.isEnabled يرمي خطأ (SharedPreferences غير مُهيّأ)
+        // merge مجدداً — SecondaryCloudflareConfig.isEnabled يرمي خطأ (SharedPreferences غير مُهيّأ)
         // لذا delivered_to_secondary يعود لـ true (fallback)
         await outboxDao.merge(
           entity: 'rooms',

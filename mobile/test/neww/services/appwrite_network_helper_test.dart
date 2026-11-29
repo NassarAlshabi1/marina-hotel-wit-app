@@ -1,9 +1,9 @@
 // ignore_for_file: lines_longer_than_80_chars
-import 'package:appwrite/appwrite.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_network_helper.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_network_helper.dart';
 
-/// اختبارات وحدوية لـ AppwriteNetworkHelper.
+/// اختبارات وحدوية لـ CloudflareNetworkHelper.
 ///
 /// تُغطّي المنطق النقي المسؤول عن السلوك الظاهر في سجلات الإنتاج:
 ///   • تصنيف 429 (rate limit) — من code / type / نص الرسالة
@@ -17,7 +17,7 @@ import 'package:marina_hotel_mobile/services/appwrite_network_helper.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final helper = AppwriteNetworkHelper();
+  final helper = CloudflareNetworkHelper();
 
   // الكائن singleton — نُصفّر الحالة قبل كل اختبار حتى لا تتسرّب.
   setUp(helper.resetForTest);
@@ -26,7 +26,7 @@ void main() {
   group('تصنيف 429 (isRateLimitError)', () {
     test('code == 429 → true', () {
       expect(
-        helper.isRateLimitErrorForTest(AppwriteException('too many', 429)),
+        helper.isRateLimitErrorForTest(CloudflareException('too many', 429)),
         isTrue,
       );
     });
@@ -34,7 +34,7 @@ void main() {
     test('type general_rate_limit_exceeded → true', () {
       expect(
         helper.isRateLimitErrorForTest(
-          AppwriteException('nope', 400, 'general_rate_limit_exceeded'),
+          CloudflareException('nope', 400, 'general_rate_limit_exceeded'),
         ),
         isTrue,
       );
@@ -43,7 +43,7 @@ void main() {
     test('type rate_limit → true', () {
       expect(
         helper.isRateLimitErrorForTest(
-          AppwriteException('x', 400, 'rate_limit'),
+          CloudflareException('x', 400, 'rate_limit'),
         ),
         isTrue,
       );
@@ -66,7 +66,7 @@ void main() {
     test('404 ليس rate limit → false', () {
       expect(
         helper.isRateLimitErrorForTest(
-          AppwriteException('not found', 404, 'document_not_found'),
+          CloudflareException('not found', 404, 'document_not_found'),
         ),
         isFalse,
       );
@@ -74,7 +74,7 @@ void main() {
 
     test('500 ليس rate limit → false', () {
       expect(
-        helper.isRateLimitErrorForTest(AppwriteException('server', 500)),
+        helper.isRateLimitErrorForTest(CloudflareException('server', 500)),
         isFalse,
       );
     });
@@ -84,7 +84,7 @@ void main() {
     test('429 قابل لإعادة المحاولة (يُحلّ بالانتظار)', () {
       expect(
         helper.isRetriableErrorForTest(
-          AppwriteException('too many requests 429', 429),
+          CloudflareException('too many requests 429', 429),
         ),
         isTrue,
       );
@@ -92,7 +92,7 @@ void main() {
 
     test('500 قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(AppwriteException('internal 500', 500)),
+        helper.isRetriableErrorForTest(CloudflareException('internal 500', 500)),
         isTrue,
       );
     });
@@ -100,7 +100,7 @@ void main() {
     test('503 قابل لإعادة المحاولة', () {
       expect(
         helper.isRetriableErrorForTest(
-          AppwriteException('unavailable 503', 503),
+          CloudflareException('unavailable 503', 503),
         ),
         isTrue,
       );
@@ -108,21 +108,21 @@ void main() {
 
     test('400 غير قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(AppwriteException('bad request', 400)),
+        helper.isRetriableErrorForTest(CloudflareException('bad request', 400)),
         isFalse,
       );
     });
 
     test('401 غير قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(AppwriteException('unauthorized', 401)),
+        helper.isRetriableErrorForTest(CloudflareException('unauthorized', 401)),
         isFalse,
       );
     });
 
     test('403 غير قابل لإعادة المحاولة', () {
       expect(
-        helper.isRetriableErrorForTest(AppwriteException('forbidden', 403)),
+        helper.isRetriableErrorForTest(CloudflareException('forbidden', 403)),
         isFalse,
       );
     });
@@ -130,7 +130,7 @@ void main() {
     test('404 document_not_found غير قابل لإعادة المحاولة', () {
       expect(
         helper.isRetriableErrorForTest(
-          AppwriteException('not found', 404, 'document_not_found'),
+          CloudflareException('not found', 404, 'document_not_found'),
         ),
         isFalse,
       );
@@ -139,7 +139,7 @@ void main() {
     test('409 document_already_exists غير قابل لإعادة المحاولة', () {
       expect(
         helper.isRetriableErrorForTest(
-          AppwriteException('exists', 409, 'document_already_exists'),
+          CloudflareException('exists', 409, 'document_already_exists'),
         ),
         isFalse,
       );
@@ -149,7 +149,7 @@ void main() {
       // limit_databases_reads_exceeded — كما في السجلات؛ إعادة المحاولة بلا فائدة.
       expect(
         helper.isRetriableErrorForTest(
-          AppwriteException(
+          CloudflareException(
             'reads exceeded',
             402,
             'limit_databases_reads_exceeded',
@@ -182,7 +182,7 @@ void main() {
     test('type circuit_breaker_active → true', () {
       expect(
         helper.isCircuitBreakerErrorForTest(
-          AppwriteException('cooldown', 429, 'circuit_breaker_active'),
+          CloudflareException('cooldown', 429, 'circuit_breaker_active'),
         ),
         isTrue,
       );
@@ -190,7 +190,7 @@ void main() {
 
     test('429 حقيقي من السيرفر (بلا type breaker) → false', () {
       expect(
-        helper.isCircuitBreakerErrorForTest(AppwriteException('too many', 429)),
+        helper.isCircuitBreakerErrorForTest(CloudflareException('too many', 429)),
         isFalse,
       );
     });
@@ -199,21 +199,21 @@ void main() {
   group('استخراج Retry-After (extractRetryAfter)', () {
     test('"try again after 30 seconds" → 30s', () {
       final d = helper.extractRetryAfterForTest(
-        AppwriteException('please try again after 30 seconds', 429),
+        CloudflareException('please try again after 30 seconds', 429),
       );
       expect(d, const Duration(seconds: 30));
     });
 
     test('"retry after 45s" → 45s', () {
       final d = helper.extractRetryAfterForTest(
-        AppwriteException('retry after 45s', 429),
+        CloudflareException('retry after 45s', 429),
       );
       expect(d, const Duration(seconds: 45));
     });
 
     test('بلا نمط زمني → null', () {
       expect(
-        helper.extractRetryAfterForTest(AppwriteException('rate limited', 429)),
+        helper.extractRetryAfterForTest(CloudflareException('rate limited', 429)),
         isNull,
       );
     });
@@ -221,7 +221,7 @@ void main() {
     test('قيمة خارج الحدود (700s > 600) → null', () {
       expect(
         helper.extractRetryAfterForTest(
-          AppwriteException('try again after 700 seconds', 429),
+          CloudflareException('try again after 700 seconds', 429),
         ),
         isNull,
       );
@@ -329,13 +329,13 @@ void main() {
           helper.withRetry<int>(
             operation: () async {
               calls++;
-              throw AppwriteException('too many', 429);
+              throw CloudflareException('too many', 429);
             },
             maxRetries: 1,
             operationName: 'test_probe_429',
             suppressErrorLog: true,
           ),
-          throwsA(isA<AppwriteException>()),
+          throwsA(isA<CloudflareException>()),
         );
         sw.stop();
         expect(calls, 1, reason: 'probe يجب أن يستدعي العملية مرة واحدة فقط');
@@ -353,13 +353,13 @@ void main() {
         helper.withRetry<int>(
           operation: () async {
             calls++;
-            throw AppwriteException('server error 500', 500);
+            throw CloudflareException('server error 500', 500);
           },
           maxRetries: 1,
           operationName: 'test_probe_500',
           suppressErrorLog: true,
         ),
-        throwsA(isA<AppwriteException>()),
+        throwsA(isA<CloudflareException>()),
       );
       expect(calls, 1);
     });

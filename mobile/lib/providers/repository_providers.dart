@@ -439,11 +439,14 @@ final currentUserSessionPaymentsProvider = StreamProvider.autoDispose<double>((
   ref,
 ) {
   ref.watch(authProvider.select((state) => state.currentUser?.id));
+  // إعادة بناء الاستعلام عند انتقال الفندق إلى يوم جديد.
+  ref.watch(hotelDayTickerProvider);
   final paymentsRepo = ref.watch(paymentsRepoProvider);
+  final hotelDay = HotelTimeEngine.getHotelDayKey();
   if (!PaymentSessionContext.isActive) {
     return Stream<double>.value(0);
   }
-  return paymentsRepo.watchTotalByCurrentPaymentSession();
+  return paymentsRepo.watchTotalByCurrentPaymentSession(hotelDay);
 });
 
 final otherUsersHotelDayReceiptsProvider =

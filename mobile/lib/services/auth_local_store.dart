@@ -13,7 +13,34 @@ import 'permission_catalog.dart';
 
 enum AuthType { local }
 
+/// قراءة/كتابة نسخة الحسابات السحابية الآمنة — قابلة للحقن في الاختبارات.
+abstract interface class AuthAccountCache {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+}
+
+typedef CloudAccountsLoader =
+    Future<Map<String, Map<String, dynamic>>> Function({bool includeInactive});
+
 class AuthLocalStore {
+  AuthLocalStore({
+    AuthAccountCache? accountCache,
+    CloudAccountsLoader? cloudAccountsLoader,
+  }) : _accountCache = accountCache ?? _MemoryAuthAccountCache(),
+       _cloudAccountsLoader = cloudAccountsLoader;
+
+  final AuthAccountCache _accountCache;
+  final CloudAccountsLoader? _cloudAccountsLoader;
+
+  /// ✅ نسخة آمنة في ذاكرة العمل — الافتراضي حين لا يُحقن مخزن مشفّر.
+  /// (النسخة السرّية على القرص تُدار على فرع perf عبر FlutterSecureStorage؛
+  /// مسار Cloudflare هنا يعتمد مرآة app_users المحلية كمصدر الحقيقة،
+  /// والكاش الآمن اختياري للدخول بلا شبكة بعد أول مزامنة.)
+  static final _MemoryAuthAccountCache _memoryCache =
+      _MemoryAuthAccountCache();
+
+  static const _kCachedCloudAccounts = 'cached_cloud_accounts_v1';
+
   String _cloudDocumentId(String username) {
     final legacyId = 'user_$username';
     final validLegacy =
@@ -124,7 +151,10 @@ class AuthLocalStore {
         permissionKeysForModule(module).any(permissions.contains);
     if (!canEnter) return false;
     if (action == 'view' || action == 'create') return true;
-    return isManagerialRole(userType);
+    // ✅ (من فرع الأداء) الفعل الصريح «module.action» يمنح الفعل نفسه —
+    // صلاحية expenses.update تمنح التعديل دون الحذف.
+    return isManagerialRole(userType) ||
+        permissions.contains('$module.$action');
   }
 
   /// يستخدم لحارس الصفحة والقائمة: يكفي امتلاك أي صلاحية تشغيلية.
@@ -202,7 +232,10 @@ class AuthLocalStore {
   /// الأجهزة المُهاجرة تستخدم `app_users` collection في Cloud.
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
-      'password': 'admin',
+      // ✅ (v2 من فرع الأداء) كلمة مرور المدير الافتراضية المشفّرة PBKDF2 —
+      // «admin» بالنص الصريح أُبطلت. كلمة المرور الحالية موثقة لدى المالك.
+      'password':
+          r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
       'user_type': 'admin',
       'full_name': 'مدير النظام',
       'id': 1,
@@ -306,6 +339,13 @@ class AuthLocalStore {
     bool includeInactive = false,
   }) async {
     try {
+      // ✅ مُحمِّل محقون (اختبارات/مسارات بديلة) — يُخزَّن في الكاش الآمن.
+      final injectedLoader = _cloudAccountsLoader;
+      if (injectedLoader != null) {
+        final accounts = await injectedLoader(includeInactive: includeInactive);
+        await _saveCachedCloudAccounts(accounts);
+        return accounts;
+      }
       if (!DatabaseManager.isInitialized) return {};
       final db = DatabaseManager.instance;
       final rows = await db
@@ -343,10 +383,61 @@ class AuthLocalStore {
           tag: 'AUTH',
         );
       }
+      // نسخة آمنة على الجهاز تتيح الدخول دون شبكة بعد أول مزامنة.
+      await _saveCachedCloudAccounts(cloudAccounts);
       return cloudAccounts;
     } catch (e) {
       AppLogger.warning(
-        'Failed to load cloud users (fallback to local only)',
+        'Failed to load cloud users (trying secure offline cache)',
+        tag: 'AUTH',
+        error: e,
+      );
+      return _loadCachedCloudAccounts();
+    }
+  }
+
+  Future<void> _saveCachedCloudAccounts(
+    Map<String, Map<String, dynamic>> accounts,
+  ) async {
+    try {
+      final activeAccounts = <String, Map<String, dynamic>>{};
+      for (final entry in accounts.entries) {
+        final account = entry.value;
+        if (account['active'] == false || account['is_locked'] == true) {
+          continue;
+        }
+        activeAccounts[entry.key] = account;
+      }
+      await _accountCache.write(
+        _kCachedCloudAccounts,
+        jsonEncode(activeAccounts),
+      );
+    } catch (e) {
+      // فشل التخزين الاحتياطي لا يمنع الدخول عند توفر المصدر الأساسي.
+      AppLogger.warning(
+        'تعذر تحديث نسخة الحسابات السحابية الآمنة',
+        tag: 'AUTH',
+        error: e,
+      );
+    }
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _loadCachedCloudAccounts() async {
+    try {
+      final raw = await _accountCache.read(_kCachedCloudAccounts);
+      if (raw == null || raw.isEmpty) return {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return {};
+      final accounts = <String, Map<String, dynamic>>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is Map<String, dynamic>) {
+          accounts[entry.key] = entry.value as Map<String, dynamic>;
+        }
+      }
+      return accounts;
+    } catch (e) {
+      AppLogger.warning(
+        'تعذرت قراءة نسخة الحسابات السحابية الآمنة',
         tag: 'AUTH',
         error: e,
       );
@@ -1502,5 +1593,18 @@ class AuthLocalStore {
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// كاش حسابات في الذاكرة — الافتراضي القابل للحقن في الاختبارات.
+class _MemoryAuthAccountCache implements AuthAccountCache {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<String?> read(String key) async => _values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    _values[key] = value;
   }
 }

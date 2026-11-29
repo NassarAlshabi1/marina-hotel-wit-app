@@ -130,12 +130,6 @@ class GuestPaymentCalculationService {
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
               ..where((p) => p.isPendingBalance.equals(false))
-              ..where(
-                (p) =>
-                    p.revenueType.equals('room') |
-                    p.revenueType.equals('') |
-                    p.revenueType.isNull(),
-              )
               ..orderBy([(p) => d.OrderingTerm(expression: p.paymentDate)]))
             .get();
     final payments = rawPayments

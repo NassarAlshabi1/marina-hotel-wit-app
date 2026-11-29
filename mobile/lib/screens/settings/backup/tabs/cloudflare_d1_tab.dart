@@ -11,6 +11,38 @@ import '../../../../services/cloudflare_sync_manager.dart';
 import '../../../../services/daos/outbox_dao.dart';
 import '../../../../widgets/cloudflare_auto_connection_card.dart';
 
+const Set<String> kAppwriteSyncedTables = <String>{
+  'rooms',
+  'bookings',
+  'booking_nights',
+  'booking_notes',
+  'booking_price_adjustments',
+  'payments',
+  'payment_voids',
+  'price_adjustments',
+  'expenses',
+  'debts',
+  'employees',
+  'guest_infos',
+  'cash_transactions',
+  'shift_notes',
+  'blacklist',
+  'salary_cycles',
+  'salary_payments',
+  'salary_withdrawals',
+  'salary_carry_over_logs',
+  'audit_logs',
+  'inventory_items',
+  'inventory_transactions',
+};
+
+/// blacklist جدول Drift مستقل (منذ migration 72) — يُرفع إلى D1 كجدول مستقل.
+/// app_users لا يُرفع إلى D1 — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
+const Set<String> kD1SyntheticTables = <String>{};
+
+const String kShiftNotesD1ExclusionWhere =
+    "(created_by IS NULL OR created_by <> 'blacklist')";
+
 /// تبويب رفع بيانات جداول المزامنة (المطابقة لمجموعات Appwrite Cloud)
 /// إلى Cloudflare D1.
 ///

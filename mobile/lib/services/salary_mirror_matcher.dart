@@ -16,6 +16,7 @@ import 'package:drift/drift.dart';
 
 import 'local_db.dart';
 import 'sync/payload_mapper.dart';
+import 'salary_expense_classifier.dart';
 
 class SalaryMirrorMatcher {
   SalaryMirrorMatcher._();
@@ -24,6 +25,18 @@ class SalaryMirrorMatcher {
 
   /// هل توجد علامة رابط للمرآة؟ تُستكمل العلامات العكسية من expenses
   /// في dedupeMirrorDuplicates لأن هذه الدالة لا تقرأ قاعدة البيانات.
+
+  /// ✅ علامة المرآة بحقول صريحة (عقد فرع الأداء) — بلا قراءة Drift.
+  static bool hasMirrorMarkerFields({
+    required int? expenseId,
+    required String? reason,
+  }) {
+    final rawReason = (reason ?? '').trim();
+    if (rawReason.startsWith('direct_withdrawal_')) return false;
+    if (expenseId != null && expenseId > 0) return true;
+    return RegExp(r'exp_\d+').hasMatch(rawReason);
+  }
+
   static bool hasMirrorMarker(SalaryWithdrawal sw) {
     if (_nonEmpty(sw.expenseUuid) != null) return true;
     if (sw.expenseId != null && sw.expenseId! > 0) return true;
@@ -140,4 +153,175 @@ class SalaryMirrorMatcher {
     final trimmed = value?.trim();
     return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
+
+  /// ✅ (من فرع الأداء) حل معرّف المصروف المرتبط بسحبة راتب عبر
+  /// مستويات الهوية:
+  /// - المستوى 0 (الهوية): [expenseUuid] → localUuid المصروف — حتمي.
+  /// - المستوى 1: عمود expense_id الرقمي (محلي فقط).
+  /// - المستوى 2: نمط reason=exp_N.
+  static bool isMirrorOfReadExpense({
+    String? expenseUuid,
+    String? withdrawalLocalUuid,
+    required int? expenseId,
+    required String? reason,
+    required double amount,
+    required String? hotelDayKey,
+    required String withdrawDate,
+    required int employeeId,
+    required Iterable<MirrorExpenseCandidate> expenses,
+  }) {
+    // ── الحارس: السحوبات المباشرة الحقيقية ليست مرايا أبداً ──
+    // يُنشئها زر «سحب راتب» في شاشة الموظفين بلا مصروف مقابل — نقد خرج
+    // فعلاً ويجب أن يُعَد مرة واحدة في التقارير والاستحقاق معاً.
+    final rawReason0 = (reason ?? '').trim();
+    if (rawReason0.startsWith('direct_withdrawal_')) return false;
+
+    // ── المستوى 0: هوية العملية (UUID) — حتمي وعابر للأجهزة ──
+    // رابط الهوية محسوم من مصدر البيانات نفسه (إنشاء/تعديل العملية)، فلا
+    // يعتمد على اسم الموظف ولا اليوم ولا المبلغ — سحبتان متطابقتان تماماً
+    // (نفس الموظف/اليوم/المبلغ) تظلان عمليتين مستقلتين لأن هويتهما مختلفة.
+    final eu = (expenseUuid ?? '').trim();
+    if (eu.isNotEmpty) {
+      for (final e in expenses) {
+        final candUuid = (e.localUuid ?? '').trim();
+        if (candUuid.isNotEmpty && candUuid == eu) return true;
+      }
+    }
+    final wlu = (withdrawalLocalUuid ?? '').trim();
+    if (wlu.isNotEmpty) {
+      for (final e in expenses) {
+        final stamped = (e.withdrawalUuid ?? '').trim();
+        // حارس الختم الذاتي الفاسد (خطأ تاريخي كان يختم المصروف بهويته هو)
+        if (stamped.isEmpty || stamped == (e.localUuid ?? '').trim()) continue;
+        if (stamped == wlu) return true;
+      }
+    }
+
+    // ── المستوى 1: عمود expense_id → مصروف محلي مقروء ──
+    if (expenseId != null && expenseId > 0) {
+      for (final e in expenses) {
+        if (e.id == expenseId) return true;
+      }
+    }
+
+    // ── المستوى 2: reason=exp_N → معرف مصروف محلي مقروء ──
+    final rawReason = (reason ?? '').trim();
+    if (rawReason.isNotEmpty) {
+      final match = RegExp(r'exp_(\d+)').firstMatch(rawReason);
+      if (match != null) {
+        final n = int.tryParse(match.group(1)!);
+        if (n != null) {
+          for (final e in expenses) {
+            if (e.id == n) return true;
+          }
+          // 2-ب: معرف جهاز المصدر محفوظ في serverId للمصروف
+          for (final e in expenses) {
+            if (e.serverId != null && e.serverId == n) return true;
+          }
+        }
+      }
+    }
+
+    // ── المستوى 3: مطابقة بيانات حتمية (نفس الموظف + نقدي + مبلغ + يوم) ──
+    for (final e in expenses) {
+      if (!SalaryExpenseClassifier.isSalaryCashOut(e.expenseType)) continue;
+      if (e.relatedId != employeeId) continue;
+      if (e.amount.abs() != amount.abs()) continue;
+      if (!_sameDay(e, hotelDayKey, withdrawDate)) continue;
+      return true;
+    }
+
+    // ✅ (وثيقة §6.3) المستوى 4 (تجاهل المبلغ) أُزيل من المطابقة التشغيلية.
+    // المرآة ذات الرابط الأجنبي/المبلغ المعدّل التي لا تحسمها المستويات
+    // 0-3 تُعَد غير محلولة هنا، وتظهر كـ«مرشّح مشتبه به» في تقرير
+    // السلامة عبر SalaryLegacyMirrorAuditTool — دون نسب تشغيلي.
+    return false;
+  }
+
+  static int? resolveLinkedExpenseId({
+    String? expenseUuid,
+    required int? expenseId,
+    required String? reason,
+    required Iterable<MirrorExpenseCandidate> expenses,
+  }) {
+    final rawReason = (reason ?? '').trim();
+    if (rawReason.startsWith('direct_withdrawal_')) return null;
+
+    // ── المستوى 0: هوية العملية (سحبة.expenseUuid == مصروف.localUuid) ──
+    final eu = (expenseUuid ?? '').trim();
+    if (eu.isNotEmpty) {
+      for (final e in expenses) {
+        final candUuid = (e.localUuid ?? '').trim();
+        if (candUuid.isNotEmpty && candUuid == eu) return e.id;
+      }
+    }
+
+    if (expenseId != null && expenseId > 0) {
+      for (final e in expenses) {
+        if (e.id == expenseId) return e.id;
+      }
+    }
+
+    if (rawReason.isNotEmpty) {
+      final match = RegExp(r'exp_(\d+)').firstMatch(rawReason);
+      if (match != null) {
+        final n = int.tryParse(match.group(1)!);
+        if (n != null) {
+          for (final e in expenses) {
+            if (e.id == n) return e.id;
+          }
+          for (final e in expenses) {
+            if (e.serverId != null && e.serverId == n) return e.id;
+          }
+        }
+      }
+    }
+    return null;
+  }
+  static bool _sameDay(
+    MirrorExpenseCandidate e,
+    String? withdrawalHotelDayKey,
+    String withdrawDate,
+  ) {
+    final eDay = (e.hotelDayKey ?? '').trim();
+    final wDay = (withdrawalHotelDayKey ?? '').trim();
+    if (eDay.isNotEmpty && wDay.isNotEmpty) return eDay == wDay;
+    final eDate = (e.date ?? '').trim();
+    return eDate.isNotEmpty && eDate == withdrawDate.trim();
+  }
+}
+
+/// ✅ (من فرع الأداء) أبسط تمثيل لمصروف لغرض المطابقة — يعزل المطابِق
+/// عن أنواع Drift. يستخدمه مسار سحوبات الرواتب وأداة تدقيق المرايا
+/// التاريخية (resolveLinkedExpenseId).
+class MirrorExpenseCandidate {
+  final int id;
+  final int? serverId;
+  final String expenseType;
+  final double amount;
+  final String? date;
+  final String? hotelDayKey;
+  final int? relatedId;
+
+  /// هوية المصروف الثابتة عبر الأجهزة — تُطابق ضد
+  /// سحبة.expenseUuid في المستوى 0 (التمييز بهوية العملية نفسها).
+  final String? localUuid;
+
+  /// الختم العكسي: هوية المرآة المرتبطة بهذا المصروف
+  /// (مصروف → سحبة). يُطابق ضد هوية السحبة في المستوى 0.
+  final String? withdrawalUuid;
+
+  const MirrorExpenseCandidate({
+    required this.id,
+    required this.serverId,
+    required this.expenseType,
+    required this.amount,
+    required this.date,
+    required this.hotelDayKey,
+    required this.relatedId,
+    this.localUuid,
+    this.withdrawalUuid,
+  });
+
+  /// مقارنة اليوم: hotelDayKey عند توفرهما، وإلا التاريخ التقويمي.
 }

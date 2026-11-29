@@ -13,7 +13,10 @@ import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/backup_serializers.dart';
 import 'package:marina_hotel_mobile/services/google_drive_backup_service.dart'
     show BackupFormat, BackupMetadata, GoogleDriveBackupService;
-import 'package:marina_hotel_mobile/services/local_backup_service.dart';
+import 'package:marina_hotel_mobile/services/local_backup_service.dart'
+    hide BackupFormat;
+import 'package:marina_hotel_mobile/services/backup_data_service.dart'
+    as bds show BackupFormat;
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sqlite_backup_restore.dart';
 import 'package:path/path.dart' as p;
@@ -1668,17 +1671,17 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final service = LocalBackupService();
       final format = await service.getPreferredBackupFormat();
-      expect(format, BackupFormat.sqlite);
+      expect(format, bds.BackupFormat.sqlite);
       expect(format.name, 'sqlite');
     });
 
     test('setPreferredBackupFormat round-trips the chosen format', () async {
       SharedPreferences.setMockInitialValues({});
       final service = LocalBackupService();
-      await service.setPreferredBackupFormat(BackupFormat.json);
-      expect(await service.getPreferredBackupFormat(), BackupFormat.json);
-      await service.setPreferredBackupFormat(BackupFormat.sqlite);
-      expect(await service.getPreferredBackupFormat(), BackupFormat.sqlite);
+      await service.setPreferredBackupFormat(bds.BackupFormat.json);
+      expect(await service.getPreferredBackupFormat(), bds.BackupFormat.json);
+      await service.setPreferredBackupFormat(bds.BackupFormat.sqlite);
+      expect(await service.getPreferredBackupFormat(), bds.BackupFormat.sqlite);
     });
   });
 }

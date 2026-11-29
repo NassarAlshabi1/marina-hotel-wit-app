@@ -71,6 +71,21 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       }
     }
 
+    // ✅ (من فرع الأداء) سجل بعيد بلا هوية مستقرة يُرفض صريحاً — توليد
+    // UUID جديد هنا كان سيخلق تكراراً على كل جهاز ويجعل أي مصالحة
+    // مستقبلية مستحيلة؛ والـ id الرقمي البعيد ليس هوية عبر الأجهزة.
+    if (src == Source.appwrite || src == Source.drive) {
+      final remoteLocalUuid = _normalizeStableUuid(
+        (json['localUuid'] ?? json['local_uuid'])?.toString(),
+      );
+      if (remoteLocalUuid == null || remoteLocalUuid.isEmpty) {
+        throw StateError(
+          'Remote ${table.actualTableName} record has no local_uuid; '
+          'refusing to invent an identity or use the remote numeric id.',
+        );
+      }
+    }
+
     final refs = await adapter.resolveRefs(db, json, src: src);
 
     // ✅ إصلاح حرج: تخطي السجل إذا تعذر حل مرجع خارجي مطلوب (FK)
@@ -143,6 +158,21 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
 
   Map<String, dynamic> toJsonForSource(D row, {required Source src}) {
     return adapter.toJson(row, src: src);
+  }
+
+  /// ✅ (من فرع الأداء) تطبيع UUID المستقر: بصيغة الشرطات القياسية
+  /// الصغيرة — الوارد بلا شرطات يُطبَّع كي لا ينشئ صفوفاً مكررة.
+  String? _normalizeStableUuid(String? value) {
+    final trimmed = value?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    final compact = trimmed.replaceAll('-', '');
+    if (compact.length == 32 && !compact.contains(RegExp(r'[^0-9a-fA-F]'))) {
+      return '${compact.substring(0, 8)}-${compact.substring(8, 12)}-'
+              '${compact.substring(12, 16)}-${compact.substring(16, 20)}-'
+              '${compact.substring(20)}'
+          .toLowerCase();
+    }
+    return trimmed.toLowerCase();
   }
 
   /// ✅ N+1 FIX: Optimized _findByLocalUuid with optional cache

@@ -194,4 +194,8 @@ class SyncConstants {
 
   // ✅ Batch Push — push outbox entries in batches to avoid huge API calls.
   static const int outboxBatchSize = 50;
+
+  /// ✅ حجم دفعة تطبيق booking_nights المسحوبة (فرع الأداء).
+  static const int bookingNightsApplyChunkSize = 250;
+
 }

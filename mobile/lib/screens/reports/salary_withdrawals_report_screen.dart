@@ -18,6 +18,7 @@ import '../../utils/hotel_time_engine.dart';
 import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../../widgets/report_date_filter.dart';
+import '../../utils/status_utils.dart';
 
 /// بيانات معاملة واحدة من جدول salary_withdrawals
 class _SalaryTxRow {
@@ -206,7 +207,7 @@ class _SalaryWithdrawalsReportScreenState
     // دمج السحوبات المتعددة التي تحلّ لنفس المصروف الحقيقي، وحذف
     // المرايا اليتيمة (رابط مكسور) المطابقة لمصروف مُرسّى واحد —
     // فلا يعرض التقرير صفّين لحدث مالي واحد ولا يزدوج مجموعه.
-    final dedupe = await dedupeMirrorDuplicates(
+    final dedupe = await dedupeMirrorDuplicatesInDb(
       db,
       withdrawals: withdrawals,
       fromHotelDay: fromHotelDay,
@@ -870,6 +871,105 @@ class _SalaryReportData {
 //  dedupeMirrorDuplicates تنظّف الحالتين قبل عرض التقرير.
 // ═══════════════════════════════════════════════════════════════
 
+/// ✅ (2026-11-01) الموظفون النشطون فقط لقائمة الاختيار المنسدلة في هذه
+/// الشاشة: غير محذوفين ناعمياً (deletedAt == null) وحالتهم "نشط/active"
+/// عبر StatusUtils — أي يُستثنى المنتهية خدمتهم (مفصول/استقالة/استغناء)
+/// والمجمدون و"غير النشط" والمحذوفون.
+/// ⚠️ قائمة الموظفين الكاملة تبقى مستخدمة في حلّ أسماء السجلات التاريخية
+/// (انظر _loadSalaryData و _employeeDisplayName) — هذا الفلتر للعرض
+/// في الكومبو فقط ولا يمسّ تجميع البيانات.
+List<Employee> activeEmployeesForPicker(List<Employee> employees) {
+  return employees
+      .where(
+        (e) => e.deletedAt == null && StatusUtils.isEmployeeActive(e.status),
+      )
+      .toList();
+}
+
+List<SalaryWithdrawal> dedupeMirrorDuplicates(
+  List<SalaryWithdrawal> withdrawals,
+  List<MirrorExpenseCandidate> expenses,
+) {
+  bool isNewer(SalaryWithdrawal a, SalaryWithdrawal b) {
+    if (a.updatedAt != b.updatedAt) return a.updatedAt > b.updatedAt;
+    return a.id > b.id;
+  }
+
+  String groupKey(SalaryWithdrawal sw) {
+    final day = (sw.hotelDayKey ?? '').trim().isNotEmpty
+        ? sw.hotelDayKey!.trim()
+        : sw.withdrawDate.trim();
+    final family = sw.amount >= 0 ? 'cash' : 'deduction';
+    final employeeKey = (sw.employeeUuid ?? '').trim().toLowerCase();
+    final stableOrLegacyKey = employeeKey.isNotEmpty
+        ? 'uuid:$employeeKey'
+        : 'legacy-id:${sw.employeeId}';
+    return '$stableOrLegacyKey|$day|$family';
+  }
+
+  final kept = <SalaryWithdrawal>[];
+  final anchored = <int, SalaryWithdrawal>{}; // expenseId → أحدث سحبة
+  final orphansByGroup = <String, List<SalaryWithdrawal>>{};
+
+  for (final sw in withdrawals) {
+    final resolvedId = SalaryMirrorMatcher.resolveLinkedExpenseId(
+      // ✅ (هجرة 68) المستوى 0: التمييز بهوية العملية (سحبة → مصروف)
+      expenseUuid: sw.expenseUuid,
+      expenseId: sw.expenseId,
+      reason: sw.reason,
+      expenses: expenses,
+    );
+    if (resolvedId != null) {
+      final current = anchored[resolvedId];
+      if (current == null || isNewer(sw, current)) {
+        anchored[resolvedId] = sw;
+      }
+      continue;
+    }
+
+    final hasMarker = SalaryMirrorMatcher.hasMirrorMarkerFields(
+      expenseId: sw.expenseId,
+      reason: sw.reason,
+    );
+    if (!hasMarker) {
+      kept.add(sw); // لا علاقة لها بهذا العيب — تبقى كما هي
+      continue;
+    }
+
+    orphansByGroup.putIfAbsent(groupKey(sw), () => []).add(sw);
+  }
+
+  kept.addAll(anchored.values);
+
+  // مجموعات المُرسّاة (موظف+يوم+عائلة) — لتقرير غموض التبنّي.
+  final anchoredGroupCounts = <String, int>{};
+  for (final sw in anchored.values) {
+    final key = groupKey(sw);
+    anchoredGroupCounts[key] = (anchoredGroupCounts[key] ?? 0) + 1;
+  }
+
+  for (final entry in orphansByGroup.entries) {
+    final anchoredCount = anchoredGroupCounts[entry.key] ?? 0;
+    if (anchoredCount == 1) {
+      // مصروف واحد بالضبط مُرسّى لنفس المفتاح — كل اليتامى هنا مكرّرون له.
+      continue;
+    }
+    if (anchoredCount == 0 && entry.value.length > 1) {
+      // لا مُرسّاة إطلاقاً، لكن أكثر من يتيمة لنفس المفتاح — على الأرجح
+      // نفس مصروف الراتب عُدّل أكثر من مرة قبل أي مزامنة ناجحة؛ نُبقي
+      // الأحدث فقط بدل عرضهم جميعاً.
+      final newest = entry.value.reduce((a, b) => isNewer(b, a) ? b : a);
+      kept.add(newest);
+      continue;
+    }
+    // أُخرى: لا مُرسّاة (يتيمة وحيدة) أو حالة غامضة (أكثر من مُرسّاة
+    // لنفس المفتاح) — نُبقي الكل احتياطاً لتفادي إخفاء سحبة حقيقية.
+    kept.addAll(entry.value);
+  }
+
+  return kept;
+}
+
 /// نتيجة dedupeMirrorDuplicates
 class MirrorDedupeResult {
   MirrorDedupeResult({
@@ -906,7 +1006,7 @@ class MirrorDedupeResult {
 ///    عند التعديل.
 ///  • مطابقة غامضة (صفر أو أكثر من مصروف مرشح واحد) → لا حذف بلا تخمين.
 ///  • كل الحذف ناعم داخل معاملة واحدة مع مزامنة outbox لكل صف.
-Future<MirrorDedupeResult> dedupeMirrorDuplicates(
+Future<MirrorDedupeResult> dedupeMirrorDuplicatesInDb(
   AppDatabase db, {
   required List<SalaryWithdrawal> withdrawals,
   required String? fromHotelDay,

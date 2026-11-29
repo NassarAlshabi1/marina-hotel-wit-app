@@ -1,16 +1,16 @@
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-models.Document _doc({
+CloudflareDocument _doc({
   required String id,
   required Map<String, dynamic> data,
-}) => models.Document(
+}) => CloudflareDocument(
   $id: id,
   $sequence: 0,
   $collectionId: 'expenses',
@@ -31,7 +31,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       AdapterRegistry.initialize(db);
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
 
@@ -64,7 +64,7 @@ void main() {
         final applied = await manager
             .applyPullDocumentsWithIdentityGuardForTesting(
               entity: 'expenses',
-              documents: <models.Document>[legacy, good],
+              documents: <CloudflareDocument>[legacy, good],
               apply: manager.syncExpensesForTesting,
             );
 

@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/local_db.dart';
 import '../services/repositories/blacklist_repository.dart';
+import 'sync_notification_manager.dart';
 
 /// نموذج تنبيه القائمة السوداء
 class BlacklistAlert {
@@ -61,8 +62,47 @@ class BlacklistAlert {
 
 /// خدمة تنبيهات القائمة السوداء — Singleton
 class BlacklistAlertService {
-  BlacklistAlertService._();
+  BlacklistAlertService._() : _injectedRepo = null;
   static final BlacklistAlertService instance = BlacklistAlertService._();
+
+  /// ✅ (توافق فرع الأداء) بناء بخزنة محقونة — تستخدمه اختبارات
+  /// test/neww التي تفحص التنبيه مباشرة دون المرور بقاعدة كاملة.
+  final BlacklistRepository? _injectedRepo;
+  BlacklistAlertService([BlacklistRepository? repo]) : _injectedRepo = repo;
+
+  /// ✅ (منقول من فرع الأداء) يفحص [guestName] ضد القائمة السوداء
+  /// ويرسل إشعار نظام عند المطابقة. يعيد عنصر القائمة المطابق أو
+  /// null عند عدم المطابقة/الفشل — فشل الإشعار نفسه لا يمنع إرجاع
+  /// المطابقة (قناة الإشعارات قد تكون غير متاحة في الاختبارات).
+  Future<BlacklistEntry?> notifyIfBlacklisted({
+    required String guestName,
+    int? bookingId,
+    String? roomNumber,
+  }) async {
+    try {
+      final match = await _injectedRepo!.findBlacklistMatch(guestName);
+      if (match == null) return null;
+      try {
+        final where = [
+          if (roomNumber != null && roomNumber.isNotEmpty)
+            'غرفة $roomNumber',
+          if (bookingId != null) 'حجز #$bookingId',
+        ].join(' — ');
+        await SyncNotificationManager.instance.showSystemNotification(
+          title: 'تحذير أمني — مطلوب في القائمة السوداء',
+          body:
+              '${match.name}${where.isEmpty ? '' : ' ($where)'} '
+              'تم تسجيله في الحجوزات. يُرجى إبلاغ الشرطة.',
+          payload: 'blacklist:${match.localUuid ?? match.id}',
+        );
+      } catch (_) {
+        // فشل الإشعار لا يلغي المطابقة — المتصل قد يعرض تنبيهاً بديلاً.
+      }
+      return match;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static const _storageKey = 'blacklist_alerts';
 

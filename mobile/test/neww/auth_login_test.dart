@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:marina_hotel_mobile/services/secondary_appwrite_config.dart';
+import 'package:marina_hotel_mobile/services/secondary_cloudflare_config.dart';
 import 'package:marina_hotel_mobile/providers/auth_provider.dart';
 
 void main() {
@@ -25,7 +25,7 @@ void main() {
           },
         );
 
-    await SecondaryAppwriteConfig.ensureInitialized();
+    await SecondaryCloudflareConfig.ensureInitialized();
   });
 
   test('رفض كلمة المرور الافتراضية القديمة للحساب المحلي admin', () async {

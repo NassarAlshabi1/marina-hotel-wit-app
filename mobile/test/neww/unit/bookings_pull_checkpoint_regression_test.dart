@@ -27,25 +27,25 @@
 
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 const int _kBaseEpochSec = 1760000000;
 
-models.Document _bookingDoc({
+CloudflareDocument _bookingDoc({
   required String uuid,
   required String roomNumber,
   required int lastModified,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'bookings',
@@ -123,7 +123,7 @@ void main() {
       // المدير الحقيقي (مُنشئ factory بلا شبكة — تعيينات حقول فقط)،
       // نفس نمط pull_commit_visibility_test.dart.
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
 

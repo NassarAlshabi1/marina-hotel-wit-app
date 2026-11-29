@@ -14,7 +14,7 @@
 import 'package:drift/drift.dart' as d;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/employee_financial_report_repository.dart';
@@ -502,7 +502,7 @@ void main() {
         );
 
         final pull = SyncPullService(
-          appwriteService: AppwriteService(), // لا شبكة في مسار التعارض
+          appwriteService: CloudflareService(), // لا شبكة في مسار التعارض
           database: db,
           outboxDao: outboxDao,
         );

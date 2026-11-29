@@ -21,24 +21,24 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:appwrite/models.dart' as models;
 import 'package:collection/collection.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_checkpoint_store.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_pull_service.dart';
 import 'package:marina_hotel_mobile/services/sync_core/unified_pull_engine.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-models.Document _doc(
+CloudflareDocument _doc(
   String id,
   Map<String, dynamic> data, {
   String updatedAt = '2026-09-21T10:00:00.000Z',
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: id,
     $sequence: 1,
     $collectionId: 'booking_nights',
@@ -63,7 +63,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     outboxDao = OutboxDao(db);
     pullService = SyncPullService(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
       outboxDao: outboxDao,
     );
@@ -281,7 +281,7 @@ void main() {
         final applied = <String>[];
         String? lastSeenCursorInFetch;
 
-        Future<List<models.Document>> fetchPage(List<String> queries) async {
+        Future<List<CloudflareDocument>> fetchPage(List<String> queries) async {
           fetchCalls++;
           final cursor = queries
               .where((q) => q.contains('cursorAfter'))
@@ -297,7 +297,7 @@ void main() {
           // صفحة ويُفشل المهمة في الدورة الثانية خطأً.
           const totalDocs = 450;
           final remaining = totalDocs - start;
-          if (remaining <= 0) return const <models.Document>[];
+          if (remaining <= 0) return const <CloudflareDocument>[];
           final count = remaining < 100 ? remaining : 100;
           return List.generate(
             count,
@@ -352,7 +352,7 @@ void main() {
       final task = CollectionPullTask(
         name: 'booking_nights',
         streamFullSync: true,
-        fetchPage: (queries) async => const <models.Document>[],
+        fetchPage: (queries) async => const <CloudflareDocument>[],
         fetch: (plan) => throw StateError('legacy fetch must not run'),
         apply: (docs) async => 0,
       );
@@ -474,7 +474,7 @@ void main() {
 
 /// يستخرج قيمة cursorAfter من نص استعلام Appwrite المتسلسل.
 String? _cursorValueOf(String query) {
-  // Query.cursorAfter يُسلسل كـ {"method":"cursorAfter","values":["doc-100"]}
+  // CloudflareQuery.cursorAfter يُسلسل كـ {"method":"cursorAfter","values":["doc-100"]}
   final match = RegExp(r'"values":\["([^"]+)"\]').firstMatch(query);
   return match?.group(1);
 }

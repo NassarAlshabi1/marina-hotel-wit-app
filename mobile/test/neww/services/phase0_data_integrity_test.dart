@@ -17,7 +17,6 @@
 //        بعيد: relatedId الخام autoincrement جهاز المصدر لا يُخزّن (ربط
 //        خاطئ محتمل) — المصدر المحلي يبقى كما هو.
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,12 +26,13 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/expenses_adapter.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/google_drive_delta_sync.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -448,11 +448,11 @@ void main() {
   // R2 — _syncSalaryWithdrawals: لا «طريقة 2» (id بعيد = id محلي)
   // ═══════════════════════════════════════════════════════════════════════
   group('R2: سحب المسحوبات يربط عبر UUID/serverId لا id المحلي', () {
-    models.Document withdrawalDoc({
+    CloudflareDocument withdrawalDoc({
       required String uuid,
       required int remoteEmployeeId,
     }) {
-      return models.Document(
+      return CloudflareDocument(
         $id: uuid,
         $sequence: 1,
         $collectionId: 'salary_withdrawals',
@@ -490,7 +490,7 @@ void main() {
       );
 
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
       final applied = await manager.syncSalaryWithdrawalsForTesting([
@@ -515,7 +515,7 @@ void main() {
         await addEmployee(id: 3, uuid: 'uuid-a', name: 'أحمد');
 
         final manager = AppwriteSyncManager(
-          appwriteService: AppwriteService(),
+          appwriteService: CloudflareService(),
           database: db,
         );
         final applied = await manager.syncSalaryWithdrawalsForTesting([
@@ -854,7 +854,7 @@ void main() {
           );
 
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
       await manager.performPostSyncIntegrityCheckForTesting();

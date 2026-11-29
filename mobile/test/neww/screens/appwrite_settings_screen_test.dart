@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/providers/appwrite_providers.dart' as ap;
-import 'package:marina_hotel_mobile/screens/settings/appwrite_connection_settings_screen.dart';
-import 'package:marina_hotel_mobile/screens/settings/appwrite_settings_screen.dart';
+import 'package:marina_hotel_mobile/screens/settings/cloudflare_connection_settings_screen.dart';
+import 'package:marina_hotel_mobile/screens/settings/cloudflare_settings_screen.dart';
 import 'package:marina_hotel_mobile/services/appwrite_cache_manager.dart';
 import 'package:marina_hotel_mobile/services/appwrite_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -50,7 +50,7 @@ Widget _buildSettingsScreen() {
     child: const MaterialApp(
       home: Directionality(
         textDirection: TextDirection.rtl,
-        child: AppwriteSettingsScreen(),
+        child: CloudflareSettingsScreen(),
       ),
     ),
   );
@@ -196,7 +196,7 @@ void main() {
         child: MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,
-            child: AppwriteConnectionSettingsScreen(),
+            child: CloudflareConnectionSettingsScreen(),
           ),
         ),
       ),

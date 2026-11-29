@@ -37,6 +37,7 @@ import 'sync_enums.dart';
 import 'sync_locks.dart';
 import 'vector_clock_service.dart';
 import 'worker_endpoints.dart';
+import 'cloudflare_legacy_document_sync.dart';
 
 // ✅ المرحلة 3: التنفيذ الكامل للـ Realtime في cloudflare_realtime_sync.dart
 // (WebSocket على SyncLockDO) — الاستيراد أعلاه + هذا الـ export يحفظان
@@ -109,6 +110,7 @@ class SyncResult {
     this.recordsPulled = 0,
     this.conflicts = 0,
     this.errorMessage,
+    this.failedCollections = const [],
   });
 
   final SyncStatus status;
@@ -118,6 +120,12 @@ class SyncResult {
   final String? errorMessage;
   final DateTime timestamp;
   final Duration duration;
+
+  /// ✅ الكيانات التي فشل سحبها في هذه الدورة — فراغ يعني سحباً نظيفاً.
+  final List<String> failedCollections;
+
+  /// هل فشل سحب أي كيان؟ (يستخدمه حرس checkpoint لعدم تثبيت المؤشر)
+  bool get hasPullFailures => failedCollections.isNotEmpty;
 
   bool get isSuccess => status == SyncStatus.success;
   bool get hasConflicts => conflicts > 0;
@@ -163,7 +171,7 @@ class PullApplyReport {
 
 // ─── CloudflareSyncManager ─────────────────────────────────────
 
-class CloudflareSyncManager {
+class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   factory CloudflareSyncManager({
     // ✅ توافق Drop-in مع مواقع استدعاء AppwriteSyncManager القديمة
     // (perf providers/backup services تمرّرها) — تُتجاهل: خدمة Appwrite
@@ -173,7 +181,13 @@ class CloudflareSyncManager {
     dynamic appwriteService,
     // ignore: avoid_unused_constructor_parameters
     dynamic database,
-  }) => _instance;
+  }) {
+    // ✅ تهيئة محرك مزامنة المستندات القديم (المنقول من فرع الأداء)
+    // عند حقن الاعتماديات — يغذي جسور *ForTesting التي تستخدمها
+    // اختبارات test/neww. المسار الحي الجديد لا يتأثر.
+    _instance.legacyInit(appwriteService, database);
+    return _instance;
+  }
   CloudflareSyncManager._internal();
 
   /// ✅ توافق: كود perf يستدعي `AppwriteSyncManager.instance`.
@@ -185,6 +199,9 @@ class CloudflareSyncManager {
   static String? _staticDeviceId;
   static String? get currentDeviceIdStatic => _staticDeviceId;
   static void setStaticDeviceId(String? id) => _staticDeviceId = id;
+
+  /// ✅ توافق مع فرع الأداء: الاسم القديم لضابط الهوية الثابتة.
+  static void updateStaticDeviceId(String? id) => setStaticDeviceId(id);
 
   /// يوفر هوية جهاز مستقرة محلياً قبل إنشاء أي سجل يحتاج deviceId
   /// (مثل الدفعات المسجلة دون اتصال وقبل اكتمال initialize).

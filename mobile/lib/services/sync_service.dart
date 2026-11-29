@@ -23,15 +23,34 @@ import '../providers/repository_providers.dart';
 import '../utils/debug_log.dart';
 import 'appwrite_sync_manager.dart' hide SyncStatus;
 import 'local_db.dart';
+import 'daos/rooms_dao.dart';
+import 'daos/bookings_dao.dart';
+import 'daos/employees_dao.dart';
+import 'daos/expenses_dao.dart';
+import 'daos/payments_dao.dart';
+import 'daos/outbox_dao.dart';
 import 'sync_enums.dart' as cf;
 
 /// مراحل دورة المزامنة اليدوية كما تستهلكها الواجهات القائمة.
 enum SyncStatus { idle, pushing, pulling, error }
 
 class SyncService {
-  SyncService(this.db);
+  // ✅ (من فرع الأداء) مُوصّلات DAO — يستخدمها محرك المزامنة القديم
+  // المنقول (cloudflare_legacy_document_sync) واختبارات test/neww.
+  SyncService(this.db)
+      : roomsDao = RoomsDao(db, OutboxDao(db)),
+        bookingsDao = BookingsDao(db, OutboxDao(db)),
+        employeesDao = EmployeesDao(db, OutboxDao(db)),
+        expensesDao = ExpensesDao(db, OutboxDao(db)),
+        paymentsDao = PaymentsDao(db, OutboxDao(db));
 
   final AppDatabase db;
+
+  final RoomsDao roomsDao;
+  final BookingsDao bookingsDao;
+  final EmployeesDao employeesDao;
+  final ExpensesDao expensesDao;
+  final PaymentsDao paymentsDao;
 
   final _status = StreamController<SyncStatus>.broadcast();
   Stream<SyncStatus> get statusStream => _status.stream;

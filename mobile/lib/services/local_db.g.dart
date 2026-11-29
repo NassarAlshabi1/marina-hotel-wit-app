@@ -6921,6 +6921,1413 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
   }
 }
 
+class $BlacklistTable extends Blacklist
+    with TableInfo<$BlacklistTable, BlacklistData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $BlacklistTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _localUuidMeta = const VerificationMeta(
+    'localUuid',
+  );
+  @override
+  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
+    'local_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _serverIdMeta = const VerificationMeta(
+    'serverId',
+  );
+  @override
+  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
+    'server_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
+    'lastModified',
+  );
+  @override
+  late final GeneratedColumn<int> lastModified = GeneratedColumn<int>(
+    'last_modified',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtIsoMeta = const VerificationMeta(
+    'createdAtIso',
+  );
+  @override
+  late final GeneratedColumn<String> createdAtIso = GeneratedColumn<String>(
+    'created_at_iso',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtIsoMeta = const VerificationMeta(
+    'updatedAtIso',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAtIso = GeneratedColumn<String>(
+    'updated_at_iso',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deletedAtIsoMeta = const VerificationMeta(
+    'deletedAtIso',
+  );
+  @override
+  late final GeneratedColumn<String> deletedAtIso = GeneratedColumn<String>(
+    'deleted_at_iso',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtEpochMeta = const VerificationMeta(
+    'createdAtEpoch',
+  );
+  @override
+  late final GeneratedColumn<int> createdAtEpoch = GeneratedColumn<int>(
+    'created_at_epoch',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastModifiedEpochMeta = const VerificationMeta(
+    'lastModifiedEpoch',
+  );
+  @override
+  late final GeneratedColumn<int> lastModifiedEpoch = GeneratedColumn<int>(
+    'last_modified_epoch',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _versionMeta = const VerificationMeta(
+    'version',
+  );
+  @override
+  late final GeneratedColumn<int> version = GeneratedColumn<int>(
+    'version',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _originMeta = const VerificationMeta('origin');
+  @override
+  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
+    'origin',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('local'),
+  );
+  static const VerificationMeta _vectorClockMeta = const VerificationMeta(
+    'vectorClock',
+  );
+  @override
+  late final GeneratedColumn<String> vectorClock = GeneratedColumn<String>(
+    'vector_clock',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _syncTimestampMeta = const VerificationMeta(
+    'syncTimestamp',
+  );
+  @override
+  late final GeneratedColumn<int> syncTimestamp = GeneratedColumn<int>(
+    'sync_timestamp',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
+    'idempotencyKey',
+  );
+  @override
+  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
+    'idempotency_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nationalityMeta = const VerificationMeta(
+    'nationality',
+  );
+  @override
+  late final GeneratedColumn<String> nationality = GeneratedColumn<String>(
+    'nationality',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _nationalIdMeta = const VerificationMeta(
+    'nationalId',
+  );
+  @override
+  late final GeneratedColumn<String> nationalId = GeneratedColumn<String>(
+    'national_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
+  @override
+  late final GeneratedColumn<String> phone = GeneratedColumn<String>(
+    'phone',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+    'notes',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _reportedByMeta = const VerificationMeta(
+    'reportedBy',
+  );
+  @override
+  late final GeneratedColumn<String> reportedBy = GeneratedColumn<String>(
+    'reported_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('police'),
+  );
+  static const VerificationMeta _activeMeta = const VerificationMeta('active');
+  @override
+  late final GeneratedColumn<bool> active = GeneratedColumn<bool>(
+    'active',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("active" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    localUuid,
+    serverId,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    lastModified,
+    createdAtIso,
+    updatedAtIso,
+    deletedAtIso,
+    createdAtEpoch,
+    lastModifiedEpoch,
+    version,
+    origin,
+    vectorClock,
+    deviceId,
+    syncTimestamp,
+    idempotencyKey,
+    id,
+    name,
+    nationality,
+    nationalId,
+    phone,
+    reason,
+    notes,
+    reportedBy,
+    active,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'blacklist';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<BlacklistData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('local_uuid')) {
+      context.handle(
+        _localUuidMeta,
+        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localUuidMeta);
+    }
+    if (data.containsKey('server_id')) {
+      context.handle(
+        _serverIdMeta,
+        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('last_modified')) {
+      context.handle(
+        _lastModifiedMeta,
+        lastModified.isAcceptableOrUnknown(
+          data['last_modified']!,
+          _lastModifiedMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_lastModifiedMeta);
+    }
+    if (data.containsKey('created_at_iso')) {
+      context.handle(
+        _createdAtIsoMeta,
+        createdAtIso.isAcceptableOrUnknown(
+          data['created_at_iso']!,
+          _createdAtIsoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('updated_at_iso')) {
+      context.handle(
+        _updatedAtIsoMeta,
+        updatedAtIso.isAcceptableOrUnknown(
+          data['updated_at_iso']!,
+          _updatedAtIsoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('deleted_at_iso')) {
+      context.handle(
+        _deletedAtIsoMeta,
+        deletedAtIso.isAcceptableOrUnknown(
+          data['deleted_at_iso']!,
+          _deletedAtIsoMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at_epoch')) {
+      context.handle(
+        _createdAtEpochMeta,
+        createdAtEpoch.isAcceptableOrUnknown(
+          data['created_at_epoch']!,
+          _createdAtEpochMeta,
+        ),
+      );
+    }
+    if (data.containsKey('last_modified_epoch')) {
+      context.handle(
+        _lastModifiedEpochMeta,
+        lastModifiedEpoch.isAcceptableOrUnknown(
+          data['last_modified_epoch']!,
+          _lastModifiedEpochMeta,
+        ),
+      );
+    }
+    if (data.containsKey('version')) {
+      context.handle(
+        _versionMeta,
+        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
+      );
+    }
+    if (data.containsKey('origin')) {
+      context.handle(
+        _originMeta,
+        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
+      );
+    }
+    if (data.containsKey('vector_clock')) {
+      context.handle(
+        _vectorClockMeta,
+        vectorClock.isAcceptableOrUnknown(
+          data['vector_clock']!,
+          _vectorClockMeta,
+        ),
+      );
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    }
+    if (data.containsKey('sync_timestamp')) {
+      context.handle(
+        _syncTimestampMeta,
+        syncTimestamp.isAcceptableOrUnknown(
+          data['sync_timestamp']!,
+          _syncTimestampMeta,
+        ),
+      );
+    }
+    if (data.containsKey('idempotency_key')) {
+      context.handle(
+        _idempotencyKeyMeta,
+        idempotencyKey.isAcceptableOrUnknown(
+          data['idempotency_key']!,
+          _idempotencyKeyMeta,
+        ),
+      );
+    }
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('nationality')) {
+      context.handle(
+        _nationalityMeta,
+        nationality.isAcceptableOrUnknown(
+          data['nationality']!,
+          _nationalityMeta,
+        ),
+      );
+    }
+    if (data.containsKey('national_id')) {
+      context.handle(
+        _nationalIdMeta,
+        nationalId.isAcceptableOrUnknown(data['national_id']!, _nationalIdMeta),
+      );
+    }
+    if (data.containsKey('phone')) {
+      context.handle(
+        _phoneMeta,
+        phone.isAcceptableOrUnknown(data['phone']!, _phoneMeta),
+      );
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    }
+    if (data.containsKey('notes')) {
+      context.handle(
+        _notesMeta,
+        notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('reported_by')) {
+      context.handle(
+        _reportedByMeta,
+        reportedBy.isAcceptableOrUnknown(data['reported_by']!, _reportedByMeta),
+      );
+    }
+    if (data.containsKey('active')) {
+      context.handle(
+        _activeMeta,
+        active.isAcceptableOrUnknown(data['active']!, _activeMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  BlacklistData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return BlacklistData(
+      localUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_uuid'],
+      )!,
+      serverId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}server_id'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      lastModified: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_modified'],
+      )!,
+      createdAtIso: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_at_iso'],
+      ),
+      updatedAtIso: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at_iso'],
+      ),
+      deletedAtIso: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deleted_at_iso'],
+      ),
+      createdAtEpoch: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at_epoch'],
+      )!,
+      lastModifiedEpoch: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_modified_epoch'],
+      )!,
+      version: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}version'],
+      )!,
+      origin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}origin'],
+      )!,
+      vectorClock: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}vector_clock'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      syncTimestamp: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_timestamp'],
+      )!,
+      idempotencyKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}idempotency_key'],
+      ),
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      nationality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}nationality'],
+      ),
+      nationalId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}national_id'],
+      ),
+      phone: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone'],
+      ),
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      ),
+      notes: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}notes'],
+      ),
+      reportedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reported_by'],
+      )!,
+      active: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}active'],
+      )!,
+    );
+  }
+
+  @override
+  $BlacklistTable createAlias(String alias) {
+    return $BlacklistTable(attachedDatabase, alias);
+  }
+}
+
+class BlacklistData extends DataClass implements Insertable<BlacklistData> {
+  final String localUuid;
+  final int? serverId;
+  final int createdAt;
+  final int updatedAt;
+  final int? deletedAt;
+  final int lastModified;
+  final String? createdAtIso;
+  final String? updatedAtIso;
+  final String? deletedAtIso;
+  final int createdAtEpoch;
+  final int lastModifiedEpoch;
+  final int version;
+  final String origin;
+  final String vectorClock;
+  final String deviceId;
+  final int syncTimestamp;
+  final String? idempotencyKey;
+  final int id;
+  final String name;
+  final String? nationality;
+  final String? nationalId;
+  final String? phone;
+  final String? reason;
+  final String? notes;
+  final String reportedBy;
+  final bool active;
+  const BlacklistData({
+    required this.localUuid,
+    this.serverId,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.lastModified,
+    this.createdAtIso,
+    this.updatedAtIso,
+    this.deletedAtIso,
+    required this.createdAtEpoch,
+    required this.lastModifiedEpoch,
+    required this.version,
+    required this.origin,
+    required this.vectorClock,
+    required this.deviceId,
+    required this.syncTimestamp,
+    this.idempotencyKey,
+    required this.id,
+    required this.name,
+    this.nationality,
+    this.nationalId,
+    this.phone,
+    this.reason,
+    this.notes,
+    required this.reportedBy,
+    required this.active,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['local_uuid'] = Variable<String>(localUuid);
+    if (!nullToAbsent || serverId != null) {
+      map['server_id'] = Variable<int>(serverId);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<int>(deletedAt);
+    }
+    map['last_modified'] = Variable<int>(lastModified);
+    if (!nullToAbsent || createdAtIso != null) {
+      map['created_at_iso'] = Variable<String>(createdAtIso);
+    }
+    if (!nullToAbsent || updatedAtIso != null) {
+      map['updated_at_iso'] = Variable<String>(updatedAtIso);
+    }
+    if (!nullToAbsent || deletedAtIso != null) {
+      map['deleted_at_iso'] = Variable<String>(deletedAtIso);
+    }
+    map['created_at_epoch'] = Variable<int>(createdAtEpoch);
+    map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch);
+    map['version'] = Variable<int>(version);
+    map['origin'] = Variable<String>(origin);
+    map['vector_clock'] = Variable<String>(vectorClock);
+    map['device_id'] = Variable<String>(deviceId);
+    map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || idempotencyKey != null) {
+      map['idempotency_key'] = Variable<String>(idempotencyKey);
+    }
+    map['id'] = Variable<int>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || nationality != null) {
+      map['nationality'] = Variable<String>(nationality);
+    }
+    if (!nullToAbsent || nationalId != null) {
+      map['national_id'] = Variable<String>(nationalId);
+    }
+    if (!nullToAbsent || phone != null) {
+      map['phone'] = Variable<String>(phone);
+    }
+    if (!nullToAbsent || reason != null) {
+      map['reason'] = Variable<String>(reason);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
+    }
+    map['reported_by'] = Variable<String>(reportedBy);
+    map['active'] = Variable<bool>(active);
+    return map;
+  }
+
+  BlacklistCompanion toCompanion(bool nullToAbsent) {
+    return BlacklistCompanion(
+      localUuid: Value(localUuid),
+      serverId: serverId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(serverId),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      lastModified: Value(lastModified),
+      createdAtIso: createdAtIso == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdAtIso),
+      updatedAtIso: updatedAtIso == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAtIso),
+      deletedAtIso: deletedAtIso == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAtIso),
+      createdAtEpoch: Value(createdAtEpoch),
+      lastModifiedEpoch: Value(lastModifiedEpoch),
+      version: Value(version),
+      origin: Value(origin),
+      vectorClock: Value(vectorClock),
+      deviceId: Value(deviceId),
+      syncTimestamp: Value(syncTimestamp),
+      idempotencyKey: idempotencyKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(idempotencyKey),
+      id: Value(id),
+      name: Value(name),
+      nationality: nationality == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nationality),
+      nationalId: nationalId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(nationalId),
+      phone: phone == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phone),
+      reason: reason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reason),
+      notes: notes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(notes),
+      reportedBy: Value(reportedBy),
+      active: Value(active),
+    );
+  }
+
+  factory BlacklistData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return BlacklistData(
+      localUuid: serializer.fromJson<String>(json['localUuid']),
+      serverId: serializer.fromJson<int?>(json['serverId']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
+      lastModified: serializer.fromJson<int>(json['lastModified']),
+      createdAtIso: serializer.fromJson<String?>(json['createdAtIso']),
+      updatedAtIso: serializer.fromJson<String?>(json['updatedAtIso']),
+      deletedAtIso: serializer.fromJson<String?>(json['deletedAtIso']),
+      createdAtEpoch: serializer.fromJson<int>(json['createdAtEpoch']),
+      lastModifiedEpoch: serializer.fromJson<int>(json['lastModifiedEpoch']),
+      version: serializer.fromJson<int>(json['version']),
+      origin: serializer.fromJson<String>(json['origin']),
+      vectorClock: serializer.fromJson<String>(json['vectorClock']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
+      id: serializer.fromJson<int>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      nationality: serializer.fromJson<String?>(json['nationality']),
+      nationalId: serializer.fromJson<String?>(json['nationalId']),
+      phone: serializer.fromJson<String?>(json['phone']),
+      reason: serializer.fromJson<String?>(json['reason']),
+      notes: serializer.fromJson<String?>(json['notes']),
+      reportedBy: serializer.fromJson<String>(json['reportedBy']),
+      active: serializer.fromJson<bool>(json['active']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'localUuid': serializer.toJson<String>(localUuid),
+      'serverId': serializer.toJson<int?>(serverId),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'deletedAt': serializer.toJson<int?>(deletedAt),
+      'lastModified': serializer.toJson<int>(lastModified),
+      'createdAtIso': serializer.toJson<String?>(createdAtIso),
+      'updatedAtIso': serializer.toJson<String?>(updatedAtIso),
+      'deletedAtIso': serializer.toJson<String?>(deletedAtIso),
+      'createdAtEpoch': serializer.toJson<int>(createdAtEpoch),
+      'lastModifiedEpoch': serializer.toJson<int>(lastModifiedEpoch),
+      'version': serializer.toJson<int>(version),
+      'origin': serializer.toJson<String>(origin),
+      'vectorClock': serializer.toJson<String>(vectorClock),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
+      'id': serializer.toJson<int>(id),
+      'name': serializer.toJson<String>(name),
+      'nationality': serializer.toJson<String?>(nationality),
+      'nationalId': serializer.toJson<String?>(nationalId),
+      'phone': serializer.toJson<String?>(phone),
+      'reason': serializer.toJson<String?>(reason),
+      'notes': serializer.toJson<String?>(notes),
+      'reportedBy': serializer.toJson<String>(reportedBy),
+      'active': serializer.toJson<bool>(active),
+    };
+  }
+
+  BlacklistData copyWith({
+    String? localUuid,
+    Value<int?> serverId = const Value.absent(),
+    int? createdAt,
+    int? updatedAt,
+    Value<int?> deletedAt = const Value.absent(),
+    int? lastModified,
+    Value<String?> createdAtIso = const Value.absent(),
+    Value<String?> updatedAtIso = const Value.absent(),
+    Value<String?> deletedAtIso = const Value.absent(),
+    int? createdAtEpoch,
+    int? lastModifiedEpoch,
+    int? version,
+    String? origin,
+    String? vectorClock,
+    String? deviceId,
+    int? syncTimestamp,
+    Value<String?> idempotencyKey = const Value.absent(),
+    int? id,
+    String? name,
+    Value<String?> nationality = const Value.absent(),
+    Value<String?> nationalId = const Value.absent(),
+    Value<String?> phone = const Value.absent(),
+    Value<String?> reason = const Value.absent(),
+    Value<String?> notes = const Value.absent(),
+    String? reportedBy,
+    bool? active,
+  }) => BlacklistData(
+    localUuid: localUuid ?? this.localUuid,
+    serverId: serverId.present ? serverId.value : this.serverId,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    lastModified: lastModified ?? this.lastModified,
+    createdAtIso: createdAtIso.present ? createdAtIso.value : this.createdAtIso,
+    updatedAtIso: updatedAtIso.present ? updatedAtIso.value : this.updatedAtIso,
+    deletedAtIso: deletedAtIso.present ? deletedAtIso.value : this.deletedAtIso,
+    createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
+    lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
+    version: version ?? this.version,
+    origin: origin ?? this.origin,
+    vectorClock: vectorClock ?? this.vectorClock,
+    deviceId: deviceId ?? this.deviceId,
+    syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    idempotencyKey: idempotencyKey.present
+        ? idempotencyKey.value
+        : this.idempotencyKey,
+    id: id ?? this.id,
+    name: name ?? this.name,
+    nationality: nationality.present ? nationality.value : this.nationality,
+    nationalId: nationalId.present ? nationalId.value : this.nationalId,
+    phone: phone.present ? phone.value : this.phone,
+    reason: reason.present ? reason.value : this.reason,
+    notes: notes.present ? notes.value : this.notes,
+    reportedBy: reportedBy ?? this.reportedBy,
+    active: active ?? this.active,
+  );
+  BlacklistData copyWithCompanion(BlacklistCompanion data) {
+    return BlacklistData(
+      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
+      serverId: data.serverId.present ? data.serverId.value : this.serverId,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      lastModified: data.lastModified.present
+          ? data.lastModified.value
+          : this.lastModified,
+      createdAtIso: data.createdAtIso.present
+          ? data.createdAtIso.value
+          : this.createdAtIso,
+      updatedAtIso: data.updatedAtIso.present
+          ? data.updatedAtIso.value
+          : this.updatedAtIso,
+      deletedAtIso: data.deletedAtIso.present
+          ? data.deletedAtIso.value
+          : this.deletedAtIso,
+      createdAtEpoch: data.createdAtEpoch.present
+          ? data.createdAtEpoch.value
+          : this.createdAtEpoch,
+      lastModifiedEpoch: data.lastModifiedEpoch.present
+          ? data.lastModifiedEpoch.value
+          : this.lastModifiedEpoch,
+      version: data.version.present ? data.version.value : this.version,
+      origin: data.origin.present ? data.origin.value : this.origin,
+      vectorClock: data.vectorClock.present
+          ? data.vectorClock.value
+          : this.vectorClock,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      syncTimestamp: data.syncTimestamp.present
+          ? data.syncTimestamp.value
+          : this.syncTimestamp,
+      idempotencyKey: data.idempotencyKey.present
+          ? data.idempotencyKey.value
+          : this.idempotencyKey,
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      nationality: data.nationality.present
+          ? data.nationality.value
+          : this.nationality,
+      nationalId: data.nationalId.present
+          ? data.nationalId.value
+          : this.nationalId,
+      phone: data.phone.present ? data.phone.value : this.phone,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      notes: data.notes.present ? data.notes.value : this.notes,
+      reportedBy: data.reportedBy.present
+          ? data.reportedBy.value
+          : this.reportedBy,
+      active: data.active.present ? data.active.value : this.active,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BlacklistData(')
+          ..write('localUuid: $localUuid, ')
+          ..write('serverId: $serverId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('lastModified: $lastModified, ')
+          ..write('createdAtIso: $createdAtIso, ')
+          ..write('updatedAtIso: $updatedAtIso, ')
+          ..write('deletedAtIso: $deletedAtIso, ')
+          ..write('createdAtEpoch: $createdAtEpoch, ')
+          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
+          ..write('version: $version, ')
+          ..write('origin: $origin, ')
+          ..write('vectorClock: $vectorClock, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('nationality: $nationality, ')
+          ..write('nationalId: $nationalId, ')
+          ..write('phone: $phone, ')
+          ..write('reason: $reason, ')
+          ..write('notes: $notes, ')
+          ..write('reportedBy: $reportedBy, ')
+          ..write('active: $active')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    localUuid,
+    serverId,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    lastModified,
+    createdAtIso,
+    updatedAtIso,
+    deletedAtIso,
+    createdAtEpoch,
+    lastModifiedEpoch,
+    version,
+    origin,
+    vectorClock,
+    deviceId,
+    syncTimestamp,
+    idempotencyKey,
+    id,
+    name,
+    nationality,
+    nationalId,
+    phone,
+    reason,
+    notes,
+    reportedBy,
+    active,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is BlacklistData &&
+          other.localUuid == this.localUuid &&
+          other.serverId == this.serverId &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.lastModified == this.lastModified &&
+          other.createdAtIso == this.createdAtIso &&
+          other.updatedAtIso == this.updatedAtIso &&
+          other.deletedAtIso == this.deletedAtIso &&
+          other.createdAtEpoch == this.createdAtEpoch &&
+          other.lastModifiedEpoch == this.lastModifiedEpoch &&
+          other.version == this.version &&
+          other.origin == this.origin &&
+          other.vectorClock == this.vectorClock &&
+          other.deviceId == this.deviceId &&
+          other.syncTimestamp == this.syncTimestamp &&
+          other.idempotencyKey == this.idempotencyKey &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.nationality == this.nationality &&
+          other.nationalId == this.nationalId &&
+          other.phone == this.phone &&
+          other.reason == this.reason &&
+          other.notes == this.notes &&
+          other.reportedBy == this.reportedBy &&
+          other.active == this.active);
+}
+
+class BlacklistCompanion extends UpdateCompanion<BlacklistData> {
+  final Value<String> localUuid;
+  final Value<int?> serverId;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  final Value<int?> deletedAt;
+  final Value<int> lastModified;
+  final Value<String?> createdAtIso;
+  final Value<String?> updatedAtIso;
+  final Value<String?> deletedAtIso;
+  final Value<int> createdAtEpoch;
+  final Value<int> lastModifiedEpoch;
+  final Value<int> version;
+  final Value<String> origin;
+  final Value<String> vectorClock;
+  final Value<String> deviceId;
+  final Value<int> syncTimestamp;
+  final Value<String?> idempotencyKey;
+  final Value<int> id;
+  final Value<String> name;
+  final Value<String?> nationality;
+  final Value<String?> nationalId;
+  final Value<String?> phone;
+  final Value<String?> reason;
+  final Value<String?> notes;
+  final Value<String> reportedBy;
+  final Value<bool> active;
+  const BlacklistCompanion({
+    this.localUuid = const Value.absent(),
+    this.serverId = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.lastModified = const Value.absent(),
+    this.createdAtIso = const Value.absent(),
+    this.updatedAtIso = const Value.absent(),
+    this.deletedAtIso = const Value.absent(),
+    this.createdAtEpoch = const Value.absent(),
+    this.lastModifiedEpoch = const Value.absent(),
+    this.version = const Value.absent(),
+    this.origin = const Value.absent(),
+    this.vectorClock = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.syncTimestamp = const Value.absent(),
+    this.idempotencyKey = const Value.absent(),
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.nationality = const Value.absent(),
+    this.nationalId = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.reportedBy = const Value.absent(),
+    this.active = const Value.absent(),
+  });
+  BlacklistCompanion.insert({
+    required String localUuid,
+    this.serverId = const Value.absent(),
+    required int createdAt,
+    required int updatedAt,
+    this.deletedAt = const Value.absent(),
+    required int lastModified,
+    this.createdAtIso = const Value.absent(),
+    this.updatedAtIso = const Value.absent(),
+    this.deletedAtIso = const Value.absent(),
+    this.createdAtEpoch = const Value.absent(),
+    this.lastModifiedEpoch = const Value.absent(),
+    this.version = const Value.absent(),
+    this.origin = const Value.absent(),
+    this.vectorClock = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.syncTimestamp = const Value.absent(),
+    this.idempotencyKey = const Value.absent(),
+    this.id = const Value.absent(),
+    required String name,
+    this.nationality = const Value.absent(),
+    this.nationalId = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.notes = const Value.absent(),
+    this.reportedBy = const Value.absent(),
+    this.active = const Value.absent(),
+  }) : localUuid = Value(localUuid),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       lastModified = Value(lastModified),
+       name = Value(name);
+  static Insertable<BlacklistData> custom({
+    Expression<String>? localUuid,
+    Expression<int>? serverId,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<int>? deletedAt,
+    Expression<int>? lastModified,
+    Expression<String>? createdAtIso,
+    Expression<String>? updatedAtIso,
+    Expression<String>? deletedAtIso,
+    Expression<int>? createdAtEpoch,
+    Expression<int>? lastModifiedEpoch,
+    Expression<int>? version,
+    Expression<String>? origin,
+    Expression<String>? vectorClock,
+    Expression<String>? deviceId,
+    Expression<int>? syncTimestamp,
+    Expression<String>? idempotencyKey,
+    Expression<int>? id,
+    Expression<String>? name,
+    Expression<String>? nationality,
+    Expression<String>? nationalId,
+    Expression<String>? phone,
+    Expression<String>? reason,
+    Expression<String>? notes,
+    Expression<String>? reportedBy,
+    Expression<bool>? active,
+  }) {
+    return RawValuesInsertable({
+      if (localUuid != null) 'local_uuid': localUuid,
+      if (serverId != null) 'server_id': serverId,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (lastModified != null) 'last_modified': lastModified,
+      if (createdAtIso != null) 'created_at_iso': createdAtIso,
+      if (updatedAtIso != null) 'updated_at_iso': updatedAtIso,
+      if (deletedAtIso != null) 'deleted_at_iso': deletedAtIso,
+      if (createdAtEpoch != null) 'created_at_epoch': createdAtEpoch,
+      if (lastModifiedEpoch != null) 'last_modified_epoch': lastModifiedEpoch,
+      if (version != null) 'version': version,
+      if (origin != null) 'origin': origin,
+      if (vectorClock != null) 'vector_clock': vectorClock,
+      if (deviceId != null) 'device_id': deviceId,
+      if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (nationality != null) 'nationality': nationality,
+      if (nationalId != null) 'national_id': nationalId,
+      if (phone != null) 'phone': phone,
+      if (reason != null) 'reason': reason,
+      if (notes != null) 'notes': notes,
+      if (reportedBy != null) 'reported_by': reportedBy,
+      if (active != null) 'active': active,
+    });
+  }
+
+  BlacklistCompanion copyWith({
+    Value<String>? localUuid,
+    Value<int?>? serverId,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+    Value<int?>? deletedAt,
+    Value<int>? lastModified,
+    Value<String?>? createdAtIso,
+    Value<String?>? updatedAtIso,
+    Value<String?>? deletedAtIso,
+    Value<int>? createdAtEpoch,
+    Value<int>? lastModifiedEpoch,
+    Value<int>? version,
+    Value<String>? origin,
+    Value<String>? vectorClock,
+    Value<String>? deviceId,
+    Value<int>? syncTimestamp,
+    Value<String?>? idempotencyKey,
+    Value<int>? id,
+    Value<String>? name,
+    Value<String?>? nationality,
+    Value<String?>? nationalId,
+    Value<String?>? phone,
+    Value<String?>? reason,
+    Value<String?>? notes,
+    Value<String>? reportedBy,
+    Value<bool>? active,
+  }) {
+    return BlacklistCompanion(
+      localUuid: localUuid ?? this.localUuid,
+      serverId: serverId ?? this.serverId,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      lastModified: lastModified ?? this.lastModified,
+      createdAtIso: createdAtIso ?? this.createdAtIso,
+      updatedAtIso: updatedAtIso ?? this.updatedAtIso,
+      deletedAtIso: deletedAtIso ?? this.deletedAtIso,
+      createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
+      lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
+      version: version ?? this.version,
+      origin: origin ?? this.origin,
+      vectorClock: vectorClock ?? this.vectorClock,
+      deviceId: deviceId ?? this.deviceId,
+      syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
+      id: id ?? this.id,
+      name: name ?? this.name,
+      nationality: nationality ?? this.nationality,
+      nationalId: nationalId ?? this.nationalId,
+      phone: phone ?? this.phone,
+      reason: reason ?? this.reason,
+      notes: notes ?? this.notes,
+      reportedBy: reportedBy ?? this.reportedBy,
+      active: active ?? this.active,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (localUuid.present) {
+      map['local_uuid'] = Variable<String>(localUuid.value);
+    }
+    if (serverId.present) {
+      map['server_id'] = Variable<int>(serverId.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(deletedAt.value);
+    }
+    if (lastModified.present) {
+      map['last_modified'] = Variable<int>(lastModified.value);
+    }
+    if (createdAtIso.present) {
+      map['created_at_iso'] = Variable<String>(createdAtIso.value);
+    }
+    if (updatedAtIso.present) {
+      map['updated_at_iso'] = Variable<String>(updatedAtIso.value);
+    }
+    if (deletedAtIso.present) {
+      map['deleted_at_iso'] = Variable<String>(deletedAtIso.value);
+    }
+    if (createdAtEpoch.present) {
+      map['created_at_epoch'] = Variable<int>(createdAtEpoch.value);
+    }
+    if (lastModifiedEpoch.present) {
+      map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch.value);
+    }
+    if (version.present) {
+      map['version'] = Variable<int>(version.value);
+    }
+    if (origin.present) {
+      map['origin'] = Variable<String>(origin.value);
+    }
+    if (vectorClock.present) {
+      map['vector_clock'] = Variable<String>(vectorClock.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (syncTimestamp.present) {
+      map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (idempotencyKey.present) {
+      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
+    }
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (nationality.present) {
+      map['nationality'] = Variable<String>(nationality.value);
+    }
+    if (nationalId.present) {
+      map['national_id'] = Variable<String>(nationalId.value);
+    }
+    if (phone.present) {
+      map['phone'] = Variable<String>(phone.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
+    if (reportedBy.present) {
+      map['reported_by'] = Variable<String>(reportedBy.value);
+    }
+    if (active.present) {
+      map['active'] = Variable<bool>(active.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('BlacklistCompanion(')
+          ..write('localUuid: $localUuid, ')
+          ..write('serverId: $serverId, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('lastModified: $lastModified, ')
+          ..write('createdAtIso: $createdAtIso, ')
+          ..write('updatedAtIso: $updatedAtIso, ')
+          ..write('deletedAtIso: $deletedAtIso, ')
+          ..write('createdAtEpoch: $createdAtEpoch, ')
+          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
+          ..write('version: $version, ')
+          ..write('origin: $origin, ')
+          ..write('vectorClock: $vectorClock, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('idempotencyKey: $idempotencyKey, ')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('nationality: $nationality, ')
+          ..write('nationalId: $nationalId, ')
+          ..write('phone: $phone, ')
+          ..write('reason: $reason, ')
+          ..write('notes: $notes, ')
+          ..write('reportedBy: $reportedBy, ')
+          ..write('active: $active')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $BlacklistEntriesTable extends BlacklistEntries
     with TableInfo<$BlacklistEntriesTable, BlacklistEntryRow> {
   @override
@@ -40322,6 +41729,17 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _recorderNameMeta = const VerificationMeta(
+    'recorderName',
+  );
+  @override
+  late final GeneratedColumn<String> recorderName = GeneratedColumn<String>(
+    'recorder_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -40352,6 +41770,7 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     description,
     expenseId,
     expenseUuid,
+    recorderName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -40589,6 +42008,15 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         ),
       );
     }
+    if (data.containsKey('recorder_name')) {
+      context.handle(
+        _recorderNameMeta,
+        recorderName.isAcceptableOrUnknown(
+          data['recorder_name']!,
+          _recorderNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -40710,6 +42138,10 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         DriftSqlType.string,
         data['${effectivePrefix}expense_uuid'],
       ),
+      recorderName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}recorder_name'],
+      ),
     );
   }
 
@@ -40749,6 +42181,7 @@ class SalaryWithdrawal extends DataClass
   final String? description;
   final int? expenseId;
   final String? expenseUuid;
+  final String? recorderName;
   const SalaryWithdrawal({
     required this.localUuid,
     this.serverId,
@@ -40778,6 +42211,7 @@ class SalaryWithdrawal extends DataClass
     this.description,
     this.expenseId,
     this.expenseUuid,
+    this.recorderName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -40835,6 +42269,9 @@ class SalaryWithdrawal extends DataClass
     }
     if (!nullToAbsent || expenseUuid != null) {
       map['expense_uuid'] = Variable<String>(expenseUuid);
+    }
+    if (!nullToAbsent || recorderName != null) {
+      map['recorder_name'] = Variable<String>(recorderName);
     }
     return map;
   }
@@ -40895,6 +42332,9 @@ class SalaryWithdrawal extends DataClass
       expenseUuid: expenseUuid == null && nullToAbsent
           ? const Value.absent()
           : Value(expenseUuid),
+      recorderName: recorderName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(recorderName),
     );
   }
 
@@ -40932,6 +42372,7 @@ class SalaryWithdrawal extends DataClass
       description: serializer.fromJson<String?>(json['description']),
       expenseId: serializer.fromJson<int?>(json['expenseId']),
       expenseUuid: serializer.fromJson<String?>(json['expenseUuid']),
+      recorderName: serializer.fromJson<String?>(json['recorderName']),
     );
   }
   @override
@@ -40966,6 +42407,7 @@ class SalaryWithdrawal extends DataClass
       'description': serializer.toJson<String?>(description),
       'expenseId': serializer.toJson<int?>(expenseId),
       'expenseUuid': serializer.toJson<String?>(expenseUuid),
+      'recorderName': serializer.toJson<String?>(recorderName),
     };
   }
 
@@ -40998,6 +42440,7 @@ class SalaryWithdrawal extends DataClass
     Value<String?> description = const Value.absent(),
     Value<int?> expenseId = const Value.absent(),
     Value<String?> expenseUuid = const Value.absent(),
+    Value<String?> recorderName = const Value.absent(),
   }) => SalaryWithdrawal(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -41031,6 +42474,7 @@ class SalaryWithdrawal extends DataClass
     description: description.present ? description.value : this.description,
     expenseId: expenseId.present ? expenseId.value : this.expenseId,
     expenseUuid: expenseUuid.present ? expenseUuid.value : this.expenseUuid,
+    recorderName: recorderName.present ? recorderName.value : this.recorderName,
   );
   SalaryWithdrawal copyWithCompanion(SalaryWithdrawalsCompanion data) {
     return SalaryWithdrawal(
@@ -41094,6 +42538,9 @@ class SalaryWithdrawal extends DataClass
       expenseUuid: data.expenseUuid.present
           ? data.expenseUuid.value
           : this.expenseUuid,
+      recorderName: data.recorderName.present
+          ? data.recorderName.value
+          : this.recorderName,
     );
   }
 
@@ -41127,7 +42574,8 @@ class SalaryWithdrawal extends DataClass
           ..write('withdrawalType: $withdrawalType, ')
           ..write('description: $description, ')
           ..write('expenseId: $expenseId, ')
-          ..write('expenseUuid: $expenseUuid')
+          ..write('expenseUuid: $expenseUuid, ')
+          ..write('recorderName: $recorderName')
           ..write(')'))
         .toString();
   }
@@ -41162,6 +42610,7 @@ class SalaryWithdrawal extends DataClass
     description,
     expenseId,
     expenseUuid,
+    recorderName,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -41194,7 +42643,8 @@ class SalaryWithdrawal extends DataClass
           other.withdrawalType == this.withdrawalType &&
           other.description == this.description &&
           other.expenseId == this.expenseId &&
-          other.expenseUuid == this.expenseUuid);
+          other.expenseUuid == this.expenseUuid &&
+          other.recorderName == this.recorderName);
 }
 
 class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
@@ -41226,6 +42676,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
   final Value<String?> description;
   final Value<int?> expenseId;
   final Value<String?> expenseUuid;
+  final Value<String?> recorderName;
   const SalaryWithdrawalsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -41255,6 +42706,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.description = const Value.absent(),
     this.expenseId = const Value.absent(),
     this.expenseUuid = const Value.absent(),
+    this.recorderName = const Value.absent(),
   });
   SalaryWithdrawalsCompanion.insert({
     required String localUuid,
@@ -41285,6 +42737,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.description = const Value.absent(),
     this.expenseId = const Value.absent(),
     this.expenseUuid = const Value.absent(),
+    this.recorderName = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -41321,6 +42774,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Expression<String>? description,
     Expression<int>? expenseId,
     Expression<String>? expenseUuid,
+    Expression<String>? recorderName,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -41351,6 +42805,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       if (description != null) 'description': description,
       if (expenseId != null) 'expense_id': expenseId,
       if (expenseUuid != null) 'expense_uuid': expenseUuid,
+      if (recorderName != null) 'recorder_name': recorderName,
     });
   }
 
@@ -41383,6 +42838,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Value<String?>? description,
     Value<int?>? expenseId,
     Value<String?>? expenseUuid,
+    Value<String?>? recorderName,
   }) {
     return SalaryWithdrawalsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -41413,6 +42869,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       description: description ?? this.description,
       expenseId: expenseId ?? this.expenseId,
       expenseUuid: expenseUuid ?? this.expenseUuid,
+      recorderName: recorderName ?? this.recorderName,
     );
   }
 
@@ -41503,6 +42960,9 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     if (expenseUuid.present) {
       map['expense_uuid'] = Variable<String>(expenseUuid.value);
     }
+    if (recorderName.present) {
+      map['recorder_name'] = Variable<String>(recorderName.value);
+    }
     return map;
   }
 
@@ -41536,7 +42996,8 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
           ..write('withdrawalType: $withdrawalType, ')
           ..write('description: $description, ')
           ..write('expenseId: $expenseId, ')
-          ..write('expenseUuid: $expenseUuid')
+          ..write('expenseUuid: $expenseUuid, ')
+          ..write('recorderName: $recorderName')
           ..write(')'))
         .toString();
   }
@@ -49673,6 +51134,1217 @@ class SyncRemoteMetaCompanion extends UpdateCompanion<SyncRemoteMetaRow> {
   }
 }
 
+class $PendingLinksTable extends PendingLinks
+    with TableInfo<$PendingLinksTable, PendingLinkRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PendingLinksTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _entityMeta = const VerificationMeta('entity');
+  @override
+  late final GeneratedColumn<String> entity = GeneratedColumn<String>(
+    'entity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localUuidMeta = const VerificationMeta(
+    'localUuid',
+  );
+  @override
+  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
+    'local_uuid',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _parentEntityMeta = const VerificationMeta(
+    'parentEntity',
+  );
+  @override
+  late final GeneratedColumn<String> parentEntity = GeneratedColumn<String>(
+    'parent_entity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _parentUuidMeta = const VerificationMeta(
+    'parentUuid',
+  );
+  @override
+  late final GeneratedColumn<String> parentUuid = GeneratedColumn<String>(
+    'parent_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _attemptsMeta = const VerificationMeta(
+    'attempts',
+  );
+  @override
+  late final GeneratedColumn<int> attempts = GeneratedColumn<int>(
+    'attempts',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _lastAttemptAtMeta = const VerificationMeta(
+    'lastAttemptAt',
+  );
+  @override
+  late final GeneratedColumn<int> lastAttemptAt = GeneratedColumn<int>(
+    'last_attempt_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resolvedAtMeta = const VerificationMeta(
+    'resolvedAt',
+  );
+  @override
+  late final GeneratedColumn<int> resolvedAt = GeneratedColumn<int>(
+    'resolved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _resolvedHowMeta = const VerificationMeta(
+    'resolvedHow',
+  );
+  @override
+  late final GeneratedColumn<String> resolvedHow = GeneratedColumn<String>(
+    'resolved_how',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entity,
+    localUuid,
+    parentEntity,
+    parentUuid,
+    payloadJson,
+    reason,
+    attempts,
+    lastAttemptAt,
+    resolvedAt,
+    resolvedHow,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pending_links';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PendingLinkRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('entity')) {
+      context.handle(
+        _entityMeta,
+        entity.isAcceptableOrUnknown(data['entity']!, _entityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityMeta);
+    }
+    if (data.containsKey('local_uuid')) {
+      context.handle(
+        _localUuidMeta,
+        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_localUuidMeta);
+    }
+    if (data.containsKey('parent_entity')) {
+      context.handle(
+        _parentEntityMeta,
+        parentEntity.isAcceptableOrUnknown(
+          data['parent_entity']!,
+          _parentEntityMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_parentEntityMeta);
+    }
+    if (data.containsKey('parent_uuid')) {
+      context.handle(
+        _parentUuidMeta,
+        parentUuid.isAcceptableOrUnknown(data['parent_uuid']!, _parentUuidMeta),
+      );
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('attempts')) {
+      context.handle(
+        _attemptsMeta,
+        attempts.isAcceptableOrUnknown(data['attempts']!, _attemptsMeta),
+      );
+    }
+    if (data.containsKey('last_attempt_at')) {
+      context.handle(
+        _lastAttemptAtMeta,
+        lastAttemptAt.isAcceptableOrUnknown(
+          data['last_attempt_at']!,
+          _lastAttemptAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('resolved_at')) {
+      context.handle(
+        _resolvedAtMeta,
+        resolvedAt.isAcceptableOrUnknown(data['resolved_at']!, _resolvedAtMeta),
+      );
+    }
+    if (data.containsKey('resolved_how')) {
+      context.handle(
+        _resolvedHowMeta,
+        resolvedHow.isAcceptableOrUnknown(
+          data['resolved_how']!,
+          _resolvedHowMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {entity, localUuid},
+  ];
+  @override
+  PendingLinkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PendingLinkRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      entity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity'],
+      )!,
+      localUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_uuid'],
+      )!,
+      parentEntity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_entity'],
+      )!,
+      parentUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parent_uuid'],
+      ),
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      attempts: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempts'],
+      )!,
+      lastAttemptAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_attempt_at'],
+      ),
+      resolvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}resolved_at'],
+      ),
+      resolvedHow: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resolved_how'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PendingLinksTable createAlias(String alias) {
+    return $PendingLinksTable(attachedDatabase, alias);
+  }
+}
+
+class PendingLinkRow extends DataClass implements Insertable<PendingLinkRow> {
+  final int id;
+
+  /// الجدول/الجدول السحابي الذي ينتمي إليه السجل غير المحلول
+  /// (expenses | salary_withdrawals | salary_cycles | salary_payments |
+  /// salary_carry_over_logs)
+  final String entity;
+
+  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة
+  final String localUuid;
+
+  /// نوع الأب الغائب (employees | expenses)
+  final String parentEntity;
+
+  /// UUID الأب المنتظر (employeeUuid / expenseUuid) — nullable لأن سبب
+  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب.
+  final String? parentUuid;
+
+  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب
+  final String payloadJson;
+
+  /// سبب التعذر — يُعرض في تقرير pending links
+  final String reason;
+
+  /// عدد محاولات الحل وآخر محاولة
+  final int attempts;
+  final int? lastAttemptAt;
+
+  /// زمن الحل — NULL = ما زال معلقاً (قابل لإعادة المحاولة، لا يُحذف)
+  final int? resolvedAt;
+
+  /// كيف حُلّ السجل (parent_arrived | applied_from_payload) — تشخيص فقط
+  final String? resolvedHow;
+  final int createdAt;
+  final int updatedAt;
+  const PendingLinkRow({
+    required this.id,
+    required this.entity,
+    required this.localUuid,
+    required this.parentEntity,
+    this.parentUuid,
+    required this.payloadJson,
+    required this.reason,
+    required this.attempts,
+    this.lastAttemptAt,
+    this.resolvedAt,
+    this.resolvedHow,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['entity'] = Variable<String>(entity);
+    map['local_uuid'] = Variable<String>(localUuid);
+    map['parent_entity'] = Variable<String>(parentEntity);
+    if (!nullToAbsent || parentUuid != null) {
+      map['parent_uuid'] = Variable<String>(parentUuid);
+    }
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['reason'] = Variable<String>(reason);
+    map['attempts'] = Variable<int>(attempts);
+    if (!nullToAbsent || lastAttemptAt != null) {
+      map['last_attempt_at'] = Variable<int>(lastAttemptAt);
+    }
+    if (!nullToAbsent || resolvedAt != null) {
+      map['resolved_at'] = Variable<int>(resolvedAt);
+    }
+    if (!nullToAbsent || resolvedHow != null) {
+      map['resolved_how'] = Variable<String>(resolvedHow);
+    }
+    map['created_at'] = Variable<int>(createdAt);
+    map['updated_at'] = Variable<int>(updatedAt);
+    return map;
+  }
+
+  PendingLinksCompanion toCompanion(bool nullToAbsent) {
+    return PendingLinksCompanion(
+      id: Value(id),
+      entity: Value(entity),
+      localUuid: Value(localUuid),
+      parentEntity: Value(parentEntity),
+      parentUuid: parentUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentUuid),
+      payloadJson: Value(payloadJson),
+      reason: Value(reason),
+      attempts: Value(attempts),
+      lastAttemptAt: lastAttemptAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(lastAttemptAt),
+      resolvedAt: resolvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedAt),
+      resolvedHow: resolvedHow == null && nullToAbsent
+          ? const Value.absent()
+          : Value(resolvedHow),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory PendingLinkRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PendingLinkRow(
+      id: serializer.fromJson<int>(json['id']),
+      entity: serializer.fromJson<String>(json['entity']),
+      localUuid: serializer.fromJson<String>(json['localUuid']),
+      parentEntity: serializer.fromJson<String>(json['parentEntity']),
+      parentUuid: serializer.fromJson<String?>(json['parentUuid']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      reason: serializer.fromJson<String>(json['reason']),
+      attempts: serializer.fromJson<int>(json['attempts']),
+      lastAttemptAt: serializer.fromJson<int?>(json['lastAttemptAt']),
+      resolvedAt: serializer.fromJson<int?>(json['resolvedAt']),
+      resolvedHow: serializer.fromJson<String?>(json['resolvedHow']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'entity': serializer.toJson<String>(entity),
+      'localUuid': serializer.toJson<String>(localUuid),
+      'parentEntity': serializer.toJson<String>(parentEntity),
+      'parentUuid': serializer.toJson<String?>(parentUuid),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'reason': serializer.toJson<String>(reason),
+      'attempts': serializer.toJson<int>(attempts),
+      'lastAttemptAt': serializer.toJson<int?>(lastAttemptAt),
+      'resolvedAt': serializer.toJson<int?>(resolvedAt),
+      'resolvedHow': serializer.toJson<String?>(resolvedHow),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+    };
+  }
+
+  PendingLinkRow copyWith({
+    int? id,
+    String? entity,
+    String? localUuid,
+    String? parentEntity,
+    Value<String?> parentUuid = const Value.absent(),
+    String? payloadJson,
+    String? reason,
+    int? attempts,
+    Value<int?> lastAttemptAt = const Value.absent(),
+    Value<int?> resolvedAt = const Value.absent(),
+    Value<String?> resolvedHow = const Value.absent(),
+    int? createdAt,
+    int? updatedAt,
+  }) => PendingLinkRow(
+    id: id ?? this.id,
+    entity: entity ?? this.entity,
+    localUuid: localUuid ?? this.localUuid,
+    parentEntity: parentEntity ?? this.parentEntity,
+    parentUuid: parentUuid.present ? parentUuid.value : this.parentUuid,
+    payloadJson: payloadJson ?? this.payloadJson,
+    reason: reason ?? this.reason,
+    attempts: attempts ?? this.attempts,
+    lastAttemptAt: lastAttemptAt.present
+        ? lastAttemptAt.value
+        : this.lastAttemptAt,
+    resolvedAt: resolvedAt.present ? resolvedAt.value : this.resolvedAt,
+    resolvedHow: resolvedHow.present ? resolvedHow.value : this.resolvedHow,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  PendingLinkRow copyWithCompanion(PendingLinksCompanion data) {
+    return PendingLinkRow(
+      id: data.id.present ? data.id.value : this.id,
+      entity: data.entity.present ? data.entity.value : this.entity,
+      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
+      parentEntity: data.parentEntity.present
+          ? data.parentEntity.value
+          : this.parentEntity,
+      parentUuid: data.parentUuid.present
+          ? data.parentUuid.value
+          : this.parentUuid,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      attempts: data.attempts.present ? data.attempts.value : this.attempts,
+      lastAttemptAt: data.lastAttemptAt.present
+          ? data.lastAttemptAt.value
+          : this.lastAttemptAt,
+      resolvedAt: data.resolvedAt.present
+          ? data.resolvedAt.value
+          : this.resolvedAt,
+      resolvedHow: data.resolvedHow.present
+          ? data.resolvedHow.value
+          : this.resolvedHow,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingLinkRow(')
+          ..write('id: $id, ')
+          ..write('entity: $entity, ')
+          ..write('localUuid: $localUuid, ')
+          ..write('parentEntity: $parentEntity, ')
+          ..write('parentUuid: $parentUuid, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('reason: $reason, ')
+          ..write('attempts: $attempts, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('resolvedHow: $resolvedHow, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    entity,
+    localUuid,
+    parentEntity,
+    parentUuid,
+    payloadJson,
+    reason,
+    attempts,
+    lastAttemptAt,
+    resolvedAt,
+    resolvedHow,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PendingLinkRow &&
+          other.id == this.id &&
+          other.entity == this.entity &&
+          other.localUuid == this.localUuid &&
+          other.parentEntity == this.parentEntity &&
+          other.parentUuid == this.parentUuid &&
+          other.payloadJson == this.payloadJson &&
+          other.reason == this.reason &&
+          other.attempts == this.attempts &&
+          other.lastAttemptAt == this.lastAttemptAt &&
+          other.resolvedAt == this.resolvedAt &&
+          other.resolvedHow == this.resolvedHow &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class PendingLinksCompanion extends UpdateCompanion<PendingLinkRow> {
+  final Value<int> id;
+  final Value<String> entity;
+  final Value<String> localUuid;
+  final Value<String> parentEntity;
+  final Value<String?> parentUuid;
+  final Value<String> payloadJson;
+  final Value<String> reason;
+  final Value<int> attempts;
+  final Value<int?> lastAttemptAt;
+  final Value<int?> resolvedAt;
+  final Value<String?> resolvedHow;
+  final Value<int> createdAt;
+  final Value<int> updatedAt;
+  const PendingLinksCompanion({
+    this.id = const Value.absent(),
+    this.entity = const Value.absent(),
+    this.localUuid = const Value.absent(),
+    this.parentEntity = const Value.absent(),
+    this.parentUuid = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.attempts = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.resolvedHow = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  PendingLinksCompanion.insert({
+    this.id = const Value.absent(),
+    required String entity,
+    required String localUuid,
+    required String parentEntity,
+    this.parentUuid = const Value.absent(),
+    required String payloadJson,
+    required String reason,
+    this.attempts = const Value.absent(),
+    this.lastAttemptAt = const Value.absent(),
+    this.resolvedAt = const Value.absent(),
+    this.resolvedHow = const Value.absent(),
+    required int createdAt,
+    required int updatedAt,
+  }) : entity = Value(entity),
+       localUuid = Value(localUuid),
+       parentEntity = Value(parentEntity),
+       payloadJson = Value(payloadJson),
+       reason = Value(reason),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<PendingLinkRow> custom({
+    Expression<int>? id,
+    Expression<String>? entity,
+    Expression<String>? localUuid,
+    Expression<String>? parentEntity,
+    Expression<String>? parentUuid,
+    Expression<String>? payloadJson,
+    Expression<String>? reason,
+    Expression<int>? attempts,
+    Expression<int>? lastAttemptAt,
+    Expression<int>? resolvedAt,
+    Expression<String>? resolvedHow,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entity != null) 'entity': entity,
+      if (localUuid != null) 'local_uuid': localUuid,
+      if (parentEntity != null) 'parent_entity': parentEntity,
+      if (parentUuid != null) 'parent_uuid': parentUuid,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (reason != null) 'reason': reason,
+      if (attempts != null) 'attempts': attempts,
+      if (lastAttemptAt != null) 'last_attempt_at': lastAttemptAt,
+      if (resolvedAt != null) 'resolved_at': resolvedAt,
+      if (resolvedHow != null) 'resolved_how': resolvedHow,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  PendingLinksCompanion copyWith({
+    Value<int>? id,
+    Value<String>? entity,
+    Value<String>? localUuid,
+    Value<String>? parentEntity,
+    Value<String?>? parentUuid,
+    Value<String>? payloadJson,
+    Value<String>? reason,
+    Value<int>? attempts,
+    Value<int?>? lastAttemptAt,
+    Value<int?>? resolvedAt,
+    Value<String?>? resolvedHow,
+    Value<int>? createdAt,
+    Value<int>? updatedAt,
+  }) {
+    return PendingLinksCompanion(
+      id: id ?? this.id,
+      entity: entity ?? this.entity,
+      localUuid: localUuid ?? this.localUuid,
+      parentEntity: parentEntity ?? this.parentEntity,
+      parentUuid: parentUuid ?? this.parentUuid,
+      payloadJson: payloadJson ?? this.payloadJson,
+      reason: reason ?? this.reason,
+      attempts: attempts ?? this.attempts,
+      lastAttemptAt: lastAttemptAt ?? this.lastAttemptAt,
+      resolvedAt: resolvedAt ?? this.resolvedAt,
+      resolvedHow: resolvedHow ?? this.resolvedHow,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (entity.present) {
+      map['entity'] = Variable<String>(entity.value);
+    }
+    if (localUuid.present) {
+      map['local_uuid'] = Variable<String>(localUuid.value);
+    }
+    if (parentEntity.present) {
+      map['parent_entity'] = Variable<String>(parentEntity.value);
+    }
+    if (parentUuid.present) {
+      map['parent_uuid'] = Variable<String>(parentUuid.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (attempts.present) {
+      map['attempts'] = Variable<int>(attempts.value);
+    }
+    if (lastAttemptAt.present) {
+      map['last_attempt_at'] = Variable<int>(lastAttemptAt.value);
+    }
+    if (resolvedAt.present) {
+      map['resolved_at'] = Variable<int>(resolvedAt.value);
+    }
+    if (resolvedHow.present) {
+      map['resolved_how'] = Variable<String>(resolvedHow.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingLinksCompanion(')
+          ..write('id: $id, ')
+          ..write('entity: $entity, ')
+          ..write('localUuid: $localUuid, ')
+          ..write('parentEntity: $parentEntity, ')
+          ..write('parentUuid: $parentUuid, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('reason: $reason, ')
+          ..write('attempts: $attempts, ')
+          ..write('lastAttemptAt: $lastAttemptAt, ')
+          ..write('resolvedAt: $resolvedAt, ')
+          ..write('resolvedHow: $resolvedHow, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $OrphanQuarantineTable extends OrphanQuarantine
+    with TableInfo<$OrphanQuarantineTable, OrphanQuarantineData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $OrphanQuarantineTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _entityMeta = const VerificationMeta('entity');
+  @override
+  late final GeneratedColumn<String> entity = GeneratedColumn<String>(
+    'entity',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _localUuidMeta = const VerificationMeta(
+    'localUuid',
+  );
+  @override
+  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
+    'local_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _payloadJsonMeta = const VerificationMeta(
+    'payloadJson',
+  );
+  @override
+  late final GeneratedColumn<String> payloadJson = GeneratedColumn<String>(
+    'payload_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _reasonMeta = const VerificationMeta('reason');
+  @override
+  late final GeneratedColumn<String> reason = GeneratedColumn<String>(
+    'reason',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _quarantinedAtMeta = const VerificationMeta(
+    'quarantinedAt',
+  );
+  @override
+  late final GeneratedColumn<int> quarantinedAt = GeneratedColumn<int>(
+    'quarantined_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    entity,
+    localUuid,
+    payloadJson,
+    reason,
+    quarantinedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'orphan_quarantine';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<OrphanQuarantineData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('entity')) {
+      context.handle(
+        _entityMeta,
+        entity.isAcceptableOrUnknown(data['entity']!, _entityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entityMeta);
+    }
+    if (data.containsKey('local_uuid')) {
+      context.handle(
+        _localUuidMeta,
+        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
+      );
+    }
+    if (data.containsKey('payload_json')) {
+      context.handle(
+        _payloadJsonMeta,
+        payloadJson.isAcceptableOrUnknown(
+          data['payload_json']!,
+          _payloadJsonMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadJsonMeta);
+    }
+    if (data.containsKey('reason')) {
+      context.handle(
+        _reasonMeta,
+        reason.isAcceptableOrUnknown(data['reason']!, _reasonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reasonMeta);
+    }
+    if (data.containsKey('quarantined_at')) {
+      context.handle(
+        _quarantinedAtMeta,
+        quarantinedAt.isAcceptableOrUnknown(
+          data['quarantined_at']!,
+          _quarantinedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_quarantinedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {entity, localUuid},
+  ];
+  @override
+  OrphanQuarantineData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return OrphanQuarantineData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      entity: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entity'],
+      )!,
+      localUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}local_uuid'],
+      ),
+      payloadJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload_json'],
+      )!,
+      reason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reason'],
+      )!,
+      quarantinedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}quarantined_at'],
+      )!,
+    );
+  }
+
+  @override
+  $OrphanQuarantineTable createAlias(String alias) {
+    return $OrphanQuarantineTable(attachedDatabase, alias);
+  }
+}
+
+class OrphanQuarantineData extends DataClass
+    implements Insertable<OrphanQuarantineData> {
+  final int id;
+
+  /// الكولكشن الأصلي للسجل المحجور
+  final String entity;
+
+  /// localUuid للسجل إن وُجد — قد يغيب تماماً في payloads تالفة
+  final String? localUuid;
+
+  /// الـ payload الكامل كما ورد (JSON) — محفوظ دائماً، لا حذف أبداً
+  final String payloadJson;
+
+  /// سبب الحجر (بلا employee_uuid، مرجع أب غير موجود بلا بديل موثوق...)
+  final String reason;
+  final int quarantinedAt;
+  const OrphanQuarantineData({
+    required this.id,
+    required this.entity,
+    this.localUuid,
+    required this.payloadJson,
+    required this.reason,
+    required this.quarantinedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['entity'] = Variable<String>(entity);
+    if (!nullToAbsent || localUuid != null) {
+      map['local_uuid'] = Variable<String>(localUuid);
+    }
+    map['payload_json'] = Variable<String>(payloadJson);
+    map['reason'] = Variable<String>(reason);
+    map['quarantined_at'] = Variable<int>(quarantinedAt);
+    return map;
+  }
+
+  OrphanQuarantineCompanion toCompanion(bool nullToAbsent) {
+    return OrphanQuarantineCompanion(
+      id: Value(id),
+      entity: Value(entity),
+      localUuid: localUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(localUuid),
+      payloadJson: Value(payloadJson),
+      reason: Value(reason),
+      quarantinedAt: Value(quarantinedAt),
+    );
+  }
+
+  factory OrphanQuarantineData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return OrphanQuarantineData(
+      id: serializer.fromJson<int>(json['id']),
+      entity: serializer.fromJson<String>(json['entity']),
+      localUuid: serializer.fromJson<String?>(json['localUuid']),
+      payloadJson: serializer.fromJson<String>(json['payloadJson']),
+      reason: serializer.fromJson<String>(json['reason']),
+      quarantinedAt: serializer.fromJson<int>(json['quarantinedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'entity': serializer.toJson<String>(entity),
+      'localUuid': serializer.toJson<String?>(localUuid),
+      'payloadJson': serializer.toJson<String>(payloadJson),
+      'reason': serializer.toJson<String>(reason),
+      'quarantinedAt': serializer.toJson<int>(quarantinedAt),
+    };
+  }
+
+  OrphanQuarantineData copyWith({
+    int? id,
+    String? entity,
+    Value<String?> localUuid = const Value.absent(),
+    String? payloadJson,
+    String? reason,
+    int? quarantinedAt,
+  }) => OrphanQuarantineData(
+    id: id ?? this.id,
+    entity: entity ?? this.entity,
+    localUuid: localUuid.present ? localUuid.value : this.localUuid,
+    payloadJson: payloadJson ?? this.payloadJson,
+    reason: reason ?? this.reason,
+    quarantinedAt: quarantinedAt ?? this.quarantinedAt,
+  );
+  OrphanQuarantineData copyWithCompanion(OrphanQuarantineCompanion data) {
+    return OrphanQuarantineData(
+      id: data.id.present ? data.id.value : this.id,
+      entity: data.entity.present ? data.entity.value : this.entity,
+      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
+      payloadJson: data.payloadJson.present
+          ? data.payloadJson.value
+          : this.payloadJson,
+      reason: data.reason.present ? data.reason.value : this.reason,
+      quarantinedAt: data.quarantinedAt.present
+          ? data.quarantinedAt.value
+          : this.quarantinedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OrphanQuarantineData(')
+          ..write('id: $id, ')
+          ..write('entity: $entity, ')
+          ..write('localUuid: $localUuid, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('reason: $reason, ')
+          ..write('quarantinedAt: $quarantinedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, entity, localUuid, payloadJson, reason, quarantinedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is OrphanQuarantineData &&
+          other.id == this.id &&
+          other.entity == this.entity &&
+          other.localUuid == this.localUuid &&
+          other.payloadJson == this.payloadJson &&
+          other.reason == this.reason &&
+          other.quarantinedAt == this.quarantinedAt);
+}
+
+class OrphanQuarantineCompanion extends UpdateCompanion<OrphanQuarantineData> {
+  final Value<int> id;
+  final Value<String> entity;
+  final Value<String?> localUuid;
+  final Value<String> payloadJson;
+  final Value<String> reason;
+  final Value<int> quarantinedAt;
+  const OrphanQuarantineCompanion({
+    this.id = const Value.absent(),
+    this.entity = const Value.absent(),
+    this.localUuid = const Value.absent(),
+    this.payloadJson = const Value.absent(),
+    this.reason = const Value.absent(),
+    this.quarantinedAt = const Value.absent(),
+  });
+  OrphanQuarantineCompanion.insert({
+    this.id = const Value.absent(),
+    required String entity,
+    this.localUuid = const Value.absent(),
+    required String payloadJson,
+    required String reason,
+    required int quarantinedAt,
+  }) : entity = Value(entity),
+       payloadJson = Value(payloadJson),
+       reason = Value(reason),
+       quarantinedAt = Value(quarantinedAt);
+  static Insertable<OrphanQuarantineData> custom({
+    Expression<int>? id,
+    Expression<String>? entity,
+    Expression<String>? localUuid,
+    Expression<String>? payloadJson,
+    Expression<String>? reason,
+    Expression<int>? quarantinedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (entity != null) 'entity': entity,
+      if (localUuid != null) 'local_uuid': localUuid,
+      if (payloadJson != null) 'payload_json': payloadJson,
+      if (reason != null) 'reason': reason,
+      if (quarantinedAt != null) 'quarantined_at': quarantinedAt,
+    });
+  }
+
+  OrphanQuarantineCompanion copyWith({
+    Value<int>? id,
+    Value<String>? entity,
+    Value<String?>? localUuid,
+    Value<String>? payloadJson,
+    Value<String>? reason,
+    Value<int>? quarantinedAt,
+  }) {
+    return OrphanQuarantineCompanion(
+      id: id ?? this.id,
+      entity: entity ?? this.entity,
+      localUuid: localUuid ?? this.localUuid,
+      payloadJson: payloadJson ?? this.payloadJson,
+      reason: reason ?? this.reason,
+      quarantinedAt: quarantinedAt ?? this.quarantinedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (entity.present) {
+      map['entity'] = Variable<String>(entity.value);
+    }
+    if (localUuid.present) {
+      map['local_uuid'] = Variable<String>(localUuid.value);
+    }
+    if (payloadJson.present) {
+      map['payload_json'] = Variable<String>(payloadJson.value);
+    }
+    if (reason.present) {
+      map['reason'] = Variable<String>(reason.value);
+    }
+    if (quarantinedAt.present) {
+      map['quarantined_at'] = Variable<int>(quarantinedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('OrphanQuarantineCompanion(')
+          ..write('id: $id, ')
+          ..write('entity: $entity, ')
+          ..write('localUuid: $localUuid, ')
+          ..write('payloadJson: $payloadJson, ')
+          ..write('reason: $reason, ')
+          ..write('quarantinedAt: $quarantinedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -49680,6 +52352,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $BookingsTable bookings = $BookingsTable(this);
   late final $BookingNotesTable bookingNotes = $BookingNotesTable(this);
   late final $ShiftNotesTable shiftNotes = $ShiftNotesTable(this);
+  late final $BlacklistTable blacklist = $BlacklistTable(this);
   late final $BlacklistEntriesTable blacklistEntries = $BlacklistEntriesTable(
     this,
   );
@@ -49726,6 +52399,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $DevicesTable devices = $DevicesTable(this);
   late final $AncestorCacheTable ancestorCache = $AncestorCacheTable(this);
   late final $SyncRemoteMetaTable syncRemoteMeta = $SyncRemoteMetaTable(this);
+  late final $PendingLinksTable pendingLinks = $PendingLinksTable(this);
+  late final $OrphanQuarantineTable orphanQuarantine = $OrphanQuarantineTable(
+    this,
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -49735,6 +52412,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     bookings,
     bookingNotes,
     shiftNotes,
+    blacklist,
     blacklistEntries,
     customListItems,
     employees,
@@ -49768,6 +52446,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     devices,
     ancestorCache,
     syncRemoteMeta,
+    pendingLinks,
+    orphanQuarantine,
   ];
 }
 
@@ -53653,6 +56333,623 @@ typedef $$ShiftNotesTableProcessedTableManager =
       $$ShiftNotesTableUpdateCompanionBuilder,
       (ShiftNote, BaseReferences<_$AppDatabase, $ShiftNotesTable, ShiftNote>),
       ShiftNote,
+      PrefetchHooks Function()
+    >;
+typedef $$BlacklistTableCreateCompanionBuilder =
+    BlacklistCompanion Function({
+      required String localUuid,
+      Value<int?> serverId,
+      required int createdAt,
+      required int updatedAt,
+      Value<int?> deletedAt,
+      required int lastModified,
+      Value<String?> createdAtIso,
+      Value<String?> updatedAtIso,
+      Value<String?> deletedAtIso,
+      Value<int> createdAtEpoch,
+      Value<int> lastModifiedEpoch,
+      Value<int> version,
+      Value<String> origin,
+      Value<String> vectorClock,
+      Value<String> deviceId,
+      Value<int> syncTimestamp,
+      Value<String?> idempotencyKey,
+      Value<int> id,
+      required String name,
+      Value<String?> nationality,
+      Value<String?> nationalId,
+      Value<String?> phone,
+      Value<String?> reason,
+      Value<String?> notes,
+      Value<String> reportedBy,
+      Value<bool> active,
+    });
+typedef $$BlacklistTableUpdateCompanionBuilder =
+    BlacklistCompanion Function({
+      Value<String> localUuid,
+      Value<int?> serverId,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+      Value<int?> deletedAt,
+      Value<int> lastModified,
+      Value<String?> createdAtIso,
+      Value<String?> updatedAtIso,
+      Value<String?> deletedAtIso,
+      Value<int> createdAtEpoch,
+      Value<int> lastModifiedEpoch,
+      Value<int> version,
+      Value<String> origin,
+      Value<String> vectorClock,
+      Value<String> deviceId,
+      Value<int> syncTimestamp,
+      Value<String?> idempotencyKey,
+      Value<int> id,
+      Value<String> name,
+      Value<String?> nationality,
+      Value<String?> nationalId,
+      Value<String?> phone,
+      Value<String?> reason,
+      Value<String?> notes,
+      Value<String> reportedBy,
+      Value<bool> active,
+    });
+
+class $$BlacklistTableFilterComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdAtIso => $composableBuilder(
+    column: $table.createdAtIso,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAtIso => $composableBuilder(
+    column: $table.updatedAtIso,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deletedAtIso => $composableBuilder(
+    column: $table.deletedAtIso,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAtEpoch => $composableBuilder(
+    column: $table.createdAtEpoch,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastModifiedEpoch => $composableBuilder(
+    column: $table.lastModifiedEpoch,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get vectorClock => $composableBuilder(
+    column: $table.vectorClock,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncTimestamp => $composableBuilder(
+    column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get idempotencyKey => $composableBuilder(
+    column: $table.idempotencyKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nationality => $composableBuilder(
+    column: $table.nationality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nationalId => $composableBuilder(
+    column: $table.nationalId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reportedBy => $composableBuilder(
+    column: $table.reportedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get active => $composableBuilder(
+    column: $table.active,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$BlacklistTableOrderingComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get serverId => $composableBuilder(
+    column: $table.serverId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdAtIso => $composableBuilder(
+    column: $table.createdAtIso,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAtIso => $composableBuilder(
+    column: $table.updatedAtIso,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deletedAtIso => $composableBuilder(
+    column: $table.deletedAtIso,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAtEpoch => $composableBuilder(
+    column: $table.createdAtEpoch,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastModifiedEpoch => $composableBuilder(
+    column: $table.lastModifiedEpoch,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get version => $composableBuilder(
+    column: $table.version,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get origin => $composableBuilder(
+    column: $table.origin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get vectorClock => $composableBuilder(
+    column: $table.vectorClock,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get syncTimestamp => $composableBuilder(
+    column: $table.syncTimestamp,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get idempotencyKey => $composableBuilder(
+    column: $table.idempotencyKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nationality => $composableBuilder(
+    column: $table.nationality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get nationalId => $composableBuilder(
+    column: $table.nationalId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+    column: $table.notes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reportedBy => $composableBuilder(
+    column: $table.reportedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get active => $composableBuilder(
+    column: $table.active,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$BlacklistTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get localUuid =>
+      $composableBuilder(column: $table.localUuid, builder: (column) => column);
+
+  GeneratedColumn<int> get serverId =>
+      $composableBuilder(column: $table.serverId, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get lastModified => $composableBuilder(
+    column: $table.lastModified,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get createdAtIso => $composableBuilder(
+    column: $table.createdAtIso,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get updatedAtIso => $composableBuilder(
+    column: $table.updatedAtIso,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get deletedAtIso => $composableBuilder(
+    column: $table.deletedAtIso,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAtEpoch => $composableBuilder(
+    column: $table.createdAtEpoch,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get lastModifiedEpoch => $composableBuilder(
+    column: $table.lastModifiedEpoch,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get version =>
+      $composableBuilder(column: $table.version, builder: (column) => column);
+
+  GeneratedColumn<String> get origin =>
+      $composableBuilder(column: $table.origin, builder: (column) => column);
+
+  GeneratedColumn<String> get vectorClock => $composableBuilder(
+    column: $table.vectorClock,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get syncTimestamp => $composableBuilder(
+    column: $table.syncTimestamp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get idempotencyKey => $composableBuilder(
+    column: $table.idempotencyKey,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get nationality => $composableBuilder(
+    column: $table.nationality,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get nationalId => $composableBuilder(
+    column: $table.nationalId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get phone =>
+      $composableBuilder(column: $table.phone, builder: (column) => column);
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get reportedBy => $composableBuilder(
+    column: $table.reportedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get active =>
+      $composableBuilder(column: $table.active, builder: (column) => column);
+}
+
+class $$BlacklistTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $BlacklistTable,
+          BlacklistData,
+          $$BlacklistTableFilterComposer,
+          $$BlacklistTableOrderingComposer,
+          $$BlacklistTableAnnotationComposer,
+          $$BlacklistTableCreateCompanionBuilder,
+          $$BlacklistTableUpdateCompanionBuilder,
+          (
+            BlacklistData,
+            BaseReferences<_$AppDatabase, $BlacklistTable, BlacklistData>,
+          ),
+          BlacklistData,
+          PrefetchHooks Function()
+        > {
+  $$BlacklistTableTableManager(_$AppDatabase db, $BlacklistTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$BlacklistTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$BlacklistTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$BlacklistTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> localUuid = const Value.absent(),
+                Value<int?> serverId = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<int?> deletedAt = const Value.absent(),
+                Value<int> lastModified = const Value.absent(),
+                Value<String?> createdAtIso = const Value.absent(),
+                Value<String?> updatedAtIso = const Value.absent(),
+                Value<String?> deletedAtIso = const Value.absent(),
+                Value<int> createdAtEpoch = const Value.absent(),
+                Value<int> lastModifiedEpoch = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                Value<String> origin = const Value.absent(),
+                Value<String> vectorClock = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<int> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> nationality = const Value.absent(),
+                Value<String?> nationalId = const Value.absent(),
+                Value<String?> phone = const Value.absent(),
+                Value<String?> reason = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> reportedBy = const Value.absent(),
+                Value<bool> active = const Value.absent(),
+              }) => BlacklistCompanion(
+                localUuid: localUuid,
+                serverId: serverId,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                lastModified: lastModified,
+                createdAtIso: createdAtIso,
+                updatedAtIso: updatedAtIso,
+                deletedAtIso: deletedAtIso,
+                createdAtEpoch: createdAtEpoch,
+                lastModifiedEpoch: lastModifiedEpoch,
+                version: version,
+                origin: origin,
+                vectorClock: vectorClock,
+                deviceId: deviceId,
+                syncTimestamp: syncTimestamp,
+                idempotencyKey: idempotencyKey,
+                id: id,
+                name: name,
+                nationality: nationality,
+                nationalId: nationalId,
+                phone: phone,
+                reason: reason,
+                notes: notes,
+                reportedBy: reportedBy,
+                active: active,
+              ),
+          createCompanionCallback:
+              ({
+                required String localUuid,
+                Value<int?> serverId = const Value.absent(),
+                required int createdAt,
+                required int updatedAt,
+                Value<int?> deletedAt = const Value.absent(),
+                required int lastModified,
+                Value<String?> createdAtIso = const Value.absent(),
+                Value<String?> updatedAtIso = const Value.absent(),
+                Value<String?> deletedAtIso = const Value.absent(),
+                Value<int> createdAtEpoch = const Value.absent(),
+                Value<int> lastModifiedEpoch = const Value.absent(),
+                Value<int> version = const Value.absent(),
+                Value<String> origin = const Value.absent(),
+                Value<String> vectorClock = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> idempotencyKey = const Value.absent(),
+                Value<int> id = const Value.absent(),
+                required String name,
+                Value<String?> nationality = const Value.absent(),
+                Value<String?> nationalId = const Value.absent(),
+                Value<String?> phone = const Value.absent(),
+                Value<String?> reason = const Value.absent(),
+                Value<String?> notes = const Value.absent(),
+                Value<String> reportedBy = const Value.absent(),
+                Value<bool> active = const Value.absent(),
+              }) => BlacklistCompanion.insert(
+                localUuid: localUuid,
+                serverId: serverId,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                lastModified: lastModified,
+                createdAtIso: createdAtIso,
+                updatedAtIso: updatedAtIso,
+                deletedAtIso: deletedAtIso,
+                createdAtEpoch: createdAtEpoch,
+                lastModifiedEpoch: lastModifiedEpoch,
+                version: version,
+                origin: origin,
+                vectorClock: vectorClock,
+                deviceId: deviceId,
+                syncTimestamp: syncTimestamp,
+                idempotencyKey: idempotencyKey,
+                id: id,
+                name: name,
+                nationality: nationality,
+                nationalId: nationalId,
+                phone: phone,
+                reason: reason,
+                notes: notes,
+                reportedBy: reportedBy,
+                active: active,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$BlacklistTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $BlacklistTable,
+      BlacklistData,
+      $$BlacklistTableFilterComposer,
+      $$BlacklistTableOrderingComposer,
+      $$BlacklistTableAnnotationComposer,
+      $$BlacklistTableCreateCompanionBuilder,
+      $$BlacklistTableUpdateCompanionBuilder,
+      (
+        BlacklistData,
+        BaseReferences<_$AppDatabase, $BlacklistTable, BlacklistData>,
+      ),
+      BlacklistData,
       PrefetchHooks Function()
     >;
 typedef $$BlacklistEntriesTableCreateCompanionBuilder =
@@ -70015,6 +73312,7 @@ typedef $$SalaryWithdrawalsTableCreateCompanionBuilder =
       Value<String?> description,
       Value<int?> expenseId,
       Value<String?> expenseUuid,
+      Value<String?> recorderName,
     });
 typedef $$SalaryWithdrawalsTableUpdateCompanionBuilder =
     SalaryWithdrawalsCompanion Function({
@@ -70046,6 +73344,7 @@ typedef $$SalaryWithdrawalsTableUpdateCompanionBuilder =
       Value<String?> description,
       Value<int?> expenseId,
       Value<String?> expenseUuid,
+      Value<String?> recorderName,
     });
 
 final class $$SalaryWithdrawalsTableReferences
@@ -70225,6 +73524,11 @@ class $$SalaryWithdrawalsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get recorderName => $composableBuilder(
+    column: $table.recorderName,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$EmployeesTableFilterComposer get employeeId {
     final $$EmployeesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -70393,6 +73697,11 @@ class $$SalaryWithdrawalsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get recorderName => $composableBuilder(
+    column: $table.recorderName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$EmployeesTableOrderingComposer get employeeId {
     final $$EmployeesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -70537,6 +73846,11 @@ class $$SalaryWithdrawalsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get recorderName => $composableBuilder(
+    column: $table.recorderName,
+    builder: (column) => column,
+  );
+
   $$EmployeesTableAnnotationComposer get employeeId {
     final $$EmployeesTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -70622,6 +73936,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<String?> description = const Value.absent(),
                 Value<int?> expenseId = const Value.absent(),
                 Value<String?> expenseUuid = const Value.absent(),
+                Value<String?> recorderName = const Value.absent(),
               }) => SalaryWithdrawalsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -70651,6 +73966,7 @@ class $$SalaryWithdrawalsTableTableManager
                 description: description,
                 expenseId: expenseId,
                 expenseUuid: expenseUuid,
+                recorderName: recorderName,
               ),
           createCompanionCallback:
               ({
@@ -70682,6 +73998,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<String?> description = const Value.absent(),
                 Value<int?> expenseId = const Value.absent(),
                 Value<String?> expenseUuid = const Value.absent(),
+                Value<String?> recorderName = const Value.absent(),
               }) => SalaryWithdrawalsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -70711,6 +74028,7 @@ class $$SalaryWithdrawalsTableTableManager
                 description: description,
                 expenseId: expenseId,
                 expenseUuid: expenseUuid,
+                recorderName: recorderName,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -74792,6 +78110,591 @@ typedef $$SyncRemoteMetaTableProcessedTableManager =
       SyncRemoteMetaRow,
       PrefetchHooks Function()
     >;
+typedef $$PendingLinksTableCreateCompanionBuilder =
+    PendingLinksCompanion Function({
+      Value<int> id,
+      required String entity,
+      required String localUuid,
+      required String parentEntity,
+      Value<String?> parentUuid,
+      required String payloadJson,
+      required String reason,
+      Value<int> attempts,
+      Value<int?> lastAttemptAt,
+      Value<int?> resolvedAt,
+      Value<String?> resolvedHow,
+      required int createdAt,
+      required int updatedAt,
+    });
+typedef $$PendingLinksTableUpdateCompanionBuilder =
+    PendingLinksCompanion Function({
+      Value<int> id,
+      Value<String> entity,
+      Value<String> localUuid,
+      Value<String> parentEntity,
+      Value<String?> parentUuid,
+      Value<String> payloadJson,
+      Value<String> reason,
+      Value<int> attempts,
+      Value<int?> lastAttemptAt,
+      Value<int?> resolvedAt,
+      Value<String?> resolvedHow,
+      Value<int> createdAt,
+      Value<int> updatedAt,
+    });
+
+class $$PendingLinksTableFilterComposer
+    extends Composer<_$AppDatabase, $PendingLinksTable> {
+  $$PendingLinksTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parentEntity => $composableBuilder(
+    column: $table.parentEntity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parentUuid => $composableBuilder(
+    column: $table.parentUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resolvedHow => $composableBuilder(
+    column: $table.resolvedHow,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PendingLinksTableOrderingComposer
+    extends Composer<_$AppDatabase, $PendingLinksTable> {
+  $$PendingLinksTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get parentEntity => $composableBuilder(
+    column: $table.parentEntity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get parentUuid => $composableBuilder(
+    column: $table.parentUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attempts => $composableBuilder(
+    column: $table.attempts,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get resolvedHow => $composableBuilder(
+    column: $table.resolvedHow,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PendingLinksTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PendingLinksTable> {
+  $$PendingLinksTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entity =>
+      $composableBuilder(column: $table.entity, builder: (column) => column);
+
+  GeneratedColumn<String> get localUuid =>
+      $composableBuilder(column: $table.localUuid, builder: (column) => column);
+
+  GeneratedColumn<String> get parentEntity => $composableBuilder(
+    column: $table.parentEntity,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get parentUuid => $composableBuilder(
+    column: $table.parentUuid,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<int> get attempts =>
+      $composableBuilder(column: $table.attempts, builder: (column) => column);
+
+  GeneratedColumn<int> get lastAttemptAt => $composableBuilder(
+    column: $table.lastAttemptAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get resolvedAt => $composableBuilder(
+    column: $table.resolvedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resolvedHow => $composableBuilder(
+    column: $table.resolvedHow,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$PendingLinksTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PendingLinksTable,
+          PendingLinkRow,
+          $$PendingLinksTableFilterComposer,
+          $$PendingLinksTableOrderingComposer,
+          $$PendingLinksTableAnnotationComposer,
+          $$PendingLinksTableCreateCompanionBuilder,
+          $$PendingLinksTableUpdateCompanionBuilder,
+          (
+            PendingLinkRow,
+            BaseReferences<_$AppDatabase, $PendingLinksTable, PendingLinkRow>,
+          ),
+          PendingLinkRow,
+          PrefetchHooks Function()
+        > {
+  $$PendingLinksTableTableManager(_$AppDatabase db, $PendingLinksTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PendingLinksTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PendingLinksTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PendingLinksTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> entity = const Value.absent(),
+                Value<String> localUuid = const Value.absent(),
+                Value<String> parentEntity = const Value.absent(),
+                Value<String?> parentUuid = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String> reason = const Value.absent(),
+                Value<int> attempts = const Value.absent(),
+                Value<int?> lastAttemptAt = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                Value<String?> resolvedHow = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+              }) => PendingLinksCompanion(
+                id: id,
+                entity: entity,
+                localUuid: localUuid,
+                parentEntity: parentEntity,
+                parentUuid: parentUuid,
+                payloadJson: payloadJson,
+                reason: reason,
+                attempts: attempts,
+                lastAttemptAt: lastAttemptAt,
+                resolvedAt: resolvedAt,
+                resolvedHow: resolvedHow,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String entity,
+                required String localUuid,
+                required String parentEntity,
+                Value<String?> parentUuid = const Value.absent(),
+                required String payloadJson,
+                required String reason,
+                Value<int> attempts = const Value.absent(),
+                Value<int?> lastAttemptAt = const Value.absent(),
+                Value<int?> resolvedAt = const Value.absent(),
+                Value<String?> resolvedHow = const Value.absent(),
+                required int createdAt,
+                required int updatedAt,
+              }) => PendingLinksCompanion.insert(
+                id: id,
+                entity: entity,
+                localUuid: localUuid,
+                parentEntity: parentEntity,
+                parentUuid: parentUuid,
+                payloadJson: payloadJson,
+                reason: reason,
+                attempts: attempts,
+                lastAttemptAt: lastAttemptAt,
+                resolvedAt: resolvedAt,
+                resolvedHow: resolvedHow,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PendingLinksTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PendingLinksTable,
+      PendingLinkRow,
+      $$PendingLinksTableFilterComposer,
+      $$PendingLinksTableOrderingComposer,
+      $$PendingLinksTableAnnotationComposer,
+      $$PendingLinksTableCreateCompanionBuilder,
+      $$PendingLinksTableUpdateCompanionBuilder,
+      (
+        PendingLinkRow,
+        BaseReferences<_$AppDatabase, $PendingLinksTable, PendingLinkRow>,
+      ),
+      PendingLinkRow,
+      PrefetchHooks Function()
+    >;
+typedef $$OrphanQuarantineTableCreateCompanionBuilder =
+    OrphanQuarantineCompanion Function({
+      Value<int> id,
+      required String entity,
+      Value<String?> localUuid,
+      required String payloadJson,
+      required String reason,
+      required int quarantinedAt,
+    });
+typedef $$OrphanQuarantineTableUpdateCompanionBuilder =
+    OrphanQuarantineCompanion Function({
+      Value<int> id,
+      Value<String> entity,
+      Value<String?> localUuid,
+      Value<String> payloadJson,
+      Value<String> reason,
+      Value<int> quarantinedAt,
+    });
+
+class $$OrphanQuarantineTableFilterComposer
+    extends Composer<_$AppDatabase, $OrphanQuarantineTable> {
+  $$OrphanQuarantineTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get quarantinedAt => $composableBuilder(
+    column: $table.quarantinedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$OrphanQuarantineTableOrderingComposer
+    extends Composer<_$AppDatabase, $OrphanQuarantineTable> {
+  $$OrphanQuarantineTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entity => $composableBuilder(
+    column: $table.entity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get localUuid => $composableBuilder(
+    column: $table.localUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get reason => $composableBuilder(
+    column: $table.reason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get quarantinedAt => $composableBuilder(
+    column: $table.quarantinedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$OrphanQuarantineTableAnnotationComposer
+    extends Composer<_$AppDatabase, $OrphanQuarantineTable> {
+  $$OrphanQuarantineTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get entity =>
+      $composableBuilder(column: $table.entity, builder: (column) => column);
+
+  GeneratedColumn<String> get localUuid =>
+      $composableBuilder(column: $table.localUuid, builder: (column) => column);
+
+  GeneratedColumn<String> get payloadJson => $composableBuilder(
+    column: $table.payloadJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get reason =>
+      $composableBuilder(column: $table.reason, builder: (column) => column);
+
+  GeneratedColumn<int> get quarantinedAt => $composableBuilder(
+    column: $table.quarantinedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$OrphanQuarantineTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $OrphanQuarantineTable,
+          OrphanQuarantineData,
+          $$OrphanQuarantineTableFilterComposer,
+          $$OrphanQuarantineTableOrderingComposer,
+          $$OrphanQuarantineTableAnnotationComposer,
+          $$OrphanQuarantineTableCreateCompanionBuilder,
+          $$OrphanQuarantineTableUpdateCompanionBuilder,
+          (
+            OrphanQuarantineData,
+            BaseReferences<
+              _$AppDatabase,
+              $OrphanQuarantineTable,
+              OrphanQuarantineData
+            >,
+          ),
+          OrphanQuarantineData,
+          PrefetchHooks Function()
+        > {
+  $$OrphanQuarantineTableTableManager(
+    _$AppDatabase db,
+    $OrphanQuarantineTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$OrphanQuarantineTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$OrphanQuarantineTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$OrphanQuarantineTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> entity = const Value.absent(),
+                Value<String?> localUuid = const Value.absent(),
+                Value<String> payloadJson = const Value.absent(),
+                Value<String> reason = const Value.absent(),
+                Value<int> quarantinedAt = const Value.absent(),
+              }) => OrphanQuarantineCompanion(
+                id: id,
+                entity: entity,
+                localUuid: localUuid,
+                payloadJson: payloadJson,
+                reason: reason,
+                quarantinedAt: quarantinedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String entity,
+                Value<String?> localUuid = const Value.absent(),
+                required String payloadJson,
+                required String reason,
+                required int quarantinedAt,
+              }) => OrphanQuarantineCompanion.insert(
+                id: id,
+                entity: entity,
+                localUuid: localUuid,
+                payloadJson: payloadJson,
+                reason: reason,
+                quarantinedAt: quarantinedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$OrphanQuarantineTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $OrphanQuarantineTable,
+      OrphanQuarantineData,
+      $$OrphanQuarantineTableFilterComposer,
+      $$OrphanQuarantineTableOrderingComposer,
+      $$OrphanQuarantineTableAnnotationComposer,
+      $$OrphanQuarantineTableCreateCompanionBuilder,
+      $$OrphanQuarantineTableUpdateCompanionBuilder,
+      (
+        OrphanQuarantineData,
+        BaseReferences<
+          _$AppDatabase,
+          $OrphanQuarantineTable,
+          OrphanQuarantineData
+        >,
+      ),
+      OrphanQuarantineData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -74804,6 +78707,8 @@ class $AppDatabaseManager {
       $$BookingNotesTableTableManager(_db, _db.bookingNotes);
   $$ShiftNotesTableTableManager get shiftNotes =>
       $$ShiftNotesTableTableManager(_db, _db.shiftNotes);
+  $$BlacklistTableTableManager get blacklist =>
+      $$BlacklistTableTableManager(_db, _db.blacklist);
   $$BlacklistEntriesTableTableManager get blacklistEntries =>
       $$BlacklistEntriesTableTableManager(_db, _db.blacklistEntries);
   $$CustomListItemsTableTableManager get customListItems =>
@@ -74873,4 +78778,8 @@ class $AppDatabaseManager {
       $$AncestorCacheTableTableManager(_db, _db.ancestorCache);
   $$SyncRemoteMetaTableTableManager get syncRemoteMeta =>
       $$SyncRemoteMetaTableTableManager(_db, _db.syncRemoteMeta);
+  $$PendingLinksTableTableManager get pendingLinks =>
+      $$PendingLinksTableTableManager(_db, _db.pendingLinks);
+  $$OrphanQuarantineTableTableManager get orphanQuarantine =>
+      $$OrphanQuarantineTableTableManager(_db, _db.orphanQuarantine);
 }

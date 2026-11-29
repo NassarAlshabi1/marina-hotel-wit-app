@@ -591,12 +591,10 @@ class EnhancedBookingCalculationService {
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
               ..where((p) => p.isPendingBalance.equals(false))
-              ..where(
-                (p) =>
-                    p.revenueType.equals('room') |
-                    p.revenueType.equals('') |
-                    p.revenueType.isNull(),
-              ))
+              // ✅ (فرع الأداء B1+B2+B3) الرصيد الفعلي يضم كل أنواع
+              // الإيراد — العرابون (deposit) والخدمة (service) والرصيد
+              // التراكمي (room) كلها تُخصم من المتبقي.
+              )
             .get();
 
     final payments = rawPayments.where(
@@ -973,6 +971,78 @@ class EnhancedBookingCalculationService {
 
     return segments;
   }
+
+  /// Prices a manual extension as the difference between the same booking's
+  /// canonical totals before and after adding nights. This keeps discounts and
+  /// dated price adjustments consistent with the stay ledger.
+  Future<int> calculateManualExtensionCharge(
+    Booking booking, {
+    required DateTime currentCheckout,
+    required DateTime newCheckout,
+    required int additionalNights,
+  }) async {
+    if (additionalNights <= 0 || !newCheckout.isAfter(currentCheckout)) {
+      throw ArgumentError('Invalid manual extension date range');
+    }
+    final baselineBooking = booking.copyWith(
+      status: 'مكتمل',
+      checkoutDate: d.Value(currentCheckout.toIso8601String()),
+      actualCheckout: const d.Value(null),
+    );
+    final extendedBooking = booking.copyWith(
+      status: 'مكتمل',
+      checkoutDate: d.Value(newCheckout.toIso8601String()),
+      actualCheckout: const d.Value(null),
+    );
+    final baseline = await calculateFinancials(
+      baselineBooking,
+      now: newCheckout,
+    );
+    final extended = await calculateFinancials(
+      extendedBooking,
+      now: newCheckout,
+    );
+    final charge = extended.totalDue - baseline.totalDue;
+    if (baseline.totalNights <= 0 ||
+        extended.totalNights - baseline.totalNights != additionalNights ||
+        charge <= 0) {
+      throw StateError(
+        'Unable to calculate a positive, exact extension charge',
+      );
+    }
+    return charge;
+  }
+
+  /// Calculates the consumed stay cost using canonical nightly rates and
+  /// discounts, including the fallback path when persisted booking-night rows
+  /// are absent or fail integrity validation.
+  Future<int> calculateActualStayCost(
+    Booking booking, {
+    required DateTime actualCheckout,
+    required int actualNights,
+  }) async {
+    if (actualNights <= 0) {
+      throw ArgumentError.value(actualNights, 'actualNights');
+    }
+    final completedBooking = booking.copyWith(
+      status: 'مكتمل',
+      actualCheckout: d.Value(actualCheckout.toIso8601String()),
+    );
+    final breakdown = await calculateNightlyBreakdown(
+      completedBooking,
+      now: actualCheckout,
+    );
+    if (breakdown.length != actualNights ||
+        breakdown.any((night) => night.baseRate <= 0 || night.finalRate < 0)) {
+      throw StateError('Unable to calculate exact actual stay pricing');
+    }
+    final financials = await calculateFinancials(
+      completedBooking,
+      now: actualCheckout,
+      breakdown: breakdown,
+    );
+    return financials.totalDue;
+  }
 }
 
 class _BookingDateRange {
@@ -997,4 +1067,5 @@ class _NightSegment {
   final String hotelDayKey;
   final DateTime start;
   final DateTime end;
+
 }

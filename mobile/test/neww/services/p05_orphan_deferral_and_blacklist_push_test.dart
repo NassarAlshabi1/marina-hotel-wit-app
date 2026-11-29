@@ -16,28 +16,27 @@
 //     _handleDeleteOp → تومستون/حذف السحابي عند كل رفع إنشاء/تحديث.
 //
 // المنهجية نفسها (المرحلة 0): الكود الإنتاجي نفسه بلا محاكاة منطقية —
-// فقط AppwriteService مُسجِّل (recording fake) يجيب 404 على القراءة
+// فقط CloudflareService مُسجِّل (recording fake) يجيب 404 على القراءة
 // ويسجّل الكتابات، فلا شبكة إطلاقاً، وأي استدعاء غير متوقع يفجّر الاختبار.
 
-import 'package:appwrite/appwrite.dart' show AppwriteException;
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-/// AppwriteService مُسجِّل بلا شبكة.
+/// CloudflareService مُسجِّل بلا شبكة.
 ///
-/// ⚠️ AppwriteService singleton بمُنشئ factory خاص (_internal) — لا يمكن
+/// ⚠️ CloudflareService singleton بمُنشئ factory خاص (_internal) — لا يمكن
 /// وراثته، لذا نستخدم implements + noSuchMethod: الأعضاء غير المكْسَوضون
 /// هنا يرمون StateError صاخباً — أي لمسة شبكة غير متوقعة تُفشل الاختبار.
-class _RecordingAppwriteService implements AppwriteService {
+class _RecordingCloudflareService implements CloudflareService {
   final upsertedDocuments =
       <({String collectionId, String documentId, Map<String, dynamic> data})>[];
   final upsertedBlacklist = <String>[];
@@ -45,18 +44,18 @@ class _RecordingAppwriteService implements AppwriteService {
   int getDocumentCalls = 0;
 
   @override
-  Future<models.Document> getDocument({
+  Future<CloudflareDocument> getDocument({
     required String collectionId,
     required String documentId,
     bool suppressErrorLog = false,
   }) async {
     getDocumentCalls++;
     // المستند البعيد غير موجود → مسار create نظيف (نفس سلوك OCC مع 404).
-    throw AppwriteException('document_not_found', 404, 'document_not_found');
+    throw CloudflareException('document_not_found', 404, 'document_not_found');
   }
 
   @override
-  Future<models.Document> upsertDocument({
+  Future<CloudflareDocument> upsertDocument({
     required String collectionId,
     required String documentId,
     required Map<String, dynamic> data,
@@ -70,7 +69,7 @@ class _RecordingAppwriteService implements AppwriteService {
   }
 
   @override
-  Future<models.Document> upsertBlacklist(
+  Future<CloudflareDocument> upsertBlacklist(
     String documentId,
     Map<String, dynamic> data,
   ) async {
@@ -85,15 +84,15 @@ class _RecordingAppwriteService implements AppwriteService {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError(
-    'FakeAppwriteService: استدعاء غير متوقع '
+    'FakeCloudflareService: استدعاء غير متوقع '
     '${invocation.memberName} — راجع مسار الاختبار',
   );
 
-  models.Document _fakeDoc(
+  CloudflareDocument _fakeDoc(
     String id,
     String collectionId,
     Map<String, dynamic> data,
-  ) => models.Document(
+  ) => CloudflareDocument(
     $id: id,
     $sequence: 1,
     $collectionId: collectionId,
@@ -110,7 +109,7 @@ void main() {
 
   late AppDatabase db;
   late OutboxDao outboxDao;
-  late _RecordingAppwriteService fakeService;
+  late _RecordingCloudflareService fakeService;
   late AppwriteSyncManager manager;
 
   setUpAll(() {
@@ -118,7 +117,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     AdapterRegistry.initialize(db);
     outboxDao = OutboxDao(db);
-    fakeService = _RecordingAppwriteService();
+    fakeService = _RecordingCloudflareService();
     // ⚠️ المدير singleton بمُنشئ factory يتجاهل المعاملات بعد أول إنشاء
     // (نفس قيد phase0_data_integrity_test) — الإنشاء الأول هنا بالخدمة
     // المزيفة، فكل مسارات هذا الملف آمنة من الشبكة.

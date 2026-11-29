@@ -17,8 +17,8 @@ import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:marina_hotel_mobile/services/appwrite_config.dart';
-import 'package:marina_hotel_mobile/services/appwrite_schema_verifier.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_schema_verifier.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/adapters/expenses_adapter.dart';
@@ -438,6 +438,7 @@ void main() {
         addTearDown(db.close);
         const expense = Expense(
           id: 5,
+          employeeLinkCleared: 0,
           localUuid: 'exp-uuid-5',
           expenseType: 'سحب راتب',
           description: 'مرآة',
@@ -479,14 +480,14 @@ void main() {
 
     test('6. القوائم المسموحة لا تُسقط الحقول الجديدة', () {
       final expensesFiltered = AppwriteSyncUtils.filterPayloadForCollection(
-        AppwriteConfig.expensesCollectionId,
+        CloudflareAppConfig.expensesCollectionId,
         {'withdrawalUuid': 'sw-uuid-1', 'bogus': 1},
       );
       expect(expensesFiltered['withdrawalUuid'], 'sw-uuid-1');
       expect(expensesFiltered.containsKey('bogus'), isFalse);
 
       final swFiltered = AppwriteSyncUtils.filterPayloadForCollection(
-        AppwriteConfig.salaryWithdrawalsCollectionId,
+        CloudflareAppConfig.salaryWithdrawalsCollectionId,
         {'expenseUuid': 'exp-uuid-5', 'bogus': 1},
       );
       expect(swFiltered['expenseUuid'], 'exp-uuid-5');
@@ -495,7 +496,7 @@ void main() {
 
     test('7. مواصفات مدقق المخطط تضم الخصائص السحابية الجديدة', () {
       final expensesSpec =
-          AppwriteSchemaVerifier.requiredCollections['expenses']!;
+          CloudflareSchemaVerifier.requiredCollections['expenses']!;
       final expensesAttrs = (expensesSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])
@@ -503,7 +504,7 @@ void main() {
       expect(expensesAttrs, contains('withdrawalUuid'));
 
       final swSpec =
-          AppwriteSchemaVerifier.requiredCollections['salary_withdrawals']!;
+          CloudflareSchemaVerifier.requiredCollections['salary_withdrawals']!;
       final swAttrs = (swSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])

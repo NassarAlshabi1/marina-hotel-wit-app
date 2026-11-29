@@ -34,25 +34,25 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 const int _kBaseEpochSec = 1760000000;
 
-models.Document _bookingDoc({
+CloudflareDocument _bookingDoc({
   required String uuid,
   required String roomNumber,
   required int lastModified,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'bookings',
@@ -77,12 +77,12 @@ models.Document _bookingDoc({
   );
 }
 
-models.Document _noteDoc({
+CloudflareDocument _noteDoc({
   required String uuid,
   required String bookingUuid,
   required int lastModified,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'booking_notes',
@@ -103,13 +103,13 @@ models.Document _noteDoc({
   );
 }
 
-models.Document _cycleDoc({
+CloudflareDocument _cycleDoc({
   required String uuid,
   required String employeeUuid,
   required int employeeId,
   required int lastModified,
 }) {
-  return models.Document(
+  return CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'salary_cycles',
@@ -166,7 +166,7 @@ void main() {
     'يُؤجَّل ثم يفشل المهمة — والملاحظة السليمة تطبَّق وتُشفى اليتيمة لاحقاً',
     () async {
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
 
@@ -274,7 +274,7 @@ void main() {
     // مُنشئ factory: نفس نسخة الاختبار الأول (قاعدة الملف المشتركة،
     // لا تزال مفتوحة — انظر الترويسة).
     final manager = AppwriteSyncManager(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
     );
 

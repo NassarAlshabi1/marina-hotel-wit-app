@@ -1,15 +1,15 @@
 // ignore_for_file: lines_longer_than_80_chars
 import 'dart:async';
 
-import 'package:appwrite/appwrite.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_network_helper.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_network_helper.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 
 /// اختبار انحدار لخطأ الإنتاج (2026-11-24 07:02):
 ///
 /// [TIMEOUT] createRow(sync_logs/d1669973-...) - Timeout after 30s
-/// [TIMEOUT] createRow(sync_logs/d1669973-...) - Failed: AppwriteException:
+/// [TIMEOUT] createRow(sync_logs/d1669973-...) - Failed: CloudflareException:
 ///   document_already_exists ... (409)
 ///
 /// التشخيص: المحاولة الأولى وصلت للسيرفر وأنشأت المستند فعليًا، لكن مهلة
@@ -25,7 +25,7 @@ import 'package:marina_hotel_mobile/services/appwrite_service.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final helper = AppwriteNetworkHelper();
+  final helper = CloudflareNetworkHelper();
 
   setUp(helper.resetForTest);
   tearDown(helper.resetForTest);
@@ -33,8 +33,8 @@ void main() {
   group('كاشف 409 في createRow (isDocumentAlreadyExists)', () {
     test('code 409 بلا type → true', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('conflict', 409),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('conflict', 409),
         ),
         isTrue,
       );
@@ -42,8 +42,8 @@ void main() {
 
     test('type document_already_exists (كما في سجل الإنتاج) → true', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException(
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException(
             "Document with the requested ID 'd1669973-...' already exists.",
             409,
             'document_already_exists',
@@ -55,8 +55,8 @@ void main() {
 
     test('type conflict وحده → true', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('c', 409, 'conflict'),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('c', 409, 'conflict'),
         ),
         isTrue,
       );
@@ -64,8 +64,8 @@ void main() {
 
     test('الرسالة النصية تحمل document_already_exists → true', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException(
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException(
             'document_already_exists in message body',
             400,
           ),
@@ -76,8 +76,8 @@ void main() {
 
     test('400 bad_request ليس 409 → false', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('bad request', 400, 'general_argument_invalid'),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('bad request', 400, 'general_argument_invalid'),
         ),
         isFalse,
       );
@@ -85,8 +85,8 @@ void main() {
 
     test('404 document_not_found ليس 409 → false', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('nf', 404, 'document_not_found'),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('nf', 404, 'document_not_found'),
         ),
         isFalse,
       );
@@ -94,8 +94,8 @@ void main() {
 
     test('429 rate limit ليس 409 → false', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('too many', 429, 'general_rate_limit_exceeded'),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('too many', 429, 'general_rate_limit_exceeded'),
         ),
         isFalse,
       );
@@ -103,8 +103,8 @@ void main() {
 
     test('500 server error ليس 409 → false', () {
       expect(
-        AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException('internal', 500),
+        CloudflareService.isDocumentAlreadyExistsForTest(
+          CloudflareException('internal', 500),
         ),
         isFalse,
       );
@@ -129,7 +129,7 @@ void main() {
                   const Duration(seconds: 30),
                 );
               }
-              throw AppwriteException(
+              throw CloudflareException(
                 "Document with the requested ID 'd1669973-...' already exists.",
                 409,
                 'document_already_exists',
@@ -146,8 +146,8 @@ void main() {
         // المحاولة الأولى timeout + الثانية 409 (الحد الأقصى) → الخطأ
         // النهائي المرمي هو 409 نفسه (وليس TimeoutException) — وهذا ما
         // يصل createRow ليعامله كنجاح متكرر آمن.
-        expect(finalError, isA<AppwriteException>());
-        final awExp = finalError as AppwriteException;
+        expect(finalError, isA<CloudflareException>());
+        final awExp = finalError as CloudflareException;
         expect(awExp.code, 409);
         expect(awExp.type, contains('document_already_exists'));
         expect(calls, 2);
@@ -161,7 +161,7 @@ void main() {
             TimeoutException('Operation timeout occurred');
         expect(helper.isRetriableErrorForTest(timeoutExp), isTrue);
 
-        final conflictExp = AppwriteException(
+        final conflictExp = CloudflareException(
           'already exists',
           409,
           'document_already_exists',

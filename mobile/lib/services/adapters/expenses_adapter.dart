@@ -123,13 +123,19 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
       expenseType: _vStr(json, 'expenseType', src, fallback: ''),
       // ✅ إصلاح: لمصروفات الرواتب، استخدم relatedId المحلول عبر UUID
       // لتوافق الأجهزة المختلفة (relatedId على جهاز آخر قد لا يتطابق)
+      // ✅ (R8 من فرع الأداء) relatedId البعيد الخام لا يُستخدم إطلاقاً —
+      // معرّف الموظف محلي autoIncrement يختلف بين الأجهزة. من مصدر بعيد
+      // لا يُقبل إلا المعرّف المحلول عبر employeeUuid؛ من مصدر محلي يبقى
+      // الـ fallback الرقمي سليماً (استعادة نسخة على نفس الجهاز).
       relatedId:
           (PayloadMapper.isSalaryExpenseType(
                 _asString(json, 'expenseType', src) ?? '',
               ) &&
               refs.employeeRelatedId != null)
           ? d.Value(refs.employeeRelatedId)
-          : _vInt(json, 'relatedId', src),
+          : (src == Source.local
+                ? _vInt(json, 'relatedId', src)
+                : const d.Value(null)),
       description: _vStr(json, 'description', src, fallback: ''),
       amount: _vDouble(json, 'amount', src),
       date: _vStr(json, 'date', src, fallback: ''),

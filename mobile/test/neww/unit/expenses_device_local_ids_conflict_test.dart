@@ -33,7 +33,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/ancestor_cache_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
@@ -228,7 +228,7 @@ void main() {
       db = AppDatabase.forTesting(NativeDatabase.memory());
       outboxDao = OutboxDao(db);
       pullService = SyncPullService(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
         outboxDao: outboxDao,
       );
@@ -568,7 +568,7 @@ void main() {
       addTearDown(db.close);
       AdapterRegistry.initialize(db);
       final manager = AppwriteSyncManager(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
       );
 

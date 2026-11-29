@@ -64,6 +64,32 @@ class PaymentUserHotelDaySummary {
   final int paymentCount;
 }
 
+
+/// ✅ (من فرع الأداء) ملخّص استلامات هوية مستخدم واحدة بحسب اليوم
+/// الفندقي — يستخدمه مسار إيصالات الورديات السحابي.
+class PaymentShiftSummary {
+  const PaymentShiftSummary({
+    required this.userId,
+    required this.userName,
+    required this.totalAmount,
+    required this.paymentCount,
+  });
+
+  factory PaymentShiftSummary.fromRow(Map<String, dynamic> row) {
+    return PaymentShiftSummary(
+      userId: (row['user_id'] as num?)?.toInt() ?? 0,
+      userName: row['user_name']?.toString() ?? 'مستخدم غير معروف',
+      totalAmount: (row['total_amount'] as num?)?.toDouble() ?? 0,
+      paymentCount: (row['payment_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  final int userId;
+  final String userName;
+  final double totalAmount;
+  final int paymentCount;
+}
+
 class PaymentsRepository {
   PaymentsRepository(this.db) {
     outbox = OutboxDao(db);
@@ -74,6 +100,57 @@ class PaymentsRepository {
   late final OutboxDao outbox;
   late final PaymentsDao dao;
   late final BookingDerivedFieldsService derivedFields;
+
+  /// ✅ (من فرع الأداء) أحدث دفعة فعلية لكل مستخدم ضمن اليوم الفندقي
+  /// المحدد — التجميع في SQLite حتى لا تُحمّل جميع صفوف المدفوعات
+  /// إلى Dart. لا نشترط وجود جلسة: الدفعات القديمة/المستعادة من نسخ
+  /// احتياطية التي فقدت received_session_uuid تُحسب ضمن مستلمها.
+  Stream<List<PaymentShiftSummary>> watchPaymentShiftSummaries(
+    String hotelDayKey, {
+    int? excludedUserId,
+    String? excludedUserName,
+    String? excludedUserCloudId,
+  }) {
+    final excludedNameFilter = excludedUserName == null
+        ? ''
+        : "AND COALESCE(NULLIF(TRIM(received_by_name), ''), 'مستخدم غير معروف') != ? ";
+    final excludedCloudIdFilter = excludedUserCloudId == null
+        ? ''
+        : 'AND (received_by_cloud_id IS NULL OR received_by_cloud_id != ?) ';
+    return db
+        .customSelect(
+          'SELECT received_by_user_id AS user_id, '
+          "COALESCE(NULLIF(TRIM(received_by_name), ''), 'مستخدم غير معروف') AS user_name, "
+          'COALESCE(SUM(amount), 0.0) AS total_amount, '
+          'COUNT(*) AS payment_count '
+          'FROM payments '
+          'WHERE deleted_at IS NULL AND is_voided = 0 '
+          'AND is_pending_balance = 0 '
+          'AND (received_by_cloud_id IS NOT NULL OR received_by_name IS NOT NULL) '
+          '${excludedUserId == null ? '' : 'AND received_by_user_id != ? '} '
+          '$excludedNameFilter'
+          '$excludedCloudIdFilter'
+          'AND ${_hotelDayPaymentPredicate()} '
+          'GROUP BY received_by_user_id, received_by_name '
+          'ORDER BY total_amount DESC',
+          variables: [
+            if (excludedUserId != null) d.Variable.withInt(excludedUserId),
+            if (excludedUserName != null)
+              d.Variable.withString(excludedUserName),
+            if (excludedUserCloudId != null)
+              d.Variable.withString(excludedUserCloudId),
+            ..._hotelDayPaymentVariables(hotelDayKey),
+          ],
+          readsFrom: {db.payments},
+        )
+        .watch()
+        .map(
+          (rows) => rows
+              .map((row) => PaymentShiftSummary.fromRow(row.data))
+              .toList(growable: false),
+        );
+  }
+
 
   String _hotelDayPaymentPredicate() =>
       "(hotel_day_key = ? OR ((hotel_day_key IS NULL OR TRIM(hotel_day_key) = '') "
@@ -224,7 +301,10 @@ class PaymentsRepository {
   /// استُلم في هذه الجلسة منذ بدايتها. لا يخلط دفعات جلسة سابقة
   /// ولا دفعات موظف آخر على الجهاز نفسه؛ السجلات القديمة بلا session
   /// UUID لا تُنسب بأثر رجعي (NULL != القيمة دائماً).
-  Stream<double> watchTotalByCurrentPaymentSession() {
+  /// إجمالي المدفوعات التي سجلها المستخدم في جلسة دخوله الحالية.
+  /// يعتمد على session UUID، لذلك لا يخلط دفعات المستخدم من جلسة سابقة
+  /// أو دفعات موظف آخر على الجهاز نفسه.
+  Stream<double> watchTotalByCurrentPaymentSession(String hotelDayKey) {
     final sessionUuid = PaymentSessionContext.sessionUuid;
     final userId = PaymentSessionContext.userId;
     if (sessionUuid == null || userId == null) {
@@ -236,10 +316,12 @@ class PaymentsRepository {
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
           'WHERE deleted_at IS NULL AND is_voided = 0 '
           'AND is_pending_balance = 0 '
-          'AND received_by_user_id = ? AND received_session_uuid = ?',
+          'AND received_by_user_id = ? AND received_session_uuid = ? '
+          'AND ${_hotelDayPaymentPredicate()}',
           variables: [
             d.Variable.withInt(userId),
             d.Variable.withString(sessionUuid),
+            ..._hotelDayPaymentVariables(hotelDayKey),
           ],
           readsFrom: {db.payments},
         )
@@ -325,25 +407,42 @@ class PaymentsRepository {
     int bookingLocalId, {
     String? bookingUuid,
   }) {
-    final uuidCandidates = BookingPaymentMatcher.uuidCandidates(bookingUuid);
-    final uuidClause = uuidCandidates.isEmpty
-        ? '0'
-        : 'booking_uuid_cache IN (${List.filled(uuidCandidates.length, '?').join(', ')})';
-    final variables = <d.Variable<Object>>[
-      ...uuidCandidates.map(d.Variable.withString),
-      d.Variable.withInt(bookingLocalId),
-    ];
-    return db
-        .customSelect(
-          'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 AND '
-          '(($uuidClause) OR ((booking_uuid_cache IS NULL OR '
-          "TRIM(booking_uuid_cache) = '') AND booking_local_id = ?))",
-          variables: variables,
-          readsFrom: {db.payments},
-        )
-        .watchSingle()
-        .map((result) => (result.data['total'] as num).toDouble());
+    final bookingStream =
+        (db.select(
+              db.bookings,
+            )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
+
+    return bookingStream.asyncExpand((booking) {
+      // ✅ (فرع الأداء B7) هوية الحجز تُحل تلقائياً من صف الحجز —
+      // الصيغتان معاً (كما خُزن وبلا شرطات) كي تُلتقط الدفعات أياً كان
+      // تنسيق أي الطرفين، مع مرشّح uuid إضافي اختياري.
+      final uuidCandidates = <String>{
+        ...BookingPaymentMatcher.uuidCandidates(bookingUuid),
+        if (booking != null && booking.localUuid.isNotEmpty) ...[
+          booking.localUuid,
+          booking.localUuid.replaceAll('-', ''),
+        ],
+      };
+      final uuidClause = uuidCandidates.isEmpty
+          ? '0'
+          : 'booking_uuid_cache IN (${List.filled(uuidCandidates.length, '?').join(', ')})';
+      final variables = <d.Variable<Object>>[
+        ...uuidCandidates.map(d.Variable.withString),
+        d.Variable.withInt(bookingLocalId),
+      ];
+      return db
+          .customSelect(
+            'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
+            'WHERE deleted_at IS NULL AND is_voided = 0 '
+            'AND is_pending_balance = 0 '
+            'AND (($uuidClause) OR ((booking_uuid_cache IS NULL OR '
+            "TRIM(booking_uuid_cache) = '') AND booking_local_id = ?))",
+            variables: variables,
+            readsFrom: {db.payments},
+          )
+          .watchSingle()
+          .map((result) => (result.data['total'] as num).toDouble());
+    });
   }
 
   /// ✅ (2026-09-16) هوية مستلم الدفعة السحابية الثابتة.

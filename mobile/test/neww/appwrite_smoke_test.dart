@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -10,9 +10,9 @@ void main() {
       Platform.environment.containsKey('GITHUB_ACTIONS');
 
   test(
-    'AppwriteService.initialize completes and sets initialized=true',
+    'CloudflareService.initialize completes and sets initialized=true',
     () async {
-      final service = AppwriteService();
+      final service = CloudflareService();
       await service.initialize();
       final info = service.getProjectInfo();
       expect(info['initialized'], 'true');

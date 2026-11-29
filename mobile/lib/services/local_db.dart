@@ -9,7 +9,43 @@ import '../utils/weak_device_optimizer.dart';
 import 'app_db_connection_web.dart'
     if (dart.library.io) 'app_db_connection_io.dart';
 
+
 part 'local_db.g.dart';
+/// ✅ (migration 75) «وثيقة الربط والمزامنة الموحدة» §4.1 — فهارس روابط
+/// UUID المرجعية بصيغها الفعلية المطابقة لمخطط Drift الحالي.
+const List<String> kUuidLinkIndexStatements = [
+  'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid '
+      'ON expenses (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
+      'ON salary_withdrawals (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee '
+      'ON salary_withdrawals (employee_id)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
+      'ON salary_cycles (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
+      'ON salary_payments (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid '
+      'ON salary_carry_over_logs (employee_uuid)',
+];
+
+/// ✅ (migration 76) تنظيف عمود expense_kind من الترحيل 75 القديم.
+const List<String> kExpenseKindCleanupStatements = [
+  'DROP INDEX IF EXISTS idx_exp_kind_day',
+  "ALTER TABLE expenses DROP COLUMN expense_kind",
+];
+
+/// ✅ (migration 75) فهارس جدولي pending_links / orphan_quarantine.
+const List<String> kPendingLinksIndexStatements = [
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_parent '
+      'ON pending_links (parent_entity, parent_uuid) '
+      'WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved '
+      'ON pending_links (entity, local_uuid) '
+      'WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time '
+      'ON orphan_quarantine (quarantined_at)',
+];
+
 
 const String _dbFileName = 'marina_hotel.db';
 
@@ -494,6 +530,32 @@ class BlacklistEntries extends Table with SyncFields {
   ];
 }
 
+class Blacklist extends Table with SyncFields {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+  TextColumn get nationality => text().nullable()();
+  TextColumn get nationalId => text().nullable()();
+  TextColumn get phone => text().nullable()();
+  TextColumn get reason => text().nullable()();
+  TextColumn get notes => text().nullable()();
+  TextColumn get reportedBy => text().withDefault(const Constant('police'))();
+  BoolColumn get active => boolean().withDefault(const Constant(true))();
+  // ✅ override لـ SyncFields.createdAt (نفس النوع) — يبطل تحذير annotate_overrides.
+  @override
+  IntColumn get createdAt => integer()();
+
+  List<Index> get indexes => [
+    Index(
+      'idx_blacklist_name',
+      'CREATE INDEX idx_blacklist_name ON blacklist (name)',
+    ),
+    Index(
+      'idx_blacklist_active',
+      'CREATE INDEX idx_blacklist_active ON blacklist (active)',
+    ),
+  ];
+}
+
 @DataClassName('BookingNight')
 class BookingNights extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
@@ -841,6 +903,10 @@ class SalaryWithdrawals extends Table with SyncFields {
   IntColumn get expenseId => integer().nullable()();
   // Portable expense identity; expense_id remains a device-local link.
   TextColumn get expenseUuid => text().nullable()();
+
+  // ✅ (migration 76 — من فرع الأداء) اسم المستخدم الذي سجّل السحبة —
+  // للإسناد في التقارير. Nullable لأن السجلات القديمة بلا إسناد.
+  TextColumn get recorderName => text().nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -1319,12 +1385,111 @@ class SyncRemoteMeta extends Table {
   Set<Column> get primaryKey => {collection, docId};
 }
 
+
+/// ✅ (من فرع الأداء — جدول الروابط المعلقة) سجلات واردة تعذّر تطبيقها
+/// لغياب الأب (موظف/مصروف) — تُطبَّق تلقائياً عند وصول الأب.
+/// القواعد غير القابلة للتجاوز:
+/// - لا حذف نهائي لسجل مالي لأن أباه لم يصل بعد.
+/// - لا يُستعمل الرقم البعيد fallback لحل الهوية.
+/// - عند وصول الأب تُعاد المحاولة، ثم يُطبَّق السجل ويُحسم القيد.
+/// - سبب التعذر يُعرض في شاشة المزامنة/الصيانة.
+@DataClassName('PendingLinkRow')
+class PendingLinks extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// الجدول/الجدول السحابي الذي ينتمي إليه السجل غير المحلول
+  /// (expenses | salary_withdrawals | salary_cycles | salary_payments |
+  /// salary_carry_over_logs)
+  TextColumn get entity => text()();
+
+  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة
+  TextColumn get localUuid => text()();
+
+  /// نوع الأب الغائب (employees | expenses)
+  TextColumn get parentEntity => text()();
+
+  /// UUID الأب المنتظر (employeeUuid / expenseUuid) — nullable لأن سبب
+  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب.
+  TextColumn get parentUuid => text().nullable()();
+
+  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب
+  TextColumn get payloadJson => text()();
+
+  /// سبب التعذر — يُعرض في تقرير pending links
+  TextColumn get reason => text()();
+
+  /// عدد محاولات الحل وآخر محاولة
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  IntColumn get lastAttemptAt => integer().nullable()();
+
+  /// زمن الحل — NULL = ما زال معلقاً (قابل لإعادة المحاولة، لا يُحذف)
+  IntColumn get resolvedAt => integer().nullable()();
+
+  /// كيف حُلّ السجل (parent_arrived | applied_from_payload) — تشخيص فقط
+  TextColumn get resolvedHow => text().nullable()();
+
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {entity, localUuid},
+  ];
+
+  List<Index> get indexes => [
+    // إعادة المحاولة فور وصول الأب: كل السجلات المعلقة المنتظرة أباً معيناً
+    Index(
+      'idx_pending_links_parent',
+      'CREATE INDEX idx_pending_links_parent ON pending_links '
+          '(parent_entity, parent_uuid) WHERE resolved_at IS NULL',
+    ),
+    // تقرير الروابط المعلقة النشطة
+    Index(
+      'idx_pending_links_unresolved',
+      'CREATE INDEX idx_pending_links_unresolved ON pending_links '
+          '(entity, local_uuid) WHERE resolved_at IS NULL',
+    ),
+  ];
+}
+
+class OrphanQuarantine extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// الكولكشن الأصلي للسجل المحجور
+  TextColumn get entity => text()();
+
+  /// localUuid للسجل إن وُجد — قد يغيب تماماً في payloads تالفة
+  TextColumn get localUuid => text().nullable()();
+
+  /// الـ payload الكامل كما ورد (JSON) — محفوظ دائماً، لا حذف أبداً
+  TextColumn get payloadJson => text()();
+
+  /// سبب الحجر (بلا employee_uuid، مرجع أب غير موجود بلا بديل موثوق...)
+  TextColumn get reason => text()();
+
+  IntColumn get quarantinedAt => integer()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {entity, localUuid},
+  ];
+
+  List<Index> get indexes => [
+    Index(
+      'idx_orphan_quarantine_time',
+      'CREATE INDEX idx_orphan_quarantine_time ON orphan_quarantine '
+          '(quarantined_at)',
+    ),
+  ];
+}
+
 @DriftDatabase(
   tables: [
     Rooms,
     Bookings,
     BookingNotes,
     ShiftNotes,
+    Blacklist,
     BlacklistEntries,
     CustomListItems,
     Employees,
@@ -1358,6 +1523,8 @@ class SyncRemoteMeta extends Table {
     Devices,
     AncestorCache,
     SyncRemoteMeta,
+    PendingLinks,
+    OrphanQuarantine,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -1367,12 +1534,26 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : this._internal(executor);
 
   @override
-  int get schemaVersion => 75;
+  int get schemaVersion => 76;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // ✅ (migration 75) فهارس روابط UUID — IF NOT EXISTS على كل فتح.
+      for (final ddl in kUuidLinkIndexStatements) {
+        await customStatement(ddl);
+      }
+      for (final ddl in kPendingLinksIndexStatements) {
+        await customStatement(ddl);
+      }
+      for (final ddl in kExpenseKindCleanupStatements) {
+        try {
+          await customStatement(ddl);
+        } catch (_) {
+          // العمود/الفهرس غير موجودين أصلاً — لا شيء للتنظيف.
+        }
+      }
       // تحسينات الأداء: WAL mode للقراءة والكتابة المتوازية
       await customStatement('PRAGMA journal_mode = WAL');
       await customStatement('PRAGMA synchronous = NORMAL');
@@ -1433,7 +1614,7 @@ class AppDatabase extends _$AppDatabase {
       // migration-only creation below does not run during Drift onCreate.
       try {
         await customStatement(
-          'CREATE UNIQUE INDEX IF NOT EXISTS idx_salary_withdrawals_active_expense '
+          'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
           'ON salary_withdrawals(expense_uuid) '
           'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
         );
@@ -1441,12 +1622,75 @@ class AppDatabase extends _$AppDatabase {
         // Existing duplicate links remain intact and are reported by the
         // Cloudflare preflight; never make opening the local DB destructive.
         developer.log(
-          'beforeOpen: idx_salary_withdrawals_active_expense skipped: $e',
+          'beforeOpen: ux_salary_withdrawals_expense_uuid_active skipped: $e',
           name: 'db.migration',
         );
       }
     },
     onUpgrade: (m, from, to) async {
+      // ✅ Migration 76 (من فرع الأداء): عمود إسناد المسجّل في سحوبات
+      // الرواتب + جدول الروابط المعلقة (pending_links). إضافات آمنة
+      // للتكرار — try/catch لكل عبارة.
+      if (from < 76) {
+        try {
+          await m.database.customStatement(
+            'ALTER TABLE salary_withdrawals ADD COLUMN recorder_name TEXT',
+          );
+        } catch (e) {
+          developer.log(
+            'Migration 76: recorder_name already exists: $e',
+            name: 'db.migration',
+          );
+        }
+        try {
+          await m.database.customStatement('''
+            CREATE TABLE IF NOT EXISTS pending_links (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              entity TEXT NOT NULL,
+              local_uuid TEXT NOT NULL,
+              parent_entity TEXT NOT NULL,
+              parent_uuid TEXT,
+              payload_json TEXT NOT NULL,
+              reason TEXT NOT NULL,
+              attempts INTEGER NOT NULL DEFAULT 0,
+              last_attempt_at INTEGER,
+              resolved_at INTEGER,
+              resolved_how TEXT,
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL
+            )
+          ''');
+        } catch (e) {
+          developer.log(
+            'Migration 76: pending_links creation skipped: $e',
+            name: 'db.migration',
+          );
+        }
+        try {
+          await m.database.customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_links_identity '
+            'ON pending_links (entity, local_uuid)',
+          );
+          await m.database.customStatement('''
+            CREATE TABLE IF NOT EXISTS orphan_quarantine (
+              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              entity TEXT NOT NULL,
+              local_uuid TEXT,
+              payload_json TEXT NOT NULL,
+              reason TEXT NOT NULL,
+              quarantined_at INTEGER NOT NULL
+            )
+          ''');
+          for (final ddl in kPendingLinksIndexStatements) {
+            await m.database.customStatement(ddl);
+          }
+        } catch (e) {
+          developer.log(
+            'Migration 76: idx_pending_links_identity skipped: $e',
+            name: 'db.migration',
+          );
+        }
+      }
       // Migration 75: تاريخ الدخول للسجلات الجديدة فقط. لا تتم تعبئة
       // السجلات الموجودة حتى تبقى مستثناة من التاريخ في تقرير PDF.
       if (from < 75) {
@@ -1491,13 +1735,13 @@ class AppDatabase extends _$AppDatabase {
         }
         try {
           await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_salary_withdrawals_active_expense '
+            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
             'ON salary_withdrawals(expense_uuid) '
             'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
           );
         } catch (e) {
           developer.log(
-            'Migration 71: idx_salary_withdrawals_active_expense skipped: $e',
+            'Migration 71: ux_salary_withdrawals_expense_uuid_active skipped: $e',
             name: 'db.migration',
           );
         }
@@ -1505,13 +1749,13 @@ class AppDatabase extends _$AppDatabase {
       if (from < 72) {
         try {
           await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_salary_withdrawals_active_expense '
+            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
             'ON salary_withdrawals(expense_uuid) '
             'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
           );
         } catch (e) {
           developer.log(
-            'Migration 72: idx_salary_withdrawals_active_expense skipped: $e',
+            'Migration 72: ux_salary_withdrawals_expense_uuid_active skipped: $e',
             name: 'db.migration',
           );
         }

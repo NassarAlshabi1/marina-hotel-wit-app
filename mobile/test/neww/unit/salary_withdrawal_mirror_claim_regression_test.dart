@@ -34,17 +34,17 @@
 
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/appwrite_logger.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -176,7 +176,7 @@ void main() {
         );
   }
 
-  models.Document withdrawalDoc({
+  CloudflareDocument withdrawalDoc({
     required String uuid,
     String employeeUuid = 'emp-a',
     double amount = 3000,
@@ -184,7 +184,7 @@ void main() {
     String? expenseUuid,
     int? expenseId,
   }) {
-    return models.Document(
+    return CloudflareDocument(
       $id: uuid,
       $sequence: 1,
       $collectionId: 'salary_withdrawals',
@@ -216,7 +216,7 @@ void main() {
           .getSingleOrNull();
 
   AppwriteSyncManager newManager() =>
-      AppwriteSyncManager(appwriteService: AppwriteService(), database: db);
+      AppwriteSyncManager(appwriteService: CloudflareService(), database: db);
 
   test(
     'ت1: المصروف يعلن ملكية السحبة القائمة → القادم يُكتب بلا رابط ولا فشل',

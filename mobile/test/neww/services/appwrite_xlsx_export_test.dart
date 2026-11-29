@@ -4,13 +4,13 @@
 // حقن دالة سحب وهمية ثم توليد ملف حقيقي وقراءته والتحقق من محتواه.
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:excel/excel.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_xlsx_export_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_xlsx_export_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-models.Document _doc(String id, {Map<String, dynamic> data = const {}}) {
-  return models.Document(
+CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
+  return CloudflareDocument(
     $id: id,
     $sequence: 1,
     $collectionId: 'test_collection',
@@ -45,7 +45,7 @@ num _cellNumber(Data? cell) {
 }
 
 void main() {
-  group('AppwriteXlsxExportService.buildTable', () {
+  group('CloudflareXlsxExportService.buildTable', () {
     test('أعمدة النظام أولاً ثم اتحاد حقول البيانات بترتيب الثبات', () {
       final docs = [
         _doc(
@@ -60,7 +60,7 @@ void main() {
         _doc('b', data: {'name': 'غرفة 2', 'extra': true}),
       ];
 
-      final table = AppwriteXlsxExportService.buildTable(docs);
+      final table = CloudflareXlsxExportService.buildTable(docs);
 
       expect(table.columns, const [
         '\$id',
@@ -79,21 +79,21 @@ void main() {
 
     test('convertValue يحوّل الأنواع بشكل صحيح', () {
       final dt = DateTime.parse('2026-09-14T10:30:00');
-      expect(AppwriteXlsxExportService.convertValue(dt), '2026-09-14 10:30:00');
-      expect(AppwriteXlsxExportService.convertValue({'x': 1}), '{"x":1}');
-      expect(AppwriteXlsxExportService.convertValue(null), isNull);
-      expect(AppwriteXlsxExportService.convertValue(42), 42);
-      expect(AppwriteXlsxExportService.convertValue(1.5), 1.5);
-      expect(AppwriteXlsxExportService.convertValue('نص'), 'نص');
+      expect(CloudflareXlsxExportService.convertValue(dt), '2026-09-14 10:30:00');
+      expect(CloudflareXlsxExportService.convertValue({'x': 1}), '{"x":1}');
+      expect(CloudflareXlsxExportService.convertValue(null), isNull);
+      expect(CloudflareXlsxExportService.convertValue(42), 42);
+      expect(CloudflareXlsxExportService.convertValue(1.5), 1.5);
+      expect(CloudflareXlsxExportService.convertValue('نص'), 'نص');
     });
 
     test('جدول فارغ يعطي صفوفاً صفرية', () {
-      final table = AppwriteXlsxExportService.buildTable(const []);
+      final table = CloudflareXlsxExportService.buildTable(const []);
       expect(table.rows, isEmpty);
     });
   });
 
-  group('AppwriteXlsxExportService.export', () {
+  group('CloudflareXlsxExportService.export', () {
     late Directory tempDir;
 
     setUp(() async {
@@ -108,7 +108,7 @@ void main() {
 
     test('ينتج ملف XLSX صالحاً بأوراق عربية RTL وورقة ملخص', () async {
       final fetchCalls = <String>[];
-      final service = AppwriteXlsxExportService(
+      final service = CloudflareXlsxExportService(
         fetcher: (collectionId) async {
           fetchCalls.add(collectionId);
           if (collectionId == 'rooms') {

@@ -4,8 +4,8 @@ library marina_hotel_mobile.test.delete_404_handling_test;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
-import 'package:marina_hotel_mobile/services/appwrite_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
 
 /// اختبار معالجة خطأ 404 في عملية الحذف
 /// ملاحظة: هذه اختبارات تكاملية تحتاج اتصال حقيقي بـ Appwrite.
@@ -22,15 +22,15 @@ void main() {
       Platform.environment.containsKey('CI') ||
       Platform.environment.containsKey('GITHUB_ACTIONS');
   final integrationEnabled =
-      Platform.environment['RUN_APPWRITE_INTEGRATION'] == '1';
+      Platform.environment['RUN_CLOUDFLARE_INTEGRATION'] == '1';
 
   group(
     'Delete 404 Handling Tests',
     () {
-      late AppwriteService appwriteService;
+      late CloudflareService appwriteService;
 
       setUp(() async {
-        appwriteService = AppwriteService();
+        appwriteService = CloudflareService();
         await appwriteService.initialize();
       });
 
@@ -41,7 +41,7 @@ void main() {
 
           await expectLater(
             appwriteService.deleteDocument(
-              collectionId: AppwriteConfig.roomsCollectionId,
+              collectionId: CloudflareAppConfig.roomsCollectionId,
               documentId: fakeDocumentId,
             ),
             completes,

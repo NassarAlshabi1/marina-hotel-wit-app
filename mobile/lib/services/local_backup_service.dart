@@ -1227,7 +1227,7 @@ class LocalBackupService {
     // ينتج نسخ .db خام بدلاً من JSON المضغوط.
     return BackupFormat.values.firstWhere(
       (format) => format.name == raw,
-      orElse: () => BackupFormat.json,
+      orElse: () => BackupFormat.sqlite,
     );
   }
 
