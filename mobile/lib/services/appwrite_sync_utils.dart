@@ -11,6 +11,38 @@ class AppwriteSyncUtils {
   // 🔒 ملاحظة أمنية: لا تُضِف 'api_key' هنا — رفعه للسحابة يُخزّن مفتاح الوصول
   //    داخل النظام الذي يحميه (ثغرة أمنية). ولا 'appwrite_log_level' (إعداد محلي).
   // ══════════════════════════════════════════════════════════════════════════
+  /// يقبل deviceId كمعرّف نصي فقط؛ لا يحوّل Map/JSON object إلى نص كما
+  /// نفعل عمداً مع الحقول النصية التي تحمل JSON مثل vectorClock.
+  static String? normalizeDeviceId(dynamic value) {
+    if (value is! String) return null;
+    final normalized = value.trim();
+    if (normalized.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(normalized);
+      if (decoded is Map || decoded is List) return null;
+    } on FormatException {
+      // معرفات الأجهزة العادية ليست JSON.
+    }
+    return normalized;
+  }
+
+  /// يملأ معرّف الجهاز الفارغ أو غير الصالح بمعرّف فعّال عند توفره.
+  static Map<String, dynamic> normalizeDeviceIdInPayload(
+    Map<String, dynamic> payload, {
+    String? fallbackDeviceId,
+  }) {
+    final normalized = Map<String, dynamic>.from(payload);
+    final deviceId =
+        normalizeDeviceId(normalized['deviceId']) ??
+        normalizeDeviceId(fallbackDeviceId);
+    if (deviceId == null) {
+      normalized.remove('deviceId');
+    } else {
+      normalized['deviceId'] = deviceId;
+    }
+    return normalized;
+  }
+
   static const List<String> appSettingsConfigKeys = [
     'wa_api_type',
     'wa_api_base_url',
@@ -1848,13 +1880,14 @@ class AppwriteSyncUtils {
     String collectionId,
     Map<String, dynamic> payload,
   ) {
+    final safePayload = normalizeDeviceIdInPayload(payload);
     final schema = collectionSchema[collectionId];
     if (schema == null) {
       // fallback to old behavior for backward compatibility
       final validFields = validFieldsPerCollection[collectionId];
-      if (validFields == null) return payload;
+      if (validFields == null) return safePayload;
       final result = <String, dynamic>{};
-      for (final entry in payload.entries) {
+      for (final entry in safePayload.entries) {
         if (validFields.contains(entry.key)) {
           result[entry.key] = entry.value;
         }
@@ -1862,7 +1895,7 @@ class AppwriteSyncUtils {
       return result;
     }
 
-    final normalizedPayload = normalizeVectorClockInPayload(payload);
+    final normalizedPayload = normalizeVectorClockInPayload(safePayload);
     final result = <String, dynamic>{};
     final stringLimits = maxStringLengthPerCollection[collectionId] ?? const {};
     for (final entry in normalizedPayload.entries) {

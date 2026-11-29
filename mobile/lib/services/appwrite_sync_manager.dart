@@ -34,6 +34,7 @@ import 'appwrite_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'hotel_day_key_fix_service.dart';
 import 'crashlytics_service.dart';
+import 'device_identity.dart';
 import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -514,7 +515,10 @@ class AppwriteSyncManager {
       await prefs.setString('appwrite_device_local_uuid', _deviceLocalUuid!);
     }
     AppwriteSyncManager.updateStaticDeviceId(
-      _currentDeviceId ?? _deviceLocalUuid,
+      AppwriteDeviceIdentity.fromIds(
+        appwriteDeviceId: _currentDeviceId,
+        localDeviceId: _deviceLocalUuid,
+      ),
     );
     // ✅ propagate the real deviceId now that it is known
     _pullService?.setAncestorCacheDao(
@@ -3733,14 +3737,16 @@ class AppwriteSyncManager {
     // بدون هذا، يبقى vectorClock دائماً '{}' على Appwrite Cloud
     // مما يُعطل كشف التعارضات المتزامنة تماماً (يصبح النظام LWW فقط).
     String? _oldVcStr;
-    if (entry.op != 'delete' &&
-        _currentDeviceId != null &&
-        _currentDeviceId!.isNotEmpty) {
+    final vectorClockDeviceId = AppwriteDeviceIdentity.fromIds(
+      appwriteDeviceId: _currentDeviceId,
+      localDeviceId: _deviceLocalUuid,
+    );
+    if (entry.op != 'delete' && vectorClockDeviceId != null) {
       _oldVcStr = await _readVectorClock(entry.entity, entry.localUuid);
       await _bumpVectorClockBeforePush(
         entry.entity,
         entry.localUuid,
-        _currentDeviceId!,
+        vectorClockDeviceId,
       );
     }
 
@@ -3890,7 +3896,18 @@ class AppwriteSyncManager {
     String collectionId,
     Map<String, dynamic> payload,
   ) {
-    return AppwriteSyncUtils.filterPayloadForCollection(collectionId, payload);
+    final deviceId = AppwriteDeviceIdentity.fromIds(
+      appwriteDeviceId: _currentDeviceId,
+      localDeviceId: _deviceLocalUuid,
+    );
+    final normalized = AppwriteSyncUtils.normalizeDeviceIdInPayload(
+      payload,
+      fallbackDeviceId: deviceId,
+    );
+    return AppwriteSyncUtils.filterPayloadForCollection(
+      collectionId,
+      normalized,
+    );
   }
 
   /// ✅ P0-5: القفل التفاؤلي (OCC) لكل الكيانات — واجهة مختصرة تستخدم
@@ -9639,13 +9656,12 @@ class AppwriteSyncManager {
 
   /// تحديث الـ static deviceId — يُستدعى عند تسجيل الجهاز أو تهيئة المزامنة
   static void updateStaticDeviceId(String? id) {
-    _staticDeviceId = id;
+    _staticDeviceId = AppwriteDeviceIdentity.normalize(id);
   }
 
   /// ✅ معرف الجهاز المحلي من SharedPreferences (fallback إذا لم يُسجَّل في Appwrite)
   Future<String?> _getLocalDeviceId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_delta_device_id');
+    return AppwriteDeviceIdentity.resolve();
   }
 
   // ---------------------------------------------------------------------------
@@ -11439,8 +11455,7 @@ class AppwriteSyncManager {
   }
 
   Future<String> _getDeviceIdForPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_delta_device_id') ?? 'default';
+    return await AppwriteDeviceIdentity.resolve() ?? 'default';
   }
 
   /// مزامنة إعدادات المراسلة (واتساب + تلجرام) من Appwrite → SharedPreferences

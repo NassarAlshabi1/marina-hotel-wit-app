@@ -7,9 +7,6 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/backup_provider.dart';
 import '../../services/google_drive_backup_service.dart';
-import '../../services/local_db.dart';
-import '../../services/restore_fix_service.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/theme.dart';
 import 'backup/widgets/restart_required_dialog.dart';
 import 'google_drive_logs_screen.dart';
@@ -629,49 +626,21 @@ class _GoogleDriveBackupContentState
   }
 
   Future<void> _restoreDbBackup(String fileId) async {
-    final notifier = ref.read(backupStatusProvider.notifier);
-    try {
-      notifier.setStatus(BackupStatus.downloading, 'جاري تنزيل نسخة .db...');
+    await ref
+        .read(backupStatusProvider.notifier)
+        .restoreGoogleDriveDbBackup(fileId);
+    if (!mounted) return;
 
-      final service = ref.read(googleDriveBackupServiceProvider);
-      await service.restoreDbBackup(fileId);
-
-      if (!mounted) return;
-      notifier.setStatus(
-        BackupStatus.restoring,
-        'جاري فحص وإصلاح البيانات بعد الاستعادة...',
-      );
-
-      // مسار SQLite يستبدل ملف القاعدة مباشرة، لذلك يحتاج إلى نفس
-      // post-restore fix الموجود في مسار JSON لإعادة ربط العلاقات وتحديث
-      // القيم المشتقة بعد إعادة فتح DatabaseManager.
-      final fixReport = await RestoreFixService(
-        DatabaseManager.instance,
-      ).runAutoFixAfterRestore();
-      if (!fixReport.success) {
-        dlog(
-          () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',
-        );
-      }
-
-      await notifier.updateDatabaseSize();
-      if (!mounted) return;
-      notifier.setStatus(
-        BackupStatus.success,
-        fixReport.success
-            ? 'تمت استعادة قاعدة البيانات وإصلاحها بنجاح'
-            : 'تمت الاستعادة، لكن يلزم فحص الإصلاحات يدوياً',
-      );
-      // استبدال ملف القاعدة يُغلق الاتصال الذي ما زالت المزوّدات
-      // وخدمات المزامنة تحتفظ به؛ لا يُحمَّل الملف المستعاد بأمان إلا بعد
-      // إعادة تشغيل التطبيق.
+    final restoreState = ref.read(backupStatusProvider);
+    if (restoreState.restartRequired) {
       await showRestartRequiredDialog(context);
-    } catch (e) {
-      if (!mounted) return;
+    } else if (restoreState.status == BackupStatus.error) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ خطأ: $e'), backgroundColor: Colors.red),
+        SnackBar(
+          content: Text(restoreState.message ?? 'فشل استعادة قاعدة البيانات'),
+          backgroundColor: Colors.red,
+        ),
       );
-      notifier.setStatus(BackupStatus.error, 'فشل الاستعادة: $e');
     }
   }
 

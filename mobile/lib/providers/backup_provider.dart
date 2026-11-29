@@ -592,6 +592,50 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
     }
   }
 
+  /// استعادة نسخة SQLite من Google Drive ثم فحص البيانات بعد الاستبدال.
+  Future<void> restoreGoogleDriveDbBackup(String fileId) async {
+    try {
+      state = state.copyWith(
+        status: BackupStatus.downloading,
+        message: 'جاري تنزيل نسخة .db...',
+        progress: 0.0,
+      );
+
+      await _backupService.restoreDbBackup(fileId);
+
+      state = state.copyWith(
+        status: BackupStatus.restoring,
+        message: 'جاري فحص وإصلاح البيانات بعد الاستعادة...',
+        progress: 0.8,
+      );
+
+      final fixReport = await RestoreFixService(
+        DatabaseManager.instance,
+      ).runAutoFixAfterRestore();
+      if (!fixReport.success) {
+        dlog(
+          () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',
+        );
+      }
+
+      await updateDatabaseSize();
+      state = state.copyWith(
+        status: BackupStatus.success,
+        message: fixReport.success
+            ? 'تمت استعادة قاعدة البيانات وإصلاحها بنجاح'
+            : 'تمت الاستعادة، لكن يلزم فحص الإصلاحات يدوياً',
+        progress: 1.0,
+        restartRequired: true,
+      );
+    } catch (e) {
+      dlog(() => '❌ فشل استعادة نسخة Google Drive .db: $e');
+      state = state.copyWith(
+        status: BackupStatus.error,
+        message: 'فشل الاستعادة: $e',
+      );
+    }
+  }
+
   /// استعادة من نسخة احتياطية
   Future<void> restoreFromBackup(String fileId) async {
     if (!state.isSignedIn) {

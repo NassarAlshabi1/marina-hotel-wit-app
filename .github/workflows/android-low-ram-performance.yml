@@ -17,10 +17,9 @@
 #                                    21 Upload EVERYTHING
 #
 #  ✅ إصلاح العيب القاتل من التشغيل السابق:
-#  «Login credentials missing → Navigation skipped → Dashboard لم
-#  يُختبر» — الدخول الآن فعلي: MARINA_TEST_EMAIL/MARINA_TEST_PASSWORD
-#  من GitHub Secrets، مع رجوع آمن للحساب المحلي admin/admin فيعمل
-#  التنقل دائماً. لا كلمة مرور داخل المستودع إطلاقاً.
+#  يُستخدم حساب CI محلي محدود الصلاحيات فقط عند بناء هذا الـAPK مع
+#  MARINA_LOW_RAM_PERF_TEST=true؛ لا يظهر في البناء العادي ولا يتجاوز
+#  شاشة الدخول. أسرار الاختبار تُستخدم فقط إذا وُجد البريد وكلمة المرور معاً.
 #
 #  البوابات مُعايَرة على baseline التشغيل المرجعي e6e6daa (ليست
 #  أرقاماً عشوائية) — التفاصيل في scripts/android_perf_gate.py.
@@ -124,6 +123,12 @@ jobs:
       - name: Static analysis (flutter analyze)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Verify low-RAM test account is compile-time gated
+        run: |
+          flutter test --reporter expanded test/services/low_ram_perf_auth_test.dart
+          flutter test --dart-define=MARINA_LOW_RAM_PERF_TEST=true \
+            --reporter expanded test/services/low_ram_perf_auth_test.dart
+
       # ─── 8) ضغط قاعدة البيانات: CRUD + معاملات + Outbox ────
       # pipefail ضروري — بدونه يأخذ الـ pipeline حالة خروج tee
       # (نجاح دائم) فيُبتَع فشل الاختبار صامتاً.
@@ -192,6 +197,7 @@ jobs:
           --split-debug-info=build/symbols
           --dart-define=BASE_API_URL=https://hotelmarina.com/MARINA_HOTEL_PORTABLE/api/v1
           --dart-define=MARINA_ENABLE_PERF_PROFILE=true
+          --dart-define=MARINA_LOW_RAM_PERF_TEST=true
         env:
           GRADLE_OPTS: "-Xmx6g -XX:MaxMetaspaceSize=1g -Dorg.gradle.daemon=false"
           JAVA_TOOL_OPTIONS: "-Xmx6g -XX:MaxMetaspaceSize=1g"
@@ -304,14 +310,13 @@ jobs:
       # ─── 12-18) حزمة القياس الكاملة على المحاكي ─────────────
       # التثبيت + دخول حقيقي + تنقل كل الشاشات + cold-start ×5 +
       # قياس الذاكرة/الإطارات + دورة الحياة + فحص Crash/ANR/OOM.
-      # بيانات الدخول من Secrets فقط (لا شيء في المستودع)؛ عند
-      # غيابها يُستخدم الحساب المحلي الثابت admin/admin فيعمل
-      # التنقل دائماً — لا عودة أبداً لعيب «navigation skipped».
+      # بيانات الدخول من Secrets عند توافر السرّين معاً؛ وإلا يستخدم
+      # حساب ci_perf المحلي المقيّد الذي ضُمّن في APK اختبار الأداء فقط.
       - name: Run 1GB performance measurement suite
         env:
-          MARINA_TEST_USERNAME: ${{ secrets.MARINA_TEST_EMAIL }}
-          MARINA_TEST_PASSWORD: ${{ secrets.MARINA_TEST_PASSWORD }}
-          MARINA_TEST_CRED_MODE: ${{ secrets.MARINA_TEST_EMAIL != '' && 'secrets' || 'local-fallback' }}
+          MARINA_TEST_USERNAME: ${{ secrets.MARINA_TEST_EMAIL != '' && secrets.MARINA_TEST_PASSWORD != '' && secrets.MARINA_TEST_EMAIL || '' }}
+          MARINA_TEST_PASSWORD: ${{ secrets.MARINA_TEST_EMAIL != '' && secrets.MARINA_TEST_PASSWORD != '' && secrets.MARINA_TEST_PASSWORD || '' }}
+          MARINA_TEST_CRED_MODE: ${{ secrets.MARINA_TEST_EMAIL != '' && secrets.MARINA_TEST_PASSWORD != '' && 'secrets' || 'local-fallback' }}
           LOW_RAM_ACTION_LOG: build/low-ram-performance/navigation_actions.log
           LOW_RAM_NAV_EVENTS_CSV: build/low-ram-performance/navigation_events.csv
         run: |
@@ -349,7 +354,7 @@ jobs:
         if: always()
         run: |
           cp /tmp/emulator.log build/low-ram-performance/emulator.log 2>/dev/null || true
-          CRED_MODE="${{ secrets.MARINA_TEST_EMAIL != '' && 'secrets' || 'local-fallback' }}"
+          CRED_MODE="${{ secrets.MARINA_TEST_EMAIL != '' && secrets.MARINA_TEST_PASSWORD != '' && 'secrets' || 'local-fallback' }}"
           APK_ARGS=""
           [ -n "${{ steps.apkinfo.outputs.apk_arm64_mb }}" ] \
             && APK_ARGS="$APK_ARGS --apk-arm64-mb ${{ steps.apkinfo.outputs.apk_arm64_mb }}"

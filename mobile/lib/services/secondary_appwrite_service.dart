@@ -10,6 +10,7 @@ import 'appwrite_config.dart';
 import 'appwrite_logger.dart';
 import 'appwrite_network_helper.dart';
 import 'appwrite_sync_utils.dart';
+import 'device_identity.dart';
 import 'local_db.dart';
 import 'secondary_appwrite_config.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
@@ -603,7 +604,7 @@ class SecondaryAppwriteService {
   Future<Map<String, dynamic>> _appSettingsToMap() async {
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final deviceId = prefs.getString('appwrite_delta_device_id') ?? 'default';
+    final deviceId = await AppwriteDeviceIdentity.resolve() ?? 'default';
 
     final map = <String, dynamic>{
       'localUuid': 'whatsapp_settings',
