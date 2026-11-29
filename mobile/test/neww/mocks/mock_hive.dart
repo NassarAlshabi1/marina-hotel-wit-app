@@ -21,9 +21,7 @@ class MockHiveBox<T> {
 
   Future<void> putAll(Map<String, T> entries) async {
     _data.addAll(entries);
-    for (final key in entries.keys) {
-      _changeController.add(key);
-    }
+    entries.keys.forEach(_changeController.add);
   }
 
   Future<void> delete(String key) async {
@@ -32,9 +30,7 @@ class MockHiveBox<T> {
   }
 
   Future<void> deleteAll(Iterable<String> keys) async {
-    for (final key in keys) {
-      _data.remove(key);
-    }
+    keys.forEach(_data.remove);
     _changeController.add('batch_delete');
   }
 
@@ -116,10 +112,10 @@ class MockHive {
 
   void reset() {
     for (final box in _boxes.values) {
-      box.close();
+      unawaited(box.close());
     }
     for (final box in _lazyBoxes.values) {
-      box.close();
+      unawaited(box.close());
     }
     _boxes.clear();
     _lazyBoxes.clear();

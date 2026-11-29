@@ -121,10 +121,14 @@ void main() {
               ))
               .getSingle();
       expect(conflict.resolution, isEmpty);
-      expect(jsonDecode(conflict.localPayload)['localUuid'], localUuid);
-      expect(jsonDecode(conflict.localPayload)['status'], 'checked_in');
-      expect(jsonDecode(conflict.remotePayload)['localUuid'], localUuid);
-      expect(jsonDecode(conflict.remotePayload)['roomNumber'], '102');
+      final localPayload =
+          jsonDecode(conflict.localPayload) as Map<String, dynamic>;
+      final remotePayload =
+          jsonDecode(conflict.remotePayload) as Map<String, dynamic>;
+      expect(localPayload['localUuid'], localUuid);
+      expect(localPayload['status'], 'checked_in');
+      expect(remotePayload['localUuid'], localUuid);
+      expect(remotePayload['roomNumber'], '102');
     });
 
     test('26. ancestor + تعديلات مستقلة → دمج محافظ ورفع لاحق', () async {
@@ -176,7 +180,7 @@ void main() {
               ))
               .getSingle();
       expect(
-        jsonDecode(conflict.resolution)['type'],
+        (jsonDecode(conflict.resolution) as Map<String, dynamic>)['type'],
         'automatic_three_way_merge',
       );
     });

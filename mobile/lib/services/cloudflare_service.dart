@@ -1588,8 +1588,9 @@ class CloudflareService {
 
   /// اختبار شامل للاتصال (قراءة فقط - لا يعتمد على كتابة المستندات)
   Future<Map<String, dynamic>> fullConnectionTest() async {
+    final testsMap = <String, dynamic>{};
     final results = <String, dynamic>{
-      'tests': <String, dynamic>{},
+      'tests': testsMap,
       'overall_success': false,
     };
 
@@ -1608,10 +1609,10 @@ class CloudflareService {
           operationName: 'listDocuments(rooms)',
           timeout: const Duration(seconds: 10),
         );
-        results['tests']['rooms'] = true;
+        testsMap['rooms'] = true;
       } catch (e) {
-        results['tests']['rooms'] = false;
-        results['tests']['rooms_error'] = e.toString();
+        testsMap['rooms'] = false;
+        testsMap['rooms_error'] = e.toString();
       }
 
       // 2. اختبار القراءة من bookings
@@ -1626,10 +1627,10 @@ class CloudflareService {
           operationName: 'listDocuments(bookings)',
           timeout: const Duration(seconds: 5),
         );
-        results['tests']['bookings'] = true;
+        testsMap['bookings'] = true;
       } catch (e) {
-        results['tests']['bookings'] = false;
-        results['tests']['bookings_error'] = e.toString();
+        testsMap['bookings'] = false;
+        testsMap['bookings_error'] = e.toString();
       }
 
       // 3. اختبار القراءة من devices
@@ -1644,16 +1645,15 @@ class CloudflareService {
           operationName: 'listDocuments(devices)',
           timeout: const Duration(seconds: 5),
         );
-        results['tests']['devices'] = true;
+        testsMap['devices'] = true;
       } catch (e) {
-        results['tests']['devices'] = false;
-        results['tests']['devices_error'] = e.toString();
+        testsMap['devices'] = false;
+        testsMap['devices_error'] = e.toString();
       }
 
       // حساب الحالة النهائية - ping يعتمد على rooms فقط
-      final tests = results['tests'] as Map<String, dynamic>;
-      results['overall_success'] = tests['rooms'] == true;
-      results['tests']['ping'] = tests['rooms'];
+      results['overall_success'] = testsMap['rooms'] == true;
+      testsMap['ping'] = testsMap['rooms'];
 
       if (results['overall_success'] == true) {
         _logger.info('Full connection test passed', tag: 'CONNECTION_TEST');
@@ -1688,8 +1688,9 @@ class CloudflareService {
     required String databaseId,
     required String apiKey,
   }) async {
+    final testsMap = <String, dynamic>{};
     final results = <String, dynamic>{
-      'tests': <String, dynamic>{},
+      'tests': testsMap,
       'overall_success': false,
     };
 
@@ -1712,13 +1713,13 @@ class CloudflareService {
           )
           .timeout(const Duration(seconds: 10));
 
-      results['tests']['rooms'] = true;
-      results['tests']['ping'] = true;
+      testsMap['rooms'] = true;
+      testsMap['ping'] = true;
       results['overall_success'] = true;
       return results;
     } catch (e) {
-      results['tests']['rooms'] = false;
-      results['tests']['ping'] = false;
+      testsMap['rooms'] = false;
+      testsMap['ping'] = false;
       results['error'] = e.toString();
       return results;
     }

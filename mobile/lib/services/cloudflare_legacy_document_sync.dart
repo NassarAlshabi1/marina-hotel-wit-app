@@ -31,7 +31,6 @@ import 'appwrite_logger.dart';
 import 'appwrite_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'cloudflare_app_config.dart';
-import 'cloudflare_error_handler.dart';
 import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
 import 'cloudflare_sync_manager.dart';
@@ -45,17 +44,14 @@ import 'repositories/rooms_repository.dart';
 import 'sync/payload_mapper.dart';
 import 'sync_constants.dart';
 import 'sync_core/pending_links_service.dart';
-import 'sync_core/sync_checkpoint_store.dart';
 import 'sync_core/sync_pull_service.dart';
-import 'sync_core/unified_pull_engine.dart';
-import 'sync_enums.dart';
 
 /// محرك مزامنة المستندات القديم — يُطبَّق على CloudflareSyncManager.
 mixin CloudflareLegacyDocumentSync {
   // ─── حالة المحرك (تُهيأ عبر legacyInit) ───
   CloudflareService legacyCloudService = CloudflareService();
-  AppDatabase? _legacyDb;
-  AppDatabase get database => _legacyDb!;
+  late AppDatabase _legacyDb;
+  AppDatabase get database => _legacyDb;
   set database(AppDatabase db) => _legacyDb = db;
   late OutboxDao legacyOutboxDao;
   late AncestorCacheDao _ancestorCacheDao;
@@ -64,26 +60,16 @@ mixin CloudflareLegacyDocumentSync {
   late AdapterRegistry _adapterRegistry;
 
   final _logger = AppwriteLogger();
-  final _errorHandler = CloudflareErrorHandler();
   SyncPullService? _pullService;
-  late SyncCheckpointStore _checkpointStore;
-  late UnifiedPullEngine _unifiedPull;
   late PendingLinksService _legacyPendingLinks;
   bool _retryingPendingLinks = false;
   final PayloadMapper _payloadMapper = const PayloadMapper();
-
-  final double _adaptiveBatchSize = 20;
-  final SyncStatus _legacyCurrentStatus = SyncStatus.idle;
-  final int _lastPullRecords = 0;
-  DateTime? _lastPullAt;
 
   /// ✅ (مطابقة بيانات المزامنة 2026-11-29) هوية الجهاز لمحرك السحب —
   /// تُضبط عبر [legacyBindDeviceIdentity] من `cf_device_id` (المصدر القانوني
   /// الذي يقرأه ويكتبه CloudflareSyncManager._initializeInternal).
   String? _currentDeviceId;
   int? _maxUpdatedAtInPull;
-
-  final _syncController = StreamController<SyncStatus>.broadcast();
 
   /// طابور محلي لسحوبات رواتب يتيمة الموظف — يحفظ payloads تعذّر
   /// تطبيقها لغياب الموظف ليُعاد تطبيقها فور توفّره.
@@ -119,25 +105,19 @@ mixin CloudflareLegacyDocumentSync {
         deviceId:
             _currentDeviceId ?? CloudflareSyncManager.currentDeviceIdStatic,
       );
-      _checkpointStore = SyncCheckpointStore(db);
-      _unifiedPull = UnifiedPullEngine(
-        checkpoints: _checkpointStore,
-        pullService: _pullService!,
-      );
       _legacyPendingLinks = PendingLinksService(db);
     }
   }
 
   /// حمولة السحابة لسجل قائمة سوداء — يبني الشكل الكامل (ISO timestamps).
   Map<String, dynamic> _blacklistToRemote(BlacklistEntryRow item) {
-    final now = Time.nowEpoch();
     return <String, dynamic>{
       ...item.toJson(),
       'createdAtIso': DateTime.fromMillisecondsSinceEpoch(
-        (item.createdAt ?? now) * 1000,
+        item.createdAt * 1000,
       ).toIso8601String(),
       'updatedAtIso': DateTime.fromMillisecondsSinceEpoch(
-        (item.updatedAt ?? now) * 1000,
+        item.updatedAt * 1000,
       ).toIso8601String(),
       if (item.deletedAt != null)
         'deletedAtIso': DateTime.fromMillisecondsSinceEpoch(
@@ -184,20 +164,6 @@ mixin CloudflareLegacyDocumentSync {
       _ancestorCacheDao,
       deviceId: deviceId,
     );
-  }
-
-  Future<T> _timePhase<T>(
-    String name,
-    Future<T> Function() operation,
-    Map<String, int> phaseMs,
-  ) async {
-    final stopwatch = Stopwatch()..start();
-    try {
-      return await operation();
-    } finally {
-      stopwatch.stop();
-      phaseMs[name] = stopwatch.elapsedMilliseconds;
-    }
   }
 
   /// ✅ فحص: هل البيانات البعيدة أحدث من المحلية؟
@@ -3143,7 +3109,7 @@ mixin CloudflareLegacyDocumentSync {
           )
           .get();
 
-      final rowsByWithdrawal = <int, List<dynamic>>{};
+      final rowsByWithdrawal = <int, List<drift.QueryRow>>{};
       for (final row in rows) {
         rowsByWithdrawal.putIfAbsent(row.read<int>('wid'), () => []).add(row);
       }
@@ -3247,7 +3213,7 @@ mixin CloudflareLegacyDocumentSync {
           )
           .get();
 
-      final rowsByExpense = <int, List<dynamic>>{};
+      final rowsByExpense = <int, List<drift.QueryRow>>{};
       for (final row in rows) {
         rowsByExpense.putIfAbsent(row.read<int>('eid'), () => []).add(row);
       }
@@ -3303,8 +3269,7 @@ mixin CloudflareLegacyDocumentSync {
         // تبقى كما هي حتى تصل أدلة هوية فريدة.
         if (validCandidates.length != 1) continue;
         final row = validCandidates.single;
-        final resolved =
-            (row.read<String?>('candidate_w_uuid') as String? ?? '').trim();
+        final resolved = (row.read<String?>('candidate_w_uuid') ?? '').trim();
         if (resolved.isEmpty || _compactUuidToken(resolved) == currentCompact) {
           continue;
         }
@@ -3320,7 +3285,7 @@ mixin CloudflareLegacyDocumentSync {
           tag: 'SYNC_RELINK',
         );
         // دفع الإصلاح كتحديث للعملية نفسها دون تعديل employeeUuid.
-        final eUuid = row.read<String?>('e_uuid') as String?;
+        final eUuid = row.read<String?>('e_uuid');
         if (eUuid != null && eUuid.isNotEmpty) {
           try {
             final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -4001,8 +3966,8 @@ mixin CloudflareLegacyDocumentSync {
   ///   1. حالة محلية لكل uuid بدفعة **استعلام واحد** (`IN`).
   ///   2. فهرس حجوزات في الذاكرة (**استعلام واحد**) → resolveBooking O(1).
   ///   3. تصنيف في الذاكرة: skip (ليس أحدث) / apply / defer (FK مفقود)
-  ///      — بنفس [checkAndResolveConflict] (الـ localData يُبناء فقط عند
-  ///      احتمال تعارض VC فعلي، لا لكل سجل).
+  ///      — بنفس [SyncPullService.checkAndResolveConflict] (الـ localData
+  ///      يُبناء فقط عند احتمال تعارض VC فعلي، لا لكل سجل).
   ///   4. كتابة `db.batch` ذرّية بدفعات 250 (fallback صف-بصف عند فشل دفعة
   ///      — نفس نمط batchUpsertFromJson في BaseRepository).
   ///   5. إشعارات مجمّعة — كتابة disk واحدة للدفعة بدل كتابة لكل سجل.

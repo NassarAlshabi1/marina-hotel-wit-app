@@ -14,18 +14,12 @@ part 'local_db.g.dart';
 /// ✅ (migration 75) «وثيقة الربط والمزامنة الموحدة» §4.1 — فهارس روابط
 /// UUID المرجعية بصيغها الفعلية المطابقة لمخطط Drift الحالي.
 const List<String> kUuidLinkIndexStatements = [
-  'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid '
-      'ON expenses (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
-      'ON salary_withdrawals (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee '
-      'ON salary_withdrawals (employee_id)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
-      'ON salary_cycles (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
-      'ON salary_payments (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid '
-      'ON salary_carry_over_logs (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid ON expenses (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid ON salary_withdrawals (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee ON salary_withdrawals (employee_id)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid ON salary_cycles (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid ON salary_payments (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid ON salary_carry_over_logs (employee_uuid)',
 ];
 
 // ✅ (تصحيح نقل 2026-11-29) أُزيلت قائمة kExpenseKindCleanupStatements
@@ -35,14 +29,9 @@ const List<String> kUuidLinkIndexStatements = [
 
 /// ✅ (migration 75) فهارس جدولي pending_links / orphan_quarantine.
 const List<String> kPendingLinksIndexStatements = [
-  'CREATE INDEX IF NOT EXISTS idx_pending_links_parent '
-      'ON pending_links (parent_entity, parent_uuid) '
-      'WHERE resolved_at IS NULL',
-  'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved '
-      'ON pending_links (entity, local_uuid) '
-      'WHERE resolved_at IS NULL',
-  'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time '
-      'ON orphan_quarantine (quarantined_at)',
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_parent ON pending_links (parent_entity, parent_uuid) WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved ON pending_links (entity, local_uuid) WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time ON orphan_quarantine (quarantined_at)',
 ];
 
 const String _dbFileName = 'marina_hotel.db';

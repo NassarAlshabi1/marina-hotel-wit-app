@@ -433,8 +433,8 @@ class CloudflareDatabases {
 /// ✅ حساب المستخدم — مكافئ Appwrite\Account لمسار Cloudflare.
 /// مسار Cloudflare يدير التفضيلات عبر Worker؛ التحديث المحلي no-op.
 class Account {
-  Account(this._client);
-  final CloudflareClient _client;
+  // المُنشئ يقبل العميل لتوافق عقد Appwrite — المسار المحلي لا يستخدمه.
+  Account(CloudflareClient _);
 
   Future<void> updatePrefs({required Map<String, dynamic> prefs}) async {
     // prefs mirror handled server-side on the Cloudflare path.
@@ -459,8 +459,8 @@ class RealtimeSubscription {
 /// cloudflare_realtime_sync.dart (WebSocket على SyncLockDO). هذا الغلاف
 /// يحافظ على توافق شاشاتMessaging التي بُنيت على عقد Appwrite.
 class Realtime {
-  Realtime(this._client);
-  final CloudflareClient _client;
+  // المُنشئ يقبل العميل لتوافق عقد Appwrite — القناة الفعلية في ملف آخر.
+  Realtime(CloudflareClient _);
 
   RealtimeSubscription subscribe(List<String> channels) =>
       RealtimeSubscription(const Stream<dynamic>.empty());

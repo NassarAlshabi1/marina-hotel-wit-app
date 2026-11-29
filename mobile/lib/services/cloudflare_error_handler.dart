@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'appwrite_logger.dart';
@@ -237,47 +239,49 @@ class CloudflareErrorHandler {
 
   /// عرض Dialog للخطأ
   void showErrorDialog(BuildContext context, AppwriteError error) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              error.isRecoverable ? Icons.warning : Icons.error,
-              color: error.isRecoverable ? Colors.orange : Colors.red,
-            ),
-            const SizedBox(width: 8),
-            const Text('خطأ'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              error.message,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            if (error.details != null) ...[
-              const SizedBox(height: 12),
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                error.isRecoverable ? Icons.warning : Icons.error,
+                color: error.isRecoverable ? Colors.orange : Colors.red,
+              ),
+              const SizedBox(width: 8),
+              const Text('خطأ'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
               Text(
-                error.details!,
-                style: const TextStyle(fontSize: 14, color: Colors.grey),
+                error.message,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (error.details != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  error.details!,
+                  style: const TextStyle(fontSize: 14, color: Colors.grey),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                'الكود: ${error.code}',
+                style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ],
-            const SizedBox(height: 8),
-            Text(
-              'الكود: ${error.code}',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('حسناً'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('حسناً'),
-          ),
-        ],
       ),
     );
   }

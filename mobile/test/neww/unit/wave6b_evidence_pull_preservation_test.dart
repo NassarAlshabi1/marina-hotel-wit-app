@@ -12,6 +12,8 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
+import 'dart:async';
+
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +36,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     resolver = IdResolver(db);
     // Disable FK for field verification tests
-    db.customStatement('PRAGMA foreign_keys = OFF');
+    unawaited(db.customStatement('PRAGMA foreign_keys = OFF'));
   });
 
   tearDown(() async {

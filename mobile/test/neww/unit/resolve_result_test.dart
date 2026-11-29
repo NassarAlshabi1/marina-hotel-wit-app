@@ -7,7 +7,7 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
   group('ResolveResult — القيم الافتراضية', () {
     test('القيم الافتراضية كلها null أو false', () {
-      const result = ResolveResult();
+      const result = ResolveResult.empty;
       expect(result.bookingLocalId, isNull);
       expect(result.bookingUuidCache, isNull);
       expect(result.employeeLocalId, isNull);

@@ -657,20 +657,12 @@ class CloudflareD1Service {
     if (!_cancelled && errors.isEmpty && doneTables.isNotEmpty) {
       try {
         await executeStatements(const [
-          'CREATE TABLE IF NOT EXISTS app_backup_meta ('
-              'id INTEGER PRIMARY KEY CHECK (id = 1), '
-              'uploaded_at TEXT NOT NULL, '
-              'tables_count INTEGER NOT NULL, '
-              'rows_count INTEGER NOT NULL, '
-              'device_label TEXT)',
+          'CREATE TABLE IF NOT EXISTS app_backup_meta (id INTEGER PRIMARY KEY CHECK (id = 1), uploaded_at TEXT NOT NULL, tables_count INTEGER NOT NULL, rows_count INTEGER NOT NULL, device_label TEXT)',
         ]);
         final nowIso = DateTime.now().toUtc().toIso8601String();
         final label = _sqlLiteral(deviceLabel ?? '');
         await executeStatements([
-          'INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) '
-              "VALUES (1, '$nowIso', ${doneTables.length}, $rowsUploaded, $label) "
-              'ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, '
-              'tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label',
+          "INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) VALUES (1, '$nowIso', ${doneTables.length}, $rowsUploaded, $label) ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label",
         ]);
         callCount++;
       } on CloudflareD1Exception catch (e) {

@@ -32,13 +32,6 @@ class AuthLocalStore {
   final AuthAccountCache _accountCache;
   final CloudAccountsLoader? _cloudAccountsLoader;
 
-  /// ✅ نسخة آمنة في ذاكرة العمل — الافتراضي حين لا يُحقن مخزن مشفّر.
-  /// (النسخة السرّية على القرص تُدار على فرع perf عبر FlutterSecureStorage؛
-  /// مسار Cloudflare هنا يعتمد مرآة app_users المحلية كمصدر الحقيقة،
-  /// والكاش الآمن اختياري للدخول بلا شبكة بعد أول مزامنة.)
-  static final _MemoryAuthAccountCache _memoryCache =
-      _MemoryAuthAccountCache();
-
   static const _kCachedCloudAccounts = 'cached_cloud_accounts_v1';
 
   String _cloudDocumentId(String username) {

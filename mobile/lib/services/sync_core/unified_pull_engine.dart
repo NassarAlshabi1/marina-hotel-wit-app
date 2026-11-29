@@ -333,7 +333,7 @@ class UnifiedPullEngine {
       // الأحداث بمعالجة أحداث الواجهة (فريمات/لمسات) أثناء سحب طويل،
       // وتقلل ضغط الذاكرة/الشبكة المتتالي على الجهاز.
       await Future<void>.delayed(
-        weakDevice ? const Duration(milliseconds: 250) : const Duration(),
+        weakDevice ? const Duration(milliseconds: 250) : Duration.zero,
       );
     }
 

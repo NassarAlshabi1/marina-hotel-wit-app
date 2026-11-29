@@ -197,9 +197,13 @@ void main() {
               as List<dynamic>;
       expect(slowest, isNotEmpty);
 
-      final paymentTrace = slowest.firstWhere(
-        (t) => (t as Map<String, dynamic>)['name'] == 'payment_aggregation',
-      );
+      final paymentTrace =
+          slowest.firstWhere(
+                (t) =>
+                    (t as Map<String, dynamic>)['name'] ==
+                    'payment_aggregation',
+              )
+              as Map<String, dynamic>;
       final elapsed = paymentTrace['elapsedMs'] as int;
       debugPrint('✓ Payment aggregation time: ${elapsed}ms');
       expect(elapsed, lessThan(500));
@@ -300,7 +304,7 @@ void main() {
     test('يُصدِّر تقرير JSON string قابل للتحليل', () async {
       final jsonStr = PerformanceMonitor.instance.exportReportJson();
 
-      final decoded = jsonDecode(jsonStr);
+      final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
       expect(decoded, isA<Map<String, dynamic>>());
       expect(decoded['score'], isA<int>());
     });
@@ -312,10 +316,10 @@ void main() {
       await PerformanceMonitor.instance.saveReportToFile(reportPath);
 
       final file = File(reportPath);
-      expect(await file.exists(), true);
+      expect(file.existsSync(), true);
 
       final content = await file.readAsString();
-      final decoded = jsonDecode(content);
+      final decoded = jsonDecode(content) as Map<String, dynamic>;
       expect(decoded['score'], isA<int>());
 
       // تنظيف
@@ -586,7 +590,7 @@ void main() {
     test('تصفير قائمة 1000 عنصر (filter) يستغرق < 10ms', () {
       final data = List.generate(
         1000,
-        (i) => {'id': i, 'name': 'Item $i', 'active': i % 2 == 0},
+        (i) => {'id': i, 'name': 'Item $i', 'active': i.isEven},
       );
 
       final stopwatch = Stopwatch()..start();

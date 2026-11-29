@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -82,7 +83,7 @@ class GoogleDriveLogger extends ChangeNotifier {
       _printToConsole(entry);
     }
     if (_enableFile && _logFile != null) {
-      _writeToFile(entry);
+      unawaited(_writeToFile(entry));
     }
     notifyListeners();
   }

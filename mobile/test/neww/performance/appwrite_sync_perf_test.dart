@@ -64,7 +64,7 @@ void main() {
           final json = jsonEncode(entry);
           final decoded = jsonDecode(json) as Map<String, dynamic>;
           // التحقق من صلاحية الـ payload
-          assert(decoded['entity'] != null);
+          assert(decoded['entity'] != null, 'حقل entity مطلوب في الـ payload');
           processed++;
         }
       }
@@ -220,11 +220,11 @@ void main() {
         final checkinDate = row['checkinDate'] as String;
 
         // التحقق من أن البيانات مكتملة (كما يفعل الـ adapter)
-        assert(localUuid.isNotEmpty);
-        assert(status.isNotEmpty);
-        assert(roomNumber.isNotEmpty);
-        assert(guestName.isNotEmpty);
-        assert(checkinDate.isNotEmpty);
+        assert(localUuid.isNotEmpty, 'localUuid لا يجب أن يكون فارغاً');
+        assert(status.isNotEmpty, 'status لا يجب أن يكون فارغاً');
+        assert(roomNumber.isNotEmpty, 'roomNumber لا يجب أن يكون فارغاً');
+        assert(guestName.isNotEmpty, 'guestName لا يجب أن يكون فارغاً');
+        assert(checkinDate.isNotEmpty, 'checkinDate لا يجب أن يكون فارغاً');
       }
 
       stopwatch.stop();
@@ -379,7 +379,7 @@ void main() {
         // إضافة الوقت الحالي
         payload['lastModified'] = DateTime.now().millisecondsSinceEpoch;
         // التحقق من صحة المفتاح
-        assert(payload['localUuid'] != null);
+        assert(payload['localUuid'] != null, 'localUuid مطلوب في الـ payload');
       }
 
       stopwatch.stop();
@@ -423,7 +423,7 @@ void main() {
             'generated-${data.hashCode}';
 
         // التحقق من أن السجل جاهز للحفظ
-        assert(data['localUuid'] != null);
+        assert(data['localUuid'] != null, 'localUuid مطلوب بعد التنظيف');
       }
 
       stopwatch.stop();
@@ -514,14 +514,17 @@ void main() {
               : (merged[entry.key] ?? 0);
         }
 
-        // تحديد الفائز
-        final localGreater = local.entries.every(
+        // تحديد الفائز — جزء من الحمل المُقاس في حلقة القياس؛ النتيجة
+        // نفسها غير مطلوبة بعد، لذا نتجاهل تحذير عدم الاستخدام عمداً.
+        // ignore: unused_local_variable
+        final _localGreater = local.entries.every(
           (e) => (e.value as int) >= (remote[e.key] as int? ?? 0),
         );
-        final remoteGreater = remote.entries.every(
+        // ignore: unused_local_variable
+        final _remoteGreater = remote.entries.every(
           (e) => (e.value as int) >= (local[e.key] as int? ?? 0),
         );
-        assert(true); // تعارض حقيقي
+        assert(true, 'تعارض حقيقي');
       }
 
       stopwatch.stop();
@@ -557,7 +560,7 @@ void main() {
       };
 
       final dir = Directory('build/performance');
-      if (!await dir.exists()) {
+      if (!dir.existsSync()) {
         await dir.create(recursive: true);
       }
 
@@ -566,7 +569,7 @@ void main() {
         '${const JsonEncoder.withIndent('  ').convert(report)}\n',
       );
 
-      expect(await file.exists(), true);
+      expect(file.existsSync(), true);
       debugPrint('✅ Sync perf report saved to ${file.path}');
     });
   });

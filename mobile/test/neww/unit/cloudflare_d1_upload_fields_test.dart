@@ -374,9 +374,7 @@ void main() {
             name: 'integrity_violations',
             rowCount: 1,
             createSqlList: const [
-              'CREATE TABLE integrity_violations ('
-                  '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-                  '"run_id" INTEGER NOT NULL)',
+              'CREATE TABLE integrity_violations ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "run_id" INTEGER NOT NULL)',
             ],
             readChunk: (limit, offset) async => offset == 0
                 ? [
@@ -388,11 +386,7 @@ void main() {
             name: 'ancestor_cache',
             rowCount: 1,
             createSqlList: const [
-              'CREATE TABLE ancestor_cache ('
-                  '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-                  '"entity" TEXT NOT NULL, "local_uuid" TEXT NOT NULL, '
-                  '"data_json" TEXT NOT NULL, "captured_at" INTEGER NOT NULL, '
-                  'UNIQUE ("entity", "local_uuid"))',
+              'CREATE TABLE ancestor_cache ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "entity" TEXT NOT NULL, "local_uuid" TEXT NOT NULL, "data_json" TEXT NOT NULL, "captured_at" INTEGER NOT NULL, UNIQUE ("entity", "local_uuid"))',
             ],
             readChunk: (limit, offset) async => offset == 0
                 ? [
@@ -641,9 +635,7 @@ void main() {
               name: 'rooms',
               rowCount: 1,
               createSqlList: const [
-                'CREATE TABLE rooms ('
-                    '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-                    '"local_uuid" TEXT NOT NULL UNIQUE)',
+                'CREATE TABLE rooms ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "local_uuid" TEXT NOT NULL UNIQUE)',
               ],
               readChunk: readChunk,
             ),

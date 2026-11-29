@@ -51,8 +51,8 @@ class _AppwriteSettingsScreenState
   @override
   void initState() {
     super.initState();
-    _loadSettings();
-    _checkConnection();
+    unawaited(_loadSettings());
+    unawaited(_checkConnection());
   }
 
   Future<void> _loadSettings() async {
@@ -490,7 +490,7 @@ class _AppwriteSettingsScreenState
               value: _cacheEnabled,
               onChanged: (value) {
                 setState(() => _cacheEnabled = value);
-                _saveLocalSettings();
+                unawaited(_saveLocalSettings());
                 ref.read(ap.appwriteCacheManagerProvider).setEnabled(value);
               },
             ),
@@ -510,7 +510,7 @@ class _AppwriteSettingsScreenState
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _cacheTTLHours = value);
-                    _saveLocalSettings();
+                    unawaited(_saveLocalSettings());
                     ref
                         .read(ap.appwriteCacheManagerProvider)
                         .setDefaultTTL(Duration(hours: value));
@@ -534,7 +534,7 @@ class _AppwriteSettingsScreenState
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _cacheMaxSizeMB = value);
-                    _saveLocalSettings();
+                    unawaited(_saveLocalSettings());
                     ref
                         .read(ap.appwriteCacheManagerProvider)
                         .setMaxSizeMB(value);
@@ -708,10 +708,12 @@ class _AppwriteSettingsScreenState
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () {
-                      Navigator.push<void>(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (context) => const CloudflareLogsScreen(),
+                      unawaited(
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (context) => const CloudflareLogsScreen(),
+                          ),
                         ),
                       );
                     },

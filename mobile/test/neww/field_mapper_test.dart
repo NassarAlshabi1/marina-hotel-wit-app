@@ -107,7 +107,7 @@ void main() {
       final php = FieldMapper.toPhpMap('rooms', flutter);
 
       expect(php['items'], isA<List<dynamic>>());
-      final items = php['items'] as List;
+      final items = (php['items'] as List).cast<Map<dynamic, dynamic>>();
       expect(items[0]['is_active'], 1);
       expect(items[1]['is_active'], 0);
     });

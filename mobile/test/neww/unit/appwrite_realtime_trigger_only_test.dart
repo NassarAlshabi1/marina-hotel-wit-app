@@ -22,7 +22,7 @@ void main() {
 
     setUp(() {
       realtime = AppwriteRealtimeSync();
-      realtime.stop();
+      unawaited(realtime.stop());
       realtime.remoteChangeQueue.clear();
       realtime.resetRemoteChangesFlag();
     });

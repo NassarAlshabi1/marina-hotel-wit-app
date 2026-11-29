@@ -138,12 +138,10 @@ void main() {
     test('ترقية ALTER: جدول بالمخطط القديم يكتسب عمودي cursor/max', () async {
       // جدول قديم بدون العمودين الجديدين (كما في تثبيتات الإنتاج).
       await db.customStatement(
-        'CREATE TABLE legacy_checkpoints ('
-        'collection_name TEXT NOT NULL PRIMARY KEY, '
+        'CREATE TABLE legacy_checkpoints (collection_name TEXT NOT NULL PRIMARY KEY, '
         'last_pull_ts INTEGER NOT NULL DEFAULT 0, '
         'full_sync_complete INTEGER NOT NULL DEFAULT 0, '
-        'updated_at INTEGER NOT NULL DEFAULT 0'
-        ')',
+        'updated_at INTEGER NOT NULL DEFAULT 0)',
       );
       await db.customStatement(
         'INSERT INTO legacy_checkpoints '
@@ -485,8 +483,7 @@ Future<void> _seedBookings(AppDatabase db) async {
     'INSERT INTO rooms (room_number, type, price, status, image_url, '
     'cleaning_status, local_uuid, server_id, created_at, updated_at, '
     'deleted_at, last_modified, created_at_epoch, last_modified_epoch, '
-    'version, origin, vector_clock, device_id, sync_timestamp) VALUES ('
-    "'101', 'standard', 100.0, 'available', NULL, 'clean', "
+    "version, origin, vector_clock, device_id, sync_timestamp) VALUES ('101', 'standard', 100.0, 'available', NULL, 'clean', "
     "'room-uuid-1', NULL, $now, $now, NULL, $now, $now, $now, 1, "
     "'local', '{}', 'device-A', $now)",
   );
@@ -497,8 +494,7 @@ Future<void> _seedBookings(AppDatabase db) async {
       'guest_nationality, checkin_date, status, local_uuid, server_booking_id, '
       'created_at, updated_at, last_modified, created_at_epoch, '
       'last_modified_epoch, version, origin, vector_clock, device_id, '
-      'sync_timestamp) VALUES ('
-      "'101', 'Guest $id', '000$id', 'N/A', '2026-09-01 14:00:00', 'active', "
+      "sync_timestamp) VALUES ('101', 'Guest $id', '000$id', 'N/A', '2026-09-01 14:00:00', 'active', "
       "'$uuid', $sid, $now, $now, $now, $now, $now, 1, 'local', '{}', "
       "'device-A', $now)",
     );

@@ -111,13 +111,12 @@ class CloudflareBackupService {
       return Map<String, dynamic>.from(map as Map);
     } catch (_) {
       try {
-        final dynamic c = collection;
         return {
-          r'$id': c.$id,
-          'name': c.name,
-          'enabled': c.enabled,
-          'documentSecurity': c.documentSecurity,
-          'permissions': c.permissions,
+          r'$id': (collection as dynamic).$id,
+          'name': (collection as dynamic).name,
+          'enabled': (collection as dynamic).enabled,
+          'documentSecurity': (collection as dynamic).documentSecurity,
+          'permissions': (collection as dynamic).permissions,
         };
       } catch (_) {
         return {'raw': collection.toString()};

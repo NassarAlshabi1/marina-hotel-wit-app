@@ -11,7 +11,9 @@ void main() {
   test('Cloudflare upload ignores an existing local_uuid identity', () async {
     final requests = <String>[];
     final client = MockClient((request) async {
-      requests.add(jsonDecode(request.body)['sql'] as String);
+      requests.add(
+        (jsonDecode(request.body) as Map<String, dynamic>)['sql'] as String,
+      );
       return http.Response(
         jsonEncode({'success': true, 'result': <dynamic>[]}),
         200,
@@ -27,9 +29,7 @@ void main() {
       name: 'employees',
       rowCount: 1,
       createSqlList: const [
-        'CREATE TABLE employees ('
-            '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-            '"local_uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL)',
+        'CREATE TABLE employees ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "local_uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL)',
       ],
       readChunk: (limit, offset) async => [
         {'local_uuid': 'EMP-A', 'name': 'A'},
@@ -55,7 +55,9 @@ void main() {
     () async {
       final requests = <String>[];
       final client = MockClient((request) async {
-        requests.add(jsonDecode(request.body)['sql'] as String);
+        requests.add(
+          (jsonDecode(request.body) as Map<String, dynamic>)['sql'] as String,
+        );
         return http.Response(
           jsonEncode({'success': true, 'result': <dynamic>[]}),
           200,
@@ -75,9 +77,7 @@ void main() {
         name: 'employees',
         rowCount: 1,
         createSqlList: const [
-          'CREATE TABLE employees ('
-              '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-              '"local_uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL)',
+          'CREATE TABLE employees ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "local_uuid" TEXT NOT NULL UNIQUE, "name" TEXT NOT NULL)',
         ],
         readChunk: (limit, offset) async => [
           {'local_uuid': 'EMP-A', 'name': 'A'},
@@ -112,7 +112,9 @@ void main() {
     () async {
       final requests = <String>[];
       final client = MockClient((request) async {
-        requests.add(jsonDecode(request.body)['sql'] as String);
+        requests.add(
+          (jsonDecode(request.body) as Map<String, dynamic>)['sql'] as String,
+        );
         return http.Response(
           jsonEncode({'success': true, 'result': <dynamic>[]}),
           200,
@@ -134,9 +136,7 @@ void main() {
         name: 'app_config',
         rowCount: 1,
         createSqlList: const [
-          'CREATE TABLE app_config ('
-              '"id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, '
-              '"key" TEXT NOT NULL, "value" TEXT)',
+          'CREATE TABLE app_config ("id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, "key" TEXT NOT NULL, "value" TEXT)',
         ],
         readChunk: (limit, offset) async => [
           {'id': 1, 'key': 'theme', 'value': 'dark'},

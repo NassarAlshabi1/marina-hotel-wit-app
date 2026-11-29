@@ -465,90 +465,98 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
   }
 
   void _showLogDetails(LogEntry log) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              _getIconForLevel(log.level),
-              color: _getColorForLevel(log.level),
-            ),
-            const SizedBox(width: 8),
-            Text(log.level.name.toUpperCase()),
-          ],
-        ),
-        content: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
+    unawaited(
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Row(
             children: [
-              _buildDetailRow(
-                'الوقت',
-                DateFormat('yyyy-MM-dd HH:mm:ss').format(log.timestamp),
+              Icon(
+                _getIconForLevel(log.level),
+                color: _getColorForLevel(log.level),
               ),
-              _buildDetailRow('Tag', log.tag),
-              const SizedBox(height: 12),
-              const Text(
-                'الرسالة:',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              Text(log.message),
-              if (log.error != null) ...[
+              const SizedBox(width: 8),
+              Text(log.level.name.toUpperCase()),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildDetailRow(
+                  'الوقت',
+                  DateFormat('yyyy-MM-dd HH:mm:ss').format(log.timestamp),
+                ),
+                _buildDetailRow('Tag', log.tag),
                 const SizedBox(height: 12),
                 const Text(
-                  'الخطأ:',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.red,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    log.error.toString(),
-                    style: TextStyle(fontSize: 12, color: Colors.red.shade700),
-                  ),
-                ),
-              ],
-              if (log.stackTrace != null) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  'Stack Trace:',
+                  'الرسالة:',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    log.stackTrace.toString(),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontFamily: 'monospace',
+                Text(log.message),
+                if (log.error != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'الخطأ:',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red,
                     ),
                   ),
-                ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      log.error.toString(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.red.shade700,
+                      ),
+                    ),
+                  ),
+                ],
+                if (log.stackTrace != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Stack Trace:',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      log.stackTrace.toString(),
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => _copyLog(log),
+              child: const Text('نسخ'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => _copyLog(log), child: const Text('نسخ')),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إغلاق'),
-          ),
-        ],
       ),
     );
   }
@@ -570,7 +578,7 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
   }
 
   void _copyLog(LogEntry log) {
-    Clipboard.setData(ClipboardData(text: log.toFormattedString()));
+    unawaited(Clipboard.setData(ClipboardData(text: log.toFormattedString())));
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('تم نسخ السجل إلى الحافظة')));

@@ -70,9 +70,7 @@ class CloudflareCsvExportService {
     }
 
     writeRow(table.columns);
-    for (final row in table.rows) {
-      writeRow(row);
-    }
+    table.rows.forEach(writeRow);
     return output.toString();
   }
 

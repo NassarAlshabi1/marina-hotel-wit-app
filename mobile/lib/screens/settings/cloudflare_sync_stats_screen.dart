@@ -147,7 +147,7 @@ class CloudflareSyncStatsScreen extends ConsumerWidget {
     final totalSyncs = stats['totalSyncs'] ?? 0;
     final successfulSyncs = stats['successfulSyncs'] ?? 0;
     final failedSyncs = stats['failedSyncs'] ?? 0;
-    final successRate = stats['successRate'] ?? 0.0;
+    final successRate = (stats['successRate'] ?? 0.0) as double;
 
     return Card(
       child: Padding(

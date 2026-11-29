@@ -27,8 +27,7 @@ import 'dart:convert';
 /// تعريف جدول app_users في D1 — يُنقل عبر مرحلة DDL في `uploadData`
 /// (مكتوب مسبقاً بـ IF NOT EXISTS — `_toIfNotExists` يتسامح معه).
 const String kAppUsersD1CreateSql =
-    'CREATE TABLE IF NOT EXISTS app_users ('
-    'doc_id TEXT PRIMARY KEY, '
+    'CREATE TABLE IF NOT EXISTS app_users (doc_id TEXT PRIMARY KEY, '
     'username TEXT NOT NULL, '
     'password_hash TEXT, '
     'full_name TEXT, '

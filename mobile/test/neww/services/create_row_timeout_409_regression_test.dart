@@ -8,8 +8,8 @@ import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 
 /// اختبار انحدار لخطأ الإنتاج (2026-11-24 07:02):
 ///
-/// [TIMEOUT] createRow(sync_logs/d1669973-...) - Timeout after 30s
-/// [TIMEOUT] createRow(sync_logs/d1669973-...) - Failed: CloudflareException:
+/// `TIMEOUT` createRow(sync_logs/d1669973-...) - Timeout after 30s
+/// `TIMEOUT` createRow(sync_logs/d1669973-...) - Failed: CloudflareException:
 ///   document_already_exists ... (409)
 ///
 /// التشخيص: المحاولة الأولى وصلت للسيرفر وأنشأت المستند فعليًا، لكن مهلة

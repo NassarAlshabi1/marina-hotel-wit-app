@@ -1420,18 +1420,4 @@ class SalaryWithdrawalsRepository {
     }
     return d.Value(employee.localUuid);
   }
-
-  /// ✅ (migration 68) جلب UUID المصروف من قاعدة البيانات المحلية —
-  /// الرابط الدائم سحبة→مصروف الذي ينجو من إعادة ترقيم المعرفات.
-  Future<d.Value<String>> _expenseUuidFor(int expenseId) async {
-    final expense =
-        await (_db.select(_db.expenses)
-              ..where((e) => e.id.equals(expenseId))
-              ..limit(1))
-            .getSingleOrNull();
-    if (expense == null || expense.localUuid.isEmpty) {
-      return const d.Value.absent();
-    }
-    return d.Value(expense.localUuid);
-  }
 }

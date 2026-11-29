@@ -566,7 +566,8 @@ class GoogleDriveBackupService {
         return data;
       });
 
-      final dataHash = backupData['metadata']?['data_hash'] as String?;
+      final metadataMap = backupData['metadata'] as Map<String, dynamic>?;
+      final dataHash = metadataMap?['data_hash'] as String?;
       _log('🔐 تجزئة النسخة الاحتياطية: $dataHash');
 
       if (whatsappSettings.isNotEmpty) {

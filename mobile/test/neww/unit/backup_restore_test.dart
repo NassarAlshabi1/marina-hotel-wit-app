@@ -395,7 +395,7 @@ void main() {
 
         // ✅ التحقق: الملف موجود
         expect(
-          await File(backupPath).exists(),
+          File(backupPath).existsSync(),
           isTrue,
           reason: 'backup file should exist',
         );
@@ -795,7 +795,7 @@ void main() {
       // 2. محاكاة backup (نسخ الملف)
       final backupPath = p.join(backupDir.path, 'backup_test.db');
       await File(sourcePath).copy(backupPath);
-      expect(await File(backupPath).exists(), isTrue);
+      expect(File(backupPath).existsSync(), isTrue);
 
       // 3. محاكاة restore (نسخ لملف آخر)
       final restoredPath = p.join(tempDir.path, 'restored.db');
@@ -1015,7 +1015,7 @@ void main() {
         expect(rows[0]['value'], equals('new_data'));
 
         // 5. ✅ التحقق: ملف pre_restore لا يزال موجود (للأمان)
-        expect(await File(preRestorePath).exists(), isTrue);
+        expect(File(preRestorePath).existsSync(), isTrue);
       },
     );
 
@@ -1038,12 +1038,12 @@ void main() {
       // ✅ محاكاة فشل rename (لن يكون هناك ملف tmp على الإطلاق)
       // في الكود الفعلي: rollback → استعادة pre_restore
       expect(
-        await File(preRestorePath).exists(),
+        File(preRestorePath).existsSync(),
         isTrue,
         reason: 'pre_restore file should exist for rollback',
       );
       expect(
-        await File(dbPath).exists(),
+        File(dbPath).existsSync(),
         isFalse,
         reason: 'main db file should not exist yet',
       );
@@ -1608,8 +1608,8 @@ void main() {
         ).writeAsBytes([0x53, 0x51, 0x4c, 0x69]); // SQLite header
         await File(metadataPath).writeAsString('{"app_version":"1.0"}');
 
-        expect(await File(sqlitePath).exists(), isTrue);
-        expect(await File(metadataPath).exists(), isTrue);
+        expect(File(sqlitePath).existsSync(), isTrue);
+        expect(File(metadataPath).existsSync(), isTrue);
 
         // ✅ محاكاة منطق deleteLocalBackup الصحيح (مع cleanup):
         // 1. حذف ملف .sqlite
@@ -1620,12 +1620,12 @@ void main() {
         }
 
         expect(
-          await File(sqlitePath).exists(),
+          File(sqlitePath).existsSync(),
           isFalse,
           reason: 'sqlite file should be deleted',
         );
         expect(
-          await File(metadataPath).exists(),
+          File(metadataPath).existsSync(),
           isFalse,
           reason: 'metadata file should also be deleted',
         );
@@ -1652,9 +1652,9 @@ void main() {
         await File(sqlitePath).delete();
 
         // ⚠️ الـ bug: ملف metadata يبقى موجوداً
-        expect(await File(sqlitePath).exists(), isFalse);
+        expect(File(sqlitePath).existsSync(), isFalse);
         expect(
-          await File(metadataPath).exists(),
+          File(metadataPath).existsSync(),
           isTrue,
           reason: 'BUG: current code leaves .metadata.json orphaned on disk',
         );

@@ -495,7 +495,8 @@ void main() {
 
     test('7. مواصفات مدقق المخطط تضم الخصائص السحابية الجديدة', () {
       final expensesSpec =
-          CloudflareSchemaVerifier.requiredCollections['expenses'];
+          CloudflareSchemaVerifier.requiredCollections['expenses']!
+              as Map<String, dynamic>;
       final expensesAttrs = (expensesSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])
@@ -503,7 +504,8 @@ void main() {
       expect(expensesAttrs, contains('withdrawalUuid'));
 
       final swSpec =
-          CloudflareSchemaVerifier.requiredCollections['salary_withdrawals'];
+          CloudflareSchemaVerifier.requiredCollections['salary_withdrawals']!
+              as Map<String, dynamic>;
       final swAttrs = (swSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])

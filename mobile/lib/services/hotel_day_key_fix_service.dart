@@ -392,8 +392,9 @@ class HotelDayKeyFixService {
         ? trimmed
         : trimmed.replaceFirst(' ', 'T');
     final parsed = DateTime.tryParse(normalized);
-    if (parsed == null)
+    if (parsed == null) {
       throw const FormatException(r'invalid date/time: $trimmed');
+    }
     return HotelTimeEngine.getHotelDayKeyFromIso(normalized);
   }
 

@@ -338,17 +338,19 @@ class CloudflareMessagingService {
       // استبعاد رسائل من نفس الجهاز
       final senderDeviceId = data['senderDeviceId'] as String?;
       if (senderDeviceId != null) {
-        _getMyDeviceId().then((myId) {
-          if (myId == senderDeviceId) {
-            dlog('📩 Messaging: ignoring message from same device');
-            return;
-          }
-          _showLocalNotification(title, body, data);
-          _triggerSync();
-        });
+        unawaited(
+          _getMyDeviceId().then((myId) {
+            if (myId == senderDeviceId) {
+              dlog('📩 Messaging: ignoring message from same device');
+              return;
+            }
+            unawaited(_showLocalNotification(title, body, data));
+            unawaited(_triggerSync());
+          }),
+        );
       } else {
-        _showLocalNotification(title, body, data);
-        _triggerSync();
+        unawaited(_showLocalNotification(title, body, data));
+        unawaited(_triggerSync());
       }
     } catch (e) {
       dlog(() => '⚠️ Messaging: failed to handle message: $e');
@@ -398,7 +400,7 @@ class CloudflareMessagingService {
       // يتم حقنها من main.dart عبر injectDependencies()
       final syncManager = _syncManagerInstance;
       if (syncManager != null) {
-        await syncManager.sync(push: false);
+        await (syncManager as dynamic).sync(push: false);
         dlog('✅ Messaging: sync completed');
       }
     } catch (e) {
@@ -469,7 +471,7 @@ class CloudflareMessagingService {
 
   /// تنظيف الموارد
   void dispose() {
-    _realtimeSubscription?.cancel();
+    unawaited(_realtimeSubscription?.cancel());
     _realtimeSubscription = null;
     _currentTargetId = null;
     _currentUserId = null;

@@ -157,7 +157,7 @@ class AppwriteHealthNotifier extends StateNotifier<AppwriteHealthState> {
   void stopPeriodicCheck() {
     _checkTimer?.cancel();
     _checkTimer = null;
-    _connectivitySubscription?.cancel();
+    unawaited(_connectivitySubscription?.cancel());
     _connectivitySubscription = null;
   }
 

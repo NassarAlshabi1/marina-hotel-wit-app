@@ -823,7 +823,8 @@ class CloudflareSchemaVerifier {
         foundCollections++;
         dlog(() => '   ✅ موجود: ${schema['name']}');
 
-        results['collections'][collectionId] = {
+        final foundMap = results['collections'] as Map<String, dynamic>;
+        foundMap[collectionId] = {
           'found': true,
           'name': schema['name'],
           'total_documents': response.total,
@@ -833,8 +834,9 @@ class CloudflareSchemaVerifier {
       } catch (e) {
         missingCollections++;
         dlog(() => '   ❌ غير موجود: $collectionId');
-        results['missing'].add(collectionId);
-        results['collections'][collectionId] = {
+        (results['missing'] as List).add(collectionId);
+        final missingMap = results['collections'] as Map<String, dynamic>;
+        missingMap[collectionId] = {
           'found': false,
           'error': e.toString(),
         };
@@ -857,7 +859,8 @@ class CloudflareSchemaVerifier {
     dlog(() => 'إجمالي الجداول المطلوبة: $totalCollections');
     dlog(() => '✅ موجود: $foundCollections');
     dlog(() => '❌ ناقص: $missingCollections');
-    dlog(() => '📈 نسبة الاكتمال: ${results['summary']['percentage']}%');
+    final summaryMap = results['summary'] as Map<String, dynamic>;
+    dlog(() => '📈 نسبة الاكتمال: ${summaryMap['percentage']}%');
     dlog('═══════════════════════════════════════\n');
 
     if (missingCollections > 0) {
@@ -896,12 +899,13 @@ class CloudflareSchemaVerifier {
     ];
 
     for (final attr in allAttributes) {
-      final key = attr['key'];
-      final type = attr['type'];
-      final required = attr['required'] == true ? 'true' : 'false';
+      final attrMap = attr as Map<String, dynamic>;
+      final key = attrMap['key'];
+      final type = attrMap['type'];
+      final required = attrMap['required'] == true ? 'true' : 'false';
 
       if (type == 'string') {
-        final size = attr['size'] ?? 255;
+        final size = attrMap['size'] ?? 255;
         debugPrint(r'appwrite databases createStringAttribute \');
         debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
         debugPrint('  --collectionId $collectionId \\');
