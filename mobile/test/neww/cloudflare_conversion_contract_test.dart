@@ -181,7 +181,9 @@ _RecordingCloudflareClient _d1ProbeClient() {
           'success': true,
           'result': <Object>[
             <String, Object>{
-              'results': <Object>[<String, Object>{'ok': 1}],
+              'results': <Object>[
+                <String, Object>{'ok': 1},
+              ],
             },
           ],
         }),
@@ -190,7 +192,9 @@ _RecordingCloudflareClient _d1ProbeClient() {
     return Future.value(
       _json(<String, Object>{
         'success': false,
-        'errors': <Object>[<String, Object>{'code': 404, 'message': 'unrouted'}],
+        'errors': <Object>[
+          <String, Object>{'code': 404, 'message': 'unrouted'},
+        ],
       }, 404),
     );
   });
@@ -253,7 +257,9 @@ _RecordingCloudflareClient _cfatAccountTokenClient() {
     return Future.value(
       _json(<String, Object>{
         'success': false,
-        'errors': <Object>[<String, Object>{'code': 404, 'message': 'unrouted'}],
+        'errors': <Object>[
+          <String, Object>{'code': 404, 'message': 'unrouted'},
+        ],
       }, 404),
     );
   });
@@ -299,36 +305,42 @@ void main() {
       }
     });
 
-    test('رموز الخدمات المحوّلة متاحة من هذا الاختبار بسلسلة Cloudflare فقط', () {
-      // إن غاب أي رمز أو تغيّر اسمه فشل الترجمة هنا قبل أي عقد آخر.
-      expect(CloudflareConfig.workerUrl, isA<String>());
-      expect(CloudflareConfig.entityToTable, isA<Map<String, String>>());
-      expect(WorkerEndpoints.active, isA<String>());
-      expect(WorkerEndpoints.builtin, isA<String>());
-      expect(WorkerEndpoints.relay, isA<String>());
-      expect(
-        CloudflareD1Config(
-          accountId: kContractAccountId,
-          databaseId: kContractDatabaseId,
-          apiToken: kContractApiToken,
-        ).isComplete,
-        isTrue,
-      );
-      expect(
-        const CloudflareD1Config(
-          accountId: '',
-          databaseId: '',
-          apiToken: '',
-        ).isComplete,
-        isFalse,
-      );
-    });
+    test(
+      'رموز الخدمات المحوّلة متاحة من هذا الاختبار بسلسلة Cloudflare فقط',
+      () {
+        // إن غاب أي رمز أو تغيّر اسمه فشل الترجمة هنا قبل أي عقد آخر.
+        expect(CloudflareConfig.workerUrl, isA<String>());
+        expect(CloudflareConfig.entityToTable, isA<Map<String, String>>());
+        expect(WorkerEndpoints.active, isA<String>());
+        expect(WorkerEndpoints.builtin, isA<String>());
+        expect(WorkerEndpoints.relay, isA<String>());
+        expect(
+          CloudflareD1Config(
+            accountId: kContractAccountId,
+            databaseId: kContractDatabaseId,
+            apiToken: kContractApiToken,
+          ).isComplete,
+          isTrue,
+        );
+        expect(
+          const CloudflareD1Config(
+            accountId: '',
+            databaseId: '',
+            apiToken: '',
+          ).isComplete,
+          isFalse,
+        );
+      },
+    );
 
-    test('ثوابت الحساب/القاعدة المدمجة في التطبيق تطابق القيم الموثقة حياً', () {
-      // قيم الجلسة الحية بتوكن cfat_ الحقيقي — تثبيت الهوية عبر الأجهزة.
-      expect(CloudflareD1Settings.knownAccountId, kContractAccountId);
-      expect(CloudflareD1Settings.knownDatabaseId, kContractDatabaseId);
-    });
+    test(
+      'ثوابت الحساب/القاعدة المدمجة في التطبيق تطابق القيم الموثقة حياً',
+      () {
+        // قيم الجلسة الحية بتوكن cfat_ الحقيقي — تثبيت الهوية عبر الأجهزة.
+        expect(CloudflareD1Settings.knownAccountId, kContractAccountId);
+        expect(CloudflareD1Settings.knownDatabaseId, kContractDatabaseId);
+      },
+    );
   });
 
   // ════════════════════════════════════════════════════════════════
@@ -375,121 +387,135 @@ void main() {
       expect(CloudflareConfig.hasCredentialOverrides, isTrue);
     });
 
-    test('بلا مفاتيح محفوظة: الجسر ثم المدمج — والرابط الفعّال من الحياكة', () async {
-      final sp = await SharedPreferences.getInstance();
-      await WorkerEndpoints.load(prefs: sp);
+    test(
+      'بلا مفاتيح محفوظة: الجسر ثم المدمج — والرابط الفعّال من الحياكة',
+      () async {
+        final sp = await SharedPreferences.getInstance();
+        await WorkerEndpoints.load(prefs: sp);
 
-      expect(WorkerEndpoints.hasCustom, isFalse);
-      // بلا sticky: أول مرشح مسجّل (الجسر pages.dev قبل workers.dev).
-      expect(
-        WorkerEndpoints.active,
-        anyOf(Env.cloudflareRelayUrl, WorkerEndpoints.builtin),
-      );
-    });
+        expect(WorkerEndpoints.hasCustom, isFalse);
+        // بلا sticky: أول مرشح مسجّل (الجسر pages.dev قبل workers.dev).
+        expect(
+          WorkerEndpoints.active,
+          anyOf(Env.cloudflareRelayUrl, WorkerEndpoints.builtin),
+        );
+      },
+    );
   });
 
   // ════════════════════════════════════════════════════════════════
   //  ٣ — نقاط النهاية
   // ════════════════════════════════════════════════════════════════
   group('٣ — نقاط النهاية (api.cloudflare.com + Worker)', () {
-    test('probe(): توكن الحساب + سرد قواعد D1 + SELECT 1 عبر المسارات الصحيحة', () async {
-      final client = _d1ProbeClient();
-      final config = CloudflareD1Config(
-        accountId: CloudflareD1Settings.knownAccountId,
-        databaseId: CloudflareD1Settings.knownDatabaseId,
-        apiToken: kContractApiToken,
-      );
-      final service = CloudflareD1Service(config, client: client);
-
-      final probe = await service.probe();
-
-      // العقد الوظيفي للفحص
-      expect(probe.tokenValid, isTrue, reason: 'توكن الحساب يجب أن يكون نشطاً');
-      expect(probe.accountReachable, isTrue);
-      expect(probe.databaseReachable, isTrue);
-      expect(probe.databaseName, kContractDatabaseName);
-      expect(probe.databases, hasLength(1));
-      // الكتابة الإدارية المباشرة معطلة عمداً — المزامنة عبر Worker فقط.
-      expect(probe.dmlAllowed, isFalse);
-      expect(probe.ddlAllowed, isFalse);
-      expect(probe.dmlError, isNotNull);
-      expect(probe.fatalError, isNull);
-
-      // عقد نقاط النهاية حرفياً
-      expect(
-        client.requested.map((u) => u.host).toSet(),
-        <String>{'api.cloudflare.com'},
-        reason: 'كل الطلبات يجب أن تذهب إلى api.cloudflare.com',
-      );
-      expect(
-        client.requested.every((u) => u.path.startsWith('/client/v4/')),
-        isTrue,
-        reason: 'القاعدة api.cloudflare.com/client/v4',
-      );
-      final paths = client.requested.map((u) => u.path).toList();
-      expect(
-        paths,
-        contains('/client/v4/accounts/${config.accountId}/tokens/verify'),
-      );
-      expect(paths, contains('/client/v4/accounts/${config.accountId}/d1/database'));
-      expect(
-        paths,
-        contains(
-          '/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query',
-        ),
-      );
-      // سرد القواعد يطلب per_page
-      expect(
-        client.requested.any(
-          (u) => u.path.endsWith('/d1/database') && u.query.contains('per_page'),
-        ),
-        isTrue,
-      );
-      // جسم استعلام القراءة هو SELECT 1 حرفياً
-      expect(
-        client.postBodies.any((b) => b.contains('SELECT 1')),
-        isTrue,
-        reason: 'فحص القراءة يجب أن يبقى SELECT 1 فقط',
-      );
-      // الترويسة توكن Bearer بشكل cfat_
-      expect(
-        client.authHeaders,
-        everyElement('Bearer $kContractApiToken'),
-      );
-    });
-
-    test('توكن الحساب cfat_: /user يرفض (1000) ثم /accounts يكتشف ثم نقطة الحساب تنجح', () async {
-      final client = _cfatAccountTokenClient();
-      final service = CloudflareDirectApiService(
-        CloudflareD1Config(
-          accountId: '', // فارغ عمداً → يفرض الاكتشاف عبر GET /accounts
-          databaseId: kContractDatabaseId,
+    test(
+      'probe(): توكن الحساب + سرد قواعد D1 + SELECT 1 عبر المسارات الصحيحة',
+      () async {
+        final client = _d1ProbeClient();
+        final config = CloudflareD1Config(
+          accountId: CloudflareD1Settings.knownAccountId,
+          databaseId: CloudflareD1Settings.knownDatabaseId,
           apiToken: kContractApiToken,
-        ),
-        client: client,
-      );
+        );
+        final service = CloudflareD1Service(config, client: client);
 
-      final result = await service.verifyToken();
+        final probe = await service.probe();
 
-      expect(result.ok, isTrue);
-      expect(result.status, 'active');
-      expect(result.tokenId, '0584f546b2a9dc812bce137655db261f');
-      // نقطة الحساب هي مصدر الحقيقة لتوكنات cfat_ — لا /user
-      expect(result.endpoint, '/accounts/$kContractAccountId/tokens/verify');
-      expect(result.discoveredAccountId, kContractAccountId);
-      expect(result.discoveredAccountName, "Adenmarina2@gmail.com's Account");
-      expect(result.errors, isEmpty);
+        // العقد الوظيفي للفحص
+        expect(
+          probe.tokenValid,
+          isTrue,
+          reason: 'توكن الحساب يجب أن يكون نشطاً',
+        );
+        expect(probe.accountReachable, isTrue);
+        expect(probe.databaseReachable, isTrue);
+        expect(probe.databaseName, kContractDatabaseName);
+        expect(probe.databases, hasLength(1));
+        // الكتابة الإدارية المباشرة معطلة عمداً — المزامنة عبر Worker فقط.
+        expect(probe.dmlAllowed, isFalse);
+        expect(probe.ddlAllowed, isFalse);
+        expect(probe.dmlError, isNotNull);
+        expect(probe.fatalError, isNull);
 
-      // تسلسل المسارات: /user (رفض) → /accounts (اكتشاف) → نقطة الحساب (نجاح)
-      final paths = client.requested.map((u) => u.path).toList();
-      expect(paths, contains('/client/v4/user/tokens/verify'));
-      expect(paths, contains('/client/v4/accounts'));
-      expect(paths, contains('/client/v4/accounts/$kContractAccountId/tokens/verify'));
-      expect(
-        client.authHeaders,
-        everyElement('Bearer $kContractApiToken'),
-      );
-    });
+        // عقد نقاط النهاية حرفياً
+        expect(
+          client.requested.map((u) => u.host).toSet(),
+          <String>{'api.cloudflare.com'},
+          reason: 'كل الطلبات يجب أن تذهب إلى api.cloudflare.com',
+        );
+        expect(
+          client.requested.every((u) => u.path.startsWith('/client/v4/')),
+          isTrue,
+          reason: 'القاعدة api.cloudflare.com/client/v4',
+        );
+        final paths = client.requested.map((u) => u.path).toList();
+        expect(
+          paths,
+          contains('/client/v4/accounts/${config.accountId}/tokens/verify'),
+        );
+        expect(
+          paths,
+          contains('/client/v4/accounts/${config.accountId}/d1/database'),
+        );
+        expect(
+          paths,
+          contains(
+            '/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query',
+          ),
+        );
+        // سرد القواعد يطلب per_page
+        expect(
+          client.requested.any(
+            (u) =>
+                u.path.endsWith('/d1/database') && u.query.contains('per_page'),
+          ),
+          isTrue,
+        );
+        // جسم استعلام القراءة هو SELECT 1 حرفياً
+        expect(
+          client.postBodies.any((b) => b.contains('SELECT 1')),
+          isTrue,
+          reason: 'فحص القراءة يجب أن يبقى SELECT 1 فقط',
+        );
+        // الترويسة توكن Bearer بشكل cfat_
+        expect(client.authHeaders, everyElement('Bearer $kContractApiToken'));
+      },
+    );
+
+    test(
+      'توكن الحساب cfat_: /user يرفض (1000) ثم /accounts يكتشف ثم نقطة الحساب تنجح',
+      () async {
+        final client = _cfatAccountTokenClient();
+        final service = CloudflareDirectApiService(
+          CloudflareD1Config(
+            accountId: '', // فارغ عمداً → يفرض الاكتشاف عبر GET /accounts
+            databaseId: kContractDatabaseId,
+            apiToken: kContractApiToken,
+          ),
+          client: client,
+        );
+
+        final result = await service.verifyToken();
+
+        expect(result.ok, isTrue);
+        expect(result.status, 'active');
+        expect(result.tokenId, '0584f546b2a9dc812bce137655db261f');
+        // نقطة الحساب هي مصدر الحقيقة لتوكنات cfat_ — لا /user
+        expect(result.endpoint, '/accounts/$kContractAccountId/tokens/verify');
+        expect(result.discoveredAccountId, kContractAccountId);
+        expect(result.discoveredAccountName, "Adenmarina2@gmail.com's Account");
+        expect(result.errors, isEmpty);
+
+        // تسلسل المسارات: /user (رفض) → /accounts (اكتشاف) → نقطة الحساب (نجاح)
+        final paths = client.requested.map((u) => u.path).toList();
+        expect(paths, contains('/client/v4/user/tokens/verify'));
+        expect(paths, contains('/client/v4/accounts'));
+        expect(
+          paths,
+          contains('/client/v4/accounts/$kContractAccountId/tokens/verify'),
+        );
+        expect(client.authHeaders, everyElement('Bearer $kContractApiToken'));
+      },
+    );
 
     test('مرشحو نقاط الـ Worker: المخصّص أولاً ثم الجسر ثم المدمج', () async {
       final sp = await SharedPreferences.getInstance();
@@ -521,7 +547,10 @@ void main() {
         Uri.parse('https://api.cloudflare.com/client/v4/user'),
       );
       expect(outside, hasLength(1));
-      expect(outside.single.toString(), 'https://api.cloudflare.com/client/v4/user');
+      expect(
+        outside.single.toString(),
+        'https://api.cloudflare.com/client/v4/user',
+      );
     });
   });
 
@@ -551,55 +580,73 @@ void main() {
       }
     });
 
-    test('خريطة الكيان → جدول D1: كلها snake_case مع استثناء القائمة السوداء', () {
-      final map = CloudflareConfig.entityToTable;
-      expect(map, isNotEmpty);
-      for (final entry in map.entries) {
-        expect(
-          entry.value,
-          matches(RegExp('^[a-z0-9_]+\$')),
-          reason: '${entry.key} → ${entry.value}: اسم جدول غير snake_case',
-        );
-      }
-      // استثناء موثق: الجدول المحلي blacklist_entries مقابل جدول D1 blacklist
-      expect(map['blacklist'], 'blacklist_entries');
-      expect(map['bookings'], 'bookings');
-      expect(map['payments'], 'payments');
-    });
+    test(
+      'خريطة الكيان → جدول D1: كلها snake_case مع استثناء القائمة السوداء',
+      () {
+        final map = CloudflareConfig.entityToTable;
+        expect(map, isNotEmpty);
+        for (final entry in map.entries) {
+          expect(
+            entry.value,
+            matches(RegExp('^[a-z0-9_]+\$')),
+            reason: '${entry.key} → ${entry.value}: اسم جدول غير snake_case',
+          );
+        }
+        // استثناء موثق: الجدول المحلي blacklist_entries مقابل جدول D1 blacklist
+        expect(map['blacklist'], 'blacklist_entries');
+        expect(map['bookings'], 'bookings');
+        expect(map['payments'], 'payments');
+      },
+    );
 
     test('ترتيب الترحيل يحترم تبعيات FK — الآباء قبل الأبناء', () {
       final order = CloudflareConfig.migrationOrder;
       expect(order.indexOf('rooms'), lessThan(order.indexOf('bookings')));
       expect(order.indexOf('bookings'), lessThan(order.indexOf('payments')));
-      expect(order.indexOf('employees'), lessThan(order.indexOf('salary_payments')));
+      expect(
+        order.indexOf('employees'),
+        lessThan(order.indexOf('salary_payments')),
+      );
     });
 
-    test('أعمدة الجداول المحلية تحمل الحقول الـ 17 بأسماء snake_case فعلياً', () async {
-      final db = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(db.close);
+    test(
+      'أعمدة الجداول المحلية تحمل الحقول الـ 17 بأسماء snake_case فعلياً',
+      () async {
+        final db = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(db.close);
 
-      Future<Set<String>> tableColumns(String table) async {
-        final rows = await db
-            .customSelect("SELECT name FROM pragma_table_info('$table')")
-            .get();
-        return rows.map((r) => r.data['name'].toString()).toSet();
-      }
-
-      for (final table in <String>['bookings', 'payments', 'employees', 'rooms']) {
-        final cols = await tableColumns(table);
-        for (final snake in kContractSnakeCaseFields.values) {
-          expect(
-            cols.contains(snake),
-            isTrue,
-            reason: '$table ينقصه العمود $snake — ما يصل D1 يجب أن يطابق المخطط',
-          );
+        Future<Set<String>> tableColumns(String table) async {
+          final rows = await db
+              .customSelect("SELECT name FROM pragma_table_info('$table')")
+              .get();
+          return rows.map((r) => r.data['name'].toString()).toSet();
         }
-      }
 
-      // عينة من أعمدة الأعمال بصيغة snake_case أيضاً
-      final bookingsCols = await tableColumns('bookings');
-      expect(bookingsCols, containsAll(<String>['room_number', 'guest_name', 'guest_phone']));
-    });
+        for (final table in <String>[
+          'bookings',
+          'payments',
+          'employees',
+          'rooms',
+        ]) {
+          final cols = await tableColumns(table);
+          for (final snake in kContractSnakeCaseFields.values) {
+            expect(
+              cols.contains(snake),
+              isTrue,
+              reason:
+                  '$table ينقصه العمود $snake — ما يصل D1 يجب أن يطابق المخطط',
+            );
+          }
+        }
+
+        // عينة من أعمدة الأعمال بصيغة snake_case أيضاً
+        final bookingsCols = await tableColumns('bookings');
+        expect(
+          bookingsCols,
+          containsAll(<String>['room_number', 'guest_name', 'guest_phone']),
+        );
+      },
+    );
   });
 
   // ════════════════════════════════════════════════════════════════
