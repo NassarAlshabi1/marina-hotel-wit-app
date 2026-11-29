@@ -1270,16 +1270,6 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   String _currentRoute = '/dashboard';
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        unawaited(UnifiedSyncOrchestrator.instance.onAppForeground());
-      }
-    });
-  }
-
   /// قائمة بالمسارات الصالحة (للتحقق من الصلاحيات)
   static const _validRoutes = [
     '/dashboard',
