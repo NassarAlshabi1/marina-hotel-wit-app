@@ -115,7 +115,7 @@ void main() {
         expect(result.mergedData['price'], equals(150.0));
         // VC should be merged
         final mergedVc = VectorClock.fromString(
-          result.mergedData['vectorClock'] as String,
+          result.mergedData['vector_clock'] as String,
         );
         expect(mergedVc.get('d1'), equals(1));
         expect(mergedVc.get('d2'), equals(1));
@@ -208,7 +208,7 @@ void main() {
         );
         expect(result.strategy, equals(ResolutionStrategy.fieldLevelMerge));
         // lastModified should be max(5000, 3000) = 5000
-        expect(result.mergedData['lastModified'], equals(5000));
+        expect(result.mergedData['last_modified'], equals(5000));
       });
 
       test('merged lastModified is remote when remote is newer', () {
@@ -231,7 +231,7 @@ void main() {
             'price': 100.0,
           },
         );
-        expect(result.mergedData['lastModified'], equals(9000));
+        expect(result.mergedData['last_modified'], equals(9000));
       });
 
       test('version is incremented by 1', () {
@@ -493,7 +493,7 @@ void main() {
           },
         );
         final mergedVc = VectorClock.fromString(
-          result.mergedData['vectorClock'] as String,
+          result.mergedData['vector_clock'] as String,
         );
         expect(mergedVc.get('d1'), equals(5)); // max(5, 2)
         expect(mergedVc.get('d2'), equals(7)); // max(3, 7)

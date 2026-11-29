@@ -484,9 +484,11 @@ class RestoreFixService {
         // ✅ إصلاح الخصم المزدوج: الخصم تم حسابه بالفعل في totalNightAmount أعلاه
         expectedTotal = totalNightAmount;
 
-        final remainingBalance = (expectedTotal - totalPaid)
-            .clamp(0, expectedTotal)
-            .toDouble();
+        // ✅ (مطابقة بيانات المزامنة 2026-11-29 — عقد فرع الأداء)
+        // الثابت المالي remaining = due − paid بلا قصّ:
+        // فائض الدفع بعد المغادرة المبكّرة يظهر رصيداً دائناً
+        // سالباً في شاشات الدفع ويُعالج بمسار الاسترداد.
+        final remainingBalance = (expectedTotal - totalPaid).toDouble();
         final isFullyPaid = remainingBalance <= 0;
 
         if (booking.totalDueCached != expectedTotal ||
@@ -545,9 +547,8 @@ class RestoreFixService {
                 ..where((d) => d.deletedAt.isNull()))
               .get();
       if (debts.isNotEmpty && expectedTotal != null) {
-        final remaining = (expectedTotal - totalPaid)
-            .clamp(0, expectedTotal)
-            .toDouble();
+        // ✅ (مطابقة بيانات المزامنة) نفس الثابت — بلا قصّ.
+        final remaining = (expectedTotal - totalPaid).toDouble();
         final isSettled = remaining <= 0 ? 1 : 0;
         for (final debt in debts) {
           final shouldUpdate =
@@ -894,10 +895,11 @@ class RestoreFixService {
       accumulator.paymentsTotal += payment.amount;
     }
 
-    double remaining = totalDue - totalPaid;
-    if (remaining < 0) {
-      remaining = 0;
-    }
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — عقد فرع الأداء)
+    // لا قصّ للرصيد الدائن: المتبقي السالب رصيد
+    // دائن للنزيل ويُكتب كما هو — نفس ثابت المحرك
+    // الموحد remaining = due − paid.
+    final double remaining = totalDue - totalPaid;
 
     final bool isFullyPaid = remaining <= 0;
     final bool isOverdue =

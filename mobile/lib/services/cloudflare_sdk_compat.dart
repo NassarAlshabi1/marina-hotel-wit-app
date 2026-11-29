@@ -207,9 +207,14 @@ class CloudflareQuery {
       _build('select', values: [attributes]);
 
   static String or(List<String> queries) {
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29) عقد سلك Appwrite
+    // الحقيقي (Query.or في SDK dart الرسمي) يستخدم
+    // 'values' كمفتاح الحاوية — لا 'queries'. المتوافق
+    // يحاكي نفس العقد فيجب أن يطابقه حرفياً
+    // (فرع الأداء نجح بهذا الشكل ضد الـ SDK الحقيقي).
     return jsonEncode({
       'method': 'or',
-      'queries': queries.map((q) => jsonDecode(q)).toList(),
+      'values': queries.map((q) => jsonDecode(q)).toList(),
     });
   }
 

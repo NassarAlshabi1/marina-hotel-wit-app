@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' as d;
 import '../models/financial_models.dart';
 import '../utils/booking_payment_matcher.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -804,14 +805,29 @@ class EnhancedBookingCalculationService {
 
   _BookingDateRange _resolveDateRange(Booking booking, DateTime moment) {
     final checkin = _parseDateTime(booking.checkinDate) ?? moment;
+    final plannedCheckout = _parseDateTime(booking.checkoutDate);
     final actualCheckout = _parseDateTime(booking.actualCheckout);
     final bookingActive =
         actualCheckout == null && StatusUtils.isBookingActive(booking);
 
-    var checkout = Time.effectiveStayEnd(
-      actualCheckout: actualCheckout,
-      now: moment,
-    );
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — منطق فرع الأداء الكامل):
+    // 1. مغادرة فعلية مسجّلة → تُستخدم (إن كانت في الماضي، وإلا اللحظة)
+    // 2. حجز نشط (بلا مغادرة فعلية) → اللحظة دائماً
+    //    (يضيف ليلة تلقائياً إن بقي بعد 14:01)
+    // 3. غير نشط (مكتمل/ملغى/احتياطي) → المغادرة
+    //    المخططة إن كانت في الماضي، وإلا اللحظة.
+    //    كانت Time.effectiveStayEnd تتجاهل المخططة للحجوز المكتمل
+    //    فيحسب الأساس بليالي التمديد (انتكاس فرق 0).
+    DateTime checkout;
+    if (actualCheckout != null) {
+      checkout = actualCheckout.isBefore(moment) ? actualCheckout : moment;
+    } else if (bookingActive) {
+      checkout = moment;
+    } else if (plannedCheckout != null && plannedCheckout.isBefore(moment)) {
+      checkout = plannedCheckout;
+    } else {
+      checkout = moment;
+    }
 
     if (!checkout.isAfter(checkin)) {
       checkout = checkin.add(const Duration(minutes: 1));
@@ -926,24 +942,30 @@ class EnhancedBookingCalculationService {
     int cutoffMinute = Time.hotelDayBoundaryMinute,
   }) {
     final segments = <_NightSegment>[];
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — فرع الأداء)
+    // تطبيع الطواقم: 12:00Z تساوي 15:00 عدن — مباشرة UTC
+    // بلا تحويل تعامل 12:00 على أنها قبل الحد 14:01 فتفوت
+    // يوم كامل (انحراف بين SQL والمحرك على أجهزة UTC).
+    final hotelCheckin = HotelTimezone.toHotelDateTime(checkin);
+    final hotelCheckout = HotelTimezone.toHotelDateTime(checkout);
 
     // استخدام حد اليوم الفندقي الموحد 14:01.
     final int totalNights = Time.nightsWithCutoff(
-      checkin,
-      checkout: checkout,
+      hotelCheckin,
+      checkout: hotelCheckout,
       cutoffHour: cutoffHour,
       cutoffMinute: cutoffMinute,
     );
 
     // حساب بداية "يوم الفندق" لعملية تسجيل الدخول
-    DateTime startOfCheckinHotelDay = DateTime(
-      checkin.year,
-      checkin.month,
-      checkin.day,
+    DateTime startOfCheckinHotelDay = HotelTimezone.atHotelTime(
+      hotelCheckin.year,
+      hotelCheckin.month,
+      hotelCheckin.day,
       cutoffHour,
       cutoffMinute,
     );
-    if (checkin.isBefore(startOfCheckinHotelDay)) {
+    if (hotelCheckin.isBefore(startOfCheckinHotelDay)) {
       startOfCheckinHotelDay = startOfCheckinHotelDay.subtract(
         const Duration(days: 1),
       );
@@ -954,7 +976,7 @@ class EnhancedBookingCalculationService {
       final dayKey = Time.dateToString(dayDate);
 
       // بداية الشريحة: وقت الوصول الفعلي لأول شريحة، أو بداية يوم الفندق للشرائح التالية
-      final segStart = i == 0 ? checkin : dayDate;
+      final segStart = i == 0 ? hotelCheckin : dayDate;
 
       // نهاية الشريحة: وقت المغادرة الفعلي لآخر شريحة، أو بداية يوم الفندق التالي للشرائح البينية
       final nextHotelDay = dayDate.add(const Duration(days: 1));

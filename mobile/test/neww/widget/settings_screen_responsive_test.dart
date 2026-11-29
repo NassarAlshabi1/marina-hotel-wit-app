@@ -79,7 +79,13 @@ void main() {
         findsOneWidget,
         reason: 'size=$size',
       );
-      expect(find.text('Appwrite'), findsOneWidget, reason: 'size=$size');
+      // ✅ (مطابقة بيانات المزامنة) بند المزامنة السحابية اسمه
+      // 'المزامنة السحابية بين الأجهزة' (المقابل لبند Appwrite في فرع الأداء).
+      expect(
+        find.text('المزامنة السحابية بين الأجهزة'),
+        findsOneWidget,
+        reason: 'size=$size',
+      );
       expect(tester.takeException(), isNull, reason: 'size=$size');
     }
   });

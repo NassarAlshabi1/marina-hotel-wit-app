@@ -17,12 +17,15 @@ void main() {
   // في بيئة CI، لا تُمرّر أي --dart-define، لذا جميعها يجب أن تكون فارغة.
 
   group('Env - default values (no --dart-define)', () {
-    test('telegramBotToken فارغ افتراضياً', () {
-      expect(Env.telegramBotToken, isEmpty);
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29) عقد فرع Cloudflare:
+    // برمج الفندق (bot + chat) مضمّن افتراضياً بطلب المالك
+    // (2026-09-17) — --dart-define يتجاوزهما. بقية الأسرار فارغة افتراضياً.
+    test('telegramBotToken له قيمة مدمجة افتراضياً (طلب المالك)', () {
+      expect(Env.telegramBotToken, isNotEmpty);
     });
 
-    test('telegramChatId فارغ افتراضياً', () {
-      expect(Env.telegramChatId, isEmpty);
+    test('telegramChatId له قيمة مدمجة افتراضياً (طلب المالك)', () {
+      expect(Env.telegramChatId, isNotEmpty);
     });
 
     test('whatsappPhoneNumber فارغ افتراضياً', () {
@@ -69,8 +72,8 @@ void main() {
   });
 
   group('Env - convenience checks', () {
-    test('isTelegramConfigured = false افتراضياً', () {
-      expect(Env.isTelegramConfigured, isFalse);
+    test('isTelegramConfigured = true افتراضياً (القيم المدمجة)', () {
+      expect(Env.isTelegramConfigured, isTrue);
     });
 
     test('isWhatsAppCallMeBotConfigured = false افتراضياً', () {

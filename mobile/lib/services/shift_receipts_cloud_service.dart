@@ -43,7 +43,11 @@ class ShiftReceiptsCloudService {
 
   /// يرجع استعلام اليوم الفندقي المُمرر للسحابة — فصلٌ للاختبار.
   static String hotelDayQuery(String hotelDayKey) =>
-      CloudflareQuery.equal('hotelDayKey', [hotelDayKey]);
+      // ✅ (مطابقة بيانات المزامنة 2026-11-29) القيمة المفردة حصراً —
+      // CloudflareQuery.equal يغلف القيمة في قائمة values بنفسه؛
+      // التغليف المزدوج كان يفسد الاستعلام على
+      // العامل (صيغة Appwrite JSON).
+      CloudflareQuery.equal('hotelDayKey', hotelDayKey);
 
   /// يسحب دفعات اليوم الفندقي [hotelDayKey] من السحابة ويجمعها حسب
   /// المستخدم مستثنياً المستخدم الحالي (يُعرض استلامه في بطاقة

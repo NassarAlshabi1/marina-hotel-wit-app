@@ -42,6 +42,13 @@ extension ResponsiveContext on BuildContext {
     if (!isWide) {
       return mobile;
     }
+    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — فرع الأداء)
+    // حامي القيم الغير صالحة: عرض عنصر 0 يجعل
+    // القسمة لا نهاية (∞) فيرمي floor استثناءً
+    // — الرجوع لعدد الهاتف.
+    if (!itemMinWidth.isFinite || itemMinWidth <= 0 || max <= 0) {
+      return mobile;
+    }
     final cols = (screenWidth / itemMinWidth).floor();
     return cols < mobile ? mobile : (cols > max ? max : cols);
   }
