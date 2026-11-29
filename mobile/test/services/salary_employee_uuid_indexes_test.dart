@@ -22,18 +22,30 @@ void main() {
       }),
     );
 
+    // ✅ (مطابقة 2026-11-29) الاسم الفعلي للفهرس الفريد الجزئي على رابط
+    // المصروف هو ux_salary_withdrawals_expense_uuid_active (beforeOpen +
+    // الترحيلان 71/72) — الاسم القديم idx_salary_withdrawals_active_expense
+    // لم يوجد قط في أي نسخة مخطط.
     final expenseLinkIndex = await db
         .customSelect(
           "SELECT sql FROM sqlite_master WHERE type = 'index' "
-          "AND name = 'idx_salary_withdrawals_active_expense'",
+          "AND name = 'ux_salary_withdrawals_expense_uuid_active'",
         )
         .get();
     expect(expenseLinkIndex, hasLength(1));
+    final expenseLinkDdl = expenseLinkIndex.single
+        .read<String>('sql')
+        .toLowerCase();
     expect(
-      expenseLinkIndex.single.read<String>('sql'),
-      contains('WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL'),
+      expenseLinkDdl,
+      contains("trim(expense_uuid) != ''"),
       reason:
           'active expense_uuid must be unique without constraining NULL links',
+    );
+    expect(
+      expenseLinkDdl,
+      contains('deleted_at is null'),
+      reason: 'soft-deleted rows must not constrain the partial uniqueness',
     );
 
     for (final table in <String>[

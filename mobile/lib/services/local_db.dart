@@ -28,11 +28,10 @@ const List<String> kUuidLinkIndexStatements = [
       'ON salary_carry_over_logs (employee_uuid)',
 ];
 
-/// ✅ (migration 76) تنظيف عمود expense_kind من الترحيل 75 القديم.
-const List<String> kExpenseKindCleanupStatements = [
-  'DROP INDEX IF EXISTS idx_exp_kind_day',
-  "ALTER TABLE expenses DROP COLUMN expense_kind",
-];
+// ✅ (تصحيح نقل 2026-11-29) أُزيلت قائمة kExpenseKindCleanupStatements
+// (حذف عمود expense_kind) — كانت جاءت بالخطأ من فرع الأداء بينما فرع
+// Cloudflare يعتمد العمود معماريّاً (worker/migrations/0015 + مدقق
+// الهوية + مخطط Drift). see beforeOpen أعلاه لضمان وجود العمود.
 
 /// ✅ (migration 75) فهارس جدولي pending_links / orphan_quarantine.
 const List<String> kPendingLinksIndexStatements = [
@@ -1547,12 +1546,21 @@ class AppDatabase extends _$AppDatabase {
       for (final ddl in kPendingLinksIndexStatements) {
         await customStatement(ddl);
       }
-      for (final ddl in kExpenseKindCleanupStatements) {
-        try {
-          await customStatement(ddl);
-        } catch (_) {
-          // العمود/الفهرس غير موجودين أصلاً — لا شيء للتنظيف.
-        }
+      // ✅ (تصحيح نقل 2026-11-29) حذف عمود expense_kind هنا جاء بالخطأ من
+      // فرع الأداء (قرار مالكه 2026-11-04: لا عمود expense_kind هناك
+      // لأن التصنيف لديه من نص السبب). فرع Cloudflare مختلف معماريّاً:
+      // الـ Worker يحسب expense_kind (worker/src/expense-kind.ts) ويرافقه
+      // worker/migrations/0015_expense_kind.sql، ومخطط Drift أعلاه يعرّف
+      // العمود، ومدقق الهوية قبل الرفع يعتمد عليه في تصنيف المصروفات
+      // الراتبية. الحذف على كل فتح كان يفكك هذا العقد ويُسقط استعلامات
+      // المدقق بـ «no such column: expense_kind». عوض الحذف: ضمان وجود
+      // العمود (idempotent) لتغطية جهاز سبق أن نفّذ حذف النقل السابق.
+      try {
+        await customStatement(
+          'ALTER TABLE expenses ADD COLUMN expense_kind TEXT',
+        );
+      } catch (_) {
+        // العمود موجود أصلاً — لا شيء لإضافته.
       }
       // تحسينات الأداء: WAL mode للقراءة والكتابة المتوازية
       await customStatement('PRAGMA journal_mode = WAL');
@@ -1612,11 +1620,14 @@ class AppDatabase extends _$AppDatabase {
       );
       // Apply the same partial uniqueness contract to fresh databases. The
       // migration-only creation below does not run during Drift onCreate.
+      // ✅ (مطابقة عقد فرع الأداء) المسند يشمل TRIM(expense_uuid) != '' —
+      // السلسلة الفارغة لا تشارك في التفرّد (سجلات إرث بلا رابط فعلي).
       try {
         await customStatement(
           'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
           'ON salary_withdrawals(expense_uuid) '
-          'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
+          "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+          'AND deleted_at IS NULL',
         );
       } catch (e) {
         // Existing duplicate links remain intact and are reported by the
@@ -1737,7 +1748,8 @@ class AppDatabase extends _$AppDatabase {
           await m.database.customStatement(
             'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
             'ON salary_withdrawals(expense_uuid) '
-            'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
+            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+            'AND deleted_at IS NULL',
           );
         } catch (e) {
           developer.log(
@@ -1751,7 +1763,8 @@ class AppDatabase extends _$AppDatabase {
           await m.database.customStatement(
             'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
             'ON salary_withdrawals(expense_uuid) '
-            'WHERE deleted_at IS NULL AND expense_uuid IS NOT NULL',
+            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+            'AND deleted_at IS NULL',
           );
         } catch (e) {
           developer.log(

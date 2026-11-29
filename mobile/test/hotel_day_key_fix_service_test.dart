@@ -83,22 +83,24 @@ void main() {
       );
     });
 
-    test('garbage input never throws — deterministic fallback', () {
-      // 3 مقاطع مفصولة بـ '-' لكنها غير رقمية → أرضية آمنة
+    test('garbage input is rejected — no guessing as today', () {
+      // ✅ (مطابقة عقد الفرع المرقّى) التاريخ غير الصالح يُرفض صراحةً
+      // (FormatException) ولا يُخمَّن كيوم حالي — كل مستدعٍ داخلي محمي
+      // بـ try/on FormatException يتخطى الصف بأمان.
       expect(
-        HotelDayKeyFixService.computeCorrectHotelDayKey('not-a-date'),
-        '0001-01-01',
+        () => HotelDayKeyFixService.computeCorrectHotelDayKey('not-a-date'),
+        throwsA(isA<FormatException>()),
       );
     });
 
-    test('empty/blank input falls back to a well-shaped today key', () {
+    test('empty/blank input is rejected — no guessing as today', () {
       expect(
-        HotelDayKeyFixService.computeCorrectHotelDayKey(''),
-        matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+        () => HotelDayKeyFixService.computeCorrectHotelDayKey(''),
+        throwsA(isA<FormatException>()),
       );
       expect(
-        HotelDayKeyFixService.computeCorrectHotelDayKey('   '),
-        matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+        () => HotelDayKeyFixService.computeCorrectHotelDayKey('   '),
+        throwsA(isA<FormatException>()),
       );
     });
   });
