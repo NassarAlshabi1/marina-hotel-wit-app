@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' as d;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -781,45 +780,6 @@ class GoogleDriveDeltaSync {
         );
         return false;
     }
-  }
-
-  d.Value<T?> _nullableValue<T>(T? value) {
-    return value == null ? const d.Value.absent() : d.Value(value);
-  }
-
-  int? _asInt(dynamic value) {
-    if (value == null) {
-      return null;
-    }
-    if (value is int) {
-      return value;
-    }
-    if (value is num) {
-      return value.toInt();
-    }
-    if (value is String && value.isNotEmpty) {
-      return int.tryParse(value) ?? double.tryParse(value)?.toInt();
-    }
-    return null;
-  }
-
-  double _asDouble(dynamic value, {double fallback = 0.0}) {
-    if (value == null) {
-      return fallback;
-    }
-    if (value is double) {
-      return value;
-    }
-    if (value is int) {
-      return value.toDouble();
-    }
-    if (value is num) {
-      return value.toDouble();
-    }
-    if (value is String && value.isNotEmpty) {
-      return double.tryParse(value) ?? fallback;
-    }
-    return fallback;
   }
 
   String? _asString(dynamic value) {

@@ -13,7 +13,6 @@ import 'google_drive_logger.dart';
 import 'local_db.dart';
 import 'logging/log_models.dart';
 import 'sync_constants.dart';
-import 'sync_guard.dart';
 import 'sync_locks.dart';
 import 'sync_performance_optimizer.dart';
 
@@ -268,6 +267,7 @@ class GoogleDriveUnifiedSyncCoordinator {
 
     // 🚫 قرار منتج (2026-10-06): لا مزامنة عبر Google Drive — أُلغيت مراقبة
     // الـ outbox ومؤقت السحب الدوري، وبقيت فقط جدولة النسخة الكاملة.
+
     unawaited(_outboxSubscription?.cancel());
     _pullCheckTimer?.cancel();
 
