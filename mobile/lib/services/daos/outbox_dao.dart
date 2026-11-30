@@ -606,8 +606,28 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// - `failed`: فشل مؤقت، سيُعاد التقاطها في الجلسة التالية.
   /// - `dead`: فشل دائم (خطأ 400/401/403 أو تجاوز maxAttempts)، لا تُعاد
   ///   محاولتها تلقائياً بل تنتظر تدخّلاً يدوياً.
-  Future<void> setDead(int id, String message, int attempts) async {
-    await (update(outbox)..where((t) => t.id.equals(id))).write(
+  Future<void> setDead(
+    int id,
+    String message,
+    int attempts, {
+    String? workerId,
+    int? processingPayloadVersion,
+  }) async {
+    final query = update(outbox)..where((t) => t.id.equals(id));
+    if (workerId != null) {
+      query.where(
+        (t) =>
+            t.processingStatus.equals('processing') &
+            t.processingWorker.equals(workerId),
+      );
+    }
+    if (processingPayloadVersion != null) {
+      query.where(
+        (t) => t.processingPayloadVersion.equals(processingPayloadVersion),
+      );
+    }
+
+    final changed = await query.write(
       OutboxCompanion(
         lastError: Value(message),
         attempts: Value(attempts),
@@ -616,6 +636,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         processingWorker: const Value(null),
       ),
     );
+    if (workerId != null && changed == 0) {
+      dlog(
+        () => '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
+      );
+      return;
+    }
+    if (changed == 0) return;
+
     AppwriteLogger().log(
       '☠️ [Outbox] سجل #$id وُضع في الحالة النهائية dead بعد $attempts محاولة',
       level: LogLevel.error,

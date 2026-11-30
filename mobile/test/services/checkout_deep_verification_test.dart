@@ -374,19 +374,52 @@ void main() {
             'محجوزة',
           );
 
-          // ⬇️ نفس تسلسل BookingCheckoutScreen._completeCheckout.
-          await bookingsRepo.update(
-            bookingId,
-            status: 'مكتمل',
+          // ⬇️ نفس العملية الذرية التي تستدعيها شاشة checkout.
+          await bookingsRepo.completeCheckoutAndRefreshRoomOccupancy(
+            id: bookingId,
             actualCheckout: firstCheckout.toIso8601String(),
             calculatedNights: 3,
           );
-          await roomsRepo.refreshAllRoomOccupancy();
 
           final updated = await roomsRepo.watchByNumber('101').first;
           expect(updated!.status, 'شاغرة');
         },
       );
+
+      test('فشل تحديث الغرفة يتراجع عن إتمام الحجز أيضاً', () async {
+        final bookingId = await seedBooking();
+        final room = await roomsRepo.watchByNumber('101').first;
+        await roomsRepo.update(room!.id, status: 'محجوزة');
+        final pendingBookingsBefore = await pendingOutbox('bookings');
+        final pendingRoomsBefore = await pendingOutbox('rooms');
+
+        await db.customStatement('''
+          CREATE TRIGGER fail_room_checkout_update
+          BEFORE UPDATE ON rooms
+          BEGIN
+            SELECT RAISE(ABORT, 'forced room update failure');
+          END;
+        ''');
+
+        await expectLater(
+          bookingsRepo.completeCheckoutAndRefreshRoomOccupancy(
+            id: bookingId,
+            actualCheckout: firstCheckout.toIso8601String(),
+            calculatedNights: 3,
+          ),
+          throwsA(anything),
+        );
+
+        final booking = await (db.select(
+          db.bookings,
+        )..where((row) => row.id.equals(bookingId))).getSingle();
+        final unchangedRoom = await roomsRepo.watchByNumber('101').first;
+        expect(booking.status, 'نشط');
+        expect(booking.actualCheckout, isNull);
+        expect(unchangedRoom!.status, 'محجوزة');
+        expect(await pendingOutbox('bookings'), pendingBookingsBefore);
+        expect(await pendingOutbox('rooms'), pendingRoomsBefore);
+      });
     },
   );
 

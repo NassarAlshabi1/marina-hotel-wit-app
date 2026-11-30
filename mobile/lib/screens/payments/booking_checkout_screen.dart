@@ -757,25 +757,22 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
 
       try {
         final bookingsRepo = ref.read(bookingsRepoProvider);
-        final roomsRepo = ref.read(roomsRepoProvider);
 
-        // ✅ تحديث حالة الحجز + حالة الغرفة في معاملة واحدة
         final nowIso = Time.nowIso();
         final checkin =
             DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
         final nowDate = DateTime.parse(nowIso);
         final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
 
-        // استخدام refreshAllRoomOccupancy بدلاً من تحديث يدوي جزئي
-        // هذا يضمن تناسق جميع حالات الغرف
-        await bookingsRepo.update(
-          widget.booking.id,
-          status: 'مكتمل',
-          actualCheckout: nowIso,
-          calculatedNights: actualNights,
-        );
-        // تحديث حالة الغرفة إلى شاغرة عبر المستودع الموحد
-        await roomsRepo.refreshAllRoomOccupancy();
+        final updated = await bookingsRepo
+            .completeCheckoutAndRefreshRoomOccupancy(
+              id: widget.booking.id,
+              actualCheckout: nowIso,
+              calculatedNights: actualNights,
+            );
+        if (updated == 0) {
+          throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
+        }
         markDataChanged();
         // ✅ مزامنة فورية بعد الحفظ
         unawaited(syncNow());

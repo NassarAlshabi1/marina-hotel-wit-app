@@ -12,6 +12,7 @@ import '../daos/outbox_dao.dart';
 import '../local_db.dart';
 import '../telegram/telegram_notification_service.dart';
 import '../telegram/whatsapp_notification_service.dart';
+import 'rooms_repository.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class BookingsRepository {
@@ -159,6 +160,7 @@ class BookingsRepository {
     double? discount,
     String? discountType,
     String? discountStartDate,
+    bool emitPostCommitEffects = true,
   }) async {
     // ✅ فحص الحجز المزدوج عند تغيير الغرفة
     if (roomNumber != null) {
@@ -274,7 +276,7 @@ class BookingsRepository {
         return updated;
       });
 
-      if (result > 0) {
+      if (result > 0 && emitPostCommitEffects) {
         unawaited(
           AutoBackupManager.instance.onDataChange(
             'bookings',
@@ -301,6 +303,57 @@ class BookingsRepository {
       );
       rethrow;
     }
+  }
+
+  /// Completes checkout and recalculates room occupancy as one local commit.
+  /// Side effects are deferred until commit so rollback cannot emit a false
+  /// notification or backup event.
+  Future<int> completeCheckoutAndRefreshRoomOccupancy({
+    required int id,
+    required String actualCheckout,
+    required int calculatedNights,
+  }) async {
+    final roomsRepository = RoomsRepository(db);
+    final changedRoomNumbers = <String>[];
+
+    final updated = await db.transaction(() async {
+      final result = await update(
+        id,
+        status: 'مكتمل',
+        actualCheckout: actualCheckout,
+        calculatedNights: calculatedNights,
+        emitPostCommitEffects: false,
+      );
+      if (result == 0) return 0;
+
+      changedRoomNumbers.addAll(
+        await roomsRepository.refreshAllRoomOccupancy(
+          emitPostCommitEffects: false,
+        ),
+      );
+      return result;
+    });
+
+    if (updated > 0) {
+      unawaited(
+        AutoBackupManager.instance.onDataChange(
+          'bookings',
+          'UPDATE',
+          recordData: {'id': id},
+        ),
+      );
+      for (final roomNumber in changedRoomNumbers) {
+        unawaited(
+          AutoBackupManager.instance.onDataChange(
+            'rooms',
+            'UPDATE',
+            recordData: {'room_number': roomNumber},
+          ),
+        );
+      }
+      unawaited(_notifyBookingUpdate(id, 'مكتمل'));
+    }
+    return updated;
   }
 
   Future<int> delete(int id) async {

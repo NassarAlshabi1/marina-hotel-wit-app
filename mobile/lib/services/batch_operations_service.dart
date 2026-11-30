@@ -3,6 +3,7 @@ import 'package:appwrite/models.dart' as models;
 import 'appwrite_error_handler.dart';
 import 'appwrite_logger.dart';
 import 'appwrite_service.dart';
+import '../utils/bounded_async_map.dart';
 
 /// نتيجة عملية Batch
 class BatchResult<T> {
@@ -33,6 +34,8 @@ class BatchResult<T> {
 ///
 /// توفر طرق لتنفيذ عمليات متعددة بشكل متوازي
 class BatchOperationsService {
+  static const int defaultMaxConcurrentOperations = 5;
+
   factory BatchOperationsService() => _instance;
   BatchOperationsService._internal();
   static final BatchOperationsService _instance =
@@ -48,11 +51,13 @@ class BatchOperationsService {
   /// [collectionId] - معرف المجموعة
   /// [documentIds] - قائمة معرفات المستندات
   /// [parallel] - هل التنفيذ متوازي؟ (افتراضي: true)
+  /// [maxConcurrentOperations] - الحد الأعلى للطلبات الجارية بالتوازي
   Future<BatchResult<String>> deleteDocuments({
     required String databaseId,
     required String collectionId,
     required List<String> documentIds,
     bool parallel = true,
+    int maxConcurrentOperations = defaultMaxConcurrentOperations,
   }) async {
     _logger.info(
       'Deleting ${documentIds.length} documents from $collectionId',
@@ -64,8 +69,13 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await Future.wait(
-        documentIds.map((id) async {
+      final results = await mapWithConcurrencyLimit<
+        String,
+        Map<String, dynamic>
+      >(
+        documentIds,
+        maxConcurrent: maxConcurrentOperations,
+        action: (id) async {
           try {
             await _appwriteService.deleteDocument(
               collectionId: collectionId,
@@ -79,7 +89,7 @@ class BatchOperationsService {
               'error': _errorHandler.handleError(e).message,
             };
           }
-        }),
+        },
       );
 
       // معالجة النتائج
@@ -128,6 +138,7 @@ class BatchOperationsService {
     required String collectionId,
     required List<Map<String, dynamic>> documents,
     bool parallel = true,
+    int maxConcurrentOperations = defaultMaxConcurrentOperations,
   }) async {
     _logger.info(
       'Creating ${documents.length} documents in $collectionId',
@@ -139,8 +150,13 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await Future.wait(
-        documents.asMap().entries.map((entry) async {
+      final results = await mapWithConcurrencyLimit<
+        MapEntry<int, Map<String, dynamic>>,
+        Map<String, dynamic>
+      >(
+        documents.asMap().entries,
+        maxConcurrent: maxConcurrentOperations,
+        action: (entry) async {
           final index = entry.key;
           final data = entry.value;
 
@@ -158,7 +174,7 @@ class BatchOperationsService {
               'error': _errorHandler.handleError(e).message,
             };
           }
-        }),
+        },
       );
 
       // معالجة النتائج
@@ -208,6 +224,7 @@ class BatchOperationsService {
     required String collectionId,
     required List<Map<String, dynamic>> updates,
     bool parallel = true,
+    int maxConcurrentOperations = defaultMaxConcurrentOperations,
   }) async {
     _logger.info(
       'Updating ${updates.length} documents in $collectionId',
@@ -219,8 +236,13 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await Future.wait(
-        updates.map((update) async {
+      final results = await mapWithConcurrencyLimit<
+        Map<String, dynamic>,
+        Map<String, dynamic>
+      >(
+        updates,
+        maxConcurrent: maxConcurrentOperations,
+        action: (update) async {
           final id = update['id'] as String;
           final data = update['data'] as Map<String, dynamic>;
 
@@ -238,7 +260,7 @@ class BatchOperationsService {
               'error': _errorHandler.handleError(e).message,
             };
           }
-        }),
+        },
       );
 
       // معالجة النتائج
@@ -286,6 +308,7 @@ class BatchOperationsService {
   Future<Map<String, BatchResult<dynamic>>> executeMixedOperations({
     required List<BatchOperation> operations,
     bool parallel = true,
+    int maxConcurrentOperations = defaultMaxConcurrentOperations,
   }) async {
     _logger.info(
       'Executing ${operations.length} mixed operations',
@@ -295,15 +318,21 @@ class BatchOperationsService {
     final results = <String, BatchResult<dynamic>>{};
 
     if (parallel) {
-      final futures = operations.map((op) => op.execute());
-      final batchResults = await Future.wait(futures);
+      final batchResults = await mapWithConcurrencyLimit<
+        BatchOperation,
+        BatchResult<dynamic>
+      >(
+        operations,
+        maxConcurrent: maxConcurrentOperations,
+        action: (operation) => operation.execute(parallel: false),
+      );
 
       for (var i = 0; i < operations.length; i++) {
         results[operations[i].name] = batchResults[i];
       }
     } else {
       for (final op in operations) {
-        results[op.name] = await op.execute();
+        results[op.name] = await op.execute(parallel: false);
       }
     }
 
@@ -314,7 +343,7 @@ class BatchOperationsService {
 /// عملية Batch
 abstract class BatchOperation {
   String get name;
-  Future<BatchResult<dynamic>> execute();
+  Future<BatchResult<dynamic>> execute({bool parallel = true});
 }
 
 /// عملية حذف Batch
@@ -332,11 +361,12 @@ class BatchDeleteOperation extends BatchOperation {
   String get name => 'delete_${collectionId}_${documentIds.length}';
 
   @override
-  Future<BatchResult<dynamic>> execute() {
+  Future<BatchResult<dynamic>> execute({bool parallel = true}) {
     return BatchOperationsService().deleteDocuments(
       databaseId: databaseId,
       collectionId: collectionId,
       documentIds: documentIds,
+      parallel: parallel,
     );
   }
 }
@@ -356,11 +386,12 @@ class BatchCreateOperation extends BatchOperation {
   String get name => 'create_${collectionId}_${documents.length}';
 
   @override
-  Future<BatchResult<dynamic>> execute() {
+  Future<BatchResult<dynamic>> execute({bool parallel = true}) {
     return BatchOperationsService().createDocuments(
       databaseId: databaseId,
       collectionId: collectionId,
       documents: documents,
+      parallel: parallel,
     );
   }
 }

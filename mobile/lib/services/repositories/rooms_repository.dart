@@ -110,6 +110,7 @@ class RoomsRepository {
     String? status,
     String? imageUrl,
     bool originIsServer = false,
+    bool emitPostCommitEffects = true,
   }) async {
     try {
       final result = await dao.updateByNumber(
@@ -124,7 +125,7 @@ class RoomsRepository {
         ),
         originIsServer: originIsServer,
       );
-      if (result > 0) {
+      if (result > 0 && emitPostCommitEffects) {
         unawaited(
           AutoBackupManager.instance.onDataChange(
             'rooms',
@@ -218,8 +219,12 @@ class RoomsRepository {
     return dao.getRecordCount();
   }
 
-  Future<void> refreshAllRoomOccupancy({bool originIsServer = false}) async {
+  Future<List<String>> refreshAllRoomOccupancy({
+    bool originIsServer = false,
+    bool emitPostCommitEffects = true,
+  }) async {
     const activeStatuses = StatusUtils.activeBookingStatuses;
+    final updatedRoomNumbers = <String>[];
     // استعلام roomNumber فقط بدلاً من صفوف كاملة لتقليل استهلاك الذاكرة
     final occupiedRoomsQuery = db.selectOnly(db.bookings)
       ..addColumns([db.bookings.roomNumber])
@@ -242,18 +247,23 @@ class RoomsRepository {
       final target = StatusUtils.roomStatusForOccupancy(shouldBeOccupied);
 
       if (shouldBeOccupied && !isCurrentlyOccupied) {
-        await updateByRoomNumber(
+        final updated = await updateByRoomNumber(
           room.roomNumber,
           status: target,
           originIsServer: originIsServer,
+          emitPostCommitEffects: emitPostCommitEffects,
         );
+        if (updated > 0) updatedRoomNumbers.add(room.roomNumber);
       } else if (!shouldBeOccupied && !isCurrentlyAvailable) {
-        await updateByRoomNumber(
+        final updated = await updateByRoomNumber(
           room.roomNumber,
           status: target,
           originIsServer: originIsServer,
+          emitPostCommitEffects: emitPostCommitEffects,
         );
+        if (updated > 0) updatedRoomNumbers.add(room.roomNumber);
       }
     }
+    return updatedRoomNumbers;
   }
 }

@@ -3881,7 +3881,13 @@ class AppwriteSyncManager {
       // النص ولا نعتبر الفشل نجاحاً؛ نعزل السجل مع إبقاء payload الخام
       // للمراجعة/الإصلاح اليدوي بدلاً من إعادة المحاولة بلا نهاية.
       if (_isPermanentValidationError(parsed.message)) {
-        await outboxDao.setDead(entry.id, parsed.message, attempts);
+        await outboxDao.setDead(
+          entry.id,
+          parsed.message,
+          attempts,
+          workerId: entry.processingWorker,
+          processingPayloadVersion: entry.processingPayloadVersion,
+        );
       } else {
         await outboxDao.setError(
           entry.id,
