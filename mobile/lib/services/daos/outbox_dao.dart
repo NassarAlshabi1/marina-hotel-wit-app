@@ -986,9 +986,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return rows;
   }
 
-  /// حذف عناصر outbox المطابقة لبيانات تم سحبها من السحابة.
-  /// يُستدعى بعد pull ناجح: إذا كان السحابة تحتوي على نفس entity + localUuid
-  /// فلا حاجة لإرسال هذا العنصر مرة أخرى.
+  /// تنظيف عناصر Outbox المكتملة فقط إذا طابقت بياناتاً مسحوبة من السحابة.
+  /// لا يجوز للسحب وحده حذف سجلات pending/processing/failed/dead؛ فقط إقرار
+  /// رفع محلي ناجح يثبت تسليم الحمولة المحلية، لذلك تبقى غير المكتملة محفوظة.
   ///
   /// [sources] — إذا حُدد، يحذف فقط العناصر ذات المصدر المحدد.
   /// افتراضياً يحذف فقط عناصر 'local' (تغييرات محلية) لأن عناصر 'restore'
@@ -1005,9 +1005,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     if (uuids.isEmpty) {
       return 0;
     }
-    // افتراضياً نحذف فقط عناصر source='local' — هذا هو السلوك الصحيح
-    // لأن السحب من السحابة يعني أن البيانات موجودة بالفعل على السيرفر
-    // وعناصر 'restore' تم إنشاؤها بغرض الرفع ولا يجب حذفها بهذا المنطق
+    // افتراضياً نحذف فقط عناصر source='local' المكتملة؛ وجود UUID في السحب
+    // لا يثبت أن نسخة الحمولة المحلية غير المسلّمة قد وصلت إلى الخادم.
     final effectiveSources = sources ?? const ['local'];
     const batchSize = 500;
     int totalRemoved = 0;
@@ -1020,14 +1019,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                   (t) =>
                       t.localUuid.isIn(chunk) &
                       t.entity.equals(entity) &
-                      t.source.isIn(effectiveSources),
+                      t.source.isIn(effectiveSources) &
+                      t.processingStatus.equals('completed'),
                 ))
                 .go();
       } else {
         totalRemoved +=
             await (delete(outbox)..where(
                   (t) =>
-                      t.localUuid.isIn(chunk) & t.source.isIn(effectiveSources),
+                      t.localUuid.isIn(chunk) &
+                      t.source.isIn(effectiveSources) &
+                      t.processingStatus.equals('completed'),
                 ))
                 .go();
       }

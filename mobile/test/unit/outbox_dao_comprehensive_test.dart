@@ -1153,21 +1153,42 @@ void main() {
     );
 
     test(
-      'removePulledEntities يحذف سجلات outbox للبيانات المسحوبة من السحابة',
+      'removePulledEntities لا يحذف pending ويُنظّف المكتمل فقط',
       () async {
         await outboxDao.merge(
           entity: 'rooms',
           op: 'create',
-          localUuid: 'pulled-room',
+          localUuid: 'pulled-pending-room',
           payload: {},
           clientTs: 100,
           source: 'local',
         );
+        final completedId = await outboxDao.merge(
+          entity: 'rooms',
+          op: 'create',
+          localUuid: 'pulled-completed-room',
+          payload: {},
+          clientTs: 101,
+          source: 'local',
+        );
+        await outboxDao.markCompleted([completedId]);
+
         final removed = await outboxDao.removePulledEntities([
-          'pulled-room',
+          'pulled-pending-room',
+          'pulled-completed-room',
         ], entity: 'rooms');
+
         expect(removed, 1);
-        expect(await outboxDao.count(), 0);
+        final pending = await (db.select(db.outbox)
+              ..where((t) => t.localUuid.equals('pulled-pending-room')))
+            .getSingleOrNull();
+        expect(pending, isNotNull);
+        expect(pending!.processingStatus, 'pending');
+        final completed = await (db.select(db.outbox)
+              ..where((t) => t.localUuid.equals('pulled-completed-room')))
+            .getSingleOrNull();
+        expect(completed, isNull);
+        expect(await outboxDao.count(), 1);
       },
     );
 
