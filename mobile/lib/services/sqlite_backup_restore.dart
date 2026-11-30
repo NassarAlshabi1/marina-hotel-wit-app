@@ -214,6 +214,7 @@ class SqliteBackupRestore {
       // لا نلمس قاعدة البيانات الحالية قبل التأكد من قابلية فتح النسخة
       // ومن اجتياز SQLite integrity_check.
       await verifyBackupIntegrity(srcFile);
+      await _ensureNoUndeliveredOutboxBeforeReplacement();
 
       final dstPath = await _resolveDefaultDbPath();
       final dstFile = File(dstPath);
@@ -302,6 +303,33 @@ class SqliteBackupRestore {
     } catch (e, st) {
       dlog(() => '❌ Failed to restore database: $e\n$st');
       rethrow;
+    }
+  }
+
+  /// استبدال ملف SQLite لا يستطيع دمج outbox الحالي مع النسخة القديمة.
+  /// لذلك نرفض العملية قبل إغلاق القاعدة إذا كانت هناك تغييرات محلية غير
+  /// مرفوعة، بدلاً من إسقاطها بصمت. استعادة JSON لا تستخدم هذا الحارس لأنها
+  /// تحفظ outbox داخل القاعدة الحالية أثناء الاستعادة.
+  static Future<void> _ensureNoUndeliveredOutboxBeforeReplacement() async {
+    if (!DatabaseManager.isInitialized) return;
+
+    final db = DatabaseManager.instance;
+    final result = await db
+        .customSelect(
+          "SELECT COUNT(*) AS count FROM outbox "
+          "WHERE processing_status IN ('pending', 'failed') "
+          'OR delivered_to_primary = 0 '
+          'OR delivered_to_secondary = 0',
+          readsFrom: {db.outbox},
+        )
+        .getSingle();
+    final undeliveredCount = result.read<int>('count');
+    if (undeliveredCount > 0) {
+      throw StateError(
+        'لا يمكن استبدال قاعدة SQLite: توجد $undeliveredCount '
+        'تغييرات محلية غير مرفوعة في outbox. قم بالمزامنة أو أنشئ نسخة '
+        'JSON قبل الاستعادة حتى لا تفقد البيانات.',
+      );
     }
   }
 }

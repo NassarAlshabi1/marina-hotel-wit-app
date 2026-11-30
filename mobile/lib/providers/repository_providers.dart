@@ -394,10 +394,10 @@ final todayPaymentsProvider = StreamProvider.autoDispose<double>((ref) {
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
   // الفلتر على مستوى قاعدة البيانات بدلاً من تحميل كل المدفوعات
-      return measureDashboardProvider(
-        'todayPaymentsProvider',
-        paymentsRepo.watchTotalByHotelDayKey(hotelDay),
-      );
+  return measureDashboardProvider(
+    'todayPaymentsProvider',
+    paymentsRepo.watchTotalByHotelDayKey(hotelDay),
+  );
 });
 
 /// إجمالي ما استلمه المستخدم الحالي منذ بداية جلسة تسجيل الدخول
@@ -448,9 +448,8 @@ final shiftReceiptsManualRefreshProvider = StateProvider<int>((ref) => 0);
 /// السلوك:
 /// - بوابة أدوار: لا بيانات إلا للمدير/المشرف/الأدمن (حماية مزدوجة مع
 ///   البوابة في شاشة الداشبورد — المبالغ لا تُعرض لمستخدمين آخرين).
-/// - سحب فوري عند فتح الشاشة، ثم كل 60 ثانية، ومع كل تغيّر محلي في
-///   المدفوعات (بعد مهلة ثانيتين) — فمبلغ المستخدم 1 ينتقل من 500 إلى
-///   1000 على أجهزة المدير/المشرف خلال ثوانٍ من تسجيله.
+/// - لا يسحب تلقائياً عند فتح Dashboard أو تبديل المسارات؛ يعرض ملخصات
+///   قاعدة البيانات المحلية، ولا ينفذ قراءة Appwrite إلا بطلب يدوي صريح.
 /// - عند فشل السحاب (انقطاع شبكة) يتحول تلقائياً إلى آخر القيم
 ///   المحلية حتى لا تظهر البطاقة فارغة.
 final cloudEmployeeShiftPaymentSummariesProvider =
@@ -466,8 +465,6 @@ final cloudEmployeeShiftPaymentSummariesProvider =
       }
 
       ref.watch(hotelDayTickerProvider);
-      // bump اليدوي من زر التحديث يعيد بناء هذا المزود.
-      ref.watch(shiftReceiptsManualRefreshProvider);
       final hotelDay = HotelTimeEngine.getHotelDayKey();
 
       final cloud = ShiftReceiptsCloudService(
@@ -487,8 +484,6 @@ final cloudEmployeeShiftPaymentSummariesProvider =
           StreamController<List<PaymentShiftSummary>>.broadcast();
       var lastEmitted = const <PaymentShiftSummary>[];
       var lastLocal = const <PaymentShiftSummary>[];
-      Timer? periodic;
-      Timer? debounce;
 
       Future<void> pullCloud() async {
         try {
@@ -520,24 +515,21 @@ final cloudEmployeeShiftPaymentSummariesProvider =
 
       final localSub = localStream.listen((rows) {
         lastLocal = rows;
-        // تغيّر محلي (وصول مزامنة/دفعات جديدة) → إعادة سحب سحابية مؤجلة
-        // حتى تكتسب الدفعات المرفوعة وقتاً للوصول إلى السحابة.
-        debounce?.cancel();
-        debounce = Timer(
-          const Duration(seconds: 2),
-          () => unawaited(pullCloud()),
-        );
+        lastEmitted = rows;
+        if (!controller.isClosed) {
+          controller.add(rows);
+        }
       });
 
-      periodic = Timer.periodic(
-        const Duration(seconds: 60),
-        (_) => unawaited(pullCloud()),
-      );
-      unawaited(pullCloud());
+      // Appwrite read يحدث فقط نتيجة ضغط المستخدم على زر التحديث؛ لا نربط
+      // قراءة السحابة بإنشاء Dashboard أو بالبث المحلي الأولي من Drift.
+      ref.listen<int>(shiftReceiptsManualRefreshProvider, (previous, next) {
+        if (previous != null && next != previous) {
+          unawaited(pullCloud());
+        }
+      });
 
       ref.onDispose(() {
-        periodic?.cancel();
-        debounce?.cancel();
         unawaited(localSub.cancel());
         unawaited(controller.close());
       });

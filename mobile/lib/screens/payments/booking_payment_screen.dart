@@ -97,7 +97,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       amount: p.amount,
       method: _mapDbMethodToUi(p.paymentMethod),
       status: PaymentStatus.completed,
-      paymentDate: DateTime.tryParse(p.paymentDate) ?? DateTime.now(),
+      paymentDate:
+          HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: p.hotelDayKey,
+            paymentDate: p.paymentDate,
+          ) ??
+          DateTime.tryParse(p.paymentDate) ??
+          DateTime.now(),
       notes: p.notes,
       receivedBy: 'admin',
       createdAt: DateTime.now(),
@@ -771,12 +777,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Widget _buildLastPaidAmountCard(db.Payment? lastPaidPayment) {
     final colorScheme = Theme.of(context).colorScheme;
 
-    // تحليل تاريخ الدفعة (ISO String) لعرضه بخط صغير — لا يُعرض عند الفشل.
+    // اعرض التاريخ الفندقي مع وقت الاستلام الفعلي. paymentDate يبقى وقتاً
+    // زمنياً دقيقاً للتدقيق، أما تاريخ اليوم التجاري فيؤخذ من hotelDayKey.
     String? paymentDateLabel;
     if (lastPaidPayment != null) {
-      final parsedDate = DateTime.tryParse(lastPaidPayment.paymentDate);
-      paymentDateLabel = parsedDate != null
-          ? DateFormat('dd/MM/yyyy  HH:mm').format(parsedDate)
+      final displayDate = HotelTimeEngine.paymentHotelDateTime(
+        storedHotelDayKey: lastPaidPayment.hotelDayKey,
+        paymentDate: lastPaidPayment.paymentDate,
+      );
+      paymentDateLabel = displayDate != null
+          ? DateFormat('dd/MM/yyyy  HH:mm').format(displayDate)
           : lastPaidPayment.paymentDate.trim();
       if (paymentDateLabel.isEmpty) paymentDateLabel = null;
     }

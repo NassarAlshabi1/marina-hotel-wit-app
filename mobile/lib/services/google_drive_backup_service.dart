@@ -1710,44 +1710,10 @@ class GoogleDriveBackupService {
             }
           }
 
-          if (backupData.containsKey('sync_queue')) {
-            final queueList = backupData['sync_queue'] as List<dynamic>;
-            for (final rowJson in queueList) {
-              final map = Map<String, dynamic>.from(rowJson as Map);
-              final data = SyncQueueData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncQueue).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('sync_logs') ||
-              backupData.containsKey('sync_log')) {
-            final logList = backupData.containsKey('sync_logs')
-                ? backupData['sync_logs'] as List<dynamic>
-                : backupData['sync_log'] as List<dynamic>;
-            for (final logJson in logList) {
-              final map = Map<String, dynamic>.from(logJson as Map);
-              final data = SyncLogData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncLog).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('sync_conflicts')) {
-            final conflictsList = backupData['sync_conflicts'] as List<dynamic>;
-            for (final conflictJson in conflictsList) {
-              final map = Map<String, dynamic>.from(conflictJson as Map);
-              final data = SyncConflictRow.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncConflicts).insertOnConflictUpdate(data);
-            }
-          }
+          // لا نستعيد sync_queue/sync_log/sync_conflicts من جهاز المصدر:
+          // هذه سجلات محلية مرتبطة بهوية الجهاز وcheckpoints الخاصة به، وقد
+          // تعيد تشغيل عمليات قديمة أو تخفي تغييرات الجهاز الحالي. يتم مسحها
+          // في بداية الاستعادة، ثم يبدأ الجهاز الحالي مزامنة كاملة جديدة.
 
           // BUG-3 FIX: Don't restore sync_state - new device should sync from scratch
           // sync_state contains lastPullTs/deviceId from source device

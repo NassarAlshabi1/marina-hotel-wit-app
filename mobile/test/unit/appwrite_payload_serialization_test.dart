@@ -91,6 +91,49 @@ void main() {
         expect(payload['deviceId'], deviceId);
         expect(payload['deviceId'], isA<String>());
       }
+      const uuidDeviceId = '341348f5-33b7-4e67-a89d-2802a150d659';
+      final uuidPayload = AppwriteSyncUtils.filterPayloadForCollection(
+        'bookings',
+        {'deviceId': uuidDeviceId},
+      );
+      expect(uuidPayload['deviceId'], uuidDeviceId);
+    });
+
+    test('لا يرسل deviceId المركب لكنه يحافظ على vectorClock كـ JSON', () {
+      final payload = AppwriteSyncUtils.filterPayloadForCollection('bookings', {
+        'deviceId': <String, int>{'marina_camellia_e1ae8ef6': 2},
+        'vectorClock': <String, int>{'marina_camellia_e1ae8ef6': 2},
+      });
+
+      expect(payload.containsKey('deviceId'), isFalse);
+      expect(jsonDecode(payload['vectorClock'] as String), {
+        'marina_camellia_e1ae8ef6': 2,
+      });
+    });
+
+    test('يستبدل deviceId غير الصالح دون تغيير أي عمود UUID', () {
+      const fallbackDeviceId = '341348f5-33b7-4e67-a89d-2802a150d659';
+      const uuidColumns = <String, String>{
+        'localUuid': '7b1d938a-e512-4bb7-8df3-42d4f305e212',
+        'employeeUuid': 'a452527a-1d3d-4c72-bc45-bac2cc66cb2c',
+        'expenseUuid': '04352c6f-a2dc-4c71-9c43-27b072fcf282',
+        'withdrawalUuid': '8a78545c-0e58-4d13-8c49-d0d3880be4bd',
+      };
+      for (final invalid in <dynamic>[
+        '',
+        <String, int>{'marina_camellia_e1ae8ef6': 2},
+        '{"marina_camellia_e1ae8ef6":2}',
+      ]) {
+        final payload = AppwriteSyncUtils.normalizeDeviceIdInPayload({
+          'deviceId': invalid,
+          ...uuidColumns,
+        }, fallbackDeviceId: fallbackDeviceId);
+
+        expect(payload['deviceId'], fallbackDeviceId);
+        for (final entry in uuidColumns.entries) {
+          expect(payload[entry.key], entry.value);
+        }
+      }
     });
 
     test('يرفض deviceId الأطول من 100 في الحجوزات والمدفوعات دون قصّه', () {

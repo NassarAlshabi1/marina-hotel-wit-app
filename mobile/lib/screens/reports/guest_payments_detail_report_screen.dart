@@ -1322,17 +1322,21 @@ class _GuestPaymentsDetailReportScreenState
         surplusAfterAllNights: coverage.surplusAfterAllNights,
         autoOverdueDays: autoOverdueDays,
         autoOverdueCost: autoOverdueCost,
-        payments: payments
-            .map(
-              (p) => GuestStatementPayment(
-                dateText: p.paymentDate,
-                amount: p.amount,
-                method: p.paymentMethod,
-                reference: p.referenceNumber ?? '---',
-                notes: p.notes ?? '',
-              ),
-            )
-            .toList(),
+        payments: payments.map((p) {
+          final paymentDate = HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: p.hotelDayKey,
+            paymentDate: p.paymentDate,
+          );
+          return GuestStatementPayment(
+            dateText: paymentDate == null
+                ? p.paymentDate
+                : DateFormat('yyyy/MM/dd HH:mm').format(paymentDate),
+            amount: p.amount,
+            method: p.paymentMethod,
+            reference: p.referenceNumber ?? '---',
+            notes: p.notes ?? '',
+          );
+        }).toList(),
       ),
     );
   }

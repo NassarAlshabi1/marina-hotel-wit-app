@@ -223,8 +223,13 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     final relevantBookingIds = <int>{};
 
     for (final payment in filteredPayments) {
-      // ✅ تحسين تحليل التاريخ: إرجاع null عند الخطأ، وتجاهل الدفعة
-      final paymentDate = _parseDateTime(payment.paymentDate);
+      // تاريخ الصف والتصدير يعتمدان اليوم الفندقي، والساعة تبقى ساعة القبض.
+      final paymentDate =
+          HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: payment.hotelDayKey,
+            paymentDate: payment.paymentDate,
+          ) ??
+          _parseDateTime(payment.paymentDate);
       if (paymentDate == null) {
         // لا يمكن تحديد تاريخ الدفعة، نهملها مع إمكانية تسجيل خطأ
         dlog(() => 'تجاهل دفعة ذات تاريخ غير صالح: ${payment.paymentDate}');
@@ -234,11 +239,12 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       // ✅ إزالة الفلترة المكررة: نثق أن قاعدة البيانات أرجعَت دفعات ضمن النطاق
 
       // ✅ الحل بالهوية العابرة: المحلي أولاً ثم UUID (بصيغتيه) — لا تذويب.
-      final booking = bookingMap[payment.bookingLocalId] ??
+      final booking =
+          bookingMap[payment.bookingLocalId] ??
           (payment.bookingUuidCache != null &&
                   payment.bookingUuidCache!.trim().isNotEmpty
               ? bookingByUuid[payment.bookingUuidCache] ??
-                  bookingByUuid[payment.bookingUuidCache!.replaceAll('-', '')]
+                    bookingByUuid[payment.bookingUuidCache!.replaceAll('-', '')]
               : null);
       if (booking == null) {
         // دفعة غير منسوبة لأي حجز معروف — تُحصى في تقرير الاستثناءات
@@ -465,8 +471,11 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded,
-              size: 18, color: Colors.orange),
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: Colors.orange,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../providers/repository_providers.dart';
@@ -9,8 +10,8 @@ import '../../services/local_db.dart';
 import '../../services/sync_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/performance_config.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class PaymentHistoryScreen extends ConsumerStatefulWidget {
   const PaymentHistoryScreen({super.key, this.bookingId});
@@ -294,7 +295,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    payment.paymentDate,
+                                    _formatPaymentDate(payment),
                                     style: TextStyle(
                                       color: Colors.grey.shade700,
                                       fontSize: 10,
@@ -400,21 +401,35 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
       }
 
       if (_fromDate != null || _toDate != null) {
-        try {
-          final paymentDate = DateTime.parse(payment.paymentDate);
-          if (_fromDate != null && paymentDate.isBefore(_fromDate!)) {
-            return false;
-          }
-          if (_toDate != null && paymentDate.isAfter(_toDate!)) {
-            return false;
-          }
-        } catch (e) {
-          dlog(() => 'Date parse error in filter: $e');
+        final hotelDayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+          storedHotelDayKey: payment.hotelDayKey,
+          paymentDate: payment.paymentDate,
+        );
+        if (hotelDayKey == null) return false;
+        final fromKey = _fromDate == null
+            ? null
+            : Time.dateToString(_fromDate!);
+        final toKey = _toDate == null ? null : Time.dateToString(_toDate!);
+        if (fromKey != null && hotelDayKey.compareTo(fromKey) < 0) {
+          return false;
+        }
+        if (toKey != null && hotelDayKey.compareTo(toKey) > 0) {
+          return false;
         }
       }
 
       return true;
     }).toList();
+  }
+
+  String _formatPaymentDate(Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy-MM-dd HH:mm').format(date);
   }
 
   void _showFilterDialog() {
@@ -599,7 +614,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                 'نوع الإيراد',
                 _getRevenueTypeLabel(payment.revenueType),
               ),
-              _buildDetailRow('التاريخ', payment.paymentDate),
+              _buildDetailRow('التاريخ', _formatPaymentDate(payment)),
               if (payment.roomNumber != null)
                 _buildDetailRow('رقم الغرفة', payment.roomNumber!),
               if (payment.notes != null && payment.notes!.isNotEmpty)

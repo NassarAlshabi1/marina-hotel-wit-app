@@ -582,6 +582,49 @@ class LocalBackupService {
     }
   }
 
+  /// يمسح الجداول التي تمثل snapshot قابلاً للاستبدال أثناء استعادة JSON.
+  ///
+  /// لا يمسح [outbox] عمداً: فهو يحتوي تغييرات محلية قد تكون غير مرفوعة بعد
+  /// ولا يجوز لعملية restore من جهاز آخر أن تفقدها. كما أن جداول حالة المزامنة
+  /// تُمسح لأن checkpoints الخاصة بالجهاز المصدر لا تصلح للجهاز الحالي.
+  Future<void> clearRestorableData(AppDatabase db) async {
+    // Level 2 (FK→ Level 0/1)
+    await db.delete(db.salaryPayments).go();
+    await db.delete(db.inventoryTransactions).go();
+    await db.delete(db.salaryWithdrawals).go();
+    await db.delete(db.salaryCarryOverLogs).go();
+    await db.delete(db.integrityViolations).go();
+    await db.delete(db.bookingPriceAdjustments).go();
+    await db.delete(db.bookingNights).go();
+    await db.delete(db.bookingNotes).go();
+    await db.delete(db.debts).go();
+    await db.delete(db.payments).go();
+    // Level 1
+    await db.delete(db.bookings).go();
+    await db.delete(db.salaryCycles).go();
+    await db.delete(db.syncConflicts).go();
+    // Level 0
+    await db.delete(db.expenses).go();
+    await db.delete(db.inventoryItems).go();
+    await db.delete(db.cashTransactions).go();
+    await db.delete(db.employees).go();
+    await db.delete(db.rooms).go();
+    await db.delete(db.hotelDayLedger).go();
+    await db.delete(db.shiftNotes).go();
+    await db.delete(db.blacklist).go();
+    await db.delete(db.priceAdjustments).go();
+    await db.delete(db.auditLogs).go();
+    await db.delete(db.paymentVoids).go();
+    await db.delete(db.guestInfos).go();
+    await db.delete(db.autoFixRuns).go();
+    await db.delete(db.appSessions).go();
+    // لا تحذف outbox: تغييرات المستخدم غير المرفوعة يجب أن تبقى.
+    await db.delete(db.syncQueue).go();
+    await db.delete(db.syncLog).go();
+    await db.delete(db.restoreFixLog).go();
+    await db.delete(db.syncState).go();
+  }
+
   Future<void> _restoreFromJsonBackup(String filePath) async {
     final file = File(filePath);
     if (!file.existsSync()) {
@@ -659,40 +702,7 @@ class LocalBackupService {
         // لـ 12 جدولاً آخر (booking_nights, shift_notes, salary_cycles, ...).
         // الآن نحذف كل الجداول الـ20 بالترتيب الصحيح (children قبل parents):
         // Level 2 (FK→ Level 0/1)
-        await db.delete(db.salaryPayments).go(); // FK→ salary_cycles
-        await db.delete(db.inventoryTransactions).go(); // FK→ inventory_items
-        await db.delete(db.salaryWithdrawals).go(); // FK→ employees
-        await db.delete(db.salaryCarryOverLogs).go(); // FK→ employees
-        await db.delete(db.integrityViolations).go(); // FK→ auto_fix_runs
-        await db.delete(db.bookingPriceAdjustments).go(); // FK→ bookings
-        await db.delete(db.bookingNights).go(); // FK→ bookings
-        await db.delete(db.bookingNotes).go(); // FK→ bookings
-        await db.delete(db.debts).go(); // FK→ bookings
-        await db.delete(db.payments).go(); // FK→ bookings, cash_transactions
-        // Level 1
-        await db.delete(db.bookings).go(); // FK→ rooms
-        await db.delete(db.salaryCycles).go(); // FK→ employees
-        await db.delete(db.syncConflicts).go(); // FK→ sync_log
-        // Level 0
-        await db.delete(db.expenses).go();
-        await db.delete(db.inventoryItems).go();
-        await db.delete(db.cashTransactions).go();
-        await db.delete(db.employees).go();
-        await db.delete(db.rooms).go();
-        await db.delete(db.hotelDayLedger).go();
-        await db.delete(db.shiftNotes).go();
-        await db.delete(db.blacklist).go();
-        await db.delete(db.priceAdjustments).go();
-        await db.delete(db.auditLogs).go();
-        await db.delete(db.paymentVoids).go();
-        await db.delete(db.guestInfos).go();
-        await db.delete(db.autoFixRuns).go();
-        await db.delete(db.appSessions).go();
-        await db.delete(db.outbox).go();
-        await db.delete(db.syncQueue).go();
-        await db.delete(db.syncLog).go();
-        await db.delete(db.restoreFixLog).go();
-        await db.delete(db.syncState).go();
+        await clearRestorableData(db);
 
         Future<void> insertList<T>(
           String key,
@@ -837,13 +847,16 @@ class LocalBackupService {
           );
           await db.into(db.bookingNotes).insertOnConflictUpdate(data);
         });
+        // ✅ (2026-11-30) الليالي تُستعاد عبر طبقة المزامنة الموحّدة لا
+        // بإدراج Drift مباشر: BaseRepository يضمن (أ) وجود localUuid صالحاً
+        // (ب) حل مرجع الحجز قبل الإدراج (ج) احترام قيد
+        // UNIQUE(booking_local_id, hotel_day_key) بدل رمي استثناء يكسر
+        // الاستعادة كاملة عند وجود ليلة مكرّرة أو معلّقة الحجز.
         await insertList<dynamic>('booking_nights', (json) async {
-          final map = Map<String, dynamic>.from(json as Map);
-          final data = BookingNight.fromJson(
-            map,
-            serializer: lenientValueSerializer,
+          await adapterRegistry.nights.upsertFromJson(
+            Map<String, dynamic>.from(json as Map),
+            src: Source.drive,
           );
-          await db.into(db.bookingNights).insertOnConflictUpdate(data);
         });
         await insertList<dynamic>('booking_price_adjustments', (json) async {
           final map = Map<String, dynamic>.from(json as Map);

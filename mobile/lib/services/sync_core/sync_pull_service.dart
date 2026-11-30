@@ -44,10 +44,8 @@ class SyncPullService {
   /// ✅ Audit Fix: AncestorCacheDao للوصول إلى الـ ancestor cache.
   /// يُحقن lazy من AppwriteSyncManager عبر [setAncestorCacheDao].
   ///
-  /// ⚠️ (2026-11-04 — وثيقة §7.5): الدمج الثلاثي (3-way merge) أُزيل من
-  /// مسار التعارض المتزامن — Cloud Wins يعتمد نسخة السحابة كاملة — فيبقى
-  /// الحقن للتوافق التشخيصي فقط ( ancestor cache يُدار عند الرفع في
-  /// AppwriteSyncManager._occCheckAndMerge).
+  /// يُستخدم كـ ancestor موثوق للدمج الثلاثي عند التعارض المتزامن؛ من دونه
+  /// لا نخمن الفائز، بل نحفظ النسختين ونوقف Outbox للمراجعة.
   AncestorCacheDao? _ancestorCacheDao;
 
   /// وصول تشخيصي للـ ancestor cache المُحقن (يمنع unused_field مع بقاء
@@ -327,34 +325,31 @@ class SyncPullService {
               .getSingleOrNull();
 
       if (existing == null) {
-        var latestLog =
-            await (database.select(database.syncLog)
-                  ..orderBy([(l) => drift.OrderingTerm.desc(l.id)])
-                  ..limit(1))
-                .getSingleOrNull();
-        if (latestLog == null) {
-          final logId = await database
-              .into(database.syncLog)
-              .insert(
-                SyncLogCompanion.insert(
-                  syncId:
-                      '${entity}_${uuid}_${DateTime.now().microsecondsSinceEpoch}',
-                  direction: 'conflict',
-                  deviceId: _currentDeviceId ?? 'unknown',
-                  metadata: jsonEncode({'entity': entity, 'uuid': uuid}),
-                  status: const drift.Value('conflict_pending_review'),
-                  createdAt: now,
+        final logId = await database
+            .into(database.syncLog)
+            .insert(
+              SyncLogCompanion.insert(
+                syncId:
+                    '${entity}_${uuid}_${DateTime.now().microsecondsSinceEpoch}',
+                direction: 'conflict',
+                deviceId: _currentDeviceId ?? 'unknown',
+                metadata: jsonEncode({'entity': entity, 'uuid': uuid}),
+                status: drift.Value(
+                  resolution == null
+                      ? 'conflict_pending_review'
+                      : 'conflict_auto_resolved',
                 ),
-              );
-          latestLog = await (database.select(
-            database.syncLog,
-          )..where((l) => l.id.equals(logId))).getSingle();
-        }
+                createdAt: now,
+                completedAt: resolution == null
+                    ? const drift.Value.absent()
+                    : drift.Value(now),
+              ),
+            );
         await database
             .into(database.syncConflicts)
             .insert(
               SyncConflictsCompanion.insert(
-                logId: latestLog.id,
+                logId: logId,
                 targetTable: entity,
                 uuid: uuid,
                 localPayload: jsonEncode(localSnapshot),
@@ -375,6 +370,60 @@ class SyncPullService {
                 : drift.Value(jsonEncode(resolution)),
           ),
         );
+        await (database.update(
+          database.syncLog,
+        )..where((l) => l.id.equals(existing.logId))).write(
+          SyncLogCompanion(
+            status: drift.Value(
+              resolution == null
+                  ? 'conflict_pending_review'
+                  : 'conflict_auto_resolved',
+            ),
+            completedAt: resolution == null
+                ? const drift.Value.absent()
+                : drift.Value(now),
+          ),
+        );
+      }
+
+      if (!holdOutbox && resolution != null) {
+        // إذا كان التعارض قد عُلّق سابقاً، لا نترك العملية محجوبة بعد إنتاج
+        // دمج آمن. أعدها إلى pending بحمولتها الجديدة ذرياً مع سجل الحل.
+        final mergedPayload = resolution['mergedPayload'];
+        final heldRows =
+            await (database.select(database.outbox)..where(
+                  (o) =>
+                      o.entity.equals(entity) &
+                      o.localUuid.equals(uuid) &
+                      o.processingStatus.equals('conflict_pending_review'),
+                ))
+                .get();
+        var releasedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        for (final row in heldRows) {
+          final rowReleasedAt = releasedAt++;
+          final nextPayload = mergedPayload is Map<String, dynamic>
+              ? jsonEncode(mergedPayload)
+              : row.payload;
+          await (database.update(
+            database.outbox,
+          )..where((o) => o.id.equals(row.id))).write(
+            OutboxCompanion(
+              payload: drift.Value(nextPayload),
+              clientTs: drift.Value(rowReleasedAt),
+              idempotencyKey: drift.Value(
+                '$entity:${row.op}:$uuid:$rowReleasedAt',
+              ),
+              processingStatus: const drift.Value('pending'),
+              processingStartedAt: const drift.Value(null),
+              processingWorker: const drift.Value(null),
+              processingPayloadVersion: const drift.Value(null),
+              payloadVersion: drift.Value(row.payloadVersion + 1),
+              deliveredToPrimary: const drift.Value(false),
+              attempts: const drift.Value(0),
+              lastError: const drift.Value(null),
+            ),
+          );
+        }
       }
 
       if (holdOutbox) {

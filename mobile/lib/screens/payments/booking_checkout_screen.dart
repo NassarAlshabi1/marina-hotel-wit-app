@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
@@ -12,6 +14,7 @@ import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
@@ -29,6 +32,16 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     with SyncOnExitMixin {
   @override
   String get screenId => 'booking_checkout';
+
+  String _formatPaymentDate(Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
+  }
 
   /// ✅ تحسين أداء: ValueNotifier بدلاً من bool + setState —
   /// يمنع إعادة بناء الشاشة كاملة عند تبديل حالة المعالجة (processing).
@@ -422,7 +435,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                                           ),
                                           Text('النوع: ${payment.revenueType}'),
                                           Text(
-                                            'التاريخ: ${payment.paymentDate}',
+                                            'التاريخ: ${_formatPaymentDate(payment)}',
                                           ),
                                           if (payment.notes != null &&
                                               payment.notes!.isNotEmpty)
@@ -510,7 +523,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       final result = await showDialog<bool>(
         context: context,
         builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('إضافة دفعة جديدة'),
             content: SingleChildScrollView(
@@ -718,7 +731,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد إتمام الحجز'),
           content: const Text(

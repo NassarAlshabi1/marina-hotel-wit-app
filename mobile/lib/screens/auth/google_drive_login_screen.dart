@@ -1,8 +1,5 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/appwrite_providers.dart' as appwrite;
 import '../../providers/auto_backup_provider.dart';
@@ -22,6 +19,7 @@ class GoogleDriveLoginScreen extends ConsumerStatefulWidget {
 class _GoogleDriveLoginScreenState
     extends ConsumerState<GoogleDriveLoginScreen> {
   bool _isSigningIn = false;
+  bool _isSkipping = false;
   bool _isCheckingSilent = true;
   String? _errorMessage;
 
@@ -138,32 +136,45 @@ class _GoogleDriveLoginScreenState
       ),
     );
 
-    if (confirmed ?? false) {
+    if (!(confirmed ?? false) || _isSkipping) return;
+
+    setState(() {
+      _isSkipping = true;
+      _errorMessage = null;
+    });
+    try {
+      final pullCompleted = await _pullAppwriteOnceAfterSkip();
+      if (!pullCompleted) {
+        throw StateError('لم يكتمل السحب الكامل من Appwrite');
+      }
+      if (!mounted) return;
+      // لا نبدّل الشاشة ولا نحفظ حالة التخطي إلا بعد اكتمال كل المجموعات.
       await ref.read(backupStatusProvider.notifier).setSkippedDriveLogin(true);
-      unawaited(_pullAppwriteOnceAfterSkip());
+    } catch (e) {
+      dlog(() => '❌ Appwrite bootstrap pull before Drive skip failed: $e');
       if (mounted) {
         setState(() {
-          _errorMessage = null;
+          _errorMessage =
+              'تعذر إكمال سحب بيانات Appwrite. تحقق من الاتصال ثم أعد المحاولة.';
         });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSkipping = false);
       }
     }
   }
 
-  Future<void> _pullAppwriteOnceAfterSkip() async {
-    const key = 'appwrite_pull_after_drive_skip_done';
+  Future<bool> _pullAppwriteOnceAfterSkip() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final done = prefs.getBool(key) ?? false;
-      if (done) {
-        return;
-      }
       final manager = ref.read(appwrite.appwriteSyncManagerProvider);
       await manager.initialize();
-      // هذا هو مسار Bootstrap الصريح الوحيد؛ لا تُحفظ العلامة إلا بعد النجاح.
-      await manager.pullAllDataWithDisabledFK();
-      await prefs.setBool(key, true);
+      // بلا علامة محلية قديمة: نقاط التحقق تحفظ التقدم وتستأنف السحب الكامل
+      // بعد الانقطاع، والنتيجة false تمنع تجاوز شاشة التثبيت.
+      return await manager.pullAllDataWithDisabledFK();
     } catch (e) {
       dlog(() => '❌ Appwrite auto pull after skip error: $e');
+      return false;
     }
   }
 
@@ -281,6 +292,16 @@ class _GoogleDriveLoginScreenState
                             ],
                           ),
                         ),
+                        if (_isSkipping) ...[
+                          const SizedBox(height: 16),
+                          const LinearProgressIndicator(),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'جارٍ سحب جميع البيانات من Appwrite. لا تغلق التطبيق...',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        ],
                         if (_errorMessage != null) ...[
                           const SizedBox(height: 16),
                           Container(
@@ -314,7 +335,9 @@ class _GoogleDriveLoginScreenState
                         ],
                         const SizedBox(height: 24),
                         ElevatedButton.icon(
-                          onPressed: _isSigningIn ? null : _handleSignIn,
+                          onPressed: (_isSigningIn || _isSkipping)
+                              ? null
+                              : _handleSignIn,
                           icon: _isSigningIn
                               ? const SizedBox(
                                   height: 18,
@@ -336,10 +359,16 @@ class _GoogleDriveLoginScreenState
                         ),
                         const SizedBox(height: 12),
                         TextButton(
-                          onPressed: _isSigningIn ? null : _handleSkip,
-                          child: const Text(
-                            'تخطي',
-                            style: TextStyle(
+                          onPressed: (_isSigningIn || _isSkipping)
+                              ? null
+                              : _handleSkip,
+                          child: Text(
+                            _isSkipping
+                                ? 'جارٍ سحب البيانات...'
+                                : _errorMessage != null
+                                ? 'إعادة محاولة السحب والمتابعة بدون Drive'
+                                : 'تخطي',
+                            style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 15,
                             ),

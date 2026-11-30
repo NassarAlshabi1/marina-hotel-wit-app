@@ -13,7 +13,7 @@
 #      flutter-ci:
 #        uses: ./.github/workflows/flutter_ci.yml
 #        with:
-#          flutter_version: '3.44.4'
+#          flutter_version: '3.44.6'
 #          min_coverage: 0
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -26,7 +26,7 @@ on:
         description: 'Flutter SDK version'
         required: false
         type: string
-        default: '3.44.4'
+        default: '3.44.6'
       working_directory:
         description: 'Working directory for Flutter commands'
         required: false
@@ -161,15 +161,14 @@ jobs:
 
       - name: 🕵️ Analyze
         run: |
-          set +e
-          dart analyze ${{ inputs.analyze_directories }} | tee /tmp/analyze_output.txt
-          # Fail only on real errors, not pre-existing style warnings/infos
-          # (the repo carries thousands of legacy lint issues unrelated to this PR).
-          if grep -Eq "error •|error:|\[error\]" /tmp/analyze_output.txt; then
-            echo "::error::dart analyze reported real errors"
-            exit 1
-          fi
-          echo "No real analyzer errors found — passing (warnings/infos ignored)."
+          # Flutter analyze uses analysis_options.yaml and covers production code
+          # plus tests. Warnings/infos remain visible without blocking CI;
+          # analyzer errors remain fatal.
+          flutter analyze \
+            --no-fatal-infos \
+            --no-fatal-warnings \
+            ${{ inputs.analyze_directories }} \
+            test
 
   # ═══════════════════════════════════════════════════════════════
   #  Job 2: Test + Coverage (Medium — ~5-8 minutes)

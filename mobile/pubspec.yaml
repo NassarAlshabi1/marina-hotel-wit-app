@@ -5,7 +5,7 @@ publish_to: none
 version: 1.2.0+3
 environment:
   sdk: '>=3.8.0 <4.0.0'
-  flutter: '>=3.35.7'
+  flutter: '>=3.44.6'
 dependencies:
   android_alarm_manager_plus: ^4.0.5
   appwrite: ^21.0.0
@@ -42,7 +42,8 @@ dependencies:
   google_sign_in: ^6.2.1
   googleapis: ^13.2.0
   http: ^1.2.2
-  intl: ^0.20.2
+  # Flutter 3.44.6 pins intl to 0.20.2; keep the app compatible with that SDK.
+  intl: '>=0.20.2 <0.21.0'
   json_annotation: ^4.12.0
   package_info_plus: ^8.1.1
   path: ^1.9.0

@@ -41,6 +41,7 @@
     "tar": "^7.5.16",
     "ws": "^8.21.0",
     "@grpc/grpc-js": "^1.14.4",
-    "@opentelemetry/core": "^2.8.0"
+    "@opentelemetry/core": "^2.8.0",
+    "minimatch": "11.0.1"
   }
 }

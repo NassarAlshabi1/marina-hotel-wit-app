@@ -183,6 +183,42 @@ void main() {
       },
     );
 
+    test(
+      'يحافظ على notes بطول 1855 حرفاً في Outbox ويرفضه دون قص أو تعديل',
+      () async {
+        final notes = 'ن' * 1855;
+        await outboxDao.merge(
+          entity: 'bookings',
+          op: 'update',
+          localUuid: 'booking-notes-1855',
+          payload: {'notes': notes},
+          clientTs: 5000,
+          source: 'local',
+        );
+
+        final saved = await (db.select(db.outbox)).getSingle();
+        final rawOutboxPayload = saved.payload;
+        final savedPayload = jsonDecode(saved.payload) as Map<String, dynamic>;
+
+        expect(savedPayload['notes'], notes);
+        expect(
+          () => AppwriteSyncUtils.filterPayloadForCollection(
+            'bookings',
+            savedPayload,
+          ),
+          throwsArgumentError,
+        );
+
+        final savedAfterFiltering = await (db.select(db.outbox)).getSingle();
+        expect(savedAfterFiltering.payload, rawOutboxPayload);
+        expect(
+          (jsonDecode(savedAfterFiltering.payload)
+              as Map<String, dynamic>)['notes'],
+          notes,
+        );
+      },
+    );
+
     test('يبقي deviceId الأطول من حد المخطط محفوظاً خاماً في Outbox', () async {
       final deviceId = 'd' * 101;
       await outboxDao.merge(
@@ -373,7 +409,10 @@ void main() {
         )).single;
 
         expect(workerB.id, id);
-        expect(workerA.processingPayloadVersion, isNot(workerB.processingPayloadVersion));
+        expect(
+          workerA.processingPayloadVersion,
+          isNot(workerB.processingPayloadVersion),
+        );
         expect(workerB.processingWorker, 'worker-B');
 
         await outboxDao.markDeliveredToPrimary(
@@ -686,6 +725,39 @@ void main() {
       final reclaimed = await outboxDao.reclaimForPush();
       expect(reclaimed, 0);
     });
+
+    test('يعزل خطأ طول Appwrite ويحافظ على payload دون قص', () async {
+      final notes = 'x' * 1855;
+      final id = await outboxDao.merge(
+        entity: 'bookings',
+        op: 'update',
+        localUuid: 'booking-oversized-notes',
+        payload: {'notes': notes},
+        clientTs: 100,
+        source: 'local',
+      );
+      await outboxDao.setError(
+        id,
+        'Appwrite string length 1855 exceeds the configured limit 1000',
+        1,
+      );
+
+      final quarantined = await outboxDao.quarantinePermanentValidationFailures(
+        sources: const ['local'],
+        undeliveredToPrimaryOnly: true,
+      );
+      final updated = await (db.select(
+        db.outbox,
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      expect(quarantined, 1);
+      expect(updated.processingStatus, 'dead');
+      expect(updated.lastError, contains('configured limit'));
+      expect(
+        (jsonDecode(updated.payload) as Map<String, dynamic>)['notes'],
+        notes,
+      );
+    });
   });
 
   group('OutboxDao — retryFailedWithBackoff', () {
@@ -951,22 +1023,41 @@ void main() {
     });
 
     test(
-      'cleanupOrphanedEntries يحذف السجلات الفاشلة كثيرة المحاولات',
+      'cleanupOrphanedEntries retains failed payloads regardless of age or error',
       () async {
-        final id = await outboxDao.merge(
+        final unknownEntityId = await outboxDao.merge(
           entity: 'rooms',
           op: 'create',
-          localUuid: 'orphan',
-          payload: {},
+          localUuid: 'orphan-unknown-entity',
+          payload: {'roomNumber': '501'},
           clientTs: 100,
           source: 'local',
         );
-        await outboxDao.setError(id, 'Unknown entity', 10);
+        final networkFailureId = await outboxDao.merge(
+          entity: 'rooms',
+          op: 'update',
+          localUuid: 'orphan-network-failure',
+          payload: {'roomNumber': '502'},
+          clientTs: 100,
+          source: 'local',
+        );
+        await outboxDao.setError(unknownEntityId, 'Unknown entity', 10);
+        await outboxDao.setError(networkFailureId, 'Network timeout', 10);
+
         final deleted = await outboxDao.cleanupOrphanedEntries(
           maxAttempts: 5,
           olderThan: const Duration(days: 1),
         );
-        expect(deleted, 1);
+
+        expect(deleted, 0, reason: 'لا حذف تلقائي لحمولات المستخدم');
+        final retainedRows = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.isIn([unknownEntityId, networkFailureId]))).get();
+        expect(retainedRows, hasLength(2));
+        expect(
+          retainedRows.map((row) => row.payload),
+          containsAll(['{"roomNumber":"501"}', '{"roomNumber":"502"}']),
+        );
       },
     );
 

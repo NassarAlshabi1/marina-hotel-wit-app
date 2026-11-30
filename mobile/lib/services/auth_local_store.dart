@@ -136,6 +136,22 @@ class AuthLocalStore {
   ///
   /// ⚠️ مهم: هذه الحسابات تعمل فقط على الأجهزة التي لم تُهاجر لـ Appwrite Cloud.
   /// الأجهزة المُهاجرة تستخدم `app_users` collection في Cloud.
+  /// حساب قياس 1GB منفصل، لا يُضمَّن إلا عند بناء اختبار الأداء صراحةً.
+  static const bool _lowRamPerfTestEnabled = bool.fromEnvironment(
+    'MARINA_LOW_RAM_PERF_TEST',
+  );
+  static const String _lowRamPerfTestUsername = 'ci_perf';
+  static const String _lowRamPerfTestPasswordHash =
+      r'pbkdf2_sha256$100000$bWFyaW5hLWxvd3JhbS0wMQ==$yTjvc6gRjxyMaJgw9keyFubhawK+CCUkLmmn3sfMnzU=';
+  static const List<String> _lowRamPerfTestPermissions = [
+    'dashboard',
+    'bookings',
+    'payments',
+    'expenses',
+    'rooms',
+    'reports',
+  ];
+
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
       'password':
@@ -144,6 +160,13 @@ class AuthLocalStore {
       'full_name': 'مدير النظام',
       'id': 1,
     },
+    if (_lowRamPerfTestEnabled)
+      _lowRamPerfTestUsername: {
+        'password': _lowRamPerfTestPasswordHash,
+        'user_type': 'employee',
+        'full_name': 'Low-RAM CI test user',
+        'id': 900001,
+      },
   };
 
   static const Map<String, List<String>> _fixedPermissions = {
@@ -1005,6 +1028,9 @@ class AuthLocalStore {
   }
 
   Future<List<String>> getPermissions(String username) async {
+    if (_lowRamPerfTestEnabled && username == _lowRamPerfTestUsername) {
+      return _lowRamPerfTestPermissions;
+    }
     if (username == 'admin') return ['all'];
 
     // 1️⃣ محاولة سحب الصلاحيات من السحابة

@@ -742,7 +742,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             final prefs = await SharedPreferences.getInstance();
             return prefs.getString('appwrite_device_id');
           },
-          syncManager: ref.read(appwrite.appwriteSyncManagerProvider),
         );
         // لا تُضاف بيانات تجريبية تلقائياً؛ تبدأ قاعدة الإنتاج فارغة.
         // ✅ إصلاح hotelDayKey القديم (14:00 → 14:01) لجميع الجداول
@@ -753,9 +752,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // ✅ الربط الرجعي للدفعات غير المرتبطة محلياً (bookingLocalId=NULL
         // مع UUID قابل للحل) — يعالج السكان الحاليين من نمط سحب المزامنة
         // (المرحلة 2.2)؛ idempotent ولا يرفع شيئاً للسحابة.
-        await PaymentsBookingLinkBackfillService.instance.runIfNeeded(
-          database,
-        );
+        await PaymentsBookingLinkBackfillService.instance.runIfNeeded(database);
         await AppSessionManager.onAppOpen();
         _sessionConfigured = true;
         _startRealtimeSync();
@@ -823,43 +820,19 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // refactor/performance-fixes-v2 — محرك السحب الموحد (checkpoints
         // لكل مجموعة) هو المسؤول عن انتظام السحب الآن.
 
-        // سحب البيانات عند فتح التطبيق — مع فحص ذكي (مرة كل ساعة)
+        // سحب عند فتح التطبيق فقط بعد فحص الاتصال، وبوابة تعتمد آخر سحب
+        // ناجح بالكامل (لا وقت المحاولة). يُطلق دون تعطيل متابعة الإقلاع.
         try {
-          final prefs = await SharedPreferences.getInstance();
-          final lastPullEpochMs = prefs.getInt(
-            SyncConstants.lastAppOpenPullKey,
-          );
-          bool shouldSync = true;
-
-          if (lastPullEpochMs != null) {
-            final lastPull = DateTime.fromMillisecondsSinceEpoch(
-              lastPullEpochMs,
-            );
-            final elapsed = DateTime.now().difference(lastPull);
-            if (elapsed < SyncConstants.appOpenSyncInterval) {
-              final remaining = SyncConstants.appOpenSyncInterval - elapsed;
-              dlog(
-                () =>
-                    '⏭️ تخطي المزامنة عند بدء التطبيق — مرت ${elapsed.inMinutes} دقيقة فقط '
-                    '(متبقي ${remaining.inMinutes} دقيقة)',
-              );
-              shouldSync = false;
-            }
-          }
-
-          if (shouldSync) {
-            dlog('📥 Pulling latest data from Appwrite on app start...');
-            // push + pull معاً — لا نرفع بدون سحب
-            await syncManager.sync();
-            // تسجيل وقت هذا السحب
-            await prefs.setInt(
-              SyncConstants.lastAppOpenPullKey,
-              DateTime.now().millisecondsSinceEpoch,
-            );
-            dlog('✅ Initial sync on app start completed');
+          final isOnline = await ConnectivityService.instance
+              .checkConnectivity();
+          if (isOnline) {
+            dlog('📥 Checking whether an Appwrite foreground pull is due...');
+            unawaited(syncManager.pullOnForegroundIfDue());
+          } else {
+            dlog('⏸️ Startup Appwrite pull skipped while offline');
           }
         } catch (e) {
-          dwarn(() => 'Initial sync on app start failed: $e');
+          dwarn(() => 'Startup Appwrite pull check failed: $e');
         }
 
         var deviceId = syncManager.currentDeviceId;
@@ -998,28 +971,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
 
   /// رفع التغييرات المعلقة عند العودة للتطبيق.
   ///
-  /// ✅ Forensic audit fix (2026-07-22):
-  /// كان الكود السابق ينفذ sync(push: true, pull: true) — أي push + pull
-  /// كامل (20 listDocuments API calls). لكن UnifiedSyncOrchestrator.onAppForeground()
-  /// (main.dart:861) ينفذ بالفعل syncNow(push: false, pull: true) — أي pull كامل.
-  /// النتيجة: pull مزدوج عند كل عودة من الخلفية (40 listDocuments بدل 20).
-  ///
-  /// الإصلاح: تحويل _syncOnResume ليعمل push فقط (sync(push: true, pull: false)).
-  /// هذا يحافظ على الوظيفة الحرجة (رفع التغييرات المعلقة في outbox عند العودة)
-  /// ويزيل pull المكرر الذي يغطيه UnifiedSyncOrchestrator.onAppForeground.
-  ///
-  /// للتراجع: أعد pull: true (الافتراضي) في السطر التالي.
-  /// للقياس: شغّل التطبيق على جهازين، أنشئ حجزاً على أحدهما، أخرج للخلفية،
-  /// عُد للتطبيق، وتحقق من وصول التغيير للجهاز الثاني + راقب Appwrite Console
-  /// → Usage → Database Reads قبل وبعد هذا التغيير.
+  /// يبقى الرفع عند العودة مستقلاً عن السحب: السحب عند الفتح/العودة يمر
+  /// عبر UnifiedSyncOrchestrator، حيث يفرض AppwriteSyncManager مهلة الساعة
+  /// منذ آخر دورة سحب ناجحة بالكامل.
   Future<void> _syncOnResume() async {
     try {
       final syncManager = ref.read(appwrite.appwriteSyncManagerProvider);
-      // push فقط — pull يُغطَّى بواسطة UnifiedSyncOrchestrator.onAppForeground()
+      // Push فقط — سحب Appwrite له مسار منفصل ومقيّد بآخر سحب ناجح.
       await syncManager.sync(pull: false);
-      dlog(
-        '✅ Push on resume completed (pull handled by UnifiedSyncOrchestrator)',
-      );
+      dlog('✅ Push on resume completed');
     } catch (e) {
       dwarn(() => 'Sync on resume error: $e');
     }
@@ -1202,16 +1162,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             (Object e, StackTrace s) =>
                 derr(() => 'Error in refreshSignInStatus: $e\n$s'),
           );
-      // ✅ تحسين أداء: تقليل تكرار المزامنة عند العودة — مزامنة واحدة فقط
-      // سابقاً: 4 عمليات مزامنة متوازية (consumePendingAndSync + _syncOnResume +
-      // UnifiedSyncOrchestrator.onAppForeground + SyncGuardian.onAppForeground)
-      // الآن: _syncOnResume كعملية أساسية + إشعار UnifiedSyncOrchestrator بدون مزامنة مستقلة
+      // يحتفظ الرفع بمعالجة Outbox، بينما طلبات السحب المباشرة والمتأخرة
+      // تمر جميعها ببوابة واحدة ذات ساعة وبتجميع الطلبات الجارية داخل المدير.
       unawaited(_syncOnResume());
       // ✅ (2026-08-31) Realtime كامل: أعد محاولة الاشتراك إذا كان WebSocket
       // قد استسل أثناء الغياب (استنفد max reconnect attempts) — fallback
       // polling كان يغطي الفجوة، وعند العودة نستعيد التحديث الفوري.
       unawaited(AppwriteRealtimeSync().start());
-      // إشعار خدمات المزامنة بالعودة — بدون بدء مزامنة مستقلة (ستكتفي بالتحقق)
+      // طلب السحب الفوري، وSyncGuardian يعيد طلبه بعد مهلة؛ المدير يدمج
+      // التداخل ويمنع دورة سحب ثانية ضمن الساعة.
       UnifiedSyncOrchestrator.instance.onAppForeground().catchError(
         (Object e, StackTrace s) =>
             derr(() => 'Error in UnifiedSync onAppForeground: $e\n$s'),

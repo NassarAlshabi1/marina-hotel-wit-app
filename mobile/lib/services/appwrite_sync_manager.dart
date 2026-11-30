@@ -34,6 +34,7 @@ import 'appwrite_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'hotel_day_key_fix_service.dart';
 import 'crashlytics_service.dart';
+import 'device_identity.dart';
 import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -156,6 +157,26 @@ class _RemoteNewerResult {
   bool get hasMerge => mergedData != null;
 }
 
+/// نتيجة داخلية لمسار السحب تميّز بين اكتمال الدورة وبين وجود تغييرات.
+/// `pullRemoteChanges()` يبقي معناه الحالي (هل سُحبت سجلات؟)، بينما يحتاج
+/// مسار التثبيت الأول إلى معرفة أن كل المجموعات المطلوبة اكتملت حتى لو كانت
+/// قاعدة Appwrite فارغة.
+class _PullExecutionOutcome {
+  const _PullExecutionOutcome({
+    required this.completed,
+    this.recordsPulled = 0,
+    this.failedCollections = const [],
+  });
+
+  const _PullExecutionOutcome.skipped() : this(completed: false);
+
+  final bool completed;
+  final int recordsPulled;
+  final List<String> failedCollections;
+
+  bool get succeeded => completed && failedCollections.isEmpty;
+}
+
 /// ✅ Resumable Full Sync (2026-09-21): مدخل كتابة مجمّعة لليلة واحدة في
 /// [_syncBookingNights] — يحمل الـ companion الجاهز + المعرف المحلي الموجود
 /// (إن وُجد) + البيانات الخام للـ fallback الفردي عند فشل الدفعة.
@@ -175,6 +196,51 @@ class _NightUpsertEntry {
 
 /// مدير المزامنة الثنائية
 class AppwriteSyncManager {
+  static const String lastSuccessfulPullPreferenceKey =
+      'appwrite_last_successful_pull_time';
+  static const Duration foregroundPullInterval = Duration(hours: 1);
+
+  /// Reads the persisted completion time as epoch milliseconds.
+  static int? readLastSuccessfulPullEpoch(SharedPreferences preferences) =>
+      preferences.getInt(lastSuccessfulPullPreferenceKey);
+
+  /// Persists a completed pull time as epoch milliseconds (not an attempt time).
+  static Future<void> saveLastSuccessfulPullTime(
+    SharedPreferences preferences,
+    DateTime completedAt,
+  ) async {
+    await preferences.setInt(
+      lastSuccessfulPullPreferenceKey,
+      completedAt.millisecondsSinceEpoch,
+    );
+  }
+
+  /// True when no fully successful pull is recorded, or the interval elapsed.
+  /// A future timestamp (for example, after a device clock correction) is
+  /// treated as due rather than suppressing pulls indefinitely.
+  static bool isForegroundPullDue({
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (lastSuccessfulPullEpoch == null) return true;
+    final lastSuccessfulPull = DateTime.fromMillisecondsSinceEpoch(
+      lastSuccessfulPullEpoch,
+    );
+    return lastSuccessfulPull.isAfter(now) ||
+        now.difference(lastSuccessfulPull) >= foregroundPullInterval;
+  }
+
+  /// Additional local safeguards before a foreground pull; the pull engine
+  /// repeats the Outbox and lock checks as the final source of truth.
+  static bool canAttemptForegroundPull({
+    required bool isOnline,
+    required bool syncInProgress,
+    required int undeliveredOutboxCount,
+  }) =>
+      isOnline &&
+      !syncInProgress &&
+      OutboxPullPolicy.canPull(undeliveredOutboxCount: undeliveredOutboxCount);
+
   factory AppwriteSyncManager({
     required AppwriteService appwriteService,
     required AppDatabase database,
@@ -280,6 +346,7 @@ class AppwriteSyncManager {
   Timer? _failedRetryTimer;
   Timer? _cleanupTimer;
   Timer? _stuckRecoveryTimer;
+  Future<bool>? _foregroundPullInFlight;
   double get _initialBatchSize =>
       (SyncPerformanceOptimizer.instance
                   .getCurrentPerformanceSettings()['batchSize']
@@ -474,7 +541,10 @@ class AppwriteSyncManager {
       await prefs.setString('appwrite_device_local_uuid', _deviceLocalUuid!);
     }
     AppwriteSyncManager.updateStaticDeviceId(
-      _currentDeviceId ?? _deviceLocalUuid,
+      AppwriteDeviceIdentity.fromIds(
+        appwriteDeviceId: _currentDeviceId,
+        localDeviceId: _deviceLocalUuid,
+      ),
     );
     // ✅ propagate the real deviceId now that it is known
     _pullService?.setAncestorCacheDao(
@@ -1841,19 +1911,16 @@ class AppwriteSyncManager {
   /// 1. إذا كان البعيد يحدث قبل المحلي (happensBefore) → المحلي أحدث → تجاهل البعيد
   /// 2. إذا كان المحلي يحدث قبل البعيد → البعيد أحدث → طبّق البعيد
   /// 3. إذا كانا متساويين → لا حاجة للتحديث
-  /// 4. إذا كانا متزامنين (concurrent) → ⚠️ تعارض حقيقي!
-  ///    → ✅ (وثيقة §7.5 — 2026-11-04) **Cloud Wins**: تُطبَّق نسخة Appwrite
-  ///      كاملة — لا دمج حقول (أُزيل SmartConflictResolver من هذا المسار)
-  ///      ولا LWW بالساعة؛ عمليات Outbox المحلية المتعارضة تُعلَّم
-  ///      `superseded_by_cloud` ولا يُعاد رفعها، ويُسجّل التعارض في
-  ///      sync_conflicts كأثر تشخيصي فقط.
+  /// 4. إذا كانا متزامنين (concurrent)، يفوض الحسم إلى SyncPullService:
+  ///    دمج ثلاثي فقط إذا وُجد ancestor وكانت التغييرات مستقلة وغير مالية؛
+  ///    وإلا تُحفظ النسختان ويُعلّق Outbox للمراجعة. Cloud Wins يخص فقط
+  ///    فحص OCC عند الرفع عندما تكون نسخة Appwrite أحدث من payload المحلي.
   ///
   /// Vector Clock يكتشف التعارضات المتزامنة حتى لو كانت ساعات الأجهزة
   /// متطابقة أو متزامنة، لأنه يعتمد على العلاقة السببية وليس الزمن الفيزيائي.
   ///
-  /// ✅ (2026-11-04) أثر الدمج القديم: كانت نتيجة الدمج تُطبَّق محلياً وتُرفع
-  /// للسحابة (mergedData + pushedToRemote) — أُزيلت من هذا المسار؛ Cloud Wins
-  /// يعني اعتماد السجل السحابي كاملاً دون كتابة مشتقة من نسخة الجهاز.
+  /// عند نجاح الدمج الثلاثي، تُطبّق الحمولة المدمجة وتُدرج في Outbox لإعادة
+  /// رفعها؛ لا يُستخدم LWW لحسم تعارضات السحب المتزامنة.
   Future<_RemoteNewerResult> _isRemoteDataNewer(
     Map<String, dynamic> remoteData,
     int? localLastModified, {
@@ -1880,7 +1947,7 @@ class AppwriteSyncManager {
     );
 
     // ✅ Sync Safety Fix (2026-08-10): End-to-end conflict resolution.
-    // عندما يُنتج SmartConflictResolver بيانات مدمجة (3-way merge) ويضع
+    // عندما يُنتج SyncPullService دمجاً ثلاثياً آمناً ويضع
     // علامة pushedToRemote=true، يجب رفع النتيجة للسحابة. سابقاً، كانت
     // البيانات المدمجة تُكتب محلياً فقط عبر adapter.upsertFromJson، بينما
     // تظل السحابة تحمل النسخة القديمة المتعارضة. الحل: إضافة outbox entry
@@ -2099,6 +2166,8 @@ class AppwriteSyncManager {
         await _logConcurrentConflict(
           entity: entityName ?? 'unknown',
           uuid: localUuid ?? remoteData['localUuid']?.toString() ?? '',
+          conflictType: 'vector_clock_concurrent_legacy',
+          resolution: 'cloud_wins_legacy_path',
           localVc: localVectorClock ?? '{}',
           remoteVc: remoteVcStr,
           localLastModified: localLastModified,
@@ -2321,6 +2390,8 @@ class AppwriteSyncManager {
   Future<void> _logConcurrentConflict({
     required String entity,
     required String uuid,
+    required String conflictType,
+    required String resolution,
     required String localVc,
     required String remoteVc,
     required int localLastModified,
@@ -2332,13 +2403,12 @@ class AppwriteSyncManager {
       final conflictData = {
         'entity': entity,
         'uuid': uuid,
-        'type': 'concurrent',
+        'type': conflictType,
         'localVectorClock': localVc,
         'remoteVectorClock': remoteVc,
         'localLastModified': localLastModified,
         'remoteLastModified': remoteLastModified,
-        'resolution':
-            'LWW (remote=${remoteLastModified > localLastModified ? "wins" : "loses"})',
+        'resolution': resolution,
         'timestamp': DateTime.now().toIso8601String(),
       };
       // تسجيل في السجلات للتشخيص الفوري
@@ -2369,6 +2439,7 @@ class AppwriteSyncManager {
               checksumMatched: const drift.Value(0),
               createdAt: createdAt,
               completedAt: drift.Value(createdAt),
+              status: const drift.Value('conflict_cloud_wins'),
             ),
           );
 
@@ -2379,8 +2450,7 @@ class AppwriteSyncManager {
               logId: logId,
               targetTable: entity,
               uuid: uuid,
-              resolution:
-                  'LWW (remote=${remoteLastModified > localLastModified ? "wins" : "loses"})',
+              resolution: resolution,
               localPayload: jsonEncode(localData ?? conflictData),
               remotePayload: jsonEncode(remoteData ?? conflictData),
               createdAt: createdAt,
@@ -3120,6 +3190,35 @@ class AppwriteSyncManager {
             0;
         if (existingPayment != null &&
             existingPayment.lastModified >= incomingLastModified) {
+          // A stale/equal cloud snapshot must not replace the immutable local
+          // payment, but it can confirm the stable booking UUID. Repair only
+          // the device-local numeric FK when both UUID caches agree; never
+          // overwrite any UUID or financial value from this path.
+          final localBookingUuid = existingPayment.bookingUuidCache;
+          if (refs.bookingLocalId != null &&
+              localBookingUuid != null &&
+              localBookingUuid.isNotEmpty &&
+              localBookingUuid == refs.bookingUuidCache &&
+              existingPayment.bookingLocalId != refs.bookingLocalId) {
+            final previousBookingId = existingPayment.bookingLocalId;
+            if (previousBookingId != null) {
+              affectedBookingIds.add(previousBookingId);
+            }
+            affectedBookingIds.add(refs.bookingLocalId!);
+            await (database.update(
+              database.payments,
+            )..where((payment) => payment.id.equals(existingPayment.id))).write(
+              PaymentsCompanion(
+                bookingLocalId: drift.Value(refs.bookingLocalId!),
+              ),
+            );
+            _logger.info(
+              'Repaired local payment booking FK from stable UUID '
+              '(payment=$localUuid, old=$previousBookingId, '
+              'new=${refs.bookingLocalId}); preserved payment payload',
+              tag: 'SYNC',
+            );
+          }
           _logger.debug(
             'Skipping payment ${doc.$id}: local is newer or equal '
             '(financial immutability, local=${existingPayment.lastModified} '
@@ -3693,14 +3792,16 @@ class AppwriteSyncManager {
     // بدون هذا، يبقى vectorClock دائماً '{}' على Appwrite Cloud
     // مما يُعطل كشف التعارضات المتزامنة تماماً (يصبح النظام LWW فقط).
     String? _oldVcStr;
-    if (entry.op != 'delete' &&
-        _currentDeviceId != null &&
-        _currentDeviceId!.isNotEmpty) {
+    final vectorClockDeviceId = AppwriteDeviceIdentity.fromIds(
+      appwriteDeviceId: _currentDeviceId,
+      localDeviceId: _deviceLocalUuid,
+    );
+    if (entry.op != 'delete' && vectorClockDeviceId != null) {
       _oldVcStr = await _readVectorClock(entry.entity, entry.localUuid);
       await _bumpVectorClockBeforePush(
         entry.entity,
         entry.localUuid,
-        _currentDeviceId!,
+        vectorClockDeviceId,
       );
     }
 
@@ -3774,16 +3875,30 @@ class AppwriteSyncManager {
         context: 'push:${entry.entity}:${entry.op}',
         stackTrace: stackTrace,
       );
-      await outboxDao.setError(
-        entry.id,
-        parsed.message,
-        entry.attempts + 1,
-        workerId: entry.processingWorker,
-        processingPayloadVersion: entry.processingPayloadVersion,
-      );
-      await outboxDao.markFailed([entry.id]);
+      final attempts = entry.attempts + 1;
+      // Appwrite لا يستطيع قبول هذه الحمولة حتى مع اتصال سليم. لا نقص
+      // النص ولا نعتبر الفشل نجاحاً؛ نعزل السجل مع إبقاء payload الخام
+      // للمراجعة/الإصلاح اليدوي بدلاً من إعادة المحاولة بلا نهاية.
+      if (_isPermanentValidationError(parsed.message)) {
+        await outboxDao.setDead(entry.id, parsed.message, attempts);
+      } else {
+        await outboxDao.setError(
+          entry.id,
+          parsed.message,
+          attempts,
+          workerId: entry.processingWorker,
+          processingPayloadVersion: entry.processingPayloadVersion,
+        );
+        await outboxDao.markFailed([entry.id]);
+      }
       return false;
     }
+  }
+
+  bool _isPermanentValidationError(String message) {
+    final normalized = message.toLowerCase();
+    return normalized.contains('string length') &&
+        normalized.contains('configured limit');
   }
 
   Map<String, dynamic> _addIdempotencyKey(
@@ -3836,7 +3951,18 @@ class AppwriteSyncManager {
     String collectionId,
     Map<String, dynamic> payload,
   ) {
-    return AppwriteSyncUtils.filterPayloadForCollection(collectionId, payload);
+    final deviceId = AppwriteDeviceIdentity.fromIds(
+      appwriteDeviceId: _currentDeviceId,
+      localDeviceId: _deviceLocalUuid,
+    );
+    final normalized = AppwriteSyncUtils.normalizeDeviceIdInPayload(
+      payload,
+      fallbackDeviceId: deviceId,
+    );
+    return AppwriteSyncUtils.filterPayloadForCollection(
+      collectionId,
+      normalized,
+    );
   }
 
   /// ✅ P0-5: القفل التفاؤلي (OCC) لكل الكيانات — واجهة مختصرة تستخدم
@@ -3904,8 +4030,9 @@ class AppwriteSyncManager {
   /// [localPayload] — الحمولة المحلية المراد دفعها
   /// [entity] — اسم الكيان (للتشخيص والتسجيل)
   ///
-  /// يُرجع: الحمولة النهائية للدفع، أو `null` = تعارض Cloud Wins —
-  /// **تخطَّ الدفع** (العملية حُسمت لصالح السحابة).
+  /// يُرجع الحمولة النهائية للدفع، أو `null` إذا حُسم التعارض لصالح السحابة.
+  /// أخطاء القراءة غير 404 تُرمى عمداً ليبقى Outbox قابلاً لإعادة المحاولة؛
+  /// لا نرفع حمولة محلية إذا تعذر التحقق من النسخة الحالية في Appwrite.
   Future<Map<String, dynamic>?> _occCheckAndMerge({
     required String collectionId,
     required String documentId,
@@ -3947,6 +4074,8 @@ class AppwriteSyncManager {
         await _logConcurrentConflict(
           entity: entity,
           uuid: documentId,
+          conflictType: 'remote_version_newer',
+          resolution: 'cloud_wins_remote_version',
           localVc:
               (localPayload['vectorClock'] as String?) ??
               (localPayload['vector_clock'] as String?) ??
@@ -3975,30 +4104,29 @@ class AppwriteSyncManager {
       // `null` = تخطَّ الدفع — العملية حُسمت لصالح نسخة السحابة.
       return null;
     } on AppwriteException catch (e) {
-      // ✅ Sync Safety Fix (2026-08-10): تفريق صريح بين 404 وفشل شبكة.
-      // 404 يعني أن المستند غير موجود → جديد → لا تعارض ممكن → متابعة الدفع.
-      // أي خطأ آخر (شبكة، timeout، 500) → لا نعرف حالة الخادم →
-      // نُعيد localPayload لكن نُسجل تحذيراً لأن قد يكون هناك تعارض غير مكتشف.
-      if (e.code == 404) {
+      // نسمح بالإنشاء فقط عند document_not_found الصريح؛ 404 لمجموعة/قاعدة
+      // أو صلاحية/مسار غير صحيح ليس دليلاً على أن المستند جديد.
+      // أي خطأ آخر يجعل حالة الخادم مجهولة، لذا نفشل مغلقاً ونبقي Outbox للمحاولة.
+      if (e.code == 404 && e.type == 'document_not_found') {
         // مستند جديد — سلوك متوقع
         return localPayload;
       }
       // فشل شبكة/قراءة — لا نعرف حالة الخادم الحقيقية
       _logger.warning(
         '⚠️ OCC check failed (network/error): entity=$entity, uuid=$documentId, '
-        'code=${e.code}, message=${e.message} — proceeding with local payload '
-        '(potential undetected conflict)',
+        'code=${e.code}, message=${e.message} — failing closed; '
+        'Outbox must retry after the remote state can be checked',
         tag: 'OCC',
       );
-      return localPayload;
+      rethrow;
     } catch (e) {
-      // أخطاء غير AppwriteException (Dart exceptions)
+      // أخطاء غير AppwriteException: حالة السحابة غير معروفة، لذا fail closed.
       _logger.warning(
         '⚠️ OCC check failed (unexpected): entity=$entity, uuid=$documentId, '
-        'error=$e — proceeding with local payload',
+        'error=$e — failing closed; Outbox must retry',
         tag: 'OCC',
       );
-      return localPayload;
+      rethrow;
     }
   }
 
@@ -4012,41 +4140,26 @@ class AppwriteSyncManager {
       // الآن: نُنفّذ upsert مع `deletedAt = now` كـ durable tombstone. الأجهزة
       // الأخرى تسحب هذا الـ tombstone عبر delta sync وتطبّق الحذف محلياً.
       //
-      // Fallback: إذا فشل upsert (مثلاً collection لا يدعم tombstone)، نُحاول
-      // hard delete كحل أخير.
-      try {
-        await _pushTombstone(
-          entity: 'rooms',
-          localUuid: entry.localUuid,
-          entry: entry,
-        );
-      } catch (e) {
-        // ✅ Fallback: hard delete كحل أخير (غير آمن للأجهزة offline)
-        _logger.warning(
-          '⚠️ Tombstone push failed for room ${entry.localUuid}, falling back to hard delete: $e',
-          tag: 'SYNC',
-        );
-        await _deleteSilently(
-          () => appwriteService.deleteRoom(entry.localUuid),
-        );
-      }
+      // لا يوجد hard-delete fallback: إذا تعذر رفع tombstone يجب أن تفشل
+      // العملية وتبقى قابلة لإعادة المحاولة، وإلا قد تعيد الأجهزة offline السجل.
+      await _pushTombstone(
+        entity: 'rooms',
+        localUuid: entry.localUuid,
+        entry: entry,
+      );
       return true;
     }
     final room = await _getRoomByLocalUuid(entry.localUuid);
     if (room == null) {
       // ✅ الكيان محذوف محلياً فعلياً — لكن نُنفّذ tombstone على الخادم
-      // بدلاً من hard delete (لتمكين الأجهزة الأخرى من اكتشاف الحذف).
-      try {
-        await _pushTombstone(
-          entity: 'rooms',
-          localUuid: entry.localUuid,
-          entry: entry,
-        );
-      } catch (_) {
-        await _deleteSilently(
-          () => appwriteService.deleteRoom(entry.localUuid),
-        );
-      }
+      // بدلاً من hard delete (لتمكين الأجهزة الأخرى من اكتشاف الحذف). إذا
+      // فشل الرفع، نترك الاستثناء يصل إلى معالج Outbox لتسجيل الفشل وإعادة
+      // المحاولة؛ hard delete هنا قد يسبب إحياء السجل على جهاز غير متصل.
+      await _pushTombstone(
+        entity: 'rooms',
+        localUuid: entry.localUuid,
+        entry: entry,
+      );
       return true;
     }
     final payload = _roomToRemote(room);
@@ -4403,30 +4516,6 @@ class AppwriteSyncManager {
     return true;
   }
 
-  Future<void> _deleteSilently(Future<void> Function() action) async {
-    try {
-      await action();
-    } catch (error) {
-      if (error is AppwriteError && error.code == 'NOT_FOUND') {
-        _logger.debug(
-          'Delete target not found (AppwriteError): ${error.message}',
-          tag: 'SYNC',
-        );
-        return;
-      }
-
-      final message = error.toString().toLowerCase();
-      if (message.contains('404') ||
-          message.contains('not found') ||
-          message.contains('not_found') ||
-          message.contains('document_not_found')) {
-        _logger.debug('Delete target not found: $message', tag: 'SYNC');
-        return;
-      }
-      rethrow;
-    }
-  }
-
   /// ✅ Sync Safety Wave 4 (2026-08-12) / Wave 5 (2026-08-12): Upsert tombstone
   /// بدلاً من hard delete — مُعمّم على جميع الكيانات المتزامنة.
   ///
@@ -4445,13 +4534,13 @@ class AppwriteSyncManager {
   /// - `lastModified = now` (لتفعيل update detection)
   /// - `vectorClock` (إذا متوفر من الـ entry payload)
   ///
-  /// **Fallback**: إذا فشل upsert (مثلاً collection لا يدعم tombstone)، نُحاول
-  /// hard delete عبر [hardDeleteFallback] كحل أخير — لكن نسجّل تحذيراً لأن هذا
-  /// يكسر durable tombstone.
+  /// لا ننفذ hard delete عند فشل upsert: نعيد الخطأ إلى معالج Outbox ليحتفظ
+  /// بعملية الحذف ويعيد محاولتها. الحذف النهائي يمنع الأجهزة offline من رؤية
+  /// tombstone وقد يؤدي إلى عودة السجل عند مزامنته لاحقاً.
   ///
   /// **Wave 5 تعميم**: تُستدعى من جميع `_process*Entry` methods لكل الكيانات
   /// المتزامنة (bookings, payments, employees, booking_nights, etc.) بدلاً من
-  /// `_deleteSilently` المباشر.
+  /// hard delete المباشر.
   Future<void> _pushTombstone({
     required String entity,
     required String localUuid,
@@ -4460,15 +4549,16 @@ class AppwriteSyncManager {
   }) async {
     final collectionId = _entityToCollectionId(entity);
     if (collectionId == null) {
-      // كيان غير معروف — لا يمكننا upsert، نُحاول hard delete
-      _logger.warning(
-        '⚠️ Cannot push tombstone for unknown entity=$entity — falling back to hard delete (no tombstone propagation)',
-        tag: 'SYNC',
-      );
       if (hardDeleteFallback != null) {
-        await _deleteSilently(hardDeleteFallback);
+        _logger.warning(
+          'Unsafe hard-delete fallback suppressed for unknown entity=$entity; '
+          'the Outbox entry must remain retryable.',
+          tag: 'SYNC',
+        );
       }
-      return;
+      throw StateError(
+        'Cannot push tombstone for unregistered sync entity: $entity',
+      );
     }
 
     final nowSec = Time.nowEpoch();
@@ -4511,16 +4601,21 @@ class AppwriteSyncManager {
         tag: 'SYNC',
       );
     } catch (e) {
-      // إذا فشل upsert، نُحاول hard delete كحل أخير
+      // فشل الشبكة/الخادم ليس نجاحاً: لا نحذف المستند نهائياً ولا نُسقط
+      // عملية الحذف من Outbox؛ أعد الخطأ كي يعيدها المدير لاحقاً.
       _logger.warning(
-        '⚠️ Tombstone upsert failed for $entity/$localUuid: $e — falling back to hard delete (offline devices may resurrect)',
+        'Tombstone upsert failed for $entity/$localUuid; retaining the delete '
+        'operation for retry. Unsafe hard-delete fallback was not executed: $e',
         tag: 'SYNC',
       );
       if (hardDeleteFallback != null) {
-        await _deleteSilently(hardDeleteFallback);
-      } else {
-        rethrow;
+        _logger.warning(
+          'Configured hard-delete fallback was suppressed for '
+          '$entity/$localUuid to preserve multi-device tombstone delivery.',
+          tag: 'SYNC',
+        );
       }
+      rethrow;
     }
   }
 
@@ -4528,7 +4623,7 @@ class AppwriteSyncManager {
   ///
   /// يُستدعى من كل `_process*Entry` methods. يُغلف منطق:
   /// 1. محاولة `_pushTombstone` أولاً (durable delete)
-  /// 2. fallback لـ hard delete إذا فشل upsert
+  /// 2. إبقاء العملية قابلة لإعادة المحاولة عند فشل upsert (بلا hard delete)
   ///
   /// هذا يضمن أن جميع الكيانات تستخدم نفس مسار الـ tombstone بدلاً من تكرار
   /// المنطق في كل `_process*Entry`.
@@ -5461,9 +5556,8 @@ class AppwriteSyncManager {
 
   /// ✅ (migration 68) حل رابط المرآة سحبة→مصروف وكتابة expense_id الخام.
   ///
-  /// المستوى 1 (الموثوق قطعياً): expense_uuid → expenses.local_uuid.
-  /// UUID هو هوية ثابتة عبر الأجهزة، فيُحل دائماً إلى المصروف الصحيح
-  /// (بعد وصول المصروف محلياً — المصروفات تُسحب قبل السحبات).
+  /// المستوى 1: expense_uuid → expenses.local_uuid، مع التحقق من تطابق
+  /// الموظف المحلي والمبلغ والتاريخ، ومن عدم تعارض withdrawal_uuid العكسي.
   ///
   /// المستوى 2 (أُلغي 2026-11-03): expense_id الخام من جهاز المصدر لم
   /// يعد يُكتب أبداً — autoincrement جهاز المصدر غير موثوق عبر الأجهزة.
@@ -5540,21 +5634,58 @@ class AppwriteSyncManager {
         );
         return _MirrorLinkOutcome.error;
       }
-      final withdrawalEmployeeUuid = withdrawal.employeeUuid?.trim();
-      final expenseEmployeeUuid = linkedExpense.employeeUuid?.trim();
-      final withdrawalEmployeeCompact = _compactUuidToken(
-        withdrawalEmployeeUuid,
+      final expenseEmployeeLocalUuid = await _employeeLocalUuidForId(
+        linkedExpense.relatedId,
       );
-      final expenseEmployeeCompact = _compactUuidToken(expenseEmployeeUuid);
-      if (withdrawalEmployeeCompact.isNotEmpty &&
-          expenseEmployeeCompact.isNotEmpty &&
-          withdrawalEmployeeCompact != expenseEmployeeCompact) {
-        _logger.error(
-          '❌ رفض ربط السحبة $salaryWithdrawalLocalUuid بالمصروف '
-          '$expenseUuid: employeeUuid mismatch '
-          '($withdrawalEmployeeUuid != $expenseEmployeeUuid)',
+      final withdrawalEmployeeLocalUuid = await _employeeLocalUuidForId(
+        withdrawal.employeeId,
+      );
+      final reverseWithdrawalUuid = _compactUuidToken(
+        linkedExpense.withdrawalUuid,
+      );
+      if (reverseWithdrawalUuid.isNotEmpty &&
+          reverseWithdrawalUuid != _compactUuidToken(withdrawal.localUuid)) {
+        final existingOwner = await database
+            .customSelect(
+              'SELECT 1 FROM salary_withdrawals '
+              "WHERE REPLACE(LOWER(TRIM(local_uuid)), '-', '') = ? "
+              'AND deleted_at IS NULL LIMIT 1',
+              variables: [drift.Variable.withString(reverseWithdrawalUuid)],
+            )
+            .get();
+        if (existingOwner.isNotEmpty) {
+          _logger.warning(
+            '⚠️ أُوقف ربط expenseUuid=$expenseUuid بالسحبة '
+            '$salaryWithdrawalLocalUuid: withdrawalUuid يشير إلى سحبة نشطة أخرى',
+            tag: 'SYNC_RELINK',
+          );
+          return _MirrorLinkOutcome.employeeMismatch;
+        }
+      }
+      if (!_mirrorMetadataMatches(
+        expenseEmployeeUuid: linkedExpense.employeeUuid,
+        expenseEmployeeLocalUuid: expenseEmployeeLocalUuid,
+        withdrawalEmployeeUuid: withdrawal.employeeUuid,
+        withdrawalEmployeeLocalUuid: withdrawalEmployeeLocalUuid,
+        expenseAmount: linkedExpense.amount,
+        withdrawalAmount: withdrawal.amount,
+        expenseDate: linkedExpense.date,
+        withdrawalDate: withdrawal.withdrawDate,
+      )) {
+        _logger.warning(
+          '⚠️ أُوقف ربط المرآة للسحبة $salaryWithdrawalLocalUuid '
+          'والمصروف $expenseUuid: employeeLocalUuid/amount/date mismatch؛ '
+          'لم يُعدّل employeeUuid ولم يُحذف أي مصروف',
           tag: 'SYNC_RELINK',
         );
+        // إذا كان العمود الرقمي يشير لهذا المصروف تحديداً فهو رابط غير
+        // موثوق؛ إزالته تمنع إبقاء الإسناد الخاطئ مع الإبقاء على السجلين.
+        if (withdrawal.expenseId == linkedExpense.id) {
+          await database.customStatement(
+            'UPDATE salary_withdrawals SET expense_id = NULL WHERE id = ?',
+            [withdrawal.id],
+          );
+        }
         return _MirrorLinkOutcome.employeeMismatch;
       }
       final swAdapter = _adapterRegistry.salaryWithdrawals.adapter;
@@ -5620,40 +5751,90 @@ class AppwriteSyncManager {
     if (claim.isEmpty) return true;
 
     final incomingUuid = _compactUuidToken(data['localUuid']);
-    final incomingEmployee = _compactUuidToken(
-      data['employeeUuid'] ??
-          data['employee_uuid'] ??
-          data['employeeLocalUuid'] ??
-          data['employee_local_uuid'],
-    );
+    final incomingEmployee =
+        _employeeIdentityForMirror(
+          data['employeeUuid'] ?? data['employee_uuid'],
+          data['employeeLocalUuid'] ?? data['employee_local_uuid'],
+        ) ??
+        '';
 
     // (2) اتساق الموظف مع المصروف صاحب الـ uuid قبل احتلال خانة الرابط.
     final expenseRows = await database
         .customSelect(
-          'SELECT e.id AS eid, e.withdrawal_uuid AS wuuid, e.employee_uuid '
-          'AS empuuid FROM expenses e '
+          'SELECT e.id AS eid, e.local_uuid AS elocaluuid, '
+          'e.withdrawal_uuid AS wuuid, e.employee_uuid AS empuuid, '
+          'e.related_id AS erelatedid, e.amount AS eamount, e.date AS edate, '
+          '(SELECT emp.local_uuid FROM employees emp '
+          ' WHERE emp.id = e.related_id LIMIT 1) AS eemployee_local_uuid '
+          'FROM expenses e '
           "WHERE REPLACE(LOWER(TRIM(e.local_uuid)), '-', '') = ? "
-          'AND e.deleted_at IS NULL LIMIT 1',
+          'AND e.deleted_at IS NULL',
           variables: [drift.Variable.withString(claim)],
         )
         .get();
-    if (expenseRows.isNotEmpty) {
-      final expenseEmployee = _compactUuidToken(
-        expenseRows.first.read<String?>('empuuid'),
+    if (expenseRows.length > 1) {
+      data.remove('expenseUuid');
+      data.remove('expense_uuid');
+      _logger.warning(
+        '⚠️ أُوقفت مطالبة $claimRaw: توجد مصروفات متعددة بالهوية نفسها؛ '
+        'لم يُغيّر employeeUuid ولم يُحذف أي مصروف',
+        tag: 'SYNC_RELINK',
       );
-      if (incomingEmployee.isNotEmpty &&
-          expenseEmployee.isNotEmpty &&
-          incomingEmployee != expenseEmployee) {
+      return true;
+    }
+    if (expenseRows.isNotEmpty) {
+      final expense = expenseRows.first;
+      final incomingLocalEmployee =
+          data['employeeLocalUuid'] ?? data['employee_local_uuid'];
+      final incomingAmount = data['amount'];
+      final incomingDate =
+          data['withdrawDate'] ?? data['withdraw_date'] ?? data['date'];
+      final incomingEmployeeUuid =
+          data['employeeUuid'] ?? data['employee_uuid'];
+      if (!_mirrorMetadataMatches(
+        expenseEmployeeUuid: expense.read<String?>('empuuid'),
+        expenseEmployeeLocalUuid: expense.read<String?>('eemployee_local_uuid'),
+        withdrawalEmployeeUuid: incomingEmployeeUuid,
+        withdrawalEmployeeLocalUuid: incomingLocalEmployee,
+        expenseAmount: expense.read<double>('eamount'),
+        withdrawalAmount: incomingAmount,
+        expenseDate: expense.read<String>('edate'),
+        withdrawalDate: incomingDate,
+      )) {
         data.remove('expenseUuid');
         data.remove('expense_uuid');
-        _logger.error(
-          '❌ نُزعت مطالبة رابط المرآة قبل الكتابة: السحبة '
-          '${data['localUuid']} تطالب بالمصروف uuid=$claimRaw لكن موظفها '
-          '($incomingEmployee) != موظف المصروف ($expenseEmployee) — زوج '
-          'فاسد من حقبة الروابط الرقمية',
+        _logger.warning(
+          '⚠️ نُزعت مطالبة رابط المرآة قبل الكتابة: السحبة '
+          '${data['localUuid']} لا تطابق المصروف $claimRaw في '
+          'employeeLocalUuid/amount/date — بقي employeeUuid والمصروف كما هما',
           tag: 'SYNC_RELINK',
         );
         return true;
+      }
+      // withdrawalUuid في المصروف مرجع عكسي صريح؛ لا نسمح لمطالبة أخرى
+      // بأخذ مصروف يعلن ملكيته لسحبة نشطة مختلفة، حتى إن لم يكن لديها
+      // expenseUuid بعد.
+      final reverseOwner = _compactUuidToken(expense.read<String?>('wuuid'));
+      if (reverseOwner.isNotEmpty && reverseOwner != incomingUuid) {
+        final ownerRows = await database
+            .customSelect(
+              'SELECT local_uuid FROM salary_withdrawals '
+              "WHERE REPLACE(LOWER(TRIM(local_uuid)), '-', '') = ? "
+              'AND deleted_at IS NULL LIMIT 1',
+              variables: [drift.Variable.withString(reverseOwner)],
+            )
+            .get();
+        if (ownerRows.isNotEmpty) {
+          data.remove('expenseUuid');
+          data.remove('expense_uuid');
+          _logger.warning(
+            '⚠️ نُزعت مطالبة السحبة ${data['localUuid']} بالمصروف '
+            '$claimRaw: withdrawalUuid يعلن ملكية سحبة نشطة أخرى؛ '
+            'لم يُغيّر employeeUuid ولم يُحذف المصروف',
+            tag: 'SYNC_RELINK',
+          );
+          return true;
+        }
       }
     }
 
@@ -5661,11 +5842,14 @@ class AppwriteSyncManager {
     final claimantRows = await database
         .customSelect(
           'SELECT w.id AS wid, w.local_uuid AS wuuid, w.employee_uuid AS '
-          'empuuid, w.amount AS amount, w.withdraw_date AS wdate '
+          'empuuid, w.employee_id AS employee_id, w.amount AS amount, '
+          'w.withdraw_date AS wdate, '
+          '(SELECT emp.local_uuid FROM employees emp '
+          ' WHERE emp.id = w.employee_id LIMIT 1) AS employee_local_uuid '
           'FROM salary_withdrawals w '
           "WHERE REPLACE(LOWER(TRIM(w.expense_uuid)), '-', '') = ? "
           "AND REPLACE(LOWER(TRIM(w.local_uuid)), '-', '') != ? "
-          'AND w.deleted_at IS NULL LIMIT 1',
+          'AND w.deleted_at IS NULL',
           variables: [
             drift.Variable.withString(claim),
             drift.Variable.withString(incomingUuid),
@@ -5673,43 +5857,49 @@ class AppwriteSyncManager {
         )
         .get();
     if (claimantRows.isEmpty) return true;
-    final claimant = claimantRows.first;
-
     if (expenseRows.isNotEmpty) {
       final ownerUuid = _compactUuidToken(
         expenseRows.first.read<String?>('wuuid'),
       );
-      if (ownerUuid.isNotEmpty) {
-        if (ownerUuid == incomingUuid) {
-          // القادم هو صاحب الرابط الموثوق — ننزعه من المتنازع القائم.
+      if (ownerUuid.isNotEmpty && ownerUuid == incomingUuid) {
+        // ختم المصروف يثبت مالك الرابط؛ أزل جميع المطالبات المنافسة
+        // (قد توجد صيغ UUID قديمة لا يكشفها الفهرس الخام).
+        for (final claimant in claimantRows) {
           await database.customStatement(
             'UPDATE salary_withdrawals SET expense_uuid = NULL, '
             'expense_id = NULL WHERE id = ?',
             [claimant.read<int>('wid')],
           );
-          _logger.info(
-            '🔗 نُقل رابط المرآة ($claimRaw) من السحبة '
-            '${claimant.read<String?>('wuuid')} إلى صاحبه الموثوق '
-            '${data['localUuid']} وفق expenses.withdrawal_uuid',
-            tag: 'SYNC_RELINK',
-          );
-          return true;
         }
-        data.remove('expenseUuid');
-        data.remove('expense_uuid');
-        _logger.warning(
-          '⚠️ نُزعت مطالبة السحبة ${data['localUuid']} بالرابط $claimRaw '
-          '— المصروف يعلن ملكية السحبة $ownerUuid (ختم المرآة العكسي)',
+        _logger.info(
+          '🔗 نُقل رابط المرآة ($claimRaw) من ${claimantRows.length} '
+          'مطالِب متعارض إلى صاحبه الموثوق ${data['localUuid']} '
+          'وفق expenses.withdrawal_uuid',
           tag: 'SYNC_RELINK',
         );
         return true;
       }
     }
 
+    if (claimantRows.length > 1) {
+      data.remove('expenseUuid');
+      data.remove('expense_uuid');
+      _logger.warning(
+        '⚠️ أُوقفت مطالبة السحبة ${data['localUuid']} بالمصروف $claimRaw: '
+        'توجد عدة سحبات نشطة بالهوية المعيارية نفسها؛ لم يُختر مرشح بالترتيب',
+        tag: 'SYNC_RELINK',
+      );
+      return true;
+    }
+    final claimant = claimantRows.single;
+
     // (4-أ) توأم مطابق (موظف+مبلغ+تاريخ) → مستند مكرر لسجل موجود.
-    final claimantEmployee = _compactUuidToken(
-      claimant.read<String?>('empuuid'),
-    );
+    final claimantEmployee =
+        _employeeIdentityForMirror(
+          claimant.read<String?>('empuuid'),
+          claimant.read<String?>('employee_local_uuid'),
+        ) ??
+        '';
     final incomingAmount = (data['amount'] as num?)?.toDouble();
     final claimantAmount = claimant.read<double>('amount');
     final incomingDate = (data['withdrawDate'] ?? data['withdraw_date'])
@@ -5720,8 +5910,10 @@ class AppwriteSyncManager {
     final sameAmount =
         incomingAmount != null &&
         (incomingAmount - claimantAmount).abs() < 0.001;
+    final incomingDateToken = _mirrorDateToken(incomingDate);
     final sameDate =
-        incomingDate != null && incomingDate.trim() == claimantDate.trim();
+        incomingDateToken != null &&
+        incomingDateToken == _mirrorDateToken(claimantDate);
     if (sameEmployee && sameAmount && sameDate) {
       _logger.debug(
         '🧹 تخطي مستند سحبة مكرر ${data['localUuid']} — السحبة '
@@ -5744,6 +5936,90 @@ class AppwriteSyncManager {
     return true;
   }
 
+  /// هوية الموظف الموثوقة للمطابقة: employeeUuid وemployeeLocalUuid يجب أن
+  /// يتفقا إن توفرا معاً. يُستخدم UUID المستخرج من FK المحلي فقط عند غياب
+  /// الحقل الصريح؛ لا نعيد كتابة employeeUuid ولا نستخدم أرقاماً عابرة للأجهزة.
+  String? _employeeIdentityForMirror(
+    Object? employeeUuid,
+    Object? employeeLocalUuid,
+  ) {
+    final uuid = _compactUuidToken(employeeUuid);
+    final localUuid = _compactUuidToken(employeeLocalUuid);
+    if (uuid.isNotEmpty && localUuid.isNotEmpty && uuid != localUuid) {
+      return null;
+    }
+    final identity = uuid.isNotEmpty ? uuid : localUuid;
+    return identity.isEmpty ? null : identity;
+  }
+
+  String? _mirrorDateToken(Object? value) {
+    final raw = (value?.toString() ?? '').trim();
+    if (raw.isEmpty) return null;
+    final parsed = DateTime.tryParse(raw);
+    if (parsed != null) {
+      final y = parsed.year.toString().padLeft(4, '0');
+      final m = parsed.month.toString().padLeft(2, '0');
+      final d = parsed.day.toString().padLeft(2, '0');
+      return '$y-$m-$d';
+    }
+    // احتياط للقيم التاريخية التي تحتوي وقتاً بعد تاريخ ISO.
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(raw)) {
+      return raw.substring(0, 10);
+    }
+    return null;
+  }
+
+  bool _mirrorMetadataMatches({
+    required Object? expenseEmployeeUuid,
+    required Object? expenseEmployeeLocalUuid,
+    required Object? withdrawalEmployeeUuid,
+    required Object? withdrawalEmployeeLocalUuid,
+    required Object? expenseAmount,
+    required Object? withdrawalAmount,
+    required Object? expenseDate,
+    required Object? withdrawalDate,
+  }) {
+    final expenseEmployee = _employeeIdentityForMirror(
+      expenseEmployeeUuid,
+      expenseEmployeeLocalUuid,
+    );
+    final withdrawalEmployee = _employeeIdentityForMirror(
+      withdrawalEmployeeUuid,
+      withdrawalEmployeeLocalUuid,
+    );
+    if (expenseEmployee == null ||
+        withdrawalEmployee == null ||
+        expenseEmployee != withdrawalEmployee) {
+      return false;
+    }
+    final eAmount = expenseAmount is num
+        ? expenseAmount.toDouble()
+        : double.tryParse(expenseAmount?.toString() ?? '');
+    final wAmount = withdrawalAmount is num
+        ? withdrawalAmount.toDouble()
+        : double.tryParse(withdrawalAmount?.toString() ?? '');
+    if (eAmount == null ||
+        wAmount == null ||
+        !eAmount.isFinite ||
+        !wAmount.isFinite ||
+        (eAmount - wAmount).abs() >= 0.001) {
+      return false;
+    }
+    final eDate = _mirrorDateToken(expenseDate);
+    final wDate = _mirrorDateToken(withdrawalDate);
+    return eDate != null && wDate != null && eDate == wDate;
+  }
+
+  Future<String?> _employeeLocalUuidForId(int? employeeId) async {
+    if (employeeId == null) return null;
+    final employee =
+        await (database.select(database.employees)
+              ..where((e) => e.id.equals(employeeId))
+              ..limit(1))
+            .getSingleOrNull();
+    return employee?.localUuid;
+  }
+
   /// ✅ (2026-11-03) تطبيع UUID للمقارنة: trim + بدون الشرطات + lowercase
   /// — يطابق REPLACE(LOWER(TRIM(col)), '-', '') في استعلامات الحارس أعلاه.
   String _compactUuidToken(Object? value) =>
@@ -5758,39 +6034,67 @@ class AppwriteSyncManager {
   Future<int> _relinkMirrorExpenseIds() async {
     var relinked = 0;
     try {
-      // سحبات لها expense_uuid لكن expense_id مفقود أو يشير إلى مصروف
-      // محلي لا يساوي المصروف صاحب الـ uuid (رابط خاطئ أو يتيم).
+      // لا يكفي expenseUuid وحده لإسناد سجل مالي. نطلب تطابق UUID في
+      // الاتجاه الصحيح، وهوية الموظف المحلية (employeeLocalUuid/employeeUuid)،
+      // والمبلغ والتاريخ. القيم غير الحاسمة لا تُربط ولا تُحذف.
       final rows = await database
           .customSelect(
-            'SELECT w.id AS wid, w.expense_id AS current_expense_id, '
-            'w.expense_uuid AS expense_uuid, '
-            '(SELECT e.id FROM expenses e WHERE '
-            "  REPLACE(LOWER(TRIM(e.local_uuid)), '-', '') = "
-            "      REPLACE(LOWER(TRIM(w.expense_uuid)), '-', '') "
-            '  AND e.deleted_at IS NULL '
-            '  AND (e.employee_uuid IS NULL OR w.employee_uuid IS NULL '
-            "       OR REPLACE(LOWER(TRIM(e.employee_uuid)), '-', '') = "
-            "          REPLACE(LOWER(TRIM(w.employee_uuid)), '-', '')"
-            '  ) LIMIT 1) AS resolved_expense_id '
-            'FROM salary_withdrawals w '
-            'WHERE w.expense_uuid IS NOT NULL '
-            "AND TRIM(w.expense_uuid) != '' "
-            'AND w.deleted_at IS NULL '
-            'AND (w.expense_id IS NULL OR w.expense_id NOT IN '
-            '  (SELECT e2.id FROM expenses e2 '
-            "   WHERE REPLACE(LOWER(TRIM(e2.local_uuid)), '-', '') = "
-            "         REPLACE(LOWER(TRIM(w.expense_uuid)), '-', '') "
-            '     AND e2.deleted_at IS NULL))',
+            'SELECT w.id AS wid, w.local_uuid AS wlocaluuid, '
+            'w.expense_id AS current_expense_id, w.expense_uuid AS wexpenseuuid, '
+            'w.employee_uuid AS wemployeeuuid, w.employee_id AS wemployeeid, '
+            'w.amount AS wamount, w.withdraw_date AS wdate, '
+            'e.id AS eid, e.local_uuid AS elocaluuid, '
+            'e.employee_uuid AS eemployeeuuid, e.related_id AS erelatedid, '
+            'e.amount AS eamount, e.date AS edate, '
+            '(SELECT emp.local_uuid FROM employees emp '
+            ' WHERE emp.id = w.employee_id LIMIT 1) AS wemployee_local_uuid, '
+            '(SELECT emp.local_uuid FROM employees emp '
+            ' WHERE emp.id = e.related_id LIMIT 1) AS eemployee_local_uuid '
+            'FROM salary_withdrawals w JOIN expenses e ON '
+            "REPLACE(LOWER(TRIM(e.local_uuid)), '-', '') = "
+            "REPLACE(LOWER(TRIM(w.expense_uuid)), '-', '') "
+            'WHERE w.expense_uuid IS NOT NULL AND TRIM(w.expense_uuid) != \'\' '
+            'AND w.deleted_at IS NULL AND e.deleted_at IS NULL '
+            'AND (e.withdrawal_uuid IS NULL OR TRIM(e.withdrawal_uuid) = \'\' '
+            'OR REPLACE(LOWER(TRIM(e.withdrawal_uuid)), \'-\', \'\') = '
+            "REPLACE(LOWER(TRIM(w.local_uuid)), '-', '') "
+            'OR NOT EXISTS (SELECT 1 FROM salary_withdrawals owner '
+            'WHERE REPLACE(LOWER(TRIM(owner.local_uuid)), \'-\', \'\') = '
+            'REPLACE(LOWER(TRIM(e.withdrawal_uuid)), \'-\', \'\') '
+            'AND owner.deleted_at IS NULL)) '
+            'AND (w.expense_id IS NULL OR w.expense_id != e.id)',
           )
           .get();
+
+      final rowsByWithdrawal = <int, List<dynamic>>{};
       for (final row in rows) {
+        rowsByWithdrawal.putIfAbsent(row.read<int>('wid'), () => []).add(row);
+      }
+      for (final entry in rowsByWithdrawal.entries) {
+        // localUuid المصروف يجب أن يكون فريداً قبل أن نستخدم metadata
+        // لتأكيد الرابط؛ تكرار UUID لا يتحول إلى تخمين بالمرشح الأقرب.
+        if (entry.value.length != 1) continue;
+        final candidates = entry.value.where((row) {
+          return _mirrorMetadataMatches(
+            expenseEmployeeUuid: row.read<String?>('eemployeeuuid'),
+            expenseEmployeeLocalUuid: row.read<String?>('eemployee_local_uuid'),
+            withdrawalEmployeeUuid: row.read<String?>('wemployeeuuid'),
+            withdrawalEmployeeLocalUuid: row.read<String?>(
+              'wemployee_local_uuid',
+            ),
+            expenseAmount: row.read<double>('eamount'),
+            withdrawalAmount: row.read<double>('wamount'),
+            expenseDate: row.read<String>('edate'),
+            withdrawalDate: row.read<String>('wdate'),
+          );
+        }).toList();
+        // UUID مكرر بصيغ مختلفة أو أكثر من مرشح صالح = غموض؛ لا نختار
+        // صفاً بالترتيب ولا نستعمل updated_at كبديل عن دليل الملكية.
+        if (candidates.length != 1) continue;
+        final row = candidates.single;
         final wid = row.read<int>('wid');
-        final resolved = row.read<int?>('resolved_expense_id');
+        final resolved = row.read<int>('eid');
         final current = row.read<int?>('current_expense_id');
-        if (resolved == null) {
-          // المصروف لم يصل بعد — يُعاد الفحص في الدورة التالية
-          continue;
-        }
         if (current == resolved) continue;
         await database.customStatement(
           'UPDATE salary_withdrawals SET expense_id = ? WHERE id = ?',
@@ -5798,14 +6102,16 @@ class AppwriteSyncManager {
         );
         relinked++;
         _logger.debug(
-          '🩹 إصلاح رابط المرآة: السحبة #$wid كانت expense_id=$current '
-          '→ أصبحت #$resolved وفق expense_uuid',
+          '🩹 إصلاح رابط المرآة للسحبة ${row.read<String?>('wlocaluuid')} '
+          '→ المصروف ${row.read<String?>('elocaluuid')} وفق UUID الموظف '
+          'والمبلغ والتاريخ',
           tag: 'SYNC_RELINK',
         );
       }
       if (relinked > 0) {
         _logger.info(
-          '✅ إصلاح $relinked رابط مرآة سحبة→مصروف عبر expense_uuid',
+          '✅ إصلاح $relinked رابط مرآة سحبة→مصروف بعد التحقق من '
+          'expenseUuid وemployeeLocalUuid والمبلغ والتاريخ',
           tag: 'SYNC_RELINK',
         );
       }
@@ -5831,55 +6137,116 @@ class AppwriteSyncManager {
   /// 3. **ختم مفقود** لمصروف تعلن مرآة قائمة ارتباطها به عبر
   ///    `expense_uuid`.
   ///
-  /// المصدر الوحيد للحقيقة هنا هو هوية العملية نفسها: سحبة واحدة نشطة
-  /// تعلن `expense_uuid == مصروف.local_uuid`. لا يُستخدم اسم الموظف ولا
-  /// اليوم ولا المبلغ إطلاقاً. يعيد عدد الصفوف المُصلحة.
+  /// لا يكفي أي رابط منفرد: يجب أن تتوافق expenseUuid/withdrawalUuid إن
+  /// وُجدتا، مع تطابق employeeLocalUuid والموظف والمبلغ والتاريخ. لا يُستبدل
+  /// ختم نشط يشير إلى سحبة أخرى. يعيد عدد الصفوف المُصلحة.
   Future<int> _relinkExpenseWithdrawalUuids() async {
     var relinked = 0;
     try {
+      // المطابقة لا تعتمد على expenseUuid وحده: يجب أن يطابق expenseUuid
+      // سحبةً واحدةً مع localUuid للمصروف، ويجب توافق employeeLocalUuid
+      // (المخزّن محلياً في employeeUuid/موظف FK) والمبلغ والتاريخ. إذا كان
+      // withdrawalUuid الحالي يشير إلى سحبة نشطة أخرى نحترمه ولا نستبدله.
       final rows = await database
           .customSelect(
             'SELECT e.id AS eid, e.local_uuid AS e_uuid, '
             'e.withdrawal_uuid AS current_w_uuid, '
-            '(SELECT w.local_uuid FROM salary_withdrawals w '
-            "  WHERE w.expense_uuid = e.local_uuid AND w.deleted_at IS NULL "
-            '  ORDER BY w.updated_at DESC LIMIT 1) AS resolved_w_uuid '
-            'FROM expenses e '
-            "WHERE e.local_uuid IS NOT NULL AND e.local_uuid != '' "
-            'AND e.deleted_at IS NULL '
-            'AND EXISTS (SELECT 1 FROM salary_withdrawals w2 '
-            '  WHERE w2.expense_uuid = e.local_uuid AND w2.deleted_at IS NULL) '
-            'AND (e.withdrawal_uuid IS NULL '
-            "  OR TRIM(e.withdrawal_uuid) = '' "
-            '  OR e.withdrawal_uuid = e.local_uuid '
-            '  OR e.withdrawal_uuid NOT IN '
-            '    (SELECT w3.local_uuid FROM salary_withdrawals w3 '
-            '     WHERE w3.deleted_at IS NULL))',
+            'e.employee_uuid AS eemployeeuuid, e.related_id AS erelatedid, '
+            'e.amount AS eamount, e.date AS edate, '
+            'w.local_uuid AS candidate_w_uuid, w.expense_uuid AS wexpense_uuid, '
+            'w.employee_uuid AS wemployeeuuid, w.employee_id AS wemployeeid, '
+            'w.amount AS wamount, w.withdraw_date AS wdate, '
+            '(SELECT emp.local_uuid FROM employees emp '
+            ' WHERE emp.id = e.related_id LIMIT 1) AS eemployee_local_uuid, '
+            '(SELECT emp.local_uuid FROM employees emp '
+            ' WHERE emp.id = w.employee_id LIMIT 1) AS wemployee_local_uuid '
+            'FROM expenses e JOIN salary_withdrawals w ON '
+            "REPLACE(LOWER(TRIM(w.expense_uuid)), '-', '') = "
+            "REPLACE(LOWER(TRIM(e.local_uuid)), '-', '') OR "
+            "REPLACE(LOWER(TRIM(e.withdrawal_uuid)), '-', '') = "
+            "REPLACE(LOWER(TRIM(w.local_uuid)), '-', '') "
+            'WHERE e.local_uuid IS NOT NULL AND TRIM(e.local_uuid) != \'\' '
+            'AND e.deleted_at IS NULL AND w.deleted_at IS NULL',
           )
           .get();
-      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+      final rowsByExpense = <int, List<dynamic>>{};
       for (final row in rows) {
+        rowsByExpense.putIfAbsent(row.read<int>('eid'), () => []).add(row);
+      }
+      for (final entry in rowsByExpense.entries) {
+        final expenseRows = entry.value;
+        final expense = expenseRows.first;
+        final current = (expense.read<String?>('current_w_uuid') ?? '').trim();
+        final currentCompact = _compactUuidToken(current);
+        final expenseUuid = _compactUuidToken(expense.read<String?>('e_uuid'));
+        if (currentCompact.isNotEmpty && currentCompact != expenseUuid) {
+          final currentIsActive = await database
+              .customSelect(
+                'SELECT 1 FROM salary_withdrawals '
+                "WHERE REPLACE(LOWER(TRIM(local_uuid)), '-', '') = ? "
+                'AND deleted_at IS NULL LIMIT 1',
+                variables: [drift.Variable.withString(currentCompact)],
+              )
+              .get();
+          if (currentIsActive.isNotEmpty) continue;
+        }
+        final validCandidates = expenseRows.where((row) {
+          final candidateUuid = _compactUuidToken(
+            row.read<String?>('candidate_w_uuid'),
+          );
+          final expenseLink = currentCompact;
+          final withdrawalLink = _compactUuidToken(
+            row.read<String?>('wexpense_uuid'),
+          );
+          final reversePointsHere =
+              expenseLink.isNotEmpty && expenseLink == candidateUuid;
+          final forwardPointsHere =
+              withdrawalLink.isNotEmpty && withdrawalLink == expenseUuid;
+          // كلا الرابطين موجودان؟ يجب أن يؤكدا الزوج نفسه، لا أن يتعارضا.
+          final linksAgree =
+              withdrawalLink.isEmpty || withdrawalLink == expenseUuid;
+          if ((!reversePointsHere && !forwardPointsHere) || !linksAgree) {
+            return false;
+          }
+          return _mirrorMetadataMatches(
+            expenseEmployeeUuid: row.read<String?>('eemployeeuuid'),
+            expenseEmployeeLocalUuid: row.read<String?>('eemployee_local_uuid'),
+            withdrawalEmployeeUuid: row.read<String?>('wemployeeuuid'),
+            withdrawalEmployeeLocalUuid: row.read<String?>(
+              'wemployee_local_uuid',
+            ),
+            expenseAmount: row.read<double>('eamount'),
+            withdrawalAmount: row.read<double>('wamount'),
+            expenseDate: row.read<String>('edate'),
+            withdrawalDate: row.read<String>('wdate'),
+          );
+        }).toList();
+        // لا نختار أحدث سحبة عند وجود أكثر من مرشح؛ العلاقة الملتبسة
+        // تبقى كما هي حتى تصل أدلة هوية فريدة.
+        if (validCandidates.length != 1) continue;
+        final row = validCandidates.single;
+        final resolved =
+            (row.read<String?>('candidate_w_uuid') as String? ?? '').trim();
+        if (resolved.isEmpty || _compactUuidToken(resolved) == currentCompact) {
+          continue;
+        }
         final eid = row.read<int>('eid');
-        final eUuid = row.read<String?>('e_uuid');
-        final resolved = row.read<String?>('resolved_w_uuid');
-        final current = row.read<String?>('current_w_uuid');
-        if (resolved == null || resolved.isEmpty) continue;
-        if (current == resolved) continue;
         await database.customStatement(
           'UPDATE expenses SET withdrawal_uuid = ? WHERE id = ?',
           [resolved, eid],
         );
         relinked++;
         _logger.debug(
-          '🩹 إصلاح الختم العكسي: المصروف #$eid كان withdrawal_uuid=$current '
-          '→ أصبح $resolved وفق هوية المرآة (سحبة.expense_uuid)',
+          '🩹 إصلاح الختم العكسي للمصروف ${row.read<String?>('e_uuid')} '
+          '→ السحبة $resolved بعد التحقق من employeeLocalUuid والمبلغ والتاريخ',
           tag: 'SYNC_RELINK',
         );
-        // ✅ تعميم الإصلاح للسحابة: الدفع يعيد بناء الحمولة من الصف
-        // الكامل فيحمل الختم الصحيح لكل الأجهزة (وليس إضافة جديدة —
-        // عنصر outbox مربوط بهوية المصروف نفسه).
+        // دفع الإصلاح كتحديث للعملية نفسها دون تعديل employeeUuid.
+        final eUuid = row.read<String?>('e_uuid') as String?;
         if (eUuid != null && eUuid.isNotEmpty) {
           try {
+            final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
             await outboxDao.merge(
               entity: 'expenses',
               op: 'update',
@@ -5897,7 +6264,8 @@ class AppwriteSyncManager {
       }
       if (relinked > 0) {
         _logger.info(
-          '✅ إصلاح $relinked ختم عكسي مصروف→سحبة عبر هوية المرآة',
+          '✅ إصلاح $relinked ختم عكسي مصروف→سحبة عبر UUIDs والتحقق '
+          'من الموظف والمبلغ والتاريخ',
           tag: 'SYNC_RELINK',
         );
       }
@@ -7269,8 +7637,90 @@ class AppwriteSyncManager {
         .toList(growable: false);
   }
 
-  /// سحب التغييرات من Appwrite
-  /// يُرجع true إذا كانت هناك تغييرات جديدة تم تطبيقها
+  /// سحب التغييرات من Appwrite. يبقى معنى الإرجاع متوافقاً: true عند تطبيق
+  /// سجل واحد أو أكثر، وfalse عند عدم وجود تغييرات أو عند عدم بدء السحب.
+  Future<bool> pullRemoteChanges() async {
+    final outcome = await _pullRemoteChangesDetailed();
+    return outcome.recordsPulled > 0;
+  }
+
+  /// Pull on app foreground no more than once per hour after a fully
+  /// successful cycle. Failed, partial, Outbox-blocked, or concurrent pulls
+  /// are not recorded as successful and can therefore be retried promptly.
+  Future<bool> pullOnForegroundIfDue() async {
+    final inFlight = _foregroundPullInFlight;
+    if (inFlight != null) return inFlight;
+
+    final operation = _pullOnForegroundIfDue();
+    _foregroundPullInFlight = operation;
+    try {
+      return await operation;
+    } finally {
+      if (identical(_foregroundPullInFlight, operation)) {
+        _foregroundPullInFlight = null;
+      }
+    }
+  }
+
+  Future<bool> _pullOnForegroundIfDue() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!(prefs.getBool('appwrite_sync_enabled') ?? true)) {
+        _logger.info(
+          'Foreground Appwrite pull skipped because sync is disabled in settings',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+      final lastSuccessfulPullEpoch = readLastSuccessfulPullEpoch(prefs);
+      final now = DateTime.now();
+      if (!isForegroundPullDue(
+        lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+        now: now,
+      )) {
+        _logger.info(
+          'Foreground Appwrite pull skipped; last successful pull is less '
+          'than one hour old',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+
+      final isOnline = await _hasNetworkConnection();
+      final pendingLocalChanges = await outboxDao.countUndeliveredToPrimary();
+      if (!canAttemptForegroundPull(
+        isOnline: isOnline,
+        syncInProgress: _currentStatus == SyncStatus.syncing,
+        undeliveredOutboxCount: pendingLocalChanges,
+      )) {
+        _logger.info(
+          'Foreground Appwrite pull skipped by connectivity, sync, or Outbox guard',
+          tag: 'SYNC',
+        );
+        return true;
+      }
+
+      final outcome = await _pullRemoteChangesDetailed();
+      if (!outcome.succeeded) {
+        _logger.warning(
+          'Foreground Appwrite pull did not complete successfully; it will '
+          'be retried on a later foreground event',
+          tag: 'SYNC',
+        );
+      }
+      return outcome.succeeded;
+    } catch (e, stackTrace) {
+      _logger.error(
+        'Foreground Appwrite pull failed',
+        error: e,
+        stackTrace: stackTrace,
+        tag: 'SYNC',
+      );
+      return false;
+    }
+  }
+
+  /// ينفذ دورة السحب ويعيد نجاحها مستقلاً عن عدد السجلات المسحوبة.
   /// Guarded by [SyncLocks.appwriteSyncLock] to prevent concurrent pulls.
   ///
   /// ⚠️ INVARIANT — لا تلف دورة السحب في `database.transaction` واحدة:
@@ -7282,7 +7732,7 @@ class AppwriteSyncManager {
   /// النهائي بعد دقائق. كل صفحة/مهمة تُطبَّق الآن بذرّيتها الخاصة
   /// (db.batch داخل `_syncBookingNights`) والمؤشرات تُثبَّت تدريجياً —
   /// محروس باختبار pull_commit_visibility_test.dart.
-  Future<bool> pullRemoteChanges() async {
+  Future<_PullExecutionOutcome> _pullRemoteChangesDetailed() async {
     final pendingLocalChanges = await outboxDao.countUndeliveredToPrimary();
     if (!OutboxPullPolicy.canPull(
       undeliveredOutboxCount: pendingLocalChanges,
@@ -7291,13 +7741,13 @@ class AppwriteSyncManager {
         'Direct pull blocked — $pendingLocalChanges undelivered local Outbox entries',
         tag: 'SYNC',
       );
-      return false;
+      return const _PullExecutionOutcome.skipped();
     }
 
     return SyncLocks.appwriteSyncLock.synchronized(() async {
       if (_currentStatus == SyncStatus.syncing) {
         _logger.warning('⏸️ تخطي السحب - المزامنة جارية', tag: 'SYNC');
-        return false;
+        return const _PullExecutionOutcome.skipped();
       }
 
       try {
@@ -7368,11 +7818,19 @@ class AppwriteSyncManager {
 
         if (recordsPulled > 0) {
           _logger.info('✅ تم سحب $recordsPulled سجل من Appwrite', tag: 'SYNC');
-          return true;
         } else {
           _logger.info('ℹ️ لا توجد تغييرات جديدة من Appwrite', tag: 'SYNC');
-          return false;
         }
+        final outcome = _PullExecutionOutcome(
+          completed: true,
+          recordsPulled: recordsPulled,
+          failedCollections: List.unmodifiable(failedCollections),
+        );
+        if (outcome.succeeded) {
+          final prefs = await SharedPreferences.getInstance();
+          await saveLastSuccessfulPullTime(prefs, DateTime.now());
+        }
+        return outcome;
       } catch (e, stackTrace) {
         _logger.error(
           '❌ خطأ في سحب التغييرات من Appwrite',
@@ -7385,7 +7843,7 @@ class AppwriteSyncManager {
           error: e,
           stackTrace: stackTrace,
         );
-        return false;
+        return const _PullExecutionOutcome(completed: false);
       }
     }, timeout: const Duration(minutes: 5));
   }
@@ -7398,10 +7856,10 @@ class AppwriteSyncManager {
   /// يُستخدم عند التثبيت الأول (المتابعة بدون مزامنة)
   /// ✅ إصلاح: لم نعد نعطل FK — ترتيب السحب يضمن وجود الآباء قبل الأبناء
   /// ونمط التأجيل/إعادة المحاولة يعالج الحالات الاستثنائية
-  Future<void> pullAllDataWithDisabledFK() async {
+  Future<bool> pullAllDataWithDisabledFK() async {
     if (_currentStatus == SyncStatus.syncing) {
       _logger.warning('⏸️ تخطي السحب - المزامنة جارية', tag: 'SYNC');
-      return;
+      return false;
     }
 
     _logger.info(
@@ -7411,8 +7869,20 @@ class AppwriteSyncManager {
 
     // ✅ لم نعد نعطل FOREIGN KEY — ترتيب السحب + نمط التأجيل يكفيان
     try {
-      await pullRemoteChanges();
-      _logger.info('✅ تم السحب الشامل بنجاح', tag: 'SYNC');
+      final outcome = await _pullRemoteChangesDetailed();
+      if (!outcome.succeeded) {
+        _logger.warning(
+          '⚠️ لم يكتمل السحب الأولي بالكامل. '
+          'Failed collections: ${outcome.failedCollections.join(', ')}',
+          tag: 'SYNC',
+        );
+        return false;
+      }
+      _logger.info(
+        '✅ اكتمل السحب الأولي من Appwrite (${outcome.recordsPulled} سجل)',
+        tag: 'SYNC',
+      );
+      return true;
     } finally {
       // ✅ تحقق من سلامة المفاتيح الأجنبية بعد السحب
       try {
@@ -9259,13 +9729,12 @@ class AppwriteSyncManager {
 
   /// تحديث الـ static deviceId — يُستدعى عند تسجيل الجهاز أو تهيئة المزامنة
   static void updateStaticDeviceId(String? id) {
-    _staticDeviceId = id;
+    _staticDeviceId = AppwriteDeviceIdentity.normalize(id);
   }
 
   /// ✅ معرف الجهاز المحلي من SharedPreferences (fallback إذا لم يُسجَّل في Appwrite)
   Future<String?> _getLocalDeviceId() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_delta_device_id');
+    return AppwriteDeviceIdentity.resolve();
   }
 
   // ---------------------------------------------------------------------------
@@ -11059,8 +11528,7 @@ class AppwriteSyncManager {
   }
 
   Future<String> _getDeviceIdForPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_delta_device_id') ?? 'default';
+    return await AppwriteDeviceIdentity.resolve() ?? 'default';
   }
 
   /// مزامنة إعدادات المراسلة (واتساب + تلجرام) من Appwrite → SharedPreferences

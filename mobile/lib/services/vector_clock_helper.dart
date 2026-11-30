@@ -13,8 +13,7 @@
 // ```
 
 import 'package:drift/drift.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
+import 'device_identity.dart';
 import 'local_db.dart';
 import 'vector_clock_service.dart';
 
@@ -47,8 +46,7 @@ class VectorClockHelper {
   /// يقرأ معرّف الجهاز من SharedPreferences
   static Future<String?> _getDeviceId() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString('appwrite_delta_device_id');
+      return await AppwriteDeviceIdentity.resolve();
     } catch (_) {
       return null;
     }

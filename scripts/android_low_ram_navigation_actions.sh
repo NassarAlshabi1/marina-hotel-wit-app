@@ -4,15 +4,12 @@
 #  يُستدعى من android_low_ram_memory_test.sh لكل دورة:
 #      android_low_ram_navigation_actions.sh <adb> <package> <cycle>
 #
-#  ✅ v2 (2026-09-25): إصلاح العيب القاتل الذي كشفته المراجعة:
-#     «Login credentials missing → Navigation skipped → Dashboard لم
-#     يُختبر». الدخول الآن يحدث فعلياً:
+#  ✅ الدخول الفعلي يحدث بإحدى الطريقتين:
 #       1. MARINA_TEST_USERNAME/MARINA_TEST_PASSWORD من GitHub Secrets
-#          (MARINA_TEST_EMAIL/MARINA_TEST_PASSWORD) — لا يُخزَّن شيء
-#          في المستودع.
-#       2. رجوع آمن للحساب المحلي الثابت admin/admin (موجود في
-#          AuthLocalStore ويعمل دون شبكة على أي تثبيت نظيف) —
-#          فلا يعود التنقل يُتخطى أبداً.
+#          عند ضبطهما معاً.
+#       2. حساب ci_perf محدود الصلاحيات، لا يوجد إلا في APK بوابة الأداء
+#          المبني مع MARINA_LOW_RAM_PERF_TEST=true. لا يتجاوز شاشة الدخول
+#          ولا يُضمَّن في APK الإنتاج.
 #     بعدها تنقل حقيقي عبر القائمة الجانبية: لوحة التحكم → الحجوزات
 #     (+ تفاصيل حجز إن وُجدت بيانات) → المدفوعات → المصروفات →
 #     الغرف → التقارير.
@@ -33,10 +30,14 @@ UI_XML="/sdcard/marina_low_ram_ui_${CYCLE}.xml"
 LOG_FILE="${LOW_RAM_ACTION_LOG:-/tmp/marina_low_ram_navigation_actions.log}"
 EVENTS_CSV="${LOW_RAM_NAV_EVENTS_CSV:-/tmp/marina_low_ram_navigation_events.csv}"
 
-# بيانات الدخول: من Secrets إن مُرِّرت، وإلا الحساب المحلي الثابت.
-MARINA_TEST_USERNAME="${MARINA_TEST_USERNAME:-admin}"
-MARINA_TEST_PASSWORD="${MARINA_TEST_PASSWORD:-admin}"
-CRED_MODE="${MARINA_TEST_CRED_MODE:-local-fallback}"
+# لا نمزج سرّاً ناقصاً مع بيانات الحساب المحلي.
+if [[ -n "${MARINA_TEST_USERNAME:-}" && -n "${MARINA_TEST_PASSWORD:-}" ]]; then
+  CRED_MODE="${MARINA_TEST_CRED_MODE:-secrets}"
+else
+  MARINA_TEST_USERNAME='ci_perf'
+  MARINA_TEST_PASSWORD='marinaci'
+  CRED_MODE="${MARINA_TEST_CRED_MODE:-local-fallback}"
+fi
 LOGIN_WAIT_SEC="${LOW_RAM_LOGIN_WAIT_SEC:-120}"
 SETTLE_SEC="${LOW_RAM_ACTION_SETTLE_SEC:-2}"
 SCREEN_SETTLE_SEC="${LOW_RAM_SCREEN_SETTLE_SEC:-3}"

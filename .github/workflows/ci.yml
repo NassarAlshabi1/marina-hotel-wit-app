@@ -149,6 +149,7 @@ jobs:
             test/services/payments_uuid_query_backfill_test.dart \
             test/services/restore_fix_no_clamp_test.dart \
             test/services/payment_actual_balance_verification_test.dart \
+            test/unit/outbox_dao_comprehensive_test.dart \
             --reporter compact > /tmp/targeted_test.log 2>&1
           TARGET_EXIT=$?
           cat /tmp/targeted_test.log
@@ -301,4 +302,3 @@ jobs:
           fail-on-error: false
         env:
           COVERALLS_REPO_TOKEN: ${{ secrets.COVERALLS_REPO_TOKEN }}
-

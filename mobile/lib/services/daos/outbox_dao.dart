@@ -230,6 +230,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
   }
 
+  /// ينقل أخطاء التحقق المعروفة بأنها دائمة إلى `dead` قبل إعادة المحاولة.
+  /// لا نعدّل payload ولا نحذف السجل؛ العزل يمنع إعادة إرسال حمولة غير
+  /// قابلة للقبول إلى ما لا نهاية، مع إبقائها متاحة للمراجعة اليدوية.
+  Future<int> quarantinePermanentValidationFailures({
+    List<String>? sources,
+    bool undeliveredToPrimaryOnly = false,
+  }) async {
+    final query = update(outbox)
+      ..where(
+        (t) =>
+            t.processingStatus.equals('failed') &
+            (t.lastError.like('%string length%') |
+                t.lastError.like('%exceeds the configured limit%')),
+      );
+    if (sources != null && sources.isNotEmpty) {
+      query.where((t) => t.source.isIn(sources));
+    }
+    if (undeliveredToPrimaryOnly) {
+      query.where((t) => t.deliveredToPrimary.equals(false));
+    }
+    return query.write(
+      const OutboxCompanion(
+        processingStatus: Value('dead'),
+        processingStartedAt: Value(null),
+        processingWorker: Value(null),
+      ),
+    );
+  }
+
   /// إعادة تعيين العناصر القديمة بدلاً من حذفها — لا نفقد بيانات outbox أبداً
   /// العناصر التي فشلت عدة مرات تُعاد إلى حالة pending لمحاولة رفعها لاحقاً
   Future<int> clearStale({int attemptsThreshold = 3}) async {
@@ -532,8 +561,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
     if (workerId != null && changed == 0) {
       dlog(
-        () =>
-            '⏭️ Ignored stale Outbox error for id=$id from worker=$workerId',
+        () => '⏭️ Ignored stale Outbox error for id=$id from worker=$workerId',
       );
       return;
     }
@@ -1074,26 +1102,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
   }
 
-  /// ✅ إصلاح: حذف سجلات Outbox التي فشلت مرات عديدة مع خطأ "unknown entity"
-  /// عند إزالة أو إعادة تسمية نوع كيان في الكود، سجلات Outbox الخاصة به
-  /// لن تُعالج أبداً وستبطئ المزامنة في كل دورة.
-  /// [maxAttempts] — الحد الأقصى لمحاولات الفشل قبل الحذف
-  /// [olderThan] — لا يحذف سجلات أحدث من هذه المدة (حماية من حذف سجلات جديدة)
+  /// احتفاظ تشخيصي بسجلات Outbox الفاشلة القديمة — لا يحذفها تلقائياً.
+  ///
+  /// هذه الصفوف قد تكون النسخة الوحيدة من تعديل المستخدم إذا فشل الرفع
+  /// بسبب الشبكة أو الخادم. لذلك لا يجوز حذف payload لمجرد عدد المحاولات
+  /// أو عمره. يبقى السجل `failed` مرئياً وقابلاً للمراجعة/إعادة المحاولة.
+  /// [maxAttempts] و[olderThan] يحددان الصفوف التي تُسجّل للمراقبة فقط.
   Future<int> cleanupOrphanedEntries({
     int maxAttempts = 10,
     Duration olderThan = const Duration(days: 3),
   }) async {
     final cutoff =
         (DateTime.now().millisecondsSinceEpoch ~/ 1000) - olderThan.inSeconds;
-    final rows =
-        await (delete(outbox)..where(
+    final retained =
+        await (select(outbox)..where(
               (t) =>
                   t.processingStatus.equals('failed') &
                   t.attempts.isBiggerOrEqualValue(maxAttempts) &
                   t.clientTs.isSmallerOrEqualValue(cutoff),
             ))
-            .go();
-    return rows;
+            .get();
+    if (retained.isNotEmpty) {
+      developer.log(
+        'Retained ${retained.length} aged failed Outbox record(s); '
+        'automatic deletion is disabled to preserve user payloads.',
+        name: 'OutboxDao',
+        level: 900,
+      );
+    }
+    return 0;
   }
 
   /// ✅ إصلاح: حذف سجلات Outbox للكيانات المحذوفة (soft-delete)

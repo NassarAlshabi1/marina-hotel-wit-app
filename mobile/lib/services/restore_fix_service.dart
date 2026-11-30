@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../utils/id.dart';
+import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'daos/bookings_dao.dart';
@@ -944,7 +945,9 @@ class RestoreFixService {
       totalPaid += payment.amount;
       final String key =
           payment.hotelDayKey ??
-          _hotelDayKey(_parseDate(payment.paymentDate) ?? restoreMoment);
+          HotelTimeEngine.getHotelDayKey(
+            dateTime: _parseDate(payment.paymentDate) ?? restoreMoment,
+          );
       final accumulator = ledger.putIfAbsent(key, _LedgerAccumulator.new);
       accumulator.paymentsProcessed += 1;
       accumulator.paymentsTotal += payment.amount;
@@ -1017,7 +1020,9 @@ class RestoreFixService {
     for (final expense in expenses) {
       final String key =
           expense.hotelDayKey ??
-          _hotelDayKey(_parseDate(expense.date) ?? context.restoreMoment);
+          HotelTimeEngine.getHotelDayKey(
+            dateTime: _parseDate(expense.date) ?? context.restoreMoment,
+          );
       final accumulator = ledger.putIfAbsent(key, _LedgerAccumulator.new);
       accumulator.totalExpenses += expense.amount;
       accumulator.expensesProcessed += 1;
@@ -1156,63 +1161,6 @@ class RestoreFixService {
       return null;
     }
   }
-
-  // ignore: unused_element
-  List<_NightSegment> _buildNightSegments(
-    DateTime checkin,
-    DateTime checkout, {
-    int cutoffHour = 14,
-  }) {
-    final segments = <_NightSegment>[];
-
-    final checkinDate = DateTime(checkin.year, checkin.month, checkin.day);
-    final checkoutDate = DateTime(checkout.year, checkout.month, checkout.day);
-    int days = checkoutDate.difference(checkinDate).inDays;
-
-    if (days == 0) {
-      days = 1;
-    }
-
-    if (checkout.hour > cutoffHour ||
-        (checkout.hour == cutoffHour && checkout.minute > 0) ||
-        (checkout.hour == cutoffHour &&
-            checkout.minute == 0 &&
-            checkout.second > 0)) {
-      days += 1;
-    }
-
-    for (int i = 0; i < days; i++) {
-      final dayDate = checkinDate.add(Duration(days: i));
-      final dayKey = Time.dateToString(dayDate);
-      final segStart = i == 0 ? checkin : dayDate;
-      final nextDay = dayDate.add(const Duration(days: 1));
-      final segEnd = i == days - 1
-          ? (checkout.isAfter(segStart)
-                ? checkout
-                : segStart.add(const Duration(minutes: 1)))
-          : nextDay;
-
-      segments.add(
-        _NightSegment(hotelDayKey: dayKey, start: segStart, end: segEnd),
-      );
-    }
-
-    if (segments.isEmpty) {
-      final fallbackEnd = checkin.add(const Duration(hours: 12));
-      segments.add(
-        _NightSegment(
-          hotelDayKey: _hotelDayKey(checkin),
-          start: checkin,
-          end: fallbackEnd,
-        ),
-      );
-    }
-
-    return segments;
-  }
-
-  String _hotelDayKey(DateTime value) =>
-      Time.dateToString(DateTime(value.year, value.month, value.day));
 
   /// تسجيل التغيير في جدول RestoreFixLog
   Future<void> _logChange({
@@ -1454,18 +1402,6 @@ class _LedgerAccumulator {
   int debtsProcessed = 0;
   int expensesProcessed = 0;
   final Set<String> occupiedRooms = <String>{};
-}
-
-class _NightSegment {
-  const _NightSegment({
-    required this.hotelDayKey,
-    required this.start,
-    required this.end,
-  });
-
-  final String hotelDayKey;
-  final DateTime start;
-  final DateTime end;
 }
 
 class _RoomStatusUpdate {

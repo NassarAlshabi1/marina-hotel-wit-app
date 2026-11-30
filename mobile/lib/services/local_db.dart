@@ -1484,123 +1484,129 @@ class AppDatabase extends _$AppDatabase {
       }
     },
     onUpgrade: (m, from, to) async {
-      // ✅ (2026-11-04) الإصدار 75: «وثيقة الربط والمزامنة الموحدة» — PR-1
-      // (متطلبات قاعدة البيانات المحلية §4.1).
-      //
-      // المطلوب ناقصاً بعد الترحيلات 66-74:
-      // - pending_links: حفظ دائم للسجلات التي وصل رابطها الأبوي متأخراً
-      //   (§4.1/§5.2/§8.1) — لا حذف ولا إسقاط من outbox أبداً.
-      // - orphan_quarantine: عزل payloads غير القابلة للحل بلا حذف (§4.1).
-      // - الفهارس المرجعية §4.1 تُنشأ فعلياً بـ IF NOT EXISTS (هنا +
-      //   beforeOpen) ولا يُعتمد على List<Index> get indexes وحدها.
-      //
-      // ⚠️ قرار المالك (2026-11-04): عمود `expenses.expense_kind` الذي
-      // كان يُضاف هنا أُزيل من هذا الترحيل — التصنيف يتم من عمود
-      // `expense_type` الموجود عبر SalaryExpenseClassifier، والجهاز الذي
-      // سبق له تشغيل النسخة القديمة من 75 يُنظّف في الترحيل 76.
-      //
-      // كل العمليات إضافية (CREATE TABLE + فهارس) — لا حذف ولا إعادة بناء
-      // ولا فقدان بيانات بأي شكل، وبلا outbox وبلا version/lastModified.
-      if (from < 75) {
-        // 1) جدولا الروابط المعلقة والحجر (§4.1) + فهارسهما الفعلية
-        await m.createTable(pendingLinks);
-        await m.createTable(orphanQuarantine);
-        for (final ddl in kPendingLinksIndexStatements) {
-          await m.database.customStatement(ddl);
-        }
-
-        // 2) الفهارس المرجعية (§4.1) — IF NOT EXISTS idempotent
-        for (final ddl in kUuidLinkIndexStatements) {
-          await m.database.customStatement(ddl);
-        }
-
-        // 3) فهرس بحث expense_uuid على السحبات: الفريد الجزئي فقط عند
-        //    خلوّ البيانات من التكرارات النشطة — «الفهرس الفريد لا يُنشأ
-        //    قبل معالجة التكرارات وتقريرها، ولا تُحذف التكرارات تلقائياً»
-        //    (§4.1) — نفس حارس الترحيلات 68-70.
-        final uxRow = await m.database
-            .customSelect(
-              "SELECT COUNT(*) AS c FROM sqlite_master "
-              "WHERE type = 'index' "
-              "AND name = 'ux_salary_withdrawals_expense_uuid_active'",
-            )
-            .getSingle();
-        final uniqueMirrorIndexExists = (uxRow.data['c'] as int? ?? 0) > 0;
-        if (!uniqueMirrorIndexExists) {
-          final activeMirrorDuplicates = await m.database
-              .customSelect(
-                'SELECT expense_uuid, COUNT(*) AS c '
-                'FROM salary_withdrawals '
-                "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
-                'AND deleted_at IS NULL '
-                'GROUP BY expense_uuid HAVING COUNT(*) > 1',
-              )
-              .get();
-          if (activeMirrorDuplicates.isEmpty) {
-            await m.database.customStatement(
-              'CREATE UNIQUE INDEX IF NOT EXISTS '
-              'ux_salary_withdrawals_expense_uuid_active '
-              'ON salary_withdrawals (expense_uuid) '
-              "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
-              'AND deleted_at IS NULL',
-            );
-          } else {
-            // تكرارات تاريخية: فهرس بحث عادي فقط + تقرير — الحسم لأداة
-            // المعالجة التاريخية المدققة، لا لترحيل صامت (§1.3-2/§14).
-            await m.database.customStatement(
-              'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
-              'ON salary_withdrawals (expense_uuid)',
-            );
-            developer.log(
-              'Migration 75: preserved ${activeMirrorDuplicates.length} active '
-              'expense_uuid collision group(s); unique enforcement withheld '
-              '(no guessing, no auto-deletion)',
-              name: 'db.migration',
-            );
+      // تعريف الترحيلين 75/76 هنا، لكن تنفيذهما يكون بعد كل migrations
+      // التاريخية أدناه. لا تُحرّك الاستدعاء للأعلى: ففهارس UUID في 75
+      // تعتمد على employee_uuid (67) وexpense_uuid (68).
+      Future<void> migrate75And76() async {
+        // ✅ (2026-11-04) الإصدار 75: «وثيقة الربط والمزامنة الموحدة» — PR-1
+        // (متطلبات قاعدة البيانات المحلية §4.1).
+        //
+        // المطلوب ناقصاً بعد الترحيلات 66-74:
+        // - pending_links: حفظ دائم للسجلات التي وصل رابطها الأبوي متأخراً
+        //   (§4.1/§5.2/§8.1) — لا حذف ولا إسقاط من outbox أبداً.
+        // - orphan_quarantine: عزل payloads غير القابلة للحل بلا حذف (§4.1).
+        // - الفهارس المرجعية §4.1 تُنشأ فعلياً بـ IF NOT EXISTS (هنا +
+        //   beforeOpen) ولا يُعتمد على List<Index> get indexes وحدها.
+        //
+        // ⚠️ قرار المالك (2026-11-04): عمود `expenses.expense_kind` الذي
+        // كان يُضاف هنا أُزيل من هذا الترحيل — التصنيف يتم من عمود
+        // `expense_type` الموجود عبر SalaryExpenseClassifier، والجهاز الذي
+        // سبق له تشغيل النسخة القديمة من 75 يُنظّف في الترحيل 76.
+        //
+        // كل العمليات إضافية (CREATE TABLE + فهارس) — لا حذف ولا إعادة بناء
+        // ولا فقدان بيانات بأي شكل، وبلا outbox وبلا version/lastModified.
+        if (from < 75) {
+          // 1) جدولا الروابط المعلقة والحجر (§4.1) + فهارسهما الفعلية
+          await m.createTable(pendingLinks);
+          await m.createTable(orphanQuarantine);
+          for (final ddl in kPendingLinksIndexStatements) {
+            await m.database.customStatement(ddl);
           }
-        }
 
-        developer.log(
-          'Migration 75: pending_links + orphan_quarantine + UUID link '
-          'indexes (وثيقة الربط والمزامنة الموحدة PR-1)',
-          name: 'db.migration',
-        );
-      }
+          // 2) الفهارس المرجعية (§4.1) — IF NOT EXISTS idempotent
+          for (final ddl in kUuidLinkIndexStatements) {
+            await m.database.customStatement(ddl);
+          }
 
-      // ✅ (2026-11-04) الإصدار 76: إزالة عمود expense_kind — قرار المالك
-      // «لا تقوم باضافة عامود expenseKind هناك عامود باسم expensetype».
-      //
-      // الجهاز الذي سبق له تشغيل الترحيل 75 القديم يحمل `expense_kind`
-      // وفهرس `idx_exp_kind_day` زائدين؛ تنظيفهما هنا بلا أي مسّ لبيانات
-      // مالية (DROP INDEX/DROP COLUMN فقط). كل صيغة مغلّفة بفحص وجود —
-      // أجهزة لم تشغّل 75 القديم تتجاوز التنظيف بأمان.
-      if (from < 76) {
-        final kindCol = await m.database
-            .customSelect(
-              "SELECT COUNT(*) AS c FROM pragma_table_info('expenses') "
-              "WHERE name = 'expense_kind'",
-            )
-            .getSingle();
-        if ((kindCol.data['c'] as int? ?? 0) > 0) {
-          for (final ddl in kExpenseKindCleanupStatements) {
-            try {
-              await m.database.customStatement(ddl);
-            } catch (e) {
-              // DROP COLUMN قد يفشل على SQLite < 3.35 — الفهرس أُسقط
-              // دائماً والعمود الزائد بلا فهرس غير ضار بالاستعلامات.
+          // 3) فهرس بحث expense_uuid على السحبات: الفريد الجزئي فقط عند
+          //    خلوّ البيانات من التكرارات النشطة — «الفهرس الفريد لا يُنشأ
+          //    قبل معالجة التكرارات وتقريرها، ولا تُحذف التكرارات تلقائياً»
+          //    (§4.1) — نفس حارس الترحيلات 68-70.
+          final uxRow = await m.database
+              .customSelect(
+                "SELECT COUNT(*) AS c FROM sqlite_master "
+                "WHERE type = 'index' "
+                "AND name = 'ux_salary_withdrawals_expense_uuid_active'",
+              )
+              .getSingle();
+          final uniqueMirrorIndexExists = (uxRow.data['c'] as int? ?? 0) > 0;
+          if (!uniqueMirrorIndexExists) {
+            final activeMirrorDuplicates = await m.database
+                .customSelect(
+                  'SELECT expense_uuid, COUNT(*) AS c '
+                  'FROM salary_withdrawals '
+                  "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+                  'AND deleted_at IS NULL '
+                  'GROUP BY expense_uuid HAVING COUNT(*) > 1',
+                )
+                .get();
+            if (activeMirrorDuplicates.isEmpty) {
+              await m.database.customStatement(
+                'CREATE UNIQUE INDEX IF NOT EXISTS '
+                'ux_salary_withdrawals_expense_uuid_active '
+                'ON salary_withdrawals (expense_uuid) '
+                "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+                'AND deleted_at IS NULL',
+              );
+            } else {
+              // تكرارات تاريخية: فهرس بحث عادي فقط + تقرير — الحسم لأداة
+              // المعالجة التاريخية المدققة، لا لترحيل صامت (§1.3-2/§14).
+              await m.database.customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
+                'ON salary_withdrawals (expense_uuid)',
+              );
               developer.log(
-                'Migration 76: cleanup step skipped: $e',
+                'Migration 75: preserved ${activeMirrorDuplicates.length} active '
+                'expense_uuid collision group(s); unique enforcement withheld '
+                '(no guessing, no auto-deletion)',
                 name: 'db.migration',
               );
             }
           }
+
           developer.log(
-            'Migration 76: expense_kind column + idx_exp_kind_day removed '
-            '(التصنيف من expense_type عبر SalaryExpenseClassifier)',
+            'Migration 75: pending_links + orphan_quarantine + UUID link '
+            'indexes (وثيقة الربط والمزامنة الموحدة PR-1)',
             name: 'db.migration',
           );
         }
+
+        // ✅ (2026-11-04) الإصدار 76: إزالة عمود expense_kind — قرار المالك
+        // «لا تقوم باضافة عامود expenseKind هناك عامود باسم expensetype».
+        //
+        // الجهاز الذي سبق له تشغيل الترحيل 75 القديم يحمل `expense_kind`
+        // وفهرس `idx_exp_kind_day` زائدين؛ تنظيفهما هنا بلا أي مسّ لبيانات
+        // مالية (DROP INDEX/DROP COLUMN فقط). كل صيغة مغلّفة بفحص وجود —
+        // أجهزة لم تشغّل 75 القديم تتجاوز التنظيف بأمان.
+        if (from < 76) {
+          final kindCol = await m.database
+              .customSelect(
+                "SELECT COUNT(*) AS c FROM pragma_table_info('expenses') "
+                "WHERE name = 'expense_kind'",
+              )
+              .getSingle();
+          if ((kindCol.data['c'] as int? ?? 0) > 0) {
+            for (final ddl in kExpenseKindCleanupStatements) {
+              try {
+                await m.database.customStatement(ddl);
+              } catch (e) {
+                // DROP COLUMN قد يفشل على SQLite < 3.35 — الفهرس أُسقط
+                // دائماً والعمود الزائد بلا فهرس غير ضار بالاستعلامات.
+                developer.log(
+                  'Migration 76: cleanup step skipped: $e',
+                  name: 'db.migration',
+                );
+              }
+            }
+            developer.log(
+              'Migration 76: expense_kind column + idx_exp_kind_day removed '
+              '(التصنيف من expense_type عبر SalaryExpenseClassifier)',
+              name: 'db.migration',
+            );
+          }
+        }
       }
+
       // Migration 74: تاريخ الدخول للسجلات الجديدة فقط. لا تتم تعبئة
       // السجلات الموجودة حتى تبقى مستثناة من التاريخ في تقرير PDF.
       if (from < 74) {
@@ -1752,7 +1758,7 @@ class AppDatabase extends _$AppDatabase {
           '    AND e.employee_uuid = salary_withdrawals.employee_uuid'
           '    AND ABS(e.amount - salary_withdrawals.amount) < 0.005'
           '    AND ('
-          '      (e.hotel_day_key IS NOT NULL AND e.hotel_day_key != ""'
+          '      (e.hotel_day_key IS NOT NULL AND LENGTH(e.hotel_day_key) > 0'
           '        AND e.hotel_day_key = salary_withdrawals.hotel_day_key)'
           '      OR (e.date IS NOT NULL'
           '        AND julianday(e.date) IS NOT NULL'
@@ -1766,7 +1772,7 @@ class AppDatabase extends _$AppDatabase {
           '        AND e3.employee_uuid = salary_withdrawals.employee_uuid'
           '        AND ABS(e3.amount - salary_withdrawals.amount) < 0.005'
           '        AND ('
-          '          (e3.hotel_day_key IS NOT NULL AND e3.hotel_day_key != ""'
+          '          (e3.hotel_day_key IS NOT NULL AND LENGTH(e3.hotel_day_key) > 0'
           '            AND e3.hotel_day_key = salary_withdrawals.hotel_day_key)'
           '          OR (e3.date IS NOT NULL'
           '            AND julianday(e3.date) IS NOT NULL'
@@ -1790,7 +1796,7 @@ class AppDatabase extends _$AppDatabase {
           "    AND w.employee_uuid = expenses.employee_uuid"
           "    AND ABS(w.amount - expenses.amount) < 0.005"
           "    AND ("
-          "      (w.hotel_day_key IS NOT NULL AND w.hotel_day_key != \"\""
+          "      (w.hotel_day_key IS NOT NULL AND LENGTH(w.hotel_day_key) > 0"
           "        AND w.hotel_day_key = expenses.hotel_day_key)"
           "      OR (w.withdraw_date IS NOT NULL AND expenses.date IS NOT NULL"
           "        AND julianday(w.withdraw_date) IS NOT NULL"
@@ -1804,7 +1810,7 @@ class AppDatabase extends _$AppDatabase {
           "        AND w3.employee_uuid = expenses.employee_uuid"
           "        AND ABS(w3.amount - expenses.amount) < 0.005"
           "        AND ("
-          "          (w3.hotel_day_key IS NOT NULL AND w3.hotel_day_key != \"\""
+          "          (w3.hotel_day_key IS NOT NULL AND LENGTH(w3.hotel_day_key) > 0"
           "            AND w3.hotel_day_key = expenses.hotel_day_key)"
           "          OR (w3.withdraw_date IS NOT NULL AND expenses.date IS NOT NULL"
           "            AND julianday(w3.withdraw_date) IS NOT NULL"
@@ -4238,6 +4244,9 @@ class AppDatabase extends _$AppDatabase {
           await m.database.customStatement(sql);
         }
       }
+      // آخر خطوة عن قصد: أصبحت الآن جميع أعمدة واعتماديات الإصدارات
+      // 67–74 موجودة، فيمكن إنشاء فهارس UUID بأمان عند الترقية من قاعدة قديمة.
+      await migrate75And76();
     },
   );
 

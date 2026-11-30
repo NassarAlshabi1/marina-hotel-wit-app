@@ -10,6 +10,7 @@ import '../utils/hotel_timezone.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
+import 'device_identity.dart';
 import 'local_db.dart';
 
 class BookingCalculationResult {
@@ -274,6 +275,9 @@ class EnhancedBookingCalculationService {
     final nowUtc = DateTime.now().toUtc();
     final stamp = nowUtc.millisecondsSinceEpoch ~/ 1000;
     final stampIso = nowUtc.toIso8601String();
+    final deviceId = enqueueOutbox
+        ? await AppwriteDeviceIdentity.resolve()
+        : null;
     final breakdown = <NightlyBreakdown>[];
     final changed = <BookingNight>[];
 
@@ -714,6 +718,10 @@ class EnhancedBookingCalculationService {
       }
     }
 
+    final deviceId = shouldRebuild && enqueueOutbox
+        ? await AppwriteDeviceIdentity.resolve()
+        : null;
+
     Future<void> doWrite() async {
       if (!shouldRebuild) {
         // ✅ لا فرق بين المخزون والناتج — لا كتابة إطلاقاً. (الكود القديم
@@ -758,6 +766,9 @@ class EnhancedBookingCalculationService {
           BookingNightsCompanion(
             deletedAt: d.Value(stamp),
             updatedAt: d.Value(stamp),
+            deviceId: deviceId == null
+                ? const d.Value.absent()
+                : d.Value(deviceId),
             // lastModified يُحدَّث فقط عند التعديل المحلي (enqueueOutbox)
             lastModified: enqueueOutbox
                 ? d.Value(stamp)
@@ -773,7 +784,10 @@ class EnhancedBookingCalculationService {
             op: 'delete',
             localUuid: night.localUuid,
             serverId: night.serverId,
-            payload: night.toJson(),
+            payload: <String, dynamic>{
+              ...night.toJson(),
+              if (deviceId != null) 'deviceId': deviceId,
+            },
             clientTs: stamp,
           );
         }
@@ -848,6 +862,9 @@ class EnhancedBookingCalculationService {
                 updatedAtIso: d.Value(stampIso),
                 createdAtEpoch: d.Value(stamp),
                 lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
+                deviceId: deviceId == null
+                    ? const d.Value.absent()
+                    : d.Value(deviceId),
                 origin: const d.Value('derived'),
                 bookingLocalId: d.Value(booking.id),
                 bookingUuidCache: d.Value(booking.localUuid),
