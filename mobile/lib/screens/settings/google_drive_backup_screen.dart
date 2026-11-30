@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/backup_provider.dart';
-import '../../services/google_drive_backup_service.dart';
 import '../../utils/theme.dart';
 import 'backup/widgets/restart_required_dialog.dart';
 import 'google_drive_logs_screen.dart';
@@ -414,8 +413,9 @@ class _GoogleDriveBackupContentState
 
     if (confirmed ?? false) {
       try {
-        final service = ref.read(googleDriveBackupServiceProvider);
-        await service.uploadDbBackup();
+        await ref
+            .read(backupStatusProvider.notifier)
+            .uploadSqliteBackupToDrive();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -608,14 +608,7 @@ class _GoogleDriveBackupContentState
           ElevatedButton(
             onPressed: () {
               Navigator.of(context).pop();
-              // التحقق من نوع النسخة
-              if (backup.format == BackupFormat.sqlite) {
-                _restoreDbBackup(backup.fileId);
-              } else {
-                ref
-                    .read(backupStatusProvider.notifier)
-                    .restoreFromBackup(backup.fileId);
-              }
+              unawaited(_restoreBackup(backup));
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
             child: const Text('استعادة', style: TextStyle(color: Colors.white)),
@@ -625,22 +618,27 @@ class _GoogleDriveBackupContentState
     );
   }
 
-  Future<void> _restoreDbBackup(String fileId) async {
-    await ref
-        .read(backupStatusProvider.notifier)
-        .restoreGoogleDriveDbBackup(fileId);
+  Future<void> _restoreBackup(DriveBackupFile backup) async {
+    final notifier = ref.read(backupStatusProvider.notifier);
+    final restored = await notifier.restoreDriveBackup(backup);
     if (!mounted) return;
 
-    final restoreState = ref.read(backupStatusProvider);
-    if (restoreState.restartRequired) {
+    final state = ref.read(backupStatusProvider);
+    if (!restored) {
+      if (backup.format == BackupFormat.sqlite) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('❌ ${state.message ?? 'فشل استعادة النسخة'}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+
+    if (state.restartRequired) {
+      // استبدال ملف القاعدة يتطلب إعادة تشغيل التطبيق لتحميل الملف المستعاد.
       await showRestartRequiredDialog(context);
-    } else if (restoreState.status == BackupStatus.error) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(restoreState.message ?? 'فشل استعادة قاعدة البيانات'),
-          backgroundColor: Colors.red,
-        ),
-      );
     }
   }
 
