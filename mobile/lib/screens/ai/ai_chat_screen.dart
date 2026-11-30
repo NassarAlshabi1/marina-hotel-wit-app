@@ -199,6 +199,7 @@ class _AiChatScreenState extends State<AiChatScreen>
           errorMsg = 'تم تجاوز حد الطلبات المسموح به.';
         }
 
+        if (!mounted) return;
         setState(() {
           _messages.add(
             ChatMessage(

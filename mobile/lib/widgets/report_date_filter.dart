@@ -257,6 +257,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
       lastDate: DateTime(2100),
     );
     if (picked != null) {
+      if (!mounted) return;
       setState(() {
         if (isFrom) {
           // ✅ ضبط الساعة 14:01 تلقائياً (بداية اليوم الفندقي)

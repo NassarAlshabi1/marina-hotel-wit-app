@@ -55,6 +55,7 @@ class _SmartSyncSettingsScreenState
       );
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -82,6 +83,7 @@ class _SmartSyncSettingsScreenState
       );
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -109,6 +111,7 @@ class _SmartSyncSettingsScreenState
       );
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -136,6 +139,7 @@ class _SmartSyncSettingsScreenState
       );
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -159,6 +163,7 @@ class _SmartSyncSettingsScreenState
         ),
       );
     }
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -186,6 +191,7 @@ class _SmartSyncSettingsScreenState
         ),
       );
     }
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 

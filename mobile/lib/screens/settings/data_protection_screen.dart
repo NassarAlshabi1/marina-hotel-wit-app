@@ -224,6 +224,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     if (picked == null || picked == _scheduledTime) {
       return;
     }
+    if (!mounted) return;
     setState(() => _scheduledTime = picked);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(

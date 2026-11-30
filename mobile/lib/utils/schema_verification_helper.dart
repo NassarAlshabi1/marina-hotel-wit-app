@@ -82,6 +82,7 @@ class _SchemaVerificationButtonState extends State<SchemaVerificationButton> {
       final missingAttrs = results['missingAttributes'] as Map;
 
       if (missingCollections.isEmpty && missingAttrs.isEmpty) {
+        if (!mounted) return;
         setState(() {
           _result = '✅ Schema مطابق تماماً';
         });
@@ -105,18 +106,22 @@ class _SchemaVerificationButtonState extends State<SchemaVerificationButton> {
           });
         }
 
+        if (!mounted) return;
         setState(() {
           _result = buffer.toString();
         });
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _result = '❌ خطأ: $e';
       });
     } finally {
-      setState(() {
-        _checking = false;
-      });
+      if (mounted) {
+        setState(() {
+          _checking = false;
+        });
+      }
     }
   }
 

@@ -399,17 +399,6 @@ void _startHealthChecker() {
   }
 }
 
-/// ✅ Sync Simplification (2026-08-10): _initializeSecondarySync مُعطّلة.
-/// Secondary sync لم يعد يُستخدم. Appwrite primary هو authority الوحيد.
-/// الدالة محفوظة للتوافق الرجعي لكن لا تُستدعى من main().
-// ignore: unused_element
-Future<void> _initializeSecondarySync() async {
-  // Secondary sync مُعطّل بالكامل. لا تنفّذ أي شيء.
-  dlog(
-    '🔵 [Main] Secondary sync disabled — Appwrite primary is sole authority',
-  );
-}
-
 Future<void> _initializeFullyAutomatedSyncSystem() async {
   dlog('═══════════════════════════════════════════════════════');
   dlog('🚀 Initializing Fully Automated Sync System');

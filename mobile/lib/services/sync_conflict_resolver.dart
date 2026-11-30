@@ -500,12 +500,6 @@ class SyncConflictResolver {
     return value?.toString();
   }
 
-  /// تحويل صف ناتج عن customSelect إلى Map<String, dynamic>
-  // ignore: unused_element
-  Map<String, dynamic> _rowToMap(Map<String, dynamic> row) {
-    return Map<String, dynamic>.from(row);
-  }
-
   void _log(String message) {
     DebugLogs.add('SyncConflictResolver', message);
     dlog(() => '[SyncConflictResolver] $message');

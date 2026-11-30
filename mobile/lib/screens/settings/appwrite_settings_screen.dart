@@ -489,6 +489,7 @@ class _AppwriteSettingsScreenState
               subtitle: 'تحسين الأداء وتقليل استهلاك البيانات',
               value: _cacheEnabled,
               onChanged: (value) {
+                if (!mounted) return;
                 setState(() => _cacheEnabled = value);
                 _saveLocalSettings();
                 ref.read(ap.appwriteCacheManagerProvider).setEnabled(value);
@@ -509,6 +510,7 @@ class _AppwriteSettingsScreenState
                 }).toList(),
                 onChanged: (value) {
                   if (value != null) {
+                    if (!mounted) return;
                     setState(() => _cacheTTLHours = value);
                     _saveLocalSettings();
                     ref
@@ -533,6 +535,7 @@ class _AppwriteSettingsScreenState
                 }).toList(),
                 onChanged: (value) {
                   if (value != null) {
+                    if (!mounted) return;
                     setState(() => _cacheMaxSizeMB = value);
                     _saveLocalSettings();
                     ref
@@ -631,6 +634,7 @@ class _AppwriteSettingsScreenState
                 }).toList(),
                 onChanged: (value) async {
                   if (value != null) {
+                    if (!mounted) return;
                     setState(() => _logLevel = value);
                     await _saveLocalSettings();
                     if (!mounted) return;
@@ -646,6 +650,7 @@ class _AppwriteSettingsScreenState
               subtitle: 'عرض السجلات في وحدة التحكم',
               value: _logConsole,
               onChanged: (value) async {
+                if (!mounted) return;
                 setState(() => _logConsole = value);
                 await _saveLocalSettings();
                 if (!mounted) return;
@@ -659,6 +664,7 @@ class _AppwriteSettingsScreenState
               subtitle: 'حفظ السجلات في ملفات نصية',
               value: _logFile,
               onChanged: (value) async {
+                if (!mounted) return;
                 setState(() => _logFile = value);
                 await _saveLocalSettings();
                 if (!mounted) return;
@@ -1397,6 +1403,7 @@ class _AppwriteSettingsScreenState
       return;
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     final navigator = Navigator.of(context, rootNavigator: true);
     final progress = ValueNotifier<XlsxExportProgress>(
@@ -1574,6 +1581,7 @@ class _AppwriteSettingsScreenState
         ? chosenPath
         : '$chosenPath.csv';
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     final navigator = Navigator.of(context, rootNavigator: true);
     var progressDialogOpen = true;
@@ -1719,6 +1727,7 @@ class _AppwriteSettingsScreenState
       );
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final deviceId = ref.read(ap.appwriteSyncManagerProvider).currentDeviceId;
@@ -1926,6 +1935,7 @@ class _AppwriteSettingsScreenState
       return;
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final manager = ref.read(ap.appwriteSyncManagerProvider);
@@ -1996,6 +2006,7 @@ class _AppwriteSettingsScreenState
       return;
     }
 
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       await ref.read(ap.appwriteSyncManagerProvider).resetSyncState();

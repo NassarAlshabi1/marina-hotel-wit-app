@@ -31,6 +31,7 @@ class _WhatsAppDailyReportScreenState
     await Future<void>.delayed(const Duration(milliseconds: 500));
     final state = ref.read(whatsappDailyReportProvider);
     _reportTimeController.text = state.dailyReportTime;
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 

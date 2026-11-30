@@ -573,6 +573,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
               ),
               ElevatedButton(
                 onPressed: () {
+                  if (!mounted) return;
                   setState(() {});
                   Navigator.of(ctx).pop();
                 },

@@ -109,18 +109,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
-  // ─── قوائم العناصر حسب القسم ───
-
-  // ignore: unused_element
-  List<_SettingsItem> _getAllSettingsItems(BuildContext context) {
-    return [
-      ..._getSectionItems(context, 'data'),
-      ..._getSectionItems(context, 'sync'),
-      ..._getSectionItems(context, 'whatsapp'),
-      ..._getSectionItems(context, 'app'),
-    ];
-  }
-
   List<_SettingsItem> _getSectionItems(BuildContext context, String section) {
     switch (section) {
       case 'data':

@@ -33,6 +33,7 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
 
     try {
       final report = await _fixer.validate();
+      if (!mounted) return;
       setState(() {
         _validationReport = report;
       });
@@ -43,9 +44,11 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
         ).showSnackBar(SnackBar(content: Text('خطأ في التحقق: $e')));
       }
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -75,13 +78,16 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
       return;
     }
 
-    setState(() {
-      _isFixing = true;
-      _fixResult = null;
-    });
+    if (mounted) {
+      setState(() {
+        _isFixing = true;
+        _fixResult = null;
+      });
+    }
 
     try {
       final result = await _fixer.fixAllIssues();
+      if (!mounted) return;
       setState(() {
         _fixResult = result;
       });
@@ -112,9 +118,11 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
         ).showSnackBar(SnackBar(content: Text('خطأ في الإصلاح: $e')));
       }
     } finally {
-      setState(() {
-        _isFixing = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isFixing = false;
+        });
+      }
     }
   }
 

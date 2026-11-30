@@ -98,31 +98,6 @@ class RealTimeRoomsProvider extends ChangeNotifier {
     }
   }
 
-  /// معالج التحديثات الفورية
-  // ignore: unused_element
-  void _handleRealtimeUpdate(RealtimeMessage message) {
-    _logger.debug('Realtime update: ${message.events}', tag: 'ROOMS_PROVIDER');
-
-    final events = message.events;
-    final payload = message.payload;
-
-    try {
-      if (events.any((e) => e.contains('create'))) {
-        _handleRoomCreated(payload);
-      } else if (events.any((e) => e.contains('update'))) {
-        _handleRoomUpdated(payload);
-      } else if (events.any((e) => e.contains('delete'))) {
-        _handleRoomDeleted(payload);
-      }
-    } catch (e) {
-      _logger.error(
-        'Failed to handle realtime update',
-        error: e,
-        tag: 'ROOMS_PROVIDER',
-      );
-    }
-  }
-
   /// معالجة إنشاء غرفة جديدة
   void _handleRoomCreated(Map<String, dynamic> payload) {
     // إعادة تحميل الغرف بدلاً من parsing يدوي

@@ -382,6 +382,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       );
     }
 
+    if (!mounted) return;
     setState(() {
       _uploading = true;
       _progress = 0;
@@ -414,6 +415,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         _stage = result.cancelled ? 'أُوقف الرفع' : 'اكتمل الرفع';
       });
       if (result.errors.isNotEmpty) {
+        if (!mounted) return;
         setState(() {
           _logs
             ..clear()
@@ -679,6 +681,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                   onChanged: _uploading
                       ? null
                       : (v) {
+                          if (!mounted) return;
                           setState(() {
                             _appwriteOnly = v;
                             _selected

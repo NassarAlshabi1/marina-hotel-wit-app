@@ -81,6 +81,7 @@ class _ServerIdFixerScreenState extends ConsumerState<ServerIdFixerScreen> {
         _addLog('❌ عمود serverId غير موجود!');
         _addLog('💡 يرجى إعادة تثبيت التطبيق أو الانتظار للتحديث التلقائي');
 
+        if (!mounted) return;
         setState(() {
           _status = 'فشل';
         });
@@ -117,6 +118,7 @@ class _ServerIdFixerScreenState extends ConsumerState<ServerIdFixerScreen> {
       _addLog('\n✅ اكتمل التحديث!');
       _addLog('📊 تم تحديث $_updatedCount من ${_roomsMapping.length} غرفة');
 
+      if (!mounted) return;
       setState(() {
         _status = 'اكتمل بنجاح';
       });
@@ -133,6 +135,7 @@ class _ServerIdFixerScreenState extends ConsumerState<ServerIdFixerScreen> {
       }
     } catch (e) {
       _addLog('❌ خطأ عام: $e');
+      if (!mounted) return;
       setState(() {
         _status = 'فشل';
       });

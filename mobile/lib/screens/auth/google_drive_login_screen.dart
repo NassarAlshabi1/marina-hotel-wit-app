@@ -138,6 +138,7 @@ class _GoogleDriveLoginScreenState
 
     if (!(confirmed ?? false) || _isSkipping) return;
 
+    if (!mounted) return;
     setState(() {
       _isSkipping = true;
       _errorMessage = null;

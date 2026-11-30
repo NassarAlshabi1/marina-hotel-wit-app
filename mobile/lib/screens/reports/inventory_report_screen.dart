@@ -207,6 +207,7 @@ class _InventoryReportScreenState extends ConsumerState<InventoryReportScreen>
       title: 'التقرير المخزني',
       filterController: _filterController,
       onDateRangeChanged: (range) {
+        if (!mounted) return;
         setState(() {
           _fromDate = range.from;
           _toDate = range.to;

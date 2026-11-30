@@ -234,6 +234,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             ReportDateFilterWidget(
               controller: _filterController,
               onDateRangeChanged: (range) {
+                if (!mounted) return;
                 setState(() {
                   _fromDate = range.from;
                   _toDate = range.to;

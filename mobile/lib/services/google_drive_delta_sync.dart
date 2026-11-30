@@ -783,77 +783,6 @@ class GoogleDriveDeltaSync {
     }
   }
 
-  // ignore: unused_element
-  Future<void> _applyCashTransactionChange(
-    AppDatabase db,
-    String localUuid,
-    String operation,
-    Map<String, dynamic> data,
-  ) async {
-    if (operation == 'delete') {
-      await (db.delete(
-        db.cashTransactions,
-      )..where((t) => t.localUuid.equals(localUuid))).go();
-      return;
-    }
-
-    final transactionType =
-        _asString(data['transaction_type']) ??
-        _asString(data['transactionType']);
-    if (transactionType == null || transactionType.isEmpty) {
-      return;
-    }
-
-    final transactionTime =
-        _asString(data['transaction_time']) ??
-        _asString(data['transactionTime']) ??
-        Time.nowIso();
-
-    final companion = CashTransactionsCompanion(
-      localUuid: d.Value(localUuid),
-      serverId: _nullableValue<int>(
-        _asInt(data['server_id']) ?? _asInt(data['serverId']),
-      ),
-      createdAt: d.Value(
-        _asInt(data['created_at']) ??
-            _asInt(data['createdAt']) ??
-            Time.nowEpoch(),
-      ),
-      updatedAt: d.Value(
-        _asInt(data['updated_at']) ??
-            _asInt(data['updatedAt']) ??
-            Time.nowEpoch(),
-      ),
-      deletedAt: _nullableValue<int>(
-        _asInt(data['deleted_at']) ?? _asInt(data['deletedAt']),
-      ),
-      lastModified: d.Value(
-        _asInt(data['last_modified']) ??
-            _asInt(data['lastModified']) ??
-            Time.nowEpoch(),
-      ),
-      version: d.Value(_asInt(data['version']) ?? 1),
-      origin: const d.Value('google_drive_delta'),
-      registerId: _nullableValue<int>(
-        _asInt(data['register_id']) ?? _asInt(data['registerId']),
-      ),
-      transactionType: d.Value(transactionType),
-      amount: d.Value(_asDouble(data['amount'])),
-      referenceType: _nullableValue<String>(
-        _asString(data['reference_type']) ?? _asString(data['referenceType']),
-      ),
-      referenceId: _nullableValue<int>(
-        _asInt(data['reference_id']) ?? _asInt(data['referenceId']),
-      ),
-      description: _nullableValue<String>(_asString(data['description'])),
-      transactionTime: d.Value(transactionTime),
-      createdBy: _nullableValue<int>(
-        _asInt(data['created_by']) ?? _asInt(data['createdBy']),
-      ),
-    );
-    await db.into(db.cashTransactions).insertOnConflictUpdate(companion);
-  }
-
   d.Value<T?> _nullableValue<T>(T? value) {
     return value == null ? const d.Value.absent() : d.Value(value);
   }
@@ -932,12 +861,6 @@ class GoogleDriveDeltaSync {
   Future<void> _updateLastPushTimestamp() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_prefsLastPushTsKey, Time.nowEpoch());
-  }
-
-  // ignore: unused_element
-  Future<void> _updateLastPullTimestamp() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_prefsLastPullTsKey, Time.nowEpoch());
   }
 
   Future<void> cleanupOldDeltaFiles({int keepCount = 10}) async {

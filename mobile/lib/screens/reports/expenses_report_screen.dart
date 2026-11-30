@@ -167,6 +167,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             .where((t) => t != 'سحب راتب')
             .toList()
           ..sort();
+    if (!mounted) return;
     setState(() {
       _availableTypes
         ..clear()
@@ -184,6 +185,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     try {
       final db = ref.read(databaseProvider);
       final result = await _loadExpensesReport(db);
+      if (!mounted) return;
       setState(() {
         _rows
           ..clear()
@@ -559,6 +561,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
       title: widget.title,
       filterController: _filterController,
       onDateRangeChanged: (range) {
+        if (!mounted) return;
         setState(() {
           _fromDate = range.from;
           _toDate = range.to;
@@ -614,6 +617,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                 ),
               ],
               onChanged: (value) {
+                if (!mounted) return;
                 setState(() {
                   _selectedType = value;
                 });

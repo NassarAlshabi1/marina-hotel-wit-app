@@ -259,60 +259,6 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     );
   }
 
-  // ignore: unused_element
-  Widget _buildPaymentMethodChart(List<db.Payment> payments) {
-    final methodCounts = <String, double>{};
-
-    for (final payment in payments) {
-      methodCounts[payment.paymentMethod] =
-          (methodCounts[payment.paymentMethod] ?? 0) + payment.amount;
-    }
-
-    if (methodCounts.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'توزيع المدفوعات حسب الطريقة',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              height: 200,
-              child: PieChart(
-                PieChartData(
-                  sections: methodCounts.entries.map((entry) {
-                    final color = _getPaymentMethodColor(entry.key);
-                    return PieChartSectionData(
-                      value: entry.value,
-                      title:
-                          '${entry.key}\n${(entry.value / methodCounts.values.reduce((a, b) => a + b) * 100).toStringAsFixed(1)}%',
-                      color: color,
-                      radius: 80,
-                      titleStyle: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
-                    );
-                  }).toList(),
-                  centerSpaceRadius: 40,
-                  sectionsSpace: 2,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   String _formatPaymentDate(db.Payment payment) {
     final date = HotelTimeEngine.paymentHotelDateTime(
       storedHotelDayKey: payment.hotelDayKey,

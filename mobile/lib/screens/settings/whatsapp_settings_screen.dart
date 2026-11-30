@@ -11,6 +11,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/appwrite_config.dart';
 import '../../services/whatsapp_service.dart';
 import '../../services/whatsapp_settings_sync.dart';
+import '../../utils/env.dart';
 import '../../utils/snackbar_helper.dart';
 
 class WhatsAppSettingsScreen extends ConsumerStatefulWidget {
@@ -35,10 +36,23 @@ class _WhatsAppSettingsScreenState
 
   WhatsAppApiType _selectedApiType = WhatsAppApiType.custom;
 
-  static const _defaultBaseUrl = 'https://7103.api.greenapi.com';
-  static const _defaultInstanceId = 'waInstance7103894450';
-  static const _defaultToken =
-      'a8856c55173047d6b2d3078380a16f5f5d088c1e146b4903b1';
+  /// ⚠️ أمني (2026-11-30): أُزيلت القيم الافتراضية المضمّنة سابقاً
+  /// (baseUrl / instanceId / token) لأنها كانت تُدمج في الـ APK وتُستخرج
+  /// بفكّ التغليف، ما يمنح أي شخص وصولاً كاملاً لحساب WhatsApp.
+  ///
+  /// تُمرّر الآن عبر `--dart-define` فقط:
+  /// ```
+  /// flutter build apk \
+  ///   --dart-define=WHATSAPP_API_TOKEN=... \
+  ///   --dart-define=WHATSAPP_INSTANCE_ID=...
+  /// ```
+  /// أو يُدخلها المستخدم يدوياً من هذه الشاشة (تُحفظ في SharedPreferences).
+  static const String _defaultBaseUrl = String.fromEnvironment(
+    'WHATSAPP_GREENAPI_BASE_URL',
+    defaultValue: 'https://7103.api.greenapi.com',
+  );
+  static const String _defaultInstanceId = Env.whatsappInstanceId;
+  static const String _defaultToken = Env.whatsappApiToken;
 
   @override
   void initState() {
@@ -420,6 +434,7 @@ class _WhatsAppSettingsScreenState
                     ],
                     selected: {_selectedApiType},
                     onSelectionChanged: (selection) {
+                      if (!mounted) return;
                       setState(() => _selectedApiType = selection.first);
                     },
                     style: const ButtonStyle(
@@ -924,6 +939,7 @@ class _WhatsAppSettingsScreenState
       onPressed: () async {
         final data = await Clipboard.getData('text/plain');
         if (data?.text != null) {
+          if (!mounted) return;
           setState(() => controller.text = data!.text!);
         }
       },

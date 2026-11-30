@@ -341,58 +341,6 @@ class BookingDerivedFieldsService {
     );
   }
 
-  // ignore: unused_element
-  double _calculateNightlyRate(
-    DateTime segmentStart,
-    double baseRate,
-    int discount,
-    String discountType,
-    DateTime? discountStartDate,
-  ) {
-    if (baseRate < 0) {
-      baseRate = 0;
-    }
-    var rate = baseRate;
-    if (discount > 0 && discountType != 'total') {
-      final segDay = DateTime(
-        segmentStart.year,
-        segmentStart.month,
-        segmentStart.day,
-      );
-      if (discountStartDate == null) {
-        rate = (baseRate - discount).clamp(0.0, baseRate);
-      } else {
-        final discountDay = DateTime(
-          discountStartDate.year,
-          discountStartDate.month,
-          discountStartDate.day,
-        );
-        if (!segDay.isBefore(discountDay)) {
-          rate = (baseRate - discount).clamp(0.0, baseRate);
-        }
-      }
-    }
-    return rate;
-  }
-
-  // ignore: unused_element
-  int _resolveLastNightEpoch(List<BookingNight> nights, DateTime fallback) {
-    if (nights.isEmpty) {
-      return fallback.millisecondsSinceEpoch ~/ 1000;
-    }
-    DateTime? latest;
-    for (final night in nights) {
-      final parsed = _parseDateTime(night.nightEnd);
-      if (parsed != null) {
-        if (latest == null || parsed.isAfter(latest)) {
-          latest = parsed;
-        }
-      }
-    }
-    final end = latest ?? fallback;
-    return end.millisecondsSinceEpoch ~/ 1000;
-  }
-
   static DateTime? _parseDateTime(String? value) {
     if (value == null) {
       return null;
@@ -408,46 +356,6 @@ class BookingDerivedFieldsService {
     } catch (_) {
       return null;
     }
-  }
-
-  // ignore: unused_element
-  List<_NightSegment> _buildNightSegments(DateTime checkin, DateTime checkout) {
-    final segments = <_NightSegment>[];
-    final totalNights = HotelTimeEngine.calculateDays(
-      checkin,
-      checkOut: checkout,
-    );
-
-    final hotelDay = HotelTimeEngine.getHotelDay(checkin);
-    final startOfCheckinHotelDay = DateTime(
-      hotelDay.year,
-      hotelDay.month,
-      hotelDay.day,
-      HotelTimeEngine.boundaryHour,
-      HotelTimeEngine.boundaryMinute,
-    );
-
-    for (int i = 0; i < totalNights; i++) {
-      final dayDate = startOfCheckinHotelDay.add(Duration(days: i));
-      final dayKey = Time.dateToString(dayDate);
-
-      // بداية الشريحة: وقت الوصول الفعلي لأول شريحة، أو بداية يوم الفندق للشرائح التالية
-      final segStart = i == 0 ? checkin : dayDate;
-
-      // نهاية الشريحة: وقت المغادرة الفعلي لآخر شريحة، أو بداية يوم الفندق التالي للشرائح البينية
-      final nextHotelDay = dayDate.add(const Duration(days: 1));
-      final segEnd = i == totalNights - 1
-          ? (checkout.isAfter(segStart)
-                ? checkout
-                : segStart.add(const Duration(minutes: 1)))
-          : nextHotelDay;
-
-      segments.add(
-        _NightSegment(hotelDayKey: dayKey, start: segStart, end: segEnd),
-      );
-    }
-
-    return segments;
   }
 }
 

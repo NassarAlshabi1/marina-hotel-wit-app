@@ -286,26 +286,6 @@ class SmartGoogleDriveSync {
     }
   }
 
-  /// بدء الفحص الدوري — محفوظ للتوافق مع إعدادات النسخ القديمة.
-  // ignore: unused_element
-  void _startPeriodicSync() {
-    _periodicSyncTimer?.cancel();
-
-    _periodicSyncTimer = Timer.periodic(_periodicSyncInterval, (timer) async {
-      if (!_isSyncing) {
-        _log('🔄 فحص دوري للتحديثات...');
-
-        // سحب التحديثات
-        await pullRemoteChanges();
-
-        // رفع التغييرات المعلقة (إن وجدت)
-        if (_hasPendingChanges) {
-          await pushLocalChanges();
-        }
-      }
-    });
-  }
-
   /// جدولة النسخ الاحتياطي اليومي
   Future<void> _scheduleDailyFullBackup() async {
     final prefs = await SharedPreferences.getInstance();

@@ -40,6 +40,7 @@ class _TelegramSettingsScreenState
     _botTokenController.text = state.botToken;
     _chatIdController.text = state.chatId;
     _reportTimeController.text = state.dailyReportTime;
+    if (!mounted) return;
     setState(() => _isLoading = false);
   }
 
@@ -781,6 +782,7 @@ class _TelegramSettingsScreenState
       await notifier.setBotToken(_botTokenController.text.trim());
       await notifier.setChatId(_chatIdController.text.trim());
 
+      if (!mounted) return;
       setState(() => _isSaving = false);
 
       if (!mounted) {
@@ -801,6 +803,7 @@ class _TelegramSettingsScreenState
         ),
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isSaving = false);
 
       if (!mounted) {

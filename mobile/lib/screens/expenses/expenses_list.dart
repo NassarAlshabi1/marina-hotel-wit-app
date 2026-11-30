@@ -393,6 +393,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (picked == null) {
       return;
     }
+    if (!mounted) return;
     setState(() {
       _filterActive = true;
       // ✅ إصلاح: ضبط الأوقات حسب حدود اليوم الفندقي (14:01/14:00:59)
@@ -498,6 +499,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                     onPressed: () {
                       _searchController.clear();
                       _debounceTimer?.cancel();
+                      if (!mounted) return;
                       setState(() {
                         _searchQuery = '';
                         _refreshExpensesStream();
@@ -517,6 +519,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         onChanged: (value) {
           _debounceTimer?.cancel();
           _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+            if (!mounted) return;
             setState(() {
               _searchQuery = value;
               _refreshExpensesStream();
@@ -587,6 +590,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                   ),
                 ],
                 onChanged: (value) {
+                  if (!mounted) return;
                   setState(() {
                     _selectedFilterType = value;
                     _refreshExpensesStream();
@@ -1147,6 +1151,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                         if (value == null) {
                           return;
                         }
+                        if (!mounted) return;
                         setState(() {
                           selectedType = value;
                           if (selectedType == _salaryType) {
@@ -1218,6 +1223,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                             if (value == null) {
                               return;
                             }
+                            if (!mounted) return;
                             setState(() => dialogSalaryAction = value);
                           },
                         ),
@@ -1248,6 +1254,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                               if (value == null) {
                                 return;
                               }
+                              if (!mounted) return;
                               setState(() => repayMode = value);
                             },
                           ),
@@ -1280,6 +1287,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                           lastDate: DateTime(2100),
                         );
                         if (picked != null) {
+                          if (!mounted) return;
                           setState(() => selectedDate = picked);
                         }
                       },

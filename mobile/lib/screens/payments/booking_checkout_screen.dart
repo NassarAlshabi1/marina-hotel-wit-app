@@ -681,6 +681,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         }
         final double amount = parsedAmount;
 
+        if (!mounted) return;
         setState(() => _isProcessing = true);
 
         try {

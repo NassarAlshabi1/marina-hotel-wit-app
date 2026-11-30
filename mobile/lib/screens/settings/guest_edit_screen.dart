@@ -164,6 +164,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       }
     }
 
+    if (!mounted) return;
     setState(() {
       _saving = true;
     });
@@ -522,6 +523,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     if (date == null) {
       return;
     }
+    if (!mounted) return;
     setState(() {
       controller.text = _formatDate(date);
     });
@@ -997,6 +999,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         if (controller != null) {
                           await _pickDate(controller);
                         }
+                        if (!mounted) return;
                         setState(() {});
                       },
                     ),
@@ -1242,6 +1245,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                               ),
                             ],
                             onChanged: (value) {
+                              if (!mounted) return;
                               setState(() {
                                 _adjustmentTypeSelections[booking.id] = value!;
                                 _hasUnsavedChanges = true;
@@ -1268,6 +1272,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                               ),
                             ],
                             onChanged: (value) {
+                              if (!mounted) return;
                               setState(() {
                                 _adjustmentModeSelections[booking.id] = value!;
                                 _hasUnsavedChanges = true;
@@ -1549,6 +1554,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       return;
     }
     try {
+      if (!mounted) return;
       setState(() => _saving = true);
       await BookingPriceAdjustmentService(
         ref.read(databaseProvider),
@@ -1566,6 +1572,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
           backgroundColor: Colors.green,
         ),
       );
+      if (!mounted) return;
       setState(() {});
     } catch (e) {
       if (!mounted) return;
@@ -1642,6 +1649,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     }
 
     try {
+      if (!mounted) return;
       setState(() => _saving = true);
       final db = ref.read(databaseProvider);
       await BookingPriceAdjustmentService(

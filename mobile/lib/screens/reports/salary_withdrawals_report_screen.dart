@@ -579,6 +579,7 @@ class _SalaryWithdrawalsReportScreenState
             ReportDateFilterWidget(
               controller: _filterController,
               onDateRangeChanged: (range) {
+                if (!mounted) return;
                 setState(() {
                   _fromDate = range.from;
                   _toDate = range.to;
@@ -651,6 +652,7 @@ class _SalaryWithdrawalsReportScreenState
                           }),
                         ],
                         onChanged: (value) {
+                          if (!mounted) return;
                           setState(() => _selectedEmployeeUuid = value);
                         },
                       ),

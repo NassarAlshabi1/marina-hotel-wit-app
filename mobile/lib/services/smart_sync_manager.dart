@@ -144,56 +144,6 @@ class SmartSyncManager {
     );
   }
 
-  /// فحص مزامنة محسن للأداء — محفوظ للتوافق مع مسار المزامنة القديم.
-  // ignore: unused_element
-  Future<void> _performOptimizedSyncCheck() async {
-    final optimizer = SyncPerformanceOptimizer.instance;
-    final dataManager = DataUsageManager.instance;
-
-    // ✅ إصلاح P2-10 + PR review: حارس مشترك لمنع تداخل المزامنة مع خدمات أخرى
-    // (GoogleDriveUnifiedSyncCoordinator, AppwriteSyncManager) التي تعمل
-    // على Timer.periodic منفصلة. إذا كانت مزامنة أخرى نشطة، نتخطى هذه الدورة.
-    //
-    // ⚠️ إصلاح race condition (TOCTOU): canStart + markStarted يجب أن تكونا
-    // متتاليتين بدون أي await بينهما. سابقاً كان هناك await points
-    // (shouldSkipSync, isLimitExceeded) بين canStart و markStarted، مما
-    // يسمح لخدمة أخرى بالدخول في الفجوة وبدء مزامنة متزامنة.
-    // ✅ Wave 5: ownership-safe tryAcquire (with token).
-    final token = SyncGuard.tryAcquire(label: 'smart_sync');
-    if (token == null) {
-      _log('⏸️ تم تخطي المزامنة — خدمة أخرى نشطة (${SyncGuard.activeLabel})');
-      return;
-    }
-
-    try {
-      // تحقق من قيود الأداء (بعد حجز الـ lock)
-      if (await optimizer.shouldSkipSync()) {
-        _log('⏸️ تم تخطي المزامنة لتوفير الطاقة');
-        return;
-      }
-
-      // تحقق من حد البيانات (بعد حجز الـ lock)
-      if (await dataManager.isLimitExceeded()) {
-        _log('📊 تم تجاوز حد البيانات اليومي - تخطي المزامنة');
-        return;
-      }
-
-      await _performSyncCheck();
-
-      // تسجيل نجاح المزامنة
-      optimizer.recordSyncSuccess();
-    } catch (e) {
-      // ✅ إصلاح جذري: لا نرمي rethrow — Timer callback لا يلتقط
-      // الاستثناءات، فإذا rethrow هنا يصبح unhandled async error
-      // ويصل لـ Crashlytics كـ Fatal. نسجّل الفشل محلياً فقط.
-      optimizer.recordSyncFailure();
-      _log('⚠️ فشل فحص المزامنة المُحسَّن: $e');
-      // لا rethrow
-    } finally {
-      SyncGuard.release(token);
-    }
-  }
-
   /// إيقاف مراقبة المزامنة
   void _stopSyncMonitoring() {
     _syncCheckTimer?.cancel();
@@ -242,63 +192,6 @@ class SmartSyncManager {
       'نسخ احتياطي كامل واستعادة يدوية فقط',
     );
     return;
-  }
-
-  /// المسار الأصلي لفحص واستيراد النسخ — مجمّد بقرار منتج، للمراجعة فقط.
-  // ignore: unused_element
-  Future<void> _performSyncCheckLegacy() async {
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
-      if (_isSyncing || _backupService == null || !_backupService!.isSignedIn) {
-        return false;
-      }
-      _isSyncing = true;
-      return true;
-    });
-
-    if (!canStart) {
-      return;
-    }
-
-    try {
-      _log('🔍 فحص وجود نسخ احتياطية جديدة...');
-
-      // جلب قائمة النسخ الاحتياطية من Google Drive
-      final backupFiles = await _backupService!.listBackupFiles();
-      if (backupFiles.isEmpty) {
-        _log('📭 لا توجد نسخ احتياطية في Google Drive');
-        return;
-      }
-
-      // ترتيب حسب التاريخ (الأحدث أولاً)
-      backupFiles.sort((a, b) => b.createdTime.compareTo(a.createdTime));
-      final latestBackup = backupFiles.first;
-
-      // التحقق من آخر timestamp محفوظ محلياً
-      final lastRemoteTimestamp = await _getLastRemoteTimestamp();
-
-      if (lastRemoteTimestamp == null ||
-          latestBackup.createdTime.isAfter(lastRemoteTimestamp)) {
-        // التحقق من أن النسخة ليست من نفس الجهاز
-        final backupDeviceId = latestBackup.appProperties['device_id'];
-        if (backupDeviceId != _deviceId) {
-          _log('🆕 تم العثور على نسخة احتياطية جديدة من جهاز آخر');
-          await _handleNewBackupFound(latestBackup);
-        } else {
-          _log('📱 النسخة الأحدث من نفس هذا الجهاز، لا حاجة للمزامنة');
-        }
-      } else {
-        _log('✅ لا توجد نسخ احتياطية جديدة');
-      }
-
-      // تحديث timestamp آخر فحص
-      await _updateLastSyncTime();
-    } catch (e) {
-      _log('❌ خطأ في فحص المزامنة: $e');
-    } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
-        _isSyncing = false;
-      });
-    }
   }
 
   /// معالجة اكتشاف نسخة احتياطية جديدة مع تحسين الأداء

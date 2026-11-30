@@ -100,6 +100,7 @@ class _AppwriteConnectionSettingsScreenState
             duration: Duration(seconds: 3),
           ),
         );
+        if (!mounted) return;
         setState(() => _hasChanges = false);
       }
     } catch (e) {

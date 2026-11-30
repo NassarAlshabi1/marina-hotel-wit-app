@@ -368,6 +368,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       title: 'تقرير دفوعات النزلاء',
       filterController: _filterController,
       onDateRangeChanged: (range) {
+        if (!mounted) return;
         setState(() {
           _fromDate = range.from;
           _toDate = range.to;
@@ -419,6 +420,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
               ),
             ],
             onChanged: (value) {
+              if (!mounted) return;
               setState(() {
                 _selectedRoom = value;
               });

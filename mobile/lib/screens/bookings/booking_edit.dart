@@ -747,6 +747,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           }
 
                           try {
+                            if (!mounted) return;
                             setState(() => _isSaving = true);
                             int? newBookingId;
                             if (widget.existing == null) {
@@ -1022,6 +1023,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       time.hour,
       time.minute,
     );
+    if (!mounted) return;
     setState(() {
       controller.text = _formatDateTime(selected);
     });
@@ -1206,34 +1208,4 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
   String? _optionalText(String text) =>
       text.trim().isEmpty ? null : text.trim();
   String? _req(String? v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null;
-
-  // ignore: unused_element
-  void _showDiscardDialog(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('تأكيد'),
-          content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('لا'),
-            ),
-            TextButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                await syncNow();
-                if (mounted) {
-                  Navigator.pop(context);
-                }
-              },
-              child: const Text('نعم'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

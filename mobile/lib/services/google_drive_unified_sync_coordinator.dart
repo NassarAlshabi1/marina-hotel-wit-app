@@ -31,9 +31,6 @@ enum SyncPhase {
   failed,
 }
 
-// ignore: unused_element
-enum _SyncStartResult { ok, notInitialized, notSignedIn, alreadySyncing }
-
 sealed class _PerformSyncStartResult {}
 
 class _PerformSyncOk extends _PerformSyncStartResult {}
@@ -431,37 +428,6 @@ class GoogleDriveUnifiedSyncCoordinator {
     });
   }
 
-  // Reserved for the legacy delta-pull scheduler; full-backup mode is the
-  // current product behavior, so this callback is intentionally unreferenced.
-  // ignore: unused_element
-  Future<void> _handlePeriodicPull() async {
-    if (!_isSyncing && (_backupService?.isSignedIn ?? false)) {
-      if (_pullEnabled) {
-        // ✅ Wave 5: ownership-safe tryAcquire (with token).
-        final token = SyncGuard.tryAcquire(label: 'gd_unified_pull');
-        if (token == null) {
-          _log(
-            '⏸️ Periodic pull skipped — another sync active (${SyncGuard.activeLabel})',
-          );
-          return;
-        }
-        _log('🔄 Periodic pull check triggered');
-        // ✅ إصلاح جذري: catch + finally — سابقاً try/finally فقط بدون catch.
-        try {
-          await performSync(
-            trigger: SyncTrigger.periodic,
-            mode: SyncMode.deltaOnly,
-          );
-        } catch (e) {
-          _log('❌ Periodic pull error: $e');
-          // لا rethrow — نمنع fatal crash من Timer callback
-        } finally {
-          SyncGuard.release(token);
-        }
-      }
-    }
-  }
-
   Future<SyncResult> performSync({
     required SyncTrigger trigger,
     SyncMode mode = SyncMode.smart,
@@ -690,34 +656,6 @@ class GoogleDriveUnifiedSyncCoordinator {
     // 🚫 قرار منتج (2026-10-06): لا مزامنة تفاضلية عبر Google Drive —
     // كل دورات المنسّق تصبح نسخة احتياطية كاملة بصرف النظر عن الوضع المطلوب.
     return SyncMode.fullBackup;
-  }
-
-  /// المنطق الأصلي لاختيار الوضع — مجمّد بقرار منتج، يُحتفظ به للمراجعة فقط.
-  // ignore: unused_element
-  SyncMode _determineEffectiveModeLegacy(
-    SyncMode requestedMode,
-    SyncTrigger trigger,
-  ) {
-    if (requestedMode != SyncMode.smart) {
-      return requestedMode;
-    }
-
-    if (trigger == SyncTrigger.scheduled) {
-      return SyncMode.fullBackup;
-    }
-
-    if (_lastFullBackupTime == null) {
-      return SyncMode.fullBackup;
-    }
-
-    final hoursSinceFullBackup = DateTime.now()
-        .difference(_lastFullBackupTime!)
-        .inHours;
-    if (hoursSinceFullBackup >= _fullBackupIntervalHours) {
-      return SyncMode.fullBackup;
-    }
-
-    return SyncMode.smart;
   }
 
   Future<int?> _performDeltaPush() async {

@@ -114,23 +114,6 @@ class _GuestPaymentsDetailReportScreenState
     return Time.nightsWithCutoff(checkin, checkout: end);
   }
 
-  /// حساب الأيام المتبقية حتى تاريخ المغادرة المخطط
-  // ignore: unused_element
-  int _getDaysUntilCheckout(Booking b) {
-    if (b.checkoutDate == null || b.checkoutDate!.isEmpty) {
-      return 0;
-    }
-    final checkout = DateTime.tryParse(b.checkoutDate!);
-    if (checkout == null) {
-      return 0;
-    }
-    final now = DateTime.now();
-    if (checkout.isBefore(now)) {
-      return 0;
-    }
-    return Time.nightsWithCutoff(now, checkout: checkout);
-  }
-
   /// حساب متوسط سعر الليلة الواحدة للحجز
   /// يُفضّل السعر الفعلي من الغرفة، وإلا يُحسب من إجمالي العقد
   double _getAverageNightlyRate(Booking b) {
@@ -142,14 +125,6 @@ class _GuestPaymentsDetailReportScreenState
     // استخدام السعر الأساسي من الغرفة بدلاً من المتوسط الذي قد يتضمن خصومات
     // المتوسط يُستخدم فقط كاحتياطي عندما لا يتوفر سعر الغرفة
     return b.totalDueCached > 0 ? (b.totalDueCached / nights) : 0;
-  }
-
-  /// حساب التكلفة الفعلية حتى الآن (مع مراعاة تعديلات الأسعار)
-  /// يُستخدم consumedCost من StayBalanceCalculator بدلاً من حساب بسيط
-  // ignore: unused_element
-  double _getConsumedCost(Booking b) {
-    final coverage = _calculateCoverage(b);
-    return coverage.consumedCost;
   }
 
   /// استخدام المحرك الموحد لحساب الرصيد والتاريخ التلقائي
@@ -197,16 +172,6 @@ class _GuestPaymentsDetailReportScreenState
       return 0;
     }
     return Time.nightsWithCutoff(checkout, checkout: DateTime.now());
-  }
-
-  /// تكلفة أيام التأخير
-  // ignore: unused_element
-  double _getOverdueCost(Booking b) {
-    final days = _getOverdueDays(b);
-    if (days <= 0) {
-      return 0;
-    }
-    return _getAverageNightlyRate(b) * days;
   }
 
   @override
@@ -590,6 +555,7 @@ class _GuestPaymentsDetailReportScreenState
                   ],
                   onChanged: (v) {
                     if (v != null) {
+                      if (!mounted) return;
                       setState(() => _sortBy = v);
                     }
                   },

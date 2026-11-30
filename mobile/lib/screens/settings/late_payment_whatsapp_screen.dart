@@ -195,6 +195,7 @@ class _LatePaymentWhatsAppScreenState
           duration: const Duration(seconds: 3),
         ),
       );
+      if (!mounted) return;
       setState(_selectedIds.clear);
     }
   }
