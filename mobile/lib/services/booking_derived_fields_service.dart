@@ -4,7 +4,6 @@ import '../services/daos/outbox_dao.dart';
 import '../services/daos/bookings_dao.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
-import '../utils/time.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
 
@@ -357,16 +356,4 @@ class BookingDerivedFieldsService {
       return null;
     }
   }
-}
-
-class _NightSegment {
-  const _NightSegment({
-    required this.hotelDayKey,
-    required this.start,
-    required this.end,
-  });
-
-  final String hotelDayKey;
-  final DateTime start;
-  final DateTime end;
 }

@@ -275,9 +275,6 @@ class EnhancedBookingCalculationService {
     final nowUtc = DateTime.now().toUtc();
     final stamp = nowUtc.millisecondsSinceEpoch ~/ 1000;
     final stampIso = nowUtc.toIso8601String();
-    final deviceId = enqueueOutbox
-        ? await AppwriteDeviceIdentity.resolve()
-        : null;
     final breakdown = <NightlyBreakdown>[];
     final changed = <BookingNight>[];
 
@@ -1063,8 +1060,8 @@ class EnhancedBookingCalculationService {
   List<_NightSegment> _buildNightSegments(
     DateTime checkin,
     DateTime checkout, {
-    int cutoffHour = Time.hotelDayBoundaryHour,
-    int cutoffMinute = Time.hotelDayBoundaryMinute,
+    int cutoffHour = Time.hotelDay_boundary_hour,
+    int cutoffMinute = Time.hotel_day_boundary_minute,
   }) {
     final segments = <_NightSegment>[];
     final hotelCheckin = HotelTimezone.toHotelDateTime(checkin);

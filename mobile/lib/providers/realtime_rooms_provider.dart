@@ -98,31 +98,6 @@ class RealTimeRoomsProvider extends ChangeNotifier {
     }
   }
 
-  /// معالجة إنشاء غرفة جديدة
-  void _handleRoomCreated(Map<String, dynamic> payload) {
-    // إعادة تحميل الغرف بدلاً من parsing يدوي
-    loadRooms();
-  }
-
-  /// معالجة تحديث غرفة
-  void _handleRoomUpdated(Map<String, dynamic> payload) {
-    // إعادة تحميل الغرف بدلاً من parsing يدوي
-    loadRooms();
-  }
-
-  /// معالجة حذف غرفة
-  void _handleRoomDeleted(Map<String, dynamic> payload) {
-    final roomId = payload[r'$id'] as String?;
-    if (roomId != null) {
-      final intId = int.tryParse(roomId);
-      if (intId != null) {
-        _rooms.removeWhere((r) => r.id == intId);
-        notifyListeners();
-        _logger.info('Room deleted: $roomId', tag: 'ROOMS_PROVIDER');
-      }
-    }
-  }
-
   /// إلغاء الاشتراك
   void unsubscribe() {
     if (_subscription != null) {
