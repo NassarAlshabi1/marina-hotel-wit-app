@@ -267,7 +267,6 @@ class GoogleDriveUnifiedSyncCoordinator {
 
     // 🚫 قرار منتج (2026-10-06): لا مزامنة عبر Google Drive — أُلغيت مراقبة
     // الـ outbox ومؤقت السحب الدوري، وبقيت فقط جدولة النسخة الكاملة.
-
     unawaited(_outboxSubscription?.cancel());
     _pullCheckTimer?.cancel();
 
