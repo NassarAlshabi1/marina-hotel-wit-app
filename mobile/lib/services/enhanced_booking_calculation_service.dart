@@ -1060,8 +1060,8 @@ class EnhancedBookingCalculationService {
   List<_NightSegment> _buildNightSegments(
     DateTime checkin,
     DateTime checkout, {
-    int cutoffHour = Time.hotelDay_boundary_hour,
-    int cutoffMinute = Time.hotel_day_boundary_minute,
+    int cutoffHour = Time.hotelDayBoundaryHour,
+    int cutoffMinute = Time.hotelDayBoundaryMinute,
   }) {
     final segments = <_NightSegment>[];
     final hotelCheckin = HotelTimezone.toHotelDateTime(checkin);
