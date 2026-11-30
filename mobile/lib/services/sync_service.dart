@@ -935,10 +935,12 @@ class SyncService {
     );
 
     if (isDelete) {
-      if (existing != null) {
+      final existingBookingNight = existing;
+      if (existingBookingNight != null) {
+        final existingId = existingBookingNight.id;
         await (db.update(
           db.bookingNights,
-        )..where((t) => t.id.equals(existing.id))).write(
+        )..where((t) => t.id.equals(existingId))).write(
           BookingNightsCompanion(
             deletedAt: deletedAt != null
                 ? d.Value(deletedAt)
@@ -1019,9 +1021,10 @@ class SyncService {
       // local_uuid) يجب أن تكون idempotent لا أن ترمي استثناء يُسقط الدفعة.
       await db.into(db.bookingNights).insertOnConflictUpdate(companion);
     } else {
+      final existingId = existing.id;
       await (db.update(
         db.bookingNights,
-      )..where((t) => t.id.equals(existing.id))).write(companion);
+      )..where((t) => t.id.equals(existingId))).write(companion);
     }
   }
 

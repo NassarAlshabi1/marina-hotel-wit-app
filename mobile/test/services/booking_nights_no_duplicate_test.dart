@@ -62,8 +62,8 @@ void main() {
     required String checkin,
     required String checkout,
     String? actualCheckout,
-  }) {
-    return bookingsRepo.create(
+  }) async {
+    final bookingId = await bookingsRepo.create(
       roomNumber: '101',
       guestName: 'ضيف الاختبار',
       guestPhone: '0500000000',
@@ -71,8 +71,18 @@ void main() {
       checkinDate: checkin,
       checkoutDate: checkout,
       actualCheckout: actualCheckout,
-      status: 'نشط',
+      // الحجز النشط يمر عبر BookingDerivedFieldsService أثناء الإنشاء
+      // ويولّد ليالي حتى تاريخ اليوم. هذه الاختبارات تختبر مسارات الكتابة
+      // لليلة محددة، لذلك نستخدم حجزاً مكتملًا كي يبدأ كل سيناريو بقاعدة
+      // booking_nights فارغة ولا تختلط معه ليالي مشتقة تلقائياً.
+      status: 'مكتمل',
     );
+    // قد يعيد مسار إنشاء الحجز بناء ليالي مشتقة تلقائياً. اختبارات هذا الملف
+    // تزرع الليالي بنفسها، لذا نبدأ كل حالة من سجل حجز بلا ليالٍ مخزنة.
+    await (db.delete(db.bookingNights)
+          ..where((n) => n.bookingLocalId.equals(bookingId)))
+        .go();
+    return bookingId;
   }
 
   Future<List<BookingNight>> nightsOf(int bookingId) {

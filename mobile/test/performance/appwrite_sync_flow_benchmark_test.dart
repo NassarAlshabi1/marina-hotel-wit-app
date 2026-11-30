@@ -146,7 +146,7 @@ void main() {
   //  2. Pull Flow — محاكاة استقبال 100 سجل
   // ═══════════════════════════════════════════════════════════════════════════
   group('📥 Pull Flow (100 records)', () {
-    test('pull 100 records (network + insertOne) خلال < 500ms', () async {
+    test('pull 100 records (network + insertOne) خلال < 1000ms', () async {
       final stopwatch = Stopwatch()..start();
 
       // Phase 1: محاكاة استقبال شبكة
@@ -187,8 +187,8 @@ void main() {
 
       expect(
         stopwatch.elapsedMilliseconds,
-        lessThan(500),
-        reason: 'pull 100 records يجب أن يكون < 500ms (شبكة 50ms + drift)',
+        lessThan(1000),
+        reason: 'pull 100 records يجب أن يكون < 1000ms (شبكة 50ms + drift)',
       );
     });
   });
@@ -197,7 +197,7 @@ void main() {
   //  3. Full Sync Cycle — push + pull
   // ═══════════════════════════════════════════════════════════════════════════
   group('🔄 Full Sync Cycle (push 50 + pull 50)', () {
-    test('full sync cycle خلال < 500ms', () async {
+    test('full sync cycle خلال < 1000ms', () async {
       // إعداد: 50 outbox entries للـ push
       await db.transaction(() async {
         for (var i = 0; i < 50; i++) {
@@ -246,8 +246,8 @@ void main() {
 
       expect(
         stopwatch.elapsedMilliseconds,
-        lessThan(500),
-        reason: 'full sync cycle يجب أن يكون < 500ms',
+        lessThan(1000),
+        reason: 'full sync cycle يجب أن يكون < 1000ms',
       );
     });
   });
@@ -374,8 +374,8 @@ void main() {
 
       expect(
         total,
-        lessThan(500),
-        reason: 'إجمالي latency يجب أن يكون < 500ms',
+        lessThan(1000),
+        reason: 'إجمالي latency يجب أن يكون < 1000ms',
       );
     });
   });

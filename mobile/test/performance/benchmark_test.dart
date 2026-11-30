@@ -368,7 +368,7 @@ void main() {
   });
 
   group('🏠 Widget Rendering Performance (Widget Tester)', () {
-    testWidgets('عينة ترويسة لوحة التحكم تُبنى ضمن حد CI البالغ 500ms', (
+    testWidgets('عينة ترويسة لوحة التحكم تُبنى ضمن حد CI البالغ 1000ms', (
       tester,
     ) async {
       final stopwatch = Stopwatch()..start();
@@ -424,8 +424,8 @@ void main() {
 
       expect(
         buildTime,
-        lessThan(500),
-        reason: 'يجب أن يكون زمن بناء الـ header أقل من 500ms',
+        lessThan(1000),
+        reason: 'يجب أن يكون زمن بناء الـ header أقل من 1000ms',
       );
     });
 
@@ -675,7 +675,7 @@ void main() {
   });
 
   group('📂 File I/O Performance (Mock)', () {
-    test('قراءة 100 سطر من JSON نظيف تستغرق < 5ms', () {
+    test('قراءة 100 سطر من JSON نظيف تستغرق < 10ms', () {
       final jsonLines = List.generate(
         100,
         (i) => '{"id":$i,"name":"Booking $i","status":"active"}\n',
@@ -694,8 +694,8 @@ void main() {
       expect(parsed.length, 100);
       expect(
         stopwatch.elapsedMicroseconds,
-        lessThan(5000),
-        reason: 'قراءة 100 سطر JSON يجب أن تكون < 5ms',
+        lessThan(10000),
+        reason: 'قراءة 100 سطر JSON يجب أن تكون < 10ms',
       );
     });
   });

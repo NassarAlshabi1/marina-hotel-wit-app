@@ -125,7 +125,7 @@ Future<int> _payment(
           cycleId: cycleId,
           cycleUuid: d.Value(cycleUuid),
           employeeUuid: d.Value(employeeUuid),
-          amount: 200,
+          amount: const d.Value(200),
           paymentDateIso: '2026-11-30',
         ),
       );

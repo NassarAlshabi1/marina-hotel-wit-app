@@ -158,6 +158,8 @@ class FinancialLinkRelinkService {
     // سحبة → موظف (UUID→UUID) و ختم عكسي: مصروف → سحبة.
     // تُستخدم لإكمال الروابط الناقصة في اتجاه واحد فقط (لا تخمين).
     final withdrawalToEmployeeUuid = <String, String>{};
+    // خريطة مباشرة من UUID السحبة إلى UUID المصروف الأصلي. نحتفظ بالقيمة
+    // الأصلية (بشرطاتها) لأن canonicalUuidKey مخصص للمقارنة لا للتخزين.
     final expenseWithdrawalStamp = <String, String>{};
     for (final w in await db.select(db.salaryWithdrawals).get()) {
       final k = _canonicalUuidKey(w.localUuid);
@@ -167,10 +169,9 @@ class FinancialLinkRelinkService {
       }
     }
     for (final e in await db.select(db.expenses).get()) {
-      final k = _canonicalUuidKey(e.localUuid);
-      final v = (e.withdrawalUuid ?? '').trim();
-      if (k.isEmpty || v.isEmpty) continue;
-      expenseWithdrawalStamp.putIfAbsent(k, () => v);
+      final withdrawalKey = _canonicalUuidKey(e.withdrawalUuid);
+      if (withdrawalKey.isEmpty) continue;
+      expenseWithdrawalStamp.putIfAbsent(withdrawalKey, () => e.localUuid);
     }
 
     await db.transaction(() async {
@@ -295,11 +296,8 @@ class FinancialLinkRelinkService {
     Map<String, String> expenseWithdrawalStamp,
   ) async {
     final rows = await db.select(db.salaryWithdrawals).get();
-    // خريطة معاكسة: سحبة(uuid) → مصروف يختمها (expenses.withdrawal_uuid).
-    final stampByWithdrawalUuid = <String, String>{};
-    for (final entry in expenseWithdrawalStamp.entries) {
-      stampByWithdrawalUuid.putIfAbsent(entry.value, () => entry.key);
-    }
+    // سحبة(uuid) → مصروف يختمها (expenses.withdrawal_uuid).
+    final stampByWithdrawalUuid = expenseWithdrawalStamp;
     // مطالبات قائمة: مصروف(uuid) → سحبة نشطة تعلنه. الفهرس الفريد الجزئي
     // ux_salary_withdrawals_expense_uuid_active يمنع سحبتين نشطتين لنفس
     // المصروف — فأي تعبئة تخالف ذلك تُتخطّى بدل إسقاط المعاملة كلها.
