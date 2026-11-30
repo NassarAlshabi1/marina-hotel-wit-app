@@ -820,19 +820,24 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // refactor/performance-fixes-v2 — محرك السحب الموحد (checkpoints
         // لكل مجموعة) هو المسؤول عن انتظام السحب الآن.
 
-        // سحب عند فتح التطبيق فقط بعد فحص الاتصال، وبوابة تعتمد آخر سحب
-        // ناجح بالكامل (لا وقت المحاولة). يُطلق دون تعطيل متابعة الإقلاع.
+        // مزامنة Appwrite عند فتح التطبيق: ارفع Outbox أولاً، ثم اسحب فقط
+        // إذا مضت ساعة منذ آخر pull ناجح. لا نعتمد على Realtime.
         try {
           final isOnline = await ConnectivityService.instance
               .checkConnectivity();
           if (isOnline) {
-            dlog('📥 Checking whether an Appwrite foreground pull is due...');
-            unawaited(syncManager.pullOnForegroundIfDue());
+            dlog('🔄 Checking whether an Appwrite foreground sync is due...');
+            unawaited(
+              UnifiedSyncOrchestrator.instance.onAppForeground().catchError(
+                (Object e, StackTrace s) =>
+                    derr(() => 'Startup Appwrite sync failed: $e\n$s'),
+              ),
+            );
           } else {
-            dlog('⏸️ Startup Appwrite pull skipped while offline');
+            dlog('⏸️ Startup Appwrite sync skipped while offline');
           }
         } catch (e) {
-          dwarn(() => 'Startup Appwrite pull check failed: $e');
+          dwarn(() => 'Startup Appwrite sync check failed: $e');
         }
 
         var deviceId = syncManager.currentDeviceId;
@@ -969,22 +974,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     dlog('✅ FCM ready — cross-device notifications enabled');
   }
 
-  /// رفع التغييرات المعلقة عند العودة للتطبيق.
-  ///
-  /// يبقى الرفع عند العودة مستقلاً عن السحب: السحب عند الفتح/العودة يمر
-  /// عبر UnifiedSyncOrchestrator، حيث يفرض AppwriteSyncManager مهلة الساعة
-  /// منذ آخر دورة سحب ناجحة بالكامل.
-  Future<void> _syncOnResume() async {
-    try {
-      final syncManager = ref.read(appwrite.appwriteSyncManagerProvider);
-      // Push فقط — سحب Appwrite له مسار منفصل ومقيّد بآخر سحب ناجح.
-      await syncManager.sync(pull: false);
-      dlog('✅ Push on resume completed');
-    } catch (e) {
-      dwarn(() => 'Sync on resume error: $e');
-    }
-  }
-
   /// رفع التغييرات المعلقة عند خروج التطبيق للخلفية
   /// البيانات محفوظة في SQLite (outbox) حتى لو قُتل التطبيق قبل الاكتمال
   /// عند العودة للتطبيق ستتم إعادة المحاولة تلقائياً
@@ -998,10 +987,16 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   ///   4. WorkManager يُكمل المزامنة في الخلفية مع constraints (network)
   Future<void> _pushPendingChangesOnPause() async {
     try {
-      final syncManager = ref.read(appwrite.appwriteSyncManagerProvider);
       // push فقط — لا نسحب لتوفير الوقت قبل أن يقتل النظام التطبيق
       // مهلة 10 ثوانٍ — إذا لم يكتمل، البيانات محفوظة في outbox
-      await syncManager.sync(pull: false).timeout(const Duration(seconds: 10));
+      await UnifiedSyncOrchestrator.instance
+          .syncNow(
+            push: true,
+            pull: false,
+            reason: 'app_background',
+            includeGoogleDrive: false,
+          )
+          .timeout(const Duration(seconds: 10));
       dlog('✅ Push on pause completed');
     } catch (e) {
       // البيانات محفوظة في outbox — لن تُفقد أبداً
@@ -1162,15 +1157,12 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             (Object e, StackTrace s) =>
                 derr(() => 'Error in refreshSignInStatus: $e\n$s'),
           );
-      // يحتفظ الرفع بمعالجة Outbox، بينما طلبات السحب المباشرة والمتأخرة
-      // تمر جميعها ببوابة واحدة ذات ساعة وبتجميع الطلبات الجارية داخل المدير.
-      unawaited(_syncOnResume());
       // ✅ (2026-08-31) Realtime كامل: أعد محاولة الاشتراك إذا كان WebSocket
       // قد استسل أثناء الغياب (استنفد max reconnect attempts) — fallback
       // polling كان يغطي الفجوة، وعند العودة نستعيد التحديث الفوري.
       unawaited(AppwriteRealtimeSync().start());
-      // طلب السحب الفوري، وSyncGuardian يعيد طلبه بعد مهلة؛ المدير يدمج
-      // التداخل ويمنع دورة سحب ثانية ضمن الساعة.
+      // دورة Appwrite مرتبة: push أولاً ثم pull إذا صار مستحقاً؛ لا تعتمد
+      // على Realtime، وSyncGuardian يعيد المحاولة بعد مهلة عند الحاجة.
       UnifiedSyncOrchestrator.instance.onAppForeground().catchError(
         (Object e, StackTrace s) =>
             derr(() => 'Error in UnifiedSync onAppForeground: $e\n$s'),

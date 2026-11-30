@@ -879,48 +879,38 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     if (confirmed ?? false) {
       try {
         final repo = ref.read(debtsRepoProvider);
-        await repo.update(
-          id: debt.id,
-          isSettled: 1,
-          paidAmount: debt.totalAmount,
-          remainingAmount: 0,
-          paymentDate: Time.nowDateString(),
-        );
+        final paymentsRepo = ref.read(paymentsRepoProvider);
 
         // ✅ إصلاح: تسجيل المبلغ المسدَّد كدفعة حقيقية في جدول payments
         // حتى يظهر في مدفوعات اليوم الفندقي وفي الداشبورد (نفس الاستعلام
         // الموحّد الذي تستخدمه كل الدفعات الأخرى) — بدل أن يبقى تحديثاً
         // معزولاً داخل جدول debts فقط لا يراه أي تقرير أو شاشة أخرى.
-        if (amountNow > 0) {
-          try {
-            await ref
-                .read(paymentsRepoProvider)
-                .create(
-                  amount: amountNow,
-                  paymentDate: Time.nowPaymentIso(),
-                  paymentMethod: selectedMethod,
-                  revenueType: 'other',
-                  bookingLocalId: debt.bookingLocalId,
-                  notes: 'تسديد دين — ${debt.guestName}',
-                  linkedDebtUuid: debt.localUuid,
-                );
-          } catch (paymentError) {
-            // ✅ لا نفشل العملية كلها — الدين تم تسديده فعلاً في جدول
-            // debts، لكن ننبّه المستخدم بوضوح لأن المبلغ لن يظهر في
-            // مدفوعات اليوم الفندقي/الداشبورد حتى تُعاد المحاولة.
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    'تم تسديد الدين، لكن فشل تسجيله كدفعة في اليوم '
-                    'الفندقي: $paymentError',
-                  ),
-                  backgroundColor: Colors.orange.shade900,
-                ),
-              );
-            }
+        // تحديث الدين وإنشاء الدفعة داخل transaction واحدة حتى لا يبقى الدين
+        // مسدداً إذا تعذّر إنشاء الإيصال الذي تعتمد عليه لوحة اليوم والنوبات.
+        await repo.db.transaction(() async {
+          final updatedRows = await repo.update(
+            id: debt.id,
+            isSettled: 1,
+            paidAmount: debt.totalAmount,
+            remainingAmount: 0,
+            paymentDate: Time.nowDateString(),
+          );
+          if (updatedRows != 1) {
+            throw StateError('تعذر تحديث سجل الدين');
           }
-        }
+
+          if (amountNow > 0) {
+            await paymentsRepo.create(
+              amount: amountNow,
+              paymentDate: Time.nowPaymentIso(),
+              paymentMethod: selectedMethod,
+              revenueType: 'other',
+              bookingLocalId: debt.bookingLocalId,
+              notes: 'تسديد دين — ${debt.guestName}',
+              linkedDebtUuid: debt.localUuid,
+            );
+          }
+        });
 
         markDataChanged();
 
@@ -1303,19 +1293,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       });
       final newNote = _buildPaymentHistoryNote(debt, payments);
 
-      await repo.update(
-        id: debt.id,
-        paidAmount: newPaidAmount,
-        remainingAmount: newRemaining,
-        isSettled: isSettled,
-        paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
-        note: newNote,
-      );
-
-      // ✅ إصلاح: تسجيل الدفعة الجزئية كدفعة حقيقية في جدول payments حتى
-      // تظهر في مدفوعات اليوم الفندقي وفي الداشبورد — بدل أن تبقى محصورة
-      // في سجل JSON داخل حقل note لا يراه أي تقرير أو شاشة أخرى.
-      //
       // ✅ منتصف الليل الآمن: showDatePicker يُرجع تاريخاً بوقت 00:00:00
       // بالضبط. حدود اليوم الفندقي عند 14:01 — فمنتصف الليل يقع فعلياً
       // ضمن اليوم الفندقي السابق. لتجنّب هذا الالتباس عند تغيير التاريخ
@@ -1335,36 +1312,35 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     )
                   : selectedDate)
               .toIso8601String();
-      try {
-        await ref
-            .read(paymentsRepoProvider)
-            .create(
-              amount: amount,
-              paymentDate: paymentIso,
-              paymentMethod: selectedMethod,
-              revenueType: 'other',
-              bookingLocalId: debt.bookingLocalId,
-              notes: noteController.text.trim().isEmpty
-                  ? 'سداد جزئي من دين — ${debt.guestName}'
-                  : 'سداد جزئي من دين — ${debt.guestName}: ${noteController.text.trim()}',
-              linkedDebtUuid: debt.localUuid,
-            );
-      } catch (paymentError) {
-        // ✅ لا نفشل العملية كلها — الدفعة الجزئية سُجِّلت فعلاً في جدول
-        // debts، لكن ننبّه المستخدم بوضوح لأن المبلغ لن يظهر في مدفوعات
-        // اليوم الفندقي/الداشبورد حتى تُعاد المحاولة.
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'تم تسجيل الدفعة في الدين، لكن فشل تسجيلها في اليوم '
-                'الفندقي: $paymentError',
-              ),
-              backgroundColor: Colors.orange.shade900,
-            ),
-          );
+
+      // تحديث سجل الدين وإنشاء إيصال التحصيل داخل transaction واحدة؛ عند
+      // فشل الإيصال لا نعتمد الدفعة الجزئية داخل الدين وحده.
+      final paymentsRepo = ref.read(paymentsRepoProvider);
+      await repo.db.transaction(() async {
+        final updatedRows = await repo.update(
+          id: debt.id,
+          paidAmount: newPaidAmount,
+          remainingAmount: newRemaining,
+          isSettled: isSettled,
+          paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
+          note: newNote,
+        );
+        if (updatedRows != 1) {
+          throw StateError('تعذر تحديث سجل الدين');
         }
-      }
+
+        await paymentsRepo.create(
+          amount: amount,
+          paymentDate: paymentIso,
+          paymentMethod: selectedMethod,
+          revenueType: 'other',
+          bookingLocalId: debt.bookingLocalId,
+          notes: noteController.text.trim().isEmpty
+              ? 'سداد جزئي من دين — ${debt.guestName}'
+              : 'سداد جزئي من دين — ${debt.guestName}: ${noteController.text.trim()}',
+          linkedDebtUuid: debt.localUuid,
+        );
+      });
 
       markDataChanged();
 

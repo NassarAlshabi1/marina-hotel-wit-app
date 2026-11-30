@@ -79,6 +79,7 @@ class UnifiedSyncOrchestrator {
 
   bool _initialized = false;
   bool _syncing = false;
+  Completer<void>? _syncCompletion;
 
   final _stateController = StreamController<UnifiedSyncState>.broadcast();
   Stream<UnifiedSyncState> get stateStream => _stateController.stream;
@@ -244,10 +245,14 @@ class UnifiedSyncOrchestrator {
         return true;
       }
 
-      _syncing = true;
       dlog(() => '🔄 رفع تلقائي إلى Appwrite: $reason');
 
-      final success = await _syncAppwrite(push: true, pull: false);
+      final success = await syncNow(
+        push: true,
+        pull: false,
+        reason: reason,
+        includeGoogleDrive: false,
+      );
 
       if (success) {
         dlog(() => '✅ تم الرفع التلقائي إلى Appwrite');
@@ -259,8 +264,6 @@ class UnifiedSyncOrchestrator {
     } catch (e) {
       dwarn(() => '❌ خطأ في الرفع التلقائي: $e');
       return false;
-    } finally {
-      _syncing = false;
     }
   }
 
@@ -269,13 +272,24 @@ class UnifiedSyncOrchestrator {
     bool pull = true,
     String reason = 'manual',
     bool forceSnapshot = false,
+    bool includeGoogleDrive = true,
   }) async {
+    while (_syncing &&
+        (reason == 'app_foreground' || reason == 'app_background')) {
+      final inFlight = _syncCompletion?.future;
+      if (inFlight == null) break;
+      dlog(() => '$reason sync waits for the active sync to finish');
+      await inFlight;
+    }
+
     if (_syncing) {
       dlog(() => '⏸️ syncNow: مشغول — تخطي (ليس فشل)');
       return true; // ✅ P1-2: مشغول ≠ فشل
     }
 
     _syncing = true;
+    final syncCompletion = Completer<void>();
+    _syncCompletion = syncCompletion;
     // ✅ Analytics: تتبّع بدء المزامنة مع سببها (manual/foreground/periodic)
     final syncStartTime = DateTime.now();
     unawaited(AnalyticsService().logSyncStart(trigger: reason));
@@ -302,7 +316,7 @@ class UnifiedSyncOrchestrator {
             success;
       }
 
-      if (googleDriveEnabled) {
+      if (includeGoogleDrive && googleDriveEnabled) {
         success =
             await _syncGoogleDrive(push: push, pull: pull, reason: reason) &&
             success;
@@ -359,11 +373,33 @@ class UnifiedSyncOrchestrator {
       return false;
     } finally {
       _syncing = false;
+      if (identical(_syncCompletion, syncCompletion)) {
+        _syncCompletion = null;
+        syncCompletion.complete();
+      }
     }
   }
 
   Future<void> onAppForeground() async {
-    await syncNow(push: false, reason: 'app_foreground');
+    // دورة متسلسلة: ارفع Outbox أولاً، ثم اسحب إذا انقضت ساعة كاملة
+    // منذ آخر pull ناجح. لا تعتمد هذه الدورة على Google Drive أو Realtime.
+    await syncNow(
+      push: true,
+      pull: true,
+      reason: 'app_foreground',
+      includeGoogleDrive: false,
+    );
+  }
+
+  /// ينفذ دورة foreground بالترتيب المطلوب، مع إبقاء قرار استحقاق السحب
+  /// داخل AppwriteSyncManager. مفصول كدالة مستقلة لاختبار ترتيب العمليات.
+  static Future<bool> runAppwriteForegroundCycle({
+    required Future<int> Function() pushLocalChanges,
+    required Future<bool> Function() pullOnForegroundIfDue,
+  }) async {
+    final pushed = await pushLocalChanges();
+    if (pushed < 0) return false;
+    return pullOnForegroundIfDue();
   }
 
   Future<void> onDriveSignInChanged(bool isSignedIn) async {
@@ -497,6 +533,25 @@ class UnifiedSyncOrchestrator {
     final manager = await _ensureAppwriteManager();
     if (manager == null) {
       return false;
+    }
+
+    if (reason == 'app_foreground') {
+      if (push && pull) {
+        return runAppwriteForegroundCycle(
+          pushLocalChanges: () => manager.pushLocalChanges(),
+          pullOnForegroundIfDue: manager.pullOnForegroundIfDue,
+        );
+      }
+      if (push) {
+        final pushed = await manager.pushLocalChanges();
+        if (pushed < 0) {
+          return false;
+        }
+      }
+      if (pull) {
+        return manager.pullOnForegroundIfDue();
+      }
+      return true;
     }
 
     if (push && pull) {

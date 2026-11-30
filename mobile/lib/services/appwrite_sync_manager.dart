@@ -7694,10 +7694,12 @@ class AppwriteSyncManager {
         undeliveredOutboxCount: pendingLocalChanges,
       )) {
         _logger.info(
-          'Foreground Appwrite pull skipped by connectivity, sync, or Outbox guard',
+          'Foreground Appwrite pull was not attempted '
+          '(online=$isOnline, syncInProgress=${_currentStatus == SyncStatus.syncing}, '
+          'undeliveredOutbox=$pendingLocalChanges)',
           tag: 'SYNC',
         );
-        return true;
+        return false;
       }
 
       final outcome = await _pullRemoteChangesDetailed();

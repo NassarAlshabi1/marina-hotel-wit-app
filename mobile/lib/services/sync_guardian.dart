@@ -99,7 +99,10 @@ class SyncGuardian {
           () =>
               '📤 رفع $_pendingChangesCount تغيير بعد debounce: $table/$operation',
         );
-        final ok = await _orchestrator!.syncNow(reason: 'guardian_debounce');
+        final ok = await _orchestrator!.syncNow(
+          reason: 'guardian_debounce',
+          includeGoogleDrive: false,
+        );
         if (!ok) {
           await AutoSyncTask.scheduleImmediateSync();
         }
