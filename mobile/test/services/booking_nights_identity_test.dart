@@ -17,6 +17,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -37,6 +38,9 @@ void main() {
       DateTime(today.year, today.month, today.day - daysBack, hour);
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({
+      'appwrite_device_local_uuid': 'booking-nights-test-device',
+    });
     AppwriteSyncManager.updateStaticDeviceId('booking-nights-test-device');
     db = AppDatabase.forTesting(NativeDatabase.memory());
     roomsRepo = RoomsRepository(db);
@@ -241,6 +245,11 @@ void main() {
     );
     final first = await liveNights(id);
     expect(first, hasLength(4));
+    expect(
+      first.every((night) => night.deviceId == 'booking-nights-test-device'),
+      isTrue,
+      reason: 'يجب حفظ هوية الجهاز في الليالي المحلية الجديدة',
+    );
 
     Future<List<OutboxData>> nightOutbox() =>
         (db.select(db.outbox)
@@ -300,6 +309,11 @@ void main() {
     final updated = await liveNights(id);
     queued = await nightOutbox();
     expect(
+      updated.every((night) => night.deviceId == 'booking-nights-test-device'),
+      isTrue,
+      reason: 'يجب تحديث هوية الجهاز عند تعديل الليلة محليًا',
+    );
+    expect(
       updated.map((night) => night.localUuid).toList(),
       first.map((night) => night.localUuid).toList(),
     );
@@ -314,11 +328,68 @@ void main() {
     expect(adjustedOutbox.op, 'update');
   });
 
-  test('⑥ إعادة الحساب الواردة من المزامنة لا تُعاد إلى Outbox', () async {
+  test('⑥ تعديل ليلة إقامة مكتملة يحفظ هوية الجهاز المحلية', () async {
     final id = await seedActiveBooking();
     await engine.updateNightlyRecords(
       await fetchBooking(id),
       now: day(0, 10),
+      forceRebuild: true,
+    );
+    await (db.delete(db.outbox)
+          ..where((entry) => entry.entity.equals('booking_nights')))
+        .go();
+
+    final night = (await liveNights(id)).first;
+    await (db.update(db.bookingNights)
+          ..where((row) => row.localUuid.equals(night.localUuid)))
+        .write(
+          const BookingNightsCompanion(
+            baseRate: d.Value(0.0),
+            deviceId: d.Value('cloud-origin-device'),
+          ),
+        );
+
+    await engine.refreshCompletedStay(await fetchBooking(id));
+
+    final refreshed = (await liveNights(id)).first;
+    expect(refreshed.baseRate, rate);
+    expect(refreshed.deviceId, 'booking-nights-test-device');
+    final queued = await (db.select(db.outbox)
+          ..where((entry) => entry.entity.equals('booking_nights')))
+        .get();
+    expect(queued, hasLength(1));
+    expect(queued.single.op, 'update');
+  });
+
+  test('⑦ إعادة الحساب الواردة من المزامنة لا تُعاد إلى Outbox', () async {
+    final id = await seedActiveBooking();
+    final now = day(0, 10);
+    await engine.updateNightlyRecords(
+      await fetchBooking(id),
+      now: now,
+      forceRebuild: true,
+    );
+    await (db.delete(db.outbox)
+          ..where((entry) => entry.entity.equals('booking_nights')))
+        .go();
+
+    final before = await liveNights(id);
+    expect(before, hasLength(4));
+    await (db.update(db.bookingNights)
+          ..where((night) => night.bookingLocalId.equals(id)))
+        .write(const BookingNightsCompanion(vectorClock: d.Value('{}')));
+    await (db.update(db.bookingNights)
+          ..where((night) => night.localUuid.equals(before.first.localUuid)))
+        .write(
+          const BookingNightsCompanion(
+            deviceId: d.Value('cloud-origin-device'),
+            nightlyRate: d.Value(1.0),
+          ),
+        );
+
+    await engine.updateNightlyRecords(
+      await fetchBooking(id),
+      now: now,
       forceRebuild: true,
       enqueueOutbox: false,
     );
@@ -329,8 +400,14 @@ void main() {
           .get(),
       isEmpty,
     );
+    final after = await liveNights(id);
     expect(
-      (await liveNights(id)).every((night) => night.vectorClock == '{}'),
+      after.first.deviceId,
+      'cloud-origin-device',
+      reason: 'إعادة الحساب الواردة لا تستبدل deviceId المحفوظ من السحابة',
+    );
+    expect(
+      after.every((night) => night.vectorClock == '{}'),
       isTrue,
     );
   });
