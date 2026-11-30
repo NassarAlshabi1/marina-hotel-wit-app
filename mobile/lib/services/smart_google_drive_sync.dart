@@ -41,9 +41,6 @@ class SmartGoogleDriveSync {
   static const Duration _debounceDuration = Duration(
     seconds: 5,
   ); // تجميع التغييرات لمدة 5 ثواني
-  static const Duration _periodicSyncInterval = Duration(
-    minutes: 2,
-  ); // فحص دوري كل دقيقتين
   static const Duration _dailyFullBackupInterval = Duration(
     hours: 24,
   ); // نسخة كاملة يومياً

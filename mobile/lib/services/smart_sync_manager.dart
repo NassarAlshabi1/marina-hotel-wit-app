@@ -4,22 +4,15 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/debug_logs.dart';
 import 'daos/outbox_dao.dart';
-import 'data_usage_manager.dart';
 import 'google_drive_backup_service.dart';
 import 'google_drive_delta_sync.dart';
 import 'local_db.dart';
-import 'sync_conflict_event_bus.dart';
 import 'sync_constants.dart';
-import 'sync_guard.dart';
 import 'sync_locks.dart';
-import 'sync_notification_manager.dart';
 import 'sync_performance_optimizer.dart';
-import 'telegram/telegram_notification_service.dart';
-import 'telegram/whatsapp_notification_service.dart';
 
 /// استراتيجيات حل التضارب
 enum ConflictResolution {
@@ -184,303 +177,6 @@ class SmartSyncManager {
     }
   }
 
-  /// 🚫 قرار منتج (2026-10-06): لا استيراد تلقائياً لنسخ الأجهزة الأخرى من
-  /// Drive — النسخ الاحتياطي الكامل (رفع) والاستعادة اليدوية فقط.
-  Future<void> _performSyncCheck() async {
-    _log(
-      '⛔ فحص/استيراد النسخ التلقائي معطّل بقرار منتج — '
-      'نسخ احتياطي كامل واستعادة يدوية فقط',
-    );
-    return;
-  }
-
-  /// معالجة اكتشاف نسخة احتياطية جديدة مع تحسين الأداء
-  Future<void> _handleNewBackupFound(DriveBackupFile newBackup) async {
-    try {
-      _log('🔄 بدء مزامنة النسخة الجديدة...');
-
-      // تحميل بيانات النسخة الاحتياطية
-      final backupData = await _backupService!.downloadBackup(newBackup.fileId);
-
-      // تسجيل استهلاك البيانات
-      final backupSize = newBackup.size ?? 0;
-      if (backupSize > 0) {
-        await DataUsageManager.instance.recordDataUsage(backupSize.toDouble());
-      }
-
-      // تحديد استراتيجية حل التضارب
-      final conflictResolution = await getConflictResolution();
-
-      // تنفيذ المزامنة
-      await _performDataSync(backupData, newBackup, conflictResolution);
-
-      // حفظ timestamp النسخة الجديدة
-      await _setLastRemoteTimestamp(newBackup.createdTime);
-
-      // إشعار النجاح
-      await _notifySuccessfulSync(newBackup);
-
-      // تسجيل نجاح المزامنة لتحسين الأداء
-      SyncPerformanceOptimizer.instance.recordSyncSuccess();
-
-      _log('✅ تمت المزامنة بنجاح');
-    } catch (e) {
-      _log('❌ خطأ في مزامنة البيانات: $e');
-
-      // تسجيل فشل المزامنة
-      SyncPerformanceOptimizer.instance.recordSyncFailure();
-
-      await _notifySyncError();
-    }
-  }
-
-  /// تنفيذ مزامنة البيانات
-  Future<void> _performDataSync(
-    Map<String, dynamic> backupData,
-    DriveBackupFile sourceBackup,
-    ConflictResolution conflictResolution,
-  ) async {
-    // إنشاء نسخة احتياطية محلية قبل المزامنة
-    final localBackupData = await _backupService!.exportDatabaseToJson();
-
-    try {
-      _log('📥 بدء استيراد البيانات الجديدة...');
-
-      // مقارنة البيانات وتحديد التضارب
-      final conflicts = await _detectDataConflicts(localBackupData, backupData);
-
-      if (conflicts.isNotEmpty) {
-        _log('⚠️ تم العثور على ${conflicts.length} تضارب في البيانات');
-
-        switch (conflictResolution) {
-          case ConflictResolution.newerWins:
-            await _resolveConflictsNewerWins(conflicts, backupData);
-          case ConflictResolution.manualResolve:
-            await _requestManualConflictResolution(conflicts);
-            return; // لا نكمل المزامنة التلقائية
-          case ConflictResolution.devicePriority:
-            await _resolveConflictsDevicePriority(conflicts, backupData);
-        }
-      }
-
-      // التحقق من وجود ملاحظات جديدة وإرسال إشعار
-      await _checkForNewNotesAndNotify(backupData);
-
-      // استيراد البيانات الجديدة
-      await _mergeBackupData(backupData);
-
-      _log('✅ تم دمج البيانات بنجاح');
-    } catch (e) {
-      _log('❌ خطأ في دمج البيانات، استعادة النسخة المحلية...');
-      // استعادة البيانات المحلية في حالة الخطأ
-      await _restoreLocalBackup(localBackupData);
-      rethrow;
-    }
-  }
-
-  /// اكتشاف تضارب البيانات
-  Future<List<DataConflict>> _detectDataConflicts(
-    Map<String, dynamic> localData,
-    Map<String, dynamic> remoteData,
-  ) async {
-    final conflicts = <DataConflict>[];
-
-    // مقارنة البيانات في الجداول المختلفة
-    final tables = ['bookings', 'payments', 'expenses', 'rooms'];
-
-    for (final tableName in tables) {
-      final localRecords = (localData[tableName] as List<dynamic>?) ?? [];
-      final remoteRecords = (remoteData[tableName] as List<dynamic>?) ?? [];
-
-      // تحويل إلى Map للسهولة
-      final localMap = <String, dynamic>{};
-      final remoteMap = <String, dynamic>{};
-
-      for (final record in localRecords) {
-        if (record is Map<String, dynamic> && record['local_uuid'] != null) {
-          localMap[record['local_uuid'] as String] = record;
-        }
-      }
-
-      for (final record in remoteRecords) {
-        if (record is Map<String, dynamic> && record['local_uuid'] != null) {
-          remoteMap[record['local_uuid'] as String] = record;
-        }
-      }
-
-      // البحث عن التضارب
-      for (final uuid in localMap.keys) {
-        if (remoteMap.containsKey(uuid)) {
-          final localRecord = localMap[uuid];
-          final remoteRecord = remoteMap[uuid];
-
-          // مقارنة timestamps
-          final localTimestamp = localRecord['last_modified'] as int?;
-          final remoteTimestamp = remoteRecord['last_modified'] as int?;
-
-          if (localTimestamp != null && remoteTimestamp != null) {
-            final localTime = DateTime.fromMillisecondsSinceEpoch(
-              localTimestamp,
-            );
-            final remoteTime = DateTime.fromMillisecondsSinceEpoch(
-              remoteTimestamp,
-            );
-
-            // فرق أكثر من 30 ثانية يعتبر تضارب
-            if (localTime.difference(remoteTime).inSeconds.abs() > 30) {
-              conflicts.add(
-                DataConflict(
-                  tableName: tableName,
-                  recordId: uuid,
-                  localRecord: localRecord as Map<String, dynamic>,
-                  remoteRecord: remoteRecord as Map<String, dynamic>,
-                  localTimestamp: localTime,
-                  remoteTimestamp: remoteTime,
-                ),
-              );
-            }
-          }
-        }
-      }
-    }
-
-    return conflicts;
-  }
-
-  /// حل التضارب: الأحدث يفوز
-  Future<void> _resolveConflictsNewerWins(
-    List<DataConflict> conflicts,
-    Map<String, dynamic> backupData,
-  ) async {
-    _log('🏆 حل التضارب: الأحدث يفوز');
-
-    for (final conflict in conflicts) {
-      if (conflict.remoteTimestamp.isAfter(conflict.localTimestamp)) {
-        _log(
-          '📥 استبدال ${conflict.tableName}/${conflict.recordId} بالنسخة الأحدث',
-        );
-        // النسخة البعيدة أحدث، سيتم استيرادها — إرسال حدث تضارب (المحلي تم تجاهله)
-        SyncConflictEventBus.instance.emitSimple(
-          table: conflict.tableName,
-          localUuid: conflict.recordId,
-          winnerSide: 'remote',
-          reason:
-              'النسخة البعيدة أحدث (${conflict.remoteTimestamp.toIso8601String()})',
-        );
-      } else {
-        _log(
-          '📱 الاحتفاظ بالنسخة المحلية لـ ${conflict.tableName}/${conflict.recordId}',
-        );
-        // المحلي أحدث — تسجيل تحذير لأن التغيير البعيد تم تجاهله
-        AppLogger.warning(
-          'تغيير السيرفر تم تجاهله (المحلي أحدث): ${conflict.tableName}/${conflict.recordId}',
-          tag: 'SYNC_CONFLICT',
-        );
-        // إرسال حدث تضارب (السيرفر تم تجاهله)
-        SyncConflictEventBus.instance.emitSimple(
-          table: conflict.tableName,
-          localUuid: conflict.recordId,
-          winnerSide: 'local',
-          reason:
-              'النسخة المحلية أحدث (${conflict.localTimestamp.toIso8601String()})',
-        );
-        // إزالة السجل من بيانات النسخ الاحتياطي ليتم تجاهله
-        await _removeRecordFromBackupData(
-          backupData,
-          conflict.tableName,
-          conflict.recordId,
-        );
-      }
-    }
-  }
-
-  /// التحقق من وجود ملاحظات إدارية جديدة وإرسال إشعارات
-  Future<void> _checkForNewNotesAndNotify(
-    Map<String, dynamic> backupData,
-  ) async {
-    try {
-      // التحقق من وجود ملاحظات جديدة في ShiftNotes
-      if (backupData.containsKey('shift_notes')) {
-        final notes = backupData['shift_notes'] as List<dynamic>;
-        if (notes.isEmpty) {
-          return;
-        }
-
-        // جلب آخر وقت مزامنة لمعرفة ما هو الجديد
-        final lastSync = await getLastSyncTime();
-        if (lastSync == null) {
-          return; // أول مزامنة، لا داعي للإزعاج
-        }
-
-        int newNotesCount = 0;
-        String lastNoteTitle = '';
-        String noteCreator = 'الإدارة';
-
-        for (final noteData in notes) {
-          if (noteData is Map<String, dynamic>) {
-            // التحقق من تاريخ الملاحظة
-            final String? createdAtStr = noteData['created_at'] as String?;
-            // في بعض الأحيان يكون التاريخ بتنسيق مختلف، نحاول التحليل
-            if (createdAtStr != null) {
-              try {
-                final createdAt = DateTime.parse(createdAtStr);
-                // إذا كانت الملاحظة أحدث من آخر مزامنة وليست من هذا الجهاز
-                // ملاحظة: نحن نفترض أن createdBy يحمل اسم المستخدم أو معرفه
-                // لكن هنا سنعتمد على الوقت بشكل أساسي
-                if (createdAt.isAfter(lastSync)) {
-                  newNotesCount++;
-                  lastNoteTitle =
-                      (noteData['title'] as String?) ?? 'بدون عنوان';
-                  noteCreator = (noteData['created_by'] as String?) ?? 'مسؤول';
-                }
-              } catch (e) {
-                _log('⚠️ تعذر تحليل تاريخ الملاحظة: $createdAtStr - $e');
-              }
-            }
-          }
-        }
-
-        if (newNotesCount > 0) {
-          final message = newNotesCount == 1
-              ? 'ملاحظة جديدة من $noteCreator: $lastNoteTitle'
-              : '$newNotesCount ملاحظات إدارية جديدة';
-
-          _log('🔔 🔔 تنبيه: $message');
-
-          await SyncNotificationManager.instance.showSystemNotification(
-            title: 'تنبيه إداري جديد 📝',
-            body: message,
-          );
-        }
-      }
-    } catch (e) {
-      _log('⚠️ خطأ في فحص الملاحظات الجديدة: $e');
-    }
-  }
-
-  /// دمج بيانات النسخ الاحتياطي
-  Future<void> _mergeBackupData(Map<String, dynamic> backupData) async {
-    // استخدام خدمة النسخ الاحتياطي الموجودة
-    await DatabaseManager.runWithRestoreGuard(
-      () => _backupService!.restoreFromBackup(backupData),
-    );
-  }
-
-  /// إزالة سجل من بيانات النسخ الاحتياطي
-  Future<void> _removeRecordFromBackupData(
-    Map<String, dynamic> backupData,
-    String tableName,
-    String recordId,
-  ) async {
-    if (backupData.containsKey(tableName)) {
-      final records = backupData[tableName] as List<dynamic>;
-      records.removeWhere(
-        (record) =>
-            record is Map<String, dynamic> && record['local_uuid'] == recordId,
-      );
-    }
-  }
-
   /// نسخة احتياطية كاملة دورية (رفع إلى Drive).
   /// 🚫 قرار منتج (2026-10-06): كانت تستورد نسخ الأجهزة الأخرى؛ أصبحت الآن
   /// تُنشئ نسخة كاملة فقط — بلا أي استيراد أو دمج.
@@ -507,53 +203,6 @@ class SmartSyncManager {
     } catch (e) {
       _log('⚠️ فشل النسخ الاحتياطي الكامل الدوري: $e');
       // لا rethrow — نمنع fatal crash
-    }
-  }
-
-  /// إشعار نجاح المزامنة
-  Future<void> _notifySuccessfulSync(DriveBackupFile backup) async {
-    final deviceId = backup.appProperties['device_id'] ?? 'جهاز آخر';
-    _log('🎉 تمت مزامنة البيانات من $deviceId');
-    _log('📅 تاريخ النسخة: ${backup.createdTime}');
-
-    final recordsCount = backup.appProperties['records_count'] ?? 'غير محدد';
-    _log('📊 عدد السجلات: $recordsCount');
-
-    // إرسال إشعار للمستخدم بوصول تغييرات جديدة
-    try {
-      await SyncNotificationManager.instance.showSystemNotification(
-        title: '🔄 تحديث جديد من $deviceId',
-        body: 'تم استلام تغييرات جديدة وتحديث البيانات',
-      );
-    } catch (e) {
-      _log('⚠️ فشل إرسال الإشعار: $e');
-    }
-  }
-
-  /// إشعار خطأ في المزامنة — يرسل عبر WhatsApp وTelegram
-  Future<void> _notifySyncError() async {
-    _log('❌ فشلت المزامنة التلقائية - إرسال إشعار خطأ');
-
-    try {
-      const errorMsg = 'فشلت المزامنة التلقائية - خطأ غير متوقع';
-
-      // إرسال عبر WhatsApp
-      unawaited(
-        WhatsAppNotificationService.instance.notifySyncError(
-          operation: 'sync',
-          error: errorMsg,
-        ),
-      );
-
-      // إرسال عبر Telegram
-      unawaited(
-        TelegramNotificationService.instance.notifySyncError(
-          operation: 'sync',
-          error: errorMsg,
-        ),
-      );
-    } catch (e) {
-      _log('⚠️ فشل إرسال إشعار الخطأ: $e');
     }
   }
 
@@ -637,14 +286,6 @@ class SmartSyncManager {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getString(_prefsLastRemoteTimestampKey);
     return timestamp != null ? DateTime.parse(timestamp) : null;
-  }
-
-  Future<void> _setLastRemoteTimestamp(DateTime timestamp) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _prefsLastRemoteTimestampKey,
-      timestamp.toIso8601String(),
-    );
   }
 
   Future<void> _updateLastSyncTime() async {
@@ -933,31 +574,6 @@ class SmartSyncManager {
   static Future<void> disposeInstance() async {
     _instance?.dispose();
     _instance = null;
-  }
-
-  /// معالجة طلب حل التضارب اليدوي (placeholder)
-  Future<void> _requestManualConflictResolution(
-    List<DataConflict> conflicts,
-  ) async {
-    _log('🤔 يتطلب تدخل المستخدم لحل ${conflicts.length} تضارب');
-    // يمكن إضافة واجهة لحل التضارب يدوياً
-  }
-
-  /// حل التضارب حسب أولوية الجهاز (placeholder)
-  Future<void> _resolveConflictsDevicePriority(
-    List<DataConflict> conflicts,
-    Map<String, dynamic> backupData,
-  ) async {
-    _log('📱 حل التضارب حسب أولوية الجهاز');
-    // يمكن تطبيق منطق أولوية الأجهزة هنا
-  }
-
-  /// استعادة النسخة المحلية (في حالة فشل المزامنة)
-  Future<void> _restoreLocalBackup(Map<String, dynamic> localData) async {
-    _log('🔄 استعادة النسخة المحلية...');
-    await DatabaseManager.runWithRestoreGuard(
-      () => _backupService!.restoreFromBackup(localData),
-    );
   }
 }
 
