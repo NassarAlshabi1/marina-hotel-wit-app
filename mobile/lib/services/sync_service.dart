@@ -881,14 +881,18 @@ class SyncService {
     int serverTs,
     Map<String, dynamic> data,
   ) async {
-    final localUuid = _asString(data['local_uuid']);
-    if (localUuid == null || localUuid.isEmpty) {
+    final remoteUuid = _asString(data['local_uuid']);
+    if (remoteUuid == null || remoteUuid.isEmpty) {
       return;
     }
+    // الهوية القابلة للتبنّي: تبدأ بمعرّف المستند البعيد، وقد تُستبدل
+    // بمعرّف الصف المحلي القائم لنفس (الحجز، اليوم) أدناه.
+    var localUuid = remoteUuid;
 
-    final existing = await (db.select(
+    // var لا final: قد نتبنّى هوية الصف المحلي القائم لنفس (الحجز، اليوم).
+    var existing = await (db.select(
       db.bookingNights,
-    )..where((t) => t.localUuid.equals(localUuid))).getSingleOrNull();
+    )..where((t) => t.localUuid.equals(remoteUuid))).getSingleOrNull();
     final bool isDelete =
         op == 'delete' ||
         (data.containsKey('deleted_at') && data['deleted_at'] != null);
@@ -966,6 +970,24 @@ class SyncService {
       return;
     }
 
+    // ✅ (2026-11-30) هوية الليلة هي (الحجز، اليوم الفندقي) وليس مستند
+    // السحابة وحده. قد يصل نفس الزوج بمعرّف مختلف (سجل أُنشئ على جهاز آخر
+    // قبل توحيد UUID الحتمي) — إدراجُه كما هو يخلق ليلة مكرّرة أو يكسر
+    // UNIQUE(booking_local_id, hotel_day_key) فتضيع الليلة. نتبنّى الصف
+    // المحلي القائم ونحدّثه في مكانه محافظين على هويته.
+    if (existing == null) {
+      existing =
+          await (db.select(db.bookingNights)..where(
+                (t) =>
+                    t.bookingLocalId.equals(bookingLocalId) &
+                    t.hotelDayKey.equals(hotelDayKey),
+              ))
+              .getSingleOrNull();
+      if (existing != null) {
+        localUuid = existing.localUuid;
+      }
+    }
+
     final companion = BookingNightsCompanion(
       localUuid: existing == null ? d.Value(localUuid) : const d.Value.absent(),
       bookingLocalId: d.Value(bookingLocalId),
@@ -993,7 +1015,9 @@ class SyncService {
     );
 
     if (existing == null) {
-      await db.into(db.bookingNights).insert(companion);
+      // insertOnConflictUpdate بدل insert: إعادة تطبيق نفس المستند (نفس
+      // local_uuid) يجب أن تكون idempotent لا أن ترمي استثناء يُسقط الدفعة.
+      await db.into(db.bookingNights).insertOnConflictUpdate(companion);
     } else {
       await (db.update(
         db.bookingNights,

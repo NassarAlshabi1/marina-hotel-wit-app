@@ -106,7 +106,7 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       if (hotelDayKey.isNotEmpty) {
         final existingByDay = await db
             .customSelect(
-              'SELECT id FROM booking_nights '
+              'SELECT id, local_uuid FROM booking_nights '
               'WHERE booking_local_id = ? AND hotel_day_key = ? LIMIT 1',
               variables: [
                 Variable.withInt(refs.bookingLocalId!),
@@ -117,6 +117,16 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
             .getSingleOrNull();
         if (existingByDay != null) {
           json['id'] = existingByDay.data['id'] as int?;
+          // ✅ (2026-11-30) الهوية العابرة للأجهزة هي local_uuid المحلي
+          // المستقر، وليست المعرّف البديل القادم من السحابة. تبنّي الصف
+          // القائم لنفس (الحجز، اليوم) مع الحفاظ على هويته يمنع إنشاء ليلة
+          // ثانية ويمنع أيضاً إعادة كتابة الهوية التي تشير إليها الأجهزة
+          // الأخرى — نفس عقد _syncBookingNights في AppwriteSyncManager.
+          final adoptedUuid = existingByDay.data['local_uuid']?.toString();
+          if (adoptedUuid != null && adoptedUuid.isNotEmpty) {
+            json['localUuid'] = adoptedUuid;
+            json['local_uuid'] = adoptedUuid;
+          }
         }
       }
     }

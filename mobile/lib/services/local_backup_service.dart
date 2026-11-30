@@ -847,13 +847,16 @@ class LocalBackupService {
           );
           await db.into(db.bookingNotes).insertOnConflictUpdate(data);
         });
+        // ✅ (2026-11-30) الليالي تُستعاد عبر طبقة المزامنة الموحّدة لا
+        // بإدراج Drift مباشر: BaseRepository يضمن (أ) وجود localUuid صالحاً
+        // (ب) حل مرجع الحجز قبل الإدراج (ج) احترام قيد
+        // UNIQUE(booking_local_id, hotel_day_key) بدل رمي استثناء يكسر
+        // الاستعادة كاملة عند وجود ليلة مكرّرة أو معلّقة الحجز.
         await insertList<dynamic>('booking_nights', (json) async {
-          final map = Map<String, dynamic>.from(json as Map);
-          final data = BookingNight.fromJson(
-            map,
-            serializer: lenientValueSerializer,
+          await adapterRegistry.nights.upsertFromJson(
+            Map<String, dynamic>.from(json as Map),
+            src: Source.drive,
           );
-          await db.into(db.bookingNights).insertOnConflictUpdate(data);
         });
         await insertList<dynamic>('booking_price_adjustments', (json) async {
           final map = Map<String, dynamic>.from(json as Map);
