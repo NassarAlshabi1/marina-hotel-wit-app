@@ -550,6 +550,142 @@ void main() {
   );
 
   test(
+    'يعيد ربط payment عبر bookingUuidCache عند تساوي أو قِدم النسخة مع حفظ UUID والحقول المالية',
+    () async {
+      const roomNumber = '903';
+      const wrongBookingUuid = 'booking-wrong-local-fk';
+      const targetBookingUuid = 'booking-target-from-uuid';
+      const debtUuid = 'debt-uuid-must-remain-unchanged';
+      const sessionUuid = 'session-uuid-must-remain-unchanged';
+
+      await db
+          .into(db.rooms)
+          .insert(
+            RoomsCompanion.insert(
+              localUuid: 'room-payment-relink-903',
+              roomNumber: roomNumber,
+              type: 'single',
+              price: 10000,
+              status: 'شغور',
+              createdAt: _kBaseEpochSec,
+              updatedAt: _kBaseEpochSec,
+              lastModified: _kBaseEpochSec,
+            ),
+          );
+
+      Future<int> insertBooking(String localUuid) => db
+          .into(db.bookings)
+          .insert(
+            BookingsCompanion.insert(
+              localUuid: localUuid,
+              roomNumber: roomNumber,
+              guestName: 'اختبار ربط الدفعات',
+              guestPhone: '000',
+              guestNationality: 'غير محدد',
+              checkinDate: '2026-11-01T14:01:00',
+              checkoutDate: const drift.Value('2026-11-03T14:00:00'),
+              status: 'مقيم',
+              createdAt: _kBaseEpochSec,
+              updatedAt: _kBaseEpochSec,
+              lastModified: _kBaseEpochSec,
+            ),
+          );
+
+      final wrongBookingId = await insertBooking(wrongBookingUuid);
+      final targetBookingId = await insertBooking(targetBookingUuid);
+      var expectedTargetPaid = 0.0;
+
+      for (final scenario in <(String, int)>[
+        ('equal', _kBaseEpochSec + 20),
+        ('older', _kBaseEpochSec + 19),
+      ]) {
+        final (label, remoteLastModified) = scenario;
+        final paymentUuid = 'payment-stale-link-$label';
+        await db
+            .into(db.payments)
+            .insert(
+              PaymentsCompanion.insert(
+                localUuid: paymentUuid,
+                bookingLocalId: drift.Value(wrongBookingId),
+                bookingUuidCache: const drift.Value(targetBookingUuid),
+                linkedDebtUuid: const drift.Value(debtUuid),
+                receivedSessionUuid: const drift.Value(sessionUuid),
+                roomNumber: const drift.Value(roomNumber),
+                amount: 125.0,
+                paymentDate: '2026-11-01T15:00:00',
+                paymentMethod: 'نقدي',
+                revenueType: 'room',
+                createdAt: _kBaseEpochSec,
+                updatedAt: _kBaseEpochSec + 20,
+                lastModified: _kBaseEpochSec + 20,
+              ),
+            );
+
+        await (db.update(
+          db.bookings,
+        )..where((booking) => booking.id.equals(wrongBookingId))).write(
+          const BookingsCompanion(totalPaidCached: drift.Value(125.0)),
+        );
+
+        final remotePayment = _doc(
+          id: paymentUuid,
+          collectionId: 'payments',
+          data: {
+            'localUuid': paymentUuid,
+            'bookingUuidCache': targetBookingUuid,
+            'roomNumber': roomNumber,
+            'amount': 999.0,
+            'paymentDate': '2026-11-01T15:00:00',
+            'paymentMethod': 'نقدي',
+            'revenueType': 'room',
+            'createdAt': _kBaseEpochSec,
+            'updatedAt': remoteLastModified,
+            'lastModified': remoteLastModified,
+            'vectorClock': '{}',
+            'deviceId': 'device-cloud',
+          },
+        );
+
+        expect(await manager.syncPaymentsForTesting([remotePayment]), 1);
+
+        final payment = await (db.select(
+          db.payments,
+        )..where((row) => row.localUuid.equals(paymentUuid))).getSingle();
+        expect(payment.bookingLocalId, targetBookingId);
+        expect(payment.localUuid, paymentUuid);
+        expect(payment.bookingUuidCache, targetBookingUuid);
+        expect(payment.linkedDebtUuid, debtUuid);
+        expect(payment.receivedSessionUuid, sessionUuid);
+        expect(payment.amount, 125.0);
+        expect(payment.lastModified, _kBaseEpochSec + 20);
+
+        final wrongBooking = await (db.select(
+          db.bookings,
+        )..where((booking) => booking.id.equals(wrongBookingId))).getSingle();
+        final targetBooking = await (db.select(
+          db.bookings,
+        )..where((booking) => booking.id.equals(targetBookingId))).getSingle();
+        expect(wrongBooking.localUuid, wrongBookingUuid);
+        expect(targetBooking.localUuid, targetBookingUuid);
+        expect(wrongBooking.totalPaidCached, closeTo(0.0, 0.01));
+        expectedTargetPaid += 125.0;
+        expect(
+          targetBooking.totalPaidCached,
+          closeTo(expectedTargetPaid, 0.01),
+        );
+        expect(await db.select(db.outbox).get(), isEmpty);
+      }
+
+      await (db.delete(db.bookingNights)..where(
+            (night) =>
+                night.bookingLocalId.equals(wrongBookingId) |
+                night.bookingLocalId.equals(targetBookingId),
+          ))
+          .go();
+    },
+  );
+
+  test(
     'منع تكرار الليالي: UUID حتمي موحد عبر الأجهزة ودمج المستندات المكررة لنفس (booking, hotelDayKey) بالأحدث',
     () async {
       const dashedUuid = '621b28eb-87dd-429b-9f12-fe19c18f17df';

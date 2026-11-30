@@ -3190,6 +3190,35 @@ class AppwriteSyncManager {
             0;
         if (existingPayment != null &&
             existingPayment.lastModified >= incomingLastModified) {
+          // A stale/equal cloud snapshot must not replace the immutable local
+          // payment, but it can confirm the stable booking UUID. Repair only
+          // the device-local numeric FK when both UUID caches agree; never
+          // overwrite any UUID or financial value from this path.
+          final localBookingUuid = existingPayment.bookingUuidCache;
+          if (refs.bookingLocalId != null &&
+              localBookingUuid != null &&
+              localBookingUuid.isNotEmpty &&
+              localBookingUuid == refs.bookingUuidCache &&
+              existingPayment.bookingLocalId != refs.bookingLocalId) {
+            final previousBookingId = existingPayment.bookingLocalId;
+            if (previousBookingId != null) {
+              affectedBookingIds.add(previousBookingId);
+            }
+            affectedBookingIds.add(refs.bookingLocalId!);
+            await (database.update(
+              database.payments,
+            )..where((payment) => payment.id.equals(existingPayment.id))).write(
+              PaymentsCompanion(
+                bookingLocalId: drift.Value(refs.bookingLocalId!),
+              ),
+            );
+            _logger.info(
+              'Repaired local payment booking FK from stable UUID '
+              '(payment=$localUuid, old=$previousBookingId, '
+              'new=${refs.bookingLocalId}); preserved payment payload',
+              tag: 'SYNC',
+            );
+          }
           _logger.debug(
             'Skipping payment ${doc.$id}: local is newer or equal '
             '(financial immutability, local=${existingPayment.lastModified} '
