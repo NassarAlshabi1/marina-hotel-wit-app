@@ -15,6 +15,12 @@ on:
       - 'mobile/**'
       - '.github/workflows/flutter-analyze.yml'
   workflow_dispatch:
+    inputs:
+      apply_fixes:
+        description: 'تطبيق dart fix --apply وdart format ورفع الفرق كملف artifact؟'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +58,20 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Preview automatic Dart fixes
+        run: dart fix --dry-run
+
+      - name: Apply automatic Dart fixes
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true
+        run: |
+          dart fix --apply
+          dart format lib test
+          git diff --check
+
+      - name: Export automatic fixes diff
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true
+        run: git diff --binary > dart-fix.patch
+
       - name: Run Flutter analyzer
         id: analyze
         shell: bash
@@ -82,5 +102,14 @@ jobs:
         with:
           name: flutter-analyze-log-${{ github.run_id }}
           path: mobile/flutter-analyze.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload automatic fixes diff
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: dart-fix-${{ github.run_id }}
+          path: mobile/dart-fix.patch
           if-no-files-found: warn
           retention-days: 14
