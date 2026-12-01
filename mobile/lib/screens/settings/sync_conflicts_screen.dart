@@ -23,6 +23,7 @@ class _SyncConflictsScreenState extends ConsumerState<SyncConflictsScreen> {
   late final SyncConflictResolver _resolver;
   late Future<List<SyncConflictRow>> _pendingConflicts;
   final Set<int> _resolvingIds = <int>{};
+  final Map<int, Future<Map<String, dynamic>?>> _syncMetadataCache = {};
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
@@ -323,6 +324,8 @@ class _SyncConflictsScreenState extends ConsumerState<SyncConflictsScreen> {
               ],
             ),
             const SizedBox(height: 16),
+            _conflictReason(conflict),
+            const SizedBox(height: 12),
             if (differences.isEmpty)
               Container(
                 width: double.infinity,
@@ -461,6 +464,84 @@ class _SyncConflictsScreenState extends ConsumerState<SyncConflictsScreen> {
         ),
       ],
     );
+  }
+
+  Widget _conflictReason(SyncConflictRow conflict) {
+    final metadata = _syncMetadataCache.putIfAbsent(
+      conflict.logId,
+      () => _readSyncMetadata(conflict.logId),
+    );
+    final colors = Theme.of(context).colorScheme;
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: metadata,
+      builder: (context, snapshot) {
+        final details = snapshot.data;
+        final type = details?['type']?.toString();
+        final String explanation = switch (type) {
+          'vector_clock_concurrent_legacy' =>
+            'سُجّلت تعديلات متزامنة على هذا السجل في الجهاز وAppwrite قبل اكتمال تبادلها. سجل المزامنة يشير إلى تعارض Vector Clock؛ لذلك يلزم اختيار النسخة المعتمدة يدوياً.',
+          'remote_version_newer' =>
+            'اكتشف النظام أن إصدار Appwrite أحدث من الإصدار المحلي عند المزامنة. راجع الاختلافات قبل اختيار النسخة التي تريد الاحتفاظ بها.',
+          _ =>
+            'اكتشف النظام اختلافاً بين النسخة المحلية ونسخة السحابة أثناء المزامنة. لا يسجل هذا التعارض سبباً أدق؛ قارن الحقول أدناه واختر النسخة المعتمدة.',
+        };
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colors.tertiaryContainer.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.info_outline,
+                size: 20,
+                color: colors.onTertiaryContainer,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'سبب التعارض',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: colors.onTertiaryContainer,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      snapshot.connectionState == ConnectionState.waiting
+                          ? 'جارٍ قراءة تفاصيل تسجيل المزامنة…'
+                          : explanation,
+                      style: TextStyle(color: colors.onTertiaryContainer),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>?> _readSyncMetadata(int logId) async {
+    try {
+      final db = ref.read(databaseProvider);
+      final row = await (db.select(
+        db.syncLog,
+      )..where((entry) => entry.id.equals(logId))).getSingleOrNull();
+      if (row == null || row.metadata.isEmpty) return null;
+      final value = jsonDecode(row.metadata);
+      if (value is Map) return Map<String, dynamic>.from(value);
+    } catch (_) {
+      // The general explanation remains useful when old logs lack metadata.
+    }
+    return null;
   }
 
   Widget _technicalDetails(
