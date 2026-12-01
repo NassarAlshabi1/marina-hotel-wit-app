@@ -256,6 +256,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
     );
+    if (!mounted) return;
     if (picked != null) {
       setState(() {
         if (isFrom) {

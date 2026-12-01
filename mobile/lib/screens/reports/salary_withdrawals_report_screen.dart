@@ -588,91 +588,7 @@ class _SalaryWithdrawalsReportScreenState
             ),
             const SizedBox(height: 8),
 
-            // القائمة المنسدلة للموظف + زر البحث
-            Row(
-              children: [
-                // القائمة المنسدلة — ✅ (2026-11-01) النشطون فقط
-                Expanded(
-                  child: Container(
-                    height: 40,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.grey.shade300),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String?>(
-                        value: _selectedEmployeeUuid,
-                        isExpanded: true,
-                        hint: const Text(
-                          'عرض بحسب الموظف (النشطون فقط)',
-                          style: TextStyle(fontSize: 13),
-                        ),
-                        icon: const Icon(Icons.arrow_drop_down, size: 20),
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.people,
-                                  size: 18,
-                                  color: Colors.blue,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'الكل',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                              ],
-                            ),
-                          ),
-                          ...activeEmployeesForPicker(_allEmployees).map((emp) {
-                            final uuid = emp.localUuid.trim().toLowerCase();
-                            return DropdownMenuItem<String?>(
-                              value: uuid.isEmpty ? null : uuid,
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.person,
-                                    size: 18,
-                                    color: Colors.grey,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _employeeDisplayName(emp),
-                                      style: const TextStyle(fontSize: 13),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }),
-                        ],
-                        onChanged: (value) {
-                          setState(() => _selectedEmployeeUuid = value);
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                // زر البحث
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    textStyle: const TextStyle(fontSize: 11),
-                  ),
-                  onPressed: _loading ? null : _fetchReport,
-                  icon: const Icon(Icons.search, size: 16),
-                  label: Text(_loading ? 'جارٍ...' : 'بحث'),
-                ),
-              ],
-            ),
+            _employeeFilterRow(),
             const SizedBox(height: 8),
 
             // شريط إجمالي مبسط
@@ -748,6 +664,88 @@ class _SalaryWithdrawalsReportScreenState
           ],
         ),
       ),
+    );
+  }
+
+  /// صف فلتر الموظف + زر البحث — مستخرج من build() لتقليل تعقيدها.
+  Widget _employeeFilterRow() {
+    // القائمة المنسدلة للموظف + زر البحث
+    return Row(
+      children: [
+        // القائمة المنسدلة — ✅ (2026-11-01) النشطون فقط
+        Expanded(
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              border: Border.all(color: Colors.grey.shade300),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String?>(
+                value: _selectedEmployeeUuid,
+                isExpanded: true,
+                hint: const Text(
+                  'عرض بحسب الموظف (النشطون فقط)',
+                  style: TextStyle(fontSize: 13),
+                ),
+                icon: const Icon(Icons.arrow_drop_down, size: 20),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    child: Row(
+                      children: [
+                        Icon(Icons.people, size: 18, color: Colors.blue),
+                        SizedBox(width: 8),
+                        Text(
+                          'الكل',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ...activeEmployeesForPicker(_allEmployees).map((emp) {
+                    final uuid = emp.localUuid.trim().toLowerCase();
+                    return DropdownMenuItem<String?>(
+                      value: uuid.isEmpty ? null : uuid,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.person,
+                            size: 18,
+                            color: Colors.grey,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _employeeDisplayName(emp),
+                              style: const TextStyle(fontSize: 13),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+                onChanged: (value) {
+                  setState(() => _selectedEmployeeUuid = value);
+                },
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        // زر البحث
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            textStyle: const TextStyle(fontSize: 11),
+          ),
+          onPressed: _loading ? null : _fetchReport,
+          icon: const Icon(Icons.search, size: 16),
+          label: Text(_loading ? 'جارٍ...' : 'بحث'),
+        ),
+      ],
     );
   }
 

@@ -17,6 +17,7 @@ import 'package:workmanager/workmanager.dart';
 import 'components/admin_layout.dart';
 import 'providers/appwrite_providers.dart' as appwrite;
 import 'providers/auth_provider.dart';
+import 'providers/backup_provider.dart' show backupStatusProvider;
 import 'providers/repository_providers.dart';
 import 'providers/theme_provider.dart';
 import 'screens/ai/ai_chat_screen.dart';

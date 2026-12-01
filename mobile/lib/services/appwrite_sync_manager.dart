@@ -10,7 +10,7 @@ import 'package:appwrite/models.dart' as models;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:drift/drift.dart' as drift;
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
@@ -43,6 +43,7 @@ import 'repositories/rooms_repository.dart';
 import 'salary_fix_helper.dart';
 import 'secondary_appwrite_config.dart';
 import 'sync_constants.dart';
+import 'sync_device_id_holder.dart';
 import 'sync_guard.dart';
 import 'sync_pull_scope.dart';
 import 'sync_performance_optimizer.dart';
@@ -2117,7 +2118,7 @@ class AppwriteSyncManager {
     // هذه ليست أخطاء (المنطق يتعامل معها بشكل صحيح)، لكنها تُشير إلى سجلات
     // قديمة أو منشأة خارج التطبيق (Appwrite Console / PHP API).
     // نُسجّل في debug mode فقط لتجنب noise في الإنتاج.
-    if (kDebugMode && (localVc.isEmpty || remoteVc.isEmpty)) {
+    if (kAppDebugMode && (localVc.isEmpty || remoteVc.isEmpty)) {
       _logger.info(
         'VC empty state: entity=$entityName, uuid=$localUuid, '
         'localVc=${localVc.isEmpty ? "empty" : "non-empty"}, '
@@ -2316,7 +2317,9 @@ class AppwriteSyncManager {
             if (await _financialRowExistsLocally(entry.key, row.localUuid)) {
               await _pendingLinks.markResolved(entry.key, row.localUuid);
             }
-          } catch (_) {}
+          } catch (_) {
+            // تجاهل متعمد: فشل رابط واحد معلق لا يوقف بقية الروابط — سيُعاد الفحص لاحقاً.
+          }
         }
       }
       return applied;
@@ -3552,7 +3555,9 @@ class AppwriteSyncManager {
         );
         return 0;
       }
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: فحص الاتصال فشل — نكمل بلا قيد الشبكة.
+    }
 
     // ✅ جديد: فحص circuit breaker قبل بدء الـ push. إذا كان مُفعّلاً بسبب
     // تكرار أخطاء 429، نُوقف push phase فوراً لتفادي إغراق الخادم بطلبات
@@ -4096,7 +4101,9 @@ class AppwriteSyncManager {
           localData: localPayload,
           remoteData: remoteData,
         );
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: تسجيل تعارض الأجداد أفضل جهد — لا يوقف حل التضارب.
+      }
 
       await _supersedeConflictingOutboxOps(entity, documentId);
 
@@ -4106,7 +4113,9 @@ class AppwriteSyncManager {
           localUuid: documentId,
           data: remoteData,
         );
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: حفظ كاش الأجداد أفضل جهد.
+      }
 
       // `null` = تخطَّ الدفع — العملية حُسمت لصالح نسخة السحابة.
       return null;
@@ -7866,7 +7875,9 @@ class AppwriteSyncManager {
         }
         // تشغيل فحص السلامة الشامل مع الإصلاح التلقائي
         await _performPostSyncIntegrityCheck();
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: فحص السلامة بعد المزامنة أفضل جهد — لا يفشل المزامنة نفسها.
+      }
     }
   }
 
@@ -9689,13 +9700,14 @@ class AppwriteSyncManager {
   bool get isSyncing => _currentStatus == SyncStatus.syncing;
 
   /// ✅ static getter لمعرف الجهاز — يُستخدم من DAOs و Repositories
-  /// لتعيين deviceId عند إنشاء سجلات جديدة محلياً
-  static String? _staticDeviceId;
-  static String? get currentDeviceIdStatic => _staticDeviceId;
+  /// لتعيين deviceId عند إنشاء سجلات جديدة محلياً.
+  /// التنفيذ الفعلي في [SyncDeviceIdHolder] (ملف leaf مستقل) حتى لا
+  /// تضطر الـ DAOs لاستيراد هذا الملف الضخم (يكسر حلقة الاستيراد).
+  static String? get currentDeviceIdStatic => SyncDeviceIdHolder.current;
 
   /// تحديث الـ static deviceId — يُستدعى عند تسجيل الجهاز أو تهيئة المزامنة
   static void updateStaticDeviceId(String? id) {
-    _staticDeviceId = AppwriteDeviceIdentity.normalize(id);
+    SyncDeviceIdHolder.update(id);
   }
 
   /// ✅ معرف الجهاز المحلي من SharedPreferences (fallback إذا لم يُسجَّل في Appwrite)
@@ -11902,25 +11914,21 @@ class AppwriteSyncManager {
     return processed;
   }
 
+  /// مطابق لـ kIsWeb في Flutter — نسخة محلية دون استيراد flutter/foundation.
+  static const bool _kIsWeb = bool.fromEnvironment('dart.library.js_util');
+
   String _resolveDeviceType() {
-    if (kIsWeb) {
+    if (_kIsWeb) {
       return 'web';
     }
 
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return 'android';
-      case TargetPlatform.iOS:
-        return 'ios';
-      case TargetPlatform.macOS:
-        return 'macos';
-      case TargetPlatform.windows:
-        return 'windows';
-      case TargetPlatform.linux:
-        return 'linux';
-      case TargetPlatform.fuchsia:
-        return 'fuchsia';
-    }
+    // مطابق لخريطة defaultTargetPlatform في Flutter دون الاعتماد عليها.
+    if (Platform.isAndroid) return 'android';
+    if (Platform.isIOS) return 'ios';
+    if (Platform.isMacOS) return 'macos';
+    if (Platform.isWindows) return 'windows';
+    if (Platform.isLinux) return 'linux';
+    return 'fuchsia';
   }
 
   /// إجراء فحص شامل لسلامة البيانات بعد انتهاء المزامنة

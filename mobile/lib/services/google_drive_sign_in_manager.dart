@@ -120,7 +120,9 @@ class GoogleDriveSignInManager {
   Future<void> signOut() async {
     try {
       await client.signOut();
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: فشل تسجيل الخروج لا يمنع مسح الحالة المحلية.
+    }
     await persistSignInState(null);
   }
 

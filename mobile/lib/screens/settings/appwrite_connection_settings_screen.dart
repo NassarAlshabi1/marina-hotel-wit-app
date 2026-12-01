@@ -64,6 +64,10 @@ class _AppwriteConnectionSettingsScreenState
 
   @override
   void dispose() {
+    _endpointController.removeListener(_onChanged);
+    _projectIdController.removeListener(_onChanged);
+    _databaseIdController.removeListener(_onChanged);
+    _apiKeyController.removeListener(_onChanged);
     _endpointController.dispose();
     _projectIdController.dispose();
     _databaseIdController.dispose();

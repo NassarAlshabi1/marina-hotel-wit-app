@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:meta/meta.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'appwrite_config.dart';
@@ -90,25 +90,12 @@ class SyncPerformanceOptimizer {
       return;
     }
 
-    // البحث عن أفضل نوع اتصال متاح
-    // ترتيب الأولوية: WiFi > Ethernet > Mobile > VPN > Bluetooth > Other
-    if (results.contains(ConnectivityResult.wifi)) {
-      _isOnWiFi = true;
-    } else if (results.contains(ConnectivityResult.ethernet)) {
-      _isOnWiFi = true; // نعامل الإيثرنت كشبكة سريعة مثل WiFi
-    } else if (results.contains(ConnectivityResult.mobile)) {
-      _isOnWiFi = false;
-    } else if (results.contains(ConnectivityResult.vpn)) {
-      _isOnWiFi = false; // VPN قد يكون بطيء
-    } else if (results.contains(ConnectivityResult.none)) {
-      _isOnWiFi = false;
-    } else if (results.contains(ConnectivityResult.bluetooth)) {
-      _isOnWiFi = false; // البلوتوث بطيء
-    } else if (results.contains(ConnectivityResult.other)) {
-      _isOnWiFi = false; // اتصال غير محدد - نفترض أنه بطيء
-    } else {
-      _isOnWiFi = false; // لا يوجد اتصال
-    }
+    // البحث عن أفضل نوع اتصال متاح.
+    // ترتيب الأولوية: WiFi > Ethernet > Mobile > VPN > Bluetooth > Other —
+    // أي اتصال ليس WiFi/إيثرنت نعامله كاتصال بطيء (حفظ بيانات).
+    _isOnWiFi =
+        results.contains(ConnectivityResult.wifi) ||
+        results.contains(ConnectivityResult.ethernet);
 
     // طباعة تفاصيل التغيير إذا حدث
     if (wasOnWiFi != _isOnWiFi) {

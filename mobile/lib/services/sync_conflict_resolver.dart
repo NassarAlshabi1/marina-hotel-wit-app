@@ -75,7 +75,9 @@ class SyncConflictResolver {
           (k, v) => MapEntry(k.toString(), (v as num).toInt()),
         );
       }
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: الحلول المخزنة غير صالحة — نبدأ بقائمة فارغة.
+    }
     return {};
   }
 

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../tasks/auto_sync_task.dart';
@@ -69,7 +68,7 @@ class SyncGuardian {
     _orchestrator = UnifiedSyncOrchestrator.instance;
     try {
       await _orchestrator!.initialize(database: database);
-      await AutoSyncTask.initialize(debug: kDebugMode);
+      await AutoSyncTask.initialize(debug: kAppDebugMode);
       await AutoSyncTask.schedulePeriodicSync(
         SyncConstants.defaultAutoSyncInterval,
       );

@@ -107,77 +107,84 @@ class _AppwriteBackupTabState extends ConsumerState<AppwriteBackupTab> {
           Text(_stage, textAlign: TextAlign.center),
           const SizedBox(height: 20),
         ],
-        ElevatedButton.icon(
-          onPressed: _isUploading ? null : _confirmAndUpload,
-          icon: _isUploading
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.cloud_upload),
-          label: Text(_isUploading ? 'جاري الرفع...' : 'إنشاء ورفع نسخة الآن'),
-          style: ElevatedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-          ),
-        ),
-        if (_lastExportedFile != null) ...[
-          const SizedBox(height: 20),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        _uploadButton(),
+        ..._lastExportSection(),
+      ],
+    );
+  }
+
+  /// زر إنشاء/رفع النسخة — مستخرج من build() لتقليل تعقيدها.
+  Widget _uploadButton() {
+    return ElevatedButton.icon(
+      onPressed: _isUploading ? null : _confirmAndUpload,
+      icon: _isUploading
+          ? const SizedBox(
+              height: 18,
+              width: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.cloud_upload),
+      label: Text(_isUploading ? 'جاري الرفع...' : 'إنشاء ورفع نسخة الآن'),
+      style: ElevatedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+      ),
+    );
+  }
+
+  /// بطاقة آخر نسخة صُدّرت (فارغة إن لم توجد) — مستخرجة من build().
+  List<Widget> _lastExportSection() {
+    if (_lastExportedFile == null) return const [];
+    return [
+      const SizedBox(height: 20),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        _lastSavedToExternal
-                            ? Icons.sd_card
-                            : Icons.folder_special,
-                        size: 20,
+                  Icon(
+                    _lastSavedToExternal ? Icons.sd_card : Icons.folder_special,
+                    size: 20,
+                    color: _lastSavedToExternal ? Colors.green : Colors.orange,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _lastSavedToExternal
+                          ? 'تم حفظ النسخة في الذاكرة الخارجية'
+                          : 'حُفظت النسخة في مجلد التطبيق (لم تُمنح '
+                                'صلاحية الوصول لجميع الملفات)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
                         color: _lastSavedToExternal
                             ? Colors.green
                             : Colors.orange,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _lastSavedToExternal
-                              ? 'تم حفظ النسخة في الذاكرة الخارجية'
-                              : 'حُفظت النسخة في مجلد التطبيق (لم تُمنح '
-                                    'صلاحية الوصول لجميع الملفات)',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: _lastSavedToExternal
-                                ? Colors.green
-                                : Colors.orange,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  SelectableText(
-                    _lastExportedFile!.path,
-                    style: Theme.of(
-                      context,
-                    ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                  ),
-                  if (_lastFileSize != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'الحجم: $_lastFileSize',
-                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  ],
+                  ),
                 ],
               ),
-            ),
+              const SizedBox(height: 8),
+              SelectableText(
+                _lastExportedFile!.path,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              ),
+              if (_lastFileSize != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'الحجم: $_lastFileSize',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
           ),
-        ],
-      ],
-    );
+        ),
+      ),
+    ];
   }
 
   Future<void> _confirmAndUpload() async {

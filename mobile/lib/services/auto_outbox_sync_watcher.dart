@@ -189,5 +189,10 @@ class AutoOutboxSyncWatcher {
     _started = false;
   }
 
+  /// يحرر الموارد — مرادف لـ [stop] حسب عقد dispose القياسي.
+  void dispose() {
+    stop();
+  }
+
   bool get isRunning => _started;
 }

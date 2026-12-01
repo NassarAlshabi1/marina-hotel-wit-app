@@ -36,6 +36,7 @@ class _TelegramSettingsScreenState
   Future<void> _loadSettings() async {
     // انتظار حتى ينهي Provider التهيئة
     await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
     final state = ref.read(telegramProvider);
     _botTokenController.text = state.botToken;
     _chatIdController.text = state.chatId;

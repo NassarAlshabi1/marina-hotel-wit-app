@@ -768,7 +768,7 @@ class Invoice {
         pw.SizedBox(height: 14),
         _buildSectionTitle(
           fonts,
-          'سجل المدفوعات المفصّل (${payments.length} ${payments.length == 1 ? "دفعة" : "دفعة"})',
+          'سجل المدفوعات المفصّل (${payments.length} ${payments.length == 1 ? "دفعة" : "دفعات"})',
         ),
         pw.SizedBox(height: 6),
         _buildPaymentsTable(fonts),

@@ -4,8 +4,8 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/adapters/adapter_registry.dart';
+import '../services/appwrite_service.dart';
 import '../services/auth_local_store.dart';
-import 'appwrite_providers.dart' as ap;
 import 'auth_provider.dart';
 import '../services/daos/bookings_dao.dart';
 import '../services/daos/debts_dao.dart';
@@ -45,12 +45,9 @@ import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/stream_helpers.dart';
 
-// إضافة Auto Backup Providers
-export '../providers/auto_backup_provider.dart';
-// إضافة Backup Providers
-export '../providers/backup_provider.dart';
-// إضافة Smart Sync Providers
-export '../providers/smart_sync_provider.dart';
+// ✅ لا نعيد تصدير providers أخرى من هنا (auto_backup / backup /
+// smart_sync) — كانت هذه الـ re-exports تسبب حلقة استيراد دائرية بين
+// ملفات providers. كل مستورد يستورد ملف الـ provider الذي يحتاجه مباشرة.
 
 final syncGuardianProvider = Provider<SyncGuardian>(
   (ref) => SyncGuardian.instance,
@@ -469,7 +466,10 @@ final cloudEmployeeShiftPaymentSummariesProvider =
 
       final cloud = ShiftReceiptsCloudService(
         fetcher: ShiftReceiptsCloudService.fetcherOf(
-          ref.watch(ap.appwriteServiceProvider),
+          // ✅ نفس الكائن الذي يعيده appwriteServiceProvider
+          // (AppwriteService() مصنع يعيد singleton) — دون استيراد
+          // appwrite_providers الذي كان يسبب حلقة استيراد دائرية.
+          AppwriteService(),
         ),
       );
       final localStream = ref
@@ -629,8 +629,8 @@ final settledDebtsProvider = Provider.autoDispose<List<Debt>>((ref) {
       .toList();
 });
 
-// دالة للحصول على Database instance (singleton)
-AppDatabase getDatabase() => DatabaseManager.instance;
+// ✅ دالة getDatabase() حُذفت — كان مستخدمها الوحيد local_backup_service
+// وقد صار يستخدم DatabaseManager.instance مباشرة (كسر حلقة الاستيراد).
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Providers لـ BookingPaymentScreen — بديل Riverpod للـ StreamBuilders

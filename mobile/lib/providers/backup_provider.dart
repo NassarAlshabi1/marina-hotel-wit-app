@@ -23,7 +23,6 @@ import '../services/restore_fix_service.dart';
 import '../services/smart_sync_manager.dart';
 import '../services/sqlite_backup_restore.dart';
 import 'appwrite_providers.dart';
-import 'smart_sync_provider.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 const _driveLoginSkippedKey = 'drive_login_skipped';
@@ -436,11 +435,15 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         try {
           final backups = await _backupService.listBackupFiles();
           state = state.copyWith(availableBackups: backups);
-        } catch (_) {}
+        } catch (_) {
+          // تجاهل متعمد: تحديث قائمة النسخ الاحتياطية اختياري ولا يفشل تسجيل الدخول.
+        }
 
         try {
           await _notifySyncManagers(true);
-        } catch (_) {}
+        } catch (_) {
+          // تجاهل متعمد: إشعار مدراء المزامنة اختياري ولا يفشل تسجيل الدخول.
+        }
 
         state = state.copyWith(
           status: BackupStatus.success,
@@ -1634,7 +1637,10 @@ final backupStatusProvider =
       final localService = ref.watch(localBackupServiceProvider);
       final fileService = ref.watch(fileManagementServiceProvider);
       final appwriteSync = ref.watch(appwriteSyncManagerProvider);
-      final smartSync = ref.watch(smartSyncManagerProvider);
+      // ✅ نستخدم الـ singleton مباشرة بدل ref.watch(smartSyncManagerProvider)
+      // — نفس الكائن تماماً (الـ provider يعيد SmartSyncManager.instance)
+      // ويكسر حلقة الاستيراد الدائرية مع smart_sync_provider.dart.
+      final smartSync = SmartSyncManager.instance;
       return BackupStatusNotifier(
         driveService,
         localService,

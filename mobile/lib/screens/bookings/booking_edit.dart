@@ -1015,6 +1015,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     if (time == null) {
       return;
     }
+    if (!mounted) return;
     final selected = DateTime(
       date.year,
       date.month,

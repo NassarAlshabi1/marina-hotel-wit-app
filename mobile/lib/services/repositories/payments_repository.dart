@@ -706,7 +706,9 @@ class PaymentsRepository {
             roomNumber = booking.roomNumber;
             guestName = booking.guestName;
           }
-        } catch (_) {}
+        } catch (_) {
+          // تجاهل متعمد: بيانات الحجز اختيارية لتحديث سجل الدفع — نتجاوزها عند الفشل.
+        }
       }
 
       unawaited(

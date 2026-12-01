@@ -109,9 +109,12 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       );
       _adjustmentTypeSelections[booking.id] = AdjustmentType.discount;
       _adjustmentModeSelections[booking.id] = AdjustmentMode.perNight;
-      _discountControllers[booking.id]?.addListener(_markUnsaved);
-      _discountStartDateControllers[booking.id]?.addListener(_markUnsaved);
-      _checkinDateControllers[booking.id]?.addListener(_markUnsaved);
+      final discountController = _discountControllers[booking.id];
+      final startDateController = _discountStartDateControllers[booking.id];
+      final checkinController = _checkinDateControllers[booking.id];
+      discountController?.addListener(_markUnsaved);
+      startDateController?.addListener(_markUnsaved);
+      checkinController?.addListener(_markUnsaved);
     }
   }
 
@@ -133,17 +136,17 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     _idIssueDateController.dispose();
     _idIssuePlaceController.dispose();
     _addressController.dispose();
-    for (final controller in _discountControllers.values) {
-      controller.removeListener(_markUnsaved);
-      controller.dispose();
+    for (final discountController in _discountControllers.values) {
+      discountController.removeListener(_markUnsaved);
+      discountController.dispose();
     }
-    for (final controller in _discountStartDateControllers.values) {
-      controller.removeListener(_markUnsaved);
-      controller.dispose();
+    for (final startDateController in _discountStartDateControllers.values) {
+      startDateController.removeListener(_markUnsaved);
+      startDateController.dispose();
     }
-    for (final controller in _checkinDateControllers.values) {
-      controller.removeListener(_markUnsaved);
-      controller.dispose();
+    for (final checkinController in _checkinDateControllers.values) {
+      checkinController.removeListener(_markUnsaved);
+      checkinController.dispose();
     }
     super.dispose();
   }
@@ -163,6 +166,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         return;
       }
     }
+    if (!mounted) return;
 
     setState(() {
       _saving = true;
@@ -522,6 +526,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     if (date == null) {
       return;
     }
+    if (!mounted) return;
     setState(() {
       controller.text = _formatDate(date);
     });

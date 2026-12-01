@@ -2115,11 +2115,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         );
       }
     } finally {
-      if (mounted) {
-        _isSavingPayment = false;
-      } else {
-        _isSavingPayment = false;
-      }
+      _isSavingPayment = false;
     }
   }
 
@@ -4005,7 +4001,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             ),
             const SizedBox(width: 6),
             Text(
-              'سجل المدفوعات المفصّل (${sortedPayments.length} ${sortedPayments.length == 1 ? "دفعة" : "دفعة"})',
+              'سجل المدفوعات المفصّل (${sortedPayments.length} ${sortedPayments.length == 1 ? "دفعة" : "دفعات"})',
               style: const TextStyle(
                 fontWeight: FontWeight.bold,
                 fontSize: 13,

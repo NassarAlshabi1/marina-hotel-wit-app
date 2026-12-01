@@ -27,6 +27,7 @@ class _SyncPerformanceSettingsScreenState
 
   Future<void> _loadCurrentProfile() async {
     final profile = await SyncPerformanceSettings.getCurrentProfile();
+    if (!mounted) return;
     setState(() => _currentProfile = profile);
   }
 
@@ -35,6 +36,7 @@ class _SyncPerformanceSettingsScreenState
 
     try {
       await SyncPerformanceSettings.applyProfile(profileKey);
+      if (!mounted) return;
       setState(() => _currentProfile = profileKey);
 
       ScaffoldMessenger.of(context).showSnackBar(

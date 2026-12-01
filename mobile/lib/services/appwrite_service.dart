@@ -618,7 +618,9 @@ class AppwriteService {
         if (observer != null) {
           try {
             observer(collectionId, doc);
-          } catch (_) {}
+          } catch (_) {
+            // تجاهل متعمد: مستمع تحديث الوثائق لا يجب أن يكسر عملية الرفع.
+          }
         }
         return doc;
       } on AppwriteException catch (e) {

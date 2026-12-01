@@ -1,5 +1,12 @@
 import 'package:flutter/foundation.dart';
 
+/// مطابق لـ kDebugMode في Flutter، لكن دون الحاجة لاستيراد
+/// flutter/foundation — حتى تبقى ملفات الخدمات خالية من تبعية Flutter
+/// المباشرة (وقابلة لإعادة الاستخدام في سياقات غير الواجهة).
+const bool kAppDebugMode =
+    !bool.fromEnvironment('dart.vm.product') &&
+    !bool.fromEnvironment('dart.vm.profile');
+
 /// Drop-in replacement for debugPrint that avoids string interpolation in release mode.
 ///
 /// Instead of: debugPrint('Result: $value')  ← string is allocated even in release

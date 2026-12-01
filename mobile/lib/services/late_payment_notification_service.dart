@@ -22,7 +22,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'local_db.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
-class LatePaymentNotificationService {
+class LatePaymentNotificationService extends ChangeNotifier {
   LatePaymentNotificationService._();
   static final LatePaymentNotificationService instance =
       LatePaymentNotificationService._();
@@ -65,6 +65,18 @@ class LatePaymentNotificationService {
     _timer = null;
     _isRunning = false;
     dlog('🔕 LatePaymentNotificationService stopped');
+  }
+
+  /// يحرر الموارد — مرادف لـ [stop] حسب عقد dispose القياسي.
+  /// محمي من الاستدعاء المزدوج (يدعم ChangeNotifier بأمان).
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    stop();
+    super.dispose();
   }
 
   /// الفحص الدوري: يُستدعى كل دقيقة.

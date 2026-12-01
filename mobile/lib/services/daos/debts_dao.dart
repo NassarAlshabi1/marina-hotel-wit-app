@@ -2,7 +2,9 @@ import 'package:drift/drift.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
-import '../appwrite_sync_manager.dart';
+// ✅ نستورد حامل معرّف الجهاز المستقل بدل AppwriteSyncManager
+// (كان يسبب حلقة استيراد دائرية بين الخدمات والـ DAOs).
+import '../sync_device_id_holder.dart';
 import '../local_db.dart';
 import 'outbox_dao.dart';
 
@@ -95,7 +97,7 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
         origin: Value(originIsServer ? 'server' : 'local'),
         deviceId: originIsServer
             ? const Value.absent()
-            : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
+            : Value(SyncDeviceIdHolder.current ?? ''),
       );
       final id = await into(debts).insert(companion);
       if (!originIsServer) {

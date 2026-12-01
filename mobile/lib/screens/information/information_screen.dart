@@ -458,13 +458,13 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('إلغاء'),
             ),
             FilledButton(
               onPressed: () {
                 if (formKey.currentState?.validate() ?? false) {
-                  Navigator.of(dialogContext).pop(true);
+                  Navigator.pop(dialogContext, true);
                 }
               },
               child: const Text('حفظ'),
@@ -547,11 +547,11 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
         content: Text('سيتم حذف سجل النزيل "${info.guestName}"، هل أنت متأكد؟'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
+            onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('إلغاء'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
             child: const Text('حذف'),
           ),

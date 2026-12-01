@@ -1011,7 +1011,9 @@ class SyncPullService {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_entityPullTsMapKey);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: مسح مؤشرات الجلب القديمة أفضل جهد — ستُعاد كتابتها عند الجلب التالي.
+    }
   }
 
   /// ✅ استعلامات delta خاصة بكيان واحد بناءً على مؤشره الخاص.

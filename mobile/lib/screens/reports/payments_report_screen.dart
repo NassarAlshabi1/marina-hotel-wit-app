@@ -78,7 +78,9 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
         enqueueOutbox: false,
         promoteProvisional: false,
       );
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: تحديث الحقول المشتقة اختياري — التقرير يعرض ما هو متاح.
+    }
     await _fetchReport();
   }
 

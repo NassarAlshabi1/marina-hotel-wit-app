@@ -1925,6 +1925,7 @@ class _AppwriteSettingsScreenState
     if (confirmed != true) {
       return;
     }
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
     try {
@@ -1995,6 +1996,7 @@ class _AppwriteSettingsScreenState
     if (confirmed != true) {
       return;
     }
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
     try {

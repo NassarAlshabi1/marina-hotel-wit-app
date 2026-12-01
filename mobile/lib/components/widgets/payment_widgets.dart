@@ -34,46 +34,7 @@ class PaymentSummaryWidget extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // المعلومات الرئيسية
-              Row(
-                children: [
-                  Icon(
-                    summary.isFullyPaid ? Icons.check_circle : Icons.pending,
-                    color: progressColor,
-                    size: compact ? 20 : 24,
-                  ),
-                  SizedBox(width: compact ? 8 : 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'حجز #${summary.bookingId.substring(0, 8)}',
-                          style: TextStyle(
-                            fontSize: compact ? 14 : 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        Text(
-                          summary.isFullyPaid ? 'مكتمل الدفع' : 'دفع جزئي',
-                          style: TextStyle(
-                            fontSize: compact ? 10 : 12,
-                            color: progressColor,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '${summary.paidPercentage.toStringAsFixed(0)}%',
-                    style: TextStyle(
-                      fontSize: compact ? 14 : 18,
-                      fontWeight: FontWeight.bold,
-                      color: progressColor,
-                    ),
-                  ),
-                ],
-              ),
+              _summaryHeaderRow(progressColor),
 
               if (!compact) ...[
                 const SizedBox(height: 12),
@@ -124,6 +85,51 @@ class PaymentSummaryWidget extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// الصف الرئيسي (الحالة + رقم الحجز + النسبة) — مستخرج من build()
+  /// لتقليل تعقيدها.
+  Widget _summaryHeaderRow(Color progressColor) {
+    return Row(
+      children: [
+        Icon(
+          summary.isFullyPaid ? Icons.check_circle : Icons.pending,
+          color: progressColor,
+          size: compact ? 20 : 24,
+        ),
+        SizedBox(width: compact ? 8 : 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'حجز #${summary.bookingId.substring(0, 8)}',
+                style: TextStyle(
+                  fontSize: compact ? 14 : 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                summary.isFullyPaid ? 'مكتمل الدفع' : 'دفع جزئي',
+                style: TextStyle(
+                  fontSize: compact ? 10 : 12,
+                  color: progressColor,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          '${summary.paidPercentage.toStringAsFixed(0)}%',
+          style: TextStyle(
+            fontSize: compact ? 14 : 18,
+            fontWeight: FontWeight.bold,
+            color: progressColor,
+          ),
+        ),
+      ],
     );
   }
 

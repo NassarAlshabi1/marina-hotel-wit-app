@@ -356,7 +356,9 @@ class _WhatsAppSettingsScreenState
   Future<void> _openUrl(String url) async {
     try {
       await Process.run('xdg-open', [url]);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: فتح المتصفح غير مدعوم على هذه المنصة — نتجاهل الفشل.
+    }
   }
 
   @override

@@ -9,7 +9,9 @@ import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+// ✅ نستورد حامل معرّف الجهاز المستقل بدل AppwriteSyncManager
+// (كان يسبب حلقة استيراد دائرية بين الخدمات والـ DAOs).
+import '../sync_device_id_holder.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
@@ -372,7 +374,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
           ? const Value.absent()
           : (data.deviceId.present && data.deviceId.value.trim().isNotEmpty)
           ? Value(data.deviceId.value)
-          : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
+          : Value(SyncDeviceIdHolder.current ?? ''),
       serverId: data.serverPaymentId.present
           ? Value(data.serverPaymentId.value)
           : const Value.absent(),

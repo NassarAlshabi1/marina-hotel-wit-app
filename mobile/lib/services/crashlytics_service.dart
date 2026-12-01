@@ -252,7 +252,9 @@ class CrashlyticsService {
           ...context.entries.map((e) => '${e.key}: ${e.value}'),
         ],
       );
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// تسجيل خطأ قاتل في المزامنة
@@ -301,7 +303,9 @@ class CrashlyticsService {
         stackTrace ?? StackTrace.current,
         reason: context ?? 'unexpected_error',
       );
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// تسجيل رسالة سجل (log)
@@ -312,7 +316,9 @@ class CrashlyticsService {
 
     try {
       await _crashlytics?.log(message);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// تسجيل خطأ معزز مع سياق كامل
@@ -343,7 +349,9 @@ class CrashlyticsService {
             customKeys?.entries.map((e) => '${e.key}: ${e.value}').toList() ??
             [],
       );
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -358,7 +366,9 @@ class CrashlyticsService {
 
     try {
       await _crashlytics?.setUserIdentifier(userId);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// تعيين مفتاح مخصص
@@ -369,7 +379,9 @@ class CrashlyticsService {
 
     try {
       await _crashlytics?.setCustomKey(key, value.toString());
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// تعيين اسم الشاشة الحالية (للتتبع)
@@ -389,7 +401,9 @@ class CrashlyticsService {
 
     try {
       await _crashlytics?.sendUnsentReports();
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   /// الحصول على تاريخ الأخطاء
@@ -415,7 +429,9 @@ class CrashlyticsService {
 
     try {
       _crashlytics?.recordFlutterFatalError(details);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   void _recordPlatformError(Object error, StackTrace stack) {
@@ -425,7 +441,9 @@ class CrashlyticsService {
 
     try {
       _crashlytics?.recordError(error, stack, fatal: true);
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: خدمة تقارير الأعطال لا يجب أن تكسر التطبيق أبداً.
+    }
   }
 
   void _addToHistory(

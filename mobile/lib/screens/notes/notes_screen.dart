@@ -3,11 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../components/app_scaffold.dart';
+import '../../components/widgets/sync_action_button.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../models/shift_note_adapter.dart';
 import '../../providers/repository_providers.dart';
 import '../../utils/performance_config.dart';
+import '../../utils/performance_monitor.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// شاشة الملاحظات البسيطة
@@ -38,33 +39,47 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
 
   @override
   Widget build(BuildContext context) {
+    // ✅ Scaffold مستقل بدلاً من AppScaffold: شاشة الملاحظات لا تحتاج جرس
+    // التنبيهات الذي يفتحها مجدداً (تنقل تكراري)، واستخدام AppScaffold هنا
+    // كان يسبب حلقة الاستيراد app_scaffold ↔ notes_screen.
     return wrapWithSyncOnExit(
-      child: AppScaffold(
-        title: 'الملاحظات والتنبيهات',
-        actions: [
-          IconButton(
-            onPressed: _addNote,
-            icon: const Icon(Icons.add),
-            tooltip: 'إضافة ملاحظة',
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('الملاحظات والتنبيهات'),
+            actions: [
+              IconButton(
+                onPressed: _addNote,
+                icon: const Icon(Icons.add),
+                tooltip: 'إضافة ملاحظة',
+              ),
+              const SyncActionButton(),
+            ],
           ),
-        ],
-        body: Column(
-          children: [
-            // أشرطة التبويب
-            _buildTabs(),
-
-            // قائمة الملاحظات
-            Expanded(
-              child: TabBarView(
-                controller: _tabController,
+          body: SafeArea(
+            child: PerformanceInspector(
+              name: 'الملاحظات والتنبيهات',
+              child: Column(
                 children: [
-                  _buildAllNotesTab(),
-                  _buildUnreadNotesTab(),
-                  _buildHighPriorityNotesTab(),
+                  // أشرطة التبويب
+                  _buildTabs(),
+
+                  // قائمة الملاحظات
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _buildAllNotesTab(),
+                        _buildUnreadNotesTab(),
+                        _buildHighPriorityNotesTab(),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

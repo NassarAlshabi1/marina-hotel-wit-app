@@ -382,6 +382,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       );
     }
 
+    if (!mounted) return;
     setState(() {
       _uploading = true;
       _progress = 0;

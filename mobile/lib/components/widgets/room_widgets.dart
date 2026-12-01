@@ -50,68 +50,75 @@ class RoomCard extends StatelessWidget {
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                isAvailable ? Icons.hotel : Icons.hotel_outlined,
-                color: cardColor,
-                size: compact ? 20 : 28,
-              ),
-              SizedBox(height: compact ? 2 : 4),
-              Text(
-                room.roomNumber,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: compact ? 14 : 18,
-                  color: cardColor,
-                ),
-              ),
-              SizedBox(height: compact ? 1 : 2),
-              Text(
-                room.status,
-                style: TextStyle(
-                  fontSize: compact ? 8 : 12,
-                  color: cardColor,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              if (room.type.isNotEmpty && !compact) ...[
-                const SizedBox(height: 2),
-                Text(
-                  room.type,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: cardColor.withValues(alpha: 0.7),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-              if (!compact && room.price > 0) ...[
-                const SizedBox(height: 2),
-                Text(
-                  CurrencyFormatter.formatAmount(room.price),
-                  style: TextStyle(
-                    fontSize: 9,
-                    color: cardColor.withValues(alpha: 0.8),
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
-            ],
+            children: _roomDetails(
+              cardColor: cardColor,
+              isAvailable: isAvailable,
+            ),
           ),
         ),
       ),
     );
 
     // ✅ تم إلغاء الوميض كاملاً بناءً على طلب المستخدم.
-    // الغرفة المتأخرة تظهر بحدود حمراء سميكة ثابتة بدلاً من الوميض.
-    if (isPaymentOverdue) {
-      // نُعيد نفس المحتوى مع إضافة حدود حمراء سميكة عبر التفافه في container.
-      // هذا يحقق التمييز البصري بدون أي حركة.
-      return cardContent;
-    }
-
+    // الغرفة المتأخرة تظهر بحدود حمراء سميكة ثابتة بدلاً من الوميض
+    // (نفس المحتوى في كل الحالات).
     return cardContent;
+  }
+
+  /// محتوى بطاقة الغرفة (الأيقونة + الرقم + الحالة + النوع + السعر) —
+  /// مستخرج من build() لتقليل تعقيدها.
+  List<Widget> _roomDetails({
+    required Color cardColor,
+    required bool isAvailable,
+  }) {
+    return [
+      Icon(
+        isAvailable ? Icons.hotel : Icons.hotel_outlined,
+        color: cardColor,
+        size: compact ? 20 : 28,
+      ),
+      SizedBox(height: compact ? 2 : 4),
+      Text(
+        room.roomNumber,
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: compact ? 14 : 18,
+          color: cardColor,
+        ),
+      ),
+      SizedBox(height: compact ? 1 : 2),
+      Text(
+        room.status,
+        style: TextStyle(
+          fontSize: compact ? 8 : 12,
+          color: cardColor,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      if (room.type.isNotEmpty && !compact) ...[
+        const SizedBox(height: 2),
+        Text(
+          room.type,
+          style: TextStyle(
+            fontSize: 10,
+            color: cardColor.withValues(alpha: 0.7),
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+      if (!compact && room.price > 0) ...[
+        const SizedBox(height: 2),
+        Text(
+          CurrencyFormatter.formatAmount(room.price),
+          style: TextStyle(
+            fontSize: 9,
+            color: cardColor.withValues(alpha: 0.8),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    ];
   }
 }
 

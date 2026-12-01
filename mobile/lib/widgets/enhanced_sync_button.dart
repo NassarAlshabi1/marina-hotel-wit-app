@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/appwrite_providers.dart';
 import '../providers/repository_providers.dart';
+import '../providers/smart_sync_provider.dart' show smartSyncManagerProvider;
 import '../services/connectivity_service.dart';
 import '../services/sync_error_recovery.dart';
 import '../services/sync_orchestrator.dart';

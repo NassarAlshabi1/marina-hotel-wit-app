@@ -122,7 +122,7 @@ class PerfConfig {
 /// ════════════════════════════════════════════════════════════════════
 ///  Performance Monitor — Singleton خفيف بدون dependencies
 /// ════════════════════════════════════════════════════════════════════
-class PerformanceMonitor {
+class PerformanceMonitor extends ChangeNotifier {
   PerformanceMonitor._internal();
   static final PerformanceMonitor instance = PerformanceMonitor._internal();
 
@@ -213,6 +213,18 @@ class PerformanceMonitor {
     }
     _started = false;
     dlog('🛑 PerformanceMonitor توقَّف');
+  }
+
+  /// يحرر الموارد — مرادف لـ [stop] حسب عقد dispose القياسي.
+  /// محمي من الاستدعاء المزدوج (يدعم ChangeNotifier بأمان).
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    stop();
+    super.dispose();
   }
 
   // ═══════════════════════════════════════════════════════════════════
@@ -324,7 +336,9 @@ class PerformanceMonitor {
           );
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: قراءة الذاكرة غير مدعومة على هذه المنصة — نتجاهل القراءة.
+    }
   }
 
   double get currentMemoryMB => _memorySamples.isEmpty

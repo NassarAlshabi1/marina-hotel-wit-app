@@ -196,6 +196,15 @@ class CircularBufferLogger {
     return _buffer.sublist(start).map((e) => e.toJson()).toList();
   }
 
+  /// يحرر الموارد: يوقف مؤقت التفريغ المؤجل ويكتب أي entries متبقية فوراً.
+  void dispose() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_writeBuffer.isNotEmpty) {
+      _flushBuffer();
+    }
+  }
+
   Future<void> clear() async {
     _buffer.clear();
     _writeBuffer.clear();

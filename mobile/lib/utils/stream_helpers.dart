@@ -88,7 +88,7 @@ class StreamToValueNotifier<T> extends ValueNotifier<T> {
 /// // في build:
 /// Watch((context) => myWidget(signal.signal.value))
 /// ```
-class StreamToSignal<T> {
+class StreamToSignal<T> extends ChangeNotifier {
   StreamToSignal({
     required Stream<T> source,
     required T initialValue,
@@ -118,8 +118,10 @@ class StreamToSignal<T> {
   signals.Signal<T> get signal => _signal;
 
   /// تنظيف الموارد
+  @override
   void dispose() {
     _subscription?.cancel();
     _signal.dispose();
+    super.dispose();
   }
 }

@@ -472,7 +472,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                 ? Colors.red.shade100
                 : isLate
                 ? Colors.orange.shade100
-                : Colors.orange.shade100;
+                : Colors.orange.shade50;
             final Color avatarFg = isOverdue
                 ? Colors.red.shade700
                 : isLate

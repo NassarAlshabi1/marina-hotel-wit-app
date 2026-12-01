@@ -83,7 +83,7 @@ class AutoSyncEngineState {
 
 enum _StartResult { ok, notInitialized, alreadyRunning }
 
-class AutoSyncEngine with WidgetsBindingObserver {
+class AutoSyncEngine extends ChangeNotifier with WidgetsBindingObserver {
   AutoSyncEngine._();
   static final instance = AutoSyncEngine._();
 
@@ -858,10 +858,17 @@ class AutoSyncEngine with WidgetsBindingObserver {
     _log('🔄 Failed attempts reset');
   }
 
+  /// يمنع الاستدعاء المزدوج لـ dispose (يدعم ChangeNotifier بأمان).
+  bool _disposed = false;
+
+  @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
     stop();
     unawaited(_stateController.close());
     dlog(() => '[AutoSyncEngine] 🛑 Auto Sync Engine disposed');
+    super.dispose();
   }
 
   /// تنظيف الموارد الثابتة للـ singleton (يُستدعى عند إغلاق التطبيق)

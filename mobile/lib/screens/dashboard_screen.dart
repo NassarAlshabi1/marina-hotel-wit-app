@@ -809,27 +809,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     String roomNumber,
     Room? room,
   ) async {
-    if (room != null) {
-      final isAvailable = StatusUtils.isRoomAvailable(room.status);
-      final isOccupied = StatusUtils.isRoomOccupied(room.status);
-
-      if (isAvailable) {
-        // الانتقال مباشرة إلى شاشة إضافة حجز جديد عند النقر على غرفة شاغرة
-        _navigateToNewBooking(context, roomNumber);
-      } else if (isOccupied) {
-        // الانتقال مباشرة إلى شاشة الدفع/عرض الحجز عند النقر على غرفة محجوزة
-        await _navigateToPaymentForRoom(context, roomNumber);
-      } else {
-        // للحالات الأخرى مثل الصيانة
-        _showRoomDetailsDialog(context, room);
-      }
-    } else {
+    if (room == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('الغرفة $roomNumber غير مسجلة في النظام'),
           duration: const Duration(seconds: 3),
         ),
       );
+      return;
+    }
+
+    final isAvailable = StatusUtils.isRoomAvailable(room.status);
+    final isOccupied = StatusUtils.isRoomOccupied(room.status);
+
+    if (isAvailable) {
+      // الانتقال مباشرة إلى شاشة إضافة حجز جديد عند النقر على غرفة شاغرة
+      _navigateToNewBooking(context, roomNumber);
+    } else if (isOccupied) {
+      // الانتقال مباشرة إلى شاشة الدفع/عرض الحجز عند النقر على غرفة محجوزة
+      await _navigateToPaymentForRoom(context, roomNumber);
+    } else {
+      // للحالات الأخرى مثل الصيانة
+      _showRoomDetailsDialog(context, room);
     }
   }
 

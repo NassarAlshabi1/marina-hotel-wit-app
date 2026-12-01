@@ -118,153 +118,160 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
               ),
             ),
           ),
-          data: (bookings) {
-            final roomsList = roomsAsync.maybeWhen(
-              data: (r) => r,
-              orElse: () => <Room>[],
-            );
-            final roomsMap = {for (final r in roomsList) r.roomNumber: r};
+          data: (bookings) => _bookingsDataView(bookings, roomsAsync),
+        ),
+      ),
+    );
+  }
 
-            final filtered = bookings.where((b) {
-              final status = b.status.toLowerCase();
-              if (status == 'مكتمل' ||
-                  status == 'completed' ||
-                  status == 'غادر' ||
-                  status == 'departed') {
-                return false;
-              }
-              return true;
-            }).toList()..sort((a, b) => b.checkinDate.compareTo(a.checkinDate));
+  /// محتوى تبويب الحجوزات عند توفر البيانات — مستخرج من build()
+  /// لتقليل تعقيدها (فروع الفلترة/العرض الفيدرالي للجداول).
+  Widget _bookingsDataView(
+    List<Booking> bookings,
+    AsyncValue<List<Room>> roomsAsync,
+  ) {
+    final roomsList = roomsAsync.maybeWhen(
+      data: (r) => r,
+      orElse: () => <Room>[],
+    );
+    final roomsMap = {for (final r in roomsList) r.roomNumber: r};
 
-            if (filtered.isEmpty) {
-              return const EmptyState(
-                title: 'لا توجد حجوزات',
-                message: 'أضف حجزاً جديداً للبدء',
-                icon: Icons.hotel_outlined,
-              );
-            }
+    final filtered = bookings.where((b) {
+      final status = b.status.toLowerCase();
+      if (status == 'مكتمل' ||
+          status == 'completed' ||
+          status == 'غادر' ||
+          status == 'departed') {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => b.checkinDate.compareTo(a.checkinDate));
 
-            return RefreshIndicator(
-              onRefresh: () async {
-                await ref.read(syncServiceProvider).runSync();
-              },
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 900;
-                  if (isWide) {
-                    return SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 1100),
-                        child: ListView.builder(
-                          scrollCacheExtent: optimizedScrollCacheExtent,
-                          addAutomaticKeepAlives: false,
-                          addRepaintBoundaries: false,
-                          shrinkWrap: true,
-                          itemCount: filtered.length + 1,
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              return _buildHeaderRow(context);
-                            }
-                            final booking = filtered[index - 1];
-                            final room = roomsMap[booking.roomNumber];
-                            final checkin = DateTime.tryParse(
-                              booking.checkinDate,
-                            );
-                            final plannedCheckout = booking.checkoutDate != null
-                                ? DateTime.tryParse(booking.checkoutDate!)
-                                : null;
-                            final actualCheckout =
-                                booking.actualCheckout != null
-                                ? DateTime.tryParse(booking.actualCheckout!)
-                                : null;
-                            final price = room?.price ?? 0;
-                            // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
-                            // عرض الليالي ينقطع عند actualCheckout المسجّل.
-                            final nights = BookingNightsDisplay.forList(
-                              status: booking.status,
-                              storedExpectedNights: booking.expectedNights,
-                              checkin: checkin,
-                              plannedCheckout: plannedCheckout,
-                              actualCheckout: actualCheckout,
-                            );
-                            final expectedNights = nights.expectedNights;
-                            final actualNights = nights.actualNights;
-                            final totalAmount = actualNights * price;
-                            return RepaintBoundary(
-                              child: _BookingRow(
-                                index: index,
-                                booking: booking,
-                                expectedNights: expectedNights,
-                                actualNights: actualNights,
-                                pricePerNight: price,
-                                totalAmount: totalAmount,
-                                currencyFmt: _currencyFmt,
-                                plannedCheckout: plannedCheckout,
-                                actualCheckout: actualCheckout,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
+    if (filtered.isEmpty) {
+      return const EmptyState(
+        title: 'لا توجد حجوزات',
+        message: 'أضف حجزاً جديداً للبدء',
+        icon: Icons.hotel_outlined,
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () async {
+        await ref.read(syncServiceProvider).runSync();
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 900;
+          if (isWide) {
+            return SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 1100),
+                child: ListView.builder(
+                  scrollCacheExtent: optimizedScrollCacheExtent,
+                  addAutomaticKeepAlives: false,
+                  addRepaintBoundaries: false,
+                  shrinkWrap: true,
+                  itemCount: filtered.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == 0) {
+                      return _buildHeaderRow(context);
+                    }
+                    final booking = filtered[index - 1];
+                    final room = roomsMap[booking.roomNumber];
+                    final checkin = DateTime.tryParse(
+                      booking.checkinDate,
                     );
-                  }
-
-                  return ListView.separated(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    scrollCacheExtent: optimizedScrollCacheExtent,
-                    addAutomaticKeepAlives: false,
-                    addRepaintBoundaries: false,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final booking = filtered[index];
-                      final room = roomsMap[booking.roomNumber];
-                      final checkin = DateTime.tryParse(booking.checkinDate);
-                      final plannedCheckout = booking.checkoutDate != null
-                          ? DateTime.tryParse(booking.checkoutDate!)
-                          : null;
-                      final actualCheckout = booking.actualCheckout != null
-                          ? DateTime.tryParse(booking.actualCheckout!)
-                          : null;
-                      final price = room?.price ?? 0;
-                      // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
-                      // عرض الليالي ينقطع عند actualCheckout المسجّل.
-                      final nights = BookingNightsDisplay.forList(
-                        status: booking.status,
-                        storedExpectedNights: booking.expectedNights,
-                        checkin: checkin,
+                    final plannedCheckout = booking.checkoutDate != null
+                        ? DateTime.tryParse(booking.checkoutDate!)
+                        : null;
+                    final actualCheckout =
+                        booking.actualCheckout != null
+                        ? DateTime.tryParse(booking.actualCheckout!)
+                        : null;
+                    final price = room?.price ?? 0;
+                    // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
+                    // عرض الليالي ينقطع عند actualCheckout المسجّل.
+                    final nights = BookingNightsDisplay.forList(
+                      status: booking.status,
+                      storedExpectedNights: booking.expectedNights,
+                      checkin: checkin,
+                      plannedCheckout: plannedCheckout,
+                      actualCheckout: actualCheckout,
+                    );
+                    final expectedNights = nights.expectedNights;
+                    final actualNights = nights.actualNights;
+                    final totalAmount = actualNights * price;
+                    return RepaintBoundary(
+                      child: _BookingRow(
+                        index: index,
+                        booking: booking,
+                        expectedNights: expectedNights,
+                        actualNights: actualNights,
+                        pricePerNight: price,
+                        totalAmount: totalAmount,
+                        currencyFmt: _currencyFmt,
                         plannedCheckout: plannedCheckout,
                         actualCheckout: actualCheckout,
-                      );
-                      final expectedNights = nights.expectedNights;
-                      final actualNights = nights.actualNights;
-                      final totalAmount = actualNights * price;
-                      return RepaintBoundary(
-                        child: _BookingRow(
-                          index: index + 1,
-                          booking: booking,
-                          expectedNights: expectedNights,
-                          actualNights: actualNights,
-                          pricePerNight: price,
-                          totalAmount: totalAmount,
-                          currencyFmt: _currencyFmt,
-                          plannedCheckout: plannedCheckout,
-                          actualCheckout: actualCheckout,
-                          compact: true,
-                        ),
-                      );
-                    },
-                  );
-                },
+                      ),
+                    );
+                  },
+                ),
               ),
             );
-          },
-        ),
+          }
+
+          return ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            scrollCacheExtent: optimizedScrollCacheExtent,
+            addAutomaticKeepAlives: false,
+            addRepaintBoundaries: false,
+            padding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            itemCount: filtered.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final booking = filtered[index];
+              final room = roomsMap[booking.roomNumber];
+              final checkin = DateTime.tryParse(booking.checkinDate);
+              final plannedCheckout = booking.checkoutDate != null
+                  ? DateTime.tryParse(booking.checkoutDate!)
+                  : null;
+              final actualCheckout = booking.actualCheckout != null
+                  ? DateTime.tryParse(booking.actualCheckout!)
+                  : null;
+              final price = room?.price ?? 0;
+              // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
+              // عرض الليالي ينقطع عند actualCheckout المسجّل.
+              final nights = BookingNightsDisplay.forList(
+                status: booking.status,
+                storedExpectedNights: booking.expectedNights,
+                checkin: checkin,
+                plannedCheckout: plannedCheckout,
+                actualCheckout: actualCheckout,
+              );
+              final expectedNights = nights.expectedNights;
+              final actualNights = nights.actualNights;
+              final totalAmount = actualNights * price;
+              return RepaintBoundary(
+                child: _BookingRow(
+                  index: index + 1,
+                  booking: booking,
+                  expectedNights: expectedNights,
+                  actualNights: actualNights,
+                  pricePerNight: price,
+                  totalAmount: totalAmount,
+                  currencyFmt: _currencyFmt,
+                  plannedCheckout: plannedCheckout,
+                  actualCheckout: actualCheckout,
+                  compact: true,
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }

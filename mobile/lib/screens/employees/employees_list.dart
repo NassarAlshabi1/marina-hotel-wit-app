@@ -678,6 +678,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     );
 
     if (confirm != true) return;
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
     try {
@@ -889,6 +890,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     if (action != 'delete') {
       return;
     }
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
     try {
@@ -1238,6 +1240,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     if (ok != true) {
       return;
     }
+    if (!mounted) return;
 
     setState(() => _isLoading = true);
     final repo = ref.read(employeesRepoProvider);

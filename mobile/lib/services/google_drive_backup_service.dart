@@ -5,7 +5,6 @@ import 'dart:math' as math;
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
-import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:http/http.dart' as http;
@@ -27,6 +26,7 @@ import 'appwrite_sync_manager.dart';
 import 'auto_backup_task.dart';
 import 'backup_serializers.dart';
 import 'google_drive_logger.dart';
+import 'google_drive_error_messages.dart';
 import 'google_drive_sign_in_manager.dart';
 import 'local_db.dart';
 import 'restore_fix_service.dart';
@@ -154,28 +154,6 @@ class GoogleDriveBackupService {
   static const String _backupFilePrefix = 'marina_hotel_backup_';
   // الصلاحيات مُعرَّفة في GoogleDriveSignInManager كنسخة موحّدة
 
-  /// تحويل رموز خطأ Google Sign-In إلى رسائل عربية واضحة
-  static String _getArabicErrorMessage(Object error) {
-    if (error is PlatformException) {
-      switch (error.code) {
-        case 'sign_in_failed':
-          if (error.message?.contains('10') ?? false) {
-            return 'خطأ في إعدادات التطبيق. تم إصلاح هذا الخطأ في التحديث الجديد.';
-          }
-          return 'فشل في تسجيل الدخول. تأكد من اتصال الإنترنت وأعد المحاولة.';
-        case 'network_error':
-          return 'خطأ في الشبكة. تحقق من اتصال الإنترنت وأعد المحاولة.';
-        case 'sign_in_canceled':
-          return 'تم إلغاء تسجيل الدخول من قبل المستخدم.';
-        case 'sign_in_required':
-          return 'مطلوب تسجيل الدخول للوصول إلى هذه الميزة.';
-        default:
-          return 'خطأ في تسجيل الدخول: ${error.code}';
-      }
-    }
-    return 'خطأ غير متوقع في تسجيل الدخول: $error';
-  }
-
   static const String _prefsLastBackupKey = 'last_backup_timestamp';
   static const String _prefsAutoBackupKey = 'auto_backup_enabled';
   static const String _prefsAutoBackupFrequencyKey = 'auto_backup_frequency';
@@ -268,7 +246,7 @@ class GoogleDriveBackupService {
 
       return account;
     } catch (e) {
-      final arabicError = _getArabicErrorMessage(e);
+      final arabicError = googleSignInArabicErrorMessage(e);
       _log('❌ خطأ في تسجيل الدخول في Google Drive: $arabicError');
       _log('❌ تفاصيل الخطأ التقنية: $e');
 
@@ -1862,10 +1840,14 @@ class GoogleDriveBackupService {
       try {
         await db.customStatement('DELETE FROM sync_checkpoints');
         _log('🧹 تم مسح sync_checkpoints بعد استعادة Drive');
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: إعداد مزامنة النسخ أفضل جهد — لا يوقف عملية النسخ.
+      }
       try {
         await db.delete(db.syncState).go();
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: إعداد مزامنة النسخ أفضل جهد — لا يوقف عملية النسخ.
+      }
 
       // مزامنة البيانات المستعادة مع Appwrite فقط عند طلبها صراحةً.
       // الاستعادة من Drive لا تغيّر Cloud افتراضياً.

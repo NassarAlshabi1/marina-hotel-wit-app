@@ -146,8 +146,10 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             : null;
       });
     } else {
+      if (!mounted) return;
       await _loadExpenseTypes();
     }
+    if (!mounted) return;
     await _fetchReport();
   }
 
@@ -167,6 +169,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             .where((t) => t != 'سحب راتب')
             .toList()
           ..sort();
+    if (!mounted) return;
     setState(() {
       _availableTypes
         ..clear()

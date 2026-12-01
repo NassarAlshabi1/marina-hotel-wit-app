@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
 
-import 'package:flutter/foundation.dart';
-
 import 'appwrite_config.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
@@ -268,7 +266,7 @@ class AppwriteCacheManager {
   /// يخفض cache فورًا عند إشارة ضغط ذاكرة من النظام.
   void handleMemoryPressure() {
     clear();
-    if (kDebugMode) {
+    if (kAppDebugMode) {
       dlog('🧹 Appwrite cache cleared due to memory pressure');
     }
   }
@@ -301,7 +299,7 @@ class AppwriteCacheManager {
     _cleanupTimer?.cancel();
     _cleanupTimer = Timer.periodic(interval, (timer) {
       final removed = clearExpired();
-      if (removed > 0 && kDebugMode) {
+      if (removed > 0 && kAppDebugMode) {
         dlog(() => '🧹 Cache cleanup: removed $removed expired entries');
       }
     });

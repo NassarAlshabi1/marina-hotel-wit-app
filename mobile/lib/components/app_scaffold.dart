@@ -50,7 +50,6 @@ class AppScaffold extends ConsumerWidget {
       data: (count) => count,
       orElse: () => 0,
     );
-    final hasUnread = unreadCount > 0;
 
     final isLightBg =
         appBarBackgroundColor != null &&
@@ -64,89 +63,9 @@ class AppScaffold extends ConsumerWidget {
           backgroundColor: appBarBackgroundColor,
           foregroundColor: isLightBg ? Colors.black87 : null,
           elevation: appBarBackgroundColor != null ? 1 : null,
-          title: subtitle != null
-              ? Column(
-                  crossAxisAlignment: titleAlign == TextAlign.end
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      textAlign: titleAlign ?? TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color:
-                            titleColor ??
-                            (isLightBg ? Colors.black : Colors.white),
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            subtitleColor ??
-                            (isLightBg ? Colors.black54 : Colors.white70),
-                      ),
-                    ),
-                  ],
-                )
-              : Text(title),
+          title: _appBarTitle(isLightBg: isLightBg),
           actions: [
-            IconButton(
-              onPressed: () async {
-                await notes.loadLibrary();
-                if (context.mounted) {
-                  unawaited(
-                    Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => notes.NotesScreen(),
-                      ),
-                    ),
-                  );
-                }
-              },
-              tooltip: 'التنبيهات',
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    hasUnread
-                        ? Icons.notifications_active
-                        : Icons.notifications_none,
-                  ),
-                  if (hasUnread)
-                    Positioned(
-                      right: -2,
-                      top: -2,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
-                        child: Text(
-                          unreadCount > 9 ? '9+' : '$unreadCount',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            _notificationsBell(context, unreadCount),
             const SyncActionButton(),
             if (actions != null) ...actions!,
           ],
@@ -155,6 +74,92 @@ class AppScaffold extends ConsumerWidget {
           child: PerformanceInspector(name: title, child: body),
         ),
         floatingActionButton: fab,
+      ),
+    );
+  }
+
+  /// عنوان الـ AppBar — مستخرج من build() لتقليل تعقيدها.
+  Widget _appBarTitle({required bool isLightBg}) {
+    if (subtitle != null) {
+      return Column(
+        crossAxisAlignment: titleAlign == TextAlign.end
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            textAlign: titleAlign ?? TextAlign.center,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: titleColor ?? (isLightBg ? Colors.black : Colors.white),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: subtitleColor ?? (isLightBg ? Colors.black54 : Colors.white70),
+            ),
+          ),
+        ],
+      );
+    }
+    return Text(title);
+  }
+
+  /// زر جرس التنبيهات مع شارة عدد غير المقروء — مستخرج من build().
+  Widget _notificationsBell(BuildContext context, int unreadCount) {
+    final hasUnread = unreadCount > 0;
+    return IconButton(
+      onPressed: () async {
+        await notes.loadLibrary();
+        if (context.mounted) {
+          unawaited(
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => notes.NotesScreen(),
+              ),
+            ),
+          );
+        }
+      },
+      tooltip: 'التنبيهات',
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(
+            hasUnread ? Icons.notifications_active : Icons.notifications_none,
+          ),
+          if (hasUnread)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(
+                  color: Colors.red,
+                  shape: BoxShape.circle,
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: 16,
+                  minHeight: 16,
+                ),
+                child: Text(
+                  unreadCount > 9 ? '9+' : '$unreadCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

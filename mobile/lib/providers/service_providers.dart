@@ -54,6 +54,11 @@ export 'backup_provider.dart' show googleDriveBackupServiceProvider;
 // إعادة تصدير diagnosticsLoggerProvider من repository_providers
 // لأنه مُعرَّف هناك بالفعل كـ ChangeNotifierProvider.
 export 'repository_providers.dart' show diagnosticsLoggerProvider;
+// ✅ إعادة تصدير مزودات المزامنة الذكية — كانت تُصدَّر سابقاً من
+// repository_providers لكن ذلك كان يسبب حلقة استيراد دائرية بين ملفات
+// الـ providers؛ هذا الملف مركز إعادة التصدير المناسب (بلا حلقات).
+export 'smart_sync_provider.dart'
+    show smartSyncManagerProvider, smartSyncStatusProvider;
 
 // ============================================================================
 // مزود خدمة التحليلات

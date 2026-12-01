@@ -14,6 +14,7 @@ import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/auto_sync_engine_providers.dart';
+import '../../providers/backup_provider.dart' show backupStatusProvider;
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
@@ -148,7 +149,9 @@ class _SettingsMaintenanceScreenState
             : (v is num)
             ? v.toInt()
             : 0;
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: قيمة إحصائية اختيارية للعرض — نستخدم 0 عند الفشل.
+      }
     }
 
     // آخر مزامنة
@@ -175,7 +178,9 @@ class _SettingsMaintenanceScreenState
       outboxCount = await ref
           .read(outboxDaoProvider)
           .countUndeliveredToPrimary();
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: عدّاد الـ Outbox اختياري للعرض.
+    }
 
     // Logs
     final logStats = ref.read(diagnosticsLoggerProvider).getStats();
@@ -187,7 +192,9 @@ class _SettingsMaintenanceScreenState
     try {
       final packageInfo = await PackageInfo.fromPlatform();
       appVersion = '${packageInfo.version}+${packageInfo.buildNumber}';
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: معلومات الحزمة غير متاحة — نستخدم الإصدار الافتراضي.
+    }
     try {
       final deviceInfo = DeviceInfoPlugin();
       if (Platform.isAndroid) {
@@ -199,7 +206,9 @@ class _SettingsMaintenanceScreenState
         deviceModel = ios.name;
         osVersion = 'iOS ${ios.systemVersion}';
       }
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: معلومات الجهاز غير متاحة — نعرض قيماً فارغة.
+    }
 
     return _SystemInfo(
       appVersion: appVersion,
@@ -1347,7 +1356,9 @@ class _SettingsMaintenanceScreenState
 
                             try {
                               await ref.read(syncGuardianProvider).restart();
-                            } catch (_) {}
+                            } catch (_) {
+                              // تجاهل متعمد: إعادة تشغيل الحارس اختيارية بعد إعادة التعيين.
+                            }
 
                             _hideLoading();
                             _showSnack(
@@ -1365,7 +1376,9 @@ class _SettingsMaintenanceScreenState
                             // ضمان إعادة فتح قاعدة البيانات حتى لو فشل الحذف.
                             try {
                               await DatabaseManager.reopen();
-                            } catch (_) {}
+                            } catch (_) {
+                              // تجاهل متعمد: إعادة فتح قاعدة البيانات أفضل جهد — العملية انتهت على أي حال.
+                            }
                           }
                         } catch (e) {
                           _showSnack(

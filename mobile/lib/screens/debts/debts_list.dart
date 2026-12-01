@@ -791,7 +791,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   Future<void> _createDebtFromBooking() async {
-    final result = await Navigator.of(context).push<bool>(
+    // ✅ التقاط الـ navigator قبل الفجوة الزمنية (async gap) — الاستخدام
+    // الأصلي لـ context هنا متزامن تماماً لكن هذا هو النمط الآمن القياسي.
+    final navigator = Navigator.of(context);
+    final result = await navigator.push<bool>(
       MaterialPageRoute<bool>(
         builder: (context) => const CreateDebtFromBookingScreen(),
       ),
@@ -972,7 +975,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       try {
         final decoded = jsonDecode(debt.note ?? '{}') as Map<String, dynamic>;
         originalNote = decoded['original_note'] as String?;
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: نص الملاحظة قد لا يكون JSON صالحاً — تبقى القيمة الأصلية فارغة.
+      }
     } else if (debt.note != null &&
         debt.note!.isNotEmpty &&
         !debt.note!.startsWith('{')) {
@@ -1425,8 +1430,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       remainingCtrl.text = CurrencyFormatter.formatAmount(remaining);
     }
 
-    totalCtrl.addListener(recalculate);
-    paidCtrl.addListener(recalculate);
+    // إعادة الحساب تتم عبر onChanged في حقلي الإجمالي والمدفوع أدناه،
+    // فلا حاجة لتسجيل addListener يدوي هنا (يستحيل نسيان removeListener).
     recalculate();
 
     try {
@@ -1528,6 +1533,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                               inputFormatters: const [
                                 englishIntegerInputFormatter,
                               ],
+                              onChanged: (_) => recalculate(),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -1546,6 +1552,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                               inputFormatters: const [
                                 englishIntegerInputFormatter,
                               ],
+                              onChanged: (_) => recalculate(),
                             ),
                           ),
                         ],
@@ -1732,8 +1739,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
         );
       }
     } finally {
-      totalCtrl.removeListener(recalculate);
-      paidCtrl.removeListener(recalculate);
       guestNameCtrl.dispose();
       checkinCtrl.dispose();
       checkoutCtrl.dispose();
@@ -1761,7 +1766,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       if (booking != null) {
         phone = booking.guestPhone;
       }
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: رقم هاتف الحجز اختياري — نتركه فارغاً إن تعذر جلبه.
+    }
 
     if (phone.isEmpty) {
       if (mounted) {

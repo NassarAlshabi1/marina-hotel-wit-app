@@ -141,7 +141,7 @@ class BackgroundSyncService {
         constraints: Constraints(
           networkType: requireNetwork
               ? NetworkType.connected
-              : NetworkType.connected,
+              : NetworkType.notRequired,
           requiresCharging: requireCharging,
         ),
         existingWorkPolicy: ExistingWorkPolicy.replace,

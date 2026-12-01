@@ -393,6 +393,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (picked == null) {
       return;
     }
+    if (!mounted) return;
     setState(() {
       _filterActive = true;
       // ✅ إصلاح: ضبط الأوقات حسب حدود اليوم الفندقي (14:01/14:00:59)

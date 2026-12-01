@@ -689,7 +689,9 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
 
   Future<void> _editBooking(BuildContext context, Booking booking) async {
     if (!_canPerformBookingAction('update')) return;
-    final result = await Navigator.of(context).push<bool>(
+    // ✅ التقاط الـ navigator قبل الفجوة الزمنية (async gap).
+    final navigator = Navigator.of(context);
+    final result = await navigator.push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BookingEditScreen(existing: booking),
       ),
@@ -1213,7 +1215,9 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
   }
 
   Future<void> _editGuest(BuildContext context, GuestInfo guest) async {
-    final result = await Navigator.of(context).push<bool>(
+    // ✅ التقاط الـ navigator قبل الفجوة الزمنية (async gap).
+    final navigator = Navigator.of(context);
+    final result = await navigator.push<bool>(
       MaterialPageRoute<bool>(builder: (_) => GuestEditScreen(guest: guest)),
     );
     if ((result ?? false) && mounted) {

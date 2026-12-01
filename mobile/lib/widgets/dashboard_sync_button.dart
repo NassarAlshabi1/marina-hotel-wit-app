@@ -480,7 +480,9 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
           errorMessage: e.toString(),
           durationMs: stopwatch.elapsedMilliseconds,
         );
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: تسجيل قياسات الأداء أفضل جهد — لا يوقف رسالة المستخدم.
+      }
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -957,10 +959,6 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       buttonColor = Colors.blue;
       buttonIcon = Icons.cloud_download;
       buttonText = 'جاري السحب...';
-    } else if (hasRemoteChanges) {
-      buttonColor = Colors.blue;
-      buttonIcon = Icons.cloud_download;
-      buttonText = 'سحب التغييرات';
     } else {
       buttonColor = Colors.blue;
       buttonIcon = Icons.cloud_download;

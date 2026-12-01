@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../utils/debug_log.dart';
 
 /// مدير الإشعارات للمزامنة التلقائية
 class SyncNotificationManager {
@@ -67,7 +68,8 @@ class SyncNotificationManager {
     } catch (error, stackTrace) {
       // فشل قناة النظام لا يجب أن يمنع المزامنة أو يحول إشعاراً اختيارياً
       // إلى crash غير ملتقط، خصوصاً في اختبارات Flutter دون platform channel.
-      debugPrint('Sync notifications unavailable: $error\\n$stackTrace');
+      // dlog: بلا تخصيص نص في وضع release (على عكس debugPrint).
+      dlog(() => 'Sync notifications unavailable: $error\n$stackTrace');
     } finally {
       _isInitialized = true;
     }
@@ -195,7 +197,9 @@ class SyncNotificationManager {
     Future<void>.delayed(const Duration(seconds: 5), () {
       try {
         overlayEntry.remove();
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: إزالة الـ overlay بعد المهلة أفضل جهد — قد تكون أُزيلت مسبقاً.
+      }
     });
 
     // اهتزاز خفيف للإشعار
@@ -323,7 +327,9 @@ class SyncNotificationManager {
     Future<void>.delayed(const Duration(seconds: 7), () {
       try {
         overlayEntry.remove();
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: إزالة الـ overlay بعد المهلة أفضل جهد — قد تكون أُزيلت مسبقاً.
+      }
     });
 
     // اهتزاز للتنبيه
@@ -496,7 +502,9 @@ class SyncNotificationManager {
     Future<void>.delayed(const Duration(seconds: 10), () {
       try {
         overlayEntry.remove();
-      } catch (_) {}
+      } catch (_) {
+        // تجاهل متعمد: إزالة الـ overlay بعد المهلة أفضل جهد — قد تكون أُزيلت مسبقاً.
+      }
     });
 
     // اهتزاز للإشعار

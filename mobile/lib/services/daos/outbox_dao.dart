@@ -7,7 +7,9 @@ import 'package:uuid/uuid.dart';
 
 import '../adapters/adapter_registry.dart';
 import '../appwrite_logger.dart';
-import '../appwrite_sync_manager.dart';
+// ✅ نستورد حامل معرّف الجهاز المستقل بدل AppwriteSyncManager
+// (كان يسبب حلقة استيراد دائرية بين الخدمات والـ DAOs).
+import '../sync_device_id_holder.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart';
@@ -1337,7 +1339,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     final tableName = _entityTableMap[entity];
     if (tableName == null) return;
 
-    final deviceId = AppwriteSyncManager.currentDeviceIdStatic;
+    final deviceId = SyncDeviceIdHolder.current;
     if (deviceId == null || deviceId.isEmpty) return;
 
     try {

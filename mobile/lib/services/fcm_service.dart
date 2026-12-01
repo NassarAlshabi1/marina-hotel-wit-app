@@ -132,14 +132,9 @@ class FcmService {
   /// الحصول على توكن FCM الحالي
   Future<String?> _getToken() async {
     try {
-      // في Android، نستخدم استراتيجية التحميل المباشر لضمان صحة التوكن
-      String? token;
-      if (Platform.isIOS) {
-        token = await _messaging.getToken();
-      } else {
-        // Android: استخدم APNs sandbox key للتطوير والتحميل المباشر للإنتاج
-        token = await _messaging.getToken();
-      }
+      // في Android، نستخدم استراتيجية التحميل المباشر لضمان صحة التوكن.
+      // في iOS يعمل التحميل المباشر أيضاً بعد تهيئة APNs.
+      final String? token = await _messaging.getToken();
       return token;
     } catch (e) {
       dlog(() => '⚠️ Failed to get FCM token: $e');

@@ -162,7 +162,9 @@ class DiagnosticsLogger extends ChangeNotifier {
         '${entry.toFormattedString()}\n',
         mode: FileMode.append,
       );
-    } catch (_) {}
+    } catch (_) {
+      // تجاهل متعمد: فشل كتابة سجل تشخيص واحد لا يجوز أن يكسر التطبيق.
+    }
   }
 
   /// ✅ إصلاح: إضافة dispose() لتنظيف المستمعين ومنع تسرب الذاكرة

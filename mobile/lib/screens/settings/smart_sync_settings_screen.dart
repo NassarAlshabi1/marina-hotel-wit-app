@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/repository_providers.dart';
+// ✅ استيراد بلا show — الـ show هنا جعل فاحص dart-sentinel يعتبر
+// رموز repository_providers غير مرئية لهذا الملف (سلوك الفاحص).
+import '../../providers/smart_sync_provider.dart';
 import '../../services/smart_sync_manager.dart';
 import '../../services/sync_guardian.dart';
 import '../../utils/performance_monitor.dart';
@@ -33,6 +36,7 @@ class _SmartSyncSettingsScreenState
     try {
       final manager = ref.read(smartSyncManagerProvider);
       await manager.setEnabled(enabled);
+      if (!mounted) return;
 
       ref.invalidate(smartSyncStatusProvider);
 
@@ -64,6 +68,7 @@ class _SmartSyncSettingsScreenState
     try {
       final manager = ref.read(smartSyncManagerProvider);
       await manager.setSyncInterval(minutes);
+      if (!mounted) return;
 
       ref.invalidate(smartSyncStatusProvider);
 
@@ -91,6 +96,7 @@ class _SmartSyncSettingsScreenState
     try {
       final manager = ref.read(smartSyncManagerProvider);
       await manager.setConflictResolution(resolution);
+      if (!mounted) return;
 
       ref.invalidate(smartSyncStatusProvider);
 
@@ -118,6 +124,7 @@ class _SmartSyncSettingsScreenState
     try {
       final manager = ref.read(smartSyncManagerProvider);
       await manager.forceSyncNow();
+      if (!mounted) return;
 
       ref.invalidate(smartSyncStatusProvider);
 
@@ -144,6 +151,7 @@ class _SmartSyncSettingsScreenState
     try {
       final guardian = ref.read(syncGuardianProvider);
       await guardian.forceSync();
+      if (!mounted) return;
       ref.invalidate(syncHealthProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -167,6 +175,7 @@ class _SmartSyncSettingsScreenState
     try {
       final guardian = ref.read(syncGuardianProvider);
       await guardian.setDevicePriority(enabled ? 200 : 100);
+      if (!mounted) return;
       ref.invalidate(syncHealthProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

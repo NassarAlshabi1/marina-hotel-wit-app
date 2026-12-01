@@ -74,6 +74,7 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
     if (confirmed != true) {
       return;
     }
+    if (!mounted) return;
 
     setState(() {
       _isFixing = true;

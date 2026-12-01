@@ -77,6 +77,7 @@ class _SchemaVerificationButtonState extends State<SchemaVerificationButton> {
 
     try {
       final results = await AppwriteSchemaVerifier.verifySchema();
+      if (!mounted) return;
 
       final missingCollections = results['missing'] as List;
       final missingAttrs = results['missingAttributes'] as Map;

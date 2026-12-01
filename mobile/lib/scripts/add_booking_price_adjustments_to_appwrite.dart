@@ -329,6 +329,8 @@ Future<void> createIndex(
       print('   ❌ Index: $indexKey (فشل: ${response.statusCode})');
     }
   } catch (e) {
-    print('   ❌ Index: $indexKey (خطأ: $e)');
+    // سكربت إداري: الخطأ في إنشاء فهرس واحد لا يوقف بقية الفهارس —
+    // نكتبه إلى stderr حتى يظهر في سجلات التشغيل دون إسقاط العملية.
+    stderr.writeln('   ❌ Index: $indexKey (خطأ: $e)');
   }
 }

@@ -213,7 +213,9 @@ class SyncSafetyLayer {
                 name: 'SyncSafety',
               );
             }
-          } catch (_) {}
+          } catch (_) {
+            // تجاهل متعمد: تشغيل فحص السلامة بعد الاستعادة أفضل جهد.
+          }
         } catch (e) {
           dlog(() => '⚠️ فشل إعادة تشغيل FOREIGN KEYS: $e');
         }

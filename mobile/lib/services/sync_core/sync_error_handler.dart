@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 enum SyncErrorType {
@@ -200,7 +199,7 @@ class SyncErrorHandler {
     if (error.context != null) {
       dlog(() => '   Context: ${error.context}');
     }
-    if (error.stackTrace != null && kDebugMode) {
+    if (error.stackTrace != null && kAppDebugMode) {
       dlog(() => '   Stack: ${error.stackTrace}');
     }
   }

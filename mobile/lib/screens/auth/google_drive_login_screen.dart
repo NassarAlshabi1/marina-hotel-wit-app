@@ -94,49 +94,58 @@ class _GoogleDriveLoginScreenState
     }
   }
 
+  /// باني حوار تأكيد تخطي تسجيل الدخول إلى Google Drive.
+  ///
+  /// طريقة مستقلة حتى تُستخدم Navigator على سياق الحوار نفسه فقط
+  /// (dialogContext) ولا تُختلط مع سياق الشاشة بعد أي await.
+  Widget _skipConfirmDialog(BuildContext dialogContext) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: const Row(
+          children: [
+            Icon(
+              Icons.warning_amber,
+              color: AppColors.warningColor,
+              size: 28,
+            ),
+            SizedBox(width: 8),
+            Text('تحذير'),
+          ],
+        ),
+        content: const Text(
+          'إذا تخطيت تسجيل الدخول إلى Google Drive:\n\n'
+          '• لن تعمل المزامنة التلقائية للبيانات\n'
+          '• لن يتم حفظ نسخ احتياطية سحابية\n'
+          '• قد تفقد بياناتك في حالة تلف الجهاز\n\n'
+          'يمكنك تسجيل الدخول لاحقاً من الإعدادات.',
+          style: TextStyle(fontSize: 15, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('العودة لتسجيل الدخول'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.warningColor,
+            ),
+            child: const Text('المتابعة بدون مزامنة'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _handleSkip() async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => Directionality(
-        textDirection: TextDirection.rtl,
-        child: AlertDialog(
-          title: const Row(
-            children: [
-              Icon(
-                Icons.warning_amber,
-                color: AppColors.warningColor,
-                size: 28,
-              ),
-              SizedBox(width: 8),
-              Text('تحذير'),
-            ],
-          ),
-          content: const Text(
-            'إذا تخطيت تسجيل الدخول إلى Google Drive:\n\n'
-            '• لن تعمل المزامنة التلقائية للبيانات\n'
-            '• لن يتم حفظ نسخ احتياطية سحابية\n'
-            '• قد تفقد بياناتك في حالة تلف الجهاز\n\n'
-            'يمكنك تسجيل الدخول لاحقاً من الإعدادات.',
-            style: TextStyle(fontSize: 15, height: 1.5),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('العودة لتسجيل الدخول'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.warningColor,
-              ),
-              child: const Text('المتابعة بدون مزامنة'),
-            ),
-          ],
-        ),
-      ),
+      builder: _skipConfirmDialog,
     );
 
     if (!(confirmed ?? false) || _isSkipping) return;
+    if (!mounted) return;
 
     setState(() {
       _isSkipping = true;
