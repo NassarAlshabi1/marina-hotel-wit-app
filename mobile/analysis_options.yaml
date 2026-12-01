@@ -16,7 +16,6 @@ analyzer:
     unused_element: warning
     unused_field: warning
     unused_local_variable: warning
-    unused_parameter: warning
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"
