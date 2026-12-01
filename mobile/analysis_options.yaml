@@ -8,6 +8,12 @@ analyzer:
     strict-casts: true
     strict-inference: true
     strict-raw-types: true
+  errors:
+    missing_required_param: error
+    missing_return: error
+    unused_import: error
+    dead_code: warning
+    unused_local_variable: warning
   exclude:
     - "**/*.g.dart"
     - "**/*.freezed.dart"

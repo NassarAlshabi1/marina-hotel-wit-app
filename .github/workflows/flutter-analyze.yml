@@ -1,0 +1,86 @@
+name: Flutter Analyze
+
+on:
+  push:
+    branches:
+      - main
+      - marina
+      - refactor/clean-v2
+      - refactor/performance-fixes-v2
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/flutter-analyze.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/flutter-analyze.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-analyze-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Flutter Analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter 3.44.6
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-${{ hashFiles('**/pubspec.lock') }}
+
+      - name: Show tool versions
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Run Flutter analyzer
+        id: analyze
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --fatal-infos 2>&1 | tee flutter-analyze.log
+
+      - name: Add analyzer summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '## Flutter Analyze'
+            echo ''
+            echo "- Flutter: 3.44.6"
+            echo "- Branch/ref: \`${GITHUB_REF_NAME}\`"
+            echo "- Result: \`${{ steps.analyze.outcome }}\`"
+            echo ''
+            echo '### Output (last 80 lines)'
+            echo '```text'
+            tail -80 flutter-analyze.log 2>/dev/null || echo 'لم يتم إنشاء ملف نتيجة التحليل.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload analyzer log
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: flutter-analyze-log-${{ github.run_id }}
+          path: mobile/flutter-analyze.log
+          if-no-files-found: warn
+          retention-days: 14
