@@ -73,7 +73,7 @@ class AppwriteNetworkHelper {
   ///
   /// الـ exception المُرمي يحمل نوع 'circuit_breaker_active' حتى يتمكن
   /// withRetry من تمييزه عن 429 الحقيقي من السيرفر.
-  Future<void> _acquireRequestSlot() async {
+  Future<void> _acquireRequestSlot() {
     // ✅ إصلاح (2026-07-11 hotfix): استخدم lock لمنع race conditions
     // عندما threads متعددة تحاول اكتساب slot في وقت واحد.
     return _breakerLock.synchronize(() async {
@@ -366,7 +366,7 @@ class AppwriteNetworkHelper {
     Duration? timeout,
     String? operationName,
     bool suppressErrorLog = false,
-  }) async {
+  }) {
     return withRetry(
       operation: () => withTimeout(
         operation: operation,

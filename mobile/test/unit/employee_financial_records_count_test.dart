@@ -63,7 +63,7 @@ void main() {
     Employee emp, {
     bool byUuidOnly = false,
     String? uuid,
-  }) async {
+  }) {
     return db
         .into(db.expenses)
         .insert(
@@ -89,7 +89,7 @@ void main() {
     Employee emp, {
     int? expenseId,
     String? uuid,
-  }) async {
+  }) {
     return db
         .into(db.salaryWithdrawals)
         .insert(

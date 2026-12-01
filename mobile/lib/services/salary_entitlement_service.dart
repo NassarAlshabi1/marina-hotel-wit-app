@@ -958,7 +958,7 @@ class SalaryEntitlementService {
   Future<List<SalaryCarryOverLog>> _getCarryOverLogsForCycle(
     Employee employee,
     DateTime cycleStart,
-  ) async {
+  ) {
     final startStr = _formatDate(cycleStart);
     final employeeUuid = employee.localUuid.trim();
     return (_db.select(_db.salaryCarryOverLogs)

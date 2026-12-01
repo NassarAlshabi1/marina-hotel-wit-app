@@ -22,7 +22,7 @@ void main() {
     late AppDatabase database;
     late RestoreFixService service;
 
-    setUp(() async {
+    setUp(() {
       database = AppDatabase.forTesting(NativeDatabase.memory());
       service = RestoreFixService(database);
     });
@@ -324,7 +324,7 @@ void main() {
     late AppDatabase database;
     late DeltaSyncService deltaService;
 
-    setUp(() async {
+    setUp(() {
       database = AppDatabase.forTesting(NativeDatabase.memory());
       deltaService = DeltaSyncService(database);
     });

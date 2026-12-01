@@ -65,7 +65,7 @@ class _GoogleDriveLogsScreenState extends ConsumerState<GoogleDriveLogsScreen> {
       actions: [
         PopupMenuButton<String>(
           icon: const Icon(Icons.more_vert),
-          onSelected: (value) async {
+          onSelected: (value) {
             switch (value) {
               case 'export':
                 unawaited(_exportLogs());

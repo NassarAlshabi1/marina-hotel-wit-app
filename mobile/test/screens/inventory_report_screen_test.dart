@@ -72,7 +72,7 @@ class InventoryRepositoryForTest {
     required String category,
     required int initialQuantity,
     required int minimumQuantity,
-  }) async {
+  }) {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     return db
         .into(db.inventoryItems)

@@ -493,6 +493,6 @@ final nightAuditServiceProvider = Provider<NightAuditService>((ref) {
 final isDayClosedProvider = FutureProvider.family<bool, String?>((
   ref,
   hotelDayKey,
-) async {
+) {
   return NightAuditService.instance.isDayClosed(hotelDayKey);
 });

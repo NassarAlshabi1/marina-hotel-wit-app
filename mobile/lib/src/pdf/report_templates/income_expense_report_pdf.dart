@@ -173,7 +173,7 @@ class IncomeExpenseReportPdf {
         buildContent: (fonts) => _buildContent(fonts, data),
       ),
     );
-    await Printing.layoutPdf(onLayout: (format) async => doc.save());
+    await Printing.layoutPdf(onLayout: (format) => doc.save());
   }
 
   /// حفظ التقرير العام كملف داخل مجلد مستندات التطبيق، ويعيد مسار الملف.

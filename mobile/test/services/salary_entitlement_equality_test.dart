@@ -43,7 +43,7 @@ void main() {
 
   /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط (اليوم 1 من الشهر)
   /// → إجمالي الاستحقاق = 12 × 1000 = 12000 بشكل حتمي.
-  Future<int> createEmployee() async {
+  Future<int> createEmployee() {
     final now = DateTime.now();
     final hire = DateTime(now.year - 1, now.month, 1);
     final hireStr = '${hire.year}-${padded(hire.month)}-01';

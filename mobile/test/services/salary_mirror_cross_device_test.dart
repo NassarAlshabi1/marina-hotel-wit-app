@@ -36,7 +36,7 @@ void main() {
   String padded(int n) => n.toString().padLeft(2, '0');
 
   /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط → استحقاق 12000 حتمي.
-  Future<int> createEmployee() async {
+  Future<int> createEmployee() {
     final now = DateTime.now();
     final hire = DateTime(now.year - 1, now.month, 1);
     final hireStr = '${hire.year}-${padded(hire.month)}-01';

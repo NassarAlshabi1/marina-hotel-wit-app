@@ -256,7 +256,7 @@ void main() {
   //  4. Conflict Resolution — LWW على 100 سجل
   // ═══════════════════════════════════════════════════════════════════════════
   group('⚖️ Conflict Resolution (LWW, 100 records)', () {
-    test('LWW resolution لـ 100 سجل خلال < 50ms', () async {
+    test('LWW resolution لـ 100 سجل خلال < 50ms', () {
       // محاكاة 100 سجل مع conflict (localTs vs remoteTs)
       final conflicts = List.generate(
         100,

@@ -30,7 +30,7 @@ class _FinancialIntegrityReportScreenState
     _reportFuture = _load();
   }
 
-  Future<FinancialIntegrityReport> _load() async {
+  Future<FinancialIntegrityReport> _load() {
     final db = ref.read(databaseProvider);
     return FinancialIntegrityRepository(db).build();
   }

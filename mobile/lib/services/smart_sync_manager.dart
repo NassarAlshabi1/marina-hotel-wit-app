@@ -247,7 +247,7 @@ class SmartSyncManager {
   /// المسار الأصلي لفحص واستيراد النسخ — مجمّد بقرار منتج، للمراجعة فقط.
   // ignore: unused_element
   Future<void> _performSyncCheckLegacy() async {
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_isSyncing || _backupService == null || !_backupService!.isSignedIn) {
         return false;
       }
@@ -295,7 +295,7 @@ class SmartSyncManager {
     } catch (e) {
       _log('❌ خطأ في فحص المزامنة: $e');
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -875,7 +875,7 @@ class SmartSyncManager {
       retries++;
     }
 
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_isSyncing) {
         _log('⚠️ تخطي الرفع - المزامنة جارية لفترة طويلة');
         return false;
@@ -922,7 +922,7 @@ class SmartSyncManager {
       _log('❌ خطأ في رفع التغييرات: $e');
       return false;
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -941,7 +941,7 @@ class SmartSyncManager {
       return false;
     }
 
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_backupService == null || !_backupService!.isSignedIn) {
         return false;
       }
@@ -1024,7 +1024,7 @@ class SmartSyncManager {
       _log('❌ خطأ في سحب التغييرات: $e');
       return false;
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }

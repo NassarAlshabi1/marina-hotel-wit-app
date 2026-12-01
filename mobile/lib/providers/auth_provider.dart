@@ -415,7 +415,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String? newUserType,
     List<String>? newPermissions,
     bool? active,
-  }) async {
+  }) {
     _requireAdmin();
     return _store.updateCloudUser(
       username: username,
@@ -435,7 +435,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     String? newFullName,
     String? newUserType,
     List<String>? newPermissions,
-  }) async {
+  }) {
     _requireAdmin();
     return _store.updateLocalUser(
       username: username,
@@ -447,7 +447,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// حذف مستخدم محلي مخصص
-  Future<bool> deleteLocalUser({required String username}) async {
+  Future<bool> deleteLocalUser({required String username}) {
     _requireAdmin();
     return _store.deleteLocalUser(username);
   }
@@ -456,7 +456,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<bool> deleteCloudUser({
     required String docId,
     String? username,
-  }) async {
+  }) {
     _requireAdmin();
     if (username != null && username == state.currentUser?.username) {
       throw StateError('لا يمكن حذف الحساب المستخدم حالياً');

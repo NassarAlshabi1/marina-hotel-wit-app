@@ -364,7 +364,7 @@ class SyncPerformanceOptimizer {
   }
 
   /// التحقق من تفعيل WiFi Only
-  Future<bool> isWifiOnlyEnabled() async {
+  Future<bool> isWifiOnlyEnabled() {
     return _isWifiOnlyEnabled();
   }
 

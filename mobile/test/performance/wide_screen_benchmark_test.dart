@@ -217,7 +217,7 @@ Widget _buildTestWidget({
         (ref) => Stream.value(const <Expense>[]),
       ),
       // ✅ appVersionProvider يستدعي PackageInfo.fromPlatform (يفشل في test):
-      appVersionProvider.overrideWith((ref) async => '1.0.0+1'),
+      appVersionProvider.overrideWith((ref) => '1.0.0+1'),
       ...extraOverrides,
     ],
     child: MaterialApp(home: child),

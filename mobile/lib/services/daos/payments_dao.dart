@@ -96,7 +96,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(payments);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -210,7 +210,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     String date, {
     bool includeDeleted = false,
     bool includeVoided = false,
-  }) async {
+  }) {
     final q = select(payments);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -315,7 +315,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     bool includeVoided = false,
     String? revenueType,
-  }) async {
+  }) {
     final q = select(payments);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -424,7 +424,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     int id,
     PaymentsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -466,7 +466,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     bool originIsServer = false,
     String? deletedByDevice,
     String? deletedByName,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);

@@ -452,7 +452,7 @@ void main() {
     late AppDatabase db;
     const mapper = PayloadMapper();
 
-    setUp(() async {
+    setUp(() {
       db = AppDatabase.forTesting(NativeDatabase.memory());
     });
 

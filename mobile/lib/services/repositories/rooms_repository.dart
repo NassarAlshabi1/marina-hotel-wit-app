@@ -186,7 +186,7 @@ class RoomsRepository {
     }
   }
 
-  Future<int> updateStatus(int id, String status) async {
+  Future<int> updateStatus(int id, String status) {
     return update(id, status: status);
   }
 
@@ -215,7 +215,7 @@ class RoomsRepository {
   }
 
   /// الحصول على إجمالي عدد السجلات
-  Future<int> getRecordCount() async {
+  Future<int> getRecordCount() {
     return dao.getRecordCount();
   }
 

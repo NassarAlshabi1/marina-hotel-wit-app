@@ -27,7 +27,7 @@ class LayeredCacheService {
   static final _memoryAccessOrder = <String>[]; // LRU
 
   // ─── Tier 2: Disk Cache (SharedPreferences) ───
-  static Future<SharedPreferences> get _prefs async {
+  static Future<SharedPreferences> get _prefs {
     return SharedPreferences.getInstance();
   }
 
@@ -188,7 +188,7 @@ extension PaginatedCache on LayeredCacheService {
     Future<List<T>> Function(int page) fetcher, {
     int pageSize = 50,
     Duration? ttl,
-  }) async {
+  }) {
     final pageKey = '${baseKey}_page_1'; // Simplifed to first page
     return LayeredCacheService.get<List<T>>(
       pageKey,

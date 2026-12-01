@@ -22,7 +22,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(rooms);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -71,7 +71,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
   Future<String> insertOne(
     RoomsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uu = data.localUuid.present ? data.localUuid.value : IdGen.uuid();
@@ -103,7 +103,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     int id,
     RoomsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -141,7 +141,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     String roomNumber,
     RoomsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByNumber(roomNumber);
@@ -178,7 +178,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
   Future<int> softDelete(
     String roomNumber, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByNumber(roomNumber);

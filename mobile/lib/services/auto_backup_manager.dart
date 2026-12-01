@@ -452,7 +452,7 @@ class AutoBackupManager {
     dlog(() => '🔧 عدد النسخ القصوى: $count');
   }
 
-  Future<int> getMaxBackupCount() async {
+  Future<int> getMaxBackupCount() {
     return _getMaxBackupCount();
   }
 
@@ -467,7 +467,7 @@ class AutoBackupManager {
     dlog(() => '🔧 فترة الاحتفاظ: $days يوماً');
   }
 
-  Future<int> getRetentionDays() async {
+  Future<int> getRetentionDays() {
     return _getRetentionDays();
   }
 

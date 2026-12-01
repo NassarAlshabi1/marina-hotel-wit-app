@@ -335,7 +335,7 @@ class SecondaryAppwriteService {
       String id, {
       bool suppressErrorLog = false,
       bool probe = false,
-    }) async {
+    }) {
       return _networkHelper.withRetryAndTimeout(
         operation: () =>
             // ignore: deprecated_member_use
@@ -352,7 +352,7 @@ class SecondaryAppwriteService {
       );
     }
 
-    Future<models.Document> doCreate() async {
+    Future<models.Document> doCreate() {
       return _networkHelper.withRetryAndTimeout(
         // ignore: deprecated_member_use
         operation: () => _databases!.createDocument(

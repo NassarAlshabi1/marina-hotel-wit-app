@@ -16,7 +16,7 @@ void main() {
     outbox = OutboxDao(db, AdapterRegistry.testing(db));
   });
 
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   test('app_users permission updates are queued and coalesced', () async {
     const docId = 'user_ali';

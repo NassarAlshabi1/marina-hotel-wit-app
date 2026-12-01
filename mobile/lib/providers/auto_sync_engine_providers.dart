@@ -32,21 +32,21 @@ final conflictResolverProvider = Provider<GoogleDriveConflictResolver>((ref) {
 
 final autoSyncEngineStatusProvider = FutureProvider<Map<String, dynamic>>((
   ref,
-) async {
+) {
   final engine = ref.watch(autoSyncEngineProvider);
   return engine.getEngineStatus();
 });
 
 final conflictStatisticsProvider = FutureProvider<Map<String, dynamic>>((
   ref,
-) async {
+) {
   final resolver = ref.watch(conflictResolverProvider);
   return resolver.getConflictStatistics();
 });
 
 final conflictHistoryProvider = FutureProvider<List<Map<String, dynamic>>>((
   ref,
-) async {
+) {
   final resolver = ref.watch(conflictResolverProvider);
   return resolver.getConflictHistory(limit: 50);
 });

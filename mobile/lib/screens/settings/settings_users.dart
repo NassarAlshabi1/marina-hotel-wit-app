@@ -713,7 +713,7 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
                   TextButton.icon(
                     onPressed: deleteRequested
                         ? null
-                        : () async {
+                        : () {
                             setDialog(() => deleteRequested = true);
                           },
                     icon: const Icon(Icons.delete, color: Colors.red),

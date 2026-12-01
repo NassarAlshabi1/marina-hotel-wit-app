@@ -383,7 +383,7 @@ class GoogleDriveUnifiedSyncCoordinator {
       level: LogLevel.debug,
     );
 
-    _debounceTimer = Timer(Duration(seconds: effectiveDebounce), () async {
+    _debounceTimer = Timer(Duration(seconds: effectiveDebounce), () {
       if (_hasPendingChanges) {
         _log('✅ Starting sync for $_pendingChangesCount changes');
         unawaited(_triggerSync());
@@ -491,7 +491,7 @@ class GoogleDriveUnifiedSyncCoordinator {
       );
     }
 
-    final canStartResult = await SyncLocks.mainSyncLock.synchronized(() async {
+    final canStartResult = await SyncLocks.mainSyncLock.synchronized(() {
       if (!_isInitialized) {
         return _PerformSyncNotInitialized();
       }
@@ -675,7 +675,7 @@ class GoogleDriveUnifiedSyncCoordinator {
       _syncResultController.add(result);
       return result;
     } finally {
-      await SyncLocks.mainSyncLock.synchronized(() async {
+      await SyncLocks.mainSyncLock.synchronized(() {
         _isSyncing = false;
         _syncStartTime = null;
         _currentPhase = SyncPhase.idle;

@@ -47,7 +47,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
     String shiftType = 'all',
     String? expiresAt,
     bool originIsServer = false,
-  }) async {
+  }) {
     return transaction(() async {
       final now = Time.nowEpoch();
       final uuid = IdGen.uuid();
@@ -102,7 +102,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
     String? expiresAt,
     bool originIsServer = false,
     int? serverLastModified,
-  }) async {
+  }) {
     return transaction(() async {
       final existing = await (select(
         shiftNotes,
@@ -173,7 +173,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
     int id, {
     bool originIsServer = false,
     int? serverLastModified,
-  }) async {
+  }) {
     return transaction(() async {
       final existing = await (select(
         shiftNotes,
@@ -221,7 +221,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
     int id, {
     bool originIsServer = false,
     int? serverLastModified,
-  }) async {
+  }) {
     return transaction(() async {
       final existing = await (select(
         shiftNotes,
@@ -265,7 +265,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
   }
 
   // حذف ملاحظة
-  Future<bool> deleteNote(int id, {bool originIsServer = false}) async {
+  Future<bool> deleteNote(int id, {bool originIsServer = false}) {
     return transaction(() async {
       final existing = await (select(
         shiftNotes,

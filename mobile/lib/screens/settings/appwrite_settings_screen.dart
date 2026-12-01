@@ -1173,12 +1173,9 @@ class _AppwriteSettingsScreenState
       final syncManager = ref.read(ap.appwriteSyncManagerProvider);
       final result = await syncManager.sync();
 
-      // ✅ إصلاح الحجوزات يتم فقط عبر Google Drive Backup — لا عبر Appwrite
-      // if (result.isSuccess && result.recordsPulled > 0) {
-      //   final fixService = RestoreFixService(DatabaseManager.instance);
-      //   final fixReport = await fixService.runAutoFixAfterRestore();
-      //   dlog(() => //     'Auto-fix after sync: ${fixReport.bookingsFixed} bookings fixed');
-      // }
+      // ✅ إصلاح الحجوزات بعد المزامنة يتم فقط عبر Google Drive Backup —
+      // لا عبر Appwrite (كود الإصلاح التلقائي القديم حُذف بتاريخ 2026-12-01
+      // لأن المسؤولية انتقلت لخدمة Google Drive Backup).
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

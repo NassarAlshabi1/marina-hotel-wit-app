@@ -911,7 +911,7 @@ void main() {
           );
     }
 
-    Future<Expense> expenseByUuid(String uuid) async {
+    Future<Expense> expenseByUuid(String uuid) {
       final stmt = db.select(db.expenses)
         ..where((t) => t.localUuid.equals(uuid));
       return stmt.getSingle();

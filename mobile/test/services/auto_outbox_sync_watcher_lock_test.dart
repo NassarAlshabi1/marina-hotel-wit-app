@@ -20,7 +20,7 @@ void main() {
   late AppDatabase database;
   final watcher = AutoOutboxSyncWatcher.instance;
 
-  setUp(() async {
+  setUp(() {
     originalPlatform = ConnectivityPlatform.instance;
     fakePlatform = FakeConnectivityPlatform()
       ..current = const [ConnectivityResult.wifi];
@@ -57,7 +57,7 @@ void main() {
     'pushNow releases SyncGuard after a failed push and can retry',
     () async {
       var failedCalls = 0;
-      AutoOutboxSyncWatcher.pushFunction = () async {
+      AutoOutboxSyncWatcher.pushFunction = () {
         failedCalls++;
         throw StateError('simulated push failure');
       };

@@ -943,7 +943,7 @@ class BookingPriceAdjustmentService {
 
   Future<List<BookingPriceAdjustment>> getActiveAdjustments(
     String bookingLocalUuid,
-  ) async {
+  ) {
     return (db.select(db.bookingPriceAdjustments)
           ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
           ..where((a) => a.isActive.equals(true))
@@ -954,7 +954,7 @@ class BookingPriceAdjustmentService {
 
   Future<List<BookingPriceAdjustment>> getAllAdjustments(
     String bookingLocalUuid,
-  ) async {
+  ) {
     return (db.select(db.bookingPriceAdjustments)
           ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
           ..where((a) => a.deletedAt.isNull())

@@ -23,7 +23,7 @@ void main() {
     resolver = IdResolver(db);
   });
 
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   Future<Employee> insertEmployee({
     required String localUuid,

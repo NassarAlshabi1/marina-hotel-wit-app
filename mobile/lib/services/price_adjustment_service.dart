@@ -192,7 +192,7 @@ class PriceAdjustmentService {
     );
   }
 
-  Future<List<Booking>> _getActiveBookingsForRoom(String roomNumber) async {
+  Future<List<Booking>> _getActiveBookingsForRoom(String roomNumber) {
     final activeStatuses = [
       'مؤكد',
       'confirmed',
@@ -244,7 +244,7 @@ class PriceAdjustmentService {
         );
   }
 
-  Future<List<PriceAdjustment>> getAdjustmentsForRoom(String roomUuid) async {
+  Future<List<PriceAdjustment>> getAdjustmentsForRoom(String roomUuid) {
     return (db.select(db.priceAdjustments)
           ..where((p) => p.targetType.equals('room'))
           ..where((p) => p.targetUuid.equals(roomUuid))
@@ -255,7 +255,7 @@ class PriceAdjustmentService {
   Future<List<PriceAdjustment>> getAdjustmentsInDateRange(
     String startDate,
     String endDate,
-  ) async {
+  ) {
     return (db.select(db.priceAdjustments)
           ..where((p) => p.hotelDayKey.isBiggerOrEqualValue(startDate))
           ..where((p) => p.hotelDayKey.isSmallerOrEqualValue(endDate))

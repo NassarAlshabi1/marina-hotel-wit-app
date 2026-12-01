@@ -81,7 +81,7 @@ class EnhancedBookingCalculationService {
   Future<List<NightlyBreakdown>> calculateNightlyBreakdown(
     Booking booking, {
     DateTime? now,
-  }) async {
+  }) {
     final context = _resolveDateRange(booking, now ?? DateTime.now());
     return _buildNightlyBreakdown(booking, context: context);
   }

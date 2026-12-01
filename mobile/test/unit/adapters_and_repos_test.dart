@@ -27,7 +27,7 @@ void main() {
   Future<int> insertEmployee({
     String uuid = 'emp-1',
     String name = 'أحمد',
-  }) async {
+  }) {
     return db
         .into(db.employees)
         .insert(

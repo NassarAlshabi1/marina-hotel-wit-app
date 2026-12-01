@@ -9,7 +9,7 @@ final smartSyncManagerProvider = Provider<SmartSyncManager>((ref) {
 
 /// Provider لحالة المزامنة الذكية
 final smartSyncStatusProvider =
-    FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+    FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
       final manager = ref.watch(smartSyncManagerProvider);
 
       // استمع لتغييرات حالة تسجيل الدخول في Google Drive

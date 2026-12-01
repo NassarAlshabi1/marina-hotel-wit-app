@@ -107,7 +107,7 @@ void main() {
   group('🔄 Checkout Flow Integration', () {
     test('إنشاء حجز → دفع → تسجيل مغادرة → تحرير غرفة', () async {
       final db = await _seedFullDatabase();
-      addTearDown(() async => db.close());
+      addTearDown(db.close);
 
       final outboxDao = OutboxDao(db);
       final bookingsDao = BookingsDao(db, outboxDao);
@@ -169,7 +169,7 @@ void main() {
   group('📡 Sync Flow Integration', () {
     test('إضافة مصروف → outbox entry → takeBatch → markCompleted', () async {
       final db = await _seedFullDatabase();
-      addTearDown(() async => db.close());
+      addTearDown(db.close);
 
       final adapters = AdapterRegistry.testing(db);
       final outboxDao = OutboxDao(db, adapters);
@@ -221,7 +221,7 @@ void main() {
   group('📄 PDF Export Flow Integration', () {
     test('توليد PDF من بيانات حجوزات حقيقية', () async {
       final db = await _seedFullDatabase();
-      addTearDown(() async => db.close());
+      addTearDown(db.close);
 
       final bookingsDao = BookingsDao(db, OutboxDao(db));
 
@@ -261,7 +261,7 @@ void main() {
   group('🔗 E2E CRUD + Sync Flow', () {
     test('إنشاء مصروف → تعديله → حذفه → كل عملية تُنشئ outbox', () async {
       final db = await _seedFullDatabase();
-      addTearDown(() async => db.close());
+      addTearDown(db.close);
       final adapters = AdapterRegistry.testing(db);
       final outboxDao = OutboxDao(db, adapters);
       final expensesDao = ExpensesDao(db, outboxDao, adapters);

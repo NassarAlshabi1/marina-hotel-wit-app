@@ -110,7 +110,7 @@ models.Document _nightDoc(int i) {
   );
 }
 
-Future<int> _countNights(AppDatabase db) async =>
+Future<int> _countNights(AppDatabase db) =>
     db.bookingNights.count().getSingle();
 
 void _writeMetricsFile(String body) {

@@ -459,7 +459,7 @@ void main() {
   group('C5 — طبقة السحب: الحقول المالية المخبأة لا تعبر الأجهزة', () {
     test(
       'BookingsAdapter.fromJson (appwrite) يتجاهل الخزائن المالية',
-      () async {
+      () {
         final adapter = BookingsAdapter(IdResolver(db));
         // حمولة بعيدة كما تصل من Appwrite لجهاز آخر بعد المغادرة.
         final json = <String, dynamic>{

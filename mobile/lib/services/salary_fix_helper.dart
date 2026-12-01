@@ -101,7 +101,7 @@ class SalaryFixHelper {
   /// - تحديث بيانات الربط عبر مسار DAO الموحّد.
   /// - وسم الكتابة كمستمدة من الخادم لمنع Outbox.
   /// - توافق الحقول مع camelCase في Appwrite Cloud.
-  Future<int> _fixOrphanSalaryExpenses() async {
+  Future<int> _fixOrphanSalaryExpenses() {
     return fixOrphanSalaryExpensesForTest();
   }
 

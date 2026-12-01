@@ -196,7 +196,7 @@ class Receipt {
       ),
     );
 
-    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    await Printing.layoutPdf(onLayout: (format) => pdf.save());
   }
 
   pw.Widget _buildReceiptContent(ArabicPdfFonts fonts, pw.ImageProvider? logo) {
@@ -655,7 +655,7 @@ class Invoice {
       ),
     );
 
-    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    await Printing.layoutPdf(onLayout: (format) => pdf.save());
   }
 
   /// ✅ توليد PDF وإرجاع bytes (للمشاركة عبر واتساب)

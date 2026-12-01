@@ -14,7 +14,7 @@ mixin OptimisticLockDaoMixin<T extends Table, D extends DataClass>
     String localUuid,
     UpdateCompanion<D> companion,
     int expectedVersion,
-  ) async {
+  ) {
     return transaction(() async {
       final existing = await (select(
         optimisticTable,
@@ -62,7 +62,7 @@ mixin OptimisticLockDaoMixin<T extends Table, D extends DataClass>
     });
   }
 
-  Future<D?> getByUuid(String uuid) async {
+  Future<D?> getByUuid(String uuid) {
     return (select(
       optimisticTable,
     )..where((_) => optimisticLocalUuid.equals(uuid))).getSingleOrNull();

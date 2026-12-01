@@ -61,7 +61,7 @@ void main() {
       final attempted = Completer<void>();
       await realtime.initialize(
         deviceId: 'test-device',
-        deltaPull: () async {
+        deltaPull: () {
           attempted.complete();
           throw StateError('offline');
         },

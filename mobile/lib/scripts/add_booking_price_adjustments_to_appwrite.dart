@@ -94,26 +94,25 @@ Future<void> main(List<String> args) async {
   }
 
   if (apiKey == null || apiKey.isEmpty) {
-    print('❌ خطأ: API Key مطلوب');
-    print('\nللحصول على API Key:');
-    print('1. افتح https://cloud.appwrite.io/console');
-    print('2. اختر المشروع → Settings → API Keys');
     print(
-      '3. أنشئ API Key جديد مع صلاحيات: databases.write, collections.write',
-    );
-    print('\nثم شغل الأمر:');
-    print(
+      '❌ خطأ: API Key مطلوب\n'
+      '\nللحصول على API Key:\n'
+      '1. افتح https://cloud.appwrite.io/console\n'
+      '2. اختر المشروع → Settings → API Keys\n'
+      '3. أنشئ API Key جديد مع صلاحيات: databases.write, collections.write\n'
       'dart run lib/scripts/add_booking_price_adjustments_to_appwrite.dart <API_KEY>',
     );
     exit(1);
   }
 
-  print('\n📊 المعلومات:');
-  print('Endpoint: $endpoint');
-  print('Project ID: $projectId');
-  print('Database ID: $databaseId');
-  print('Collection ID: $collectionId');
-  print('\n');
+  print(
+    '\n📊 المعلومات:\n'
+    'Endpoint: $endpoint\n'
+    'Project ID: $projectId\n'
+    'Database ID: $databaseId\n'
+    'Collection ID: $collectionId\n'
+    '\n',
+  );
 
   final client = http.Client();
 
@@ -180,16 +179,18 @@ Future<void> main(List<String> args) async {
       'key',
     );
 
-    print('\n═══════════════════════════════════════════════════════════');
-    print('📊 النتائج:');
-    print('   ✅ حقول ناجحة: $successCount');
-    print('   ℹ️ حقول موجودة: $skipCount');
-    print('   ❌ حقول فاشلة: $failCount');
-    print('\n✅ اكتمل التحديث!');
-    print('\nملاحظات:');
-    print('• الحقول قد تحتاج بضع ثوانٍ لتكون جاهزة (Indexing)');
-    print('• تحقق من Appwrite Console للتأكد');
-    print('• يمكنك الآن استخدام التطبيق بشكل طبيعي');
+    print(
+      '\n═══════════════════════════════════════════════════════════\n'
+      '📊 النتائج:\n'
+      '   ✅ حقول ناجحة: $successCount\n'
+      '   ℹ️ حقول موجودة: $skipCount\n'
+      '   ❌ حقول فاشلة: $failCount\n'
+      '\n✅ اكتمل التحديث!\n'
+      '\nملاحظات:\n'
+      '• الحقول قد تحتاج بضع ثوانٍ لتكون جاهزة (Indexing)\n'
+      '• تحقق من Appwrite Console للتأكد\n'
+      '• يمكنك الآن استخدام التطبيق بشكل طبيعي',
+    );
   } catch (e) {
     print('\n❌ خطأ: $e');
     exit(1);

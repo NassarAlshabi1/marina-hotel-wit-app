@@ -273,7 +273,7 @@ class PaymentVoidService {
   }
 
   /// جلب سجل الإلغاء لدفعة معينة
-  Future<PaymentVoid?> getVoidForPayment(String paymentUuid) async {
+  Future<PaymentVoid?> getVoidForPayment(String paymentUuid) {
     return (_db.select(_db.paymentVoids)
           ..where((t) => t.originalPaymentUuid.equals(paymentUuid))
           ..limit(1))
@@ -281,7 +281,7 @@ class PaymentVoidService {
   }
 
   /// جلب كل عمليات الإلغاء في يوم فندقي معين
-  Future<List<PaymentVoid>> getVoidsForHotelDay(String hotelDayKey) async {
+  Future<List<PaymentVoid>> getVoidsForHotelDay(String hotelDayKey) {
     return (_db.select(_db.paymentVoids)
           ..where((t) => t.hotelDayKey.equals(hotelDayKey))
           ..where((t) => t.deletedAt.isNull())

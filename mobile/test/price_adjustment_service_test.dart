@@ -36,7 +36,7 @@ void main() {
   late AppDatabase db;
   late PriceAdjustmentService service;
 
-  setUp(() async {
+  setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     service = PriceAdjustmentService(db);
   });

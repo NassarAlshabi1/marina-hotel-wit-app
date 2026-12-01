@@ -406,7 +406,7 @@ class BookingsRepository {
   }
 
   /// الحصول على إجمالي عدد السجلات
-  Future<int> getRecordCount() async {
+  Future<int> getRecordCount() {
     return dao.getRecordCount();
   }
 
@@ -513,7 +513,7 @@ class BookingsRepository {
   }
 
   /// الحصول على أي حجز نشط للغرفة (التحقق من جميع حالات الحجز النشط)
-  Future<Booking?> getActiveBookingForRoom(String roomNumber) async {
+  Future<Booking?> getActiveBookingForRoom(String roomNumber) {
     return (db.select(db.bookings)
           ..where((b) => b.roomNumber.equals(roomNumber))
           ..where((b) => b.deletedAt.isNull())

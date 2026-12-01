@@ -327,7 +327,7 @@ void main() {
         final sw = Stopwatch()..start();
         await expectLater(
           helper.withRetry<int>(
-            operation: () async {
+            operation: () {
               calls++;
               throw AppwriteException('too many', 429);
             },
@@ -351,7 +351,7 @@ void main() {
       var calls = 0;
       await expectLater(
         helper.withRetry<int>(
-          operation: () async {
+          operation: () {
             calls++;
             throw AppwriteException('server error 500', 500);
           },

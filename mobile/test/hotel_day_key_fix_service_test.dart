@@ -13,7 +13,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     outbox = OutboxDao(db);
   });
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   Future<void> addPayment({required String uuid, required String? key}) async {
     await db

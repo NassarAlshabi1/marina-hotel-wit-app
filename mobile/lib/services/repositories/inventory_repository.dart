@@ -33,7 +33,7 @@ class InventoryRepository {
     String? category,
     required int initialQuantity,
     required int minimumQuantity,
-  }) async {
+  }) {
     if (name.trim().isEmpty) throw ArgumentError('اسم الصنف مطلوب');
     if (initialQuantity < 0 || minimumQuantity < 0) {
       throw ArgumentError('الكميات لا يمكن أن تكون سالبة');

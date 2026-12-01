@@ -159,7 +159,7 @@ class CashRepository {
   }
 
   /// الحصول على إجمالي عدد السجلات
-  Future<int> getRecordCount() async {
+  Future<int> getRecordCount() {
     return dao.getRecordCount();
   }
 }

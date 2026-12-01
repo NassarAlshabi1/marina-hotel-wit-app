@@ -18,7 +18,7 @@ void main() {
           roomsListProvider.overrideWith((ref) => Stream.value(const [])),
           bookingsListProvider.overrideWith((ref) => Stream.value(const [])),
           employeesListProvider.overrideWith((ref) => Stream.value(const [])),
-          usersCountProvider.overrideWith((ref) async => 0),
+          usersCountProvider.overrideWith((ref) => 0),
           simpleNotesUnreadCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
         child: const MaterialApp(home: SettingsScreen()),

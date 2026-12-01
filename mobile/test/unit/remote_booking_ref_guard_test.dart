@@ -51,7 +51,7 @@ void main() {
         );
   });
 
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   group('booking_nights', () {
     test('appwrite بلا UUID ورقم محلي مطابق → تخطٍّ لا ربط', () async {

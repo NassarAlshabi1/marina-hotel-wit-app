@@ -1199,13 +1199,13 @@ class SalaryWithdrawalsRepository {
   }
 
   /// جلب كل سحوبات الرواتب (غير المحذوفة فقط)
-  Future<List<SalaryWithdrawal>> listAll() async {
+  Future<List<SalaryWithdrawal>> listAll() {
     // Returns ALL records including soft-deleted ones (for audit/recovery)
     return _db.select(_db.salaryWithdrawals).get();
   }
 
   /// جلب سحوبات موظف معين
-  Future<List<SalaryWithdrawal>> listByEmployeeId(int employeeId) async {
+  Future<List<SalaryWithdrawal>> listByEmployeeId(int employeeId) {
     return (_db.select(
           _db.salaryWithdrawals,
         )..where((t) => t.employeeId.equals(employeeId) & t.deletedAt.isNull()))
@@ -1216,7 +1216,7 @@ class SalaryWithdrawalsRepository {
   Future<List<SalaryWithdrawal>> listActive({
     int? limit,
     int offset = 0,
-  }) async {
+  }) {
     final query = _db.select(_db.salaryWithdrawals)
       ..where((t) => t.deletedAt.isNull())
       ..orderBy([

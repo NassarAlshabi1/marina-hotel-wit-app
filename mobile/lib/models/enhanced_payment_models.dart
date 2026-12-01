@@ -36,7 +36,7 @@ class EnhancedPaymentReceipt {
   /// إنشاء PDF احترافي للإيصال
   Future<void> generatePDF() async {
     final bytes = await generatePdfBytes();
-    await Printing.layoutPdf(onLayout: (format) async => bytes);
+    await Printing.layoutPdf(onLayout: (format) => bytes);
   }
 
   /// إنشاء PDF وإرجاع البيانات كـ Uint8List
@@ -415,7 +415,7 @@ class EnhancedInvoice {
       ),
     );
 
-    await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+    await Printing.layoutPdf(onLayout: (format) => pdf.save());
   }
 
   pw.Widget _buildInvoiceHeader(ArabicPdfFonts fonts, pw.ImageProvider? logo) {

@@ -387,7 +387,7 @@ void main() {
   });
 
   group('migration 68: adapters & payloads', () {
-    test('4. mapper السحبات يختم expenseUuid والـ adapter يقرؤه', () async {
+    test('4. mapper السحبات يختم expenseUuid والـ adapter يقرؤه', () {
       final db = _db();
       addTearDown(db.close);
       const sw = SalaryWithdrawal(
@@ -433,7 +433,7 @@ void main() {
 
     test(
       '5. mapper المصروفات يختم withdrawalUuid والـ adapter يقرؤه',
-      () async {
+      () {
         final db = _db();
         addTearDown(db.close);
         const expense = Expense(

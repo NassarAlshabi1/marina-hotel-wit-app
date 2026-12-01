@@ -32,7 +32,7 @@ void main() {
     await db.close();
   });
 
-  Future<int> insertEmployee(String name, String uuid) async {
+  Future<int> insertEmployee(String name, String uuid) {
     return db
         .into(db.employees)
         .insert(

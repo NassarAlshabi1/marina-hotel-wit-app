@@ -147,7 +147,7 @@ void main() {
         employeesListProvider.overrideWith((ref) => Stream.value([])),
         customListNamesProvider(
           kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة', 'رواتب']),
+        ).overrideWith((ref) => ['اخرى', 'صيانة', 'رواتب']),
       ];
 
       final buildStopwatch = Stopwatch()..start();
@@ -181,13 +181,13 @@ void main() {
     testWidgets('العرض بدون مصروفات خلال < 1 ثانية', (tester) async {
       // إنشاء DB فارغة (بدون مصروفات)
       final emptyDb = AppDatabase.forTesting(NativeDatabase.memory());
-      addTearDown(() async => emptyDb.close());
+      addTearDown(emptyDb.close);
 
       final overrides = <Override>[
         employeesListProvider.overrideWith((ref) => Stream.value([])),
         customListNamesProvider(
           kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى']),
+        ).overrideWith((ref) => ['اخرى']),
       ];
 
       final stopwatch = Stopwatch()..start();
@@ -223,7 +223,7 @@ void main() {
         employeesListProvider.overrideWith((ref) => Stream.value([])),
         customListNamesProvider(
           kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة']),
+        ).overrideWith((ref) => ['اخرى', 'صيانة']),
       ];
 
       await tester.pumpWidget(
@@ -371,7 +371,7 @@ void main() {
         employeesListProvider.overrideWith((ref) => Stream.value([])),
         customListNamesProvider(
           kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة']),
+        ).overrideWith((ref) => ['اخرى', 'صيانة']),
       ];
 
       // ProcessInfo يحسب RSS bytes للعملية

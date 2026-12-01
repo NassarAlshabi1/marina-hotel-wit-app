@@ -12,7 +12,7 @@ void main() {
 
   late AppDatabase db;
 
-  setUp(() async {
+  setUp(() {
     SharedPreferences.setMockInitialValues({});
     db = AppDatabase.forTesting(NativeDatabase.memory());
   });

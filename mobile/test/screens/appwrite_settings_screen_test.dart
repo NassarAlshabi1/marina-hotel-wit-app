@@ -22,7 +22,7 @@ Widget _buildSettingsScreen() {
         _FakeConnectionStatusNotifier.new,
       ),
       ap.syncStatsProvider.overrideWith(
-        (ref) async => <String, dynamic>{
+        (ref) => <String, dynamic>{
           'totalSyncs': 0,
           'successfulSyncs': 0,
           'failedSyncs': 0,
@@ -45,7 +45,7 @@ Widget _buildSettingsScreen() {
       ),
       ap.logStatsProvider.overrideWithValue(const <String, int>{}),
       ap.projectInfoProvider.overrideWithValue(const <String, String>{}),
-      ap.devicesListProvider.overrideWith((ref) async => <AppwriteDevice>[]),
+      ap.devicesListProvider.overrideWith((ref) => <AppwriteDevice>[]),
     ],
     child: const MaterialApp(
       home: Directionality(

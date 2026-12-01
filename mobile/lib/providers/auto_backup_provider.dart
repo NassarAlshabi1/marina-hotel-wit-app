@@ -12,7 +12,7 @@ final autoBackupManagerProvider = Provider<AutoBackupManager>((ref) {
 
 /// Provider لحالة النسخ التلقائي
 final autoBackupStatusProvider =
-    FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+    FutureProvider.autoDispose<Map<String, dynamic>>((ref) {
       final manager = ref.watch(autoBackupManagerProvider);
       return manager.getStatus();
     });

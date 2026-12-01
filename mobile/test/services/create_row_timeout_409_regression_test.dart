@@ -121,7 +121,7 @@ void main() {
           await helper.withRetryAndTimeout<String>(
             // مضاهاة createRow: المحاولة الأولى timeout (السيرفر استقبلها
             // وأنشأ المستند فعلًا)؛ الثانية تصطدم بوجوده → 409.
-            operation: () async {
+            operation: () {
               calls++;
               if (calls == 1) {
                 throw TimeoutException(

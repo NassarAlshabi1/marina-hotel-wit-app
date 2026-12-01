@@ -22,7 +22,7 @@ final lastFixReportProvider = StateProvider<RestoreFixReport?>((ref) => null);
 // مقدم لسجلات الإصلاح
 final fixLogsProvider = FutureProvider.autoDispose<List<RestoreFixLogData>>((
   ref,
-) async {
+) {
   final service = ref.read(restoreFixServiceProvider);
   return service.getFixLogs(limit: 50);
 });

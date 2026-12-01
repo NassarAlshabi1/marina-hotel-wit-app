@@ -19,7 +19,7 @@ void main() {
     outbox = OutboxDao(db, adapters);
   });
 
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   test('local inventory changes are represented in Outbox', () async {
     final itemId = await repository.createItem(

@@ -334,10 +334,11 @@ class AppwriteService {
 
     // ✅ (2026-08-31) سجل مُعرِّف ذاتياً — يفرّق بين ثلاثة أنماط قراءة كي
     // لا يُفهم "Fetched total N documents" على أنه سحب كامل خطأً:
-    //  metadataOnly=true  → $id+$updatedAt فقط (~100 بايت/صف، مسار metadata-first)
-    //  byIds=true         → جلب بالمعرّفات (المتغيّر فعلاً بعد المقارنة)
-    //  deltaWindow=true   → فلتر $updatedAt > مؤشر (دلتا حقيقية)
-    //  كلهما false        → قراءة كاملة بلا فلتر (تهيئة/استعادة فقط)
+    //  - نمط «metadataOnly»: يقرأ الحقلين $id و $updatedAt فقط (نحو 100
+    //    بايت/صف — مسار metadata-first).
+    //  - نمط «byIds»: جلب بالمعرّفات (المتغيّر فعلاً بعد المقارنة).
+    //  - نمط «deltaWindow»: فلتر $updatedAt أكبر من المؤشر (دلتا حقيقية).
+    //  - بلا أي نمط: قراءة كاملة بلا فلتر (تهيئة/استعادة فقط).
     // ✅ (2026-08-31) الكشف عبر queryHasMethod — SDK 21 يُسلسل الاستعلامات
     // JSON فكانت startsWith('greaterThan(') لا تطابق أبداً وكل الأنماط
     // تُبلغ false.
@@ -482,7 +483,7 @@ class AppwriteService {
   Future<models.Document> _getFromSecondary(
     String collectionId,
     String documentId,
-  ) async {
+  ) {
     final db = _secondaryDb;
     // ignore: deprecated_member_use
     return db.getDocument(
@@ -692,7 +693,7 @@ class AppwriteService {
       String id, {
       bool suppressErrorLog = false,
       bool probe = false,
-    }) async {
+    }) {
       return _networkHelper.withRetryAndTimeout(
         operation: () =>
             // ignore: deprecated_member_use
@@ -709,7 +710,7 @@ class AppwriteService {
     }
 
     // مساعد لتنفيذ createDocument
-    Future<models.Document> doCreate() async {
+    Future<models.Document> doCreate() {
       return _networkHelper.withRetryAndTimeout(
         operation: () =>
             // ignore: deprecated_member_use
@@ -1948,7 +1949,7 @@ class AppwriteService {
   }
 
   /// إنشاء سجل مزامنة
-  Future<models.Document> createSyncLog(Map<String, dynamic> data) async {
+  Future<models.Document> createSyncLog(Map<String, dynamic> data) {
     return createRow(
       collectionId: AppwriteConfig.syncLogsCollectionId,
       documentId: (data['localUuid'] ?? 'ID.unique()') as String,
@@ -1960,7 +1961,7 @@ class AppwriteService {
   Future<List<models.Document>> listSyncLogs({
     List<String>? queries,
     bool useCache = true,
-  }) async {
+  }) {
     return listRows(
       collectionId: AppwriteConfig.syncLogsCollectionId,
       queries: queries,
@@ -1969,7 +1970,7 @@ class AppwriteService {
   }
 
   /// إنشاء جهاز
-  Future<models.Document> createDevice(Map<String, dynamic> data) async {
+  Future<models.Document> createDevice(Map<String, dynamic> data) {
     return createRow(
       collectionId: AppwriteConfig.devicesCollectionId,
       documentId: (data['localUuid'] ?? 'ID.unique()') as String,
@@ -1981,7 +1982,7 @@ class AppwriteService {
   Future<List<models.Document>> listDevices({
     List<String>? queries,
     bool useCache = true,
-  }) async {
+  }) {
     return listRows(
       collectionId: AppwriteConfig.devicesCollectionId,
       queries: queries,

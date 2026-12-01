@@ -147,12 +147,12 @@ class SyncOrchestrator {
   }
 
   /// دفع التغييرات المحلية فقط (بدون سحب)
-  Future<SyncResult> pushOnly() async {
+  Future<SyncResult> pushOnly() {
     return syncNow(pull: false);
   }
 
   /// سحب التغييرات من السحابة فقط (بدون دفع)
-  Future<SyncResult> pullOnly() async {
+  Future<SyncResult> pullOnly() {
     return syncNow(push: false);
   }
 

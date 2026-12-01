@@ -16,7 +16,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
   Future<List<BookingNote>> list({
     int? bookingId,
     bool includeDeleted = false,
-  }) async {
+  }) {
     final q = select(bookingNotes);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -31,7 +31,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
     int? bookingId,
     bool? isActive,
     int? limit,
-  }) async {
+  }) {
     final q = select(bookingNotes);
     _applyCommonFilters(q, bookingId: bookingId, isActive: isActive);
     if (limit != null) {
@@ -89,7 +89,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
   Future<int> insertOne(
     BookingNotesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uu = data.localUuid.present ? data.localUuid.value : IdGen.uuid();
@@ -122,7 +122,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
     int id,
     BookingNotesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -156,7 +156,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(int id, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);

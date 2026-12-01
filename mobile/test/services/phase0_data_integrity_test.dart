@@ -76,7 +76,7 @@ void main() {
     AppwriteSyncManager.updateStaticDeviceId(currentDevice);
   });
 
-  tearDown(() async {
+  tearDown(() {
     AppwriteSyncManager.updateStaticDeviceId(null);
   });
 

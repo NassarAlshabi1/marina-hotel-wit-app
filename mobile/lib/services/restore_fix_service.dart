@@ -123,7 +123,7 @@ class RestoreFixService {
   Future<RestoreSnapshot> createLocalSnapshot(
     String prefix, {
     bool useTransaction = true,
-  }) async {
+  }) {
     dlog(
       () =>
           '📸 إنشاء لقطة احتياطية أمان: ${prefix}_restore_snapshot_${Time.nowEpoch()}.json',
@@ -1326,7 +1326,7 @@ class RestoreFixService {
   Future<List<RestoreFixLogData>> getFixLogs({
     String? fixId,
     int? limit,
-  }) async {
+  }) {
     final query = db.select(db.restoreFixLog);
 
     if (fixId != null) {

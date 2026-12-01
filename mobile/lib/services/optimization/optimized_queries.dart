@@ -170,7 +170,7 @@ class OptimizedQueries {
   }
 
   /// Get guest debts - optimized with index hint
-  Future<List<local_db.Debt>> getOverdueDebts() async {
+  Future<List<local_db.Debt>> getOverdueDebts() {
     final query = db.select(db.debts)
       ..where(
         (d) => d.isSettled.equals(0) & d.remainingAmount.isBiggerThanValue(0),

@@ -51,7 +51,7 @@ class ShiftNotesRepository {
   }
 
   /// إنشاء ملاحظة جديدة
-  Future<int> create(ShiftNote note) async {
+  Future<int> create(ShiftNote note) {
     final data = ShiftNoteAdapter.toBookingNoteData(note);
     return dao.insertOne(
       BookingNotesCompanion(
@@ -148,7 +148,7 @@ class ShiftNotesRepository {
   }
 
   /// عدد الملاحظات غير المقروءة
-  Future<int> getUnreadCount() async {
+  Future<int> getUnreadCount() {
     return dao.countFiltered(
       bookingId: ShiftNoteAdapter.generalNotesBookingId,
       isActive: true,

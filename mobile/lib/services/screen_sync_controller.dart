@@ -84,7 +84,7 @@ class ScreenSyncController {
       return true;
     }
 
-    final canStart = await SyncLocks.screenSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.screenSyncLock.synchronized(() {
       if (_isSyncing) {
         return false;
       }
@@ -123,8 +123,8 @@ class ScreenSyncController {
       }
 
       final success = await _retryStrategy.executeWithFallback(
-        operation: () async {
-          return _circuitBreaker.execute(() async {
+        operation: () {
+          return _circuitBreaker.execute(() {
             dlog(() => '🌐 [$screenId] بدء المزامنة مع الحماية...');
             final injectedPush = _pushToAppwrite;
             if (injectedPush != null) return injectedPush();
@@ -180,7 +180,7 @@ class ScreenSyncController {
       _emitStatus(SyncStatus.error);
       return false;
     } finally {
-      await SyncLocks.screenSyncLock.synchronized(() async {
+      await SyncLocks.screenSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -190,7 +190,7 @@ class ScreenSyncController {
     _syncStatusController.add(status);
   }
 
-  Future<bool> syncOnExit() async {
+  Future<bool> syncOnExit() {
     dlog(() => '🚪 [$screenId] الخروج من الشاشة...');
     cancelTimer();
     return syncNow();

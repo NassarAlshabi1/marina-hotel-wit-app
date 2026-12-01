@@ -347,14 +347,14 @@ class SyncConflictResolver {
   }
 
   /// جلب جميع التعارضات غير المحلولة
-  Future<List<SyncConflictRow>> getPendingConflicts() async {
+  Future<List<SyncConflictRow>> getPendingConflicts() {
     return (db.select(
       db.syncConflicts,
     )..where((t) => t.resolution.equals(''))).get();
   }
 
   /// جلب التعارضات حسب الجدول
-  Future<List<SyncConflictRow>> getConflictsByTable(String table) async {
+  Future<List<SyncConflictRow>> getConflictsByTable(String table) {
     return (db.select(
       db.syncConflicts,
     )..where((t) => t.targetTable.equals(table))).get();

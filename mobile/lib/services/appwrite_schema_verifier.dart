@@ -586,7 +586,11 @@ class AppwriteSchemaVerifier {
         // ✅ 2026-11-24: حُذفت التعريفات المكرّرة القديمة (المفتاح الأخير
         // كان يفوز في Dart، لكن سكربت الإنشاء كان يطبعهما مرتين).
         // التعريفات الحية أدناه مطابقة للسحابة (تحقق حي 2026-11-24).
-        {'key': 'adjustmentType', 'type': 'integer', 'required': true}, // 0=discount, 1=surcharge
+        {
+          'key': 'adjustmentType',
+          'type': 'integer',
+          'required': true,
+        }, // 0=discount, 1=surcharge
         {
           'key': 'adjustmentMode',
           'type': 'string',
@@ -875,13 +879,19 @@ class AppwriteSchemaVerifier {
     }
 
     dlog(() => '# إنشاء Collection: $collectionId');
-    debugPrint(r'appwrite databases createCollection \');
-    debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
-    debugPrint('  --collectionId $collectionId \\');
-    debugPrint('  --name "${schema['name']}"');
-    debugPrint('');
-
-    debugPrint('# إنشاء Attributes:');
+    debugPrint(
+      r'appwrite databases createCollection \'
+      '\n'
+      '  --databaseId ${AppwriteConfigManager.databaseId} \\'
+      '\n'
+      '  --collectionId $collectionId \\'
+      '\n'
+      '  --name "${schema['name']}"'
+      '\n'
+      ''
+      '\n'
+      '# إنشاء Attributes:',
+    );
     final includeSyncFields = schema['includeSyncFields'] != false;
     final allAttributes = [
       ...(schema['attributes']! as List),
@@ -895,30 +905,55 @@ class AppwriteSchemaVerifier {
 
       if (type == 'string') {
         final size = attr['size'] ?? 255;
-        debugPrint(r'appwrite databases createStringAttribute \');
-        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
-        debugPrint('  --collectionId $collectionId \\');
-        debugPrint('  --key $key \\');
-        debugPrint('  --size $size \\');
-        debugPrint('  --required $required');
+        debugPrint(
+          r'appwrite databases createStringAttribute \'
+          '\n'
+          '  --databaseId ${AppwriteConfigManager.databaseId} \\'
+          '\n'
+          '  --collectionId $collectionId \\'
+          '\n'
+          '  --key $key \\'
+          '\n'
+          '  --size $size \\'
+          '\n'
+          '  --required $required',
+        );
       } else if (type == 'integer') {
-        debugPrint(r'appwrite databases createIntegerAttribute \');
-        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
-        debugPrint('  --collectionId $collectionId \\');
-        debugPrint('  --key $key \\');
-        debugPrint('  --required $required');
+        debugPrint(
+          r'appwrite databases createIntegerAttribute \'
+          '\n'
+          '  --databaseId ${AppwriteConfigManager.databaseId} \\'
+          '\n'
+          '  --collectionId $collectionId \\'
+          '\n'
+          '  --key $key \\'
+          '\n'
+          '  --required $required',
+        );
       } else if (type == 'double') {
-        debugPrint(r'appwrite databases createFloatAttribute \');
-        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
-        debugPrint('  --collectionId $collectionId \\');
-        debugPrint('  --key $key \\');
-        debugPrint('  --required $required');
+        debugPrint(
+          r'appwrite databases createFloatAttribute \'
+          '\n'
+          '  --databaseId ${AppwriteConfigManager.databaseId} \\'
+          '\n'
+          '  --collectionId $collectionId \\'
+          '\n'
+          '  --key $key \\'
+          '\n'
+          '  --required $required',
+        );
       } else if (type == 'boolean') {
-        debugPrint(r'appwrite databases createBooleanAttribute \');
-        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
-        debugPrint('  --collectionId $collectionId \\');
-        debugPrint('  --key $key \\');
-        debugPrint('  --required $required');
+        debugPrint(
+          r'appwrite databases createBooleanAttribute \'
+          '\n'
+          '  --databaseId ${AppwriteConfigManager.databaseId} \\'
+          '\n'
+          '  --collectionId $collectionId \\'
+          '\n'
+          '  --key $key \\'
+          '\n'
+          '  --required $required',
+        );
       }
       debugPrint('');
     }

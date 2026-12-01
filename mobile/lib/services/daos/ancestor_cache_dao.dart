@@ -83,7 +83,7 @@ class AncestorCacheDao extends DatabaseAccessor<AppDatabase>
   /// تنظيف السجلات القديمة (أقدم من maxAgeDays)
   ///
   /// ✅ P0-2 Audit Fix: استخدام مللي ثانية بدلاً من ثواني.
-  Future<int> cleanupOldEntries({int maxAgeDays = 30}) async {
+  Future<int> cleanupOldEntries({int maxAgeDays = 30}) {
     final cutoff = DateTime.now()
         .subtract(Duration(days: maxAgeDays))
         .millisecondsSinceEpoch;

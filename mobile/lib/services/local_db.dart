@@ -4606,7 +4606,7 @@ class SyncAuditDao {
     required List<sync_models.SyncOperation> appliedOperations,
     required List<sync_models.SyncConflictModel> conflicts,
     required bool checksumMatched,
-  }) async {
+  }) {
     final createdAt = DateTime.now().toUtc().toIso8601String();
     return _db.transaction(() async {
       final logId = await _db

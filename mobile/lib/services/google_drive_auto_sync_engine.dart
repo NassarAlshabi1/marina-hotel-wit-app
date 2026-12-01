@@ -232,7 +232,7 @@ class AutoSyncEngine extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
 
-    final canStart = await SyncLocks.autoEngineLock.synchronized(() async {
+    final canStart = await SyncLocks.autoEngineLock.synchronized(() {
       if (!_isInitialized) {
         return _StartResult.notInitialized;
       }

@@ -56,7 +56,7 @@ class _ThrowingMirrorRepo extends SalaryWithdrawalsRepository {
     double? previousAmount,
     int? previousEmployeeId,
     bool originIsServer = false,
-  }) async {
+  }) {
     throw StateError('فشل مرآة مُحاكى للاختبار (§13)');
   }
 }

@@ -54,7 +54,7 @@ class CentralSyncCoordinator {
     bool push = true,
     bool pull = true,
     String reason = 'manual',
-  }) async {
+  }) {
     _debounceTimer?.cancel();
     return _performSync(push: push, pull: pull, reason: reason);
   }

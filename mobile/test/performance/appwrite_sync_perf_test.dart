@@ -32,7 +32,7 @@ void main() {
   //  Outbox Queue Performance
   // ═══════════════════════════════════════════════════════════════════════════
   group('📤 Outbox Queue Processing', () {
-    test('معالجة 100 عنصر في outbox تستغرق < 100ms', () async {
+    test('معالجة 100 عنصر في outbox تستغرق < 100ms', () {
       // محاكاة outbox entries
       final entries = List.generate(
         100,

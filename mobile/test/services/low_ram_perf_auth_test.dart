@@ -10,7 +10,7 @@ const _navigationPermissions = <String>['dashboard', 'bookings', 'payments', 'ex
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() async {
+  setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
 

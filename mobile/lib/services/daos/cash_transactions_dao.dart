@@ -20,7 +20,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(cashTransactions);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -51,7 +51,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(cashTransactions)
       ..where(
         (t) =>
@@ -114,7 +114,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
   Future<int> insertOne(
     CashTransactionsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uu = data.localUuid.present ? data.localUuid.value : IdGen.uuid();
@@ -147,7 +147,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     int id,
     CashTransactionsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -185,7 +185,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     String localUuid,
     CashTransactionsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByLocalUuid(localUuid);
@@ -223,7 +223,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     String? serverId,
     CashTransactionsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final parsedServerId = _parseServerId(serverId);
       if (parsedServerId == null) {
@@ -263,11 +263,11 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> hardDelete(int id) async {
+  Future<int> hardDelete(int id) {
     return (delete(cashTransactions)..where((t) => t.id.equals(id))).go();
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(int id, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);

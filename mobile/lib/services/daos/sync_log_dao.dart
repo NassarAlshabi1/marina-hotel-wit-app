@@ -73,7 +73,7 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
     String? errorMessage,
     int? durationMs,
     Map<String, dynamic>? metadata,
-  }) async {
+  }) {
     final now = DateTime.now();
 
     final entry = SyncLogCompanion(
@@ -231,7 +231,7 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
   }
 
   /// حذف السجلات القديمة (للصيانة)
-  Future<int> deleteOldLogs({required Duration olderThan}) async {
+  Future<int> deleteOldLogs({required Duration olderThan}) {
     final cutoff = DateTime.now().subtract(olderThan);
 
     final query = delete(syncLog)

@@ -355,7 +355,7 @@ final cashTransactionsListProvider = StreamProvider.autoDispose(
 );
 
 // Users count based on AuthLocalStore (fixed accounts + saved users)
-final usersCountProvider = FutureProvider.autoDispose<int>((ref) async {
+final usersCountProvider = FutureProvider.autoDispose<int>((ref) {
   final store = AuthLocalStore();
   return store.getUsersCount();
 });

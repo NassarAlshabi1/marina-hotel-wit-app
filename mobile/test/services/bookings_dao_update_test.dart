@@ -37,7 +37,7 @@ void main() {
   });
 
   /// Helper: إنشاء غرفة في قاعدة البيانات (مطلوبة كـ foreign key).
-  Future<String> seedRoom(String roomNumber, {String status = 'شاغرة'}) async {
+  Future<String> seedRoom(String roomNumber, {String status = 'شاغرة'}) {
     return roomsDao.insertOne(
       RoomsCompanion(
         roomNumber: d.Value(roomNumber),
@@ -55,7 +55,7 @@ void main() {
     String guestName = 'أحمد',
     String guestPhone = '0501234567',
     String status = 'نشط',
-  }) async {
+  }) {
     return bookingsDao.insertOne(
       BookingsCompanion(
         roomNumber: d.Value(roomNumber),

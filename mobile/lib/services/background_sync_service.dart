@@ -329,7 +329,7 @@ class BackgroundSyncService {
 /// ✅ P0-7 fix: Callback dispatcher موحّد — يغطي كل أسماء المهام
 @pragma('vm:entry-point')
 void _callbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
+  Workmanager().executeTask((task, inputData) {
     developer.log(
       '📋 Background task executed: $task',
       name: 'BackgroundSyncService',

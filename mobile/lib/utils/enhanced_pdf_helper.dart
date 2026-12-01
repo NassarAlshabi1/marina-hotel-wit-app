@@ -487,7 +487,7 @@ class PdfPreviewHelper {
         MaterialPageRoute<void>(
           builder: (context) => EnhancedPdfPreviewScreen(
             title: 'إيصال دفع محسّن',
-            pdfGenerator: () async {
+            pdfGenerator: () {
               final receipt = EnhancedPaymentReceipt(
                 receiptNumber: 'REC-${DateTime.now().millisecondsSinceEpoch}',
                 guestName: booking.guestName,

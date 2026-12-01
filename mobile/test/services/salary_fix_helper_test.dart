@@ -139,7 +139,7 @@ void main() {
   }
 
   /// جلب مصروف بالـ id.
-  Future<Expense?> getExpense(int id) async {
+  Future<Expense?> getExpense(int id) {
     return (db.select(
       db.expenses,
     )..where((t) => t.id.equals(id))).getSingleOrNull();

@@ -230,7 +230,7 @@ class SafeDatabaseOperations {
     });
   }
 
-  static Future<bool> isConnectionHealthy() async {
+  static Future<bool> isConnectionHealthy() {
     return _healthChecker.ensureHealthy();
   }
 

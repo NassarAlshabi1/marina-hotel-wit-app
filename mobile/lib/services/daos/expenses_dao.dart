@@ -33,7 +33,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -62,7 +62,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -117,7 +117,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     String? search,
     bool includeDeleted = false,
     bool excludeAdvance = false,
-  }) async {
+  }) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -218,7 +218,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
   Future<List<Expense>> listByDate(
     String date, {
     bool includeDeleted = false,
-  }) async {
+  }) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -236,7 +236,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
   Future<List<Expense>> listByHotelDayKey(
     String hotelDayKey, {
     bool includeDeleted = false,
-  }) async {
+  }) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -321,7 +321,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     int id,
     ExpensesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -361,7 +361,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     String localUuid,
     ExpensesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByLocalUuid(localUuid);
@@ -401,7 +401,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     String? serverId,
     ExpensesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final parsedServerId = _parseServerId(serverId);
       if (parsedServerId == null) {
@@ -443,11 +443,11 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> hardDelete(int id) async {
+  Future<int> hardDelete(int id) {
     return (delete(expenses)..where((t) => t.id.equals(id))).go();
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(int id, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);

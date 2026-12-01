@@ -52,7 +52,7 @@ class _RecordingAppwriteService implements AppwriteService {
     required String collectionId,
     required String documentId,
     bool suppressErrorLog = false,
-  }) async {
+  }) {
     getDocumentCalls++;
     if (getDocumentFailure != null) throw getDocumentFailure!;
     // المستند البعيد غير موجود → مسار create نظيف (نفس سلوك OCC مع 404).

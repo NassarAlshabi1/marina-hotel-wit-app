@@ -33,7 +33,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int? offset,
-  }) async {
+  }) {
     final q = select(bookings);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -149,7 +149,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     int id,
     BookingsCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -204,7 +204,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(int id, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -231,7 +231,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> restore(int id) async {
+  Future<int> restore(int id) {
     return db.transaction(() async {
       final existing = await getById(id);
       if (existing == null) {
@@ -259,7 +259,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// الحصول على حجز حسب localUuid
-  Future<Booking?> getByLocalUuid(String localUuid) async {
+  Future<Booking?> getByLocalUuid(String localUuid) {
     return (select(bookings)
           ..where((t) => t.localUuid.equals(localUuid))
           ..limit(1))
@@ -267,7 +267,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// الحصول على حجز حسب serverBookingId
-  Future<Booking?> getByServerId(int serverId) async {
+  Future<Booking?> getByServerId(int serverId) {
     return (select(bookings)
           ..where((t) => t.serverBookingId.equals(serverId))
           ..limit(1))
@@ -278,7 +278,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   Future<int> updateServerBookingId(
     String localUuid,
     int serverBookingId,
-  ) async {
+  ) {
     return (update(bookings)..where((t) => t.localUuid.equals(localUuid)))
         .write(BookingsCompanion(serverBookingId: Value(serverBookingId)));
   }
@@ -299,7 +299,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// حجوزات نشطة لغرفة معينة
-  Future<List<Booking>> getActiveBookingsForRoom(String roomNumber) async {
+  Future<List<Booking>> getActiveBookingsForRoom(String roomNumber) {
     return (select(bookings)
           ..where(
             (t) =>
@@ -317,7 +317,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// حجوزات قادمة (checkinDate >= today)
-  Future<List<Booking>> getUpcomingBookings({int? limit}) async {
+  Future<List<Booking>> getUpcomingBookings({int? limit}) {
     final today = DateTime.now().toIso8601String().split('T').first;
     final query = select(bookings)
       ..where(
@@ -338,7 +338,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     String query, {
     bool includeDeleted = false,
     int? limit,
-  }) async {
+  }) {
     final q = select(bookings);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -360,7 +360,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// جميع الحجوزات المحذوفة
-  Future<List<Booking>> getDeletedBookings({int? limit}) async {
+  Future<List<Booking>> getDeletedBookings({int? limit}) {
     final q = select(bookings)
       ..where((t) => t.deletedAt.isNotNull())
       ..orderBy([

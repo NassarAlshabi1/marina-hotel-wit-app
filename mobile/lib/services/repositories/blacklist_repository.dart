@@ -117,7 +117,7 @@ class BlacklistRepository {
     String? notes,
     String reportedBy = 'police',
     bool active = true,
-  }) async {
+  }) {
     final now = Time.nowEpoch();
     final uuid = IdGen.uuid();
     return db.transaction(() async {
@@ -165,7 +165,7 @@ class BlacklistRepository {
     });
   }
 
-  Future<bool> updateActive(int id, bool active) async {
+  Future<bool> updateActive(int id, bool active) {
     return db.transaction(() async {
       final row = await (db.select(
         db.blacklist,
@@ -210,7 +210,7 @@ class BlacklistRepository {
     String? reason,
     String? notes,
     String? reportedBy,
-  }) async {
+  }) {
     return db.transaction(() async {
       final row = await (db.select(
         db.blacklist,
@@ -264,7 +264,7 @@ class BlacklistRepository {
 
   /// ✅ إصلاح: حذف ناعم (soft delete) بدلاً من الحذف الفعلي
   /// لتوافق مع آلية المزامنة التي تعتمد على deletedAt
-  Future<bool> delete(int id) async {
+  Future<bool> delete(int id) {
     return db.transaction(() async {
       final row = await (db.select(
         db.blacklist,

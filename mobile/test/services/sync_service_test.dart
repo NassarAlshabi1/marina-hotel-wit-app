@@ -135,7 +135,7 @@ void main() {
   late AppDatabase db;
   late SyncService syncService;
 
-  setUp(() async {
+  setUp(() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     syncService = SyncService(db);
   });

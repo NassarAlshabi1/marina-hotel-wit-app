@@ -6,7 +6,7 @@ import '../../utils/performance_monitor.dart';
 
 /// Provider لسجل المزامنة
 final syncHistoryProvider =
-    FutureProvider.family<List<SyncLogEntry>, SyncFilter>((ref, filter) async {
+    FutureProvider.family<List<SyncLogEntry>, SyncFilter>((ref, filter) {
       final db = ref.read(databaseProvider);
       final dao = SyncLogDao(db);
       return dao.getSyncHistory(

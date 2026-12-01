@@ -72,7 +72,7 @@ class ApiService {
   static const _storage = FlutterSecureStorage();
   static const _kToken = 'auth_token';
 
-  Future<Response<void>> _retryRequest(RequestOptions ro) async {
+  Future<Response<void>> _retryRequest(RequestOptions ro) {
     final opts = Options(method: ro.method, headers: ro.headers);
     return _dio.request<dynamic>(
       ro.path,

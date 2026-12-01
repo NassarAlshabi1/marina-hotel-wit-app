@@ -23,7 +23,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     bool includeDeleted = false,
     int? limit,
     int offset = 0,
-  }) async {
+  }) {
     final q = select(employees);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
@@ -77,7 +77,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
   Future<int> insertOne(
     EmployeesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uu = data.localUuid.present ? data.localUuid.value : IdGen.uuid();
@@ -108,7 +108,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     int id,
     EmployeesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
@@ -144,7 +144,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     String localUuid,
     EmployeesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByLocalUuid(localUuid);
@@ -179,7 +179,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
   Future<int> softDeleteByLocalUuid(
     String localUuid, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final existing = await getByLocalUuid(localUuid);
       if (existing == null) return 0;
@@ -191,7 +191,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> softDelete(int id, {bool originIsServer = false}) async {
+  Future<int> softDelete(int id, {bool originIsServer = false}) {
     return db.transaction(() async {
       final existing = await getById(id);
       if (existing == null) {
@@ -235,7 +235,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     String? serverId,
     EmployeesCompanion data, {
     bool originIsServer = false,
-  }) async {
+  }) {
     return db.transaction(() async {
       final parsedServerId = _parseServerId(serverId);
       if (parsedServerId == null) {
@@ -272,7 +272,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> hardDelete(int id) async {
+  Future<int> hardDelete(int id) {
     return (delete(employees)..where((t) => t.id.equals(id))).go();
   }
 

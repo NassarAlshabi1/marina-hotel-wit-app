@@ -538,7 +538,7 @@ void main() {
       expect(roomA.status, 'مشغولة');
     });
 
-    test('ConflictDetector يكتشف تعارض تعديل متزامن vectorClock', () async {
+    test('ConflictDetector يكتشف تعارض تعديل متزامن vectorClock', () {
       final ancestor = {
         'roomNumber': '501',
         'type': 'single',
@@ -574,7 +574,7 @@ void main() {
       expect(result.conflictingFields, contains('price'));
     });
 
-    test('SmartConflictResolver يحل تعارض السعر بـ newerWins', () async {
+    test('SmartConflictResolver يحل تعارض السعر بـ newerWins', () {
       final ancestor = {
         'roomNumber': '601',
         'type': 'single',
@@ -720,7 +720,7 @@ void main() {
       expect(cloud.getAll('rooms').length, 0);
     });
 
-    test('ConflictDetector يكتشف deleteVsUpdate', () async {
+    test('ConflictDetector يكتشف deleteVsUpdate', () {
       final ancestor = {
         'vectorClock': '{}',
         'deletedAt': null,

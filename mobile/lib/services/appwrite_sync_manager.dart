@@ -9680,7 +9680,7 @@ class AppwriteSyncManager {
   }
 
   /// تحميل جميع البيانات من الخادم
-  Future<bool> pullAllRemoteData() async {
+  Future<bool> pullAllRemoteData() {
     _logger.info('Pulling all remote data...', tag: 'SYNC');
     return pullRemoteChanges();
   }
@@ -9711,7 +9711,7 @@ class AppwriteSyncManager {
   }
 
   /// ✅ معرف الجهاز المحلي من SharedPreferences (fallback إذا لم يُسجَّل في Appwrite)
-  Future<String?> _getLocalDeviceId() async {
+  Future<String?> _getLocalDeviceId() {
     return AppwriteDeviceIdentity.resolve();
   }
 

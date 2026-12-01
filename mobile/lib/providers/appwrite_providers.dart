@@ -162,7 +162,7 @@ class ConnectionStatusNotifier extends StateNotifier<ConnectionState> {
 /// مزود إحصائيات المزامنة
 final syncStatsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((
   ref,
-) async {
+) {
   // ✅ إصلاح Gemini: ref.watch بدلاً من ref.read داخل provider
   final syncManager = ref.watch(appwriteSyncManagerProvider);
   return syncManager.getSyncStatistics();
@@ -198,7 +198,7 @@ final projectInfoProvider = Provider<Map<String, String>>((ref) {
 });
 
 /// مزود قائمة الأجهزة المسجلة (أحدث جهازين فقط)
-final devicesListProvider = FutureProvider.autoDispose((ref) async {
+final devicesListProvider = FutureProvider.autoDispose((ref) {
   // ✅ إصلاح Gemini: ref.watch بدلاً من ref.read داخل provider
   final syncManager = ref.watch(appwriteSyncManagerProvider);
   return syncManager.getRegisteredDevices();

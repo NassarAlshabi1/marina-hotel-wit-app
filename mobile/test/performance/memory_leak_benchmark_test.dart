@@ -103,7 +103,7 @@ Widget _buildTestWidget({required AppDatabase db, required Widget child}) {
       expensesListProvider.overrideWith(
         (ref) => Stream.value(const <Expense>[]),
       ),
-      appVersionProvider.overrideWith((ref) async => '1.0.0+1'),
+      appVersionProvider.overrideWith((ref) => '1.0.0+1'),
       // ✅ تجنب MissingPluginException لـ SharedPreferences:
       authProvider.overrideWith((ref) => _FakeAuthNotifier()),
     ],

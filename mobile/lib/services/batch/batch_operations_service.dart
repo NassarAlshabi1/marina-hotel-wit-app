@@ -68,7 +68,7 @@ class BatchOperationsService {
   Future<DriftBatchResult<local_db.Payment>> batchInsertPayments(
     List<local_db.PaymentsCompanion> payments, {
     int batchSize = defaultBatchSize,
-  }) async {
+  }) {
     return _batchInsert<local_db.Payment, local_db.PaymentsCompanion>(
       payments,
       inserter: (batch) => db.batch((b) {

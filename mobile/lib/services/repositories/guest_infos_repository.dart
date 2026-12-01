@@ -12,7 +12,7 @@ class GuestInfosRepository {
   final OutboxDao _outboxDao;
 
   /// جلب السجلات غير المحذوفة. يدعم pagination لتقليل الذاكرة في الشاشات.
-  Future<List<GuestInfo>> listAll({int? limit, int offset = 0}) async {
+  Future<List<GuestInfo>> listAll({int? limit, int offset = 0}) {
     final query = _db.select(_db.guestInfos)
       ..where((t) => t.deletedAt.isNull())
       ..orderBy([
@@ -54,7 +54,7 @@ class GuestInfosRepository {
     String? notes,
     String? entryDate,
     bool originIsServer = false,
-  }) async {
+  }) {
     return _db.transaction(() async {
       final now = Time.nowEpoch();
       final nowIso = Time.nowIso();

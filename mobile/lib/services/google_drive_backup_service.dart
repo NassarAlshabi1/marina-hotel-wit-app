@@ -632,7 +632,7 @@ class GoogleDriveBackupService {
   Future<String> uploadBackup(
     Map<String, dynamic> backupData, {
     bool isSync = false,
-  }) async {
+  }) {
     String? partialFileId;
 
     return _runWithAuth<String>(() async {
@@ -746,7 +746,7 @@ class GoogleDriveBackupService {
     String fileName,
     List<int> bytes, {
     Map<String, String>? appProperties,
-  }) async {
+  }) {
     return _runWithAuth<String>(() async {
       final folderId = await getOrCreateBackupFolder();
       final driveFile = drive.File()
@@ -849,7 +849,7 @@ class GoogleDriveBackupService {
     return props;
   }
 
-  Future<List<DriveBackupFile>> listBackups() async {
+  Future<List<DriveBackupFile>> listBackups() {
     return _runWithAuth<List<DriveBackupFile>>(() async {
       final folderId = await getOrCreateBackupFolder();
 
@@ -889,7 +889,7 @@ class GoogleDriveBackupService {
     return backups.sublist(0, limit);
   }
 
-  Future<Map<String, dynamic>> downloadBackup(String fileId) async {
+  Future<Map<String, dynamic>> downloadBackup(String fileId) {
     return _runWithAuth<Map<String, dynamic>>(() async {
       final media =
           await _driveApi!.files.get(
@@ -931,7 +931,7 @@ class GoogleDriveBackupService {
   }
 
   /// رفع نسخة احتياطية بصيغة .db
-  Future<String> uploadDbBackup({String? customFileName}) async {
+  Future<String> uploadDbBackup({String? customFileName}) {
     return _runWithAuth<String>(() async {
       try {
         final folderId = await getOrCreateBackupFolder();
@@ -1031,7 +1031,7 @@ class GoogleDriveBackupService {
   }
 
   /// تنزيل واستعادة نسخة .db
-  Future<void> restoreDbBackup(String fileId) async {
+  Future<void> restoreDbBackup(String fileId) {
     return _runWithAuth<void>(() async {
       String? tempPath;
       try {
@@ -1132,7 +1132,7 @@ class GoogleDriveBackupService {
   /// ✅ إصلاح (2026-06-28): إضافة pagination loop
   /// المنطق القديم كان يطلب pageSize: 50 بدون تابع nextPageToken،
   /// مما يُسكت العدد الزائد عن 50 نسخة. الآن نجلب كل الصفحات.
-  Future<List<DriveBackupFile>> listDbBackups() async {
+  Future<List<DriveBackupFile>> listDbBackups() {
     return _runWithAuth<List<DriveBackupFile>>(() async {
       final folderId = await getOrCreateBackupFolder();
 
@@ -1164,7 +1164,7 @@ class GoogleDriveBackupService {
     Map<String, dynamic> backupData, {
     void Function(int current, int total, String tableName)? onProgress,
     bool syncToCloud = false,
-  }) async {
+  }) {
     if (!DatabaseManager.isRestoring) {
       // Self-guard to avoid accidental destructive calls while keeping safety
       return DatabaseManager.runWithRestoreGuard(
@@ -2264,7 +2264,7 @@ class GoogleDriveBackupService {
   }
 
   /// تنظيف تلقائي مع إعدادات افتراضية معقولة
-  Future<int> autoCleanup() async {
+  Future<int> autoCleanup() {
     return cleanupOldBackups(maxBackupsToKeep: 15);
   }
 

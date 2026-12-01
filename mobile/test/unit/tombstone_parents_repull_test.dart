@@ -28,7 +28,7 @@ class _ThrowingCheckpoints extends SyncCheckpointStore {
   _ThrowingCheckpoints(super.db);
 
   @override
-  Future<void> reset(String collectionName) async {
+  Future<void> reset(String collectionName) {
     throw StateError('simulated reset failure');
   }
 }
@@ -53,7 +53,7 @@ void main() {
     );
   });
 
-  tearDown(() async => db.close());
+  tearDown(() => db.close());
 
   group(
     'الإصلاح A — توصيل entityNeedsTombstoneParents في UnifiedPullEngine',

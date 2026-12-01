@@ -246,7 +246,7 @@ void main() {
   });
 
   group('🔄 Rebuild Performance', () {
-    test('الـ widget لا يُعاد بناؤه أكثر من 60 مرة (عتبة التحذير)', () async {
+    test('الـ widget لا يُعاد بناؤه أكثر من 60 مرة (عتبة التحذير)', () {
       // محاكاة إعادة بناء widget 30 مرة (أقل من العتبة)
       for (var i = 0; i < 30; i++) {
         PerformanceMonitor.instance.recordRebuild('TestWidget');
@@ -298,7 +298,7 @@ void main() {
       expect(report['score'], isA<int>());
     });
 
-    test('يُصدِّر تقرير JSON string قابل للتحليل', () async {
+    test('يُصدِّر تقرير JSON string قابل للتحليل', () {
       final jsonStr = PerformanceMonitor.instance.exportReportJson();
 
       final decoded = jsonDecode(jsonStr);
@@ -325,7 +325,7 @@ void main() {
   });
 
   group('⚠️ Warning System', () {
-    test('يُسجِّل الـ rebuilds التي تتجاوز العتبة', () async {
+    test('يُسجِّل الـ rebuilds التي تتجاوز العتبة', () {
       // محاكاة 70 إعادة بناء (أكثر من العتبة 60)
       for (var i = 0; i < 70; i++) {
         PerformanceMonitor.instance.recordRebuild('ExcessiveWidget');

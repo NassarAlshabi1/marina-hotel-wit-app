@@ -136,7 +136,7 @@ class SmartGoogleDriveSync {
 
   /// رفع التغييرات المحلية (Delta Sync)
   Future<bool> pushLocalChanges() async {
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_isSyncing || !_isEnabled || _driveService?.isSignedIn != true) {
         return false;
       }
@@ -184,7 +184,7 @@ class SmartGoogleDriveSync {
       _log('❌ خطأ في رفع التغييرات: $e');
       return false;
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -192,7 +192,7 @@ class SmartGoogleDriveSync {
 
   /// سحب التغييرات من الأجهزة الأخرى
   Future<bool> pullRemoteChanges() async {
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_isSyncing || !_isEnabled || _driveService?.isSignedIn != true) {
         return false;
       }
@@ -230,7 +230,7 @@ class SmartGoogleDriveSync {
       _log('❌ خطأ في سحب التحديثات: $e');
       return false;
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -238,7 +238,7 @@ class SmartGoogleDriveSync {
 
   /// عمل نسخة احتياطية كاملة
   Future<bool> createFullBackup() async {
-    final canStart = await SyncLocks.smartSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.smartSyncLock.synchronized(() {
       if (_isSyncing || _driveService?.isSignedIn != true) {
         return false;
       }
@@ -280,7 +280,7 @@ class SmartGoogleDriveSync {
       _log('❌ خطأ في النسخ الاحتياطي: $e');
       return false;
     } finally {
-      await SyncLocks.smartSyncLock.synchronized(() async {
+      await SyncLocks.smartSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }

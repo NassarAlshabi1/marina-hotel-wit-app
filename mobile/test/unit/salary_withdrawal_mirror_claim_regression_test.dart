@@ -103,7 +103,7 @@ void main() {
     AppwriteSyncManager.updateStaticDeviceId('device-test');
   });
 
-  tearDown(() async {
+  tearDown(() {
     AppwriteSyncManager.updateStaticDeviceId(null);
   });
 

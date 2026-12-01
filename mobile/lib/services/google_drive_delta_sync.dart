@@ -116,7 +116,7 @@ class GoogleDriveDeltaSync {
       );
     }
 
-    final canStart = await SyncLocks.deltaSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.deltaSyncLock.synchronized(() {
       if (!isInitialized) {
         return _DeltaSyncStartResult.notInitialized;
       }
@@ -179,7 +179,7 @@ class GoogleDriveDeltaSync {
       dlog(() => '🔍 Stack trace: $stackTrace');
       return DeltaSyncResult(success: false, message: errorMessage);
     } finally {
-      await SyncLocks.deltaSyncLock.synchronized(() async {
+      await SyncLocks.deltaSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -198,7 +198,7 @@ class GoogleDriveDeltaSync {
       );
     }
 
-    final canStart = await SyncLocks.deltaSyncLock.synchronized(() async {
+    final canStart = await SyncLocks.deltaSyncLock.synchronized(() {
       if (!isInitialized) {
         return _DeltaSyncStartResult.notInitialized;
       }
@@ -287,7 +287,7 @@ class GoogleDriveDeltaSync {
       dlog(() => '🔍 Stack trace: $stackTrace');
       return DeltaSyncResult(success: false, message: errorMessage);
     } finally {
-      await SyncLocks.deltaSyncLock.synchronized(() async {
+      await SyncLocks.deltaSyncLock.synchronized(() {
         _isSyncing = false;
       });
     }
@@ -365,7 +365,7 @@ class GoogleDriveDeltaSync {
     AppDatabase db,
     AdapterRegistry registry,
     Map<String, dynamic> deltaData,
-  ) async {
+  ) {
     _database = db;
     _adapterRegistry = registry;
     return _applyDeltaChanges(deltaData);

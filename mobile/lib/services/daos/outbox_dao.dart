@@ -238,7 +238,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   Future<int> quarantinePermanentValidationFailures({
     List<String>? sources,
     bool undeliveredToPrimaryOnly = false,
-  }) async {
+  }) {
     final query = update(outbox)
       ..where(
         (t) =>
@@ -302,7 +302,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     required int clientTs,
     int? serverId,
     String source = 'local',
-  }) async {
+  }) {
     final payloadJson = jsonEncode(payload);
     final idempKey = '$entity:$op:$localUuid:$clientTs';
 
@@ -665,7 +665,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   }
 
   /// ✅ P0-2: قائمة السجلات الـ dead لمراجعة يدوية.
-  Future<List<OutboxData>> listDead({int limit = 100}) async {
+  Future<List<OutboxData>> listDead({int limit = 100}) {
     return (select(outbox)
           ..where((t) => t.processingStatus.equals('dead'))
           ..orderBy([(t) => OrderingTerm.desc(t.id)])
@@ -891,7 +891,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
   /// ✅ حذف السجلات التي تم تسليمها لكلا الوجهتين (Primary + Secondary)
   /// تُستدعى بعد bulk flag operations لمنع تراكم السجلات المُكتملة.
-  Future<int> _cleanupFullyDeliveredRecords() async {
+  Future<int> _cleanupFullyDeliveredRecords() {
     return (delete(outbox)..where(
           (t) =>
               t.deliveredToPrimary.equals(true) &

@@ -169,7 +169,7 @@ extension PerformanceExtension on PerformanceNotifier {
     String operation,
     Future<T> Function() fn, {
     int records = 0,
-  }) async {
+  }) {
     return PerformanceTimer.measure(
       operation,
       this,

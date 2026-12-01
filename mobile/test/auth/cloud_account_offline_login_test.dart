@@ -11,7 +11,7 @@ void main() {
   late _MemoryAuthAccountCache cache;
   late Map<String, Map<String, dynamic>> onlineAccounts;
 
-  setUp(() async {
+  setUp(() {
     SharedPreferences.setMockInitialValues({});
     cache = _MemoryAuthAccountCache();
     onlineAccounts = {
@@ -41,7 +41,7 @@ void main() {
 
     final offlineStore = AuthLocalStore(
       accountCache: cache,
-      cloudAccountsLoader: ({bool includeInactive = false}) async {
+      cloudAccountsLoader: ({bool includeInactive = false}) {
         throw const SocketException('offline');
       },
     );
@@ -67,7 +67,7 @@ void main() {
 
     final offlineStore = AuthLocalStore(
       accountCache: cache,
-      cloudAccountsLoader: ({bool includeInactive = false}) async {
+      cloudAccountsLoader: ({bool includeInactive = false}) {
         throw const SocketException('offline');
       },
     );
@@ -93,7 +93,7 @@ void main() {
 
     final offlineStore = AuthLocalStore(
       accountCache: cache,
-      cloudAccountsLoader: ({bool includeInactive = false}) async {
+      cloudAccountsLoader: ({bool includeInactive = false}) {
         throw const SocketException('offline');
       },
     );

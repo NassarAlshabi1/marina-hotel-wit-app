@@ -13,7 +13,7 @@ void main() {
   late AppDatabase db;
   late PaymentsDao paymentsDao;
 
-  setUp(() async {
+  setUp(() {
     AppwriteSyncManager.updateStaticDeviceId(null);
     db = AppDatabase.forTesting(NativeDatabase.memory());
     AdapterRegistry.initialize(db);

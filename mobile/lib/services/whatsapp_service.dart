@@ -141,7 +141,7 @@ class WhatsAppService {
   }
 
   /// اختبار الاتصال بـ API
-  Future<({bool success, int statusCode, String body})> testConnection() async {
+  Future<({bool success, int statusCode, String body})> testConnection() {
     switch (apiType) {
       case WhatsAppApiType.custom:
         return _testCustomConnection();

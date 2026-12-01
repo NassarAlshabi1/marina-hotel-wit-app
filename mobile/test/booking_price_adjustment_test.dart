@@ -45,7 +45,7 @@ void main() {
   late AppDatabase db;
   late BookingPriceAdjustmentService adjustmentService;
 
-  setUp(() async {
+  setUp(() {
     db = _createTestDb();
     adjustmentService = BookingPriceAdjustmentService(db);
   });
