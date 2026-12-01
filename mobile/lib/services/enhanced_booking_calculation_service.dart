@@ -275,9 +275,6 @@ class EnhancedBookingCalculationService {
     final nowUtc = DateTime.now().toUtc();
     final stamp = nowUtc.millisecondsSinceEpoch ~/ 1000;
     final stampIso = nowUtc.toIso8601String();
-    final deviceId = enqueueOutbox
-        ? await AppwriteDeviceIdentity.resolve()
-        : null;
     final breakdown = <NightlyBreakdown>[];
     final changed = <BookingNight>[];
 
