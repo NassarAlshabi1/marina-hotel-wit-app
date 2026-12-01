@@ -101,8 +101,10 @@ class SalaryTransaction {
 }
 
 class SalaryEntitlementService {
-  SalaryEntitlementService(this._db);
+  SalaryEntitlementService(this._db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
   final AppDatabase _db;
+  final DateTime Function() _clock;
 
   Future<List<SalaryEntitlement>> calculateAllEntitlements() async {
     final employees =
@@ -122,7 +124,7 @@ class SalaryEntitlementService {
   Future<SalaryEntitlement> calculateEmployeeEntitlement(
     Employee employee,
   ) async {
-    final now = DateTime.now();
+    final now = _clock();
     DateTime hireDate;
     try {
       hireDate = employee.hireDate.isNotEmpty

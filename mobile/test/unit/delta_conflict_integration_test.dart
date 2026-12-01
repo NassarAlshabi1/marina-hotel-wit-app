@@ -94,6 +94,28 @@ void main() {
       },
     );
 
+    test('تغيّر status وحده من completed إلى reserved يُطبَّق', () async {
+      final result = await pull.checkAndResolveConflict(
+        {
+          'status': 'reserved',
+          'lastModified': 5000,
+          'vectorClock': '{"deviceA":1}',
+        },
+        5000,
+        remoteUpdatedAtSec: 6000,
+        localVectorClock: '{"deviceA":1}',
+        entityName: 'bookings',
+        localUuid: 'booking-status-only',
+        localData: {
+          'status': 'completed',
+          'lastModified': 5000,
+          'vectorClock': '{"deviceA":1}',
+        },
+      );
+
+      expect(result.shouldApplyRemote, isTrue);
+    });
+
     test('محلي أحدث → لا يُطبَّع البعيد (يحمي التعديل المحلي)', () async {
       final result = await pull.checkAndResolveConflict(
         {'status': 'remote', 'lastModified': 4000, 'deviceId': 'devB'},

@@ -28,6 +28,9 @@ import '../helpers/test_database.dart';
 const _now = 1760000000;
 
 AppDatabase _db() => TestDatabase.create();
+final _asOf = DateTime(2026, 11, 1);
+SalaryEntitlementService _salaryService(AppDatabase db) =>
+    SalaryEntitlementService(db, clock: () => _asOf);
 
 Future<Employee> _insertEmployee(
   AppDatabase db, {
@@ -143,7 +146,7 @@ void main() {
           amount: 500,
         );
 
-        final service = SalaryEntitlementService(db);
+        final service = _salaryService(db);
         final e = await service.calculateEmployeeEntitlement(emp);
 
         expect(e.totalEntitlement, 10000);
@@ -173,9 +176,7 @@ void main() {
         amount: 300,
       );
 
-      final e = await SalaryEntitlementService(
-        db,
-      ).calculateEmployeeEntitlement(emp);
+      final e = await _salaryService(db).calculateEmployeeEntitlement(emp);
 
       expect(e.remainingSalary, 9700);
       expect(e.advanceBalance, 0);
@@ -222,9 +223,7 @@ void main() {
           withdrawalType: 'تسديد سلفة',
         );
 
-        final e = await SalaryEntitlementService(
-          db,
-        ).calculateEmployeeEntitlement(emp);
+        final e = await _salaryService(db).calculateEmployeeEntitlement(emp);
 
         // المتبقي = 10000 − 0 سحوبات − 0 خصومات − 200 تسديد من الراتب
         expect(e.remainingSalary, 9800);
@@ -267,9 +266,7 @@ void main() {
         withdrawalType: 'تسديد سلفة',
       );
 
-      final e = await SalaryEntitlementService(
-        db,
-      ).calculateEmployeeEntitlement(emp);
+      final e = await _salaryService(db).calculateEmployeeEntitlement(emp);
 
       expect(e.remainingSalary, 10000); // لا تغيير في المتبقي
       expect(e.advanceBalance, 300); // 500 − 200
@@ -314,9 +311,7 @@ void main() {
         withdrawalType: 'تسديد سلفة',
       );
 
-      final e = await SalaryEntitlementService(
-        db,
-      ).calculateEmployeeEntitlement(emp);
+      final e = await _salaryService(db).calculateEmployeeEntitlement(emp);
 
       expect(e.repaymentsFromSalary, 100);
       expect(e.repaymentsCash, 0); // المرآة مرتبطة — لا تُحتسب نقدياً
@@ -353,9 +348,7 @@ void main() {
           description: 'قسط سلفة رقم 1',
         );
 
-        final e = await SalaryEntitlementService(
-          db,
-        ).calculateEmployeeEntitlement(emp);
+        final e = await _salaryService(db).calculateEmployeeEntitlement(emp);
 
         expect(e.installmentsPaid, 100);
         expect(e.repaymentsFromSalary, 100);
