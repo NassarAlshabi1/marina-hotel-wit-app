@@ -1,0 +1,126 @@
+name: DCM Code Metrics
+
+on:
+  push:
+    branches:
+      - main
+      - marina
+      - refactor/clean-v2
+      - refactor/performance-fixes-v2
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/dcm.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/dcm.yml'
+  workflow_dispatch:
+    inputs:
+      apply_fixes:
+        description: 'تشغيل dcm fix ورفع الفرق كـ artifact؟'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dcm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dcm:
+    name: DCM unused code analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      DCM_CI_KEY: ${{ secrets.DCM_CI_KEY }}
+      DCM_EMAIL: ${{ secrets.DCM_EMAIL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter 3.44.6
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-${{ hashFiles('**/pubspec.lock') }}
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Install DCM
+        uses: CQLabs/setup-dcm@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: mobile
+
+      - name: Verify DCM license configuration
+        shell: bash
+        run: |
+          if [ -z "$DCM_CI_KEY" ] || [ -z "$DCM_EMAIL" ]; then
+            echo '::error::Configure DCM_CI_KEY and DCM_EMAIL in GitHub repository secrets before running DCM.'
+            exit 1
+          fi
+          dcm --version
+
+      - name: Run DCM lint analysis
+        run: |
+          dcm analyze lib \
+            --ci-key="$DCM_CI_KEY" \
+            --email="$DCM_EMAIL" \
+            --reporter=json \
+            --output-to=dcm-analyze.json \
+            --no-analytics
+
+      - name: Check unused declarations
+        run: |
+          dcm check-unused-code lib \
+            --ci-key="$DCM_CI_KEY" \
+            --email="$DCM_EMAIL" \
+            --reporter=json \
+            --output-to=dcm-unused-code.json \
+            --no-analytics
+
+      - name: Check unused Dart files
+        run: |
+          dcm check-unused-files lib \
+            --ci-key="$DCM_CI_KEY" \
+            --email="$DCM_EMAIL" \
+            --reporter=json \
+            --output-to=dcm-unused-files.json \
+            --no-analytics
+
+      - name: Apply DCM fixes manually
+        if: github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true
+        run: |
+          dcm fix lib \
+            --ci-key="$DCM_CI_KEY" \
+            --email="$DCM_EMAIL" \
+            --no-analytics
+          dart format lib test
+          git diff --check
+
+      - name: Export DCM fixes diff
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.apply_fixes == true
+        run: git diff --binary > dcm-fix.patch
+
+      - name: Upload DCM reports and fixes
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: dcm-reports-${{ github.run_id }}
+          path: |
+            mobile/dcm-analyze.json
+            mobile/dcm-unused-code.json
+            mobile/dcm-unused-files.json
+            mobile/dcm-fix.patch
+          if-no-files-found: warn
+          retention-days: 14
