@@ -94,7 +94,7 @@ class AppwriteErrorHandler {
     return false;
   }
 
-  AppwriteError _parseError(dynamic error, String context) {
+  AppwriteError _parseError(dynamic error, String _) {
     if (error is AppwriteError) {
       return error;
     }

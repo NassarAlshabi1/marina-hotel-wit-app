@@ -19,21 +19,21 @@ import 'providers/appwrite_providers.dart' as appwrite;
 import 'providers/auth_provider.dart';
 import 'providers/backup_provider.dart' show backupStatusProvider;
 import 'providers/repository_providers.dart';
-import 'providers/theme_provider.dart';
+import 'providers/theme_settings_notifier.dart';
 import 'screens/ai/ai_chat_screen.dart';
 import 'screens/auth/google_drive_login_screen.dart';
 import 'screens/auth/login_screen.dart';
-import 'screens/bookings/bookings_list.dart';
+import 'screens/bookings/bookings_list_screen.dart';
 import 'screens/dashboard_screen.dart';
-import 'screens/debts/debts_list.dart';
-import 'screens/employees/employees_list.dart';
-import 'screens/expenses/expenses_list.dart';
+import 'screens/debts/debts_list_screen.dart';
+import 'screens/employees/employees_list_screen.dart';
+import 'screens/expenses/expenses_list_screen.dart';
 import 'screens/finance/finance_screen.dart';
 import 'screens/information/information_screen.dart';
 import 'screens/notes/notes_screen.dart';
 import 'screens/payments/payments_main_screen.dart';
 import 'screens/reports/reports_screen.dart';
-import 'screens/rooms/rooms_list.dart';
+import 'screens/rooms/rooms_list_screen.dart';
 import 'screens/security/blacklist_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'services/alarm_backup.dart';
@@ -89,11 +89,11 @@ import 'utils/auto_sync_preferences.dart';
 import 'utils/debug_log.dart';
 import 'utils/env.dart';
 import 'utils/hotel_day_ticker.dart';
-import 'utils/id.dart';
+import 'utils/id_gen.dart';
 import 'utils/performance_config.dart';
 import 'utils/performance_monitor.dart';
 import 'utils/responsive.dart';
-import 'utils/theme.dart';
+import 'utils/app_colors.dart';
 import 'utils/weak_device_optimizer.dart';
 
 Future<void> main() async {
@@ -1493,8 +1493,8 @@ void _unifiedCallbackDispatcher() {
 /// ✅ تتحقق من المدة المنقضية (kMaxSyncDuration) لتجنّب المزامنات القديمة جداً.
 /// ✅ تنظيف flags عند النجاح فقط — عند الفشل، WorkManager يُعيد المحاولة تلقائياً.
 Future<bool> _executeSyncCompletionTask(
-  String task,
-  Map<String, dynamic>? inputData,
+  String _,
+  Map<String, dynamic>? _,
 ) async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -1571,8 +1571,8 @@ Future<bool> _executeSyncCompletionTask(
 
 /// تنفيذ مهمة AutoSyncTask (Google Drive)
 Future<bool> _executeAutoSyncTask(
-  String task,
-  Map<String, dynamic>? inputData,
+  String _,
+  Map<String, dynamic>? _,
 ) async {
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -1608,8 +1608,8 @@ Future<bool> _executeAutoSyncTask(
 
 /// تنفيذ مهمة backupAfterInactivity (AppSessionManager)
 Future<bool> _executeBackupAfterInactivity(
-  String task,
-  Map<String, dynamic>? inputData,
+  String _,
+  Map<String, dynamic>? _,
 ) async {
   try {
     final success = await UnifiedSyncOrchestrator.instance.syncNow(
@@ -1630,7 +1630,7 @@ Future<bool> _executeBackupAfterInactivity(
 /// تنفيذ مهمة legacy sync
 Future<bool> _executeLegacySyncTask(
   String task,
-  Map<String, dynamic>? inputData,
+  Map<String, dynamic>? _,
 ) async {
   try {
     final success = await UnifiedSyncOrchestrator.instance.syncNow(

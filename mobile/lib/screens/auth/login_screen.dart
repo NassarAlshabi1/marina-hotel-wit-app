@@ -5,7 +5,7 @@ import '../../providers/auth_provider.dart';
 import '../../services/auth_local_store.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/performance_monitor.dart';
-import '../../utils/theme.dart';
+import '../../utils/app_colors.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});

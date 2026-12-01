@@ -10,7 +10,7 @@ import '../../utils/performance_config.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/custom_list_providers.dart';
+import '../../providers/custom_list_item.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';

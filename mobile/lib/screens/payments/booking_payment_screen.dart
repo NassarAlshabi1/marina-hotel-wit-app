@@ -1094,7 +1094,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Widget _buildQuickPaymentButton(
     String label,
     int amount,
-    BookingPaymentSummary summary,
+    BookingPaymentSummary _,
   ) {
     return ElevatedButton(
       onPressed: amount > 0
@@ -1375,7 +1375,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   }
 
   /// التحقق من وجود ليالي إضافية
-  bool _shouldShowExtendedStayOptions(BookingPaymentSummary summary) {
+  bool _shouldShowExtendedStayOptions(BookingPaymentSummary _) {
     final checkin =
         DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final now = DateTime.now();
@@ -1480,7 +1480,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// زر دفع سريع للليالي الإضافية
   Widget _buildDailyPaymentButton(
     String label,
-    BookingPaymentSummary summary,
+    BookingPaymentSummary _,
     int nights,
   ) {
     // ✅ استبدال StreamBuilder بـ Riverpod provider (مسطح، لا تداخل)
@@ -3515,7 +3515,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// نافذة تأكيد إلغاء دفعة اليوم الفندقي فقط (بدون تسجيل خروج)
   /// تستخدم عندما يخرج النزيل قبل بداية اليوم الفندقي الجديد وينسى العامل
   /// تسجيل خروجه فيتم احتساب يوم إضافي بالخطأ
-  void _showCancelTodayPaymentDialog(BookingPaymentSummary summary) {
+  void _showCancelTodayPaymentDialog(BookingPaymentSummary _) {
     // ✅ دفاع عميق: إلغاء الدفعات للمدير والمشرف فقط
     final currentUser = ref.read(authProvider).currentUser;
     if (!(currentUser?.canVoidPayments ?? false)) {

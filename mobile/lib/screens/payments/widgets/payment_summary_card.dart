@@ -151,7 +151,7 @@ class PaymentSummaryCard extends StatelessWidget {
     String identityLine,
     bool hasPhone,
     String checkinText,
-    String? plannedText,
+    String? _,
     String? actualText,
   ) {
     return Row(

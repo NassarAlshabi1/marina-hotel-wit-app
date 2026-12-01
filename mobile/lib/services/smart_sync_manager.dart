@@ -344,7 +344,7 @@ class SmartSyncManager {
   /// تنفيذ مزامنة البيانات
   Future<void> _performDataSync(
     Map<String, dynamic> backupData,
-    DriveBackupFile sourceBackup,
+    DriveBackupFile _,
     ConflictResolution conflictResolution,
   ) async {
     // إنشاء نسخة احتياطية محلية قبل المزامنة
@@ -1052,8 +1052,8 @@ class SmartSyncManager {
 
   /// حل التضارب حسب أولوية الجهاز (placeholder)
   Future<void> _resolveConflictsDevicePriority(
-    List<DataConflict> conflicts,
-    Map<String, dynamic> backupData,
+    List<DataConflict> _,
+    Map<String, dynamic> _,
   ) async {
     _log('📱 حل التضارب حسب أولوية الجهاز');
     // يمكن تطبيق منطق أولوية الأجهزة هنا

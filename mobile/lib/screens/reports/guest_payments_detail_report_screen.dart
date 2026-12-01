@@ -924,7 +924,7 @@ class _GuestPaymentsDetailReportScreenState
 
   // ─── قسم التواريخ: المغادرة المخططة = محسوبة من المدفوعات والتكلفة ───
 
-  Widget _buildDatesSection(Booking b, StayBalanceResult coverage) {
+  Widget _buildDatesSection(Booking _, StayBalanceResult coverage) {
     final plannedCheckout = coverage.autoCheckoutDate;
     final isAutoOverdue =
         DateTime.now().isAfter(plannedCheckout) && coverage.hasPayments;
@@ -1037,7 +1037,7 @@ class _GuestPaymentsDetailReportScreenState
   // ─── قسم الأيام ───
 
   Widget _buildDaysSection(
-    Booking b,
+    Booking _,
     int actualDays,
     StayBalanceResult coverage,
   ) {
@@ -1088,7 +1088,7 @@ class _GuestPaymentsDetailReportScreenState
 
   Widget _buildFinancialSection(
     Booking b,
-    double nightlyRate,
+    double _,
     double paidPercent,
     bool isCredit,
     double remaining,

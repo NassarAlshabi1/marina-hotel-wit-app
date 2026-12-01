@@ -27,9 +27,9 @@ class SyncQueueService {
     return [];
   }
 
-  Future<void> removeFromQueue(String itemId) async {}
+  Future<void> removeFromQueue(String _) async {}
 
-  Future<void> updateQueueItem(SyncQueueItem item) async {}
+  Future<void> updateQueueItem(SyncQueueItem _) async {}
 
   Future<void> processQueue() async {}
 

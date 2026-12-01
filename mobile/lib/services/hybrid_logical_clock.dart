@@ -109,7 +109,7 @@ class HybridLogicalClock {
 
   String toJson() => '$physicalTime-$logicalCounter-$deviceId';
 
-  static HybridLogicalClock? fromJson(String? json, String defaultDeviceId) {
+  static HybridLogicalClock? fromJson(String? json, String _) {
     if (json == null || json.isEmpty) {
       return null;
     }

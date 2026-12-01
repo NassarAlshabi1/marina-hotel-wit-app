@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/performance_monitor.dart';
-import '../utils/theme.dart';
+import '../utils/app_colors.dart';
 import 'admin_sidebar.dart';
 
 class AdminLayout extends StatelessWidget {
@@ -125,7 +125,7 @@ class AdminLayout extends StatelessWidget {
     );
   }
 
-  PreferredSizeWidget _buildMobileAppBar(BuildContext context) {
+  PreferredSizeWidget _buildMobileAppBar(BuildContext _) {
     return AppBar(
       title: title != null ? Text(title!) : const Text('فندق مارينا'),
       backgroundColor: AppColors.primaryColor,

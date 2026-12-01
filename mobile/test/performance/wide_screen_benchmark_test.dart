@@ -43,13 +43,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/providers/core_providers.dart';
 import 'package:marina_hotel_mobile/providers/repository_providers.dart';
-import 'package:marina_hotel_mobile/providers/room_payment_status_provider.dart';
-import 'package:marina_hotel_mobile/screens/bookings/bookings_list.dart';
+import 'package:marina_hotel_mobile/providers/room_with_payment_status.dart';
+import 'package:marina_hotel_mobile/screens/bookings/bookings_list_screen.dart';
 import 'package:marina_hotel_mobile/screens/dashboard_screen.dart';
-import 'package:marina_hotel_mobile/screens/debts/debts_list.dart';
-import 'package:marina_hotel_mobile/screens/employees/employees_list.dart';
+import 'package:marina_hotel_mobile/screens/debts/debts_list_screen.dart';
+import 'package:marina_hotel_mobile/screens/employees/employees_list_screen.dart';
 import 'package:marina_hotel_mobile/screens/payments/booking_payment_screen.dart';
-import 'package:marina_hotel_mobile/screens/rooms/rooms_list.dart';
+import 'package:marina_hotel_mobile/screens/rooms/rooms_list_screen.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/daos/bookings_dao.dart';
 import 'package:marina_hotel_mobile/services/fcm_sender.dart';

@@ -268,7 +268,7 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
     );
   }
 
-  Widget _buildBackupItem(LocalBackupFile backup, BackupState backupState) {
+  Widget _buildBackupItem(LocalBackupFile backup, BackupState _) {
     final metadata = backup.metadata;
     final formatLabel = backup.format == BackupFormat.sqlite
         ? 'SQLite'

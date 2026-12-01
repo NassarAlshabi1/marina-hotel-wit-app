@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/providers/auth_provider.dart';
-import 'package:marina_hotel_mobile/providers/custom_list_providers.dart';
+import 'package:marina_hotel_mobile/providers/custom_list_item.dart';
 import 'package:marina_hotel_mobile/providers/repository_providers.dart';
-import 'package:marina_hotel_mobile/screens/expenses/expenses_list.dart';
+import 'package:marina_hotel_mobile/screens/expenses/expenses_list_screen.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_service.dart';
 

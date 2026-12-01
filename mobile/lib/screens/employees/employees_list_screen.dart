@@ -12,11 +12,11 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../services/sync_service.dart';
-import '../expenses/expenses_list.dart';
+import '../expenses/expenses_list_screen.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/stream_helpers.dart';
-import '../../utils/theme.dart';
+import '../../utils/app_colors.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
 class EmployeesListScreen extends ConsumerStatefulWidget {

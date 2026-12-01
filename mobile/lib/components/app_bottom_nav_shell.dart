@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../screens/bookings/bookings_list.dart';
+import '../screens/bookings/bookings_list_screen.dart';
 import '../screens/dashboard_screen.dart';
 import '../screens/reports/reports_screen.dart';
-import '../screens/rooms/rooms_main.dart';
+import '../screens/rooms/rooms_main_screen.dart';
 import '../screens/settings/settings_screen.dart';
 
 /// ✅ Shell للتبويبات السفلية مع IndexedStack

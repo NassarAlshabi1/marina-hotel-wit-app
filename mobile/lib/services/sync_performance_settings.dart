@@ -97,7 +97,7 @@ class SyncPerformanceSettings {
   /// تطبيق إعدادات خاصة بكل ملف تعريف
   static Future<void> _applyProfileSpecificSettings(
     String profileKey,
-    Map<String, dynamic> profile,
+    Map<String, dynamic> _,
   ) async {
     final prefs = await SharedPreferences.getInstance();
 

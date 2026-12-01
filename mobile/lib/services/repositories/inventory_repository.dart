@@ -4,7 +4,7 @@ import '../appwrite_sync_manager.dart';
 import '../adapters/adapter_registry.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 
 class InventoryRepository {
   InventoryRepository(this.db, [AdapterRegistry? registry])

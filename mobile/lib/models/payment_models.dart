@@ -697,7 +697,7 @@ class Invoice {
   /// هذا يسمح للمحتوى بالتدفق عبر الصفحات بذكاء (جدول الدفعات الطويل يلتف لصفحة جديدة)
   List<pw.Widget> _buildInvoiceContent(
     ArabicPdfFonts fonts,
-    pw.ImageProvider? logo,
+    pw.ImageProvider? _,
   ) {
     final paidAmount = totalAmount - remainingAmount;
     return [

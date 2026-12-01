@@ -5,7 +5,7 @@ import 'package:drift/drift.dart' as d;
 import '../../utils/app_logger.dart';
 import '../../utils/expense_reason_matcher.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/time.dart';
 import '../appwrite_sync_manager.dart';
 import '../daos/outbox_dao.dart';

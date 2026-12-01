@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/backup_provider.dart';
-import '../../utils/theme.dart';
+import '../../utils/app_colors.dart';
 import 'backup/widgets/restart_required_dialog.dart';
 import 'google_drive_logs_screen.dart';
 
@@ -354,8 +354,8 @@ class _GoogleDriveBackupContentState
   }
 
   Widget _buildBackupTypeButton(
-    BuildContext context,
-    WidgetRef ref,
+    BuildContext _,
+    WidgetRef _,
     String label,
     IconData icon,
     Color color,

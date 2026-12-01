@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
 import 'entity_adapter.dart';

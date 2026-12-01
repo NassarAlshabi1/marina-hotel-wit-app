@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../providers/custom_list_providers.dart';
+import '../../providers/custom_list_item.dart';
 
 /// شاشة إدارة القوائم المنسدلة المخصصة
 class SettingsCustomListsScreen extends ConsumerStatefulWidget {

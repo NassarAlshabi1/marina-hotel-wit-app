@@ -20,7 +20,7 @@ import 'package:drift/native.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
-import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:marina_hotel_mobile/utils/id_gen.dart';
 
 AppDatabase _createTestDb() {
   return AppDatabase.forTesting(NativeDatabase.memory());

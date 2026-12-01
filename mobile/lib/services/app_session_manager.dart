@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:drift/drift.dart' show Value;
 import 'package:workmanager/workmanager.dart';
 
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import 'local_db.dart';
 
 /// يتتبع جلسات التطبيق ويسجّلها في قاعدة البيانات،

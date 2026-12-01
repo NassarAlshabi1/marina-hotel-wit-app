@@ -684,8 +684,8 @@ class GoogleDriveUnifiedSyncCoordinator {
   }
 
   SyncMode _determineEffectiveMode(
-    SyncMode requestedMode,
-    SyncTrigger trigger,
+    SyncMode _,
+    SyncTrigger _,
   ) {
     // 🚫 قرار منتج (2026-10-06): لا مزامنة تفاضلية عبر Google Drive —
     // كل دورات المنسّق تصبح نسخة احتياطية كاملة بصرف النظر عن الوضع المطلوب.

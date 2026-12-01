@@ -10,7 +10,7 @@ import 'appwrite_config.dart';
 import 'appwrite_logger.dart';
 import 'appwrite_network_helper.dart';
 import 'appwrite_sync_utils.dart';
-import 'device_identity.dart';
+import 'appwrite_device_identity.dart';
 import 'local_db.dart';
 import 'secondary_appwrite_config.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';

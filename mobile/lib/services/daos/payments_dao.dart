@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:drift/drift.dart';
 
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
@@ -14,7 +14,7 @@ import '../adapters/source.dart';
 import '../sync_device_id_holder.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
-import '../sync_core/optimistic_lock_helper.dart';
+import '../sync_core/optimistic_lock_dao_mixin.dart';
 import 'outbox_dao.dart';
 
 part 'payments_dao.g.dart';

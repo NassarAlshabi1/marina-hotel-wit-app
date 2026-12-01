@@ -125,7 +125,7 @@ class _RestoreFixScreenState extends ConsumerState<RestoreFixScreen> {
   }
 
   /// بطاقة التقرير الأخير
-  Widget _buildLastReportCard(BuildContext context, RestoreFixReport report) {
+  Widget _buildLastReportCard(BuildContext _, RestoreFixReport report) {
     final isSuccess = report.success;
     final statusColor = isSuccess ? Colors.green : Colors.red;
     final statusIcon = isSuccess ? Icons.check_circle : Icons.error;

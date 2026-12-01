@@ -123,9 +123,9 @@ class _TelegramSettingsScreenState
   // بطاقة التفعيل الرئيسية
   // ─────────────────────────────────────────────────
   Widget _buildMainToggleCard(
-    BuildContext context,
+    BuildContext _,
     TelegramState state,
-    ThemeData theme,
+    ThemeData _,
   ) {
     return Card(
       elevation: 4,
@@ -221,7 +221,7 @@ class _TelegramSettingsScreenState
   // ─────────────────────────────────────────────────
   // قسم إعداد الاتصال
   // ─────────────────────────────────────────────────
-  Widget _buildConnectionSection(TelegramState state, ThemeData theme) {
+  Widget _buildConnectionSection(TelegramState state, ThemeData _) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -422,7 +422,7 @@ class _TelegramSettingsScreenState
   // ─────────────────────────────────────────────────
   // بطاقة الإشعارات الفورية
   // ─────────────────────────────────────────────────
-  Widget _buildNotificationsCard(TelegramState state, ThemeData theme) {
+  Widget _buildNotificationsCard(TelegramState state, ThemeData _) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -516,7 +516,7 @@ class _TelegramSettingsScreenState
   // ─────────────────────────────────────────────────
   // بطاقة التقرير اليومي
   // ─────────────────────────────────────────────────
-  Widget _buildDailyReportCard(TelegramState state, ThemeData theme) {
+  Widget _buildDailyReportCard(TelegramState state, ThemeData _) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -696,7 +696,7 @@ class _TelegramSettingsScreenState
   // ─────────────────────────────────────────────────
   // بطاقة الإجراءات
   // ─────────────────────────────────────────────────
-  Widget _buildActionsCard(TelegramState state, ThemeData theme) {
+  Widget _buildActionsCard(TelegramState state, ThemeData _) {
     return Card(
       elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -901,7 +901,7 @@ class _TelegramSettingsScreenState
     );
   }
 
-  Widget _buildSectionTitle(String title, IconData icon, ThemeData theme) {
+  Widget _buildSectionTitle(String title, IconData icon, ThemeData _) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -966,7 +966,7 @@ class _TelegramSettingsScreenState
     );
   }
 
-  Widget _buildStatusMessage(TelegramState state, ThemeData theme) {
+  Widget _buildStatusMessage(TelegramState state, ThemeData _) {
     final isSuccess = state.status == TelegramSetupStatus.success;
     final isError = state.status == TelegramSetupStatus.error;
 

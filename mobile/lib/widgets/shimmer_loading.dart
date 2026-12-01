@@ -108,7 +108,7 @@ class ShimmerLoading extends StatelessWidget {
   }
 
   /// بناء عنصر وهمي افتراضي (بطاقة مع نص وهمي)
-  Widget _buildDefaultShimmerItem(BuildContext context) {
+  Widget _buildDefaultShimmerItem(BuildContext _) {
     return Container(
       height: itemHeight,
       decoration: BoxDecoration(

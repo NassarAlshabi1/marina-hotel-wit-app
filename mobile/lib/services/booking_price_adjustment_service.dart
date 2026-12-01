@@ -4,7 +4,7 @@ import 'package:drift/drift.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/time.dart';
 import 'auto_backup_manager.dart';
 import 'booking_derived_fields_service.dart';

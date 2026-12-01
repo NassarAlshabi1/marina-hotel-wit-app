@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
 import 'entity_adapter.dart';
@@ -280,7 +280,7 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
 String _k(Source src, String camel, String snake) =>
     src == Source.drive ? snake : camel;
 
-String? _altKey(String camel, Source src) {
+String? _altKey(String camel, Source _) {
   final buf = StringBuffer();
   for (var i = 0; i < camel.length; i++) {
     final c = camel[i];

@@ -73,7 +73,7 @@ class SyncValidator {
     return ValidationResult.valid(warnings: warnings.isEmpty ? null : warnings);
   }
 
-  ValidationResult validateStorageSpace(int requiredBytes) {
+  ValidationResult validateStorageSpace(int _) {
     return ValidationResult.valid();
   }
 

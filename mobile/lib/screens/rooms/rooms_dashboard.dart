@@ -7,11 +7,11 @@ import '../../components/app_scaffold.dart';
 import '../../components/widgets/room_widgets.dart';
 import '../../utils/performance_config.dart';
 import '../../providers/repository_providers.dart';
-import '../../providers/room_payment_status_provider.dart'; // استيراد البروفايدر الجديد
+import '../../providers/room_with_payment_status.dart'; // استيراد البروفايدر الجديد
 import '../../services/local_db.dart';
 import '../../services/sync_service.dart';
 import '../../utils/status_utils.dart';
-import '../bookings/booking_edit.dart';
+import '../bookings/booking_edit_screen.dart';
 import '../payments/booking_payment_screen.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 

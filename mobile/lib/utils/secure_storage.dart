@@ -56,7 +56,7 @@ class SecureStorage {
   /// الحل: SHA-256 يُنتج 32 بايت دائمًا بغضّ النظر عن طول السر، فلا RangeError.
   /// ملاحظة توافق رجعي: الإصدار السابق لم ينجح أبدًا في إنتاج مفتاح صالح،
   /// لذا لم تُرفع أي قيمة مشفّرة (`ENC:...`) قط — لا خطر من تغيير الاشتقاق.
-  static String getEncryptionKey(String? deviceId) {
+  static String getEncryptionKey(String? _) {
     // For shared settings synced across devices, use constant key.
     // ✅ P0-3 FIX: الآن نستخدم AES-256-CBC بدلاً من XOR.
     // الـ deviceId غير مُستخدم حالياً (السر ثابت عبر الأجهزة).
@@ -69,7 +69,7 @@ class SecureStorage {
   /// الصيغة الناتجة: `ENC:<base64(IV)>:<base64(ciphertext)>`
   /// - IV 16 بايت عشوائي لكل عملية (يمنع pattern analysis)
   /// - Ciphertext بتشفير AES-256-CBC + PKCS7 padding
-  static String encryptValue(String plain, String key) {
+  static String encryptValue(String plain, String _) {
     // ✅ P0-3 FIX: AES-256-CBC بدلاً من XOR.
     // IV عشوائي لكل عملية تشفير (يُخزّن مع ciphertext لفك التشفير لاحقاً).
     final iv = IV.fromSecureRandom(16);

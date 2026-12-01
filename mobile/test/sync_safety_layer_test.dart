@@ -4,7 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_safety_layer.dart';
-import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:marina_hotel_mobile/utils/id_gen.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 
 // ✅ sqfliteFfiInit() + databaseFactory أصبحت في test/flutter_test_config.dart

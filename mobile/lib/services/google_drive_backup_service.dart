@@ -17,7 +17,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:workmanager/workmanager.dart';
 
 import '../utils/debug_logs.dart';
-import '../utils/system_settings_keys.dart';
+import '../utils/system_setting_keys.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
 import 'alarm_backup.dart'; // Added for rescheduling upon setting sync

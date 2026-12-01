@@ -5,7 +5,7 @@ import '../services/alarm_backup.dart';
 import '../services/telegram/telegram_config.dart';
 import '../services/telegram/telegram_notification_service.dart';
 import '../services/telegram/telegram_report_service.dart';
-import '../services/telegram/telegram_service.dart';
+import '../services/telegram/telegram_api_client.dart';
 import '../utils/env.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 

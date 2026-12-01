@@ -5,7 +5,7 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -317,8 +317,8 @@ class RestoreFixService {
 
   /// البحث عن الحجوزات التي تحتاج إصلاح
   Future<List<Booking>> _getBookingsNeedingFix(
-    DateTime? backupDate,
-    DateTime now,
+    DateTime? _,
+    DateTime _,
   ) async {
     final query = db.select(db.bookings);
 
@@ -1090,7 +1090,7 @@ class RestoreFixService {
   }
 
   Future<_RoomsUpdateResult> _updateRoomsLastOccupied(
-    _RebuildContext context,
+    _RebuildContext _,
     _NightsRebuildResult nightsResult,
   ) async {
     if (nightsResult.roomLastOccupied.isEmpty) {

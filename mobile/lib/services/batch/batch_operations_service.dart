@@ -213,7 +213,7 @@ class BatchOperationsService {
     return 100; // Large: 100
   }
 
-  static int _estimateItemSize(dynamic item) {
+  static int _estimateItemSize(dynamic _) {
     // Crude estimate - in reality use reflection or assume average
     return 2048; // Assume 2KB per record
   }

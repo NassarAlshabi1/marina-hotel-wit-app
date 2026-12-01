@@ -13,7 +13,7 @@
 // ```
 
 import 'package:drift/drift.dart';
-import 'device_identity.dart';
+import 'appwrite_device_identity.dart';
 import 'local_db.dart';
 import 'vector_clock_service.dart';
 

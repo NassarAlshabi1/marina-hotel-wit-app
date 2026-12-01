@@ -17,7 +17,7 @@ import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
 import '../payments/booking_payment_screen.dart';
 import '../payments/payments_main_screen.dart';
-import 'booking_edit.dart';
+import 'booking_edit_screen.dart';
 
 class BookingsListScreen extends ConsumerStatefulWidget {
   const BookingsListScreen({super.key});

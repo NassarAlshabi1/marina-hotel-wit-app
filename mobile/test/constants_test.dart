@@ -10,7 +10,7 @@ library marina_hotel_mobile.test.constants_test;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/utils/constants.dart';
-import 'package:marina_hotel_mobile/utils/system_settings_keys.dart';
+import 'package:marina_hotel_mobile/utils/system_setting_keys.dart';
 
 void main() {
   group('Constants', () {

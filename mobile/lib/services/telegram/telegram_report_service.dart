@@ -3,7 +3,7 @@ import 'package:drift/drift.dart' as d;
 import '../../utils/hotel_time_engine.dart';
 import '../local_db.dart';
 import 'telegram_config.dart';
-import 'telegram_service.dart';
+import 'telegram_api_client.dart';
 import 'package:marina_hotel_mobile/utils/currency_formatter.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 

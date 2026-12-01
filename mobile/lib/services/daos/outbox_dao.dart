@@ -734,7 +734,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// يضع علامة "تم التسليم للثانوي" على السجل.
   /// ⚠️ no-op — Secondary sync معطّل، delivered_to_secondary=true دائماً.
   /// السجل يُحذف تلقائياً عند تسليمه للرئيسي.
-  Future<void> markDeliveredToSecondary(int id) async {
+  Future<void> markDeliveredToSecondary(int _) async {
     // لا شيء — لا وجهة ثانوية لتسليمها. الـ markDeliveredToPrimary
     // يحذف السجل بمجرد نجاح تسليمه للرئيسي.
     return;

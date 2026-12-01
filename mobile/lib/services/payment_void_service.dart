@@ -3,7 +3,7 @@
 import 'package:drift/drift.dart' as drift;
 
 import '../utils/hotel_time_engine.dart';
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/time.dart';
 import 'appwrite_sync_manager.dart';
 import 'booking_derived_fields_service.dart';

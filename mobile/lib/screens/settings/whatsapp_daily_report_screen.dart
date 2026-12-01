@@ -111,7 +111,7 @@ class _WhatsAppDailyReportScreenState
   // بطاقة التفعيل الرئيسية
   // ─────────────────────────────────────────────────
   Widget _buildMainToggleCard(
-    BuildContext context,
+    BuildContext _,
     WhatsAppDailyReportState state,
     Color whatsappGreen,
   ) {

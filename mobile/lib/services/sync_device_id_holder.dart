@@ -1,4 +1,4 @@
-import 'device_identity.dart';
+import 'appwrite_device_identity.dart';
 
 /// حامل معرّف الجهاز الثابت (static) — مستقل عن [AppwriteSyncManager].
 ///

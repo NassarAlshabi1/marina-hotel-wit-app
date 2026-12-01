@@ -111,8 +111,8 @@ class ConflictResolver {
   bool _hasConflict(
     Map<String, dynamic> local,
     Map<String, dynamic> remote,
-    DateTime localTs,
-    DateTime remoteTs,
+    DateTime _,
+    DateTime _,
   ) {
     return !const DeepCollectionEquality().equals(local, remote);
   }

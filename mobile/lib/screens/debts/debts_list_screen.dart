@@ -15,7 +15,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/time.dart';
-import 'create_debt_from_booking.dart';
+import 'create_debt_from_booking_screen.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
 class DebtsListScreen extends ConsumerStatefulWidget {

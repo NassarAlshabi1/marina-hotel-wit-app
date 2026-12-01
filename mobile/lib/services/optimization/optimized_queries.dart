@@ -239,7 +239,7 @@ class OptimizedQueries {
   }
 
   /// Get room occupancy rate quickly
-  Future<double> getOccupancyRate(String? hotelDay) async {
+  Future<double> getOccupancyRate(String? _) async {
     // hotelDay parameter reserved for future date-specific queries
 
     final result = await db.customSelect('''

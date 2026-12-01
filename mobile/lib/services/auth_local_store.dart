@@ -7,7 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import 'appwrite_service.dart';
 import 'permission_catalog.dart';
 import 'appwrite_sync_manager.dart';

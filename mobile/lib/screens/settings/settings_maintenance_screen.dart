@@ -13,7 +13,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/auto_sync_engine_providers.dart';
+import '../../providers/auto_sync_engine_controller.dart';
 import '../../providers/backup_provider.dart' show backupStatusProvider;
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';

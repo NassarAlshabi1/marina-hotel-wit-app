@@ -388,7 +388,7 @@ class _AppwriteSettingsScreenState
     );
   }
 
-  Widget _buildSyncStats(BuildContext context, Map<String, dynamic> stats) {
+  Widget _buildSyncStats(BuildContext _, Map<String, dynamic> stats) {
     return Column(
       children: [
         Row(
@@ -464,7 +464,7 @@ class _AppwriteSettingsScreenState
   }
 
   // ==================== قسم التخزين المؤقت ====================
-  Widget _buildCacheSection(BuildContext context, CacheStatistics cacheStats) {
+  Widget _buildCacheSection(BuildContext _, CacheStatistics cacheStats) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -748,7 +748,7 @@ class _AppwriteSettingsScreenState
 
   // ==================== قسم الأجهزة المسجلة ====================
   Widget _buildDevicesSection(
-    BuildContext context,
+    BuildContext _,
     AsyncValue<List<AppwriteDevice>> devicesAsync,
   ) {
     return Card(
@@ -853,7 +853,7 @@ class _AppwriteSettingsScreenState
   }
 
   // ==================== قسم إدارة البيانات ====================
-  Widget _buildDataManagementSection(BuildContext context) {
+  Widget _buildDataManagementSection(BuildContext _) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -962,7 +962,7 @@ class _AppwriteSettingsScreenState
   }
 
   // ==================== قسم الاختبارات ====================
-  Widget _buildTestingSection(BuildContext context) {
+  Widget _buildTestingSection(BuildContext _) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),

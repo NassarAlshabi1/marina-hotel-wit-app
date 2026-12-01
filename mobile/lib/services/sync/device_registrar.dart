@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/time.dart';
 import '../appwrite_config.dart';
 import '../appwrite_logger.dart';

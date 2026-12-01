@@ -13,7 +13,7 @@ import '../../services/booking_price_adjustment_service.dart';
 import '../../services/local_db.dart' hide GuestInfo;
 import '../../services/repositories/payments_repository.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/status_utils.dart';
 import 'guest_info.dart';
 import '../../utils/english_digits_input_formatter.dart';

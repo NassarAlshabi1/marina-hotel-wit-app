@@ -39,9 +39,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:marina_hotel_mobile/providers/custom_list_providers.dart';
+import 'package:marina_hotel_mobile/providers/custom_list_item.dart';
 import 'package:marina_hotel_mobile/providers/repository_providers.dart';
-import 'package:marina_hotel_mobile/screens/expenses/expenses_list.dart';
+import 'package:marina_hotel_mobile/screens/expenses/expenses_list_screen.dart';
 import 'package:marina_hotel_mobile/services/daos/employees_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/expenses_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';

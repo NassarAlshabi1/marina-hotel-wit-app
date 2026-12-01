@@ -124,13 +124,13 @@ class RealTimeRoomsProvider extends ChangeNotifier {
   }
 
   /// معالجة إنشاء غرفة جديدة
-  void _handleRoomCreated(Map<String, dynamic> payload) {
+  void _handleRoomCreated(Map<String, dynamic> _) {
     // إعادة تحميل الغرف بدلاً من parsing يدوي
     loadRooms();
   }
 
   /// معالجة تحديث غرفة
-  void _handleRoomUpdated(Map<String, dynamic> payload) {
+  void _handleRoomUpdated(Map<String, dynamic> _) {
     // إعادة تحميل الغرف بدلاً من parsing يدوي
     loadRooms();
   }

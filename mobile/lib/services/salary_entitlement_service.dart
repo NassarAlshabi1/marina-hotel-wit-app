@@ -1,6 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'crashlytics_service.dart';
@@ -811,7 +811,7 @@ class SalaryEntitlementService {
   /// المرايا السالبة (خصوم) تُهمل — الخصم يُقرأ من جدول المصروفات فقط.
   Future<List<_DirectWithdrawalData>> _getUnlinkedWithdrawals(
     Employee employee,
-    Set<int> linkedExpenseIds, {
+    Set<int> _, {
     DateTime? cycleStart,
     DateTime? cycleEnd,
     List<Expense>? employeeExpenses,

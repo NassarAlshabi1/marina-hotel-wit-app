@@ -145,7 +145,7 @@ class DatabaseHealthTriggers {
   }
 
   /// تنبيه صحة حرجة
-  Future<void> _notifyCriticalHealth(HealthReport report) async {
+  Future<void> _notifyCriticalHealth(HealthReport _) async {
     dlog('🔔 [HealthTrigger] Sending critical notification');
   }
 

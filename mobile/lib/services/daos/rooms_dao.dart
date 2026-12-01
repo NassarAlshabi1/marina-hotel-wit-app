@@ -1,12 +1,12 @@
 import 'package:drift/drift.dart';
 
-import '../../utils/id.dart';
+import '../../utils/id_gen.dart';
 import '../../utils/time.dart';
 // ✅ نستورد حامل معرّف الجهاز المستقل بدل AppwriteSyncManager
 // (كان يسبب حلقة استيراد دائرية بين الخدمات والـ DAOs).
 import '../sync_device_id_holder.dart';
 import '../local_db.dart';
-import '../sync_core/optimistic_lock_helper.dart';
+import '../sync_core/optimistic_lock_dao_mixin.dart';
 import 'outbox_dao.dart';
 
 part 'rooms_dao.g.dart';

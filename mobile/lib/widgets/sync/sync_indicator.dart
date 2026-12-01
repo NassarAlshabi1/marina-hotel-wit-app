@@ -19,7 +19,7 @@ class SyncIndicator extends ConsumerWidget {
     );
   }
 
-  Widget _buildIndicator(BuildContext context, SyncState state) {
+  Widget _buildIndicator(BuildContext _, SyncState state) {
     if (state.isSyncing) {
       return Row(
         mainAxisSize: MainAxisSize.min,

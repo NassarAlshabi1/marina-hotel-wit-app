@@ -845,7 +845,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     BuildContext dialogContext,
     String amountText,
     String notes,
-    String reference,
+    String _,
     PaymentMethod method,
   ) async {
     final parsedAmount = CurrencyFormatter.parseAmount(amountText);

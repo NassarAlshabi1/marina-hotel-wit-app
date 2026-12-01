@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../services/sync_service.dart';
 import 'rooms_dashboard.dart';
-import 'rooms_list.dart';
+import 'rooms_list_screen.dart';
 
 /// شاشة رئيسية للغرف مع إمكانية التبديل بين العرض التقليدي وعرض الطوابق
 class RoomsMainScreen extends ConsumerStatefulWidget {

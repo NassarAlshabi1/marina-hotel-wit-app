@@ -7,10 +7,10 @@ import 'daos/outbox_dao.dart';
 import 'daos/bookings_dao.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
-import 'device_identity.dart';
+import 'appwrite_device_identity.dart';
 import 'local_db.dart';
 
 class BookingCalculationResult {

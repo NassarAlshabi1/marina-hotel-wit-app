@@ -347,7 +347,7 @@ class _RemoteConfigSettingsScreenState
   Widget _buildConfigRow(
     String label,
     String value,
-    String key, {
+    String _, {
     bool isBool = false,
   }) {
     final displayValue = isBool ? (value == 'true' ? 'مفعّل' : 'معطّل') : value;

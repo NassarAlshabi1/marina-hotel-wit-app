@@ -205,7 +205,7 @@ class _SyncDebugLogsScreenState extends ConsumerState<SyncDebugLogsScreen> {
     );
   }
 
-  Widget _buildActionsRow(BuildContext context) {
+  Widget _buildActionsRow(BuildContext _) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Wrap(

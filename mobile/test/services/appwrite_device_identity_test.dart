@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/device_identity.dart';
+import 'package:marina_hotel_mobile/services/appwrite_device_identity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {

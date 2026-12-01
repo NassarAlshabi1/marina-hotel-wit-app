@@ -13,15 +13,15 @@
 
 | المجموعة | عدد الملفات | أبرز الملفات |
 | --- | --- | --- |
-| providers | 6 | `core_service_providers.dart`, `realtime_rooms_provider.dart`, `realtime_sync_provider.dart` |
-| services | 51 | `advanced_query_builder.dart`, `appwrite_schema_verifier.dart`, `batch_operations_service.dart` |
+| providers | 6 | `core_service_providers.dart`, `realtime_rooms_provider.dart`, `realtime_sync_state.dart` |
+| services | 51 | `advanced_query_builder.dart`, `app_users_backup_inputs.dart`, `appwrite_schema_verifier.dart` |
 | widgets | 4 | `enhanced_sync_button.dart`, `shimmer_loading.dart`, `smart_sync_widgets.dart` |
-| components | 6 | `app_bottom_nav.dart`, `form_input.dart`, `loading.dart` |
+| components | 6 | `app_bottom_nav_shell.dart`, `form_input.dart`, `loading.dart` |
 | data | 1 | `load_state.dart` |
 | models | 2 | `enhanced_payment_models.dart`, `enhanced_reports.dart` |
 | repositories | 1 | `room_repository.dart` |
-| screens/finance | 1 | `payments_list.dart` |
-| screens/rooms | 2 | `rooms_dashboard.dart`, `rooms_main.dart` |
+| screens/finance | 1 | `payments_list_screen.dart` |
+| screens/rooms | 2 | `rooms_dashboard.dart`, `rooms_main_screen.dart` |
 | screens/settings | 16 | `auto_sync_engine_monitor_screen.dart`, `google_drive_tab.dart`, `data_protection_screen.dart` |
 | scripts | 2 | `add_booking_price_adjustments_to_appwrite.dart`, `add_discount_fields_to_appwrite.dart` |
 | utils | 7 | `bounded_async_map.dart`, `circular_buffer_logger.dart`, `constants.dart` |
@@ -32,22 +32,22 @@
 
 - `lib/providers/core_service_providers.dart`
 - `lib/providers/realtime_rooms_provider.dart`
-- `lib/providers/realtime_sync_provider.dart`
+- `lib/providers/realtime_sync_state.dart`
 - `lib/providers/settings_provider.dart`
-- `lib/providers/sync_dashboard_provider.dart`
+- `lib/providers/sync_dashboard_data.dart`
 - `lib/providers/sync_providers.dart`
 
 ### services (51 ملفاً)
 
 - `lib/services/advanced_query_builder.dart`
+- `lib/services/app_users_backup_inputs.dart`
 - `lib/services/appwrite_schema_verifier.dart`
+- `lib/services/auto_backup_database_helper.dart`
 - `lib/services/batch/batch_operations_service.dart`
 - `lib/services/batch_operations_service.dart`
 - `lib/services/cache/layered_cache_service.dart`
-- `lib/services/cloudflare_d1_app_users_source.dart`
 - `lib/services/conflict_manager.dart`
 - `lib/services/connection_state_manager.dart`
-- `lib/services/database_auto_backup_hooks.dart`
 - `lib/services/database_fixer.dart`
 - `lib/services/database_health_checker.dart`
 - `lib/services/database_health_monitor.dart`
@@ -58,7 +58,7 @@
 - `lib/services/guest_payment_calculation_service.dart`
 - `lib/services/hotel_time_engine.dart`
 - `lib/services/hybrid_logical_clock.dart`
-- `lib/services/migrations/add_outbox_processing_status.dart`
+- `lib/services/migrations/add_outbox_processing_status_migration.dart`
 - `lib/services/migrations/recalculate_booking_nights.dart`
 - `lib/services/migrations/run_recalculate_nights.dart`
 - `lib/services/monitoring/sync_monitoring_system.dart`
@@ -70,7 +70,7 @@
 - `lib/services/repositories/sync_trigger_mixin.dart`
 - `lib/services/safe_database_operations.dart`
 - `lib/services/salary_legacy_mirror_audit_tool.dart`
-- `lib/services/seed.dart`
+- `lib/services/seeder.dart`
 - `lib/services/smart_google_drive_sync.dart`
 - `lib/services/sync/adapters/sync_adapter.dart`
 - `lib/services/sync/core/sync_orchestrator.dart`
@@ -100,7 +100,7 @@
 
 ### components (6 ملفاً)
 
-- `lib/components/app_bottom_nav.dart`
+- `lib/components/app_bottom_nav_shell.dart`
 - `lib/components/widgets/form_input.dart`
 - `lib/components/widgets/loading.dart`
 - `lib/components/widgets/payment_widgets.dart`
@@ -122,12 +122,12 @@
 
 ### screens/finance (1 ملفاً)
 
-- `lib/screens/finance/payments_list.dart`
+- `lib/screens/finance/payments_list_screen.dart`
 
 ### screens/rooms (2 ملفاً)
 
 - `lib/screens/rooms/rooms_dashboard.dart`
-- `lib/screens/rooms/rooms_main.dart`
+- `lib/screens/rooms/rooms_main_screen.dart`
 
 ### screens/settings (16 ملفاً)
 
@@ -161,7 +161,7 @@
 - `lib/utils/enhanced_pdf_helper.dart`
 - `lib/utils/field_mapper.dart`
 - `lib/utils/message_templates.dart`
-- `lib/utils/schema_verification_helper.dart`
+- `lib/utils/schema_verification_button.dart`
 
 ---
 

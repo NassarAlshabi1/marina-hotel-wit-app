@@ -27,7 +27,7 @@ import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
 import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
-import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:marina_hotel_mobile/utils/id_gen.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 
 void main() {

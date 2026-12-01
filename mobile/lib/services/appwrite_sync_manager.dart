@@ -16,7 +16,7 @@ import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
-import '../utils/id.dart';
+import '../utils/id_gen.dart';
 import '../utils/secure_storage.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -34,7 +34,7 @@ import 'appwrite_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'hotel_day_key_fix_service.dart';
 import 'crashlytics_service.dart';
-import 'device_identity.dart';
+import 'appwrite_device_identity.dart';
 import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';

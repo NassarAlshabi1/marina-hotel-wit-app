@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/local_db.dart';
 import '../services/telegram/telegram_config.dart';
 import '../services/telegram/telegram_report_service.dart';
-import '../services/telegram/telegram_service.dart' as tg;
+import 'telegram/telegram_api_client.dart' as tg;
 import '../utils/hotel_time_engine.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
