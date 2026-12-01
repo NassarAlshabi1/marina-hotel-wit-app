@@ -1,0 +1,98 @@
+name: Dart Sentinel
+
+on:
+  push:
+    branches:
+      - main
+      - marina
+      - refactor/clean-v2
+      - refactor/performance-fixes-v2
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/dart-sentinel.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/dart-sentinel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dart-sentinel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sentinel:
+    name: Dart Sentinel scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Flutter 3.44.6
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-${{ hashFiles('mobile/pubspec.lock') }}
+
+      - name: Install Dart Sentinel 0.6.2
+        run: |
+          dart pub global activate dart_sentinel 0.6.2
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+          dart_sentinel --help >/dev/null
+
+      - name: Run Dart Sentinel
+        id: sentinel
+        continue-on-error: true
+        run: dart_sentinel --output "$RUNNER_TEMP/dart-sentinel-report.json"
+
+      - name: Add findings summary
+        if: always()
+        env:
+          SENTINEL_OUTCOME: ${{ steps.sentinel.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from collections import Counter
+          from pathlib import Path
+
+          report = Path(os.environ['RUNNER_TEMP']) / 'dart-sentinel-report.json'
+          if not report.exists():
+              print('## Dart Sentinel')
+              print('')
+              print(f"Scan result: `{os.environ['SENTINEL_OUTCOME']}`. No JSON report was produced.")
+              raise SystemExit(0)
+
+          issues = json.loads(report.read_text()).get('issues', [])
+          severities = Counter(issue.get('severity', 'unknown') for issue in issues)
+          rules = Counter(issue.get('rule', 'unknown') for issue in issues)
+          print('## Dart Sentinel')
+          print('')
+          print(f"Scan step result: `{os.environ['SENTINEL_OUTCOME']}` (non-blocking while the existing backlog is reviewed).")
+          print(f"Findings: **{len(issues)}** across **{len({issue.get('file') for issue in issues})}** files.")
+          print('')
+          print(f"- Errors: {severities.get('error', 0)}")
+          print(f"- Warnings: {severities.get('warning', 0)}")
+          print(f"- Info: {severities.get('info', 0)}")
+          print('')
+          print('Most common rules: ' + ', '.join(f'{name} ({count})' for name, count in rules.most_common(8)))
+          PY
+
+      - name: Upload Dart Sentinel report
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: dart-sentinel-${{ github.run_id }}
+          path: ${{ runner.temp }}/dart-sentinel-report.json
+          if-no-files-found: warn
+          retention-days: 14
