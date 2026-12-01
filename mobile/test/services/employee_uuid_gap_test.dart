@@ -33,7 +33,7 @@ void main() {
   });
 
   Future<int> insertEmployee(String name, String uuid) async {
-    return await (db
+    return db
         .into(db.employees)
         .insert(
           EmployeesCompanion.insert(
@@ -45,7 +45,7 @@ void main() {
             updatedAt: 1,
             lastModified: 1,
           ),
-        ));
+        );
   }
 
   group('Migration 67 — أعمدة employee_uuid', () {

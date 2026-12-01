@@ -538,7 +538,7 @@ class UnifiedSyncOrchestrator {
     if (reason == 'app_foreground') {
       if (push && pull) {
         return runAppwriteForegroundCycle(
-          pushLocalChanges: () => manager.pushLocalChanges(),
+          pushLocalChanges: manager.pushLocalChanges,
           pullOnForegroundIfDue: manager.pullOnForegroundIfDue,
         );
       }

@@ -292,7 +292,7 @@ class _SalaryWithdrawalsReportScreenState
     // موجود محلياً (tombstone يُسحب عبر entityNeedsTombstoneParents) —
     // السجلات المالية التاريخية يجب أن تحلّ أسماء أصحابها دائماً.
     // المحذوف يُوسَم في العرض بـ "(محذوف)" — انظر _employeeDisplayName.
-    final allEmployees = await (db.select(db.employees)).get();
+    final allEmployees = await db.select(db.employees).get();
     allEmployees.sort((a, b) => a.name.compareTo(b.name));
 
     // جلب سجلات salary_withdrawals مع فلترة التاريخ

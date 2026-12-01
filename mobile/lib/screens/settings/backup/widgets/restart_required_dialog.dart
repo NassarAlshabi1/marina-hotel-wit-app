@@ -23,9 +23,9 @@ Future<void> showRestartRequiredDialog(BuildContext context) {
         ),
         actions: [
           if (!Platform.isIOS)
-            FilledButton(
-              onPressed: () => SystemNavigator.pop(),
-              child: const Text('إغلاق التطبيق'),
+            const FilledButton(
+              onPressed: SystemNavigator.pop,
+              child: Text('إغلاق التطبيق'),
             ),
         ],
       ),

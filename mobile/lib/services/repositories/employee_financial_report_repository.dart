@@ -962,8 +962,8 @@ class EmployeeFinancialReportRepository {
     final directWithdrawalsTotal = withdrawals
         .where(
           (w) =>
-              ((w.expenseUuid ?? '').trim().isEmpty ||
-              !expenseUuidSet.contains((w.expenseUuid ?? '').trim())),
+              (w.expenseUuid ?? '').trim().isEmpty ||
+              !expenseUuidSet.contains((w.expenseUuid ?? '').trim()),
         )
         .fold<double>(0, (s, w) => s + w.amount);
     final reportTotal = perEmployee.values.fold<double>(

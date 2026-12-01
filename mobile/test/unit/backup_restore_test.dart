@@ -455,7 +455,7 @@ void main() {
         );
 
         // ✅ التحقق: الحجم أصغر من JSON الخام (ضغط فعال)
-        final compressedSize = (await File(backupPath).length());
+        final compressedSize = await File(backupPath).length();
         expect(
           compressedSize,
           lessThan(jsonBytes.length),

@@ -292,7 +292,7 @@ class FinancialIntegrityRepository {
     // ── الإجماليات المحلية لكل موظف (جانب المقارنة المحلي — §11-10) ──
     final totals = <String, _Accumulator>{};
     _Accumulator acc(String uuid) =>
-        totals.putIfAbsent(uuid, () => _Accumulator());
+        totals.putIfAbsent(uuid, _Accumulator.new);
     for (final e in expenses) {
       final uuid = (e.employeeUuid ?? '').trim();
       if (uuid.isEmpty) continue;

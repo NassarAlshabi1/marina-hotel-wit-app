@@ -595,7 +595,7 @@ class SmartSyncManager {
     _log('💾 بدء النسخة الاحتياطية الكاملة الدورية...');
     // حماية كاملة ضد أي استثناء — Timer callback لا يلتقط الاستثناءات.
     try {
-      if (_backupService == null || !(_backupService!.isSignedIn)) {
+      if (_backupService == null || !_backupService!.isSignedIn) {
         _log('⏸️ تخطي النسخة الدورية — غير مسجل الدخول في Google Drive');
         return;
       }

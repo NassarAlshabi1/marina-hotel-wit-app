@@ -386,6 +386,39 @@ void main() {
         },
       );
 
+      test('تبقى الغرفة محجوزة عند مغادرة حجز مع وجود حجز نشط آخر', () async {
+        final checkedOutBookingId = await seedBooking();
+        final otherBookingId = await bookingsRepo.create(
+          roomNumber: '101',
+          guestName: 'ضيف الحجز التالي',
+          guestPhone: '0507654321',
+          guestNationality: 'يمني',
+          checkinDate: checkin.toIso8601String(),
+          checkoutDate: plannedCheckout.toIso8601String(),
+          status: 'مكتمل',
+          expectedNights: 5,
+        );
+        // تحاكي حالة حجز نشط آخر وصلت من جهاز/خادم متزامن؛ إنشاء حجز
+        // نشط مكرر عبر المسار الإداري المحلي يُرفض عمداً بالمستودع.
+        await (db.update(db.bookings)
+              ..where((booking) => booking.id.equals(otherBookingId)))
+            .write(const BookingsCompanion(status: d.Value('نشط')));
+
+        final room = await roomsRepo.watchByNumber('101').first;
+        await roomsRepo.update(room!.id, status: 'محجوزة');
+
+        await bookingsRepo.completeCheckoutAndRefreshRoomOccupancy(
+          id: checkedOutBookingId,
+          actualCheckout: firstCheckout.toIso8601String(),
+          calculatedNights: 3,
+        );
+
+        final updated = await roomsRepo.watchByNumber('101').first;
+        expect(updated!.status, 'محجوزة');
+        expect(await pendingOutbox('bookings'), greaterThanOrEqualTo(2));
+        expect(await pendingOutbox('rooms'), greaterThanOrEqualTo(1));
+      });
+
       test('فشل تحديث الغرفة يتراجع عن إتمام الحجز أيضاً', () async {
         final bookingId = await seedBooking();
         final room = await roomsRepo.watchByNumber('101').first;

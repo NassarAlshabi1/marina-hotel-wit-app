@@ -2908,7 +2908,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     _checkoutOperationInFlight = true;
     try {
       final bookingsRepo = ref.read(bookingsRepoProvider);
-      final roomsRepo = ref.read(roomsRepoProvider);
       final paymentsRepo = ref.read(paymentsRepoProvider);
 
       // ✅ P1: قراءة الحالة الحية — لا مغادرة لحجز مكتمل مسبقاً.
@@ -2948,13 +2947,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       final nowIso = Time.nowIso();
 
-      // 1. تسجيل المغادرة
-      await bookingsRepo.update(
-        widget.booking.id,
-        status: 'مكتمل',
-        actualCheckout: nowIso,
-        calculatedNights: actualNights,
-      );
+      // تسجيل المغادرة وتحديث إشغال الغرفة في معاملة واحدة. لا نفرض
+      // «شاغرة» هنا؛ فقد يكون هناك حجز نشط آخر للغرفة نفسها.
+      final updated = await bookingsRepo
+          .completeCheckoutAndRefreshRoomOccupancy(
+            id: widget.booking.id,
+            actualCheckout: nowIso,
+            calculatedNights: actualNights,
+          );
+      if (updated == 0) {
+        throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
+      }
 
       // 2. تسجيل دفعة المردود (مبلغ سالب)
       await paymentsRepo.create(
@@ -2969,19 +2972,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         revenueType: 'room',
       );
 
-      // 3. تحرير الغرفة فوراً (تغيير الحالة إلى شاغرة لتظهر باللون الأخضر)
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
-      if (room != null) {
-        dlog(
-          () =>
-              '🏠 [EarlyCheckout] Updating room ${room.roomNumber} status to available',
-        );
-        await roomsRepo.update(room.id, status: 'شاغرة');
-      }
-
-      // ✅ تسجيل تغيير المزامنة بعد تحرير الغرفة
+      // تم تحديث حالة الغرفة ذرياً مع الحجز؛ تبقى محجوزة إن كان هناك
+      // حجز نشط آخر، وإلا تصبح شاغرة. يسجل هذا التغيير للمزامنة.
       markDataChanged();
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)
@@ -3416,8 +3408,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     _checkoutOperationInFlight = true;
     try {
       final bookingsRepo = ref.read(bookingsRepoProvider);
-      final roomsRepo = ref.read(roomsRepoProvider);
-
       // ✅ P1: قراءة الحالة الحية من قاعدة البيانات (لا نسخة widget القديمة).
       final current = await bookingsRepo.watchOne(widget.booking.id).first;
       if (current == null) {
@@ -3458,24 +3448,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final nowDate = DateTime.parse(nowIso);
       final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
-      await bookingsRepo.update(
-        widget.booking.id,
-        status: 'مكتمل',
-        actualCheckout: nowIso,
-        calculatedNights: actualNights,
-      );
-      // 2. تحرير الغرفة فوراً (تغيير الحالة إلى شاغرة لتظهر باللون الأخضر)
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
-      if (room != null) {
-        dlog(
-          () =>
-              '🏠 [Checkout] Updating room ${room.roomNumber} status to available',
-        );
-        await roomsRepo.update(room.id, status: 'شاغرة');
+      final updated = await bookingsRepo
+          .completeCheckoutAndRefreshRoomOccupancy(
+            id: widget.booking.id,
+            actualCheckout: nowIso,
+            calculatedNights: actualNights,
+          );
+      if (updated == 0) {
+        throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
-      // ✅ تسجيل تغيير المزامنة بعد تحرير الغرفة
+      // تم تحديث حالة الغرفة ذرياً مع الحجز، مع مراعاة أي حجز نشط آخر.
       markDataChanged();
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)

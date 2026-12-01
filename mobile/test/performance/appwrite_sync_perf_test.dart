@@ -88,12 +88,12 @@ void main() {
     test('تجميع وتصنيف 200 outbox entry يستغرق < 30ms', () {
       final entries = List.generate(
         200,
-        (i) => ({
+        (i) => {
           'entity': ['bookings', 'payments', 'expenses', 'debts'][i % 4],
           'op': ['create', 'update', 'delete'][i % 3],
           'priority': i < 10 ? 'high' : 'normal',
           'payload': <String, dynamic>{'id': i},
-        }),
+        },
       );
 
       // محاكاة تجميع الـ outbox حسب entity (التجميع يقلل من عدد الطلبات)
@@ -126,7 +126,7 @@ void main() {
     test('JSON serialize/deserialize 100 outbox entries < 20ms', () {
       final entries = List.generate(
         100,
-        (i) => ({
+        (i) => {
           'id': i,
           'entity': 'bookings',
           'op': 'create',
@@ -142,7 +142,7 @@ void main() {
             'amount': i * 200.0,
             'localUuid': 'uuid-$i',
           },
-        }),
+        },
       );
 
       double serializeTime = 0;
@@ -350,7 +350,7 @@ void main() {
     test('تحويل 200 كائن إلى JSON للإرسال (push) < 100ms', () {
       final objects = List.generate(
         200,
-        (i) => ({
+        (i) => {
           'id': i,
           'localUuid': 'uuid-$i',
           'roomNumber': '${100 + (i % 20)}',
@@ -366,7 +366,7 @@ void main() {
           'deviceId': 'device-${i % 5}',
           'origin': 'local',
           'notes': i % 5 == 0 ? 'Some notes for entry $i' : null,
-        }),
+        },
       );
 
       final stopwatch = Stopwatch()..start();
@@ -449,11 +449,11 @@ void main() {
     test('مقارنة LWW لـ 500 سجل مالي < 10ms', () {
       final records = List.generate(
         500,
-        (i) => ({
+        (i) => {
           'localUuid': 'uuid-$i',
           'localLastModified': (i < 250 ? 2000 : 1000), // 250 أحدث محلياً
           'remoteLastModified': (i < 250 ? 1000 : 2000), // 250 أحدث عن بعد
-        }),
+        },
       );
 
       final stopwatch = Stopwatch()..start();
@@ -490,10 +490,10 @@ void main() {
       // محاكاة vectorClock التصادمية (التعارضات الحقيقية)
       final clocks = List.generate(
         1000,
-        (i) => ({
+        (i) => {
           'local': {'device-1': i, 'device-2': i ~/ 2},
           'remote': {'device-1': i ~/ 3, 'device-3': i ~/ 4},
-        }),
+        },
       );
 
       final stopwatch = Stopwatch()..start();
@@ -506,7 +506,7 @@ void main() {
         // حساب الـ merged version
         final merged = <String, int>{};
         for (final entry in local.entries) {
-          merged[entry.key] = (entry.value as int);
+          merged[entry.key] = entry.value as int;
         }
         for (final entry in remote.entries) {
           merged[entry.key] = (entry.value as int) > (merged[entry.key] ?? 0)

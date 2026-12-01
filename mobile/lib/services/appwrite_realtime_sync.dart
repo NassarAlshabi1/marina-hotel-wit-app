@@ -227,7 +227,7 @@ class AppwriteRealtimeSync {
     pendingRemoteChangesCount.value = remoteChangeQueue.length;
     dlog('[Realtime] queued: $collection/$documentId');
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(_debounceWindow, () => _scheduleDeltaPull());
+    _debounceTimer = Timer(_debounceWindow, _scheduleDeltaPull);
   }
 
   void _scheduleDeltaPull({bool recovery = false}) {
@@ -260,7 +260,7 @@ class AppwriteRealtimeSync {
         // عند فشل متكرر (drain→فشل→استعادة→فوراً) ويجعل حالة الطابور
         // مستقرة بين المحاولات — نفس نافذة تجميع الأحداث.
         _debounceTimer?.cancel();
-        _debounceTimer = Timer(_debounceWindow, () => _scheduleDeltaPull());
+        _debounceTimer = Timer(_debounceWindow, _scheduleDeltaPull);
       }
     }
   }

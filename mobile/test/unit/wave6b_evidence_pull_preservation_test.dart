@@ -586,7 +586,7 @@ void main() {
   group('secondary sync removal evidence', () {
     test('secondary_sync_manager.dart does not exist', () {
       expect(
-        () => _attemptImportSecondarySyncManager(),
+        _attemptImportSecondarySyncManager,
         throwsA(isA<StateError>()),
         reason: 'SecondarySyncManager class must not exist',
       );
@@ -594,7 +594,7 @@ void main() {
 
     test('secondary_sync_provider.dart does not exist', () {
       expect(
-        () => _attemptImportSecondarySyncProvider(),
+        _attemptImportSecondarySyncProvider,
         throwsA(isA<StateError>()),
         reason: 'secondarySyncProvider must not exist',
       );

@@ -495,7 +495,7 @@ void main() {
 
     test('7. مواصفات مدقق المخطط تضم الخصائص السحابية الجديدة', () {
       final expensesSpec =
-          AppwriteSchemaVerifier.requiredCollections['expenses']!;
+          AppwriteSchemaVerifier.requiredCollections['expenses'];
       final expensesAttrs = (expensesSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])
@@ -503,7 +503,7 @@ void main() {
       expect(expensesAttrs, contains('withdrawalUuid'));
 
       final swSpec =
-          AppwriteSchemaVerifier.requiredCollections['salary_withdrawals']!;
+          AppwriteSchemaVerifier.requiredCollections['salary_withdrawals'];
       final swAttrs = (swSpec['attributes']! as List)
           .cast<Map<dynamic, dynamic>>()
           .map((a) => a['key'])

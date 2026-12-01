@@ -56,7 +56,7 @@ void main() {
     test('dispose يُغلق الـ stream', () {
       // نتجاهل هذا الاختبار لأنه singleton ويؤثر على باقي الاختبارات
       // فقط نتأكد أن dispose لا يُطلق استثناء
-      expect(() => HotelDayTicker.instance.dispose(), returnsNormally);
+      expect(HotelDayTicker.instance.dispose, returnsNormally);
     });
   });
 }

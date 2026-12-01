@@ -113,7 +113,7 @@ void main() {
       );
 
       // الـ tombstones في القاعدة (للإسناد التراخي) لكنها مستبعدة من العرض.
-      final rawCount = await (db.select(db.guestInfos)).get();
+      final rawCount = await db.select(db.guestInfos).get();
       expect(rawCount.length, kTotalDocs);
     },
   );

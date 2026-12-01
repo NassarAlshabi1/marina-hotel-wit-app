@@ -94,7 +94,7 @@ void main() {
     _mockPrintingPlugin();
   });
 
-  setUp(() => _sharedPdfs.clear());
+  setUp(_sharedPdfs.clear);
 
   /// تحقق موحّد: نتيجة واحدة صالحة تبدأ بـ %PDF وحجم معقول.
   void expectOneValidPdf({int minBytes = 2000}) {

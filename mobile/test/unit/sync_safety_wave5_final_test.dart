@@ -50,7 +50,7 @@ void main() {
       // سيفشل (الملف غير موجود).
       // نتحقق بـ lookup بسيط: لا يوجد class SecondarySyncManager.
       expect(
-        () => SecondarySyncManagerStub.lookupClass(),
+        SecondarySyncManagerStub.lookupClass,
         throwsA(isA<StateError>()),
         reason: 'SecondarySyncManager يجب أن يكون محذوفاً تماماً بعد Wave 5',
       );
@@ -185,10 +185,7 @@ void main() {
   // المجموعة 3: Ownership-Safe SyncGuard
   // ═══════════════════════════════════════════════════════════════════════
   group('3. Ownership-Safe SyncGuard', () {
-    setUp(() {
-      // إعادة ضبط الحالة قبل كل اختبار
-      SyncGuard.markFinished();
-    });
+    setUp(SyncGuard.markFinished);
 
     test('3a. tryAcquire يُرجع token (ليس bool) عند النجاح', () {
       final token = SyncGuard.tryAcquire(label: 'test_a');
@@ -481,7 +478,7 @@ void main() {
         ]);
         expect(cleaned, 0, reason: 'عنصر pending يجب أن يُترك للأمان');
 
-        final remaining = await (db.select(db.outbox)).get();
+        final remaining = await db.select(db.outbox).get();
         expect(remaining.length, 1);
         expect(remaining.first.payload, contains('important'));
       },
@@ -507,7 +504,7 @@ void main() {
         ]);
         expect(cleaned, 0, reason: 'عنصر failed يجب أن يُترك للأمان');
 
-        final remaining = await (db.select(db.outbox)).get();
+        final remaining = await db.select(db.outbox).get();
         expect(remaining.length, 1);
       },
     );

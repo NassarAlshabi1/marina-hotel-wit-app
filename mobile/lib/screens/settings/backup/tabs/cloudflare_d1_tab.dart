@@ -667,7 +667,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                     TextButton(
                       onPressed: _localTables.isEmpty
                           ? null
-                          : () => setState(() => _selected.clear()),
+                          : () => setState(_selected.clear),
                       child: const Text('لا شيء'),
                     ),
                   ],

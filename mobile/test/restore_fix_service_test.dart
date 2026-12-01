@@ -360,7 +360,7 @@ void main() {
       );
       final change = computation.changes.first;
       expect(change.clientTimestamp, greaterThan(1000000000000));
-      expect((change.data['created_at'] as int), greaterThan(1000000000000));
+      expect(change.data['created_at'] as int, greaterThan(1000000000000));
     });
 
     test('detects updates after mirror persistence', () async {
@@ -382,7 +382,7 @@ void main() {
           );
       final firstComputation = await deltaService.compute();
       await deltaService.persistMirror(firstComputation);
-      await (database.into(database.syncState)).insertOnConflictUpdate(
+      await database.into(database.syncState).insertOnConflictUpdate(
         SyncStateCompanion(
           id: const Value(1),
           lastPushTs: Value(now),
@@ -431,7 +431,7 @@ void main() {
           );
       final initial = await deltaService.compute();
       await deltaService.persistMirror(initial);
-      await (database.into(database.syncState)).insertOnConflictUpdate(
+      await database.into(database.syncState).insertOnConflictUpdate(
         SyncStateCompanion(
           id: const Value(1),
           lastPushTs: Value(now),

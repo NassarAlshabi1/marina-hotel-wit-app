@@ -228,7 +228,7 @@ void main() {
           fetchPage: (queries) async {
             final cursor = queries
                 .where((q) => q.contains('cursorAfter'))
-                .map((q) => _cursorValueOf(q))
+                .map(_cursorValueOf)
                 .firstOrNull;
             fetchCursors.add(cursor);
             final start = cursor != null
@@ -285,7 +285,7 @@ void main() {
           fetchCalls++;
           final cursor = queries
               .where((q) => q.contains('cursorAfter'))
-              .map((q) => _cursorValueOf(q))
+              .map(_cursorValueOf)
               .firstOrNull;
           lastSeenCursorInFetch = cursor;
           if (fetchCalls == failOnPage) {

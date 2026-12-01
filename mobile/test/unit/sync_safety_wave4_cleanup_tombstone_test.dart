@@ -102,7 +102,7 @@ void main() {
 
         // فقط 1 يجب أن يُحذف (الـ completed)
         expect(cleaned, 1);
-        final remaining = await (db.select(db.outbox)).get();
+        final remaining = await db.select(db.outbox).get();
         expect(remaining.length, 2);
       },
     );
@@ -122,7 +122,7 @@ void main() {
       ]);
       expect(cleaned, 0, reason: 'عنصر pending يجب أن يُترك للأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
       expect(remaining.first.localUuid, 'test-pending');
       expect(remaining.first.payload, contains('important'));
@@ -146,7 +146,7 @@ void main() {
       ]);
       expect(cleaned, 0, reason: 'عنصر failed يجب أن يُترك للأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
     });
 
@@ -168,7 +168,7 @@ void main() {
       ]);
       expect(cleaned, 1, reason: 'عنصر completed يجب أن يُحذف بأمان');
 
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 0);
     });
 
@@ -244,7 +244,7 @@ void main() {
 
       // فقط الـ completed يجب أن يُحذف
       expect(cleaned, 1);
-      final remaining = await (db.select(db.outbox)).get();
+      final remaining = await db.select(db.outbox).get();
       expect(remaining.length, 1);
       expect(remaining.first.localUuid, 'soft-deleted-room-delete');
       expect(remaining.first.processingStatus, 'pending');

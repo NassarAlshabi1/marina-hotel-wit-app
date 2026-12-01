@@ -19,7 +19,7 @@ Widget _buildSettingsScreen() {
   return ProviderScope(
     overrides: [
       ap.connectionStatusProvider.overrideWith(
-        (ref) => _FakeConnectionStatusNotifier(ref),
+        _FakeConnectionStatusNotifier.new,
       ),
       ap.syncStatsProvider.overrideWith(
         (ref) async => <String, dynamic>{

@@ -246,7 +246,7 @@ void main() {
         );
         expect(after.expectedNights, 4, reason: 'لا تمديد ولا ليالٍ إضافية');
         expect(
-          (await fetchNights(booking.id)),
+          await fetchNights(booking.id),
           hasLength(4),
           reason: 'لا سجلات ليالٍ وهمية',
         );

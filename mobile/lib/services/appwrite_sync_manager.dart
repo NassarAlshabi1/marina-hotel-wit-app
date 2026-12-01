@@ -3210,7 +3210,7 @@ class AppwriteSyncManager {
               database.payments,
             )..where((payment) => payment.id.equals(existingPayment.id))).write(
               PaymentsCompanion(
-                bookingLocalId: drift.Value(refs.bookingLocalId!),
+                bookingLocalId: drift.Value(refs.bookingLocalId),
               ),
             );
             _logger.info(
@@ -4887,7 +4887,7 @@ class AppwriteSyncManager {
       // Duplicate copies are filtered before the apply loop, but still count
       // toward the server watermark so the checkpoint never falls behind.
       _extractUpdatedAtSec(doc);
-      final rawKey = (doc.data['localUuid']?.toString() ?? doc.$id);
+      final rawKey = doc.data['localUuid']?.toString() ?? doc.$id;
       final key = _canonicalDedupKey(rawKey);
       final prev = docsByUuid[key];
       if (prev == null) {
@@ -5232,7 +5232,7 @@ class AppwriteSyncManager {
       if (decoded is! List) return <Map<String, dynamic>>[];
       return decoded
           .whereType<Map<String, dynamic>>()
-          .map((e) => Map<String, dynamic>.from(e))
+          .map(Map<String, dynamic>.from)
           .toList();
     } catch (e) {
       _logger.warning(
@@ -7236,7 +7236,7 @@ class AppwriteSyncManager {
         name: 'rooms',
         fetch: (plan) =>
             appwriteService.listRooms(queries: plan.queries, useCache: false),
-        apply: (docs) => _syncRooms(docs),
+        apply: _syncRooms,
       ),
       CollectionPullTask(
         name: 'employees',
@@ -7284,7 +7284,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncInventoryItems(docs),
+        apply: _syncInventoryItems,
       ),
       CollectionPullTask(
         name: 'inventory_transactions',
@@ -7293,7 +7293,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncInventoryTransactions(docs),
+        apply: _syncInventoryTransactions,
       ),
       CollectionPullTask(
         name: 'bookings',
@@ -7335,7 +7335,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncCashTransactions(docs),
+        apply: _syncCashTransactions,
       ),
       CollectionPullTask(
         name: 'expenses',
@@ -7398,7 +7398,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncBookingNights(docs),
+        apply: _syncBookingNights,
       ),
       CollectionPullTask(
         name: 'booking_notes',
@@ -7406,7 +7406,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncBookingNotes(docs),
+        apply: _syncBookingNotes,
       ),
       CollectionPullTask(
         name: 'payments',
@@ -7414,13 +7414,13 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncPayments(docs),
+        apply: _syncPayments,
       ),
       CollectionPullTask(
         name: 'debts',
         fetch: (plan) =>
             appwriteService.listDebts(queries: plan.queries, useCache: false),
-        apply: (docs) => _syncDebts(docs),
+        apply: _syncDebts,
       ),
       CollectionPullTask(
         name: 'salary_cycles',
@@ -7428,7 +7428,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncSalaryCycles(docs),
+        apply: _syncSalaryCycles,
       ),
       CollectionPullTask(
         name: 'salary_payments',
@@ -7436,7 +7436,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncSalaryPayments(docs),
+        apply: _syncSalaryPayments,
       ),
       CollectionPullTask(
         name: 'salary_withdrawals',
@@ -7469,7 +7469,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncGuestInfos(docs),
+        apply: _syncGuestInfos,
       ),
       CollectionPullTask(
         name: 'booking_price_adjustments',
@@ -7477,7 +7477,7 @@ class AppwriteSyncManager {
           collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
           queries: plan.queries,
         ),
-        apply: (docs) => _syncBookingPriceAdjustments(docs),
+        apply: _syncBookingPriceAdjustments,
       ),
       CollectionPullTask(
         name: 'shift_notes',
@@ -7485,7 +7485,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncShiftNotes(docs),
+        apply: _syncShiftNotes,
       ),
       CollectionPullTask(
         name: 'blacklist',
@@ -7493,7 +7493,7 @@ class AppwriteSyncManager {
           queries: plan.queries,
           useCache: false,
         ),
-        apply: (docs) => _syncBlacklist(docs),
+        apply: _syncBlacklist,
       ),
       CollectionPullTask(
         name: 'price_adjustments',
@@ -7501,7 +7501,7 @@ class AppwriteSyncManager {
           collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
           queries: plan.queries,
         ),
-        apply: (docs) => _syncPriceAdjustments(docs),
+        apply: _syncPriceAdjustments,
       ),
       CollectionPullTask(
         name: 'audit_logs',
@@ -7509,7 +7509,7 @@ class AppwriteSyncManager {
           collectionId: AppwriteConfig.auditLogsCollectionId,
           queries: plan.queries,
         ),
-        apply: (docs) => _syncAuditLogs(docs),
+        apply: _syncAuditLogs,
       ),
       CollectionPullTask(
         name: 'payment_voids',
@@ -7517,7 +7517,7 @@ class AppwriteSyncManager {
           collectionId: AppwriteConfig.paymentVoidsCollectionId,
           queries: plan.queries,
         ),
-        apply: (docs) => _syncPaymentVoids(docs),
+        apply: _syncPaymentVoids,
       ),
       CollectionPullTask(
         name: 'salary_carry_over_logs',
@@ -7557,7 +7557,7 @@ class AppwriteSyncManager {
             collectionId: 'app_settings',
             queries: plan.queries,
           ),
-          apply: (docs) => _syncAppSettings(docs),
+          apply: _syncAppSettings,
         ),
       );
     }
