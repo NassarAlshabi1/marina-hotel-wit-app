@@ -159,21 +159,6 @@ class _GuestPaymentsDetailReportScreenState
     }
   }
 
-  /// هل الحجز تجاوز تاريخ المغادرة المخطط؟
-  bool _isOverdue(Booking b) => b.isOverdue;
-
-  /// حساب عدد أيام التأخير
-  int _getOverdueDays(Booking b) {
-    if (!_isOverdue(b)) {
-      return 0;
-    }
-    final checkout = DateTime.tryParse(b.checkoutDate ?? '');
-    if (checkout == null) {
-      return 0;
-    }
-    return Time.nightsWithCutoff(checkout, checkout: DateTime.now());
-  }
-
   @override
   void initState() {
     super.initState();
