@@ -24,6 +24,7 @@ import 'settings_employees.dart';
 import 'settings_guests.dart';
 import 'settings_maintenance.dart';
 import 'settings_users.dart';
+import 'sync_conflicts_screen.dart';
 import 'sync/unified_sync_settings_screen.dart';
 import 'sync_health/sync_health_screen.dart';
 import 'telegram_settings_screen.dart';
@@ -213,6 +214,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
       case 'sync':
         return [
+          _SettingsItem(
+            title: 'معالجة تعارضات المزامنة',
+            subtitle: 'مراجعة النسختين المحلية والسحابية واعتماد إحداهما',
+            icon: Icons.compare_arrows,
+            color: Colors.deepOrange,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (context) => const SyncConflictsScreen(),
+              ),
+            ),
+          ),
           _SettingsItem(
             title: 'المزامنة بين الأجهزة',
             subtitle: 'التحكم في مزامنة Appwrite والأداء والشبكة',

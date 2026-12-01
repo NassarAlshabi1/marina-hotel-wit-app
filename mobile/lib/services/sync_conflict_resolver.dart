@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/debug_logs.dart';
+import 'adapters/adapter_registry.dart';
+import 'adapters/source.dart';
 import 'local_db.dart';
 
 /// استراتيجية حل التعارضات
@@ -366,17 +368,236 @@ class SyncConflictResolver {
     required bool useRemote,
     String resolutionNote = '',
   }) async {
-    final resolution = useRemote ? 'resolved_remote' : 'resolved_local';
-    final note = resolutionNote.isNotEmpty
-        ? resolutionNote
-        : (useRemote
-              ? 'تم اختيار البيانات البعيدة يدوياً'
-              : 'تم الاحتفاظ بالبيانات المحلية يدوياً');
+    await db.transaction(() async {
+      final conflict = await (db.select(
+        db.syncConflicts,
+      )..where((row) => row.id.equals(conflictId))).getSingleOrNull();
+      if (conflict == null) {
+        throw StateError('تعذر العثور على التعارض المطلوب');
+      }
+      if (conflict.resolution.isNotEmpty) {
+        throw StateError('تم حل هذا التعارض مسبقاً');
+      }
 
-    await (db.update(db.syncConflicts)..where((t) => t.id.equals(conflictId)))
-        .write(SyncConflictsCompanion(resolution: Value(resolution)));
+      final now = DateTime.now();
+      final held =
+          await (db.select(db.outbox)
+                ..where(
+                  (row) =>
+                      row.entity.equals(conflict.targetTable) &
+                      row.localUuid.equals(conflict.uuid) &
+                      row.processingStatus.equals('conflict_pending_review'),
+                )
+                ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+              .get();
 
-    _log('✅ تم حل التعارض #$conflictId يدوياً: $note');
+      if (useRemote) {
+        final remoteSnapshot = _decodeConflictSnapshot(conflict.remotePayload);
+        await _applyRemoteSnapshot(
+          conflict.targetTable,
+          conflict.uuid,
+          remoteSnapshot,
+        );
+        final activeOperations =
+            await (db.select(db.outbox)..where(
+                  (row) =>
+                      row.entity.equals(conflict.targetTable) &
+                      row.localUuid.equals(conflict.uuid) &
+                      row.processingStatus.isIn(const [
+                        'pending',
+                        'processing',
+                        'failed',
+                        'conflict_pending_review',
+                      ]),
+                ))
+                .get();
+        for (final row in activeOperations) {
+          await (db.update(
+            db.outbox,
+          )..where((item) => item.id.equals(row.id))).write(
+            const OutboxCompanion(
+              processingStatus: Value('superseded_by_cloud'),
+              lastError: Value(
+                'superseded_by_cloud: manual conflict resolution selected cloud snapshot',
+              ),
+            ),
+          );
+        }
+      } else {
+        // Local table rows and original payloads have remained untouched. Only
+        // release this conflict's held operations; do not rewrite their schema.
+        var nextTs = now.millisecondsSinceEpoch ~/ 1000;
+        for (final row in held) {
+          final rowTs = nextTs++;
+          await (db.update(
+            db.outbox,
+          )..where((item) => item.id.equals(row.id))).write(
+            OutboxCompanion(
+              clientTs: Value(rowTs),
+              idempotencyKey: Value(
+                '${row.entity}:${row.op}:${row.localUuid}:$rowTs',
+              ),
+              processingStatus: const Value('pending'),
+              processingStartedAt: const Value(null),
+              processingWorker: const Value(null),
+              processingPayloadVersion: const Value(null),
+              payloadVersion: Value(row.payloadVersion + 1),
+              deliveredToPrimary: const Value(false),
+              attempts: const Value(0),
+              lastError: const Value(null),
+            ),
+          );
+        }
+      }
+
+      final note = resolutionNote.isNotEmpty
+          ? resolutionNote
+          : (useRemote
+                ? 'تم اعتماد نسخة السحابة'
+                : 'تم اعتماد النسخة المحلية وإعادة عملياتها للمزامنة');
+      final resolutionJson = jsonEncode({
+        'type': useRemote ? 'manual_cloud' : 'manual_local',
+        'note': note,
+        'resolvedAt': now.toIso8601String(),
+      });
+      await (db.update(db.syncConflicts)
+            ..where((row) => row.id.equals(conflictId)))
+          .write(SyncConflictsCompanion(resolution: Value(resolutionJson)));
+      await (db.update(
+        db.syncLog,
+      )..where((row) => row.id.equals(conflict.logId))).write(
+        SyncLogCompanion(
+          status: const Value('conflict_resolved_manual'),
+          completedAt: Value(now.toIso8601String()),
+        ),
+      );
+    });
+    _log(
+      '✅ تم حل التعارض #$conflictId يدوياً لصالح '
+      '${useRemote ? 'السحابة' : 'الجهاز المحلي'}',
+    );
+  }
+
+  Map<String, dynamic> _decodeConflictSnapshot(String raw) {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('بيانات التعارض ليست كائن JSON');
+    }
+    return Map<String, dynamic>.from(decoded);
+  }
+
+  Future<void> _applyRemoteSnapshot(
+    String entity,
+    String expectedUuid,
+    Map<String, dynamic> snapshot,
+  ) async {
+    final localUuid = (snapshot['localUuid'] ?? snapshot['local_uuid'])
+        ?.toString();
+    if (localUuid == null || localUuid.isEmpty) {
+      throw StateError('نسخة السحابة لا تحتوي على local_uuid صالح');
+    }
+    if (localUuid != expectedUuid) {
+      throw StateError('معرف نسخة السحابة لا يطابق هوية التعارض');
+    }
+    final data = Map<String, dynamic>.from(snapshot)
+      ..['localUuid'] = localUuid
+      ..['local_uuid'] = localUuid;
+    final adapters = AdapterRegistry(db);
+    final result = switch (entity) {
+      'rooms' => await adapters.rooms.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'bookings' => await adapters.bookings.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'payments' => await adapters.payments.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'expenses' => await adapters.expenses.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'debts' => await adapters.debts.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'employees' => await adapters.employees.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'salary_cycles' => await adapters.salaryCycles.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'salary_payments' => await adapters.salaryPayments.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'salary_withdrawals' => await adapters.salaryWithdrawals.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'salary_carry_over_logs' =>
+        await adapters.salaryCarryOverLogs.upsertFromJson(
+          data,
+          src: Source.appwrite,
+        ),
+      'booking_notes' => await adapters.bookingNotes.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'booking_nights' => await adapters.nights.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'cash_transactions' => await adapters.cashTransactions.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'shift_notes' => await adapters.shiftNotes.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'price_adjustments' => await adapters.priceAdjustments.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'audit_logs' => await adapters.auditLogs.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'payment_voids' => await adapters.paymentVoids.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'booking_price_adjustments' =>
+        await adapters.bookingPriceAdjustments.upsertFromJson(
+          data,
+          src: Source.appwrite,
+        ),
+      'guest_infos' => await adapters.guestInfos.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'inventory_items' => await adapters.inventoryItems.upsertFromJson(
+        data,
+        src: Source.appwrite,
+      ),
+      'inventory_transactions' =>
+        await adapters.inventoryTransactions.upsertFromJson(
+          data,
+          src: Source.appwrite,
+        ),
+      _ => throw UnsupportedError(
+        'لا يمكن تطبيق نسخة السحابة لهذا النوع: $entity',
+      ),
+    };
+    if (result < 0) {
+      throw StateError('تعذر تطبيق نسخة السحابة بسبب مرجع محلي غير محلول');
+    }
   }
 
   /// حذف التعارضات القديمة (أقدم من [maxAgeDays] يوماً)
