@@ -269,8 +269,3 @@ final whatsappDailyReportProvider =
       WhatsAppDailyReportNotifier,
       WhatsAppDailyReportState
     >((ref) => WhatsAppDailyReportNotifier());
-
-/// Provider للوصول إلى خدمة التقارير
-final whatsappDailyReportServiceProvider = Provider<TelegramReportService>(
-  (ref) => TelegramReportService.instance,
-);

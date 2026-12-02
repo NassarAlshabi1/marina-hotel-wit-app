@@ -32,26 +32,6 @@ import 'appwrite_config.dart';
 import 'appwrite_service.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
-/// Topics المتاحة في Appwrite Messaging
-class MessagingTopics {
-  static const String bookingsUpdates = 'bookings_updates';
-  static const String paymentsUpdates = 'payments_updates';
-  static const String expensesUpdates = 'expenses_updates';
-  static const String roomsUpdates = 'rooms_updates';
-  static const String staffAlerts = 'staff_alerts';
-  static const String syncEvents = 'sync_events';
-
-  /// كل الـ Topics المتاحة للاشتراك الافتراضي
-  static const List<String> all = [
-    bookingsUpdates,
-    paymentsUpdates,
-    expensesUpdates,
-    roomsUpdates,
-    staffAlerts,
-    syncEvents,
-  ];
-}
-
 /// خدمة Appwrite Messaging لإدارة Push Notifications
 ///
 /// تعمل كطبقة فوق Appwrite SDK، توفر:

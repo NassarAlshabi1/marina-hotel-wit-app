@@ -18,18 +18,3 @@ final remoteConfigValuesProvider = Provider<Map<String, dynamic>>((ref) {
 final remoteConfigDiagnosticsProvider = Provider<Map<String, dynamic>>((ref) {
   return ref.watch(remoteConfigServiceProvider).diagnostics;
 });
-
-/// Provider لساعة تسجيل الخروج
-final checkoutHourProvider = Provider<int>((ref) {
-  return ref.watch(remoteConfigServiceProvider).checkoutHour;
-});
-
-/// Provider لحد الديون المتأخرة
-final latePaymentThresholdProvider = Provider<int>((ref) {
-  return ref.watch(remoteConfigServiceProvider).latePaymentThresholdDays;
-});
-
-/// Provider لتفعيل WhatsApp
-final whatsappEnabledProvider = Provider<bool>((ref) {
-  return ref.watch(remoteConfigServiceProvider).whatsappEnabled;
-});

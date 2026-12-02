@@ -1,11 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/appwrite_cache_manager.dart';
-import '../services/appwrite_error_handler.dart';
 import '../services/appwrite_logger.dart';
 import '../services/appwrite_service.dart';
 import '../services/appwrite_sync_manager.dart';
-import '../services/daos/outbox_dao.dart';
 import '../services/providers.dart';
 import '../services/smart_sync_manager.dart';
 import '../services/unified_sync_orchestrator.dart';
@@ -44,12 +42,6 @@ final unifiedSyncOrchestratorProvider = Provider<UnifiedSyncOrchestrator>((
   return orch;
 });
 
-final unifiedSyncStateProvider = StreamProvider<UnifiedSyncState>((ref) {
-  final orch = ref.watch(unifiedSyncOrchestratorProvider);
-  ref.onDispose(orch.dispose);
-  return orch.stateStream;
-});
-
 /// مزود مدير الذاكرة المؤقتة
 final appwriteCacheManagerProvider = Provider<AppwriteCacheManager>((ref) {
   return AppwriteCacheManager();
@@ -58,11 +50,6 @@ final appwriteCacheManagerProvider = Provider<AppwriteCacheManager>((ref) {
 /// مزود المسجل
 final appwriteLoggerProvider = Provider<AppwriteLogger>((ref) {
   return AppwriteLogger();
-});
-
-/// مزود معالج الأخطاء
-final appwriteErrorHandlerProvider = Provider<AppwriteErrorHandler>((ref) {
-  return AppwriteErrorHandler();
 });
 
 // ============ State Providers ============
@@ -166,14 +153,6 @@ final syncStatsProvider = FutureProvider.autoDispose<Map<String, dynamic>>((
   // ✅ إصلاح Gemini: ref.watch بدلاً من ref.read داخل provider
   final syncManager = ref.watch(appwriteSyncManagerProvider);
   return syncManager.getSyncStatistics();
-});
-
-final outboxCountProvider = StreamProvider.autoDispose<int>((ref) {
-  // ✅ إصلاح Gemini: ref.watch بدلاً من ref.read داخل provider
-  final db = ref.watch(databaseProvider);
-  final dao = OutboxDao(db);
-  // ✅ فصل هندسي: نراقب فقط عناصر source='local' (تغييرات محلية)
-  return dao.watchCount(sources: const ['local']);
 });
 
 /// مزود إحصائيات الذاكرة المؤقتة

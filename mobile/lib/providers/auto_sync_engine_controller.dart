@@ -20,11 +20,6 @@ final unifiedSyncCoordinatorProvider =
       return GoogleDriveUnifiedSyncCoordinator.instance;
     });
 
-final syncResultsStreamProvider = StreamProvider<SyncResult>((ref) {
-  final coordinator = ref.watch(unifiedSyncCoordinatorProvider);
-  return coordinator.syncResults;
-});
-
 final conflictResolverProvider = Provider<GoogleDriveConflictResolver>((ref) {
   ref.keepAlive();
   return GoogleDriveConflictResolver.instance;
@@ -37,9 +32,7 @@ final autoSyncEngineStatusProvider = FutureProvider<Map<String, dynamic>>((
   return engine.getEngineStatus();
 });
 
-final conflictStatisticsProvider = FutureProvider<Map<String, dynamic>>((
-  ref,
-) {
+final conflictStatisticsProvider = FutureProvider<Map<String, dynamic>>((ref) {
   final resolver = ref.watch(conflictResolverProvider);
   return resolver.getConflictStatistics();
 });
@@ -102,47 +95,6 @@ class AutoSyncEngineController
     await _loadStatus();
   }
 }
-
-final autoSyncEngineControllerProvider =
-    StateNotifierProvider<
-      AutoSyncEngineController,
-      AsyncValue<Map<String, dynamic>>
-    >((ref) {
-      final engine = ref.watch(autoSyncEngineProvider);
-      return AutoSyncEngineController(engine);
-    });
-
-final isSyncingProvider = Provider<bool>((ref) {
-  final coordinatorState = ref.watch(unifiedSyncCoordinatorProvider);
-  return coordinatorState.isSyncing;
-});
-
-final hasPendingChangesProvider = Provider<bool>((ref) {
-  final engineState = ref.watch(autoSyncEngineStateProvider);
-  return engineState.when(
-    data: (state) => state.pendingChangesCount > 0,
-    loading: () => false,
-    error: (_, __) => false,
-  );
-});
-
-final pendingChangesCountProvider = Provider<int>((ref) {
-  final engineState = ref.watch(autoSyncEngineStateProvider);
-  return engineState.when(
-    data: (state) => state.pendingChangesCount,
-    loading: () => 0,
-    error: (_, __) => 0,
-  );
-});
-
-final lastSyncTimeProvider = Provider<DateTime?>((ref) {
-  final engineState = ref.watch(autoSyncEngineStateProvider);
-  return engineState.when(
-    data: (state) => state.lastSuccessfulSync,
-    loading: () => null,
-    error: (_, __) => null,
-  );
-});
 
 /// ✅ إصلاح: إعادة تسمية من syncHealthProvider لتجنب التعارض مع
 /// StreamProvider<SyncHealthSnapshot> في repository_providers.dart

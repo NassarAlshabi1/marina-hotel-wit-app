@@ -219,24 +219,6 @@ Future<void> toggleCustomListItem(
   _invalidateAll(ref, listKey);
 }
 
-/// إعادة ترتيب العناصر
-Future<void> reorderCustomListItems(
-  WidgetRef ref,
-  String listKey,
-  List<int> ids,
-) async {
-  final db = ref.read(databaseProvider);
-  await db.transaction(() async {
-    for (var i = 0; i < ids.length; i++) {
-      await db.customStatement(
-        'UPDATE custom_list_items SET sort_order = ? WHERE id = ?',
-        [i + 1, ids[i]],
-      );
-    }
-  });
-  _invalidateAll(ref, listKey);
-}
-
 /// إعادة تحميل جميع providers المرتبطة بقائمة معينة
 void _invalidateAll(WidgetRef ref, String listKey) {
   ref.invalidate(customListProvider(listKey));
@@ -245,15 +227,6 @@ void _invalidateAll(WidgetRef ref, String listKey) {
 }
 
 // ── Provider قديم متوافق (أنواع المصروفات) ────────────────────
-
-/// Provides the list of expense type strings (backward compatible).
-final expenseTypesProvider = FutureProvider<List<String>>((ref) async {
-  try {
-    return await ref.watch(customListNamesProvider(kListKeyExpenseType).future);
-  } catch (_) {
-    return kDefaultExpenseTypes;
-  }
-});
 
 // ── Fallback ─────────────────────────────────────────────────────
 

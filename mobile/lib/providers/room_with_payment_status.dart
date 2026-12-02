@@ -126,9 +126,9 @@ final roomsWithPaymentStatusProvider =
       // remaining balances. Filtering in SQLite avoids loading the complete
       // booking history and prevents every historical booking from being
       // rebuilt into the room-status map on each database change.
-      final bookingsStream = ref.watch(bookingsRepoProvider).watch(
-        statuses: StatusUtils.activeBookingStatuses,
-      );
+      final bookingsStream = ref
+          .watch(bookingsRepoProvider)
+          .watch(statuses: StatusUtils.activeBookingStatuses);
 
       // دمج الستريمان — أي تغيير في غرف، حجوزات، أو الوقت يُعيد حساب الحالات
       final controller = StreamController<List<RoomWithPaymentStatus>>();
@@ -247,65 +247,3 @@ final roomsWithPaymentStatusProvider =
 //  هذه البروفايدرات تستخدم .select() لمراقبة قيمة مُشتقّة فقط.
 //  الميزة: لو تغيرت غرفة واحدة، الـ Dashboard الذي يشاهد العدد لا يعيد بناء نفسه.
 // ══════════════════════════════════════════════════════════════════════════
-
-/// عدد الغرف المشغولة — يُحدّث فقط عندما يتغير العدد (وليس عند تغيير حالات فردية)
-final occupiedRoomsCountProvider = Provider<int>((ref) {
-  return ref.watch(
-    roomsWithPaymentStatusProvider.select(
-      (rooms) =>
-          rooms.valueOrNull?.where((r) => r.hasActiveBooking).length ?? 0,
-    ),
-  );
-});
-
-/// عدد الغرف المتاحة — يُحدّث فقط عندما يتغير العدد
-final availableRoomsCountProvider = Provider<int>((ref) {
-  return ref.watch(
-    roomsWithPaymentStatusProvider.select(
-      (rooms) =>
-          rooms.valueOrNull
-              ?.where(
-                (r) =>
-                    !r.hasActiveBooking &&
-                    !StatusUtils.isUnderMaintenance(r.room.status),
-              )
-              .length ??
-          0,
-    ),
-  );
-});
-
-/// عدد الغرف المتأخرة السداد — يُحدّث فقط عندما يتغير العدد
-final overdueRoomsCountProvider = Provider<int>((ref) {
-  return ref.watch(
-    roomsWithPaymentStatusProvider.select(
-      (rooms) =>
-          rooms.valueOrNull?.where((r) => r.isPaymentOverdue).length ?? 0,
-    ),
-  );
-});
-
-/// ✅ عدد الغرف في مرحلة التحذير المبكر (22:00-23:00 + رصيد متبقي)
-/// في هذه المرحلة يظهر مؤشر برتقالي جزئي على الزر للتنبيه.
-final latePaymentRoomsCountProvider = Provider<int>((ref) {
-  return ref.watch(
-    roomsWithPaymentStatusProvider.select(
-      (rooms) => rooms.valueOrNull?.where((r) => r.isLatePayment).length ?? 0,
-    ),
-  );
-});
-
-/// عدد الغرف تحت الصيانة — يُحدّث فقط عندما يتغير العدد
-/// ✅ استخدام StatusUtils.isUnderMaintenance (DRY) — كان قبل ذلك يفحص
-/// 'صيانة' فقط بدون 'maintenance'، فكانت الغرف الإنجليزية لا تُحسب!
-final maintenanceRoomsCountProvider = Provider<int>((ref) {
-  return ref.watch(
-    roomsWithPaymentStatusProvider.select(
-      (rooms) =>
-          rooms.valueOrNull
-              ?.where((r) => StatusUtils.isUnderMaintenance(r.room.status))
-              .length ??
-          0,
-    ),
-  );
-});

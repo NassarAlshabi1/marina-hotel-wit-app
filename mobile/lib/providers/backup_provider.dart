@@ -1662,73 +1662,11 @@ final localBackupsProvider = Provider<List<LocalBackupFile>>((ref) {
   return state.localBackups;
 });
 
-// Provider لحالة تسجيل الدخول
-final googleDriveSignInStatusProvider = Provider<bool>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.isSignedIn;
-});
-
-// Provider لحالة أذونات التخزين المحلي
-final storagePermissionProvider = Provider<bool>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.hasStoragePermission;
-});
-
-// Provider لآخر وقت نسخ احتياطي (Google Drive)
-final lastBackupTimeProvider = Provider<DateTime?>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.lastBackupTime;
-});
-
-// Provider لآخر وقت نسخ احتياطي محلي
-final lastLocalBackupTimeProvider = Provider<DateTime?>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.lastLocalBackupTime;
-});
-
-// Provider لحجم قاعدة البيانات
-final databaseSizeProvider = Provider<int?>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.databaseSizeBytes;
-});
-
-// Provider لمعلومات مجلد النسخ المحلي
-final backupFolderInfoProvider = Provider<Map<String, dynamic>?>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.backupFolderInfo;
-});
-
-// Provider لإعدادات النسخ التلقائي
-final autoBackupSettingsProvider = Provider<AutoBackupSettings>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  return state.autoSettings;
-});
-
 // Providers جديدة للإحصائيات والتحليل
 final totalBackupsCountProvider = Provider<int>((ref) {
   final driveBackups = ref.watch(availableBackupsProvider);
   final localBackups = ref.watch(localBackupsProvider);
   return driveBackups.length + localBackups.length;
-});
-
-final hasAnyBackupsProvider = Provider<bool>((ref) {
-  return ref.watch(totalBackupsCountProvider) > 0;
-});
-
-final backupStatusSummaryProvider = Provider<String>((ref) {
-  final state = ref.watch(backupStatusProvider);
-  final driveCount = state.availableBackups.length;
-  final localCount = state.localBackups.length;
-
-  if (driveCount == 0 && localCount == 0) {
-    return 'لا توجد نسخ احتياطية';
-  } else if (driveCount > 0 && localCount > 0) {
-    return '$driveCount سحابي • $localCount محلي';
-  } else if (driveCount > 0) {
-    return '$driveCount نسخة سحابية';
-  } else {
-    return '$localCount نسخة محلية';
-  }
 });
 
 final googleDriveLoggerProvider = ChangeNotifierProvider<GoogleDriveLogger>((

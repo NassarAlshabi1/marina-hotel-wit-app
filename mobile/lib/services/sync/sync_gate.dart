@@ -186,20 +186,3 @@ class SyncGate {
 final syncGateProvider = Provider<SyncGate>((ref) {
   return SyncGate.instance;
 });
-
-/// مزوّد Riverpod يبث حالة البوّابة. يستخدمه الـ UI لمراقبة التغييرات.
-final syncGateStateProvider = StreamProvider<SyncGateState>((ref) {
-  final controller = StreamController<SyncGateState>();
-  void listener() {
-    controller.add(SyncGate.instance.notifier.value);
-  }
-
-  SyncGate.instance.notifier.addListener(listener);
-  ref.onDispose(() {
-    SyncGate.instance.notifier.removeListener(listener);
-    controller.close();
-  });
-  // البث الأول للحالة الحالية
-  controller.add(SyncGate.instance.notifier.value);
-  return controller.stream;
-});

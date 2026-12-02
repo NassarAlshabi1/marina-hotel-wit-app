@@ -163,18 +163,3 @@ class PerformanceTimer {
     }
   }
 }
-
-extension PerformanceExtension on PerformanceNotifier {
-  Future<T> timed<T>(
-    String operation,
-    Future<T> Function() fn, {
-    int records = 0,
-  }) {
-    return PerformanceTimer.measure(
-      operation,
-      this,
-      fn,
-      recordsProcessed: records,
-    );
-  }
-}

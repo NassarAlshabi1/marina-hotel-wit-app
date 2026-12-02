@@ -358,23 +358,3 @@ class BatteryOptimizer extends ChangeNotifier {
     _instance.dispose();
   }
 }
-
-/// Extension للتحقق من جاهزية المزامنة
-extension BatteryOptimizerExtension on BatteryOptimizer {
-  /// التحقق من إمكانية المزامنة الآن
-  bool get canSyncNow => shouldSync;
-
-  /// الحصول على فترة انتظار المزامنة القادمة
-  Duration? get nextSyncDelay {
-    if (shouldSync) {
-      return Duration.zero;
-    }
-
-    // حساب الوقت المتوقع للشحن
-    if (_batteryLevel < 20 && !_isCharging) {
-      return const Duration(minutes: 30); // تقدير
-    }
-
-    return null;
-  }
-}

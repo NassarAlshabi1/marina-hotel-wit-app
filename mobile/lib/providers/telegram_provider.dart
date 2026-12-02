@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/alarm_backup.dart';
 import '../services/telegram/telegram_config.dart';
-import '../services/telegram/telegram_notification_service.dart';
 import '../services/telegram/telegram_report_service.dart';
 import '../services/telegram/telegram_api_client.dart';
 import '../utils/env.dart';
@@ -293,15 +292,4 @@ class TelegramNotifier extends StateNotifier<TelegramState> {
 /// Provider رئيسي لـ Telegram
 final telegramProvider = StateNotifierProvider<TelegramNotifier, TelegramState>(
   (ref) => TelegramNotifier(),
-);
-
-/// Provider للوصول إلى خدمة الإشعارات
-final telegramNotificationServiceProvider =
-    Provider<TelegramNotificationService>(
-      (ref) => TelegramNotificationService.instance,
-    );
-
-/// Provider للوصول إلى خدمة التقارير
-final telegramReportServiceProvider = Provider<TelegramReportService>(
-  (ref) => TelegramReportService.instance,
 );

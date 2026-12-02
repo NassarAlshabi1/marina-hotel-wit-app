@@ -18,8 +18,6 @@ import 'sync_constants.dart';
 import 'sync_locks.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
-enum SyncFileType { fullBackup, deltaSync }
-
 enum _DeltaSyncStartResult { ok, notInitialized, alreadySyncing, notSignedIn }
 
 class GoogleDriveDeltaSync {

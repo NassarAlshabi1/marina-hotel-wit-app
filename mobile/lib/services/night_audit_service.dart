@@ -488,11 +488,3 @@ class NightAuditResult {
 final nightAuditServiceProvider = Provider<NightAuditService>((ref) {
   return NightAuditService.instance;
 });
-
-/// Provider لحالة "هل اليوم مُقفل؟"
-final isDayClosedProvider = FutureProvider.family<bool, String?>((
-  ref,
-  hotelDayKey,
-) {
-  return NightAuditService.instance.isDayClosed(hotelDayKey);
-});

@@ -31,15 +31,11 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../services/analytics_service.dart';
 import '../services/central_sync_coordinator.dart';
-import '../services/connectivity_service.dart';
 import '../services/crashlytics_service.dart';
 import '../services/data_usage_manager.dart';
-import '../services/gemini_service.dart';
 import '../services/maintenance_service.dart';
 import '../services/night_audit_service.dart';
-import '../services/secondary_backup_service.dart';
 import '../services/sync_health_monitor.dart';
 import '../services/sync_orchestrator.dart';
 import '../services/sync_performance_optimizer.dart';
@@ -59,29 +55,6 @@ export 'repository_providers.dart' show diagnosticsLoggerProvider;
 // الـ providers؛ هذا الملف مركز إعادة التصدير المناسب (بلا حلقات).
 export 'smart_sync_provider.dart'
     show smartSyncManagerProvider, smartSyncStatusProvider;
-
-// ============================================================================
-// مزود خدمة التحليلات
-// ============================================================================
-final analyticsServiceProvider = Provider<AnalyticsService>((ref) {
-  return AnalyticsService();
-});
-
-// ============================================================================
-// مزود خدمة الاتصال
-// ============================================================================
-final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
-  final service = ConnectivityService.instance;
-  ref.onDispose(service.dispose);
-  return service;
-});
-
-// ============================================================================
-// مزود خدمة Gemini AI
-// ============================================================================
-final geminiServiceProvider = Provider<GeminiService>((ref) {
-  return GeminiService.instance;
-});
 
 // ============================================================================
 // مزود خدمة Crashlytics
@@ -140,15 +113,6 @@ final centralSyncCoordinatorProvider = Provider<CentralSyncCoordinator>((ref) {
 // ============================================================================
 final syncHealthMonitorProvider = Provider<SyncHealthMonitor>((ref) {
   return SyncHealthMonitor.instance;
-});
-
-// ============================================================================
-// مزود خدمة النسخ الاحتياطي الثانوي
-// ============================================================================
-final secondaryBackupServiceProvider = Provider<SecondaryBackupService>((ref) {
-  final service = SecondaryBackupService.instance;
-  ref.onDispose(service.dispose);
-  return service;
 });
 
 // ============================================================================
