@@ -174,9 +174,9 @@ class SalaryExpenseService {
         );
       }
 
-      final wasSalary = existing != null
-          ? SalaryExpenseClassifier.isSalaryRelated(existing.expenseType)
-          : false;
+      final wasSalary = existing == null
+          ? false
+          : SalaryExpenseClassifier.isSalaryRelated(existing.expenseType);
 
       // 2) المصروف — إنشاء أو تحديث.
       int expenseId;

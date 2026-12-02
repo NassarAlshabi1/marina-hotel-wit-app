@@ -101,9 +101,9 @@ class ActionsTab extends ConsumerWidget {
       ] else
         _buildActionCard(
           'تمت المغادرة',
-          checkoutDateLabel != null
-              ? 'غادر النزيل بتاريخ $checkoutDateLabel — لا يمكن تسجيل المغادرة مرتين'
-              : 'هذا الحجز غير نشط — لا يمكن تسجيل مغادرة',
+          checkoutDateLabel == null
+              ? 'هذا الحجز غير نشط — لا يمكن تسجيل مغادرة'
+              : 'غادر النزيل بتاريخ $checkoutDateLabel — لا يمكن تسجيل المغادرة مرتين',
           Icons.check_circle,
           Colors.green,
           () {}, // بطاقة معلومات فقط — بلا إجراء

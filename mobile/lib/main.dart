@@ -470,10 +470,10 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     try {
       // محاولة استعادة الجلسة بشكل صامت
       final account = await backupService.attemptSilentSignIn();
-      if (account != null) {
-        dlog(() => '✅ تم استعادة جلسة Google Drive: ${account.email}');
-      } else {
+      if (account == null) {
         dlog('ℹ️ لا توجد جلسة محفوظة - المستخدم يحتاج لتسجيل دخول يدوي');
+      } else {
+        dlog(() => '✅ تم استعادة جلسة Google Drive: ${account.email}');
       }
     } catch (e) {
       dwarn(() => 'فشلت استعادة الجلسة: $e');
@@ -1570,10 +1570,7 @@ Future<bool> _executeSyncCompletionTask(
 }
 
 /// تنفيذ مهمة AutoSyncTask (Google Drive)
-Future<bool> _executeAutoSyncTask(
-  String _,
-  Map<String, dynamic>? _,
-) async {
+Future<bool> _executeAutoSyncTask(String _, Map<String, dynamic>? _) async {
   try {
     final prefs = await SharedPreferences.getInstance();
     final googleDriveEnabled =

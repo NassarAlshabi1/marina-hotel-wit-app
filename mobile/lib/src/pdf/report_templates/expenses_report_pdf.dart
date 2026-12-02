@@ -91,12 +91,12 @@ class ExpensesReportPdf {
   /// مشاركة تقرير المصروفات.
   static Future<void> share(ExpensesReportData data) async {
     final labels = data.labels;
-    final fromLabel = data.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.fromDate!)
-        : 'غير محدد';
-    final toLabel = data.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.toDate!)
-        : 'غير محدد';
+    final fromLabel = data.fromDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(data.fromDate!);
+    final toLabel = data.toDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(data.toDate!);
 
     // عرض عمود الموظف تلقائياً عند وجود بيانات رواتب.
     final showEmployeeCol = data.hasSalaryData;

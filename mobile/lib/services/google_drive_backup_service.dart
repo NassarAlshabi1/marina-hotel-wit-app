@@ -49,7 +49,7 @@ class DriveBackupFile {
       fileId: file.id!,
       fileName: file.name!,
       createdTime: file.createdTime!,
-      size: file.size != null ? int.tryParse(file.size!) : null,
+      size: file.size == null ? null : int.tryParse(file.size!),
       metadata: file.appProperties,
     );
   }
@@ -232,7 +232,9 @@ class GoogleDriveBackupService {
         account = await _signInManager.signIn();
       }
 
-      if (account != null) {
+      if (account == null) {
+        _log('⚠️ تم إلغاء تسجيل الدخول أو فشل');
+      } else {
         _log('🔑 الحصول على رؤوس المصادقة...');
         final headers = await account.authHeaders;
         final client = GoogleAuthClient(headers);
@@ -240,8 +242,6 @@ class GoogleDriveBackupService {
 
         _log('✅ تم تسجيل الدخول بنجاح في Google Drive: ${account.email}');
         _log('🔧 النطاقات المطلوبة: ${kGoogleDriveScopes.join(', ')}');
-      } else {
-        _log('⚠️ تم إلغاء تسجيل الدخول أو فشل');
       }
 
       return account;
@@ -262,7 +262,10 @@ class GoogleDriveBackupService {
       final GoogleSignInAccount? account = await _signInManager
           .signInSilently();
 
-      if (account != null) {
+      if (account == null) {
+        _log('ℹ️ لا توجد جلسة محفوظة');
+        return null;
+      } else {
         _log('🔑 الحصول على رؤوس المصادقة...');
         final headers = await account.authHeaders;
         final client = GoogleAuthClient(headers);
@@ -270,9 +273,6 @@ class GoogleDriveBackupService {
 
         _log('✅ تم استعادة جلسة Google Drive: ${account.email}');
         return account;
-      } else {
-        _log('ℹ️ لا توجد جلسة محفوظة');
-        return null;
       }
     } catch (e) {
       _log('⚠️ فشلت استعادة الجلسة: $e');
@@ -1046,9 +1046,9 @@ class GoogleDriveBackupService {
         final appProps = metaResult.appProperties ?? <String, String?>{};
         final expectedHash = appProps['data_hash'];
         final expectedSizeStr = appProps['file_size'];
-        final expectedSize = expectedSizeStr != null
-            ? int.tryParse(expectedSizeStr)
-            : null;
+        final expectedSize = expectedSizeStr == null
+            ? null
+            : int.tryParse(expectedSizeStr);
 
         final media =
             await _driveApi!.files.get(
@@ -2011,7 +2011,7 @@ class GoogleDriveBackupService {
   Future<DateTime?> getLastBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timeString = prefs.getString(_prefsLastBackupKey);
-    return timeString != null ? DateTime.parse(timeString) : null;
+    return timeString == null ? null : DateTime.parse(timeString);
   }
 
   Future<void> setAutoBackupEnabled(bool enabled) async {
@@ -2142,15 +2142,18 @@ class GoogleDriveBackupService {
       _log('📋 سيتم حذف ${backupsToDelete.length} نسخة احتياطية:');
       for (final backup in backupsToDelete) {
         final age = now.difference(backup.createdTime).inDays;
-        final sizeKB = backup.size != null
-            ? (backup.size! / 1024).toStringAsFixed(2)
-            : 'غير معروف';
+        final sizeKB = backup.size == null
+            ? 'غير معروف'
+            : (backup.size! / 1024).toStringAsFixed(2);
         _log('  - ${backup.fileName} (عمر: $age يوم، حجم: $sizeKB KB)');
       }
 
       // حذف النسخ فعلياً (إلا إذا كان dryRun)
       int deletedCount = 0;
-      if (!dryRun) {
+      if (dryRun) {
+        _log('ℹ️ وضع المعاينة (dryRun) - لم يتم حذف أي شيء فعلياً');
+        deletedCount = backupsToDelete.length;
+      } else {
         for (final backup in backupsToDelete) {
           try {
             await deleteBackupFile(backup.fileId);
@@ -2160,9 +2163,6 @@ class GoogleDriveBackupService {
           }
         }
         _log('✅ تم حذف $deletedCount نسخة احتياطية بنجاح');
-      } else {
-        _log('ℹ️ وضع المعاينة (dryRun) - لم يتم حذف أي شيء فعلياً');
-        deletedCount = backupsToDelete.length;
       }
 
       // حساب المساحة المحررة

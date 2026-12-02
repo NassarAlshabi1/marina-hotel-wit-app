@@ -908,9 +908,8 @@ class Invoice {
                 color: const PdfColor(1, 1, 1),
                 borderRadius: pw.BorderRadius.circular(26),
               ),
-              child: logo != null
-                  ? pw.Center(child: pw.Image(logo, width: 42, height: 42))
-                  : pw.Center(
+              child: logo == null
+                  ? pw.Center(
                       child: pw.Text(
                         'M',
                         style: pw.TextStyle(
@@ -919,7 +918,8 @@ class Invoice {
                           color: _cPrimary,
                         ),
                       ),
-                    ),
+                    )
+                  : pw.Center(child: pw.Image(logo, width: 42, height: 42)),
             ),
             pw.SizedBox(width: 14),
             // اسم الفندق

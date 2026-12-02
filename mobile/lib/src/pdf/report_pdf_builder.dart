@@ -81,11 +81,11 @@ class ReportPdfBuilder {
     final fonts = await EnhancedPdfUtils.loadArabicFonts();
     final doc = pw.Document();
 
-    final header = config.customHeader != null
-        ? config.customHeader!(fonts)
-        : config.compactHeader
-        ? _buildCompactHeader(fonts, config)
-        : _buildDefaultHeader(fonts, config);
+    final header = config.customHeader == null
+        ? config.compactHeader
+              ? _buildCompactHeader(fonts, config)
+              : _buildDefaultHeader(fonts, config)
+        : config.customHeader!(fonts);
 
     doc.addPage(
       pw.MultiPage(
@@ -256,12 +256,12 @@ class ReportPdfBuilder {
     ArabicPdfFonts fonts,
     ReportPdfConfig config,
   ) {
-    final fromLabel = config.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.fromDate!)
-        : 'غير محدد';
-    final toLabel = config.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.toDate!)
-        : 'غير محدد';
+    final fromLabel = config.fromDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(config.fromDate!);
+    final toLabel = config.toDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(config.toDate!);
     final periodText = 'الفترة من $fromLabel إلى $toLabel';
     final extra = (config.extraHeaderLine ?? '').trim();
     final contextLine = extra.isEmpty ? periodText : '$periodText • $extra';
@@ -328,12 +328,12 @@ class ReportPdfBuilder {
     ArabicPdfFonts fonts,
     ReportPdfConfig config,
   ) {
-    final fromLabel = config.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.fromDate!)
-        : 'غير محدد';
-    final toLabel = config.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.toDate!)
-        : 'غير محدد';
+    final fromLabel = config.fromDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(config.fromDate!);
+    final toLabel = config.toDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(config.toDate!);
     final periodText = 'الفترة من تاريخ $fromLabel إلى تاريخ $toLabel';
 
     return buildReportHeader(

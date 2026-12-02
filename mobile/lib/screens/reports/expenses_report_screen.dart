@@ -237,14 +237,14 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     //   _fromDate = 18-May 14:01 → +1s → fromHotelDay = "2026-05-18" ✓
     //   _toDate  = 19-May 14:00:59 → toHotelDay   = "2026-05-18" ✓
     //   → فقط مصروفات hotelDayKey="2026-05-18" ✅
-    final fromHotelDay = _fromDate != null
-        ? HotelTimeEngine.getHotelDayKey(
+    final fromHotelDay = _fromDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(
             dateTime: _fromDate!.add(const Duration(seconds: 1)),
-          )
-        : null;
-    final toHotelDay = _toDate != null
-        ? HotelTimeEngine.getHotelDayKey(dateTime: _toDate)
-        : null;
+          );
+    final toHotelDay = _toDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(dateTime: _toDate);
     final selectedType =
         widget.showTypeFilter &&
             _selectedType != null &&
@@ -398,9 +398,9 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           SalaryExpenseClassifier.isLoanRepayment(expense.expenseType)) {
         continue;
       }
-      final employee = expense.relatedId != null
-          ? employeeMap[expense.relatedId!]
-          : null;
+      final employee = expense.relatedId == null
+          ? null
+          : employeeMap[expense.relatedId!];
       // ✅ إصلاح: عرض تاريخ اليوم الفندقي بدلاً من التاريخ التقويمي
       // المصروفات القديمة قد يكون date فيها تقويمياً مختلفاً عن hotelDayKey
       final displayDateStr =
@@ -892,9 +892,9 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                     Text(
                       hasEmployee
                           ? row.employee!.name
-                          : (row.relatedId != null
-                                ? 'موظف #${row.relatedId}'
-                                : 'موظف غير محدد'),
+                          : (row.relatedId == null
+                                ? 'موظف غير محدد'
+                                : 'موظف #${row.relatedId}'),
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,

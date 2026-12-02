@@ -146,11 +146,11 @@ class SalaryWithdrawalsAdapter
       // بدلاً من FK constraint — وهذا أفضل لأنه يُمكّن المتصل من التقاط الخطأ
       // وتخطي السجل بدلاً من إدراج بيانات فاسدة.
       // المتصل (_syncSalaryWithdrawals) يفحص قبل الإدراج.
-      employeeId: refs.employeeLocalId != null
-          ? d.Value(refs.employeeLocalId!)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
-          : _vInt(json, 'employeeId', src, altKey: 'employee_id'),
+      employeeId: refs.employeeLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
+                : _vInt(json, 'employeeId', src, altKey: 'employee_id')
+          : d.Value(refs.employeeLocalId!),
       // ✅ (2026-09-19) تخزين UUID الموظف — الربط الدائم عبر الأجهزة
       employeeUuid: _vUuid(json, 'employeeUuid', src, altKey: 'employee_uuid'),
       amount: _vDouble(json, 'amount', src),
@@ -164,10 +164,10 @@ class SalaryWithdrawalsAdapter
       // ترقيم المعرفات عبر الأجهزة (نفس عائلة employee_uuid). يُحل لاحقاً
       // في _syncSalaryWithdrawals إلى معرّف المصروف المحلي الصحيح.
       expenseUuid: _vUuid(json, 'expenseUuid', src, altKey: 'expense_uuid'),
-      reason: reasonVal != null ? d.Value(reasonVal) : const d.Value.absent(),
+      reason: reasonVal == null ? const d.Value.absent() : d.Value(reasonVal),
       hotelDayKey: _vStr(json, 'hotelDayKey', src, altKey: 'hotel_day_key'),
-      withdrawalType: wt != null ? d.Value(wt) : const d.Value.absent(),
-      description: desc != null ? d.Value(desc) : const d.Value.absent(),
+      withdrawalType: wt == null ? const d.Value.absent() : d.Value(wt),
+      description: desc == null ? const d.Value.absent() : d.Value(desc),
       recorderName: recorderName != null && recorderName.isNotEmpty
           ? d.Value(recorderName)
           : const d.Value.absent(),
@@ -293,7 +293,7 @@ d.Value<String> _vUuid(
 }) {
   final raw =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null);
+      (altKey == null ? null : _asString(json, altKey, src));
   if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
   final trimmed = raw.trim();
   final compact = trimmed.replaceAll('-', '');
@@ -317,7 +317,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -331,7 +331,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -345,7 +345,7 @@ d.Value<double> _vDouble(
 }) {
   final v =
       _asDouble(json, key, src) ??
-      (altKey != null ? _asDouble(json, altKey, src) : null) ??
+      (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

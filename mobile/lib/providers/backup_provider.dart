@@ -465,7 +465,12 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
 
       final account = await _backupService.signInForDrive();
 
-      if (account != null) {
+      if (account == null) {
+        state = state.copyWith(
+          status: BackupStatus.error,
+          message: 'فشل تسجيل الدخول',
+        );
+      } else {
         await setSkippedDriveLogin(false);
 
         // جلب قائمة النسخ المتاحة (مع معالجة الأخطاء)
@@ -509,11 +514,6 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
             clearMessage();
           }
         });
-      } else {
-        state = state.copyWith(
-          status: BackupStatus.error,
-          message: 'فشل تسجيل الدخول',
-        );
       }
     } catch (e) {
       dlog(() => '❌ خطأ في تسجيل الدخول: $e');
@@ -666,13 +666,13 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       final fixService = RestoreFixService(DatabaseManager.instance);
       final fixReport = await fixService.runAutoFixAfterRestore();
 
-      if (!fixReport.success) {
-        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
-      } else {
+      if (fixReport.success) {
         dlog(
           () =>
               '✅ اكتمل الإصلاح التلقائي: ${fixReport.bookingsFixed} حجز، ${fixReport.roomsUpdated} غرفة',
         );
+      } else {
+        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
       }
 
       state = state.copyWith(
@@ -985,13 +985,13 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       final fixService = RestoreFixService(DatabaseManager.instance);
       final fixReport = await fixService.runAutoFixAfterRestore();
 
-      if (!fixReport.success) {
-        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
-      } else {
+      if (fixReport.success) {
         dlog(
           () =>
               '✅ اكتمل الإصلاح التلقائي: ${fixReport.bookingsFixed} حجز، ${fixReport.roomsUpdated} غرفة',
         );
+      } else {
+        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
       }
 
       // مزامنة البيانات إلى السحابة إذا طُلب ذلك صراحةً فقط.
@@ -1132,13 +1132,13 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       final fixService = RestoreFixService(DatabaseManager.instance);
       final fixReport = await fixService.runAutoFixAfterRestore();
 
-      if (!fixReport.success) {
-        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
-      } else {
+      if (fixReport.success) {
         dlog(
           () =>
               '✅ اكتمل الإصلاح التلقائي: ${fixReport.bookingsFixed} حجز، ${fixReport.roomsUpdated} غرفة',
         );
+      } else {
+        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
       }
 
       state = state.copyWith(

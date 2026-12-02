@@ -36,9 +36,9 @@ class ShiftNoteAdapter {
       priority: priority,
       shiftType: shiftType,
       createdAt: DateTime.fromMillisecondsSinceEpoch(bookingNote.createdAt),
-      expiresAt: bookingNote.alertUntil != null
-          ? DateTime.tryParse(bookingNote.alertUntil!)
-          : null,
+      expiresAt: bookingNote.alertUntil == null
+          ? null
+          : DateTime.tryParse(bookingNote.alertUntil!),
       isRead: bookingNote.isActive == 0, // عكس المنطق
       status: bookingNote.isActive == 1
           ? NoteStatus.active

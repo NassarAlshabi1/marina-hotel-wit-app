@@ -567,9 +567,9 @@ class GeminiService {
           final nationality = b.guestNationality;
           final isFullyPaid = b.isFullyPaid;
           final isOverdue = b.isOverdue;
-          final stayDays = checkin != 'غير محدد'
-              ? now.difference(DateTime.parse(checkin)).inDays
-              : 0;
+          final stayDays = checkin == 'غير محدد'
+              ? 0
+              : now.difference(DateTime.parse(checkin)).inDays;
 
           s.writeln(
             '  [${b.roomNumber}] ${b.guestName} | $nationality | ${b.guestPhone}',
@@ -1365,7 +1365,9 @@ class GeminiService {
       final todayLedger = await (db.select(
         db.hotelDayLedger,
       )..where((l) => l.hotelDayKey.equals(today))).getSingleOrNull();
-      if (todayLedger != null) {
+      if (todayLedger == null) {
+        s.writeln('دفتر اليوم ($today): لم يُرحّل بعد — يحتاج ترحيل');
+      } else {
         s.writeln('دفتر اليوم ($today):');
         s.writeln(
           '  الحالة: ${todayLedger.status} | الدخل: ${todayLedger.totalIncome.toStringAsFixed(0)} | المصروفات: ${todayLedger.totalExpenses.toStringAsFixed(0)}',
@@ -1376,8 +1378,6 @@ class GeminiService {
         s.writeln(
           '  حجوزات: ${todayLedger.bookingsProcessed} | مدفوعات: ${todayLedger.paymentsProcessed} | ديون: ${todayLedger.debtsProcessed} | مصروفات: ${todayLedger.expensesProcessed}',
         );
-      } else {
-        s.writeln('دفتر اليوم ($today): لم يُرحّل بعد — يحتاج ترحيل');
       }
 
       // آخر عمليات AutoFix
@@ -1798,9 +1798,9 @@ class GeminiService {
             targetRooms = targetRooms.where((r) => r.type == roomType).toList();
           }
           if (targetRooms.isEmpty) {
-            result = roomType != null
-                ? 'لا توجد غرف من نوع "$roomType"'
-                : 'لا توجد غرف';
+            result = roomType == null
+                ? 'لا توجد غرف'
+                : 'لا توجد غرف من نوع "$roomType"';
             break;
           }
 
@@ -2106,11 +2106,7 @@ class GeminiService {
           :final amount,
         ):
           Debt? targetDebt;
-          if (debtId != null) {
-            targetDebt = await (db.select(
-              db.debts,
-            )..where((d) => d.id.equals(debtId))).getSingleOrNull();
-          } else {
+          if (debtId == null) {
             final debts =
                 await (db.select(db.debts)..where(
                       (d) =>
@@ -2119,6 +2115,10 @@ class GeminiService {
                     ))
                     .get();
             targetDebt = debts.firstOrNull;
+          } else {
+            targetDebt = await (db.select(
+              db.debts,
+            )..where((d) => d.id.equals(debtId))).getSingleOrNull();
           }
 
           if (targetDebt == null) {
@@ -2262,12 +2262,12 @@ class GeminiService {
               guestPhone: guestPhone != null && guestPhone.isNotEmpty
                   ? Value(guestPhone)
                   : const Value.absent(),
-              expectedNights: extendNights != null
-                  ? Value(activeBooking.expectedNights + extendNights)
-                  : const Value.absent(),
-              calculatedNights: extendNights != null
-                  ? Value(activeBooking.calculatedNights + extendNights)
-                  : const Value.absent(),
+              expectedNights: extendNights == null
+                  ? const Value.absent()
+                  : Value(activeBooking.expectedNights + extendNights),
+              calculatedNights: extendNights == null
+                  ? const Value.absent()
+                  : Value(activeBooking.calculatedNights + extendNights),
               updatedAt: Value(now.millisecondsSinceEpoch),
               lastModified: Value(now.millisecondsSinceEpoch),
               updatedAtIso: Value(now.toIso8601String()),
@@ -2682,9 +2682,9 @@ class GeminiService {
                 json['checkin_date'] as String? ??
                 DateTime.now().toIso8601String().split('T')[0],
             expectedNights: json['expected_nights'] as int? ?? 1,
-            price: json['price'] != null
-                ? (json['price'] as num).toDouble()
-                : null,
+            price: json['price'] == null
+                ? null
+                : (json['price'] as num).toDouble(),
             description:
                 'حجز غرفة ${json['room_number']} للضيف ${json['guest_name']}',
           );

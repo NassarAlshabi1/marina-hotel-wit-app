@@ -295,7 +295,7 @@ d.Value<String> _vUuid(
 }) {
   final raw =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null);
+      (altKey == null ? null : _asString(json, altKey, src));
   if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
   final trimmed = raw.trim();
   final compact = trimmed.replaceAll('-', '');
@@ -319,7 +319,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -333,7 +333,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -347,7 +347,7 @@ d.Value<double> _vDouble(
 }) {
   final v =
       _asDouble(json, key, src) ??
-      (altKey != null ? _asDouble(json, altKey, src) : null) ??
+      (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -361,7 +361,7 @@ d.Value<bool> _vBool(
 }) {
   final v =
       _asBool(json, key, src) ??
-      (altKey != null ? _asBool(json, altKey, src) : null) ??
+      (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

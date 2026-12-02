@@ -257,11 +257,11 @@ class SyncContinuationService {
       'pending_push': prefs.getBool(kSyncPendingPushFlag) ?? false,
       'pending_pull': prefs.getBool(kSyncPendingPullFlag) ?? false,
       'start_time': prefs.getInt(kSyncStartTimeKey),
-      'elapsed_seconds': prefs.getInt(kSyncStartTimeKey) != null
-          ? (DateTime.now().millisecondsSinceEpoch -
+      'elapsed_seconds': prefs.getInt(kSyncStartTimeKey) == null
+          ? 0
+          : (DateTime.now().millisecondsSinceEpoch -
                     prefs.getInt(kSyncStartTimeKey)!) ~/
-                1000
-          : 0,
+                1000,
     };
   }
 }

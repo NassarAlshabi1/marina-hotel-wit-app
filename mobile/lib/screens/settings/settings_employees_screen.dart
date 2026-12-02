@@ -885,13 +885,13 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                           ),
                         ),
                         child: Text(
-                          terminationDate != null
-                              ? '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}'
-                              : 'اختر التاريخ',
+                          terminationDate == null
+                              ? 'اختر التاريخ'
+                              : '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}',
                           style: TextStyle(
-                            color: terminationDate != null
-                                ? Colors.black
-                                : Colors.grey,
+                            color: terminationDate == null
+                                ? Colors.grey
+                                : Colors.black,
                           ),
                         ),
                       ),
@@ -949,9 +949,9 @@ class SettingsEmployeesScreen extends ConsumerWidget {
               style: FilledButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () async {
                 // ✅ استخدام اليوم الفندقي في تاريخ الإنهاء
-                final dateStr = terminationDate != null
-                    ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
-                    : HotelTimeEngine.getHotelDayKey();
+                final dateStr = terminationDate == null
+                    ? HotelTimeEngine.getHotelDayKey()
+                    : '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}';
 
                 try {
                   final repo = ref.read(employeesRepoProvider);

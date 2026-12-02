@@ -147,10 +147,10 @@ class CentralSyncCoordinator {
       'last_sync': _lastSyncTime?.toIso8601String(),
       'has_pending_debounce': _debounceTimer?.isActive ?? false,
       'sync_count': _syncCount,
-      'cooldown_remaining': _lastSyncTime != null
-          ? syncCooldown.inSeconds -
-                DateTime.now().difference(_lastSyncTime!).inSeconds
-          : 0,
+      'cooldown_remaining': _lastSyncTime == null
+          ? 0
+          : syncCooldown.inSeconds -
+                DateTime.now().difference(_lastSyncTime!).inSeconds,
     };
   }
 }

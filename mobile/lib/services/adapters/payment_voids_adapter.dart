@@ -78,15 +78,15 @@ class PaymentVoidsAdapter
         altKey: 'original_payment_id',
         fallback: 0,
       ),
-      bookingUuid: refs.bookingUuidCache != null
-          ? d.Value(refs.bookingUuidCache!)
-          : _vStr(
+      bookingUuid: refs.bookingUuidCache == null
+          ? _vStr(
               json,
               'bookingUuid',
               src,
               altKey: 'booking_uuid',
               fallback: '',
-            ),
+            )
+          : d.Value(refs.bookingUuidCache!),
       voidedAmount: _vInt(json, 'voidedAmount', src, altKey: 'voided_amount'),
       voidReason: _vStr(
         json,
@@ -217,7 +217,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -231,7 +231,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -315,7 +315,7 @@ d.Value<double?> _vDoubleNullable(
 }) {
   final v =
       _asDouble(json, key, src) ??
-      (altKey != null ? _asFloat(json, altKey, src) : null);
+      (altKey == null ? null : _asFloat(json, altKey, src));
   return v == null ? const d.Value.absent() : d.Value(v);
 }
 

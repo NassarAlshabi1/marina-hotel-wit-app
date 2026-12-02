@@ -207,7 +207,16 @@ class DatabaseFixer {
                           ..where((e) => e.localUuid.equals(employeeUuid))
                           ..limit(1))
                         .getSingleOrNull();
-                if (byUuid != null) {
+                if (byUuid == null) {
+                  // UUID موجود لكن الموظف لم يصل بعد — لا نُصفّر.
+                  dlog(
+                    () =>
+                        '⚠️ Salary expense #$expenseId has employeeUuid '
+                        '$employeeUuid but employee not yet synced — '
+                        'left related_id=$relatedId intact (not zeroed).',
+                  );
+                  continue;
+                } else {
                   // ✅ إعادة الربط عبر UUID — لا تصفير.
                   // repo.update يُحدّث lastModified + updatedAt + يُضيف للـ outbox.
                   await repo.update(
@@ -223,15 +232,6 @@ class DatabaseFixer {
                         '+ lastModified updated for cloud sync',
                   );
                   // تمت المعالجة — لا نمرّ عبر فرع التصفير.
-                  continue;
-                } else {
-                  // UUID موجود لكن الموظف لم يصل بعد — لا نُصفّر.
-                  dlog(
-                    () =>
-                        '⚠️ Salary expense #$expenseId has employeeUuid '
-                        '$employeeUuid but employee not yet synced — '
-                        'left related_id=$relatedId intact (not zeroed).',
-                  );
                   continue;
                 }
               } else {

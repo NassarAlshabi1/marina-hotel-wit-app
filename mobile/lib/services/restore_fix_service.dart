@@ -316,10 +316,7 @@ class RestoreFixService {
   }
 
   /// البحث عن الحجوزات التي تحتاج إصلاح
-  Future<List<Booking>> _getBookingsNeedingFix(
-    DateTime? _,
-    DateTime _,
-  ) async {
+  Future<List<Booking>> _getBookingsNeedingFix(DateTime? _, DateTime _) async {
     final query = db.select(db.bookings);
 
     // استثناء الحجوزات المحذوفة
@@ -363,10 +360,10 @@ class RestoreFixService {
           ? DateTime.tryParse(booking.checkoutDate!)
           : null;
       final DateTime checkoutDate;
-      if (actual != null) {
-        checkoutDate = actual.isAfter(now) ? now : actual;
-      } else {
+      if (actual == null) {
         checkoutDate = planned ?? now;
+      } else {
+        checkoutDate = actual.isAfter(now) ? now : actual;
       }
 
       // حساب الليالي باستخدام قاعدة الساعة 14:00
@@ -877,9 +874,9 @@ class RestoreFixService {
             existingNight?.localUuid ??
                 IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey),
           ),
-          serverId: existingNight?.serverId != null
-              ? Value(existingNight!.serverId)
-              : const Value.absent(),
+          serverId: existingNight?.serverId == null
+              ? const Value.absent()
+              : Value(existingNight!.serverId),
           createdAt: Value(existingNight?.createdAt ?? rowEpoch),
           updatedAt: Value(rowEpoch),
           lastModified: Value(existingNight?.lastModified ?? rowEpoch),
@@ -1323,10 +1320,7 @@ class RestoreFixService {
   }
 
   /// الحصول على سجلات الإصلاح
-  Future<List<RestoreFixLogData>> getFixLogs({
-    String? fixId,
-    int? limit,
-  }) {
+  Future<List<RestoreFixLogData>> getFixLogs({String? fixId, int? limit}) {
     final query = db.select(db.restoreFixLog);
 
     if (fixId != null) {

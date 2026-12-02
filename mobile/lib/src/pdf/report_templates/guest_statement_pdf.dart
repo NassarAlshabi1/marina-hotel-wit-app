@@ -167,9 +167,9 @@ class GuestStatementPdf {
           EnhancedPdfUtils.buildKeyValueRow(
             fonts: fonts,
             label: 'المغادرة المتوقعة (يدوي)',
-            value: data.manualCheckoutDate != null
-                ? _fmtDate(data.manualCheckoutDate!)
-                : 'غير محدد',
+            value: data.manualCheckoutDate == null
+                ? 'غير محدد'
+                : _fmtDate(data.manualCheckoutDate!),
           ),
           EnhancedPdfUtils.buildKeyValueRow(
             fonts: fonts,

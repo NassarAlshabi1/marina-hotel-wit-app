@@ -100,11 +100,17 @@ class SalaryCyclesAdapter
       // ✅ إصلاح دقيق: استخدام employeeLocalId المحلول بدل القيمة الخامة
       // إذا لم يتم حل الموظف (لا يوجد محلياً — يتيم)، نتخطى الحقل بـ absent()
       // لمنع إدراج قيمة FK غير صالحة (0 أو معرّف بعيد لا يتطابق محلياً)
-      employeeId: refs.employeeLocalId != null
-          ? d.Value(refs.employeeLocalId!)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
-          : _vInt(json, 'employeeId', src, altKey: 'employee_id', fallback: 0),
+      employeeId: refs.employeeLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
+                : _vInt(
+                    json,
+                    'employeeId',
+                    src,
+                    altKey: 'employee_id',
+                    fallback: 0,
+                  )
+          : d.Value(refs.employeeLocalId!),
       // ✅ (2026-09-19) تخزين UUID الموظف — الربط الدائم عبر الأجهزة
       employeeUuid: _vUuid(json, 'employeeUuid', src, altKey: 'employee_uuid'),
       cycleKey: _vStr(json, 'cycleKey', src, altKey: 'cycle_key', fallback: ''),
@@ -216,7 +222,7 @@ d.Value<String> _vUuid(
 }) {
   final raw =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null);
+      (altKey == null ? null : _asString(json, altKey, src));
   if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
   final trimmed = raw.trim();
   final compact = trimmed.replaceAll('-', '');
@@ -240,7 +246,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -254,7 +260,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

@@ -293,10 +293,10 @@ class SqliteBackupRestore {
       }
 
       // Reopen the database so the app can continue working
-      if (reopenCallback != null) {
-        await reopenCallback();
-      } else {
+      if (reopenCallback == null) {
         await DatabaseManager.reopen();
+      } else {
+        await reopenCallback();
       }
 
       dlog(() => '✅ SQLite database restored from: $sourcePath');

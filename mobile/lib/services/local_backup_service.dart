@@ -1000,13 +1000,13 @@ class LocalBackupService {
 
     await SqliteBackupRestore.restoreDatabase(filePath);
 
-    if (metadata != null) {
+    if (metadata == null) {
+      dlog('✅ تم استعادة النسخة الاحتياطية (SQLite) بدون بيانات وصفية إضافية');
+    } else {
       final ts = metadata.backupTimestamp;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefsLastLocalBackupKey, ts.toIso8601String());
       dlog(() => '✅ تم استعادة النسخة الاحتياطية (SQLite) بتاريخ $ts');
-    } else {
-      dlog('✅ تم استعادة النسخة الاحتياطية (SQLite) بدون بيانات وصفية إضافية');
     }
   }
 
@@ -1283,7 +1283,7 @@ class LocalBackupService {
   Future<DateTime?> getLastLocalBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timeString = prefs.getString(_prefsLastLocalBackupKey);
-    return timeString != null ? DateTime.parse(timeString) : null;
+    return timeString == null ? null : DateTime.parse(timeString);
   }
 
   /// تنظيف النسخ القديمة (الاحتفاظ بآخر 10 نسخ فقط)

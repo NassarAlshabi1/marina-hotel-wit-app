@@ -54,12 +54,12 @@ class GoogleDriveSignInManager {
   /// وكذلك بعد تسجيل الخروج.
   Future<void> persistSignInState(GoogleSignInAccount? account) async {
     final prefs = await SharedPreferences.getInstance();
-    if (account != null) {
-      await prefs.setBool(_prefsWasSignedInKey, true);
-      await prefs.setString(_prefsSignedInEmailKey, account.email);
-    } else {
+    if (account == null) {
       await prefs.setBool(_prefsWasSignedInKey, false);
       await prefs.remove(_prefsSignedInEmailKey);
+    } else {
+      await prefs.setBool(_prefsWasSignedInKey, true);
+      await prefs.setString(_prefsSignedInEmailKey, account.email);
     }
   }
 

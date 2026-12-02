@@ -328,12 +328,7 @@ class NightAuditService {
       lastModified: d.Value(now),
     );
 
-    if (existing != null) {
-      await (db.update(
-        db.hotelDayLedger,
-      )..where((t) => t.id.equals(existing.id))).write(companion);
-      dlog(() => '📝 [NightAudit] Ledger updated for $hotelDayKey');
-    } else {
+    if (existing == null) {
       await db
           .into(db.hotelDayLedger)
           .insert(
@@ -345,6 +340,11 @@ class NightAuditService {
             ),
           );
       dlog(() => '📝 [NightAudit] Ledger created for $hotelDayKey');
+    } else {
+      await (db.update(
+        db.hotelDayLedger,
+      )..where((t) => t.id.equals(existing.id))).write(companion);
+      dlog(() => '📝 [NightAudit] Ledger updated for $hotelDayKey');
     }
   }
 

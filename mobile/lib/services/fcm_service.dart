@@ -246,7 +246,10 @@ class FcmService {
 
     // تجاهل الرسائل من نفس الجهاز
     final senderDeviceId = data['senderDeviceId'];
-    if (senderDeviceId != null) {
+    if (senderDeviceId == null) {
+      // لا يوجد معرف جهاز مرسل — نسحب على أي حال
+      _triggerPull();
+    } else {
       _getMyDeviceId().then((myId) {
         if (myId == senderDeviceId) {
           dlog('📩 FCM: ignoring message from same device');
@@ -255,9 +258,6 @@ class FcmService {
         // تشغيل السحب من Appwrite
         _triggerPull();
       });
-    } else {
-      // لا يوجد معرف جهاز مرسل — نسحب على أي حال
-      _triggerPull();
     }
   }
 

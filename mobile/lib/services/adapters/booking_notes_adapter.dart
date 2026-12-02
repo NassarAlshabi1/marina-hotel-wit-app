@@ -77,15 +77,15 @@ class BookingNotesAdapter
             IdGen.uuid(),
       ),
       serverId: _vInt(json, 'serverId', src),
-      bookingId: refs.bookingLocalId != null
-          ? d.Value(refs.bookingLocalId!)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent()
-          : d.Value(
-              _asInt(json, 'bookingId', src) ??
-                  _asInt(json, 'booking_id', src) ??
-                  0,
-            ),
+      bookingId: refs.bookingLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent()
+                : d.Value(
+                    _asInt(json, 'bookingId', src) ??
+                        _asInt(json, 'booking_id', src) ??
+                        0,
+                  )
+          : d.Value(refs.bookingLocalId!),
       noteText: _vStr(json, 'noteText', src, altKey: 'note_text', fallback: ''),
       alertType: _vStr(
         json,
@@ -173,7 +173,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -187,7 +187,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

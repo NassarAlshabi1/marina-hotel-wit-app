@@ -104,11 +104,7 @@ class _GoogleDriveLoginScreenState
       child: AlertDialog(
         title: const Row(
           children: [
-            Icon(
-              Icons.warning_amber,
-              color: AppColors.warningColor,
-              size: 28,
-            ),
+            Icon(Icons.warning_amber, color: AppColors.warningColor, size: 28),
             SizedBox(width: 8),
             Text('تحذير'),
           ],
@@ -374,9 +370,9 @@ class _GoogleDriveLoginScreenState
                           child: Text(
                             _isSkipping
                                 ? 'جارٍ سحب البيانات...'
-                                : _errorMessage != null
-                                ? 'إعادة محاولة السحب والمتابعة بدون Drive'
-                                : 'تخطي',
+                                : _errorMessage == null
+                                ? 'تخطي'
+                                : 'إعادة محاولة السحب والمتابعة بدون Drive',
                             style: const TextStyle(
                               color: AppColors.textSecondary,
                               fontSize: 15,

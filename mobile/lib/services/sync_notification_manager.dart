@@ -81,10 +81,10 @@ class SyncNotificationManager {
     required String body,
     String? payload,
   }) async {
-    if (!_isInitialized) {
-      _initializationFuture ??= _initLocalNotifications();
+    if (_isInitialized) {
       await _initializationFuture;
     } else {
+      _initializationFuture ??= _initLocalNotifications();
       await _initializationFuture;
     }
     if (!_isAvailable) return;
@@ -562,8 +562,9 @@ class SyncNotificationManager {
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.all(16),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        action: details != null
-            ? SnackBarAction(
+        action: details == null
+            ? null
+            : SnackBarAction(
                 label: 'تفاصيل',
                 textColor: Colors.white,
                 onPressed: () {
@@ -581,8 +582,7 @@ class SyncNotificationManager {
                     ),
                   );
                 },
-              )
-            : null,
+              ),
       ),
     );
 

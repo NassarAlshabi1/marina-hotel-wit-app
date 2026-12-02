@@ -474,7 +474,7 @@ class AutoBackupManager {
   Future<DateTime?> _getLastAutoBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timeString = prefs.getString(_lastAutoBackupKey);
-    return timeString != null ? DateTime.parse(timeString) : null;
+    return timeString == null ? null : DateTime.parse(timeString);
   }
 
   Future<void> _setLastAutoBackupTime(DateTime time) async {
@@ -751,9 +751,9 @@ class AutoBackupManager {
       'appwrite_enabled': true, // ✅ مفعّل دائماً عبر AppwriteSyncManager
       'is_syncing': _isDeltaSyncing,
       'backup_mode': _currentMode.name,
-      'google_drive_status': _googleDriveDeltaSync != null
-          ? await _googleDriveDeltaSync!.getStatus()
-          : null,
+      'google_drive_status': _googleDriveDeltaSync == null
+          ? null
+          : await _googleDriveDeltaSync!.getStatus(),
     };
   }
 

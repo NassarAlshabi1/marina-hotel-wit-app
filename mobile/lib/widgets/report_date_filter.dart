@@ -399,15 +399,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
     // بناء أزرار التاريخ
     Widget dateButtons;
-    if (widget.dateButtonsBuilder != null) {
-      dateButtons = Row(
-        children: widget.dateButtonsBuilder!(
-          context,
-          () => _pickDate(isFrom: true),
-          () => _pickDate(isFrom: false),
-        ),
-      );
-    } else {
+    if (widget.dateButtonsBuilder == null) {
       dateButtons = Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -423,6 +415,14 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
             onPressed: () => _pickDate(isFrom: false),
           ),
         ],
+      );
+    } else {
+      dateButtons = Row(
+        children: widget.dateButtonsBuilder!(
+          context,
+          () => _pickDate(isFrom: true),
+          () => _pickDate(isFrom: false),
+        ),
       );
     }
 
@@ -470,7 +470,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
     required DateTime? value,
     required VoidCallback onPressed,
   }) {
-    final text = value != null ? DateFormat('yyyy-MM-dd').format(value) : '—';
+    final text = value == null ? '—' : DateFormat('yyyy-MM-dd').format(value);
     return OutlinedButton(
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(

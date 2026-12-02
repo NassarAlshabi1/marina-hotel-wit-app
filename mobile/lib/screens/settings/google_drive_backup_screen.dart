@@ -237,9 +237,9 @@ class _GoogleDriveBackupContentState
 
   Widget _buildSystemInfoCard(BackupState state) {
     final dateFormatter = DateFormat('yyyy/MM/dd - HH:mm', 'ar');
-    final sizeInMB = state.databaseSizeBytes != null
-        ? (state.databaseSizeBytes! / (1024 * 1024)).toStringAsFixed(2)
-        : '---';
+    final sizeInMB = state.databaseSizeBytes == null
+        ? '---'
+        : (state.databaseSizeBytes! / (1024 * 1024)).toStringAsFixed(2);
 
     return Card(
       child: Padding(
@@ -264,9 +264,9 @@ class _GoogleDriveBackupContentState
             const SizedBox(height: 8),
             _buildInfoRow(
               'آخر نسخة احتياطية',
-              state.lastBackupTime != null
-                  ? dateFormatter.format(state.lastBackupTime!)
-                  : 'لا توجد نسخ سابقة',
+              state.lastBackupTime == null
+                  ? 'لا توجد نسخ سابقة'
+                  : dateFormatter.format(state.lastBackupTime!),
               Icons.history,
             ),
             const SizedBox(height: 8),
@@ -468,9 +468,9 @@ class _GoogleDriveBackupContentState
               ),
               const SizedBox(height: 8),
               Text(
-                state.progress != null
-                    ? '${(state.progress! * 100).round()}% - ${state.message ?? 'جاري الاستعادة...'}'
-                    : state.message ?? 'جاري الاستعادة...',
+                state.progress == null
+                    ? state.message ?? 'جاري الاستعادة...'
+                    : '${(state.progress! * 100).round()}% - ${state.message ?? 'جاري الاستعادة...'}',
                 style: const TextStyle(fontSize: 12, color: Colors.grey),
               ),
               const SizedBox(height: 12),
@@ -509,9 +509,9 @@ class _GoogleDriveBackupContentState
 
   Widget _buildBackupItem(DriveBackupFile backup, bool isWorking) {
     final dateFormatter = DateFormat('yyyy/MM/dd - HH:mm', 'ar');
-    final sizeInMB = backup.size != null
-        ? (backup.size! / (1024 * 1024)).toStringAsFixed(2)
-        : '---';
+    final sizeInMB = backup.size == null
+        ? '---'
+        : (backup.size! / (1024 * 1024)).toStringAsFixed(2);
     final recordsCount =
         (backup.metadata?['total_records'] as int?) ??
         int.tryParse(backup.appProperties['records_count'] ?? '') ??

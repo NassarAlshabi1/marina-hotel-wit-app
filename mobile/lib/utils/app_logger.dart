@@ -88,12 +88,12 @@ class AppLogger {
     StackTrace? stackTrace,
   }) {
     final timestamp = DateTime.now().toIso8601String();
-    final tagStr = tag != null ? '[$tag]' : '';
+    final tagStr = tag == null ? '' : '[$tag]';
     final prefix = '$timestamp $level $tagStr';
 
-    final fullMessage = error != null
-        ? '$prefix $message — $error'
-        : '$prefix $message';
+    final fullMessage = error == null
+        ? '$prefix $message'
+        : '$prefix $message — $error';
 
     // استخدام debugPrint لتجنب تطويل console في release
     debugPrint(fullMessage);

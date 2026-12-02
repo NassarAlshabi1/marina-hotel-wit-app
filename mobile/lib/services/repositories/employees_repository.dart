@@ -108,26 +108,26 @@ class EmployeesRepository {
       final result = await dao.updateById(
         id,
         EmployeesCompanion(
-          name: name != null ? d.Value(name) : const d.Value.absent(),
-          basicSalary: (salary ?? basicSalary) != null
-              ? d.Value((salary ?? basicSalary)!)
-              : const d.Value.absent(),
-          position: position != null
-              ? d.Value(position)
-              : const d.Value.absent(),
-          phone: phone != null ? d.Value(phone) : const d.Value.absent(),
-          hireDate: hireDate != null
-              ? d.Value(hireDate)
-              : const d.Value.absent(),
-          status: status != null
-              ? d.Value(_normalizeStatus(status))
-              : const d.Value.absent(),
-          terminationDate: terminationDate != null
-              ? d.Value(terminationDate)
-              : const d.Value.absent(),
-          terminationReason: terminationReason != null
-              ? d.Value(terminationReason)
-              : const d.Value.absent(),
+          name: name == null ? const d.Value.absent() : d.Value(name),
+          basicSalary: (salary ?? basicSalary) == null
+              ? const d.Value.absent()
+              : d.Value((salary ?? basicSalary)!),
+          position: position == null
+              ? const d.Value.absent()
+              : d.Value(position),
+          phone: phone == null ? const d.Value.absent() : d.Value(phone),
+          hireDate: hireDate == null
+              ? const d.Value.absent()
+              : d.Value(hireDate),
+          status: status == null
+              ? const d.Value.absent()
+              : d.Value(_normalizeStatus(status)),
+          terminationDate: terminationDate == null
+              ? const d.Value.absent()
+              : d.Value(terminationDate),
+          terminationReason: terminationReason == null
+              ? const d.Value.absent()
+              : d.Value(terminationReason),
         ),
       );
       if (result > 0) {
@@ -169,22 +169,22 @@ class EmployeesRepository {
     final result = await dao.updateByLocalUuid(
       localUuid,
       EmployeesCompanion(
-        name: name != null ? d.Value(name) : const d.Value.absent(),
-        basicSalary: (salary ?? basicSalary) != null
-            ? d.Value((salary ?? basicSalary)!)
-            : const d.Value.absent(),
-        position: position != null ? d.Value(position) : const d.Value.absent(),
-        phone: phone != null ? d.Value(phone) : const d.Value.absent(),
-        hireDate: hireDate != null ? d.Value(hireDate) : const d.Value.absent(),
-        status: status != null
-            ? d.Value(_normalizeStatus(status))
-            : const d.Value.absent(),
-        terminationDate: terminationDate != null
-            ? d.Value(terminationDate)
-            : const d.Value.absent(),
-        terminationReason: terminationReason != null
-            ? d.Value(terminationReason)
-            : const d.Value.absent(),
+        name: name == null ? const d.Value.absent() : d.Value(name),
+        basicSalary: (salary ?? basicSalary) == null
+            ? const d.Value.absent()
+            : d.Value((salary ?? basicSalary)!),
+        position: position == null ? const d.Value.absent() : d.Value(position),
+        phone: phone == null ? const d.Value.absent() : d.Value(phone),
+        hireDate: hireDate == null ? const d.Value.absent() : d.Value(hireDate),
+        status: status == null
+            ? const d.Value.absent()
+            : d.Value(_normalizeStatus(status)),
+        terminationDate: terminationDate == null
+            ? const d.Value.absent()
+            : d.Value(terminationDate),
+        terminationReason: terminationReason == null
+            ? const d.Value.absent()
+            : d.Value(terminationReason),
       ),
     );
     if (result > 0 && existing != null) {

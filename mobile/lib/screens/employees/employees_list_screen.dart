@@ -518,13 +518,13 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                           ),
                         ),
                         child: Text(
-                          terminationDate != null
-                              ? '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}'
-                              : 'اختر التاريخ',
+                          terminationDate == null
+                              ? 'اختر التاريخ'
+                              : '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}',
                           style: TextStyle(
-                            color: terminationDate != null
-                                ? Colors.black
-                                : Colors.grey,
+                            color: terminationDate == null
+                                ? Colors.grey
+                                : Colors.black,
                           ),
                         ),
                       ),
@@ -581,9 +581,9 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: Colors.red),
               onPressed: () async {
-                final dateStr = terminationDate != null
-                    ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
-                    : DateTime.now().toString().split(' ')[0];
+                final dateStr = terminationDate == null
+                    ? DateTime.now().toString().split(' ')[0]
+                    : '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}';
 
                 try {
                   final repo = ref.read(employeesRepoProvider);
@@ -952,18 +952,18 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
 
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final salaryCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.basicSalary)
-          : '',
+      text: existing == null
+          ? ''
+          : CurrencyFormatter.formatAmount(existing.basicSalary),
     );
     final positionCtrl = TextEditingController(
       text: existing?.position ?? 'موظف',
     );
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
 
-    String status = existing != null
-        ? StatusUtils.employeeStatusLabel(existing.status)
-        : 'نشط';
+    String status = existing == null
+        ? 'نشط'
+        : StatusUtils.employeeStatusLabel(existing.status);
     DateTime? hireDate;
     if (existing != null && existing.hireDate.isNotEmpty) {
       hireDate = DateTime.tryParse(existing.hireDate);
@@ -1108,13 +1108,13 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                             ),
                           ),
                           child: Text(
-                            hireDate != null
-                                ? '${hireDate!.year}/${hireDate!.month.toString().padLeft(2, '0')}/${hireDate!.day.toString().padLeft(2, '0')}'
-                                : 'اختر تاريخ التعيين',
+                            hireDate == null
+                                ? 'اختر تاريخ التعيين'
+                                : '${hireDate!.year}/${hireDate!.month.toString().padLeft(2, '0')}/${hireDate!.day.toString().padLeft(2, '0')}',
                             style: TextStyle(
-                              color: hireDate != null
-                                  ? AppColors.textPrimary
-                                  : AppColors.textSecondary,
+                              color: hireDate == null
+                                  ? AppColors.textSecondary
+                                  : AppColors.textPrimary,
                             ),
                           ),
                         ),
@@ -1247,9 +1247,9 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
 
     try {
       // تحضير تاريخ التعيين كنص
-      final hireDateStr = hireDate != null
-          ? '${hireDate!.year}-${hireDate!.month.toString().padLeft(2, '0')}-${hireDate!.day.toString().padLeft(2, '0')}'
-          : '';
+      final hireDateStr = hireDate == null
+          ? ''
+          : '${hireDate!.year}-${hireDate!.month.toString().padLeft(2, '0')}-${hireDate!.day.toString().padLeft(2, '0')}';
 
       if (existing == null) {
         await repo.create(

@@ -352,10 +352,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         ),
       );
     }
-    final fromHotelDay = _fromDate != null
-        ? _hotelDayKeyFromDate(_fromDate!)
-        : null;
-    final toHotelDay = _toDate != null ? _hotelDayKeyFromDate(_toDate!) : null;
+    final fromHotelDay = _fromDate == null
+        ? null
+        : _hotelDayKeyFromDate(_fromDate!);
+    final toHotelDay = _toDate == null ? null : _hotelDayKeyFromDate(_toDate!);
     return Stream.fromFuture(
       repo.listFilteredByHotelDay(
         fromHotelDay: fromHotelDay,
@@ -1007,21 +1007,21 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       text: existing?.description ?? '',
     );
     final amount = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.amount)
-          : '',
+      text: existing == null
+          ? ''
+          : CurrencyFormatter.formatAmount(existing.amount),
     );
     final installments = TextEditingController();
     DateTime selectedDate;
     try {
-      if (existing != null) {
-        // تعديل مصروف موجود — استخدام تاريخه المخزن
-        selectedDate = DateTime.parse(existing.date);
-      } else {
+      if (existing == null) {
         // ✅ إصلاح: مصروف جديد — التاريخ حسب اليوم الفندقي
         // قبل 14:01 → التاريخ = اليوم السابق (اليوم الفندقي الحالي)
         // بعد 14:01 → التاريخ = اليوم الحالي (اليوم الفندقي الحالي)
         selectedDate = HotelTimeEngine.getHotelDay(DateTime.now());
+      } else {
+        // تعديل مصروف موجود — استخدام تاريخه المخزن
+        selectedDate = DateTime.parse(existing.date);
       }
     } catch (_) {
       selectedDate = HotelTimeEngine.getHotelDay(DateTime.now());
@@ -1647,15 +1647,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       );
 
       if (mounted) {
-        if (result.quotaMessage != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result.quotaMessage!),
-              backgroundColor: Colors.orange,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        } else {
+        if (result.quotaMessage == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
@@ -1664,6 +1656,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                     : 'تعذّر إرسال إشعار واتساب لـ ${employee.name}',
               ),
               backgroundColor: result.success ? Colors.green : Colors.orange,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(result.quotaMessage!),
+              backgroundColor: Colors.orange,
               duration: const Duration(seconds: 3),
             ),
           );

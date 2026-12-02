@@ -44,12 +44,12 @@ void main() {
     status: booking.status,
     storedExpectedNights: booking.expectedNights,
     checkin: DateTime.tryParse(booking.checkinDate),
-    plannedCheckout: booking.checkoutDate != null
-        ? DateTime.tryParse(booking.checkoutDate!)
-        : null,
-    actualCheckout: booking.actualCheckout != null
-        ? DateTime.tryParse(booking.actualCheckout!)
-        : null,
+    plannedCheckout: booking.checkoutDate == null
+        ? null
+        : DateTime.tryParse(booking.checkoutDate!),
+    actualCheckout: booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(booking.actualCheckout!),
     now: now,
   );
 

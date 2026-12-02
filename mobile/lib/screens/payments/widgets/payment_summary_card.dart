@@ -69,12 +69,12 @@ class PaymentSummaryCard extends StatelessWidget {
     final progressPercentage = summary.paidPercentage / 100;
     final dateFmt = DateFormat('dd/MM/yyyy HH:mm', 'en');
     final checkinText = dateFmt.format(checkin);
-    final plannedText = plannedCheckout != null
-        ? dateFmt.format(plannedCheckout!)
-        : null;
-    final actualText = actualCheckout != null
-        ? dateFmt.format(actualCheckout!)
-        : null;
+    final plannedText = plannedCheckout == null
+        ? null
+        : dateFmt.format(plannedCheckout!);
+    final actualText = actualCheckout == null
+        ? null
+        : dateFmt.format(actualCheckout!);
     final hasPhone = guestPhone.isNotEmpty;
     final identityLine = booking.guestIdNumber.isEmpty
         ? booking.guestIdType
@@ -222,10 +222,7 @@ class PaymentSummaryCard extends StatelessWidget {
                     children: [
                       Text(
                         'المدفوع يغطي حتى: $autoStr (${balanceResult.totalPaidNights} ليلة مدفوعة)$extra',
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.grey,
-                        ),
+                        style: const TextStyle(fontSize: 9, color: Colors.grey),
                       ),
                       // ✅ قاعدة «لا ليالٍ مجانية» (تأكيد المالك
                       // 2026-11-23): شذوذ السعر الصفري يُعلن صريحاً ولا

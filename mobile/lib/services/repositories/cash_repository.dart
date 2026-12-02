@@ -79,28 +79,28 @@ class CashRepository {
         id,
         CashTransactionsCompanion(
           // ✅ استخدام Value.absent() بدلاً من Value(null) لمنع مسح الحقول
-          registerId: registerId != null
-              ? d.Value(registerId)
-              : const d.Value.absent(),
-          transactionType: type != null
-              ? d.Value(type)
-              : const d.Value.absent(),
-          amount: amount != null ? d.Value(amount) : const d.Value.absent(),
-          referenceType: referenceType != null
-              ? d.Value(referenceType)
-              : const d.Value.absent(),
-          referenceId: referenceId != null
-              ? d.Value(referenceId)
-              : const d.Value.absent(),
-          description: description != null
-              ? d.Value(description)
-              : const d.Value.absent(),
-          transactionTime: transactionTime != null
-              ? d.Value(transactionTime)
-              : const d.Value.absent(),
-          createdBy: createdBy != null
-              ? d.Value(createdBy)
-              : const d.Value.absent(),
+          registerId: registerId == null
+              ? const d.Value.absent()
+              : d.Value(registerId),
+          transactionType: type == null
+              ? const d.Value.absent()
+              : d.Value(type),
+          amount: amount == null ? const d.Value.absent() : d.Value(amount),
+          referenceType: referenceType == null
+              ? const d.Value.absent()
+              : d.Value(referenceType),
+          referenceId: referenceId == null
+              ? const d.Value.absent()
+              : d.Value(referenceId),
+          description: description == null
+              ? const d.Value.absent()
+              : d.Value(description),
+          transactionTime: transactionTime == null
+              ? const d.Value.absent()
+              : d.Value(transactionTime),
+          createdBy: createdBy == null
+              ? const d.Value.absent()
+              : d.Value(createdBy),
         ),
       );
     } catch (e, stack) {

@@ -43,11 +43,11 @@ class LayeredCacheService {
     // Check memory first
     if (!forceRefresh && _memoryCache.containsKey(key)) {
       final entry = _memoryCache[key]!;
-      if (!entry.isExpired) {
+      if (entry.isExpired) {
+        _memoryCache.remove(key);
+      } else {
         _updateLRU(key);
         return entry.value as T;
-      } else {
-        _memoryCache.remove(key);
       }
     }
 

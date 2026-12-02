@@ -575,7 +575,7 @@ class $RoomsTable extends Rooms with TableInfo<$RoomsTable, Room> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Room map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Room(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -2604,7 +2604,7 @@ class $BookingsTable extends Bookings with TableInfo<$BookingsTable, Booking> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Booking map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Booking(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -4804,7 +4804,7 @@ class $BookingNotesTable extends BookingNotes
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   BookingNote map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return BookingNote(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -6098,7 +6098,7 @@ class $ShiftNotesTable extends ShiftNotes
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   ShiftNote map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return ShiftNote(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -7457,7 +7457,7 @@ class $BlacklistTable extends Blacklist
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   BlacklistData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return BlacklistData(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -8898,7 +8898,7 @@ class $EmployeesTable extends Employees
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Employee map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Employee(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -10440,7 +10440,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Expense map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Expense(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -12001,7 +12001,7 @@ class $CashTransactionsTable extends CashTransactions
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   CashTransaction map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return CashTransaction(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -13884,7 +13884,7 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Payment map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Payment(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -16425,7 +16425,7 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   Debt map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return Debt(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -18589,7 +18589,7 @@ class $BookingNightsTable extends BookingNights
   ];
   @override
   BookingNight map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return BookingNight(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -20278,7 +20278,7 @@ class $HotelDayLedgerTable extends HotelDayLedger
   ];
   @override
   HotelDayLedgerEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return HotelDayLedgerEntry(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -21445,7 +21445,7 @@ class $AutoFixRunsTable extends AutoFixRuns
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   AutoFixRun map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return AutoFixRun(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -22090,7 +22090,7 @@ class $IntegrityViolationsTable extends IntegrityViolations
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   IntegrityViolation map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return IntegrityViolation(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -22642,7 +22642,7 @@ class $AppSessionsTable extends AppSessions
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   AppSession map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return AppSession(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -23566,7 +23566,7 @@ class $SalaryCyclesTable extends SalaryCycles
   ];
   @override
   SalaryCycle map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SalaryCycle(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -25023,7 +25023,7 @@ class $SalaryPaymentsTable extends SalaryPayments
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SalaryPayment map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SalaryPayment(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -26407,7 +26407,7 @@ class $OutboxTable extends Outbox with TableInfo<$OutboxTable, OutboxData> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   OutboxData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return OutboxData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -27482,7 +27482,7 @@ class $SyncStateTable extends SyncState
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SyncStateData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SyncStateData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -28023,7 +28023,7 @@ class $RestoreFixLogTable extends RestoreFixLog
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   RestoreFixLogData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return RestoreFixLogData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -28612,7 +28612,7 @@ class $SyncQueueTable extends SyncQueue
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SyncQueueData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SyncQueueData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -29179,7 +29179,7 @@ class $SyncLogTable extends SyncLog with TableInfo<$SyncLogTable, SyncLogData> {
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SyncLogData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SyncLogData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -29755,7 +29755,7 @@ class $SyncConflictsTable extends SyncConflicts
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SyncConflictRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SyncConflictRow(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -30777,7 +30777,7 @@ class $PriceAdjustmentsTable extends PriceAdjustments
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   PriceAdjustment map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return PriceAdjustment(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -32568,7 +32568,7 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   BookingPriceAdjustment map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return BookingPriceAdjustment(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -34363,7 +34363,7 @@ class $AuditLogsTable extends AuditLogs
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   AuditLog map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return AuditLog(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -36112,7 +36112,7 @@ class $PaymentVoidsTable extends PaymentVoids
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   PaymentVoid map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return PaymentVoid(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -37782,7 +37782,7 @@ class $GuestInfosTable extends GuestInfos
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   GuestInfo map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return GuestInfo(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -39363,7 +39363,7 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SalaryWithdrawal map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SalaryWithdrawal(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -41025,7 +41025,7 @@ class $SalaryCarryOverLogsTable extends SalaryCarryOverLogs
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   SalaryCarryOverLog map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SalaryCarryOverLog(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -42594,7 +42594,7 @@ class $InventoryItemsTable extends InventoryItems
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   InventoryItem map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return InventoryItem(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -43941,7 +43941,7 @@ class $InventoryTransactionsTable extends InventoryTransactions
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
   InventoryTransaction map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return InventoryTransaction(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -44940,7 +44940,7 @@ class $AncestorCacheTable extends AncestorCache
   ];
   @override
   AncestorCacheData map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return AncestorCacheData(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -45254,7 +45254,7 @@ class $SyncRemoteMetaTable extends SyncRemoteMeta
   Set<GeneratedColumn> get $primaryKey => {collection, docId};
   @override
   SyncRemoteMetaRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return SyncRemoteMetaRow(
       collection: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -45738,7 +45738,7 @@ class $PendingLinksTable extends PendingLinks
   ];
   @override
   PendingLinkRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return PendingLinkRow(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -46392,7 +46392,7 @@ class $OrphanQuarantineTable extends OrphanQuarantine
   ];
   @override
   OrphanQuarantineRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    final effectivePrefix = tablePrefix == null ? '' : '$tablePrefix.';
     return OrphanQuarantineRow(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,

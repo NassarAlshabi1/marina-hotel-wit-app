@@ -57,12 +57,12 @@ void main() {
         .insert(
           ExpensesCompanion(
             expenseType: d.Value(type),
-            relatedId: relatedId != null
-                ? d.Value(relatedId)
-                : const d.Value.absent(),
-            employeeUuid: employeeUuid != null
-                ? d.Value(employeeUuid)
-                : const d.Value.absent(),
+            relatedId: relatedId == null
+                ? const d.Value.absent()
+                : d.Value(relatedId),
+            employeeUuid: employeeUuid == null
+                ? const d.Value.absent()
+                : d.Value(employeeUuid),
             description: const d.Value(''),
             amount: d.Value(amount),
             date: const d.Value('2026-08-02'),
@@ -100,7 +100,7 @@ void main() {
           '2026-08-02',
           'سحب راتب',
           '2026-08-02',
-          expenseId != null ? 'exp_$expenseId' : null,
+          expenseId == null ? null : 'exp_$expenseId',
           expenseId,
           localUuid,
           'server',

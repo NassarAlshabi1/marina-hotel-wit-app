@@ -360,12 +360,12 @@ class SyncOrchestrator {
 
       SyncTaskResult result;
 
-      if (circuitBreaker != null) {
+      if (circuitBreaker == null) {
+        result = await task.execute().timeout(task.timeout);
+      } else {
         result = await circuitBreaker.execute(
           () => task.execute().timeout(task.timeout),
         );
-      } else {
-        result = await task.execute().timeout(task.timeout);
       }
 
       final duration = DateTime.now().difference(startTime);

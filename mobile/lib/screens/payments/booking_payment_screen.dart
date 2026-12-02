@@ -364,11 +364,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // نفس منطق التنظيف الموجود في الكود الأصلي
       if (discount <= 0 && totalDiscount > 0) {
         final hasValidBaseRates = nights.any((n) => n.baseRate > 0);
-        if (!hasValidBaseRates) {
-          totalDiscount = 0;
-          discountedNights = 0;
-          normalNights = nightsCount;
-        } else {
+        if (hasValidBaseRates) {
           final allRatesMatchBase = nights.every(
             (n) => (n.finalRate - n.baseRate).abs() < 0.01,
           );
@@ -377,6 +373,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             discountedNights = 0;
             normalNights = nightsCount;
           }
+        } else {
+          totalDiscount = 0;
+          discountedNights = 0;
+          normalNights = nightsCount;
         }
       }
     } else if (discount > 0 && discountType == 'per_night') {
@@ -512,12 +512,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ),
       );
     }
-    final plannedCheckout = booking.checkoutDate != null
-        ? DateTime.tryParse(booking.checkoutDate!)
-        : null;
-    final actualCheckout = booking.actualCheckout != null
-        ? DateTime.tryParse(booking.actualCheckout!)
-        : null;
+    final plannedCheckout = booking.checkoutDate == null
+        ? null
+        : DateTime.tryParse(booking.checkoutDate!);
+    final actualCheckout = booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(booking.actualCheckout!);
     final expectedNights = booking.expectedNights;
     final actualNights = booking.calculatedNights;
     final hasNotCheckedOut = actualCheckout == null;
@@ -785,9 +785,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         storedHotelDayKey: lastPaidPayment.hotelDayKey,
         paymentDate: lastPaidPayment.paymentDate,
       );
-      paymentDateLabel = displayDate != null
-          ? DateFormat('dd/MM/yyyy  HH:mm').format(displayDate)
-          : lastPaidPayment.paymentDate.trim();
+      paymentDateLabel = displayDate == null
+          ? lastPaidPayment.paymentDate.trim()
+          : DateFormat('dd/MM/yyyy  HH:mm').format(displayDate);
       if (paymentDateLabel.isEmpty) paymentDateLabel = null;
     }
 
@@ -1205,7 +1205,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     bool isPendingBalance = false,
   ]) {
     final amountController = TextEditingController(
-      text: presetAmount != null ? presetAmount.toString() : '',
+      text: presetAmount == null ? '' : presetAmount.toString(),
     );
     final notesController = TextEditingController(text: presetNotes ?? '');
     final referenceController = TextEditingController();
@@ -1385,9 +1385,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // عرض خيارات الليالي الإضافية إذا:
     // 1. الليالي الحالية أكثر من المتوقعة
     // 2. أو إذا كان اليوم الحالي بعد تاريخ المغادرة المخطط
-    final plannedCheckout = widget.booking.checkoutDate != null
-        ? DateTime.tryParse(widget.booking.checkoutDate!)
-        : null;
+    final plannedCheckout = widget.booking.checkoutDate == null
+        ? null
+        : DateTime.tryParse(widget.booking.checkoutDate!);
     final isPastCheckoutDate =
         plannedCheckout != null && now.isAfter(plannedCheckout);
 
@@ -1728,9 +1728,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     final checkin =
         DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-    final actualCheckout = widget.booking.actualCheckout != null
-        ? DateTime.tryParse(widget.booking.actualCheckout!)
-        : null;
+    final actualCheckout = widget.booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(widget.booking.actualCheckout!);
     final discount = widget.booking.discount;
     final discountType = widget.booking.discountType;
     final discountStartDate = _parseDateTime(widget.booking.discountStartDate);
@@ -1864,9 +1864,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
           final checkin =
               DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-          final actualCheckout = widget.booking.actualCheckout != null
-              ? DateTime.tryParse(widget.booking.actualCheckout!)
-              : null;
+          final actualCheckout = widget.booking.actualCheckout == null
+              ? null
+              : DateTime.tryParse(widget.booking.actualCheckout!);
           final discount = widget.booking.discount;
           final discountType = widget.booking.discountType;
           final discountStartDate = _parseDateTime(
@@ -1970,9 +1970,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           }
 
           // حساب بيانات التمديد
-          final currentCheckout = widget.booking.checkoutDate != null
-              ? DateTime.tryParse(widget.booking.checkoutDate!)
-              : DateTime.now().add(const Duration(days: 1));
+          final currentCheckout = widget.booking.checkoutDate == null
+              ? DateTime.now().add(const Duration(days: 1))
+              : DateTime.tryParse(widget.booking.checkoutDate!);
           newCheckout = (currentCheckout ?? DateTime.now()).add(
             Duration(days: extraNights),
           );
@@ -2008,9 +2008,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             widget.booking.id,
             checkoutDate: _formatDateTime(newCheckout ?? DateTime.now()),
             expectedNights: newExpectedNights,
-            notes: widget.booking.notes != null
-                ? '${widget.booking.notes}\nتمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}'
-                : 'تمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}',
+            notes: widget.booking.notes == null
+                ? 'تمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}'
+                : '${widget.booking.notes}\nتمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}',
           );
           // إعادة حساب المبالغ بعد التمديد (قراءة داخل الـ tx)
           await _calculateCurrentTotals();
@@ -2217,9 +2217,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     final checkin =
         DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-    final actualCheckout = widget.booking.actualCheckout != null
-        ? DateTime.tryParse(widget.booking.actualCheckout!)
-        : null;
+    final actualCheckout = widget.booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(widget.booking.actualCheckout!);
 
     final nights =
         await (dbInstance.select(dbInstance.bookingNights)
@@ -2456,12 +2456,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     try {
       final checkin =
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-      final plannedCheckout = widget.booking.checkoutDate != null
-          ? DateTime.tryParse(widget.booking.checkoutDate!)
-          : null;
-      final actualCheckout = widget.booking.actualCheckout != null
-          ? DateTime.tryParse(widget.booking.actualCheckout!)
-          : null;
+      final plannedCheckout = widget.booking.checkoutDate == null
+          ? null
+          : DateTime.tryParse(widget.booking.checkoutDate!);
+      final actualCheckout = widget.booking.actualCheckout == null
+          ? null
+          : DateTime.tryParse(widget.booking.actualCheckout!);
       final now = DateTime.now();
       final bool isBookingActive = StatusUtils.isBookingActive(widget.booking);
       final DateTime checkout =
@@ -2656,9 +2656,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final checkin =
         DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final now = DateTime.now();
-    final plannedCheckout = widget.booking.checkoutDate != null
-        ? DateTime.tryParse(widget.booking.checkoutDate!)
-        : null;
+    final plannedCheckout = widget.booking.checkoutDate == null
+        ? null
+        : DateTime.tryParse(widget.booking.checkoutDate!);
 
     if (plannedCheckout == null || !now.isBefore(plannedCheckout)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -4270,12 +4270,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // 1. توليد PDF
       final checkin =
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-      final plannedCheckout = widget.booking.checkoutDate != null
-          ? DateTime.tryParse(widget.booking.checkoutDate!)
-          : null;
-      final actualCheckout = widget.booking.actualCheckout != null
-          ? DateTime.tryParse(widget.booking.actualCheckout!)
-          : null;
+      final plannedCheckout = widget.booking.checkoutDate == null
+          ? null
+          : DateTime.tryParse(widget.booking.checkoutDate!);
+      final actualCheckout = widget.booking.actualCheckout == null
+          ? null
+          : DateTime.tryParse(widget.booking.actualCheckout!);
       final now = DateTime.now();
       final bool isBookingActive = StatusUtils.isBookingActive(widget.booking);
       final DateTime checkout =
@@ -4518,20 +4518,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       if (mounted) {
         ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        if (result.quotaMessage != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.warning, color: Colors.white),
-                  const SizedBox(width: 8),
-                  Text(result.quotaMessage!),
-                ],
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        } else {
+        if (result.quotaMessage == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Row(
@@ -4549,6 +4536,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 ],
               ),
               backgroundColor: success ? Colors.green : Colors.red,
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.warning, color: Colors.white),
+                  const SizedBox(width: 8),
+                  Text(result.quotaMessage!),
+                ],
+              ),
+              backgroundColor: Colors.orange,
             ),
           );
         }
@@ -4759,9 +4759,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       final paymentsRepo = ref.read(paymentsRepoProvider);
 
       // تحديث تاريخ المغادرة المخطط
-      final currentCheckout = widget.booking.checkoutDate != null
-          ? DateTime.tryParse(widget.booking.checkoutDate!)
-          : DateTime.now().add(const Duration(days: 1));
+      final currentCheckout = widget.booking.checkoutDate == null
+          ? DateTime.now().add(const Duration(days: 1))
+          : DateTime.tryParse(widget.booking.checkoutDate!);
       final extensionStart = currentCheckout ?? DateTime.now();
       final newCheckout = extensionStart.add(Duration(days: additionalNights));
 
@@ -4790,9 +4790,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         widget.booking.id,
         checkoutDate: _formatDateTime(newCheckout),
         expectedNights: newExpectedNights,
-        notes: widget.booking.notes != null
-            ? '${widget.booking.notes}\nتمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}'
-            : 'تمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}',
+        notes: widget.booking.notes == null
+            ? 'تمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}'
+            : '${widget.booking.notes}\nتمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}',
       );
 
       // تسجيل دفعة الليالي الإضافية

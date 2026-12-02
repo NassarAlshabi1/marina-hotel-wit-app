@@ -397,7 +397,7 @@ class _AutoSyncEngineMonitorScreenState
       leading: Icon(icon, color: color, size: 20),
       title: Text(label),
       trailing: Text(
-        timestamp != null ? _formatRelativeTime(timestamp) : 'لم يحدث بعد',
+        timestamp == null ? 'لم يحدث بعد' : _formatRelativeTime(timestamp),
         style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
       ),
     );

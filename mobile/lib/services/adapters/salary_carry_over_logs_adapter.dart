@@ -84,11 +84,17 @@ class SalaryCarryOverLogsAdapter
             _asString(json, 'local_uuid', src) ??
             IdGen.uuid(),
       ),
-      employeeId: refs.employeeLocalId != null
-          ? d.Value(refs.employeeLocalId!)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
-          : _vInt(json, 'employeeId', src, altKey: 'employee_id', fallback: 0),
+      employeeId: refs.employeeLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
+                : _vInt(
+                    json,
+                    'employeeId',
+                    src,
+                    altKey: 'employee_id',
+                    fallback: 0,
+                  )
+          : d.Value(refs.employeeLocalId!),
       // ✅ (2026-09-19) تخزين UUID الموظف — الربط الدائم عبر الأجهزة
       employeeUuid: _vUuid(json, 'employeeUuid', src, altKey: 'employee_uuid'),
       amount: d.Value(_asDouble(json, 'amount', src) ?? 0),
@@ -201,7 +207,7 @@ d.Value<String> _vUuid(
 }) {
   final raw =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null);
+      (altKey == null ? null : _asString(json, altKey, src));
   if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
   final trimmed = raw.trim();
   final compact = trimmed.replaceAll('-', '');
@@ -225,7 +231,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -239,7 +245,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

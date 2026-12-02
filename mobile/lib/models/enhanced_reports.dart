@@ -119,7 +119,7 @@ class EnhancedPaymentsReport {
   pw.Widget _buildReportInfo(ArabicPdfFonts fonts) {
     final periodLabel =
         '${EnhancedPdfUtils.formatDateTime(fromDate)} - ${EnhancedPdfUtils.formatDateTime(toDate)}';
-    final roomLabel = roomFilter != null ? 'الغرفة: $roomFilter' : 'جميع الغرف';
+    final roomLabel = roomFilter == null ? 'جميع الغرف' : 'الغرفة: $roomFilter';
 
     return EnhancedPdfUtils.buildInfoCard(
       title: '📊 معلومات التقرير',
@@ -468,9 +468,9 @@ class EnhancedExpensesReport {
   pw.Widget _buildExpenseReportInfo(ArabicPdfFonts fonts) {
     final periodLabel =
         '${EnhancedPdfUtils.formatDateTime(fromDate)} - ${EnhancedPdfUtils.formatDateTime(toDate)}';
-    final categoryLabel = categoryFilter != null
-        ? 'الفئة: $categoryFilter'
-        : 'جميع الفئات';
+    final categoryLabel = categoryFilter == null
+        ? 'جميع الفئات'
+        : 'الفئة: $categoryFilter';
 
     return EnhancedPdfUtils.buildInfoCard(
       title: '📊 معلومات التقرير',

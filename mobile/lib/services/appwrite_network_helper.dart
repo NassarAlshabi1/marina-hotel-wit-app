@@ -248,13 +248,13 @@ class AppwriteNetworkHelper {
           // ✅ إصلاح #2-D: كتم تحذير "Non-retriable error" للأخطاء المتوقعة
           // (مثل 404 في upsert probe على مستندات جديدة). الخطأ يُعاد رميه
           // لكن بدون ضجيج في السجل.
-          if (!suppressErrorLog) {
-            _logger.warning('$opName - Non-retriable error: $e', tag: 'RETRY');
-          } else {
+          if (suppressErrorLog) {
             _logger.debug(
               '$opName - Expected non-retriable error (suppressed): $e',
               tag: 'RETRY',
             );
+          } else {
+            _logger.warning('$opName - Non-retriable error: $e', tag: 'RETRY');
           }
           rethrow;
         }
@@ -341,13 +341,13 @@ class AppwriteNetworkHelper {
       // ✅ إصلاح (2026-06-28): كتم أخطاء 404 المتوقعة في upsert probe
       // 404 من updateDocument متوقع تماماً للسجلات الجديدة التي لم تُرفع
       // للسحابة بعد. تسجيله كـ ERROR يُسبب ضوضاء كبيرة في السجلات.
-      if (!suppressErrorLog) {
-        _logger.error('$opName - Failed: $e', error: e, tag: 'TIMEOUT');
-      } else {
+      if (suppressErrorLog) {
         _logger.debug(
           '$opName - Expected error (suppressed): $e',
           tag: 'TIMEOUT',
         );
+      } else {
+        _logger.error('$opName - Failed: $e', error: e, tag: 'TIMEOUT');
       }
       rethrow;
     }

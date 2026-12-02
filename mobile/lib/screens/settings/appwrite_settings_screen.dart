@@ -1146,9 +1146,9 @@ class _AppwriteSettingsScreenState
         onPressed: _isLoading ? null : onPressed,
         icon: Icon(icon),
         label: Text(label),
-        style: color != null
-            ? ElevatedButton.styleFrom(backgroundColor: color)
-            : null,
+        style: color == null
+            ? null
+            : ElevatedButton.styleFrom(backgroundColor: color),
       ),
     );
   }
@@ -1306,9 +1306,9 @@ class _AppwriteSettingsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              file != null ? 'تم التصدير إلى: ${file.path}' : 'فشل التصدير',
+              file == null ? 'فشل التصدير' : 'تم التصدير إلى: ${file.path}',
             ),
-            backgroundColor: file != null ? Colors.green : Colors.red,
+            backgroundColor: file == null ? Colors.red : Colors.green,
           ),
         );
       }

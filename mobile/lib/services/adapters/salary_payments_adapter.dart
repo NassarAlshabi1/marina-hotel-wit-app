@@ -98,11 +98,11 @@ class SalaryPaymentsAdapter
       // ✅ إصلاح دقيق: استخدام salaryCycleLocalId المحلول بدل القيمة الخامة
       // إذا لم يتم حل الدورة (لا توجد محلياً — يتيمة)، نتخطى الحقل بـ absent()
       // لمنع إدراج قيمة FK غير صالحة (0 أو معرّف بعيد لا يتطابق محلياً)
-      cycleId: refs.salaryCycleLocalId != null
-          ? d.Value(refs.salaryCycleLocalId!)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent() // يتيمة — لا نستخدم القيمة الخامة البعيدة
-          : _vInt(json, 'cycleId', src, altKey: 'cycle_id', fallback: 0),
+      cycleId: refs.salaryCycleLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent() // يتيمة — لا نستخدم القيمة الخامة البعيدة
+                : _vInt(json, 'cycleId', src, altKey: 'cycle_id', fallback: 0)
+          : d.Value(refs.salaryCycleLocalId!),
       // ✅ (2026-09-19) تخزين UUID الموظف (مُشتق من الدورة على المصدر) —
       // يُخزّن مباشرة ليُستعلم محلياً دون الانحدار عبر cycleId الرقمي.
       employeeUuid: _vStr(json, 'employeeUuid', src, altKey: 'employee_uuid'),
@@ -213,7 +213,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -227,7 +227,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -258,7 +258,7 @@ d.Value<bool> _vBool(
 }) {
   final v =
       _asBool(json, key, src) ??
-      (altKey != null ? _asBool(json, altKey, src) : null) ??
+      (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

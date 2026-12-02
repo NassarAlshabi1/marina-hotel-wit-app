@@ -46,13 +46,13 @@ class EmployeeFinancialReportRepository {
     final uuid = employeeUuid.trim();
     assert(uuid.isNotEmpty, 'employeeUuid إلزامي لكشف الحساب (§16.4-A)');
 
-    final fromIso = fromDate != null
-        ? Time.safeIsoToDateString(fromDate.toIso8601String())
-        : null;
+    final fromIso = fromDate == null
+        ? null
+        : Time.safeIsoToDateString(fromDate.toIso8601String());
     // النطاق نصف مفتوح [from, to) — §16.8: تجنب تكرار نهاية اليوم.
-    final toIso = toDate != null
-        ? Time.safeIsoToDateString(toDate.toIso8601String())
-        : null;
+    final toIso = toDate == null
+        ? null
+        : Time.safeIsoToDateString(toDate.toIso8601String());
 
     final movements = <EmployeeFinancialMovement>[];
 
@@ -392,12 +392,12 @@ class EmployeeFinancialReportRepository {
     DateTime? toDate,
   }) async {
     final uuid = employeeUuid?.trim();
-    final fromIso = fromDate != null
-        ? Time.safeIsoToDateString(fromDate.toIso8601String())
-        : null;
-    final toIso = toDate != null
-        ? Time.safeIsoToDateString(toDate.toIso8601String())
-        : null;
+    final fromIso = fromDate == null
+        ? null
+        : Time.safeIsoToDateString(fromDate.toIso8601String());
+    final toIso = toDate == null
+        ? null
+        : Time.safeIsoToDateString(toDate.toIso8601String());
 
     final cycles =
         await (_db.select(_db.salaryCycles)..where(
@@ -529,12 +529,12 @@ class EmployeeFinancialReportRepository {
     bool salaryFamilyOnly = false,
   }) async {
     final uuid = employeeUuid?.trim();
-    final fromIso = fromDate != null
-        ? Time.safeIsoToDateString(fromDate.toIso8601String())
-        : null;
-    final toIso = toDate != null
-        ? Time.safeIsoToDateString(toDate.toIso8601String())
-        : null;
+    final fromIso = fromDate == null
+        ? null
+        : Time.safeIsoToDateString(fromDate.toIso8601String());
+    final toIso = toDate == null
+        ? null
+        : Time.safeIsoToDateString(toDate.toIso8601String());
 
     final rows =
         await (_db.select(_db.expenses)..where((e) {
@@ -628,12 +628,12 @@ class EmployeeFinancialReportRepository {
     DateTime? toDate,
   }) async {
     final uuid = employeeUuid?.trim();
-    final fromIso = fromDate != null
-        ? Time.safeIsoToDateString(fromDate.toIso8601String())
-        : null;
-    final toIso = toDate != null
-        ? Time.safeIsoToDateString(toDate.toIso8601String())
-        : null;
+    final fromIso = fromDate == null
+        ? null
+        : Time.safeIsoToDateString(fromDate.toIso8601String());
+    final toIso = toDate == null
+        ? null
+        : Time.safeIsoToDateString(toDate.toIso8601String());
 
     final rows =
         await (_db.select(_db.salaryWithdrawals)..where((w) {

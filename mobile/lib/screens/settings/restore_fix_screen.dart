@@ -404,7 +404,7 @@ class _RestoreFixScreenState extends ConsumerState<RestoreFixScreen> {
             value,
             style: TextStyle(
               color: valueColor ?? Colors.black87,
-              fontWeight: valueColor != null ? FontWeight.bold : null,
+              fontWeight: valueColor == null ? null : FontWeight.bold,
             ),
           ),
         ],

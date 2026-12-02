@@ -218,12 +218,12 @@ class _ErrorSection extends StatelessWidget {
                     e.subtitle,
                     style: const TextStyle(color: Colors.grey),
                   ),
-                  trailing: e.timestamp != null
-                      ? Text(
+                  trailing: e.timestamp == null
+                      ? null
+                      : Text(
                           _formatTime(e.timestamp!),
                           style: const TextStyle(fontSize: 12),
-                        )
-                      : null,
+                        ),
                 ),
               ),
           ],

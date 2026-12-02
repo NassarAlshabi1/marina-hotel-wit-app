@@ -640,7 +640,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
     if (workerId != null && changed == 0) {
       dlog(
-        () => '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
+        () =>
+            '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
       );
       return;
     }
@@ -1043,12 +1044,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     for (var i = 0; i < uuids.length; i += batchSize) {
       final end = i + batchSize > uuids.length ? uuids.length : i + batchSize;
       final chunk = uuids.sublist(i, end);
-      if (entity != null) {
+      if (entity == null) {
         totalRemoved +=
             await (delete(outbox)..where(
                   (t) =>
                       t.localUuid.isIn(chunk) &
-                      t.entity.equals(entity) &
                       t.source.isIn(effectiveSources) &
                       t.processingStatus.equals('completed'),
                 ))
@@ -1058,6 +1058,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             await (delete(outbox)..where(
                   (t) =>
                       t.localUuid.isIn(chunk) &
+                      t.entity.equals(entity) &
                       t.source.isIn(effectiveSources) &
                       t.processingStatus.equals('completed'),
                 ))

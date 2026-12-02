@@ -63,12 +63,12 @@ class SalaryWithdrawalsReportPdf {
 
   /// مشاركة تقرير سحبيات الرواتب.
   static Future<void> share(SalaryWithdrawalsReportData data) async {
-    final fromLabel = data.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.fromDate!)
-        : 'غير محدد';
-    final toLabel = data.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.toDate!)
-        : 'غير محدد';
+    final fromLabel = data.fromDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(data.fromDate!);
+    final toLabel = data.toDate == null
+        ? 'غير محدد'
+        : DateFormat('yyyy-MM-dd').format(data.toDate!);
     final selectedEmpName = data.selectedEmployeeName;
 
     final headers = data.showEmployeeColumn

@@ -340,9 +340,9 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
     );
     final notesController = TextEditingController(text: existing?.notes ?? '');
     final entryDateController = TextEditingController(
-      text: existing != null
-          ? (existing.entryDate ?? '')
-          : DateFormat('yyyy-MM-dd').format(DateTime.now()),
+      text: existing == null
+          ? DateFormat('yyyy-MM-dd').format(DateTime.now())
+          : (existing.entryDate ?? ''),
     );
 
     String selectedIdType = existing?.idType ?? _idTypes.first;

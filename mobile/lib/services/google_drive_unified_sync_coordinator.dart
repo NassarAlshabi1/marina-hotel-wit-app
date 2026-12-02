@@ -500,7 +500,12 @@ class GoogleDriveUnifiedSyncCoordinator {
       }
 
       if (_isSyncing) {
-        if (_syncStartTime != null) {
+        if (_syncStartTime == null) {
+          _log(
+            '⚠️ Inconsistent state: _isSyncing=true but _syncStartTime=null - resetting',
+          );
+          _isSyncing = false;
+        } else {
           final elapsed = DateTime.now().difference(_syncStartTime!);
           if (elapsed > _syncTimeout) {
             _log(
@@ -512,11 +517,6 @@ class GoogleDriveUnifiedSyncCoordinator {
           } else {
             return _PerformSyncAlreadyInProgress(elapsed.inSeconds);
           }
-        } else {
-          _log(
-            '⚠️ Inconsistent state: _isSyncing=true but _syncStartTime=null - resetting',
-          );
-          _isSyncing = false;
         }
       }
 
@@ -683,10 +683,7 @@ class GoogleDriveUnifiedSyncCoordinator {
     }
   }
 
-  SyncMode _determineEffectiveMode(
-    SyncMode _,
-    SyncTrigger _,
-  ) {
+  SyncMode _determineEffectiveMode(SyncMode _, SyncTrigger _) {
     // 🚫 قرار منتج (2026-10-06): لا مزامنة تفاضلية عبر Google Drive —
     // كل دورات المنسّق تصبح نسخة احتياطية كاملة بصرف النظر عن الوضع المطلوب.
     return SyncMode.fullBackup;
@@ -828,10 +825,7 @@ class GoogleDriveUnifiedSyncCoordinator {
     await prefs.setBool(_prefsPushEnabledKey, enabled);
     _pushEnabled = enabled;
 
-    if (!enabled) {
-      unawaited(_outboxSubscription?.cancel());
-      _outboxSubscription = null;
-    } else {
+    if (enabled) {
       final syncEnabled = prefs.getBool('google_drive_sync_enabled') ?? false;
       if (_isInitialized &&
           syncEnabled &&
@@ -847,6 +841,9 @@ class GoogleDriveUnifiedSyncCoordinator {
               });
         }
       }
+    } else {
+      unawaited(_outboxSubscription?.cancel());
+      _outboxSubscription = null;
     }
 
     _log('🔧 Push ${enabled ? 'enabled' : 'disabled'}');

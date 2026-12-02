@@ -328,12 +328,12 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                               ],
                             ],
                           ),
-                          trailing: payment.roomNumber != null
-                              ? Chip(
+                          trailing: payment.roomNumber == null
+                              ? null
+                              : Chip(
                                   label: Text(payment.roomNumber!),
                                   backgroundColor: Colors.blue.shade50,
-                                )
-                              : null,
+                                ),
                           onTap: () => _showPaymentDetails(payment),
                         ),
                       ),
@@ -526,9 +526,9 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                   ListTile(
                     title: const Text('من تاريخ'),
                     subtitle: Text(
-                      _fromDate != null
-                          ? Time.dateToString(_fromDate!)
-                          : 'غير محدد',
+                      _fromDate == null
+                          ? 'غير محدد'
+                          : Time.dateToString(_fromDate!),
                     ),
                     trailing: const Icon(Icons.calendar_today),
                     onTap: () async {
@@ -546,9 +546,9 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                   ListTile(
                     title: const Text('إلى تاريخ'),
                     subtitle: Text(
-                      _toDate != null
-                          ? Time.dateToString(_toDate!)
-                          : 'غير محدد',
+                      _toDate == null
+                          ? 'غير محدد'
+                          : Time.dateToString(_toDate!),
                     ),
                     trailing: const Icon(Icons.calendar_today),
                     onTap: () async {

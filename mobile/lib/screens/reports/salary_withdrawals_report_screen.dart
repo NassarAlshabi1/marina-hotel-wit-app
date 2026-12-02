@@ -311,14 +311,14 @@ class _SalaryWithdrawalsReportScreenState
     //   _fromDate = 18-May 14:00 → +1s → fromHotelDay = "2026-05-18" ✓
     //   _toDate  = 19-May 13:59 → toHotelDay   = "2026-05-18" ✓
     //   → فقط سحبيات hotelDayKey="2026-05-18" ✅
-    final fromHotelDay = _fromDate != null
-        ? HotelTimeEngine.getHotelDayKey(
+    final fromHotelDay = _fromDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(
             dateTime: _fromDate!.add(const Duration(seconds: 1)),
-          )
-        : null;
-    final toHotelDay = _toDate != null
-        ? HotelTimeEngine.getHotelDayKey(dateTime: _toDate)
-        : null;
+          );
+    final toHotelDay = _toDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(dateTime: _toDate);
 
     if (fromHotelDay != null) {
       query = query
@@ -491,16 +491,16 @@ class _SalaryWithdrawalsReportScreenState
   }
 
   Future<void> _buildAndShareSalaryPdf(List<_SalaryTxRow> rows) async {
-    final selectedEmpName = _selectedEmployeeUuid != null
-        ? _employeeDisplayName(
+    final selectedEmpName = _selectedEmployeeUuid == null
+        ? null
+        : _employeeDisplayName(
             _allEmployees
                 .where(
                   (e) =>
                       e.localUuid.trim().toLowerCase() == _selectedEmployeeUuid,
                 )
                 .firstOrNull,
-          )
-        : null;
+          );
 
     // ✅ الشاشة تُمرّر بيانات فقط — التصميم بالكامل في القالب المستقل
     // lib/src/pdf/report_templates/salary_withdrawals_report_pdf.dart.
@@ -613,9 +613,9 @@ class _SalaryWithdrawalsReportScreenState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _selectedEmployeeUuid != null
-                            ? 'سحبيات: ${_employeeDisplayName(_allEmployees.where((e) => e.localUuid.trim().toLowerCase() == _selectedEmployeeUuid).firstOrNull, fallback: "")} — ${filteredRows.length} عملية'
-                            : 'جميع الموظفين — ${filteredRows.length} عملية',
+                        _selectedEmployeeUuid == null
+                            ? 'جميع الموظفين — ${filteredRows.length} عملية'
+                            : 'سحبيات: ${_employeeDisplayName(_allEmployees.where((e) => e.localUuid.trim().toLowerCase() == _selectedEmployeeUuid).firstOrNull, fallback: "")} — ${filteredRows.length} عملية',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,

@@ -532,9 +532,9 @@ class AppwriteSyncManager {
     _currentDeviceId = prefs.getString('appwrite_device_id');
 
     final lastSyncEpoch = prefs.getInt('appwrite_last_sync_time');
-    _lastSyncTime = lastSyncEpoch != null
-        ? DateTime.fromMillisecondsSinceEpoch(lastSyncEpoch)
-        : null;
+    _lastSyncTime = lastSyncEpoch == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(lastSyncEpoch);
 
     _deviceLocalUuid = prefs.getString('appwrite_device_local_uuid');
     if (_deviceLocalUuid == null || _deviceLocalUuid!.trim().isEmpty) {
@@ -639,7 +639,43 @@ class AppwriteSyncManager {
           'marina_${finalDeviceModel.replaceAll(RegExp('[^a-zA-Z0-9_-]'), '_')}_${IdGen.shortId()}';
       _deviceCreatedAtEpoch ??= nowEpoch;
 
-      if (_currentDeviceId != null) {
+      if (_currentDeviceId == null) {
+        _deviceVersion = 1;
+        _deviceCreatedAtEpoch = nowEpoch;
+
+        final device = await appwriteService.createDevice({
+          'deviceName': finalDeviceName,
+          'deviceModel': finalDeviceModel,
+          'osVersion': finalOsVersion,
+          'deviceType': deviceType,
+          'status': DeviceStatus.active.value,
+          'localUuid': _deviceLocalUuid,
+          'lastSeen': nowIso,
+          'lastActive': nowEpoch,
+          'createdAt': _deviceCreatedAtEpoch,
+          'createdAtEpoch': _deviceCreatedAtEpoch ?? nowEpoch,
+          'updatedAt': nowEpoch,
+          'lastModified': nowEpoch,
+          'lastModifiedEpoch': nowEpoch,
+          'syncTimestamp': nowEpoch,
+          'version': _deviceVersion,
+          'origin': 'mobile',
+          'sync_origin': 'mobile',
+          'vectorClock': '{}',
+          // ✅ الحقول المطلوبة في Appwrite Cloud
+          'deviceId': _deviceLocalUuid,
+          'isActive': true,
+          // FCM token
+          if (_fcmToken != null) 'fcmToken': _fcmToken,
+        });
+
+        _currentDeviceId = device.$id;
+        AppwriteSyncManager.updateStaticDeviceId(_currentDeviceId);
+        await _saveSettings();
+
+        _logger.info('Device registered: $_currentDeviceId', tag: 'SYNC');
+        return _currentDeviceId!;
+      } else {
         await SyncLocks.appwriteSyncLock.synchronized(() async {
           final existingDoc = await appwriteService.getDocument(
             collectionId: AppwriteConfig.devicesCollectionId,
@@ -684,42 +720,6 @@ class AppwriteSyncManager {
 
         await _saveSettings();
         _logger.info('Device updated: $_currentDeviceId', tag: 'SYNC');
-        return _currentDeviceId!;
-      } else {
-        _deviceVersion = 1;
-        _deviceCreatedAtEpoch = nowEpoch;
-
-        final device = await appwriteService.createDevice({
-          'deviceName': finalDeviceName,
-          'deviceModel': finalDeviceModel,
-          'osVersion': finalOsVersion,
-          'deviceType': deviceType,
-          'status': DeviceStatus.active.value,
-          'localUuid': _deviceLocalUuid,
-          'lastSeen': nowIso,
-          'lastActive': nowEpoch,
-          'createdAt': _deviceCreatedAtEpoch,
-          'createdAtEpoch': _deviceCreatedAtEpoch ?? nowEpoch,
-          'updatedAt': nowEpoch,
-          'lastModified': nowEpoch,
-          'lastModifiedEpoch': nowEpoch,
-          'syncTimestamp': nowEpoch,
-          'version': _deviceVersion,
-          'origin': 'mobile',
-          'sync_origin': 'mobile',
-          'vectorClock': '{}',
-          // ✅ الحقول المطلوبة في Appwrite Cloud
-          'deviceId': _deviceLocalUuid,
-          'isActive': true,
-          // FCM token
-          if (_fcmToken != null) 'fcmToken': _fcmToken,
-        });
-
-        _currentDeviceId = device.$id;
-        AppwriteSyncManager.updateStaticDeviceId(_currentDeviceId);
-        await _saveSettings();
-
-        _logger.info('Device registered: $_currentDeviceId', tag: 'SYNC');
         return _currentDeviceId!;
       }
     } catch (e, stackTrace) {
@@ -1075,11 +1075,11 @@ class AppwriteSyncManager {
 
           // ✅ استخدام معرف محلي كـ fallback إذا فشل تسجيل الجهاز
           String effectiveDeviceId;
-          if (_currentDeviceId != null) {
-            effectiveDeviceId = _currentDeviceId!;
-          } else {
+          if (_currentDeviceId == null) {
             final localId = await _getLocalDeviceId();
             effectiveDeviceId = localId ?? 'unknown';
+          } else {
+            effectiveDeviceId = _currentDeviceId!;
           }
 
           // إنشاء سجل مزامنة
@@ -1735,14 +1735,14 @@ class AppwriteSyncManager {
         'totalConflicts': totalConflicts,
         'lastSyncTime': _lastSyncTime?.toIso8601String(),
         'outboxCount': outboxCount,
-        'lastErrorMessage': lastFailed != null
-            ? (lastFailed['errorMessage'] ?? '')
-            : null,
-        'lastErrorTime': lastFailed != null
-            ? (lastFailed['timestamp'] ??
+        'lastErrorMessage': lastFailed == null
+            ? null
+            : (lastFailed['errorMessage'] ?? ''),
+        'lastErrorTime': lastFailed == null
+            ? null
+            : (lastFailed['timestamp'] ??
                   lastFailed['endTime'] ??
-                  lastFailed['startTime'])
-            : null,
+                  lastFailed['startTime']),
         'timeline': timeline,
       };
     } catch (e) {
@@ -9072,9 +9072,9 @@ class AppwriteSyncManager {
                 (data['idempotency_key'] as String?),
           ),
           localUuid: drift.Value(localUuid),
-          serverId: serverId != null
-              ? drift.Value(serverId)
-              : const drift.Value(null),
+          serverId: serverId == null
+              ? const drift.Value(null)
+              : drift.Value(serverId),
           deletedAt: deletedAtEpoch != null && deletedAtEpoch > 0
               ? drift.Value(deletedAtEpoch)
               : const drift.Value(null),
@@ -9084,12 +9084,12 @@ class AppwriteSyncManager {
         );
 
         // upsert: البحث عن سجل موجود بنفس localUuid
-        if (existingForCheck != null) {
+        if (existingForCheck == null) {
+          await database.into(database.blacklist).insert(companion);
+        } else {
           await (database.update(
             database.blacklist,
           )..where((t) => t.localUuid.equals(localUuid))).write(companion);
-        } else {
-          await database.into(database.blacklist).insert(companion);
         }
 
         processed++;
@@ -10239,10 +10239,10 @@ class AppwriteSyncManager {
         // id هو autoIncrement محلي — تمرير id البعيد يسبب تصادم UNIQUE
         // (id=505 على جهاز A ≠ id=505 على جهاز B). للسجل الموجود نستخدم
         // id المحلي؛ للجديد نُزيده ليُعيّنه SQLite تلقائياً.
-        if (existing != null) {
-          data['id'] = existing.id;
-        } else {
+        if (existing == null) {
           data.remove('id');
+        } else {
+          data['id'] = existing.id;
         }
 
         // ✅ تخطي التحديث إذا كانت البيانات البعيدة مطابقة/أقدم (نفس فحص
@@ -11638,12 +11638,12 @@ class AppwriteSyncManager {
           PaymentsCompanion(
             isVoided: const drift.Value(true),
             voidedAt: drift.Value(voidedAtVal),
-            voidedBy: voidedByVal != null
-                ? drift.Value(voidedByVal)
-                : const drift.Value.absent(),
-            voidReason: voidReasonVal != null
-                ? drift.Value(voidReasonVal)
-                : const drift.Value.absent(),
+            voidedBy: voidedByVal == null
+                ? const drift.Value.absent()
+                : drift.Value(voidedByVal),
+            voidReason: voidReasonVal == null
+                ? const drift.Value.absent()
+                : drift.Value(voidReasonVal),
             isImmutable: const drift.Value(true),
           ),
         );
@@ -12218,7 +12218,13 @@ class AppwriteSyncManager {
           uuid: bookingUuid,
         );
 
-        if (resolvedBookingId != null) {
+        if (resolvedBookingId == null) {
+          _logger.warning(
+            '  ❌ Payment #$paymentId: could not resolve booking '
+            'uuid: $bookingUuid',
+            tag: 'SYNC_RELINK',
+          );
+        } else {
           // ✅ وجدنا الحجز — أعد الربط
           await (database.update(
             database.payments,
@@ -12229,12 +12235,6 @@ class AppwriteSyncManager {
           _logger.debug(
             '  ✅ Payment #$paymentId → booking #$resolvedBookingId '
             '(uuid: ${bookingUuid.substring(0, 8)}...)',
-            tag: 'SYNC_RELINK',
-          );
-        } else {
-          _logger.warning(
-            '  ❌ Payment #$paymentId: could not resolve booking '
-            'uuid: $bookingUuid',
             tag: 'SYNC_RELINK',
           );
         }
@@ -12331,7 +12331,13 @@ class AppwriteSyncManager {
           uuid: bookingUuid,
         );
 
-        if (resolvedBookingId != null) {
+        if (resolvedBookingId == null) {
+          _logger.warning(
+            '  ❌ Debt #$debtId: could not resolve booking '
+            'uuid: $bookingUuid',
+            tag: 'SYNC_RELINK',
+          );
+        } else {
           // ✅ وجدنا الحجز — أعد الربط.
           await (database.update(
             database.debts,
@@ -12342,12 +12348,6 @@ class AppwriteSyncManager {
           _logger.debug(
             '  ✅ Debt #$debtId → booking #$resolvedBookingId '
             '(uuid: ${bookingUuid.substring(0, 8)}...)',
-            tag: 'SYNC_RELINK',
-          );
-        } else {
-          _logger.warning(
-            '  ❌ Debt #$debtId: could not resolve booking '
-            'uuid: $bookingUuid',
             tag: 'SYNC_RELINK',
           );
         }
@@ -12437,7 +12437,14 @@ class AppwriteSyncManager {
                   ..limit(1))
                 .getSingleOrNull();
 
-        if (employee != null) {
+        if (employee == null) {
+          // الموظف لم يصل بعد — نترك المصروف غير مربوط بانتظار دورة لاحقة.
+          _logger.warning(
+            '  ⏳ Expense #$expenseId: employee not yet synced for '
+            'uuid: $employeeUuid — will retry next cycle.',
+            tag: 'SYNC_RELINK',
+          );
+        } else {
           // ✅ وجدنا الموظف — أعد الربط (تصحيح اليتيم أو المعرّف الخاطئ).
           if (currentRelatedId != null && currentRelatedId != employee.id) {
             _logger.info(
@@ -12454,13 +12461,6 @@ class AppwriteSyncManager {
           _logger.debug(
             '  ✅ Expense #$expenseId → employee #${employee.id} '
             '(uuid: ${employeeUuid.substring(0, employeeUuid.length.clamp(0, 8))}...)',
-            tag: 'SYNC_RELINK',
-          );
-        } else {
-          // الموظف لم يصل بعد — نترك المصروف غير مربوط بانتظار دورة لاحقة.
-          _logger.warning(
-            '  ⏳ Expense #$expenseId: employee not yet synced for '
-            'uuid: $employeeUuid — will retry next cycle.',
             tag: 'SYNC_RELINK',
           );
         }

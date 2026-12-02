@@ -65,7 +65,7 @@ class ConflictManager {
       localData: localData,
       remoteData: remoteData,
       detectedAt: DateTime.now(),
-      autoResolvedAt: autoResolution != null ? DateTime.now() : null,
+      autoResolvedAt: autoResolution == null ? null : DateTime.now(),
       resolution: autoResolution,
     );
 
@@ -116,21 +116,7 @@ class ConflictManager {
 
       final existing = await existingQuery.getSingleOrNull();
 
-      if (existing != null) {
-        await (db.update(
-          db.syncConflicts,
-        )..where((t) => t.id.equals(existing.id))).write(
-          SyncConflictsCompanion(
-            localPayload: Value(jsonEncode(conflict.localData)),
-            remotePayload: Value(jsonEncode(conflict.remoteData)),
-            resolution: Value(
-              conflict.resolution != null
-                  ? jsonEncode(conflict.resolution)
-                  : '',
-            ),
-          ),
-        );
-      } else {
+      if (existing == null) {
         // Get latest sync log ID or use 0
         final latestLog =
             await (db.select(db.syncLog)
@@ -147,12 +133,26 @@ class ConflictManager {
                 uuid: conflict.uuid,
                 localPayload: jsonEncode(conflict.localData),
                 remotePayload: jsonEncode(conflict.remoteData),
-                resolution: conflict.resolution != null
-                    ? jsonEncode(conflict.resolution)
-                    : '',
+                resolution: conflict.resolution == null
+                    ? ''
+                    : jsonEncode(conflict.resolution),
                 createdAt: conflict.detectedAt.toIso8601String(),
               ),
             );
+      } else {
+        await (db.update(
+          db.syncConflicts,
+        )..where((t) => t.id.equals(existing.id))).write(
+          SyncConflictsCompanion(
+            localPayload: Value(jsonEncode(conflict.localData)),
+            remotePayload: Value(jsonEncode(conflict.remoteData)),
+            resolution: Value(
+              conflict.resolution == null
+                  ? ''
+                  : jsonEncode(conflict.resolution),
+            ),
+          ),
+        );
       }
     } catch (e) {
       dlog(() => '❌ فشل حفظ التعارض: $e');

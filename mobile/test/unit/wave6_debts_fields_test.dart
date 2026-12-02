@@ -529,16 +529,16 @@ Future<Debt> _insertDebt(
           lastModified: now,
           syncTimestamp: drift.Value(now),
           // ✅ حقول Wave 6 الجديدة
-          bookingUuidCache: bookingUuidCache != null
-              ? drift.Value(bookingUuidCache)
-              : const drift.Value.absent(),
-          debtorName: debtorName != null
-              ? drift.Value(debtorName)
-              : const drift.Value.absent(),
-          amount: amount != null
-              ? drift.Value(amount)
-              : const drift.Value.absent(),
-          date: date != null ? drift.Value(date) : const drift.Value.absent(),
+          bookingUuidCache: bookingUuidCache == null
+              ? const drift.Value.absent()
+              : drift.Value(bookingUuidCache),
+          debtorName: debtorName == null
+              ? const drift.Value.absent()
+              : drift.Value(debtorName),
+          amount: amount == null
+              ? const drift.Value.absent()
+              : drift.Value(amount),
+          date: date == null ? const drift.Value.absent() : drift.Value(date),
         ),
       );
   return (db.select(

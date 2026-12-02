@@ -74,10 +74,10 @@ void main() {
 
       // في debug mode: sideEffect = 1
       // في release mode: sideEffect = 0 (thunk لم يُستدعى)
-      if (!kReleaseMode) {
-        expect(sideEffect, 1);
-      } else {
+      if (kReleaseMode) {
         expect(sideEffect, 0);
+      } else {
+        expect(sideEffect, 1);
       }
     });
   });

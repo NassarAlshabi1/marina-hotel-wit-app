@@ -118,9 +118,9 @@ class AppwriteSyncLog {
       startTime: DateTime.parse(
         (json['startTime'] as String?) ?? DateTime.now().toIso8601String(),
       ),
-      endTime: json['endTime'] != null
-          ? DateTime.parse(json['endTime'] as String)
-          : null,
+      endTime: json['endTime'] == null
+          ? null
+          : DateTime.parse(json['endTime'] as String),
       status: (json['status'] as String?) ?? 'in_progress',
       recordsPushed: (json['recordsPushed'] as num?)?.toInt() ?? 0,
       recordsPulled: (json['recordsPulled'] as num?)?.toInt() ?? 0,
@@ -180,9 +180,9 @@ class AppwriteRoom {
       status: (json['status'] as String?) ?? '',
       price: ((json['price'] as num?) ?? 0).toDouble(),
       floor: (json['floor'] as num?)?.toInt() ?? 0,
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }
@@ -239,9 +239,9 @@ class AppwriteBooking {
       status: (json['status'] as String?) ?? '',
       totalAmount: ((json['totalAmount'] as num?) ?? 0).toDouble(),
       paidAmount: ((json['paidAmount'] as num?) ?? 0).toDouble(),
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }
@@ -296,9 +296,9 @@ class AppwritePayment {
         (json['paymentDate'] as String?) ?? DateTime.now().toIso8601String(),
       ),
       notes: json['notes'] as String?,
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }
@@ -347,9 +347,9 @@ class AppwriteExpense {
         (json['expenseDate'] as String?) ?? DateTime.now().toIso8601String(),
       ),
       employeeId: json['employeeId'] as String?,
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }
@@ -400,9 +400,9 @@ class AppwriteEmployee {
       status: (json['status'] as String?) ?? '',
       terminationDate: json['terminationDate'] as String?,
       terminationReason: json['terminationReason'] as String?,
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }
@@ -455,9 +455,9 @@ class AppwriteDebt {
       dueDate: DateTime.parse(
         (json['dueDate'] as String?) ?? DateTime.now().toIso8601String(),
       ),
-      lastModified: json['lastModified'] != null
-          ? DateTime.parse(json['lastModified'] as String)
-          : null,
+      lastModified: json['lastModified'] == null
+          ? null
+          : DateTime.parse(json['lastModified'] as String),
       lastModifiedBy: json['lastModifiedBy'] as String?,
     );
   }

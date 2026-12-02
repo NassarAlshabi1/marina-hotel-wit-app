@@ -698,7 +698,92 @@ class SalaryWithdrawalsRepository {
       }
 
       // ─── إنشاء أو تحديث السجل الرئيسي ───
-      if (matched != null) {
+      if (matched == null) {
+        // إنشاء سجل جديد — إضافة جديدة = عملية مستقلة بهوية جديدة، حتى لو
+        // تشابهت بياناتها (موظف/يوم/مبلغ) مع عملية أخرى قائمة.
+        final uuid = IdGen.uuid();
+        final newId = await _db
+            .into(_db.salaryWithdrawals)
+            .insert(
+              SalaryWithdrawalsCompanion(
+                localUuid: d.Value(uuid),
+                serverId: const d.Value(null),
+                employeeId: d.Value(employeeId),
+                // ✅ (2026-09-19) employee_uuid عند الإنشاء
+                employeeUuid: d.Value(employeeUuid),
+                // ✅ (هجرة 68) هوية المصروف عند الإنشاء — الرابط الدائم
+                expenseUuid: expenseLocalUuid.isNotEmpty
+                    ? d.Value(expenseLocalUuid)
+                    : const d.Value.absent(),
+                amount: d.Value(amount),
+                withdrawDate: d.Value(date),
+                reason: d.Value(reasonText),
+                withdrawalType: d.Value(action),
+                description: d.Value(note),
+                hotelDayKey: d.Value(hotelDayKey ?? _computeHotelDayKey(date)),
+                deviceId: d.Value(deviceId),
+                createdAt: d.Value(now),
+                updatedAt: d.Value(now),
+                deletedAt: const d.Value(null),
+                lastModified: d.Value(now),
+                createdAtEpoch: d.Value(now),
+                lastModifiedEpoch: d.Value(now),
+                version: const d.Value(1),
+                origin: d.Value(originIsServer ? 'server' : 'local'),
+                vectorClock: const d.Value('{}'),
+              ),
+            );
+
+        // ✅ كتابة expense_id في العمود الخام
+        await _setExpenseIdRaw(newId, expenseId);
+        // ✅ (هجرة 68) الختم العكسي على المصروف: withdrawal_uuid = هوية
+        // المرآة الجديدة نفسها (uuid) — وليس هوية المصروف — مع تعميمه
+        // للسحابة عبر outbox.
+        await _stampExpenseMirrorLink(
+          expenseId,
+          uuid,
+          now,
+          expenseLocalUuid: expenseRow?.localUuid,
+          expenseServerId: expenseRow?.serverId,
+          originIsServer: originIsServer,
+        );
+        unawaited(
+          WhatsAppNotificationService.instance.notifyNewExpense(
+            category: 'سحب راتب',
+            amount: amount,
+            description: note,
+          ),
+        );
+        unawaited(
+          TelegramNotificationService.instance.notifyNewExpense(
+            category: 'سحب راتب',
+            amount: amount,
+            description: note,
+          ),
+        );
+
+        if (!originIsServer) {
+          await _outboxDao.merge(
+            entity: 'salary_withdrawals',
+            op: 'create',
+            localUuid: uuid,
+            payload: {
+              'employeeId': employeeId,
+              'employeeUuid': employeeUuid,
+              'amount': amount,
+              'withdrawDate': date,
+              'reason': reasonText,
+              'withdrawalType': action,
+              'description': note,
+              'hotelDayKey': hotelDayKey ?? _computeHotelDayKey(date),
+              'expenseId': expenseId,
+              // ✅ (هجرة 68) هوية المصروف على المرآة — الرابط الدائم
+              if (expenseLocalUuid.isNotEmpty) 'expenseUuid': expenseLocalUuid,
+            },
+            clientTs: now,
+          );
+        }
+      } else {
         final matchedId = matched.id; // ✅ متغير محلي non-null
         final matchedLocalUuid = matched.localUuid;
         final matchedServerId = matched.serverId;
@@ -790,91 +875,6 @@ class SalaryWithdrawalsRepository {
             description: note ?? reasonText,
           ),
         );
-      } else {
-        // إنشاء سجل جديد — إضافة جديدة = عملية مستقلة بهوية جديدة، حتى لو
-        // تشابهت بياناتها (موظف/يوم/مبلغ) مع عملية أخرى قائمة.
-        final uuid = IdGen.uuid();
-        final newId = await _db
-            .into(_db.salaryWithdrawals)
-            .insert(
-              SalaryWithdrawalsCompanion(
-                localUuid: d.Value(uuid),
-                serverId: const d.Value(null),
-                employeeId: d.Value(employeeId),
-                // ✅ (2026-09-19) employee_uuid عند الإنشاء
-                employeeUuid: d.Value(employeeUuid),
-                // ✅ (هجرة 68) هوية المصروف عند الإنشاء — الرابط الدائم
-                expenseUuid: expenseLocalUuid.isNotEmpty
-                    ? d.Value(expenseLocalUuid)
-                    : const d.Value.absent(),
-                amount: d.Value(amount),
-                withdrawDate: d.Value(date),
-                reason: d.Value(reasonText),
-                withdrawalType: d.Value(action),
-                description: d.Value(note),
-                hotelDayKey: d.Value(hotelDayKey ?? _computeHotelDayKey(date)),
-                deviceId: d.Value(deviceId),
-                createdAt: d.Value(now),
-                updatedAt: d.Value(now),
-                deletedAt: const d.Value(null),
-                lastModified: d.Value(now),
-                createdAtEpoch: d.Value(now),
-                lastModifiedEpoch: d.Value(now),
-                version: const d.Value(1),
-                origin: d.Value(originIsServer ? 'server' : 'local'),
-                vectorClock: const d.Value('{}'),
-              ),
-            );
-
-        // ✅ كتابة expense_id في العمود الخام
-        await _setExpenseIdRaw(newId, expenseId);
-        // ✅ (هجرة 68) الختم العكسي على المصروف: withdrawal_uuid = هوية
-        // المرآة الجديدة نفسها (uuid) — وليس هوية المصروف — مع تعميمه
-        // للسحابة عبر outbox.
-        await _stampExpenseMirrorLink(
-          expenseId,
-          uuid,
-          now,
-          expenseLocalUuid: expenseRow?.localUuid,
-          expenseServerId: expenseRow?.serverId,
-          originIsServer: originIsServer,
-        );
-        unawaited(
-          WhatsAppNotificationService.instance.notifyNewExpense(
-            category: 'سحب راتب',
-            amount: amount,
-            description: note,
-          ),
-        );
-        unawaited(
-          TelegramNotificationService.instance.notifyNewExpense(
-            category: 'سحب راتب',
-            amount: amount,
-            description: note,
-          ),
-        );
-
-        if (!originIsServer) {
-          await _outboxDao.merge(
-            entity: 'salary_withdrawals',
-            op: 'create',
-            localUuid: uuid,
-            payload: {
-              'employeeId': employeeId,
-              'employeeUuid': employeeUuid,
-              'amount': amount,
-              'withdrawDate': date,
-              'reason': reasonText,
-              'withdrawalType': action,
-              'description': note,
-              'hotelDayKey': hotelDayKey ?? _computeHotelDayKey(date),
-              'expenseId': expenseId,
-              // ✅ (هجرة 68) هوية المصروف على المرآة — الرابط الدائم
-              if (expenseLocalUuid.isNotEmpty) 'expenseUuid': expenseLocalUuid,
-            },
-            clientTs: now,
-          );
-        }
       }
     });
   }
@@ -1213,10 +1213,7 @@ class SalaryWithdrawalsRepository {
   }
 
   /// جلب السحوبات النشطة (غير المحذوفة) مع حد اختياري للقوائم منخفضة الذاكرة.
-  Future<List<SalaryWithdrawal>> listActive({
-    int? limit,
-    int offset = 0,
-  }) {
+  Future<List<SalaryWithdrawal>> listActive({int? limit, int offset = 0}) {
     final query = _db.select(_db.salaryWithdrawals)
       ..where((t) => t.deletedAt.isNull())
       ..orderBy([

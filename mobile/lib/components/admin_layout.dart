@@ -105,8 +105,9 @@ class AdminLayout extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: title != null
-                  ? Text(
+              child: title == null
+                  ? const SizedBox.shrink()
+                  : Text(
                       title!,
                       style: TextStyle(
                         fontSize: 20,
@@ -115,8 +116,7 @@ class AdminLayout extends StatelessWidget {
                             ? const Color(0xFFE0D5F0)
                             : AppColors.textPrimary,
                       ),
-                    )
-                  : const SizedBox.shrink(),
+                    ),
             ),
             if (actions != null) ...actions!,
           ],
@@ -127,7 +127,7 @@ class AdminLayout extends StatelessWidget {
 
   PreferredSizeWidget _buildMobileAppBar(BuildContext _) {
     return AppBar(
-      title: title != null ? Text(title!) : const Text('فندق مارينا'),
+      title: title == null ? const Text('فندق مارينا') : Text(title!),
       backgroundColor: AppColors.primaryColor,
       foregroundColor: Colors.white,
       elevation: 0,

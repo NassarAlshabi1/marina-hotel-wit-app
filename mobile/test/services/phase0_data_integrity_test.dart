@@ -91,15 +91,15 @@ void main() {
         .into(db.employees)
         .insert(
           EmployeesCompanion(
-            id: id != null ? d.Value(id) : const d.Value.absent(),
+            id: id == null ? const d.Value.absent() : d.Value(id),
             name: d.Value(name),
             basicSalary: const d.Value(10000),
             status: const d.Value('active'),
             hireDate: const d.Value('2026-01-01'),
             localUuid: d.Value(uuid),
-            serverId: serverId != null
-                ? d.Value(serverId)
-                : const d.Value.absent(),
+            serverId: serverId == null
+                ? const d.Value.absent()
+                : d.Value(serverId),
             createdAt: const d.Value(1000),
             updatedAt: const d.Value(1000),
             lastModified: const d.Value(1000),

@@ -100,7 +100,7 @@ class SecondaryAppwriteConfig {
   static DateTime? get lastSyncTime {
     ensureInitializedSync();
     final ts = _prefs!.getInt(_keyLastSync);
-    return ts != null ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
+    return ts == null ? null : DateTime.fromMillisecondsSinceEpoch(ts);
   }
 
   static String get syncStatus {

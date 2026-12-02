@@ -121,12 +121,12 @@ Future<void> main(List<String> args) async {
     print('1️⃣ إنشاء الـ Collection...');
     final collectionCreated = await createCollection(client, apiKey);
 
-    if (!collectionCreated) {
+    if (collectionCreated) {
+      print('   ✅ تم إنشاء الـ Collection بنجاح');
+    } else {
       print(
         '   ⚠️ الـ Collection قد يكون موجوداً بالفعل، نستمر بإضافة الحقول...',
       );
-    } else {
-      print('   ✅ تم إنشاء الـ Collection بنجاح');
     }
 
     // 2. إضافة الحقول

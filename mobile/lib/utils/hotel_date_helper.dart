@@ -40,14 +40,14 @@ class HotelDateHelper {
       hotelStartHour,
       hotelStartMinute,
     );
-    if (!dateTime.isBefore(cutoff)) {
-      return DateTime(dateTime.year, dateTime.month, dateTime.day);
-    } else {
+    if (dateTime.isBefore(cutoff)) {
       return DateTime(
         dateTime.year,
         dateTime.month,
         dateTime.day,
       ).subtract(const Duration(days: 1));
+    } else {
+      return DateTime(dateTime.year, dateTime.month, dateTime.day);
     }
   }
 

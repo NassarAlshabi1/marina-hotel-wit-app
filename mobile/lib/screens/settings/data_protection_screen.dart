@@ -1236,7 +1236,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
                   : 'لن يتم إنشاء نسخ تلقائية',
             ),
             value: isEnabled,
-            onChanged: !_backupBusy ? _toggleAutoBackup : null,
+            onChanged: _backupBusy ? null : _toggleAutoBackup,
           ),
         ),
         const SizedBox(height: 12),

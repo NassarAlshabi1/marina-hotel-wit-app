@@ -334,10 +334,9 @@ class PaymentsRepository {
   /// نراقب صف الحجز نفسه حتى إذا وُجد لاحقاً (بعد استعادة/مزامنة) تنعكس
   /// هويته فوراً في الاستعلام.
   Stream<double> watchTotalPaidForBooking(int bookingLocalId) {
-    final bookingStream =
-        (db.select(
-              db.bookings,
-            )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
+    final bookingStream = (db.select(
+      db.bookings,
+    )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
 
     return bookingStream.asyncExpand((booking) {
       final variables = <d.Variable<Object>>[
@@ -350,9 +349,7 @@ class PaymentsRepository {
         uuidFilter = ' OR booking_uuid_cache = ? OR booking_uuid_cache = ?';
         variables
           ..add(d.Variable.withString(booking.localUuid))
-          ..add(
-            d.Variable.withString(booking.localUuid.replaceAll('-', '')),
-          );
+          ..add(d.Variable.withString(booking.localUuid.replaceAll('-', '')));
       }
       return db
           .customSelect(
@@ -478,53 +475,53 @@ class PaymentsRepository {
       )..where((p) => p.id.equals(id))).getSingleOrNull();
       final oldBookingId = before?.bookingLocalId;
 
-      final hotelDayKey = paymentDate != null
-          ? HotelTimeEngine.resolvePaymentHotelDayKey(
+      final hotelDayKey = paymentDate == null
+          ? null
+          : HotelTimeEngine.resolvePaymentHotelDayKey(
               storedHotelDayKey: null,
               paymentDate: paymentDate,
-            )
-          : null;
+            );
 
-      final targetBooking = bookingLocalId != null
-          ? await (db.select(
+      final targetBooking = bookingLocalId == null
+          ? null
+          : await (db.select(
               db.bookings,
-            )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull()
-          : null;
+            )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull();
 
       // ✅ تغليف العملية في معاملة لضمان اتساق البيانات
       final result = await db.transaction(() async {
         final updated = await dao.updateById(
           id,
           PaymentsCompanion(
-            bookingLocalId: bookingLocalId != null
-                ? d.Value(bookingLocalId)
-                : const d.Value.absent(),
-            bookingUuidCache: targetBooking != null
-                ? d.Value(targetBooking.localUuid)
-                : const d.Value.absent(),
-            serverBookingId: serverBookingId != null
-                ? d.Value(serverBookingId)
-                : const d.Value.absent(),
-            roomNumber: roomNumber != null
-                ? d.Value(roomNumber)
-                : const d.Value.absent(),
-            amount: amount != null ? d.Value(amount) : const d.Value.absent(),
-            paymentDate: paymentDate != null
-                ? d.Value(paymentDate)
-                : const d.Value.absent(),
-            notes: notes != null ? d.Value(notes) : const d.Value.absent(),
-            paymentMethod: paymentMethod != null
-                ? d.Value(paymentMethod)
-                : const d.Value.absent(),
-            revenueType: revenueType != null
-                ? d.Value(revenueType)
-                : const d.Value.absent(),
-            hotelDayKey: hotelDayKey != null
-                ? d.Value(hotelDayKey)
-                : const d.Value.absent(),
-            isPendingBalance: isPendingBalance != null
-                ? d.Value(isPendingBalance)
-                : const d.Value.absent(),
+            bookingLocalId: bookingLocalId == null
+                ? const d.Value.absent()
+                : d.Value(bookingLocalId),
+            bookingUuidCache: targetBooking == null
+                ? const d.Value.absent()
+                : d.Value(targetBooking.localUuid),
+            serverBookingId: serverBookingId == null
+                ? const d.Value.absent()
+                : d.Value(serverBookingId),
+            roomNumber: roomNumber == null
+                ? const d.Value.absent()
+                : d.Value(roomNumber),
+            amount: amount == null ? const d.Value.absent() : d.Value(amount),
+            paymentDate: paymentDate == null
+                ? const d.Value.absent()
+                : d.Value(paymentDate),
+            notes: notes == null ? const d.Value.absent() : d.Value(notes),
+            paymentMethod: paymentMethod == null
+                ? const d.Value.absent()
+                : d.Value(paymentMethod),
+            revenueType: revenueType == null
+                ? const d.Value.absent()
+                : d.Value(revenueType),
+            hotelDayKey: hotelDayKey == null
+                ? const d.Value.absent()
+                : d.Value(hotelDayKey),
+            isPendingBalance: isPendingBalance == null
+                ? const d.Value.absent()
+                : d.Value(isPendingBalance),
           ),
         );
         if (updated > 0) {

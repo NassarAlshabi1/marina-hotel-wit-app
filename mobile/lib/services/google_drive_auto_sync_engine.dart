@@ -373,9 +373,9 @@ class AutoSyncEngine extends ChangeNotifier with WidgetsBindingObserver {
           _failedAttempts++;
           _lastError = result.error ?? result.message;
 
-          final errorDetails = result.error != null
-              ? '${result.message} - ${result.error}'
-              : result.message;
+          final errorDetails = result.error == null
+              ? result.message
+              : '${result.message} - ${result.error}';
 
           _log(
             '❌ Sync failed (attempt $_failedAttempts): $errorDetails',
@@ -486,13 +486,13 @@ class AutoSyncEngine extends ChangeNotifier with WidgetsBindingObserver {
       _log('🔐 Attempting silent sign-in...');
       try {
         final account = await _backupService!.attemptSilentSignIn();
-        if (account != null) {
+        if (account == null) {
+          _log('⚠️ Silent sign-in failed - user intervention needed');
+          return;
+        } else {
           _isSignedIn = true;
           await _orchestrator.onDriveSignInChanged(true);
           _log('✅ Silent sign-in successful');
-        } else {
-          _log('⚠️ Silent sign-in failed - user intervention needed');
-          return;
         }
       } catch (e) {
         _log('❌ Silent sign-in error: $e');
@@ -557,12 +557,12 @@ class AutoSyncEngine extends ChangeNotifier with WidgetsBindingObserver {
       _log('🔐 Not signed in - attempting silent sign-in');
       try {
         final account = await _backupService!.attemptSilentSignIn();
-        if (account != null) {
-          _isSignedIn = true;
-          await _orchestrator.onDriveSignInChanged(true);
-        } else {
+        if (account == null) {
           _log('⚠️ Silent sign-in failed');
           return;
+        } else {
+          _isSignedIn = true;
+          await _orchestrator.onDriveSignInChanged(true);
         }
       } catch (e) {
         _log('❌ Silent sign-in error: $e');

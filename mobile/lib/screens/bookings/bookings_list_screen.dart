@@ -179,16 +179,13 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                     }
                     final booking = filtered[index - 1];
                     final room = roomsMap[booking.roomNumber];
-                    final checkin = DateTime.tryParse(
-                      booking.checkinDate,
-                    );
-                    final plannedCheckout = booking.checkoutDate != null
-                        ? DateTime.tryParse(booking.checkoutDate!)
-                        : null;
-                    final actualCheckout =
-                        booking.actualCheckout != null
-                        ? DateTime.tryParse(booking.actualCheckout!)
-                        : null;
+                    final checkin = DateTime.tryParse(booking.checkinDate);
+                    final plannedCheckout = booking.checkoutDate == null
+                        ? null
+                        : DateTime.tryParse(booking.checkoutDate!);
+                    final actualCheckout = booking.actualCheckout == null
+                        ? null
+                        : DateTime.tryParse(booking.actualCheckout!);
                     final price = room?.price ?? 0;
                     // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
                     // عرض الليالي ينقطع عند actualCheckout المسجّل.
@@ -226,22 +223,19 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
             scrollCacheExtent: optimizedScrollCacheExtent,
             addAutomaticKeepAlives: false,
             addRepaintBoundaries: false,
-            padding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             itemCount: filtered.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
               final booking = filtered[index];
               final room = roomsMap[booking.roomNumber];
               final checkin = DateTime.tryParse(booking.checkinDate);
-              final plannedCheckout = booking.checkoutDate != null
-                  ? DateTime.tryParse(booking.checkoutDate!)
-                  : null;
-              final actualCheckout = booking.actualCheckout != null
-                  ? DateTime.tryParse(booking.actualCheckout!)
-                  : null;
+              final plannedCheckout = booking.checkoutDate == null
+                  ? null
+                  : DateTime.tryParse(booking.checkoutDate!);
+              final actualCheckout = booking.actualCheckout == null
+                  ? null
+                  : DateTime.tryParse(booking.actualCheckout!);
               final price = room?.price ?? 0;
               // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
               // عرض الليالي ينقطع عند actualCheckout المسجّل.
@@ -397,7 +391,7 @@ class _CompactBookingCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       _formatDate(booking.checkinDate) +
-                          (plannedText != null ? ' • حتى $plannedText' : ''),
+                          (plannedText == null ? '' : ' • حتى $plannedText'),
                       style: const TextStyle(
                         fontSize: 9,
                         fontWeight: FontWeight.bold,
@@ -513,15 +507,15 @@ class _BookingRow extends ConsumerWidget {
     );
     final smallTextStyle = baseTextStyle.copyWith(fontSize: 12);
     final boldTextStyle = baseTextStyle.copyWith(fontWeight: FontWeight.w600);
-    final nightsLabel = actualNights != expectedNights
-        ? '$expectedNights ($actualNights فعلي)'
-        : expectedNights.toString();
-    final plannedText = plannedCheckout != null
-        ? _formatDate(plannedCheckout!.toIso8601String())
-        : null;
-    final actualText = actualCheckout != null
-        ? _formatDate(actualCheckout!.toIso8601String())
-        : null;
+    final nightsLabel = actualNights == expectedNights
+        ? expectedNights.toString()
+        : '$expectedNights ($actualNights فعلي)';
+    final plannedText = plannedCheckout == null
+        ? null
+        : _formatDate(plannedCheckout!.toIso8601String());
+    final actualText = actualCheckout == null
+        ? null
+        : _formatDate(actualCheckout!.toIso8601String());
 
     final guestTooltipLines = [
       'الاسم: ${booking.guestName}',
@@ -549,9 +543,7 @@ class _BookingRow extends ConsumerWidget {
               : (paid > 0 ? Colors.orange : Colors.red));
     final String statusText = hasGuestCredit
         ? 'دائن'
-        : (remaining <= 0.0
-              ? 'مسددة'
-              : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
+        : (remaining <= 0.0 ? 'مسددة' : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
 
     return compact
         ? _CompactBookingCard(

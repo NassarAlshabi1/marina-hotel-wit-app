@@ -34,7 +34,7 @@ RoomsCompanion _room({
     type: _v(type),
     price: _v(price),
     status: _v(status),
-    serverId: serverId != null ? _v(serverId) : const d.Value.absent(),
+    serverId: serverId == null ? const d.Value.absent() : _v(serverId),
     createdAt: _v(_now),
     updatedAt: _v(_now),
     lastModified: _v(lastModified > 0 ? lastModified : _now),
@@ -57,18 +57,18 @@ BookingsCompanion _booking({
     guestPhone: const d.Value(''),
     guestNationality: const d.Value(''),
     checkinDate: _v(checkinDate),
-    checkoutDate: checkoutDate != null
-        ? _v(checkoutDate)
-        : const d.Value.absent(),
+    checkoutDate: checkoutDate == null
+        ? const d.Value.absent()
+        : _v(checkoutDate),
     status: const d.Value('محجوزة'),
     expectedNights: const d.Value(1),
     calculatedNights: const d.Value(1),
-    serverBookingId: serverBookingId != null
-        ? _v(serverBookingId)
-        : const d.Value.absent(),
-    serverId: serverBookingId != null
-        ? _v(serverBookingId)
-        : const d.Value.absent(),
+    serverBookingId: serverBookingId == null
+        ? const d.Value.absent()
+        : _v(serverBookingId),
+    serverId: serverBookingId == null
+        ? const d.Value.absent()
+        : _v(serverBookingId),
     createdAt: _v(_now),
     updatedAt: _v(_now),
     lastModified: _v(lastModified > 0 ? lastModified : _now),
@@ -84,7 +84,7 @@ EmployeesCompanion _employee({
     name: _v(name),
     basicSalary: _v(salary),
     status: const d.Value('active'),
-    serverId: serverId != null ? _v(serverId) : const d.Value.absent(),
+    serverId: serverId == null ? const d.Value.absent() : _v(serverId),
     createdAt: _v(_now),
     updatedAt: _v(_now),
     lastModified: _v(_now),
@@ -100,7 +100,7 @@ ExpensesCompanion _expense({
   return ExpensesCompanion(
     expenseType: _v(type),
     amount: _v(amount),
-    serverId: serverId != null ? _v(serverId) : const d.Value.absent(),
+    serverId: serverId == null ? const d.Value.absent() : _v(serverId),
     date: _v(Time.safeIsoToDateString(Time.nowIso())),
     description: _v(description),
     createdAt: _v(_now),

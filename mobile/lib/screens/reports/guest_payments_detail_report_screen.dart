@@ -1391,9 +1391,9 @@ class _GuestPaymentsDetailReportScreenState
             roomNumber: b.roomNumber,
             guestName: b.guestName,
             checkinDate: coverage.checkinDate,
-            expectedCheckoutText: coverage.manualCheckoutDate != null
-                ? _dateFormatter.format(coverage.manualCheckoutDate!)
-                : 'غير محدد',
+            expectedCheckoutText: coverage.manualCheckoutDate == null
+                ? 'غير محدد'
+                : _dateFormatter.format(coverage.manualCheckoutDate!),
             actualDays: actualDays,
             nightlyRate: nightlyRate,
             contractTotal: b.totalDueCached,

@@ -336,7 +336,10 @@ class AppwriteMessagingService {
 
       // استبعاد رسائل من نفس الجهاز
       final senderDeviceId = data['senderDeviceId'] as String?;
-      if (senderDeviceId != null) {
+      if (senderDeviceId == null) {
+        _showLocalNotification(title, body, data);
+        _triggerSync();
+      } else {
         _getMyDeviceId().then((myId) {
           if (myId == senderDeviceId) {
             dlog('📩 Messaging: ignoring message from same device');
@@ -345,9 +348,6 @@ class AppwriteMessagingService {
           _showLocalNotification(title, body, data);
           _triggerSync();
         });
-      } else {
-        _showLocalNotification(title, body, data);
-        _triggerSync();
       }
     } catch (e) {
       dlog(() => '⚠️ Messaging: failed to handle message: $e');

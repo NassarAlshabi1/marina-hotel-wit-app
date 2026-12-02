@@ -59,10 +59,10 @@ class AppScaffold extends ConsumerWidget {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         appBar: AppBar(
-          toolbarHeight: subtitle != null ? 64 : null,
+          toolbarHeight: subtitle == null ? null : 64,
           backgroundColor: appBarBackgroundColor,
           foregroundColor: isLightBg ? Colors.black87 : null,
-          elevation: appBarBackgroundColor != null ? 1 : null,
+          elevation: appBarBackgroundColor == null ? null : 1,
           title: _appBarTitle(isLightBg: isLightBg),
           actions: [
             _notificationsBell(context, unreadCount),
@@ -102,7 +102,9 @@ class AppScaffold extends ConsumerWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: subtitleColor ?? (isLightBg ? Colors.black54 : Colors.white70),
+              color:
+                  subtitleColor ??
+                  (isLightBg ? Colors.black54 : Colors.white70),
             ),
           ),
         ],
@@ -120,9 +122,7 @@ class AppScaffold extends ConsumerWidget {
         if (context.mounted) {
           unawaited(
             Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => notes.NotesScreen(),
-              ),
+              MaterialPageRoute<void>(builder: (_) => notes.NotesScreen()),
             ),
           );
         }
@@ -144,10 +144,7 @@ class AppScaffold extends ConsumerWidget {
                   color: Colors.red,
                   shape: BoxShape.circle,
                 ),
-                constraints: const BoxConstraints(
-                  minWidth: 16,
-                  minHeight: 16,
-                ),
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
                 child: Text(
                   unreadCount > 9 ? '9+' : '$unreadCount',
                   style: const TextStyle(

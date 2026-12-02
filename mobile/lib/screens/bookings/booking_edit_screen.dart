@@ -123,7 +123,18 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     _paymentNotes.addListener(markDataChanged);
 
     final b = widget.existing;
-    if (b != null) {
+    if (b == null) {
+      if (widget.initialRoomNumber != null &&
+          widget.initialRoomNumber!.isNotEmpty) {
+        _roomNumber.text = widget.initialRoomNumber!;
+        _roomInitialized = true;
+      }
+      _checkin.text = _formatDateTime(DateTime.now());
+      final hour = DateTime.now().hour;
+      if (hour >= 9 && hour < 14) {
+        _status = 'مؤقت';
+      }
+    } else {
       _guestName.text = b.guestName;
       _guestPhone.text = b.guestPhone;
       _guestNationality.text = b.guestNationality.isEmpty
@@ -141,17 +152,6 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       _status = b.status;
       _idType = b.guestIdType;
       _roomInitialized = true;
-    } else {
-      if (widget.initialRoomNumber != null &&
-          widget.initialRoomNumber!.isNotEmpty) {
-        _roomNumber.text = widget.initialRoomNumber!;
-        _roomInitialized = true;
-      }
-      _checkin.text = _formatDateTime(DateTime.now());
-      final hour = DateTime.now().hour;
-      if (hour >= 9 && hour < 14) {
-        _status = 'مؤقت';
-      }
     }
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _recalculateExpectedNights(),
@@ -626,9 +626,9 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                               int.tryParse(_expectedNights.text.trim()) ?? 1;
                           // ✅ فحص تسلسل التواريخ
                           final checkinDt = _parseDateTime(checkin);
-                          final checkoutDt = checkout != null
-                              ? _parseDateTime(checkout)
-                              : null;
+                          final checkoutDt = checkout == null
+                              ? null
+                              : _parseDateTime(checkout);
                           if (checkinDt != null &&
                               checkoutDt != null &&
                               checkoutDt.isBefore(checkinDt)) {

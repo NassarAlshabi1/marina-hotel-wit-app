@@ -415,32 +415,7 @@ class SyncService {
         final local = await (db.select(
           db.rooms,
         )..where((t) => t.roomNumber.equals(rn))).getSingleOrNull();
-        if (local != null) {
-          if (serverTs >= local.lastModified) {
-            await roomsDao.updateByNumber(
-              rn,
-              RoomsCompanion(
-                type: data['type'] != null
-                    ? d.Value(data['type'] as String)
-                    : const d.Value.absent(),
-                price: data['price'] != null
-                    ? d.Value((data['price'] as num).toDouble())
-                    : const d.Value.absent(),
-                status: data['status'] != null
-                    ? d.Value(data['status'] as String)
-                    : const d.Value.absent(),
-                imageUrl: data['image_url'] != null
-                    ? d.Value(data['image_url'] as String?)
-                    : const d.Value.absent(),
-                serverId: d.Value(_asInt(serverId)),
-                origin: const d.Value('server'),
-                // ✅ إصلاح: تمرير serverTs كـ lastModified لمنع إعادة الرفع
-                lastModified: d.Value(serverTs),
-              ),
-              originIsServer: true,
-            );
-          }
-        } else {
+        if (local == null) {
           await roomsDao.insertOne(
             RoomsCompanion(
               roomNumber: d.Value(rn),
@@ -452,6 +427,31 @@ class SyncService {
             ),
             originIsServer: true,
           );
+        } else {
+          if (serverTs >= local.lastModified) {
+            await roomsDao.updateByNumber(
+              rn,
+              RoomsCompanion(
+                type: data['type'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['type'] as String),
+                price: data['price'] == null
+                    ? const d.Value.absent()
+                    : d.Value((data['price'] as num).toDouble()),
+                status: data['status'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['status'] as String),
+                imageUrl: data['image_url'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['image_url'] as String?),
+                serverId: d.Value(_asInt(serverId)),
+                origin: const d.Value('server'),
+                // ✅ إصلاح: تمرير serverTs كـ lastModified لمنع إعادة الرفع
+                lastModified: d.Value(serverTs),
+              ),
+              originIsServer: true,
+            );
+          }
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           await roomsDao.softDelete(rn, originIsServer: true);
@@ -468,71 +468,7 @@ class SyncService {
         if (room != null && room.isNotEmpty) {
           await _ensureRoomExists(room);
         }
-        if (local != null) {
-          if (serverTs >= local.lastModified) {
-            await bookingsDao.updateById(
-              local.id,
-              BookingsCompanion(
-                serverBookingId: d.Value(sbid),
-                roomNumber: room != null
-                    ? d.Value(room)
-                    : const d.Value.absent(),
-                guestName: data['guest_name'] != null
-                    ? d.Value(data['guest_name'] as String)
-                    : const d.Value.absent(),
-                guestPhone: data['guest_phone'] != null
-                    ? d.Value(data['guest_phone'] as String)
-                    : const d.Value.absent(),
-                guestIdType: data['guest_id_type'] != null
-                    ? d.Value(data['guest_id_type'] as String)
-                    : const d.Value.absent(),
-                guestIdNumber: data['guest_id_number'] != null
-                    ? d.Value(data['guest_id_number'] as String)
-                    : const d.Value.absent(),
-                guestIdIssueDate: data['guest_id_issue_date'] != null
-                    ? d.Value(data['guest_id_issue_date'] as String)
-                    : const d.Value.absent(),
-                guestIdIssuePlace: data['guest_id_issue_place'] != null
-                    ? d.Value(data['guest_id_issue_place'] as String)
-                    : const d.Value.absent(),
-                guestNationality: data['guest_nationality'] != null
-                    ? d.Value(data['guest_nationality'] as String)
-                    : const d.Value.absent(),
-                guestEmail: data['guest_email'] != null
-                    ? d.Value(data['guest_email'] as String?)
-                    : const d.Value.absent(),
-                guestAddress: data['guest_address'] != null
-                    ? d.Value(data['guest_address'] as String?)
-                    : const d.Value.absent(),
-                checkinDate: data['checkin_date'] != null
-                    ? d.Value(data['checkin_date'] as String)
-                    : const d.Value.absent(),
-                checkoutDate: data['checkout_date'] != null
-                    ? d.Value(data['checkout_date'] as String)
-                    : const d.Value.absent(),
-                actualCheckout: data['actual_checkout'] != null
-                    ? d.Value(data['actual_checkout'] as String)
-                    : const d.Value.absent(),
-                status: data['status'] != null
-                    ? d.Value(data['status'] as String)
-                    : const d.Value.absent(),
-                notes: data['notes'] != null
-                    ? d.Value(data['notes'] as String?)
-                    : const d.Value.absent(),
-                expectedNights: data['expected_nights'] != null
-                    ? d.Value(_asInt(data['expected_nights'])!)
-                    : const d.Value.absent(),
-                calculatedNights: data['calculated_nights'] != null
-                    ? d.Value(_asInt(data['calculated_nights'])!)
-                    : const d.Value.absent(),
-                origin: const d.Value('server'),
-                // ✅ إصلاح: تمرير serverTs كـ lastModified لمنع إعادة الرفع
-                lastModified: d.Value(serverTs),
-              ),
-              originIsServer: true,
-            );
-          }
-        } else {
+        if (local == null) {
           await bookingsDao.insertOne(
             BookingsCompanion(
               serverBookingId: d.Value(sbid),
@@ -565,6 +501,70 @@ class SyncService {
             ),
             originIsServer: true,
           );
+        } else {
+          if (serverTs >= local.lastModified) {
+            await bookingsDao.updateById(
+              local.id,
+              BookingsCompanion(
+                serverBookingId: d.Value(sbid),
+                roomNumber: room == null
+                    ? const d.Value.absent()
+                    : d.Value(room),
+                guestName: data['guest_name'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_name'] as String),
+                guestPhone: data['guest_phone'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_phone'] as String),
+                guestIdType: data['guest_id_type'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_id_type'] as String),
+                guestIdNumber: data['guest_id_number'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_id_number'] as String),
+                guestIdIssueDate: data['guest_id_issue_date'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_id_issue_date'] as String),
+                guestIdIssuePlace: data['guest_id_issue_place'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_id_issue_place'] as String),
+                guestNationality: data['guest_nationality'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_nationality'] as String),
+                guestEmail: data['guest_email'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_email'] as String?),
+                guestAddress: data['guest_address'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['guest_address'] as String?),
+                checkinDate: data['checkin_date'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['checkin_date'] as String),
+                checkoutDate: data['checkout_date'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['checkout_date'] as String),
+                actualCheckout: data['actual_checkout'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['actual_checkout'] as String),
+                status: data['status'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['status'] as String),
+                notes: data['notes'] == null
+                    ? const d.Value.absent()
+                    : d.Value(data['notes'] as String?),
+                expectedNights: data['expected_nights'] == null
+                    ? const d.Value.absent()
+                    : d.Value(_asInt(data['expected_nights'])!),
+                calculatedNights: data['calculated_nights'] == null
+                    ? const d.Value.absent()
+                    : d.Value(_asInt(data['calculated_nights'])!),
+                origin: const d.Value('server'),
+                // ✅ إصلاح: تمرير serverTs كـ lastModified لمنع إعادة الرفع
+                lastModified: d.Value(serverTs),
+              ),
+              originIsServer: true,
+            );
+          }
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -584,7 +584,19 @@ class SyncService {
             db.bookingNotes,
           )..where((t) => t.serverId.equals(nid))).getSingleOrNull();
         }
-        if (ln != null) {
+        if (ln == null) {
+          await notesDao.insertOne(
+            BookingNotesCompanion(
+              bookingId: d.Value(data['booking_id'] as int? ?? 0),
+              noteText: d.Value(data['note_text'] as String? ?? ''),
+              alertType: d.Value(data['alert_type'] as String? ?? 'low'),
+              alertUntil: d.Value(data['alert_until'] as String?),
+              isActive: d.Value((data['is_active'] as num? ?? 1).toInt()),
+              serverId: d.Value(nid),
+            ),
+            originIsServer: true,
+          );
+        } else {
           if (serverTs >= ln.lastModified) {
             await notesDao.updateById(
               ln.id,
@@ -604,18 +616,6 @@ class SyncService {
               originIsServer: true,
             );
           }
-        } else {
-          await notesDao.insertOne(
-            BookingNotesCompanion(
-              bookingId: d.Value(data['booking_id'] as int? ?? 0),
-              noteText: d.Value(data['note_text'] as String? ?? ''),
-              alertType: d.Value(data['alert_type'] as String? ?? 'low'),
-              alertUntil: d.Value(data['alert_until'] as String?),
-              isActive: d.Value((data['is_active'] as num? ?? 1).toInt()),
-              serverId: d.Value(nid),
-            ),
-            originIsServer: true,
-          );
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -635,7 +635,19 @@ class SyncService {
             db.employees,
           )..where((t) => t.serverId.equals(sid))).getSingleOrNull();
         }
-        if (le != null) {
+        if (le == null) {
+          await employeesDao.insertOne(
+            EmployeesCompanion(
+              name: d.Value(data['name'] as String? ?? ''),
+              basicSalary: d.Value(
+                (data['basic_salary'] as num?)?.toDouble() ?? 0,
+              ),
+              status: d.Value(data['status'] as String? ?? 'active'),
+              serverId: d.Value(sid),
+            ),
+            originIsServer: true,
+          );
+        } else {
           if (serverTs >= le.lastModified) {
             await employeesDao.updateById(
               le.id,
@@ -653,18 +665,6 @@ class SyncService {
               originIsServer: true,
             );
           }
-        } else {
-          await employeesDao.insertOne(
-            EmployeesCompanion(
-              name: d.Value(data['name'] as String? ?? ''),
-              basicSalary: d.Value(
-                (data['basic_salary'] as num?)?.toDouble() ?? 0,
-              ),
-              status: d.Value(data['status'] as String? ?? 'active'),
-              serverId: d.Value(sid),
-            ),
-            originIsServer: true,
-          );
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -684,7 +684,22 @@ class SyncService {
             db.expenses,
           )..where((t) => t.serverId.equals(xid))).getSingleOrNull();
         }
-        if (lx != null) {
+        if (lx == null) {
+          await expensesDao.insertOne(
+            ExpensesCompanion(
+              expenseType: d.Value(data['expense_type'] as String? ?? 'other'),
+              relatedId: d.Value(data['related_id'] as int?),
+              description: d.Value(data['description'] as String? ?? ''),
+              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
+              date: d.Value(
+                data['date'] as String? ??
+                    Time.safeIsoToDateString(Time.nowIso()),
+              ),
+              serverId: d.Value(xid),
+            ),
+            originIsServer: true,
+          );
+        } else {
           if (serverTs >= lx.lastModified) {
             await expensesDao.updateById(
               lx.id,
@@ -708,21 +723,6 @@ class SyncService {
               originIsServer: true,
             );
           }
-        } else {
-          await expensesDao.insertOne(
-            ExpensesCompanion(
-              expenseType: d.Value(data['expense_type'] as String? ?? 'other'),
-              relatedId: d.Value(data['related_id'] as int?),
-              description: d.Value(data['description'] as String? ?? ''),
-              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
-              date: d.Value(
-                data['date'] as String? ??
-                    Time.safeIsoToDateString(Time.nowIso()),
-              ),
-              serverId: d.Value(xid),
-            ),
-            originIsServer: true,
-          );
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -736,12 +736,30 @@ class SyncService {
         }
       case 'cash_transactions':
         final cid = data['id'] as int?;
-        final lc = cid != null
-            ? await (db.select(
+        final lc = cid == null
+            ? null
+            : await (db.select(
                 db.cashTransactions,
-              )..where((t) => t.serverId.equals(cid))).getSingleOrNull()
-            : null;
-        if (lc != null) {
+              )..where((t) => t.serverId.equals(cid))).getSingleOrNull();
+        if (lc == null) {
+          await cashDao.insertOne(
+            CashTransactionsCompanion(
+              registerId: d.Value((data['register_id'] as num?)?.toInt()),
+              transactionType: d.Value(
+                data['transaction_type'] as String? ?? 'income',
+              ),
+              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
+              referenceType: d.Value(data['reference_type'] as String?),
+              referenceId: d.Value((data['reference_id'] as num?)?.toInt()),
+              description: d.Value(data['description'] as String?),
+              transactionTime: d.Value(
+                data['transaction_time'] as String? ?? Time.nowIso(),
+              ),
+              serverId: d.Value(cid),
+            ),
+            originIsServer: true,
+          );
+        } else {
           if (serverTs >= lc.lastModified) {
             await cashDao.updateById(
               lc.id,
@@ -767,24 +785,6 @@ class SyncService {
               originIsServer: true,
             );
           }
-        } else {
-          await cashDao.insertOne(
-            CashTransactionsCompanion(
-              registerId: d.Value((data['register_id'] as num?)?.toInt()),
-              transactionType: d.Value(
-                data['transaction_type'] as String? ?? 'income',
-              ),
-              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
-              referenceType: d.Value(data['reference_type'] as String?),
-              referenceId: d.Value((data['reference_id'] as num?)?.toInt()),
-              description: d.Value(data['description'] as String?),
-              transactionTime: d.Value(
-                data['transaction_time'] as String? ?? Time.nowIso(),
-              ),
-              serverId: d.Value(cid),
-            ),
-            originIsServer: true,
-          );
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -798,12 +798,34 @@ class SyncService {
         }
       case 'payments':
         final pid = data['payment_id'] as int?;
-        final lp = pid != null
-            ? await (db.select(
+        final lp = pid == null
+            ? null
+            : await (db.select(
                 db.payments,
-              )..where((t) => t.serverPaymentId.equals(pid))).getSingleOrNull()
-            : null;
-        if (lp != null) {
+              )..where((t) => t.serverPaymentId.equals(pid))).getSingleOrNull();
+        if (lp == null) {
+          await paymentsDao.insertOne(
+            PaymentsCompanion(
+              serverPaymentId: d.Value(pid),
+              serverBookingId: d.Value((data['booking_id'] as num?)?.toInt()),
+              roomNumber: d.Value(data['room_number'] as String?),
+              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
+              paymentDate: d.Value(
+                data['payment_date'] as String? ?? Time.nowIso(),
+              ),
+              notes: d.Value(data['notes'] as String?),
+              paymentMethod: d.Value(
+                data['payment_method'] as String? ?? 'نقدي',
+              ),
+              revenueType: d.Value(data['revenue_type'] as String? ?? 'room'),
+              cashTransactionServerId: d.Value(
+                (data['cash_transaction_id'] as num?)?.toInt(),
+              ),
+              serverId: d.Value(pid),
+            ),
+            originIsServer: true,
+          );
+        } else {
           if (serverTs >= lp.lastModified) {
             await paymentsDao.updateById(
               lp.id,
@@ -835,28 +857,6 @@ class SyncService {
               originIsServer: true,
             );
           }
-        } else {
-          await paymentsDao.insertOne(
-            PaymentsCompanion(
-              serverPaymentId: d.Value(pid),
-              serverBookingId: d.Value((data['booking_id'] as num?)?.toInt()),
-              roomNumber: d.Value(data['room_number'] as String?),
-              amount: d.Value((data['amount'] as num?)?.toDouble() ?? 0),
-              paymentDate: d.Value(
-                data['payment_date'] as String? ?? Time.nowIso(),
-              ),
-              notes: d.Value(data['notes'] as String?),
-              paymentMethod: d.Value(
-                data['payment_method'] as String? ?? 'نقدي',
-              ),
-              revenueType: d.Value(data['revenue_type'] as String? ?? 'room'),
-              cashTransactionServerId: d.Value(
-                (data['cash_transaction_id'] as num?)?.toInt(),
-              ),
-              serverId: d.Value(pid),
-            ),
-            originIsServer: true,
-          );
         }
         if (op == 'delete' || data['deleted_at'] != null) {
           final target =
@@ -942,12 +942,12 @@ class SyncService {
           db.bookingNights,
         )..where((t) => t.id.equals(existingId))).write(
           BookingNightsCompanion(
-            deletedAt: deletedAt != null
-                ? d.Value(deletedAt)
-                : const d.Value.absent(),
-            deletedAtIso: deletedIso != null
-                ? d.Value(deletedIso)
-                : const d.Value.absent(),
+            deletedAt: deletedAt == null
+                ? const d.Value.absent()
+                : d.Value(deletedAt),
+            deletedAtIso: deletedIso == null
+                ? const d.Value.absent()
+                : d.Value(deletedIso),
             updatedAt: d.Value(updatedAt),
             lastModified: d.Value(lastModified),
             updatedAtIso: d.Value(updatedIso),
@@ -1001,15 +1001,15 @@ class SyncService {
       isProcessedByAutoFix: _boolValue(data['is_processed_by_auto_fix']),
       createdAt: d.Value(createdAt),
       updatedAt: d.Value(updatedAt),
-      deletedAt: deletedAt != null
-          ? d.Value(deletedAt)
-          : const d.Value.absent(),
+      deletedAt: deletedAt == null
+          ? const d.Value.absent()
+          : d.Value(deletedAt),
       lastModified: d.Value(lastModified),
       createdAtIso: d.Value(createdIso),
       updatedAtIso: d.Value(updatedIso),
-      deletedAtIso: deletedIso != null
-          ? d.Value(deletedIso)
-          : const d.Value.absent(),
+      deletedAtIso: deletedIso == null
+          ? const d.Value.absent()
+          : d.Value(deletedIso),
       createdAtEpoch: d.Value(createdEpoch),
       lastModifiedEpoch: d.Value(lastModifiedEpoch),
       version: _intValue(data['version']),

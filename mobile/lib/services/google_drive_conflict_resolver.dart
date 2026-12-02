@@ -370,11 +370,11 @@ class GoogleDriveConflictResolver {
       }
 
       final existingIndex = uuidIndex[tableName]![uuid];
-      if (existingIndex != null) {
-        recordsList[existingIndex] = entry.selectedRecord;
-      } else {
+      if (existingIndex == null) {
         recordsList.add(entry.selectedRecord);
         uuidIndex[tableName]![uuid] = recordsList.length - 1;
+      } else {
+        recordsList[existingIndex] = entry.selectedRecord;
       }
 
       merged[tableName] = recordsList;
@@ -465,7 +465,7 @@ class GoogleDriveConflictResolver {
       'uuid': conflict.localUuid,
       'strategy': (await getStrategy()).name,
       'resolution': result.reason,
-      'selected': result.selectedRecord != null ? 'resolved' : 'manual',
+      'selected': result.selectedRecord == null ? 'manual' : 'resolved',
       'time_diff_seconds': conflict.timeDifference.inSeconds,
     };
 

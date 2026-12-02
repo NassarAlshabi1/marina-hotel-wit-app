@@ -73,12 +73,12 @@ class RoomsRepository {
       final result = await dao.updateById(
         id,
         RoomsCompanion(
-          type: type != null ? d.Value(type) : const d.Value.absent(),
-          price: price != null ? d.Value(price) : const d.Value.absent(),
-          status: status != null ? d.Value(status) : const d.Value.absent(),
-          imageUrl: imageUrl != null
-              ? d.Value(imageUrl)
-              : const d.Value.absent(),
+          type: type == null ? const d.Value.absent() : d.Value(type),
+          price: price == null ? const d.Value.absent() : d.Value(price),
+          status: status == null ? const d.Value.absent() : d.Value(status),
+          imageUrl: imageUrl == null
+              ? const d.Value.absent()
+              : d.Value(imageUrl),
         ),
       );
       if (result > 0) {
@@ -116,12 +116,12 @@ class RoomsRepository {
       final result = await dao.updateByNumber(
         roomNumber,
         RoomsCompanion(
-          type: type != null ? d.Value(type) : const d.Value.absent(),
-          price: price != null ? d.Value(price) : const d.Value.absent(),
-          status: status != null ? d.Value(status) : const d.Value.absent(),
-          imageUrl: imageUrl != null
-              ? d.Value(imageUrl)
-              : const d.Value.absent(),
+          type: type == null ? const d.Value.absent() : d.Value(type),
+          price: price == null ? const d.Value.absent() : d.Value(price),
+          status: status == null ? const d.Value.absent() : d.Value(status),
+          imageUrl: imageUrl == null
+              ? const d.Value.absent()
+              : d.Value(imageUrl),
         ),
         originIsServer: originIsServer,
       );

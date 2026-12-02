@@ -719,12 +719,12 @@ class PayloadMapper {
         DateTime.fromMillisecondsSinceEpoch(
           item.updatedAt * 1000,
         ).toIso8601String();
-    final deletedAtIso = item.deletedAt != null
-        ? (item.deletedAtIso ??
+    final deletedAtIso = item.deletedAt == null
+        ? null
+        : (item.deletedAtIso ??
               DateTime.fromMillisecondsSinceEpoch(
                 item.deletedAt! * 1000,
-              ).toIso8601String())
-        : null;
+              ).toIso8601String());
 
     final data = <String, dynamic>{
       'name': item.name,

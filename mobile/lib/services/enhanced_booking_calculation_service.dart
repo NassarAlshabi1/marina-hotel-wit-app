@@ -475,9 +475,9 @@ class EnhancedBookingCalculationService {
 
     for (final adj in adjustments) {
       final effectiveDate = DateTime.parse(adj.effectiveHotelDay);
-      final endDate = adj.endHotelDay != null
-          ? DateTime.parse(adj.endHotelDay!)
-          : null;
+      final endDate = adj.endHotelDay == null
+          ? null
+          : DateTime.parse(adj.endHotelDay!);
       if (!_isWithinRange(nightDate, effectiveDate, endDate)) {
         continue;
       }
@@ -683,9 +683,7 @@ class EnhancedBookingCalculationService {
                 ..where((n) => n.bookingLocalId.equals(booking.id))
                 ..where((n) => n.deletedAt.isNull()))
               .get();
-      if (existing.length != breakdown.length) {
-        shouldRebuild = true;
-      } else {
+      if (existing.length == breakdown.length) {
         final byDay = {for (final night in existing) night.hotelDayKey: night};
         for (final night in breakdown) {
           final current = byDay[night.hotelDayKey];
@@ -712,6 +710,8 @@ class EnhancedBookingCalculationService {
             break;
           }
         }
+      } else {
+        shouldRebuild = true;
       }
     }
 
@@ -804,7 +804,42 @@ class EnhancedBookingCalculationService {
               : null;
 
           final current = existingByDay[night.hotelDayKey];
-          if (current != null) {
+          if (current == null) {
+            // ② ليلة جديدة — إدراج بمعرف UUID حتمي مشتق من (booking.localUuid, night.hotelDayKey)
+            batch.insert(
+              db.bookingNights,
+              BookingNightsCompanion(
+                localUuid: d.Value(
+                  IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey),
+                ),
+                createdAt: d.Value(stamp),
+                updatedAt: d.Value(stamp),
+                lastModified: d.Value(enqueueOutbox ? stamp : 0),
+                createdAtIso: d.Value(stampIso),
+                updatedAtIso: d.Value(stampIso),
+                createdAtEpoch: d.Value(stamp),
+                lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
+                deviceId: deviceId == null
+                    ? const d.Value.absent()
+                    : d.Value(deviceId),
+                origin: const d.Value('derived'),
+                bookingLocalId: d.Value(booking.id),
+                bookingUuidCache: d.Value(booking.localUuid),
+                hotelDayKey: d.Value(night.hotelDayKey),
+                nightStart: d.Value(night.nightStart.toIso8601String()),
+                nightEnd: d.Value(night.nightEnd.toIso8601String()),
+                nightlyRate: d.Value(night.finalRate.toDouble()),
+                baseRate: d.Value(night.baseRate.toDouble()),
+                adjustment: d.Value(night.adjustmentAmount.toDouble()),
+                finalRate: d.Value(night.finalRate.toDouble()),
+                appliedAdjustmentUuid: d.Value(appliedUuid),
+                appliedAdjustmentsJson: d.Value(appliedJson),
+                sequence: d.Value(sequence),
+                isProcessedByAutoFix: const d.Value(false),
+              ),
+              mode: d.InsertMode.insertOrReplace,
+            );
+          } else {
             final unchanged =
                 current.deletedAt == null &&
                 current.nightlyRate == night.finalRate.toDouble() &&
@@ -843,41 +878,6 @@ class EnhancedBookingCalculationService {
                 appliedAdjustmentsJson: d.Value(appliedJson),
                 sequence: d.Value(sequence),
               ),
-            );
-          } else {
-            // ② ليلة جديدة — إدراج بمعرف UUID حتمي مشتق من (booking.localUuid, night.hotelDayKey)
-            batch.insert(
-              db.bookingNights,
-              BookingNightsCompanion(
-                localUuid: d.Value(
-                  IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey),
-                ),
-                createdAt: d.Value(stamp),
-                updatedAt: d.Value(stamp),
-                lastModified: d.Value(enqueueOutbox ? stamp : 0),
-                createdAtIso: d.Value(stampIso),
-                updatedAtIso: d.Value(stampIso),
-                createdAtEpoch: d.Value(stamp),
-                lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
-                deviceId: deviceId == null
-                    ? const d.Value.absent()
-                    : d.Value(deviceId),
-                origin: const d.Value('derived'),
-                bookingLocalId: d.Value(booking.id),
-                bookingUuidCache: d.Value(booking.localUuid),
-                hotelDayKey: d.Value(night.hotelDayKey),
-                nightStart: d.Value(night.nightStart.toIso8601String()),
-                nightEnd: d.Value(night.nightEnd.toIso8601String()),
-                nightlyRate: d.Value(night.finalRate.toDouble()),
-                baseRate: d.Value(night.baseRate.toDouble()),
-                adjustment: d.Value(night.adjustmentAmount.toDouble()),
-                finalRate: d.Value(night.finalRate.toDouble()),
-                appliedAdjustmentUuid: d.Value(appliedUuid),
-                appliedAdjustmentsJson: d.Value(appliedJson),
-                sequence: d.Value(sequence),
-                isProcessedByAutoFix: const d.Value(false),
-              ),
-              mode: d.InsertMode.insertOrReplace,
             );
           }
         }

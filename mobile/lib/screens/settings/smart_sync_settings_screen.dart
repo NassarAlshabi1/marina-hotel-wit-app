@@ -328,9 +328,9 @@ class _SmartSyncSettingsScreenState
     final pendingEvents = health?.pendingEvents ?? false;
     final failedAttempts = health?.failedAttempts ?? 0;
     final guardianLastSync = health?.lastSyncAt;
-    final combinedLastSync = guardianLastSync != null
-        ? _formatDateTime(guardianLastSync.toLocal())
-        : (lastSync != null ? _formatDateTime(DateTime.parse(lastSync)) : null);
+    final combinedLastSync = guardianLastSync == null
+        ? (lastSync == null ? null : _formatDateTime(DateTime.parse(lastSync)))
+        : _formatDateTime(guardianLastSync.toLocal());
     final shortenedDeviceId = deviceId == null
         ? null
         : deviceId.length > 20
@@ -436,9 +436,9 @@ class _SmartSyncSettingsScreenState
             const SizedBox(height: 12),
             _buildStatusRow(
               'آخر استهلاك',
-              lastSync != null
-                  ? _formatDateTime(lastSync.toLocal())
-                  : 'لم يبدأ بعد',
+              lastSync == null
+                  ? 'لم يبدأ بعد'
+                  : _formatDateTime(lastSync.toLocal()),
             ),
             if (pending)
               const Padding(
@@ -696,9 +696,9 @@ class _SmartSyncSettingsScreenState
         if (!isSignedIn || !isEnabled) ...[
           const SizedBox(height: 8),
           Text(
-            !isSignedIn
-                ? '⚠️ يجب تسجيل الدخول في Google Drive'
-                : '⚠️ يجب تفعيل المزامنة التلقائية',
+            isSignedIn
+                ? '⚠️ يجب تفعيل المزامنة التلقائية'
+                : '⚠️ يجب تسجيل الدخول في Google Drive',
             style: const TextStyle(color: Colors.orange, fontSize: 12),
             textAlign: TextAlign.center,
           ),

@@ -114,12 +114,12 @@ class SimpleNotesRepository {
       content: dbNote.content,
       priority: priority,
       shiftType: shiftType,
-      createdAt: dbNote.createdAtIso != null
-          ? DateTime.parse(dbNote.createdAtIso!)
-          : DateTime.fromMillisecondsSinceEpoch(dbNote.createdAt * 1000),
-      expiresAt: dbNote.expiresAt != null
-          ? DateTime.tryParse(dbNote.expiresAt!)
-          : null,
+      createdAt: dbNote.createdAtIso == null
+          ? DateTime.fromMillisecondsSinceEpoch(dbNote.createdAt * 1000)
+          : DateTime.parse(dbNote.createdAtIso!),
+      expiresAt: dbNote.expiresAt == null
+          ? null
+          : DateTime.tryParse(dbNote.expiresAt!),
       isRead: dbNote.isRead == 1,
       createdBy: dbNote.createdBy,
     );

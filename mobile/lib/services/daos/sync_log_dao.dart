@@ -82,9 +82,9 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
       deviceId: Value(deviceId),
       status: Value(status),
       createdAt: Value(now.toIso8601String()),
-      completedAt: status != 'in_progress'
-          ? Value(now.toIso8601String())
-          : const Value.absent(),
+      completedAt: status == 'in_progress'
+          ? const Value.absent()
+          : Value(now.toIso8601String()),
       metadata: Value(
         jsonEncode({
           'target': target,
@@ -132,9 +132,9 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
         deviceId: row.deviceId,
         status: row.status,
         createdAt: DateTime.parse(row.createdAt),
-        completedAt: row.completedAt != null
-            ? DateTime.parse(row.completedAt!)
-            : null,
+        completedAt: row.completedAt == null
+            ? null
+            : DateTime.parse(row.completedAt!),
         recordsCount:
             (metadata['recordsPulled'] as int?) ??
             (metadata['recordsPushed'] as int?),
@@ -165,9 +165,9 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
       deviceId: result.deviceId,
       status: result.status,
       createdAt: DateTime.parse(result.createdAt),
-      completedAt: result.completedAt != null
-          ? DateTime.parse(result.completedAt!)
-          : null,
+      completedAt: result.completedAt == null
+          ? null
+          : DateTime.parse(result.completedAt!),
       recordsCount:
           (metadata['recordsPulled'] as int?) ??
           (metadata['recordsPushed'] as int?),
@@ -225,7 +225,7 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
       successRate: (successful / totalSyncs) * 100,
       totalRecordsPulled: result.read<int>('total_pulled'),
       totalRecordsPushed: result.read<int>('total_pushed'),
-      lastSync: lastSyncAt != null ? DateTime.parse(lastSyncAt) : null,
+      lastSync: lastSyncAt == null ? null : DateTime.parse(lastSyncAt),
       averageDurationMs: result.read<int>('total_duration') ~/ totalSyncs,
     );
   }
@@ -265,9 +265,9 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
           deviceId: row.deviceId,
           status: row.status,
           createdAt: DateTime.parse(row.createdAt),
-          completedAt: row.completedAt != null
-              ? DateTime.parse(row.completedAt!)
-              : null,
+          completedAt: row.completedAt == null
+              ? null
+              : DateTime.parse(row.completedAt!),
           recordsCount:
               (metadata['recordsPulled'] as int?) ??
               (metadata['recordsPushed'] as int?),

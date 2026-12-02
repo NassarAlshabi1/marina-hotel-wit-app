@@ -118,10 +118,10 @@ class OptimizedQueries {
     String? fromDate,
     String? toDate,
   }) async {
-    final where = fromDate != null ? 'WHERE p.payment_date >= ?' : '';
-    final params = fromDate != null
-        ? <Variable<Object>>[Variable<String>(fromDate)]
-        : <Variable<Object>>[];
+    final where = fromDate == null ? '' : 'WHERE p.payment_date >= ?';
+    final params = fromDate == null
+        ? <Variable<Object>>[]
+        : <Variable<Object>>[Variable<String>(fromDate)];
     if (toDate != null) {
       params.add(Variable<String>(toDate));
     }

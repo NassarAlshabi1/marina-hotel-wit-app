@@ -231,9 +231,9 @@ void main() {
                 .map(_cursorValueOf)
                 .firstOrNull;
             fetchCursors.add(cursor);
-            final start = cursor != null
-                ? int.parse(cursor.split('-').last)
-                : 0;
+            final start = cursor == null
+                ? 0
+                : int.parse(cursor.split('-').last);
             final count = (start + 100 <= 400) ? 100 : 50;
             return List.generate(
               count,
@@ -291,7 +291,7 @@ void main() {
           if (fetchCalls == failOnPage) {
             throw Exception('network timeout — weak internet');
           }
-          final start = cursor != null ? int.parse(cursor.split('-').last) : 0;
+          final start = cursor == null ? 0 : int.parse(cursor.split('-').last);
           // المجموعة محدودة (450 مستنداً) — الصفحة الأخيرة ناقصة (50) وهي
           // التي تُنهي السحب التدفقي؛ مولّد لا نهائي كان يُشغّل صمام 5000
           // صفحة ويُفشل المهمة في الدورة الثانية خطأً.

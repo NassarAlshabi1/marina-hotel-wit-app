@@ -255,9 +255,9 @@ class _IncomeExpenseReportScreenState
                       ) ??
                       p.paymentDate,
                   'roomNumber': p.roomNumber ?? '',
-                  'guestName': p.bookingLocalId != null
-                      ? (bookingGuestMap[p.bookingLocalId] ?? '')
-                      : '',
+                  'guestName': p.bookingLocalId == null
+                      ? ''
+                      : (bookingGuestMap[p.bookingLocalId] ?? ''),
                   'amount': p.amount,
                   'paymentMethod': p.paymentMethod,
                   'revenueType': p.revenueType,

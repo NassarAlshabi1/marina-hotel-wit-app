@@ -103,11 +103,11 @@ class BookingPriceAdjustmentsAdapter
       // ✅ إصلاح حرج: لا نستخدم bookingLocalId الخام من الجهاز البعيد
       // معرّف الزيادة التلقائية يختلف بين الأجهزة — bookingLocalId=5 على جهاز A ≠ جهاز B
       // إذا فشل resolveBooking، نترك الحقل فارغاً و bookingUuidCache/bookingLocalUuid يُحفظ لإعادة الربط لاحقاً
-      bookingLocalId: refs.bookingLocalId != null
-          ? d.Value(refs.bookingLocalId)
-          : (src == Source.appwrite || src == Source.drive)
-          ? const d.Value.absent()
-          : _vInt(json, 'bookingLocalId', src, altKey: 'booking_local_id'),
+      bookingLocalId: refs.bookingLocalId == null
+          ? (src == Source.appwrite || src == Source.drive)
+                ? const d.Value.absent()
+                : _vInt(json, 'bookingLocalId', src, altKey: 'booking_local_id')
+          : d.Value(refs.bookingLocalId),
       roomNumber: _vStr(json, 'roomNumber', src, altKey: 'room_number'),
       adjustmentType: _vInt(
         json,
@@ -255,7 +255,7 @@ d.Value<int> _vInt(
 }) {
   final v =
       _asInt(json, key, src) ??
-      (altKey != null ? _asInt(json, altKey, src) : null) ??
+      (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -269,7 +269,7 @@ d.Value<String> _vStr(
 }) {
   final v =
       _asString(json, key, src) ??
-      (altKey != null ? _asString(json, altKey, src) : null) ??
+      (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -283,7 +283,7 @@ d.Value<double> _vDouble(
 }) {
   final v =
       _asDouble(json, key, src) ??
-      (altKey != null ? _asDouble(json, altKey, src) : null) ??
+      (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }
@@ -297,7 +297,7 @@ d.Value<bool> _vBool(
 }) {
   final v =
       _asBool(json, key, src) ??
-      (altKey != null ? _asBool(json, altKey, src) : null) ??
+      (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
   return v == null ? const d.Value.absent() : d.Value(v);
 }

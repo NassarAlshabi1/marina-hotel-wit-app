@@ -280,11 +280,11 @@ class SmartSyncManager {
           latestBackup.createdTime.isAfter(lastRemoteTimestamp)) {
         // التحقق من أن النسخة ليست من نفس الجهاز
         final backupDeviceId = latestBackup.appProperties['device_id'];
-        if (backupDeviceId != _deviceId) {
+        if (backupDeviceId == _deviceId) {
+          _log('📱 النسخة الأحدث من نفس هذا الجهاز، لا حاجة للمزامنة');
+        } else {
           _log('🆕 تم العثور على نسخة احتياطية جديدة من جهاز آخر');
           await _handleNewBackupFound(latestBackup);
-        } else {
-          _log('📱 النسخة الأحدث من نفس هذا الجهاز، لا حاجة للمزامنة');
         }
       } else {
         _log('✅ لا توجد نسخ احتياطية جديدة');
@@ -743,7 +743,7 @@ class SmartSyncManager {
   Future<DateTime?> _getLastRemoteTimestamp() async {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getString(_prefsLastRemoteTimestampKey);
-    return timestamp != null ? DateTime.parse(timestamp) : null;
+    return timestamp == null ? null : DateTime.parse(timestamp);
   }
 
   Future<void> _setLastRemoteTimestamp(DateTime timestamp) async {
@@ -770,7 +770,7 @@ class SmartSyncManager {
   Future<DateTime?> getLastSyncTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getString(_prefsLastSyncKey);
-    return timestamp != null ? DateTime.parse(timestamp) : null;
+    return timestamp == null ? null : DateTime.parse(timestamp);
   }
 
   /// معلومات الحالة

@@ -98,7 +98,33 @@ class DeviceRegistrar {
           'marina_${finalDeviceModel.replaceAll(RegExp('[^a-zA-Z0-9_-]'), '_')}_${IdGen.shortId()}';
       _deviceCreatedAtEpoch ??= nowEpoch;
 
-      if (_currentDeviceId != null) {
+      if (_currentDeviceId == null) {
+        _deviceVersion = 1;
+        _deviceCreatedAtEpoch = nowEpoch;
+
+        final device = await appwriteService.createDevice({
+          'deviceName': finalDeviceName,
+          'deviceModel': finalDeviceModel,
+          'osVersion': finalOsVersion,
+          'deviceType': deviceType,
+          'status': DeviceStatus.active.value,
+          'localUuid': _deviceLocalUuid,
+          'lastSeen': nowIso,
+          'lastActive': nowEpoch,
+          'createdAt': _deviceCreatedAtEpoch,
+          'updatedAt': nowEpoch,
+          'lastModified': nowEpoch,
+          'version': _deviceVersion,
+          'origin': 'mobile',
+          'deviceId': _deviceLocalUuid,
+          'isActive': true,
+          if (_fcmToken != null) 'fcmToken': _fcmToken,
+        });
+
+        _currentDeviceId = device.$id;
+        logger.info('Device registered: $_currentDeviceId', tag: 'SYNC');
+        return _currentDeviceId!;
+      } else {
         await SyncLocks.appwriteSyncLock.synchronized(() async {
           final existingDoc = await appwriteService.getDocument(
             collectionId: AppwriteConfig.devicesCollectionId,
@@ -135,32 +161,6 @@ class DeviceRegistrar {
         });
 
         logger.info('Device updated: $_currentDeviceId', tag: 'SYNC');
-        return _currentDeviceId!;
-      } else {
-        _deviceVersion = 1;
-        _deviceCreatedAtEpoch = nowEpoch;
-
-        final device = await appwriteService.createDevice({
-          'deviceName': finalDeviceName,
-          'deviceModel': finalDeviceModel,
-          'osVersion': finalOsVersion,
-          'deviceType': deviceType,
-          'status': DeviceStatus.active.value,
-          'localUuid': _deviceLocalUuid,
-          'lastSeen': nowIso,
-          'lastActive': nowEpoch,
-          'createdAt': _deviceCreatedAtEpoch,
-          'updatedAt': nowEpoch,
-          'lastModified': nowEpoch,
-          'version': _deviceVersion,
-          'origin': 'mobile',
-          'deviceId': _deviceLocalUuid,
-          'isActive': true,
-          if (_fcmToken != null) 'fcmToken': _fcmToken,
-        });
-
-        _currentDeviceId = device.$id;
-        logger.info('Device registered: $_currentDeviceId', tag: 'SYNC');
         return _currentDeviceId!;
       }
     } catch (e, stackTrace) {

@@ -381,12 +381,12 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                   subtitle: Text(
                     '${payment.paymentMethod} • ${_formatPaymentDate(payment)}',
                   ),
-                  trailing: payment.roomNumber != null
-                      ? Chip(
+                  trailing: payment.roomNumber == null
+                      ? null
+                      : Chip(
                           label: Text(payment.roomNumber!),
                           backgroundColor: Colors.blue.shade50,
-                        )
-                      : null,
+                        ),
                 ),
               ),
             ),

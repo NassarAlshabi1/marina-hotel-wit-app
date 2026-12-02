@@ -270,9 +270,9 @@ class AnalyticsService {
   /// الحصول على إحصائيات الجلسة الحالية
   SyncStats getSessionStats() {
     final now = DateTime.now();
-    final lastSyncDuration = _lastSyncStartTime != null
-        ? now.difference(_lastSyncStartTime!)
-        : Duration.zero;
+    final lastSyncDuration = _lastSyncStartTime == null
+        ? Duration.zero
+        : now.difference(_lastSyncStartTime!);
 
     return SyncStats(
       totalPushOperations: _sessionPushCount,

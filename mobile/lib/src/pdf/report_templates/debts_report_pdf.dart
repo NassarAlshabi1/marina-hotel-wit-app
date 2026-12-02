@@ -87,8 +87,8 @@ class DebtsReportPdf {
 
   /// مشاركة تقرير الديون.
   static Future<void> share(DebtsReportData data) async {
-    final fromLabel = data.fromDate != null ? _fmt(data.fromDate!) : 'غير محدد';
-    final toLabel = data.toDate != null ? _fmt(data.toDate!) : 'غير محدد';
+    final fromLabel = data.fromDate == null ? 'غير محدد' : _fmt(data.fromDate!);
+    final toLabel = data.toDate == null ? 'غير محدد' : _fmt(data.toDate!);
 
     String fmt(double v) => EnhancedPdfUtils.formatNumber(v);
 

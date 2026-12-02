@@ -15,14 +15,14 @@ class SyncMutex {
       }
 
       try {
-        if (timeout != null) {
+        if (timeout == null) {
+          await _completer.future;
+        } else {
           final remaining = timeout - DateTime.now().difference(startTime);
           if (remaining.isNegative) {
             return false;
           }
           await _completer.future.timeout(remaining);
-        } else {
-          await _completer.future;
         }
       } on TimeoutException {
         return false;

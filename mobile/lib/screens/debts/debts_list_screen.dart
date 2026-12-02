@@ -301,14 +301,14 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
               ? debt.dateRecorded
               : debt.checkoutDate;
           final debtDate = DateTime.tryParse(debtDateStr);
-          if (debtDate != null) {
+          if (debtDate == null) {
+            matchesFilter = false;
+          } else {
             final daysPassed = DateTime.now().difference(debtDate).inDays;
             matchesFilter =
                 daysPassed > 30 &&
                 debt.isSettled == 0 &&
                 debt.remainingAmount > 0;
-          } else {
-            matchesFilter = false;
           }
       }
 
@@ -383,9 +383,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     final debtDate = DateTime.tryParse(
       debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
     );
-    final daysPassed = debtDate != null
-        ? DateTime.now().difference(debtDate).inDays
-        : 0;
+    final daysPassed = debtDate == null
+        ? 0
+        : DateTime.now().difference(debtDate).inDays;
     final isOverdue = daysPassed > 30 && !isSettled;
 
     Color cardColor = Colors.white;
@@ -685,9 +685,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
         ? debt.dateRecorded
         : debt.checkoutDate;
     final debtDate = DateTime.tryParse(debtDateStr);
-    final daysPassed = debtDate != null
-        ? DateTime.now().difference(debtDate).inDays
-        : 0;
+    final daysPassed = debtDate == null
+        ? 0
+        : DateTime.now().difference(debtDate).inDays;
     final isOverdue = daysPassed > 30 && !isSettled && debt.remainingAmount > 0;
 
     String text;
@@ -1381,19 +1381,19 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       text: Time.safeIsoToDateString(existing?.checkoutDate),
     );
     final totalCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.totalAmount)
-          : '0',
+      text: existing == null
+          ? '0'
+          : CurrencyFormatter.formatAmount(existing.totalAmount),
     );
     final paidCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.paidAmount)
-          : '0',
+      text: existing == null
+          ? '0'
+          : CurrencyFormatter.formatAmount(existing.paidAmount),
     );
     final remainingCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.remainingAmount)
-          : '0',
+      text: existing == null
+          ? '0'
+          : CurrencyFormatter.formatAmount(existing.remainingAmount),
     );
     final debtReasonCtrl = TextEditingController(
       text: existing?.debtReason ?? 'عدم سداد قيمة أيام إضافية',
@@ -1803,9 +1803,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       final debtDate = DateTime.tryParse(
         debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
       );
-      final daysPassed = debtDate != null
-          ? DateTime.now().difference(debtDate).inDays
-          : 0;
+      final daysPassed = debtDate == null
+          ? 0
+          : DateTime.now().difference(debtDate).inDays;
 
       final message = StringBuffer()
         ..writeln('عزيزي ${debt.guestName}')
@@ -1841,14 +1841,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
       if (mounted) {
         setState(() => _isSendingWhatsApp = false);
-        if (result.quotaMessage != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result.quotaMessage!),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        } else {
+        if (result.quotaMessage == null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
@@ -1857,6 +1850,13 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     : 'تعذّر إرسال واتساب لـ ${debt.guestName}',
               ),
               backgroundColor: result.success ? Colors.green : Colors.red,
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(result.quotaMessage!),
+              backgroundColor: Colors.orange,
             ),
           );
         }

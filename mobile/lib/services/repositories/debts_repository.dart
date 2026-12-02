@@ -118,42 +118,42 @@ class DebtsRepository {
       final result = await dao.updateById(
         id,
         DebtsCompanion(
-          bookingLocalId: bookingLocalId != null
-              ? d.Value(bookingLocalId)
-              : const d.Value.absent(),
-          guestName: guestName != null
-              ? d.Value(guestName)
-              : const d.Value.absent(),
-          checkinDate: checkinDate != null
-              ? d.Value(checkinDate)
-              : const d.Value.absent(),
-          checkoutDate: checkoutDate != null
-              ? d.Value(checkoutDate)
-              : const d.Value.absent(),
-          dateRecorded: dateRecorded != null
-              ? d.Value(dateRecorded)
-              : const d.Value.absent(),
-          debtReason: debtReason != null
-              ? d.Value(debtReason)
-              : const d.Value.absent(),
-          totalAmount: totalAmount != null
-              ? d.Value(totalAmount)
-              : const d.Value.absent(),
-          paidAmount: paidAmount != null
-              ? d.Value(paidAmount)
-              : const d.Value.absent(),
+          bookingLocalId: bookingLocalId == null
+              ? const d.Value.absent()
+              : d.Value(bookingLocalId),
+          guestName: guestName == null
+              ? const d.Value.absent()
+              : d.Value(guestName),
+          checkinDate: checkinDate == null
+              ? const d.Value.absent()
+              : d.Value(checkinDate),
+          checkoutDate: checkoutDate == null
+              ? const d.Value.absent()
+              : d.Value(checkoutDate),
+          dateRecorded: dateRecorded == null
+              ? const d.Value.absent()
+              : d.Value(dateRecorded),
+          debtReason: debtReason == null
+              ? const d.Value.absent()
+              : d.Value(debtReason),
+          totalAmount: totalAmount == null
+              ? const d.Value.absent()
+              : d.Value(totalAmount),
+          paidAmount: paidAmount == null
+              ? const d.Value.absent()
+              : d.Value(paidAmount),
           remainingAmount: d.Value(remaining),
-          paymentDate: paymentDate != null
-              ? d.Value(paymentDate)
-              : const d.Value.absent(),
-          isSettled: isSettled != null
-              ? d.Value(isSettled)
-              : d.Value(shouldSettle ? 1 : 0),
-          pledge: pledge != null ? d.Value(pledge) : const d.Value.absent(),
-          pledgeType: pledgeType != null
-              ? d.Value(pledgeType)
-              : const d.Value.absent(),
-          note: note != null ? d.Value(note) : const d.Value.absent(),
+          paymentDate: paymentDate == null
+              ? const d.Value.absent()
+              : d.Value(paymentDate),
+          isSettled: isSettled == null
+              ? d.Value(shouldSettle ? 1 : 0)
+              : d.Value(isSettled),
+          pledge: pledge == null ? const d.Value.absent() : d.Value(pledge),
+          pledgeType: pledgeType == null
+              ? const d.Value.absent()
+              : d.Value(pledgeType),
+          note: note == null ? const d.Value.absent() : d.Value(note),
         ),
       );
       if (result > 0) {

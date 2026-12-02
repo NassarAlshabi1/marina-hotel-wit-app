@@ -58,9 +58,9 @@ class ShiftNotesRepository {
         bookingId: const d.Value(ShiftNoteAdapter.generalNotesBookingId),
         noteText: d.Value(data['note_text'] as String),
         alertType: d.Value(data['alert_type'] as String),
-        alertUntil: data['alert_until'] != null
-            ? d.Value(data['alert_until'] as String?)
-            : const d.Value.absent(),
+        alertUntil: data['alert_until'] == null
+            ? const d.Value.absent()
+            : d.Value(data['alert_until'] as String?),
         isActive: d.Value(data['is_active'] as int),
       ),
     );
@@ -79,9 +79,9 @@ class ShiftNotesRepository {
       BookingNotesCompanion(
         noteText: d.Value(data['note_text'] as String),
         alertType: d.Value(data['alert_type'] as String),
-        alertUntil: data['alert_until'] != null
-            ? d.Value(data['alert_until'] as String?)
-            : const d.Value.absent(),
+        alertUntil: data['alert_until'] == null
+            ? const d.Value.absent()
+            : d.Value(data['alert_until'] as String?),
         isActive: d.Value(data['is_active'] as int),
       ),
     );

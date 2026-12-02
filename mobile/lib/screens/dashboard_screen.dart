@@ -605,7 +605,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     RoomWithPaymentStatus? rws,
   ) {
     final Color bgColor = rws?.roomColor ?? Colors.grey.shade400;
-    final String tooltipText = rws != null ? rws.displayStatus : 'غير مسجلة';
+    final String tooltipText = rws == null ? 'غير مسجلة' : rws.displayStatus;
     final bool isOverdue = rws?.isPaymentOverdue ?? false;
     final bool isLatePayment = rws?.isLatePayment ?? false;
 
@@ -669,9 +669,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ? '$tooltipText — تنبيه: السداد بعد ساعة (22:00+)'
           : tooltipText,
       child: GestureDetector(
-        onLongPress: rws != null
-            ? () => _showRoomOptionsDialog(context, rws.room)
-            : null,
+        onLongPress: rws == null
+            ? null
+            : () => _showRoomOptionsDialog(context, rws.room),
         child: Material(
           key: ValueKey('room_$roomNumber$keySuffix'),
           color: alertDecoration == null ? bgColor : Colors.transparent,

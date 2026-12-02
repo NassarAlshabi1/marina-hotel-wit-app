@@ -151,14 +151,14 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     //   _fromDate = 18-May 14:01 → +1s → fromHotelDay = "2026-05-18" ✓
     //   _toDate  = 19-May 14:00:59 → toHotelDay   = "2026-05-18" ✓
     //   → فقط مدفوعات hotelDayKey="2026-05-18" ✅
-    final fromHotelDay = _fromDate != null
-        ? HotelTimeEngine.getHotelDayKey(
+    final fromHotelDay = _fromDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(
             dateTime: _fromDate!.add(const Duration(seconds: 1)),
-          )
-        : null;
-    final toHotelDay = _toDate != null
-        ? HotelTimeEngine.getHotelDayKey(dateTime: _toDate)
-        : null;
+          );
+    final toHotelDay = _toDate == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(dateTime: _toDate);
 
     final outboxDao = OutboxDao(db);
     final paymentsDao = PaymentsDao(db, outboxDao);
@@ -257,9 +257,9 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       final roomNumber =
           booking?.roomNumber ?? payment.roomNumber ?? 'غير محدد';
       final payerName = booking?.guestName ?? payment.revenueType;
-      final bookingCode = booking != null
-          ? _formatBookingCode(booking.id)
-          : null;
+      final bookingCode = booking == null
+          ? null
+          : _formatBookingCode(booking.id);
 
       if (_isRoomPayment(payment.revenueType)) {
         totalRoomPaid += payment.amount;

@@ -992,10 +992,10 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         hintText: 'اضغط لتعديل تاريخ الدخول',
                         border: const OutlineInputBorder(),
                         suffixIcon:
-                            _checkinDateControllers[booking.id]!.text !=
+                            _checkinDateControllers[booking.id]!.text ==
                                 booking.checkinDate.split('T').first
-                            ? const Icon(Icons.edit, color: Colors.orange)
-                            : null,
+                            ? null
+                            : const Icon(Icons.edit, color: Colors.orange),
                       ),
                       onTap: () async {
                         final controller = _checkinDateControllers[booking.id];

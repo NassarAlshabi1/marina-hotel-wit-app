@@ -46,7 +46,13 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       final localUuid = _normalizeStableUuid(
         (json['localUuid'] ?? json['local_uuid'])?.toString(),
       );
-      if (localUuid != null) {
+      if (localUuid == null) {
+        // ✅ إصلاح حرج: إذا لم يكن localUuid موجوداً في بيانات السيرفر،
+        // يجب إزالة id البعيد لمنع تصادم UNIQUE constraint مع سجل محلي مختلف
+        // له نفس id — بدون هذه الإزالة سيحاول INSERT بـ id البعيد
+        // ويفشل لأن id المحلي التلقائي قد يكون مأخوذاً بالفعل
+        json.remove('id');
+      } else {
         // Canonicalize the stable identity before lookup and persistence so
         // UUIDs with/without dashes cannot create duplicate rows.
         json['localUuid'] = localUuid;
@@ -60,12 +66,6 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
           // سجل موجود محلياً — استخدم id المحلي لضمان التحديث الصحيح
           json['id'] = existing;
         }
-      } else {
-        // ✅ إصلاح حرج: إذا لم يكن localUuid موجوداً في بيانات السيرفر،
-        // يجب إزالة id البعيد لمنع تصادم UNIQUE constraint مع سجل محلي مختلف
-        // له نفس id — بدون هذه الإزالة سيحاول INSERT بـ id البعيد
-        // ويفشل لأن id المحلي التلقائي قد يكون مأخوذاً بالفعل
-        json.remove('id');
       }
     }
 
@@ -332,7 +332,7 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       final cols = <Column>[];
       for (final info in infoRows) {
         final name = info.data['name']?.toString();
-        final column = name != null ? columnsByName[name] : null;
+        final column = name == null ? null : columnsByName[name];
         if (column != null) {
           cols.add(column);
         }

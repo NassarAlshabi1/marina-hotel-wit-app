@@ -189,23 +189,23 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final payments = paymentsAsync.valueOrNull ?? const <Payment>[];
 
     final checkin = DateTime.tryParse(widget.booking.checkinDate);
-    final plannedCheckout = widget.booking.checkoutDate != null
-        ? DateTime.tryParse(widget.booking.checkoutDate!)
-        : null;
-    final actualCheckout = widget.booking.actualCheckout != null
-        ? DateTime.tryParse(widget.booking.actualCheckout!)
-        : null;
+    final plannedCheckout = widget.booking.checkoutDate == null
+        ? null
+        : DateTime.tryParse(widget.booking.checkoutDate!);
+    final actualCheckout = widget.booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(widget.booking.actualCheckout!);
     final expectedNights = widget.booking.expectedNights > 0
         ? widget.booking.expectedNights
-        : (checkin != null
-              ? Time.nightsWithCutoff(checkin, checkout: plannedCheckout)
-              : 1);
+        : (checkin == null
+              ? 1
+              : Time.nightsWithCutoff(checkin, checkout: plannedCheckout));
     final effectiveCheckout = actualCheckout ?? DateTime.now();
     final hasNotCheckedOut = actualCheckout == null;
     final nowIsAfterCutoff = HotelDateHelper.isNowAfterCutoff();
-    final actualNights = checkin != null
-        ? Time.nightsWithCutoff(checkin, checkout: effectiveCheckout)
-        : expectedNights;
+    final actualNights = checkin == null
+        ? expectedNights
+        : Time.nightsWithCutoff(checkin, checkout: effectiveCheckout);
 
     final discount = widget.booking.discount;
     final discountType = widget.booking.discountType;
@@ -442,13 +442,13 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                                             Text('ملاحظات: ${payment.notes}'),
                                         ],
                                       ),
-                                      trailing: payment.roomNumber != null
-                                          ? Chip(
+                                      trailing: payment.roomNumber == null
+                                          ? null
+                                          : Chip(
                                               label: Text(payment.roomNumber!),
                                               backgroundColor:
                                                   Colors.blue.shade50,
-                                            )
-                                          : null,
+                                            ),
                                     ),
                                   );
                                 },

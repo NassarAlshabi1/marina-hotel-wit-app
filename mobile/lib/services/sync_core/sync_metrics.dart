@@ -16,9 +16,9 @@ class SyncSession {
 
   factory SyncSession.fromJson(Map<String, dynamic> json) => SyncSession(
     startTime: DateTime.parse(json['startTime'] as String),
-    endTime: json['endTime'] != null
-        ? DateTime.parse(json['endTime'] as String)
-        : null,
+    endTime: json['endTime'] == null
+        ? null
+        : DateTime.parse(json['endTime'] as String),
     success: json['success'] as bool? ?? false,
     error: json['error'] as String?,
     recordsSynced: (json['recordsSynced'] as num?)?.toInt() ?? 0,
