@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/appwrite_providers.dart' as appwrite;
 import '../../providers/auto_backup_provider.dart';
 import '../../providers/backup_provider.dart';
+import '../../services/appwrite_sync_manager.dart';
 import '../../utils/performance_monitor.dart';
 import '../../utils/theme.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
@@ -113,8 +116,8 @@ class _GoogleDriveLoginScreenState
           ),
           content: const Text(
             'إذا تخطيت تسجيل الدخول إلى Google Drive:\n\n'
-            '• لن تعمل المزامنة التلقائية للبيانات\n'
-            '• لن يتم حفظ نسخ احتياطية سحابية\n'
+            '• لن تعمل المزامنة التلقائية والنسخ الاحتياطي عبر Google Drive\n'
+            '• سيبدأ سحب بيانات Appwrite في الخلفية، ويمكنك تسجيل الدخول فوراً\n'
             '• قد تفقد بياناتك في حالة تلف الجهاز\n\n'
             'يمكنك تسجيل الدخول لاحقاً من الإعدادات.',
             style: TextStyle(fontSize: 15, height: 1.5),
@@ -143,19 +146,15 @@ class _GoogleDriveLoginScreenState
       _errorMessage = null;
     });
     try {
-      final pullCompleted = await _pullAppwriteOnceAfterSkip();
-      if (!pullCompleted) {
-        throw StateError('لم يكتمل السحب الكامل من Appwrite');
-      }
-      if (!mounted) return;
-      // لا نبدّل الشاشة ولا نحفظ حالة التخطي إلا بعد اكتمال كل المجموعات.
+      final manager = ref.read(appwrite.appwriteSyncManagerProvider);
+      // يبدأ السحب قبل تغيير المسار، لكنه لا يحجز شاشة الدخول حتى اكتماله.
+      unawaited(_pullAppwriteInBackground(manager));
       await ref.read(backupStatusProvider.notifier).setSkippedDriveLogin(true);
     } catch (e) {
-      dlog(() => '❌ Appwrite bootstrap pull before Drive skip failed: $e');
+      dlog(() => '❌ Failed to start Appwrite pull after Drive skip: $e');
       if (mounted) {
         setState(() {
-          _errorMessage =
-              'تعذر إكمال سحب بيانات Appwrite. تحقق من الاتصال ثم أعد المحاولة.';
+          _errorMessage = 'تعذر بدء سحب بيانات Appwrite. أعد المحاولة.';
         });
       }
     } finally {
@@ -165,16 +164,30 @@ class _GoogleDriveLoginScreenState
     }
   }
 
-  Future<bool> _pullAppwriteOnceAfterSkip() async {
+  Future<void> _pullAppwriteInBackground(AppwriteSyncManager manager) async {
     try {
-      final manager = ref.read(appwrite.appwriteSyncManagerProvider);
       await manager.initialize();
-      // بلا علامة محلية قديمة: نقاط التحقق تحفظ التقدم وتستأنف السحب الكامل
-      // بعد الانقطاع، والنتيجة false تمنع تجاوز شاشة التثبيت.
-      return await manager.pullAllDataWithDisabledFK();
+      // قد تكون هناك دورة بدأت من مسار آخر؛ لا ندع تزامنها يمنع سحب التثبيت.
+      final waitDeadline = DateTime.now().add(const Duration(minutes: 10));
+      while (manager.isSyncing && DateTime.now().isBefore(waitDeadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (manager.isSyncing) {
+        dlog('⚠️ Appwrite pull deferred: another sync is still active');
+        return;
+      }
+      // نقاط التحقق تحفظ التقدم وتسمح باستكمال السحب الكامل إذا انقطع.
+      final completed = await manager.pullAllDataWithDisabledFK();
+      if (!completed) {
+        dlog(
+          '⚠️ Appwrite background pull did not complete; '
+          'the user can retry from Appwrite settings',
+        );
+        return;
+      }
+      dlog('✅ Appwrite background pull completed after Drive skip');
     } catch (e) {
       dlog(() => '❌ Appwrite auto pull after skip error: $e');
-      return false;
     }
   }
 
@@ -364,7 +377,7 @@ class _GoogleDriveLoginScreenState
                               : _handleSkip,
                           child: Text(
                             _isSkipping
-                                ? 'جارٍ سحب البيانات...'
+                                ? 'جارٍ بدء سحب البيانات...'
                                 : _errorMessage != null
                                 ? 'إعادة محاولة السحب والمتابعة بدون Drive'
                                 : 'تخطي',

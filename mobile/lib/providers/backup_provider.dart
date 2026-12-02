@@ -217,7 +217,6 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
   Future<void> _initialize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final skipPref = prefs.getBool(_driveLoginSkippedKey) ?? false;
       // جلب آخر وقت نسخ احتياطي (Google Drive)
       final lastBackup = await _backupService.getLastBackupTime();
 
@@ -292,10 +291,14 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         }
       }
 
+      // أعد قراءة العلم بعد كل عمليات الانتظار؛ قد يكون المستخدم ضغط «تخطي»
+      // أثناء التهيئة، واستخدام القيمة القديمة كان يعيد عرض بوابة Google Drive.
+      final skipPref = prefs.getBool(_driveLoginSkippedKey) ?? false;
       if (account != null && skipPref) {
         await prefs.setBool(_driveLoginSkippedKey, false);
       }
-      final driveLoginSkipped = account == null && skipPref;
+      final driveLoginSkipped =
+          account == null && (prefs.getBool(_driveLoginSkippedKey) ?? false);
       final gdSyncEnabled = prefs.getBool('google_drive_sync_enabled') ?? false;
 
       state = state.copyWith(
