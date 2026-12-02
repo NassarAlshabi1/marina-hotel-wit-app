@@ -28,9 +28,7 @@ class NotesRepository {
         bookingId: d.Value(bookingId),
         noteText: d.Value(noteText),
         alertType: d.Value(alertType),
-        alertUntil: alertUntil == null
-            ? const d.Value.absent()
-            : d.Value(alertUntil),
+        alertUntil: d.Value.absentIfNull(alertUntil),
         isActive: d.Value(isActive ? 1 : 0),
       ),
     );
@@ -46,13 +44,9 @@ class NotesRepository {
     return dao.updateById(
       id,
       BookingNotesCompanion(
-        noteText: noteText == null ? const d.Value.absent() : d.Value(noteText),
-        alertType: alertType == null
-            ? const d.Value.absent()
-            : d.Value(alertType),
-        alertUntil: alertUntil == null
-            ? const d.Value.absent()
-            : d.Value(alertUntil),
+        noteText: d.Value.absentIfNull(noteText),
+        alertType: d.Value.absentIfNull(alertType),
+        alertUntil: d.Value.absentIfNull(alertUntil),
         isActive: isActive == null
             ? const d.Value.absent()
             : d.Value(isActive ? 1 : 0),

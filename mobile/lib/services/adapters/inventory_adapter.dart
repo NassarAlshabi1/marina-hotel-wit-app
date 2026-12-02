@@ -119,13 +119,13 @@ class InventoryItemsAdapter
   Map<String, dynamic> toJson(InventoryItem model, {required Source src}) {
     final snake = src != Source.appwrite;
     return {
-      _key(snake, 'id', 'id'): model.id,
+      _key(snake, 'id'): model.id,
       _key(snake, 'localUuid', 'local_uuid'): model.localUuid,
       _key(snake, 'serverId', 'server_id'): model.serverId,
-      _key(snake, 'name', 'name'): model.name,
-      _key(snake, 'unit', 'unit'): model.unit,
-      _key(snake, 'category', 'category'): model.category,
-      _key(snake, 'quantity', 'quantity'): model.quantity,
+      _key(snake, 'name'): model.name,
+      _key(snake, 'unit'): model.unit,
+      _key(snake, 'category'): model.category,
+      _key(snake, 'quantity'): model.quantity,
       _key(snake, 'minimumQuantity', 'minimum_quantity'): model.minimumQuantity,
       _key(snake, 'isActive', 'is_active'): model.isActive,
       _key(snake, 'createdAt', 'created_at'): model.createdAt,
@@ -138,8 +138,8 @@ class InventoryItemsAdapter
       _key(snake, 'createdAtEpoch', 'created_at_epoch'): model.createdAtEpoch,
       _key(snake, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _key(snake, 'version', 'version'): model.version,
-      _key(snake, 'origin', 'origin'): model.origin,
+      _key(snake, 'version'): model.version,
+      _key(snake, 'origin'): model.origin,
       _key(snake, 'vectorClock', 'vector_clock'): model.vectorClock,
       _key(snake, 'deviceId', 'device_id'): model.deviceId,
       _key(snake, 'syncTimestamp', 'sync_timestamp'): model.syncTimestamp,
@@ -296,15 +296,15 @@ class InventoryTransactionsAdapter
   }) {
     final snake = src != Source.appwrite;
     return {
-      _key(snake, 'id', 'id'): model.id,
+      _key(snake, 'id'): model.id,
       _key(snake, 'localUuid', 'local_uuid'): model.localUuid,
       _key(snake, 'serverId', 'server_id'): model.serverId,
       _key(snake, 'itemLocalUuid', 'item_local_uuid'): model.itemLocalUuid,
       _key(snake, 'itemId', 'item_id'): model.itemId,
       _key(snake, 'movementType', 'movement_type'): model.movementType,
-      _key(snake, 'quantity', 'quantity'): model.quantity,
+      _key(snake, 'quantity'): model.quantity,
       _key(snake, 'balanceAfter', 'balance_after'): model.balanceAfter,
-      _key(snake, 'note', 'note'): model.note,
+      _key(snake, 'note'): model.note,
       _key(snake, 'userId', 'user_id'): model.userId,
       _key(snake, 'userName', 'user_name'): model.userName,
       _key(snake, 'createdAt', 'created_at'): model.createdAt,
@@ -317,8 +317,8 @@ class InventoryTransactionsAdapter
       _key(snake, 'createdAtEpoch', 'created_at_epoch'): model.createdAtEpoch,
       _key(snake, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _key(snake, 'version', 'version'): model.version,
-      _key(snake, 'origin', 'origin'): model.origin,
+      _key(snake, 'version'): model.version,
+      _key(snake, 'origin'): model.origin,
       _key(snake, 'vectorClock', 'vector_clock'): model.vectorClock,
       _key(snake, 'deviceId', 'device_id'): model.deviceId,
       _key(snake, 'syncTimestamp', 'sync_timestamp'): model.syncTimestamp,
@@ -327,8 +327,8 @@ class InventoryTransactionsAdapter
   }
 }
 
-String _key(bool snake, String camel, String snakeName) =>
-    snake ? snakeName : camel;
+String _key(bool snake, String camel, [String? snakeName]) =>
+    snake ? (snakeName ?? camel) : camel;
 
 String? _string(Map<String, dynamic> json, String key) {
   final value = json[key];
@@ -360,7 +360,7 @@ d.Value<int> _valueInt(
   String? altKey,
 }) {
   final value = _int(json, key) ?? (altKey == null ? null : _int(json, altKey));
-  return value == null ? const d.Value.absent() : d.Value(value);
+  return d.Value.absentIfNull(value);
 }
 
 d.Value<String> _valueString(
@@ -370,5 +370,5 @@ d.Value<String> _valueString(
 }) {
   final value =
       _string(json, key) ?? (altKey == null ? null : _string(json, altKey));
-  return value == null ? const d.Value.absent() : d.Value(value);
+  return d.Value.absentIfNull(value);
 }

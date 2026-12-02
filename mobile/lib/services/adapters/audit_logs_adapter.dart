@@ -156,7 +156,7 @@ class AuditLogsAdapter extends EntityAdapter<AuditLog, AuditLogsCompanion> {
   @override
   Map<String, dynamic> toJson(AuditLog model, {required Source src}) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'operationType', 'operation_type'): model.operationType,
       _k(src, 'entityType', 'entity_type'): model.entityType,
@@ -169,7 +169,7 @@ class AuditLogsAdapter extends EntityAdapter<AuditLog, AuditLogsCompanion> {
       _k(src, 'deviceId', 'device_id'): model.deviceId,
       _k(src, 'ipAddress', 'ip_address'): model.ipAddress,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
-      _k(src, 'timestamp', 'timestamp'): model.timestamp,
+      _k(src, 'timestamp'): model.timestamp,
       _k(src, 'timestampIso', 'timestamp_iso'): model.timestampIso,
       _k(src, 'isFinancial', 'is_financial'): model.isFinancial,
       _k(src, 'amountImpact', 'amount_impact'): model.amountImpact,
@@ -189,7 +189,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -203,7 +203,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -217,7 +217,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -291,8 +291,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

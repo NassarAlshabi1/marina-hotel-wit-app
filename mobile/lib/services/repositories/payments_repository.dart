@@ -493,35 +493,19 @@ class PaymentsRepository {
         final updated = await dao.updateById(
           id,
           PaymentsCompanion(
-            bookingLocalId: bookingLocalId == null
-                ? const d.Value.absent()
-                : d.Value(bookingLocalId),
+            bookingLocalId: d.Value.absentIfNull(bookingLocalId),
             bookingUuidCache: targetBooking == null
                 ? const d.Value.absent()
                 : d.Value(targetBooking.localUuid),
-            serverBookingId: serverBookingId == null
-                ? const d.Value.absent()
-                : d.Value(serverBookingId),
-            roomNumber: roomNumber == null
-                ? const d.Value.absent()
-                : d.Value(roomNumber),
-            amount: amount == null ? const d.Value.absent() : d.Value(amount),
-            paymentDate: paymentDate == null
-                ? const d.Value.absent()
-                : d.Value(paymentDate),
-            notes: notes == null ? const d.Value.absent() : d.Value(notes),
-            paymentMethod: paymentMethod == null
-                ? const d.Value.absent()
-                : d.Value(paymentMethod),
-            revenueType: revenueType == null
-                ? const d.Value.absent()
-                : d.Value(revenueType),
-            hotelDayKey: hotelDayKey == null
-                ? const d.Value.absent()
-                : d.Value(hotelDayKey),
-            isPendingBalance: isPendingBalance == null
-                ? const d.Value.absent()
-                : d.Value(isPendingBalance),
+            serverBookingId: d.Value.absentIfNull(serverBookingId),
+            roomNumber: d.Value.absentIfNull(roomNumber),
+            amount: d.Value.absentIfNull(amount),
+            paymentDate: d.Value.absentIfNull(paymentDate),
+            notes: d.Value.absentIfNull(notes),
+            paymentMethod: d.Value.absentIfNull(paymentMethod),
+            revenueType: d.Value.absentIfNull(revenueType),
+            hotelDayKey: d.Value.absentIfNull(hotelDayKey),
+            isPendingBalance: d.Value.absentIfNull(isPendingBalance),
           ),
         );
         if (updated > 0) {

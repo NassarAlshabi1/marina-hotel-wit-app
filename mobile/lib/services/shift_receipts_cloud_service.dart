@@ -121,7 +121,7 @@ class ShiftReceiptsCloudService {
             _value(data, 'receivedByUserId', 'received_by_user_id'),
           )?.toInt() ??
           0;
-      final amount = _asNum(_value(data, 'amount', 'amount'))?.toDouble() ?? 0;
+      final amount = _asNum(_value(data, 'amount'))?.toDouble() ?? 0;
 
       // مفتاح التجميع مطابق لـ GROUP BY المحلي: مستخدم واحد = سطر واحد
       // بغضّ النظر عن عدد جلساته في اليوم الفندقي.
@@ -152,9 +152,9 @@ class ShiftReceiptsCloudService {
 
   static dynamic _value(
     Map<String, dynamic> data,
-    String primary,
-    String alternate,
-  ) => data[primary] ?? data[alternate];
+    String primary, [
+    String? alternate,
+  ]) => data[primary] ?? data[alternate ?? primary];
 
   static num? _asNum(dynamic value) {
     if (value is num) return value;

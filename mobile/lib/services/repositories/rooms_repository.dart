@@ -73,12 +73,10 @@ class RoomsRepository {
       final result = await dao.updateById(
         id,
         RoomsCompanion(
-          type: type == null ? const d.Value.absent() : d.Value(type),
-          price: price == null ? const d.Value.absent() : d.Value(price),
-          status: status == null ? const d.Value.absent() : d.Value(status),
-          imageUrl: imageUrl == null
-              ? const d.Value.absent()
-              : d.Value(imageUrl),
+          type: d.Value.absentIfNull(type),
+          price: d.Value.absentIfNull(price),
+          status: d.Value.absentIfNull(status),
+          imageUrl: d.Value.absentIfNull(imageUrl),
         ),
       );
       if (result > 0) {
@@ -116,12 +114,10 @@ class RoomsRepository {
       final result = await dao.updateByNumber(
         roomNumber,
         RoomsCompanion(
-          type: type == null ? const d.Value.absent() : d.Value(type),
-          price: price == null ? const d.Value.absent() : d.Value(price),
-          status: status == null ? const d.Value.absent() : d.Value(status),
-          imageUrl: imageUrl == null
-              ? const d.Value.absent()
-              : d.Value(imageUrl),
+          type: d.Value.absentIfNull(type),
+          price: d.Value.absentIfNull(price),
+          status: d.Value.absentIfNull(status),
+          imageUrl: d.Value.absentIfNull(imageUrl),
         ),
         originIsServer: originIsServer,
       );

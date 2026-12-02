@@ -204,7 +204,7 @@ class BookingPriceAdjustmentsAdapter
     required Source src,
   }) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'bookingLocalUuid', 'booking_local_uuid'): model.bookingLocalUuid,
@@ -212,8 +212,7 @@ class BookingPriceAdjustmentsAdapter
       _k(src, 'roomNumber', 'room_number'): model.roomNumber,
       _k(src, 'adjustmentType', 'adjustment_type'): model.adjustmentType,
       _k(src, 'adjustmentMode', 'adjustment_mode'): model.adjustmentMode,
-      _k(src, 'amount', 'amount'):
-          model.amount, // ✅ Appwrite: double (fixed 2026-07-26)
+      _k(src, 'amount'): model.amount, // ✅ Appwrite: double (fixed 2026-07-26)
       // ✅ amount أُضيف إلى Appwrite Cloud (2026-05-15)
       _k(src, 'effectiveHotelDay', 'effective_hotel_day'):
           model.effectiveHotelDay,
@@ -223,7 +222,7 @@ class BookingPriceAdjustmentsAdapter
       _k(src, 'appliedDate', 'applied_date'): model.effectiveHotelDay,
       _k(src, 'endHotelDay', 'end_hotel_day'): model.endHotelDay,
       _k(src, 'isActive', 'is_active'): model.isActive,
-      _k(src, 'reason', 'reason'): model.reason,
+      _k(src, 'reason'): model.reason,
       _k(src, 'appliedBy', 'applied_by'): model.appliedBy,
       _k(src, 'cancelledAt', 'cancelled_at'): model.cancelledAt,
       _k(src, 'cancelledBy', 'cancelled_by'): model.cancelledBy,
@@ -237,8 +236,8 @@ class BookingPriceAdjustmentsAdapter
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
@@ -257,7 +256,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -271,7 +270,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -285,7 +284,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -299,7 +298,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -390,8 +389,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

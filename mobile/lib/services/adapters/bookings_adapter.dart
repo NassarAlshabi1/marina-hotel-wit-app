@@ -267,7 +267,7 @@ class BookingsAdapter extends EntityAdapter<Booking, BookingsCompanion> {
   @override
   Map<String, dynamic> toJson(Booking model, {required Source src}) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'serverBookingId', 'booking_id'): model.serverBookingId,
@@ -286,9 +286,9 @@ class BookingsAdapter extends EntityAdapter<Booking, BookingsCompanion> {
       _k(src, 'checkinDate', 'checkin_date'): model.checkinDate,
       _k(src, 'checkoutDate', 'checkout_date'): model.checkoutDate,
       _k(src, 'actualCheckout', 'actual_checkout'): model.actualCheckout,
-      _k(src, 'status', 'status'): model.status,
-      _k(src, 'notes', 'notes'): model.notes,
-      _k(src, 'discount', 'discount'): model.discount,
+      _k(src, 'status'): model.status,
+      _k(src, 'notes'): model.notes,
+      _k(src, 'discount'): model.discount,
       _k(src, 'discountType', 'discount_type'): model.discountType,
       _k(src, 'discountStartDate', 'discount_start_date'):
           model.discountStartDate,
@@ -318,8 +318,8 @@ class BookingsAdapter extends EntityAdapter<Booking, BookingsCompanion> {
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
@@ -338,7 +338,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -352,7 +352,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -366,7 +366,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -380,7 +380,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {

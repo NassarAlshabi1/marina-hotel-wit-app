@@ -275,10 +275,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// تحديث serverBookingId لحجز موجود
-  Future<int> updateServerBookingId(
-    String localUuid,
-    int serverBookingId,
-  ) {
+  Future<int> updateServerBookingId(String localUuid, int serverBookingId) {
     return (update(bookings)..where((t) => t.localUuid.equals(localUuid)))
         .write(BookingsCompanion(serverBookingId: Value(serverBookingId)));
   }

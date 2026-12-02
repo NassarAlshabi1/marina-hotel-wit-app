@@ -136,26 +136,28 @@ class SyncErrorRecovery {
 
     // fallback: مطابقة نصية للأنواع غير AppwriteException
     final message = exception.toString().toLowerCase();
-    if (message.contains('network') ||
-        message.contains('connection') ||
-        message.contains('timeout')) {
+    if (_containsAny(message, const ['network', 'connection', 'timeout'])) {
       return ErrorSeverity.low;
     }
-    if (message.contains('conflict') || message.contains('version')) {
+    if (_containsAny(message, const ['conflict', 'version'])) {
       return ErrorSeverity.medium;
     }
-    if (message.contains('permission') ||
-        message.contains('unauthorized') ||
-        message.contains('forbidden')) {
+    if (_containsAny(message, const [
+      'permission',
+      'unauthorized',
+      'forbidden',
+    ])) {
       return ErrorSeverity.high;
     }
-    if (message.contains('corrupt') ||
-        message.contains('integrity') ||
-        message.contains('fatal')) {
+    if (_containsAny(message, const ['corrupt', 'integrity', 'fatal'])) {
       return ErrorSeverity.critical;
     }
     return ErrorSeverity.medium;
   }
+
+  /// هل تحتوي الرسالة على أي من الكلمات المفتاحية؟
+  bool _containsAny(String message, List<String> keywords) =>
+      keywords.any(message.contains);
 
   // ✅ P1-10 fix: قابلية إعادة المحاولة عبر AppwriteException.code
   bool _isRetriable(dynamic exception) {

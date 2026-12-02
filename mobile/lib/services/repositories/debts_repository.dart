@@ -118,42 +118,22 @@ class DebtsRepository {
       final result = await dao.updateById(
         id,
         DebtsCompanion(
-          bookingLocalId: bookingLocalId == null
-              ? const d.Value.absent()
-              : d.Value(bookingLocalId),
-          guestName: guestName == null
-              ? const d.Value.absent()
-              : d.Value(guestName),
-          checkinDate: checkinDate == null
-              ? const d.Value.absent()
-              : d.Value(checkinDate),
-          checkoutDate: checkoutDate == null
-              ? const d.Value.absent()
-              : d.Value(checkoutDate),
-          dateRecorded: dateRecorded == null
-              ? const d.Value.absent()
-              : d.Value(dateRecorded),
-          debtReason: debtReason == null
-              ? const d.Value.absent()
-              : d.Value(debtReason),
-          totalAmount: totalAmount == null
-              ? const d.Value.absent()
-              : d.Value(totalAmount),
-          paidAmount: paidAmount == null
-              ? const d.Value.absent()
-              : d.Value(paidAmount),
+          bookingLocalId: d.Value.absentIfNull(bookingLocalId),
+          guestName: d.Value.absentIfNull(guestName),
+          checkinDate: d.Value.absentIfNull(checkinDate),
+          checkoutDate: d.Value.absentIfNull(checkoutDate),
+          dateRecorded: d.Value.absentIfNull(dateRecorded),
+          debtReason: d.Value.absentIfNull(debtReason),
+          totalAmount: d.Value.absentIfNull(totalAmount),
+          paidAmount: d.Value.absentIfNull(paidAmount),
           remainingAmount: d.Value(remaining),
-          paymentDate: paymentDate == null
-              ? const d.Value.absent()
-              : d.Value(paymentDate),
+          paymentDate: d.Value.absentIfNull(paymentDate),
           isSettled: isSettled == null
               ? d.Value(shouldSettle ? 1 : 0)
               : d.Value(isSettled),
-          pledge: pledge == null ? const d.Value.absent() : d.Value(pledge),
-          pledgeType: pledgeType == null
-              ? const d.Value.absent()
-              : d.Value(pledgeType),
-          note: note == null ? const d.Value.absent() : d.Value(note),
+          pledge: d.Value.absentIfNull(pledge),
+          pledgeType: d.Value.absentIfNull(pledgeType),
+          note: d.Value.absentIfNull(note),
         ),
       );
       if (result > 0) {

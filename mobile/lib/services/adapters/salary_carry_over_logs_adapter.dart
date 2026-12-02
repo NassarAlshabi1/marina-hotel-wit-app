@@ -162,17 +162,17 @@ class SalaryCarryOverLogsAdapter
   @override
   Map<String, dynamic> toJson(SalaryCarryOverLog model, {required Source src}) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'employeeId', 'employee_id'): model.employeeId,
       _k(src, 'employeeUuid', 'employee_uuid'): model.employeeUuid,
-      _k(src, 'amount', 'amount'): model.amount,
+      _k(src, 'amount'): model.amount,
       _k(src, 'previousCycleStart', 'previous_cycle_start'):
           model.previousCycleStart,
       _k(src, 'previousCycleEnd', 'previous_cycle_end'): model.previousCycleEnd,
       _k(src, 'newCycleStart', 'new_cycle_start'): model.newCycleStart,
       _k(src, 'newCycleEnd', 'new_cycle_end'): model.newCycleEnd,
-      _k(src, 'reason', 'reason'): model.reason,
+      _k(src, 'reason'): model.reason,
       // ✅ (2026-11-25) حقول كانت منسية — انظر fromJson أعلاه.
       _k(src, 'carryDate', 'carry_date'): model.carryDate,
       _k(src, 'performedBy', 'performed_by'): model.performedBy,
@@ -189,8 +189,8 @@ class SalaryCarryOverLogsAdapter
       _k(src, 'deletedAtIso', 'deleted_at_iso'): model.deletedAtIso,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
@@ -233,7 +233,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -247,7 +247,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _asInt(Map<String, dynamic> json, String key, Source src) {
@@ -283,8 +283,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   final buf = StringBuffer();

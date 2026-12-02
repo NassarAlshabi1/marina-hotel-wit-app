@@ -453,10 +453,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// حذف مستخدم سحابي
-  Future<bool> deleteCloudUser({
-    required String docId,
-    String? username,
-  }) {
+  Future<bool> deleteCloudUser({required String docId, String? username}) {
     _requireAdmin();
     if (username != null && username == state.currentUser?.username) {
       throw StateError('لا يمكن حذف الحساب المستخدم حالياً');

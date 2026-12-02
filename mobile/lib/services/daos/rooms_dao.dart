@@ -68,10 +68,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     rooms,
   )..where((t) => t.roomNumber.equals(roomNumber))).watchSingleOrNull();
 
-  Future<String> insertOne(
-    RoomsCompanion data, {
-    bool originIsServer = false,
-  }) {
+  Future<String> insertOne(RoomsCompanion data, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uu = data.localUuid.present ? data.localUuid.value : IdGen.uuid();
@@ -175,10 +172,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  Future<int> softDelete(
-    String roomNumber, {
-    bool originIsServer = false,
-  }) {
+  Future<int> softDelete(String roomNumber, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getByNumber(roomNumber);

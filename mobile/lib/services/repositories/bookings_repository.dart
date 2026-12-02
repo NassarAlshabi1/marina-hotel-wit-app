@@ -94,9 +94,7 @@ class BookingsRepository {
             status: d.Value(status),
             notes: d.Value(notes),
             expectedNights: d.Value(expectedNights),
-            calculatedNights: calculatedNights == null
-                ? const d.Value.absent()
-                : d.Value(calculatedNights),
+            calculatedNights: d.Value.absentIfNull(calculatedNights),
             discount: d.Value(discount),
             discountType: d.Value(discountType),
             discountStartDate: d.Value(discountStartDate),
@@ -198,62 +196,26 @@ class BookingsRepository {
         final updated = await dao.updateById(
           id,
           BookingsCompanion(
-            roomNumber: roomNumber == null
-                ? const d.Value.absent()
-                : d.Value(roomNumber),
-            guestName: guestName == null
-                ? const d.Value.absent()
-                : d.Value(guestName),
-            guestPhone: guestPhone == null
-                ? const d.Value.absent()
-                : d.Value(guestPhone),
-            guestIdType: guestIdType == null
-                ? const d.Value.absent()
-                : d.Value(guestIdType),
-            guestIdNumber: guestIdNumber == null
-                ? const d.Value.absent()
-                : d.Value(guestIdNumber),
-            guestIdIssueDate: guestIdIssueDate == null
-                ? const d.Value.absent()
-                : d.Value(guestIdIssueDate),
-            guestIdIssuePlace: guestIdIssuePlace == null
-                ? const d.Value.absent()
-                : d.Value(guestIdIssuePlace),
-            guestNationality: guestNationality == null
-                ? const d.Value.absent()
-                : d.Value(guestNationality),
-            guestEmail: guestEmail == null
-                ? const d.Value.absent()
-                : d.Value(guestEmail),
-            guestAddress: guestAddress == null
-                ? const d.Value.absent()
-                : d.Value(guestAddress),
-            checkinDate: checkinDate == null
-                ? const d.Value.absent()
-                : d.Value(checkinDate),
-            checkoutDate: checkoutDate == null
-                ? const d.Value.absent()
-                : d.Value(checkoutDate),
-            actualCheckout: actualCheckout == null
-                ? const d.Value.absent()
-                : d.Value(actualCheckout),
-            status: status == null ? const d.Value.absent() : d.Value(status),
-            notes: notes == null ? const d.Value.absent() : d.Value(notes),
-            expectedNights: expectedNights == null
-                ? const d.Value.absent()
-                : d.Value(expectedNights),
-            calculatedNights: calculatedNights == null
-                ? const d.Value.absent()
-                : d.Value(calculatedNights),
-            discount: discount == null
-                ? const d.Value.absent()
-                : d.Value(discount),
-            discountType: discountType == null
-                ? const d.Value.absent()
-                : d.Value(discountType),
-            discountStartDate: discountStartDate == null
-                ? const d.Value.absent()
-                : d.Value(discountStartDate),
+            roomNumber: d.Value.absentIfNull(roomNumber),
+            guestName: d.Value.absentIfNull(guestName),
+            guestPhone: d.Value.absentIfNull(guestPhone),
+            guestIdType: d.Value.absentIfNull(guestIdType),
+            guestIdNumber: d.Value.absentIfNull(guestIdNumber),
+            guestIdIssueDate: d.Value.absentIfNull(guestIdIssueDate),
+            guestIdIssuePlace: d.Value.absentIfNull(guestIdIssuePlace),
+            guestNationality: d.Value.absentIfNull(guestNationality),
+            guestEmail: d.Value.absentIfNull(guestEmail),
+            guestAddress: d.Value.absentIfNull(guestAddress),
+            checkinDate: d.Value.absentIfNull(checkinDate),
+            checkoutDate: d.Value.absentIfNull(checkoutDate),
+            actualCheckout: d.Value.absentIfNull(actualCheckout),
+            status: d.Value.absentIfNull(status),
+            notes: d.Value.absentIfNull(notes),
+            expectedNights: d.Value.absentIfNull(expectedNights),
+            calculatedNights: d.Value.absentIfNull(calculatedNights),
+            discount: d.Value.absentIfNull(discount),
+            discountType: d.Value.absentIfNull(discountType),
+            discountStartDate: d.Value.absentIfNull(discountStartDate),
           ),
         );
         if (updated > 0) {

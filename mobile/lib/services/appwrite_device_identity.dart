@@ -25,7 +25,10 @@ class AppwriteDeviceIdentity {
     return normalized;
   }
 
-  static String? fromIds({required String? appwriteDeviceId, required String? localDeviceId}) {
+  static String? fromIds({
+    required String? appwriteDeviceId,
+    required String? localDeviceId,
+  }) {
     return normalize(appwriteDeviceId) ?? normalize(localDeviceId);
   }
 

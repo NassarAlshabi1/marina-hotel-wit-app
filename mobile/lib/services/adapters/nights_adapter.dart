@@ -108,9 +108,7 @@ class NightsAdapter
                 ? const d.Value.absent()
                 : _vInt(json, 'bookingLocalId', src, altKey: 'booking_local_id')
           : d.Value(refs.bookingLocalId!),
-      bookingUuidCache: refs.bookingUuidCache == null
-          ? const d.Value.absent()
-          : d.Value(refs.bookingUuidCache),
+      bookingUuidCache: d.Value.absentIfNull(refs.bookingUuidCache),
       hotelDayKey: _vStr(
         json,
         'hotelDayKey',
@@ -216,7 +214,7 @@ class NightsAdapter
   @override
   Map<String, dynamic> toJson(BookingNight model, {required Source src}) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'bookingLocalId', 'booking_local_id'): model.bookingLocalId,
@@ -225,11 +223,11 @@ class NightsAdapter
       _k(src, 'nightStart', 'night_start'): model.nightStart,
       _k(src, 'nightEnd', 'night_end'): model.nightEnd,
       _k(src, 'nightlyRate', 'nightly_rate'): model.nightlyRate,
-      _k(src, 'sequence', 'sequence'): model.sequence,
+      _k(src, 'sequence'): model.sequence,
       _k(src, 'isProcessedByAutoFix', 'is_processed_by_auto_fix'):
           model.isProcessedByAutoFix,
       _k(src, 'baseRate', 'base_rate'): model.baseRate,
-      _k(src, 'adjustment', 'adjustment'): model.adjustment,
+      _k(src, 'adjustment'): model.adjustment,
       _k(src, 'finalRate', 'final_rate'): model.finalRate,
       _k(src, 'appliedAdjustmentUuid', 'applied_adjustment_uuid'):
           model.appliedAdjustmentUuid,
@@ -248,8 +246,8 @@ class NightsAdapter
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
@@ -268,7 +266,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -282,7 +280,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -296,7 +294,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -310,7 +308,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -401,8 +399,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

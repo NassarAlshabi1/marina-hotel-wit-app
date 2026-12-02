@@ -79,28 +79,14 @@ class CashRepository {
         id,
         CashTransactionsCompanion(
           // ✅ استخدام Value.absent() بدلاً من Value(null) لمنع مسح الحقول
-          registerId: registerId == null
-              ? const d.Value.absent()
-              : d.Value(registerId),
-          transactionType: type == null
-              ? const d.Value.absent()
-              : d.Value(type),
-          amount: amount == null ? const d.Value.absent() : d.Value(amount),
-          referenceType: referenceType == null
-              ? const d.Value.absent()
-              : d.Value(referenceType),
-          referenceId: referenceId == null
-              ? const d.Value.absent()
-              : d.Value(referenceId),
-          description: description == null
-              ? const d.Value.absent()
-              : d.Value(description),
-          transactionTime: transactionTime == null
-              ? const d.Value.absent()
-              : d.Value(transactionTime),
-          createdBy: createdBy == null
-              ? const d.Value.absent()
-              : d.Value(createdBy),
+          registerId: d.Value.absentIfNull(registerId),
+          transactionType: d.Value.absentIfNull(type),
+          amount: d.Value.absentIfNull(amount),
+          referenceType: d.Value.absentIfNull(referenceType),
+          referenceId: d.Value.absentIfNull(referenceId),
+          description: d.Value.absentIfNull(description),
+          transactionTime: d.Value.absentIfNull(transactionTime),
+          createdBy: d.Value.absentIfNull(createdBy),
         ),
       );
     } catch (e, stack) {

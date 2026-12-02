@@ -688,7 +688,7 @@ class BookingPriceAdjustmentService {
       isActive: const Value(true),
       reason: Value(reason),
       appliedBy: Value(appliedBy),
-      appliedAt: appliedAt == null ? const Value.absent() : Value(appliedAt),
+      appliedAt: Value.absentIfNull(appliedAt),
       createdAt: Value(now),
       updatedAt: Value(now),
       lastModified: Value(now),
@@ -823,7 +823,7 @@ class BookingPriceAdjustmentService {
         updatedAt: Value(now),
         lastModified: Value(now),
         version: Value(adjustment.version + 1),
-        appliedBy: updatedBy == null ? const Value.absent() : Value(updatedBy),
+        appliedBy: Value.absentIfNull(updatedBy),
       );
       await (db.update(
         db.bookingPriceAdjustments,

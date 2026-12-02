@@ -763,9 +763,7 @@ class EnhancedBookingCalculationService {
           BookingNightsCompanion(
             deletedAt: d.Value(stamp),
             updatedAt: d.Value(stamp),
-            deviceId: deviceId == null
-                ? const d.Value.absent()
-                : d.Value(deviceId),
+            deviceId: d.Value.absentIfNull(deviceId),
             // lastModified يُحدَّث فقط عند التعديل المحلي (enqueueOutbox)
             lastModified: enqueueOutbox
                 ? d.Value(stamp)
@@ -819,9 +817,7 @@ class EnhancedBookingCalculationService {
                 updatedAtIso: d.Value(stampIso),
                 createdAtEpoch: d.Value(stamp),
                 lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
-                deviceId: deviceId == null
-                    ? const d.Value.absent()
-                    : d.Value(deviceId),
+                deviceId: d.Value.absentIfNull(deviceId),
                 origin: const d.Value('derived'),
                 bookingLocalId: d.Value(booking.id),
                 bookingUuidCache: d.Value(booking.localUuid),

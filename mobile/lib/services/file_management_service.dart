@@ -28,17 +28,17 @@ class FileManagementService {
       await csvFolder.create(recursive: true);
 
       // تصدير الجداول
-      await _exportTableToCSV(csvFolder, 'rooms', 'rooms');
-      await _exportTableToCSV(csvFolder, 'bookings', 'bookings');
-      await _exportTableToCSV(csvFolder, 'booking_notes', 'booking_notes');
-      await _exportTableToCSV(csvFolder, 'employees', 'employees');
-      await _exportTableToCSV(csvFolder, 'expenses', 'expenses');
+      await _exportTableToCSV(csvFolder, 'rooms');
+      await _exportTableToCSV(csvFolder, 'bookings');
+      await _exportTableToCSV(csvFolder, 'booking_notes');
+      await _exportTableToCSV(csvFolder, 'employees');
+      await _exportTableToCSV(csvFolder, 'expenses');
       await _exportTableToCSV(
         csvFolder,
         'cash_transactions',
         'cash_transactions',
       );
-      await _exportTableToCSV(csvFolder, 'payments', 'payments');
+      await _exportTableToCSV(csvFolder, 'payments');
 
       dlog(() => '✅ تم تصدير البيانات إلى: ${csvFolder.path}');
       return csvFolder.path;
@@ -320,20 +320,21 @@ class FileManagementService {
   /// تصدير جدول واحد إلى CSV
   Future<void> _exportTableToCSV(
     Directory csvFolder,
-    String tableName,
-    String tableKey,
-  ) async {
+    String tableName, [
+    String? tableKey,
+  ]) async {
+    final key = tableKey ?? tableName;
     try {
       // الحصول على البيانات من الخدمة
       final backupService = GoogleDriveBackupService();
       final backupData = await backupService.exportDatabaseToJson();
 
-      if (!backupData.containsKey(tableKey) || backupData[tableKey] is! List) {
+      if (!backupData.containsKey(key) || backupData[key] is! List) {
         dlog(() => '⚠️ لا توجد بيانات للجدول: $tableName');
         return;
       }
 
-      final tableData = backupData[tableKey] as List<dynamic>;
+      final tableData = backupData[key] as List<dynamic>;
       if (tableData.isEmpty) {
         dlog(() => '⚠️ الجدول $tableName فارغ');
         return;

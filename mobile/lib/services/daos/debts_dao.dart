@@ -81,10 +81,7 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
     return (select(debts)..where((t) => t.id.equals(id))).watchSingleOrNull();
   }
 
-  Future<int> insertOne(
-    DebtsCompanion data, {
-    bool originIsServer = false,
-  }) {
+  Future<int> insertOne(DebtsCompanion data, {bool originIsServer = false}) {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final uuid = data.localUuid.present ? data.localUuid.value : IdGen.uuid();

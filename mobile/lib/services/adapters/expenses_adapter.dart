@@ -243,14 +243,14 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
   @override
   Map<String, dynamic> toJson(Expense model, {required Source src}) {
     final map = <String, dynamic>{
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'expenseType', 'expense_type'): model.expenseType,
       _k(src, 'relatedId', 'related_id'): model.relatedId,
-      _k(src, 'description', 'description'): model.description,
-      _k(src, 'amount', 'amount'): model.amount,
-      _k(src, 'date', 'date'): model.date,
+      _k(src, 'description'): model.description,
+      _k(src, 'amount'): model.amount,
+      _k(src, 'date'): model.date,
       _k(src, 'cashTransactionId', 'cash_transaction_id'):
           model.cashTransactionId,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
@@ -267,8 +267,8 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'employeeUuid': model.employeeUuid,
@@ -321,7 +321,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -335,7 +335,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -349,7 +349,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -363,7 +363,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -459,8 +459,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
 // الاستدعاء الموحد عبر PayloadMapper.isSalaryExpenseType يمنع تباعد الكلمات
 // المفتاحية بين النسختين مستقبلًا — راجع payload_mapper.dart:821-834.
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

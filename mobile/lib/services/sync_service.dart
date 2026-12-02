@@ -507,9 +507,7 @@ class SyncService {
               local.id,
               BookingsCompanion(
                 serverBookingId: d.Value(sbid),
-                roomNumber: room == null
-                    ? const d.Value.absent()
-                    : d.Value(room),
+                roomNumber: d.Value.absentIfNull(room),
                 guestName: data['guest_name'] == null
                     ? const d.Value.absent()
                     : d.Value(data['guest_name'] as String),
@@ -942,12 +940,8 @@ class SyncService {
           db.bookingNights,
         )..where((t) => t.id.equals(existingId))).write(
           BookingNightsCompanion(
-            deletedAt: deletedAt == null
-                ? const d.Value.absent()
-                : d.Value(deletedAt),
-            deletedAtIso: deletedIso == null
-                ? const d.Value.absent()
-                : d.Value(deletedIso),
+            deletedAt: d.Value.absentIfNull(deletedAt),
+            deletedAtIso: d.Value.absentIfNull(deletedIso),
             updatedAt: d.Value(updatedAt),
             lastModified: d.Value(lastModified),
             updatedAtIso: d.Value(updatedIso),
@@ -1001,15 +995,11 @@ class SyncService {
       isProcessedByAutoFix: _boolValue(data['is_processed_by_auto_fix']),
       createdAt: d.Value(createdAt),
       updatedAt: d.Value(updatedAt),
-      deletedAt: deletedAt == null
-          ? const d.Value.absent()
-          : d.Value(deletedAt),
+      deletedAt: d.Value.absentIfNull(deletedAt),
       lastModified: d.Value(lastModified),
       createdAtIso: d.Value(createdIso),
       updatedAtIso: d.Value(updatedIso),
-      deletedAtIso: deletedIso == null
-          ? const d.Value.absent()
-          : d.Value(deletedIso),
+      deletedAtIso: d.Value.absentIfNull(deletedIso),
       createdAtEpoch: d.Value(createdEpoch),
       lastModifiedEpoch: d.Value(lastModifiedEpoch),
       version: _intValue(data['version']),
@@ -1090,12 +1080,8 @@ class SyncService {
           db.hotelDayLedger,
         )..where((t) => t.id.equals(existing.id))).write(
           HotelDayLedgerCompanion(
-            deletedAt: deletedAt != null
-                ? d.Value(deletedAt)
-                : const d.Value.absent(),
-            deletedAtIso: deletedIso != null
-                ? d.Value(deletedIso)
-                : const d.Value.absent(),
+            deletedAt: d.Value.absentIfNull(deletedAt),
+            deletedAtIso: d.Value.absentIfNull(deletedIso),
             updatedAt: d.Value(updatedAt),
             lastModified: d.Value(lastModified),
             updatedAtIso: d.Value(updatedIso),
@@ -1127,15 +1113,11 @@ class SyncService {
       status: d.Value(_asString(data['status']) ?? 'draft'),
       createdAt: d.Value(createdAt),
       updatedAt: d.Value(updatedAt),
-      deletedAt: deletedAt != null
-          ? d.Value(deletedAt)
-          : const d.Value.absent(),
+      deletedAt: d.Value.absentIfNull(deletedAt),
       lastModified: d.Value(lastModified),
       createdAtIso: d.Value(createdIso),
       updatedAtIso: d.Value(updatedIso),
-      deletedAtIso: deletedIso != null
-          ? d.Value(deletedIso)
-          : const d.Value.absent(),
+      deletedAtIso: d.Value.absentIfNull(deletedIso),
       createdAtEpoch: d.Value(createdEpoch),
       lastModifiedEpoch: d.Value(lastModifiedEpoch),
       version: _intValue(data['version']),
@@ -1269,17 +1251,17 @@ String _secondsToIso(int seconds) => DateTime.fromMillisecondsSinceEpoch(
 
 d.Value<int> _intValue(dynamic value) {
   final parsed = _asInt(value);
-  return parsed == null ? const d.Value.absent() : d.Value(parsed);
+  return d.Value.absentIfNull(parsed);
 }
 
 d.Value<double> _doubleValue(dynamic value) {
   final parsed = _asDouble(value);
-  return parsed == null ? const d.Value.absent() : d.Value(parsed);
+  return d.Value.absentIfNull(parsed);
 }
 
 d.Value<bool> _boolValue(dynamic value) {
   final parsed = _asBool(value);
-  return parsed == null ? const d.Value.absent() : d.Value(parsed);
+  return d.Value.absentIfNull(parsed);
 }
 
 final syncServiceProvider = Provider<SyncService>(

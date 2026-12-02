@@ -108,26 +108,18 @@ class EmployeesRepository {
       final result = await dao.updateById(
         id,
         EmployeesCompanion(
-          name: name == null ? const d.Value.absent() : d.Value(name),
+          name: d.Value.absentIfNull(name),
           basicSalary: (salary ?? basicSalary) == null
               ? const d.Value.absent()
               : d.Value((salary ?? basicSalary)!),
-          position: position == null
-              ? const d.Value.absent()
-              : d.Value(position),
-          phone: phone == null ? const d.Value.absent() : d.Value(phone),
-          hireDate: hireDate == null
-              ? const d.Value.absent()
-              : d.Value(hireDate),
+          position: d.Value.absentIfNull(position),
+          phone: d.Value.absentIfNull(phone),
+          hireDate: d.Value.absentIfNull(hireDate),
           status: status == null
               ? const d.Value.absent()
               : d.Value(_normalizeStatus(status)),
-          terminationDate: terminationDate == null
-              ? const d.Value.absent()
-              : d.Value(terminationDate),
-          terminationReason: terminationReason == null
-              ? const d.Value.absent()
-              : d.Value(terminationReason),
+          terminationDate: d.Value.absentIfNull(terminationDate),
+          terminationReason: d.Value.absentIfNull(terminationReason),
         ),
       );
       if (result > 0) {
@@ -169,22 +161,18 @@ class EmployeesRepository {
     final result = await dao.updateByLocalUuid(
       localUuid,
       EmployeesCompanion(
-        name: name == null ? const d.Value.absent() : d.Value(name),
+        name: d.Value.absentIfNull(name),
         basicSalary: (salary ?? basicSalary) == null
             ? const d.Value.absent()
             : d.Value((salary ?? basicSalary)!),
-        position: position == null ? const d.Value.absent() : d.Value(position),
-        phone: phone == null ? const d.Value.absent() : d.Value(phone),
-        hireDate: hireDate == null ? const d.Value.absent() : d.Value(hireDate),
+        position: d.Value.absentIfNull(position),
+        phone: d.Value.absentIfNull(phone),
+        hireDate: d.Value.absentIfNull(hireDate),
         status: status == null
             ? const d.Value.absent()
             : d.Value(_normalizeStatus(status)),
-        terminationDate: terminationDate == null
-            ? const d.Value.absent()
-            : d.Value(terminationDate),
-        terminationReason: terminationReason == null
-            ? const d.Value.absent()
-            : d.Value(terminationReason),
+        terminationDate: d.Value.absentIfNull(terminationDate),
+        terminationReason: d.Value.absentIfNull(terminationReason),
       ),
     );
     if (result > 0 && existing != null) {

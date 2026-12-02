@@ -1657,20 +1657,23 @@ class GeminiService {
         msg.contains('region')) {
       return 'خدمة Gemini غير متاحة في منطقتك حالياً.';
     } else if (e is FirebaseAIException) {
-      final firebaseMsg = e.message;
-      // e.message قد يكون null — فحص أمان
-      if (firebaseMsg.contains('SAFETY') || firebaseMsg.contains('blocked')) {
-        return 'تم حظر الرد لأسباب أمنية. حاول صياغة السؤال بشكل مختلف.';
-      } else if (firebaseMsg.contains('role') ||
-          firebaseMsg.contains('alternat')) {
-        return 'حدث خطأ في سجل المحادثة. تم مسح السجل — حاول مجدداً.';
-      } else if (firebaseMsg.contains('No content') ||
-          firebaseMsg.contains('empty')) {
-        return 'لم يتم توليد رد. حاول إعادة صياغة السؤال.';
-      }
-      return 'خطأ من خدمة AI: $firebaseMsg';
+      return _friendlyFirebaseMessage(e.message);
     }
     return 'حدث خطأ أثناء معالجة طلبك: $e';
+  }
+
+  /// رسالة صديقة لأخطاء Firebase AI حسب نص الخطأ.
+  String _friendlyFirebaseMessage(String firebaseMsg) {
+    if (firebaseMsg.contains('SAFETY') || firebaseMsg.contains('blocked')) {
+      return 'تم حظر الرد لأسباب أمنية. حاول صياغة السؤال بشكل مختلف.';
+    }
+    if (firebaseMsg.contains('role') || firebaseMsg.contains('alternat')) {
+      return 'حدث خطأ في سجل المحادثة. تم مسح السجل — حاول مجدداً.';
+    }
+    if (firebaseMsg.contains('No content') || firebaseMsg.contains('empty')) {
+      return 'لم يتم توليد رد. حاول إعادة صياغة السؤال.';
+    }
+    return 'خطأ من خدمة AI: $firebaseMsg';
   }
 
   /// إعادة محاولة تلقائية مع exponential backoff عند تجاوز حد الطلبات

@@ -45,9 +45,7 @@ class AppSessionManager {
             AppSessionsCompanion.insert(
               sessionUuid: _activeSessionUuid!,
               sessionStartIso: _sessionStart!.toIso8601String(),
-              deviceId: deviceId == null
-                  ? const Value.absent()
-                  : Value(deviceId),
+              deviceId: Value.absentIfNull(deviceId),
               durationSeconds: const Value(0),
             ),
           );
@@ -75,7 +73,7 @@ class AppSessionManager {
         AppSessionsCompanion(
           sessionEndIso: Value(end.toIso8601String()),
           durationSeconds: Value(durationSeconds),
-          deviceId: deviceId == null ? const Value.absent() : Value(deviceId),
+          deviceId: Value.absentIfNull(deviceId),
         ),
       );
     }

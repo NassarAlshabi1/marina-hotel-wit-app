@@ -161,9 +161,7 @@ class GuestInfosRepository {
                     governorate.isEmpty ? null : governorate,
                   ),
                   notes: d.Value(notes.isEmpty ? null : notes),
-                  entryDate: entryDate == null
-                      ? const d.Value.absent()
-                      : d.Value(entryDate),
+                  entryDate: d.Value.absentIfNull(entryDate),
                   updatedAt: d.Value(now),
                   lastModified: d.Value(now),
                   lastModifiedEpoch: d.Value(now),

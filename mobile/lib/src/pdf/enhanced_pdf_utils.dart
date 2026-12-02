@@ -8,11 +8,11 @@ class PdfColors {
   static const primary = PdfColor(0.706, 0.420, 0.0); // #b46b00
   static const secondary = PdfColor(0.85, 0.65, 0.13);
   static const accent = PdfColor(0.0, 0.48, 0.65);
-  static const textDark = PdfColor(0.15, 0.15, 0.15);
-  static const textLight = PdfColor(0.5, 0.5, 0.5);
-  static const textWhite = PdfColor(1.0, 1.0, 1.0);
-  static const backgroundLight = PdfColor(0.98, 0.98, 0.98);
-  static const backgroundCard = PdfColor(0.95, 0.95, 0.95);
+  static const textDark = PdfColorGrey(0.15);
+  static const textLight = PdfColorGrey(0.5);
+  static const textWhite = PdfColorGrey(1.0);
+  static const backgroundLight = PdfColorGrey(0.98);
+  static const backgroundCard = PdfColorGrey(0.95);
   static const success = PdfColor(0.0, 0.7, 0.3);
   static const warning = PdfColor(1.0, 0.6, 0.0);
   static const danger = PdfColor(0.9, 0.2, 0.2);

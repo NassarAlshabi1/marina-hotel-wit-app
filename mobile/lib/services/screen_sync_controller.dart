@@ -102,7 +102,8 @@ class ScreenSyncController {
 
     try {
       final connectivityResults =
-          await (_checkConnectivity?.call() ?? Connectivity().checkConnectivity());
+          await (_checkConnectivity?.call() ??
+              Connectivity().checkConnectivity());
       final hasConnection = connectivityResults.any(
         (r) => r != ConnectivityResult.none,
       );

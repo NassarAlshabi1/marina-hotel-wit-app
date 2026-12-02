@@ -215,10 +215,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
   }
 
   /// جلب المصروفات لتاريخ محدد
-  Future<List<Expense>> listByDate(
-    String date, {
-    bool includeDeleted = false,
-  }) {
+  Future<List<Expense>> listByDate(String date, {bool includeDeleted = false}) {
     final q = select(expenses);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());

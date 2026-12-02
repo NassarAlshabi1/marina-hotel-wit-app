@@ -164,10 +164,10 @@ class SalaryWithdrawalsAdapter
       // ترقيم المعرفات عبر الأجهزة (نفس عائلة employee_uuid). يُحل لاحقاً
       // في _syncSalaryWithdrawals إلى معرّف المصروف المحلي الصحيح.
       expenseUuid: _vUuid(json, 'expenseUuid', src, altKey: 'expense_uuid'),
-      reason: reasonVal == null ? const d.Value.absent() : d.Value(reasonVal),
+      reason: d.Value.absentIfNull(reasonVal),
       hotelDayKey: _vStr(json, 'hotelDayKey', src, altKey: 'hotel_day_key'),
-      withdrawalType: wt == null ? const d.Value.absent() : d.Value(wt),
-      description: desc == null ? const d.Value.absent() : d.Value(desc),
+      withdrawalType: d.Value.absentIfNull(wt),
+      description: d.Value.absentIfNull(desc),
       recorderName: recorderName != null && recorderName.isNotEmpty
           ? d.Value(recorderName)
           : const d.Value.absent(),
@@ -227,17 +227,17 @@ class SalaryWithdrawalsAdapter
         : model.withdrawDate;
 
     final map = <String, dynamic>{
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'employeeId', 'employee_id'): model.employeeId,
       _k(src, 'employeeUuid', 'employee_uuid'): model.employeeUuid,
-      _k(src, 'amount', 'amount'): model.amount.round(), // Appwrite: integer
+      _k(src, 'amount'): model.amount.round(), // Appwrite: integer
       _k(src, 'withdrawDate', 'withdraw_date'): effectiveWithdrawDate,
-      _k(src, 'reason', 'reason'): model.reason,
+      _k(src, 'reason'): model.reason,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
       _k(src, 'withdrawalType', 'withdrawal_type'): model.withdrawalType,
-      _k(src, 'description', 'description'): model.description,
+      _k(src, 'description'): model.description,
       _k(src, 'createdAt', 'created_at'): model.createdAt,
       _k(src, 'createdAtEpoch', 'created_at_epoch'): model.createdAtEpoch,
       _k(src, 'createdAtIso', 'created_at_iso'): model.createdAtIso,
@@ -248,8 +248,8 @@ class SalaryWithdrawalsAdapter
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
@@ -319,7 +319,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -333,7 +333,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -347,7 +347,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -418,8 +418,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

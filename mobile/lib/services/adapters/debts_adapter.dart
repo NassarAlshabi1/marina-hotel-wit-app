@@ -215,7 +215,7 @@ class DebtsAdapter extends EntityAdapter<Debt, DebtsCompanion> {
   @override
   Map<String, dynamic> toJson(Debt model, {required Source src}) {
     return {
-      _k(src, 'id', 'id'): model.id,
+      _k(src, 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'bookingLocalId', 'booking_local_id'): model.bookingLocalId,
@@ -233,9 +233,9 @@ class DebtsAdapter extends EntityAdapter<Debt, DebtsCompanion> {
           .round(),
       _k(src, 'paymentDate', 'payment_date'): model.paymentDate,
       _k(src, 'isSettled', 'is_settled'): model.isSettled,
-      _k(src, 'pledge', 'pledge'): model.pledge,
+      _k(src, 'pledge'): model.pledge,
       _k(src, 'pledgeType', 'pledge_type'): model.pledgeType,
-      _k(src, 'note', 'note'): model.note,
+      _k(src, 'note'): model.note,
       _k(src, 'debtUuid', 'debt_uuid'): model.debtUuid,
       _k(src, 'hotelDayOpened', 'hotel_day_opened'): model.hotelDayOpened,
       _k(src, 'hotelDayClosed', 'hotel_day_closed'): model.hotelDayClosed,
@@ -252,16 +252,16 @@ class DebtsAdapter extends EntityAdapter<Debt, DebtsCompanion> {
       _k(src, 'lastModified', 'last_modified'): model.lastModified,
       _k(src, 'lastModifiedEpoch', 'last_modified_epoch'):
           model.lastModifiedEpoch,
-      _k(src, 'version', 'version'): model.version,
-      _k(src, 'origin', 'origin'): model.origin,
+      _k(src, 'version'): model.version,
+      _k(src, 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
       // ✅ Wave 6 (2026-08-12): حقول إضافية لـ Drive sync (نفس حقول Appwrite Cloud).
       _k(src, 'bookingUuidCache', 'booking_uuid_cache'): model.bookingUuidCache,
       _k(src, 'debtorName', 'debtor_name'): model.debtorName,
-      _k(src, 'amount', 'amount'): model.amount,
-      _k(src, 'date', 'date'): model.date,
+      _k(src, 'amount'): model.amount,
+      _k(src, 'date'): model.date,
     };
   }
 }
@@ -277,7 +277,7 @@ d.Value<int> _vInt(
       _asInt(json, key, src) ??
       (altKey == null ? null : _asInt(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<String> _vStr(
@@ -291,7 +291,7 @@ d.Value<String> _vStr(
       _asString(json, key, src) ??
       (altKey == null ? null : _asString(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<double> _vDouble(
@@ -305,7 +305,7 @@ d.Value<double> _vDouble(
       _asDouble(json, key, src) ??
       (altKey == null ? null : _asDouble(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 d.Value<bool> _vBool(
@@ -319,7 +319,7 @@ d.Value<bool> _vBool(
       _asBool(json, key, src) ??
       (altKey == null ? null : _asBool(json, altKey, src)) ??
       fallback;
-  return v == null ? const d.Value.absent() : d.Value(v);
+  return d.Value.absentIfNull(v);
 }
 
 int? _epoch(Map<String, dynamic> json, String key, Source src) {
@@ -419,8 +419,8 @@ Object? _raw(Map<String, dynamic> json, String key, Source src) {
   return null;
 }
 
-String _k(Source src, String camel, String snake) =>
-    src == Source.drive ? snake : camel;
+String _k(Source src, String camel, [String? snake]) =>
+    src == Source.drive ? (snake ?? camel) : camel;
 
 String? _altKey(String camel, Source _) {
   // ✅ إصلاح: تحويل camelCase → snake_case لجميع المصادر بما فيها Drive

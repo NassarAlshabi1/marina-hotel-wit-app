@@ -328,7 +328,7 @@ class Receipt {
           decoration: pw.BoxDecoration(
             color: PdfColors.backgroundLight,
             borderRadius: pw.BorderRadius.circular(6),
-            border: pw.Border.all(color: const PdfColor(0.9, 0.9, 0.9)),
+            border: pw.Border.all(color: const PdfColorGrey(0.9)),
           ),
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -361,7 +361,7 @@ class Receipt {
           padding: const pw.EdgeInsets.all(12),
           decoration: pw.BoxDecoration(
             borderRadius: pw.BorderRadius.circular(8),
-            border: pw.Border.all(color: const PdfColor(0.88, 0.88, 0.88)),
+            border: pw.Border.all(color: const PdfColorGrey(0.88)),
           ),
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -590,10 +590,7 @@ class Receipt {
   pw.Widget _receiptDivider() {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 1),
-      child: pw.Divider(
-        color: const PdfColor(0.92, 0.92, 0.92),
-        thickness: 0.5,
-      ),
+      child: pw.Divider(color: const PdfColorGrey(0.92), thickness: 0.5),
     );
   }
 
@@ -861,7 +858,7 @@ class Invoice {
                   style: pw.TextStyle(
                     font: fonts.bold,
                     fontSize: 11,
-                    color: const PdfColor(1, 1, 1),
+                    color: const PdfColorGrey(1),
                   ),
                 ),
                 pw.SizedBox(width: 8),
@@ -905,7 +902,7 @@ class Invoice {
               width: 52,
               height: 52,
               decoration: pw.BoxDecoration(
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 borderRadius: pw.BorderRadius.circular(26),
               ),
               child: logo == null
@@ -932,7 +929,7 @@ class Invoice {
                     style: pw.TextStyle(
                       font: fonts.bold,
                       fontSize: 20,
-                      color: const PdfColor(1, 1, 1),
+                      color: const PdfColorGrey(1),
                     ),
                   ),
                   pw.SizedBox(height: 2),
@@ -973,7 +970,7 @@ class Invoice {
                     style: pw.TextStyle(
                       font: fonts.bold,
                       fontSize: 13,
-                      color: const PdfColor(1, 1, 1),
+                      color: const PdfColorGrey(1),
                     ),
                   ),
                 ),
@@ -1054,7 +1051,7 @@ class Invoice {
       width: double.infinity,
       padding: const pw.EdgeInsets.all(12),
       decoration: pw.BoxDecoration(
-        color: const PdfColor(1, 1, 1),
+        color: const PdfColorGrey(1),
         borderRadius: pw.BorderRadius.circular(8),
         border: pw.Border.all(color: _cBorder),
       ),
@@ -1073,7 +1070,7 @@ class Invoice {
               style: pw.TextStyle(
                 font: fonts.bold,
                 fontSize: 11,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
               ),
             ),
           ),
@@ -1167,7 +1164,7 @@ class Invoice {
                       style: pw.TextStyle(
                         font: fonts.bold,
                         fontSize: 10,
-                        color: const PdfColor(1, 1, 1),
+                        color: const PdfColorGrey(1),
                       ),
                       textAlign: pw.TextAlign.center,
                     ),
@@ -1244,42 +1241,42 @@ class Invoice {
                 fonts,
                 '#',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
               _tableCell(
                 fonts,
                 'التاريخ',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
               _tableCell(
                 fonts,
                 'طريقة الدفع',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
               _tableCell(
                 fonts,
                 'المرجع',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
               _tableCell(
                 fonts,
                 'المبلغ',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
               _tableCell(
                 fonts,
                 'الحالة',
                 bold: true,
-                color: const PdfColor(1, 1, 1),
+                color: const PdfColorGrey(1),
                 center: true,
               ),
             ],
@@ -1302,9 +1299,7 @@ class Invoice {
                 : p.status == PaymentStatus.pending
                 ? _cGold
                 : _cRed;
-            final rowColor = entry.key.isEven
-                ? const PdfColor(1, 1, 1)
-                : _cLight;
+            final rowColor = entry.key.isEven ? const PdfColorGrey(1) : _cLight;
 
             // ════════════════════════════════════════════════════════════
             //  بناء نص المرجع: يعتمد على طريقة الدفع

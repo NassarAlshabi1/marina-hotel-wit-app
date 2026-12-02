@@ -60,7 +60,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
         createdAtIso: Value(DateTime.now().toIso8601String()),
         updatedAt: Value(now),
         lastModified: Value(now),
-        expiresAt: expiresAt == null ? const Value.absent() : Value(expiresAt),
+        expiresAt: Value.absentIfNull(expiresAt),
         isRead: const Value(0),
         createdBy: const Value('user'),
         localUuid: Value(uuid),
@@ -118,11 +118,11 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
           ? Value(serverLastModified)
           : Value(now);
       final companion = ShiftNotesCompanion(
-        title: title == null ? const Value.absent() : Value(title),
-        content: content == null ? const Value.absent() : Value(content),
-        priority: priority == null ? const Value.absent() : Value(priority),
-        shiftType: shiftType == null ? const Value.absent() : Value(shiftType),
-        expiresAt: expiresAt == null ? const Value.absent() : Value(expiresAt),
+        title: Value.absentIfNull(title),
+        content: Value.absentIfNull(content),
+        priority: Value.absentIfNull(priority),
+        shiftType: Value.absentIfNull(shiftType),
+        expiresAt: Value.absentIfNull(expiresAt),
         updatedAt: Value(now),
         lastModified: effectiveLastModified,
         version: Value(existing.version + 1),

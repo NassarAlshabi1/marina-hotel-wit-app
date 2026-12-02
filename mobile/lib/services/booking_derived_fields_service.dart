@@ -241,12 +241,8 @@ class BookingDerivedFieldsService {
         remainingBalanceCached: d.Value(remainingBalance.toDouble()),
         isFullyPaid: d.Value(remainingBalance <= 0),
         needsCheckoutReview: d.Value(remainingBalance > 0),
-        totalNightsCached: totalNights == null
-            ? const d.Value.absent()
-            : d.Value(totalNights),
-        calculatedNights: totalNights == null
-            ? const d.Value.absent()
-            : d.Value(totalNights),
+        totalNightsCached: d.Value.absentIfNull(totalNights),
+        calculatedNights: d.Value.absentIfNull(totalNights),
         updatedAt: d.Value(stamp),
         updatedAtIso: d.Value(stampIso),
       ),
