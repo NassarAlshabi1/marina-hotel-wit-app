@@ -347,6 +347,9 @@ class AppwriteSyncManager {
   Timer? _cleanupTimer;
   Timer? _stuckRecoveryTimer;
   Future<bool>? _foregroundPullInFlight;
+  Future<void>? _initializationFuture;
+  Future<void>? _initialSeedFuture;
+  bool _isInitialized = false;
   double get _initialBatchSize =>
       (SyncPerformanceOptimizer.instance
                   .getCurrentPerformanceSettings()['batchSize']
@@ -380,7 +383,12 @@ class AppwriteSyncManager {
   Stream<SyncStatus> get syncStatusStream => _syncController.stream;
 
   /// تهيئة المزامنة
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    if (_isInitialized) return Future<void>.value();
+    return _initializationFuture ??= _initializeOnce();
+  }
+
+  Future<void> _initializeOnce() async {
     try {
       await appwriteService.initialize();
       await _loadSettings();
@@ -449,8 +457,10 @@ class AppwriteSyncManager {
         );
       }
 
-      // رفع البيانات الحالية مرة واحدة (للبيانات التي أُنشئت قبل تفعيل Outbox)
-      unawaited(_runInitialSeedIfNeeded());
+      // رفع البيانات الحالية مرة واحدة (للبيانات التي أُنشئت قبل تفعيل Outbox).
+      // نخزن الـFuture حتى ينتظرها السحب الأولي، ولا يتكرر إطلاقها مع initialize.
+      _initialSeedFuture ??= _runInitialSeedIfNeeded();
+      _isInitialized = true;
 
       _logger.info('Sync manager initialized', tag: 'SYNC');
     } catch (e, stackTrace) {
@@ -465,6 +475,8 @@ class AppwriteSyncManager {
         error: e,
         stackTrace: stackTrace,
       );
+    } finally {
+      _initializationFuture = null;
     }
   }
 
@@ -7823,8 +7835,21 @@ class AppwriteSyncManager {
   /// ✅ إصلاح: لم نعد نعطل FK — ترتيب السحب يضمن وجود الآباء قبل الأبناء
   /// ونمط التأجيل/إعادة المحاولة يعالج الحالات الاستثنائية
   Future<bool> pullAllDataWithDisabledFK() async {
+    await initialize();
+    final seedFuture = _initialSeedFuture;
+    if (seedFuture != null) await seedFuture;
+
+    // انتظر الدورة الجارية بدلاً من رفض أول سحب للتثبيت فوراً.
+    final waitDeadline = DateTime.now().add(const Duration(minutes: 10));
+    while (_currentStatus == SyncStatus.syncing &&
+        DateTime.now().isBefore(waitDeadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
     if (_currentStatus == SyncStatus.syncing) {
-      _logger.warning('⏸️ تخطي السحب - المزامنة جارية', tag: 'SYNC');
+      _logger.warning(
+        '⏸️ تخطي السحب الأولي - المزامنة الأخرى ما زالت جارية بعد 10 دقائق',
+        tag: 'SYNC',
+      );
       return false;
     }
 

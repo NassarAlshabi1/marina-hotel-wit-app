@@ -166,17 +166,6 @@ class _GoogleDriveLoginScreenState
 
   Future<void> _pullAppwriteInBackground(AppwriteSyncManager manager) async {
     try {
-      await manager.initialize();
-      // قد تكون هناك دورة بدأت من مسار آخر؛ لا ندع تزامنها يمنع سحب التثبيت.
-      final waitDeadline = DateTime.now().add(const Duration(minutes: 10));
-      while (manager.isSyncing && DateTime.now().isBefore(waitDeadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-      }
-      if (manager.isSyncing) {
-        dlog('⚠️ Appwrite pull deferred: another sync is still active');
-        return;
-      }
-      // نقاط التحقق تحفظ التقدم وتسمح باستكمال السحب الكامل إذا انقطع.
       final completed = await manager.pullAllDataWithDisabledFK();
       if (!completed) {
         dlog(

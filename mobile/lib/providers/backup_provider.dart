@@ -298,7 +298,7 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         await prefs.setBool(_driveLoginSkippedKey, false);
       }
       final driveLoginSkipped =
-          account == null && (prefs.getBool(_driveLoginSkippedKey) ?? false);
+          account == null && skipPref;
       final gdSyncEnabled = prefs.getBool('google_drive_sync_enabled') ?? false;
 
       state = state.copyWith(
