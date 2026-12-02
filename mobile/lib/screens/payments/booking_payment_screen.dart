@@ -954,12 +954,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             const SizedBox(height: 8),
 
             // نموذج إضافة الدفعة
-            _buildPaymentForm(
-              summary,
-              nights: nights,
-              remainingAmount: remainingAmount,
-              roomRate: roomRate,
-            ),
+            _buildPaymentForm(summary, remainingAmount: remainingAmount),
           ],
         ),
       ),
@@ -968,9 +963,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   Widget _buildPaymentForm(
     BookingPaymentSummary summary, {
-    List<db.BookingNight> nights = const [],
     double remainingAmount = 0,
-    double roomRate = 0,
   }) {
     final remaining = summary.remainingAmount.round().abs();
     return Column(
@@ -1835,7 +1828,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           // سعر الليلة لكامل ليالي الحجز (بلا أي تغيير في المدة).
           // ══════════════════════════════════════════════════════════
           final preview = await _promptNegotiatedRateIncrease(
-            surplus: surplus,
             totals: totals,
             amount: amount,
           );
@@ -2183,7 +2175,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// الجديد وعدد الليالي وإجمالي الإقامة بعد التعديل والمتبقي بعد
   /// الدفعة — كله قبل التأكيد. يعيد null عند الإلغاء أو الرفض.
   Future<_NegotiatedRatePreview?> _promptNegotiatedRateIncrease({
-    required double surplus,
     required _PaymentTotals totals,
     required double amount,
   }) async {

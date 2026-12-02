@@ -137,7 +137,6 @@ class _IncomeExpenseReportScreenState
         db,
         fromHotelDay: fromHotelDay,
         toHotelDay: toHotelDay,
-        linkedExpenseIds: expenses.map((e) => e.id).toSet(),
         readExpenses: expenses,
       );
 
@@ -346,7 +345,6 @@ class _IncomeExpenseReportScreenState
     AppDatabase db, {
     required String fromHotelDay,
     required String toHotelDay,
-    required Set<int> linkedExpenseIds,
     List<Expense> readExpenses = const [],
   }) async {
     final rows = <Map<String, dynamic>>[];
