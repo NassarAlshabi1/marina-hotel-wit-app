@@ -275,7 +275,7 @@ jobs:
             echo "Flutter found, running quality checks..."
             flutter analyze --fatal-infos --fatal-warnings . || echo "Analysis failed"
             flutter lint || echo "Linting failed"
-            flutter format --set-exit-if-changed . || echo "Formatting check failed"
+            dart format --set-exit-if-changed . || echo "Formatting check failed"
           else
             echo "Flutter not available, skipping quality checks"
           fi

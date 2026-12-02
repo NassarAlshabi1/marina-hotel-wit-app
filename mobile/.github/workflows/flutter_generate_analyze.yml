@@ -62,7 +62,7 @@ jobs:
         run: flutter analyze .
       
       - name: Check Code Formatting
-        run: flutter format --set-exit-if-changed .
+        run: dart format --set-exit-if-changed .
       
       - name: Run Linter
         run: flutter analyze .
@@ -118,7 +118,7 @@ jobs:
         run: flutter analyze .
       
       - name: Check Code Formatting
-        run: flutter format --set-exit-if-changed .
+        run: dart format --set-exit-if-changed .
       
       - name: Run Linter
         run: flutter analyze .
