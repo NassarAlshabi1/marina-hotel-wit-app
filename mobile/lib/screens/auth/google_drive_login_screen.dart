@@ -98,6 +98,7 @@ class _GoogleDriveLoginScreenState
   }
 
   Future<void> _handleSkip() async {
+    final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => Directionality(
@@ -139,6 +140,7 @@ class _GoogleDriveLoginScreenState
       ),
     );
 
+    if (!mounted) return;
     if (!(confirmed ?? false) || _isSkipping) return;
 
     setState(() {
@@ -147,7 +149,6 @@ class _GoogleDriveLoginScreenState
     });
     try {
       final manager = ref.read(appwrite.appwriteSyncManagerProvider);
-      final messenger = ScaffoldMessenger.of(context);
       _showAppwritePullSnackBar(
         messenger,
         message:
