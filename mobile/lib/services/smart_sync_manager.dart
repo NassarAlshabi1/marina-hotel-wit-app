@@ -731,10 +731,10 @@ class SmartSyncManager {
 
   Future<ConflictResolution> getConflictResolution() async {
     final prefs = await SharedPreferences.getInstance();
-    final value = prefs.getString(_prefsConflictResolutionKey) ?? 'remoteWins';
+    final value = prefs.getString(_prefsConflictResolutionKey) ?? 'newerWins';
     return ConflictResolution.values.firstWhere(
       (e) => e.name == value,
-      orElse: () => ConflictResolution.remoteWins,
+      orElse: () => ConflictResolution.newerWins,
     );
   }
 
