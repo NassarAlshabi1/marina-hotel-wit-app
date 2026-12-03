@@ -323,8 +323,7 @@ class PerformanceMonitor {
             PerfWarningType.memoryGrowth,
             'نمو الذاكرة: +${growthMB.toStringAsFixed(1)}MB خلال 30 ثانية',
             PerfSeverity.warning,
-            suggestion:
-                'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
+            suggestion: 'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
             metadata: {
               'growthMB': growthMB,
               'currentRssMB': currentRss / (1024 * 1024),
@@ -409,8 +408,7 @@ class PerformanceMonitor {
         PerfWarningType.highRebuildCount,
         'الـ widget "$widgetName" أُعيد بناؤه $count مرة',
         PerfSeverity.warning,
-        suggestion:
-            'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
+        suggestion: 'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
         metadata: {'widgetName': widgetName, 'count': count},
       );
     }
