@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../utils/id.dart';
+import '../utils/json_isolate.dart';
 import 'appwrite_service.dart';
 import 'permission_catalog.dart';
 import 'appwrite_sync_manager.dart';
@@ -154,8 +155,7 @@ class AuthLocalStore {
 
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
-      'password':
-          r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
+      'password': r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
       'user_type': 'admin',
       'full_name': 'مدير النظام',
       'id': 1,
@@ -191,7 +191,7 @@ class AuthLocalStore {
       return {};
     }
     try {
-      final decoded = jsonDecode(raw);
+      final decoded = await JsonIsolate.decodeAsMap(raw);
       if (decoded is Map) {
         return decoded.map((key, value) {
           if (value is Map) {
@@ -351,7 +351,7 @@ class AuthLocalStore {
     try {
       final raw = await _accountCache.read(_kCachedCloudAccounts);
       if (raw == null || raw.isEmpty) return {};
-      final decoded = jsonDecode(raw);
+      final decoded = await JsonIsolate.decodeAsMap(raw);
       if (decoded is! Map) return {};
       return decoded.map((key, value) {
         if (value is Map) {
@@ -424,7 +424,7 @@ class AuthLocalStore {
       // مستخدم سحابي — الصلاحيات من الحقل JSON
       try {
         final permsJson = account['permissions_json'] as String? ?? '[]';
-        final parsed = jsonDecode(permsJson);
+        final parsed = await JsonIsolate.decodeAsMap(permsJson);
         perms = (parsed as List).map((e) => e.toString()).toList();
       } catch (e, st) {
         AppLogger.warning(
@@ -653,7 +653,7 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
+        final decoded = await JsonIsolate.decodeAsMap(raw);
         if (decoded is Map) {
           final permissions = decoded.map(
             (key, value) => MapEntry(key.toString(), value),
@@ -975,7 +975,7 @@ class AuthLocalStore {
     final raw = prefs.getString(_kCurrentUser);
     if (raw == null || raw.isEmpty) return null;
     try {
-      final json = jsonDecode(raw);
+      final json = await JsonIsolate.decodeAsMap(raw);
       if (json is Map<String, dynamic>) return json;
       if (json is Map) {
         return json.map((key, value) => MapEntry(key.toString(), value));
@@ -1039,7 +1039,7 @@ class AuthLocalStore {
       final cloudAccount = cloudAccounts[username];
       if (cloudAccount != null) {
         final permsJson = cloudAccount['permissions_json'] as String? ?? '[]';
-        final parsed = jsonDecode(permsJson);
+        final parsed = await JsonIsolate.decodeAsMap(permsJson);
         if (parsed is List && parsed.isNotEmpty) {
           return parsed.map((e) => e.toString()).toList();
         }
@@ -1058,7 +1058,7 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw == null) return _fixedPermissions[username] ?? <String>[];
     try {
-      final map = jsonDecode(raw);
+      final map = await JsonIsolate.decodeAsMap(raw);
       if (map is Map) {
         final v = map[username];
         if (v is List) {
@@ -1083,7 +1083,7 @@ class AuthLocalStore {
     Map<String, dynamic> map = {};
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
+        final decoded = await JsonIsolate.decodeAsMap(raw);
         if (decoded is Map) {
           map = decoded.map((k, v) => MapEntry(k.toString(), v));
         }
@@ -1255,7 +1255,7 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
+        final decoded = await JsonIsolate.decodeAsMap(raw);
         if (decoded is Map) {
           for (final k in decoded.keys) {
             names.add(k.toString());
