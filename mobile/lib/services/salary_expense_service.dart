@@ -21,8 +21,8 @@ import 'package:drift/drift.dart' as d;
 
 import '../utils/debug_log.dart';
 import 'local_db.dart';
-import 'repositories/expenses_repository.dart';
-import 'repositories/salary_withdrawals_repository.dart';
+import '../repositories/expenses_repository.dart';
+import '../repositories/salary_withdrawals_repository.dart';
 import 'salary_expense_classifier.dart';
 
 /// مسودة عملية راتبية — تُبنى من الشاشة بعد التحقق من المدخلات.

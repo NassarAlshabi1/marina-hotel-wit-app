@@ -13,7 +13,7 @@ import 'appwrite_logger.dart';
 import 'delta_sync_service.dart';
 import 'google_drive_backup_service.dart';
 import 'local_db.dart';
-import 'repositories/rooms_repository.dart';
+import '../repositories/rooms_repository.dart';
 import 'sync_constants.dart';
 import 'sync_locks.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';

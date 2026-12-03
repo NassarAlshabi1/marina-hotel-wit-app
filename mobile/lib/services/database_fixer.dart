@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 import '../utils/expense_reason_matcher.dart';
 import 'local_db.dart';
-import 'repositories/expenses_repository.dart';
+import '../repositories/expenses_repository.dart';
 import 'sync/payload_mapper.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 

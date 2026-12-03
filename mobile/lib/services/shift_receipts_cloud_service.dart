@@ -16,7 +16,7 @@ import 'package:appwrite/models.dart' as models;
 import '../utils/debug_log.dart';
 import 'appwrite_config.dart';
 import 'appwrite_service.dart';
-import 'repositories/payments_repository.dart';
+import '../repositories/payments_repository.dart';
 
 /// دالة سحب مستندات من مجموعة Appwrite — نقطة الحقن للاختبارات.
 typedef PaymentDocsFetcher =

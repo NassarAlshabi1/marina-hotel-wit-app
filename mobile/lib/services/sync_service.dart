@@ -16,7 +16,7 @@ import 'daos/payments_dao.dart';
 import 'daos/rooms_dao.dart';
 import 'delta_sync_service.dart';
 import 'local_db.dart';
-import 'repositories/rooms_repository.dart';
+import '../repositories/rooms_repository.dart';
 import 'sync_config.dart';
 import 'sync_mutex.dart';
 import 'sync_performance_optimizer.dart';
