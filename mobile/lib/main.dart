@@ -500,7 +500,7 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     final conflictResolver = GoogleDriveConflictResolver.instance;
     conflictResolver.initialize(driveLogger);
 
-    await conflictResolver.setStrategy(ConflictResolutionStrategy.newerWins);
+    await conflictResolver.setStrategy(ConflictResolutionStrategy.remoteWins);
     await conflictResolver.setConflictThreshold(30);
     dlog('✅ Conflict Resolver initialized (strategy: newerWins)');
 
@@ -651,10 +651,10 @@ Future<void> _configureAutoSyncEngine(AutoSyncEngine engine) async {
   );
   dlog(() => '   🔁 Auto-retry: $retryEnabled');
 
-  final conflictStrategy = prefs.getString('conflict_strategy') ?? 'newerWins';
+  final conflictStrategy = prefs.getString('conflict_strategy') ?? 'remoteWins';
   final strategy = ConflictResolutionStrategy.values.firstWhere(
     (s) => s.name == conflictStrategy,
-    orElse: () => ConflictResolutionStrategy.newerWins,
+    orElse: () => ConflictResolutionStrategy.remoteWins,
   );
   await engine.setConflictStrategy(strategy);
   dlog(() => '   🤝 Conflict strategy: ${strategy.name}');

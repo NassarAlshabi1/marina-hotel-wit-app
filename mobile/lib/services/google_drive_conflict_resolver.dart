@@ -133,11 +133,11 @@ class GoogleDriveConflictResolver {
     final prefs = await SharedPreferences.getInstance();
     final strategyName =
         prefs.getString(_prefsStrategyKey) ??
-        ConflictResolutionStrategy.newerWins.name;
+        ConflictResolutionStrategy.remoteWins.name;
 
     return ConflictResolutionStrategy.values.firstWhere(
       (s) => s.name == strategyName,
-      orElse: () => ConflictResolutionStrategy.newerWins,
+      orElse: () => ConflictResolutionStrategy.remoteWins,
     );
   }
 
@@ -230,7 +230,7 @@ class GoogleDriveConflictResolver {
     _log('   $conflict');
 
     switch (strategy) {
-      case ConflictResolutionStrategy.newerWins:
+      case ConflictResolutionStrategy.remoteWins:
         return _resolveByNewerWins(conflict);
 
       case ConflictResolutionStrategy.localWins:
