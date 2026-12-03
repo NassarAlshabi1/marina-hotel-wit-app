@@ -57,7 +57,6 @@ import 'services/database_startup_guard.dart';
 import 'services/database_sync_coordinator.dart';
 import 'services/diagnostics/diagnostics_logger.dart';
 import 'services/fcm_service.dart';
-import 'services/google_drive_auto_sync_engine.dart';
 import 'services/google_drive_backup_service.dart';
 import 'services/google_drive_conflict_resolver.dart';
 import 'services/google_drive_logger.dart';
@@ -1084,7 +1083,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     try {
       AutoSyncEngine.disposeInstance();
     } catch (e) {
-      dwarn(() => 'Error disposing GoogleDriveAutoSyncEngine: $e');
+      dwarn(() => 'Error disposing auto sync engine: $e');
     }
     try {
       UnifiedSyncOrchestrator.disposeInstance();
