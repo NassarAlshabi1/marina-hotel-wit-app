@@ -58,9 +58,6 @@ import 'services/database_sync_coordinator.dart';
 import 'services/diagnostics/diagnostics_logger.dart';
 import 'services/fcm_service.dart';
 import 'services/google_drive_backup_service.dart';
-import 'services/google_drive_conflict_resolver.dart';
-import 'services/google_drive_logger.dart';
-import 'services/google_drive_unified_sync_coordinator.dart';
 import 'services/hotel_day_key_fix_service.dart';
 import 'services/booking_child_uuid_backfill_service.dart';
 import 'services/payments_booking_link_backfill_service.dart';
@@ -330,7 +327,7 @@ Future<void> main() async {
 
   // ✅ Performance Fix (2026-08-10): على الأجهزة الضعيفة، نؤجل نظام المزامنة
   // الكامل والـ health checker لما بعد أول frame. هذه الخدمات تستهلك CPU/RAM
-  // كبير (Drive backup, WorkManager, SyncGuardian, AutoSyncEngine...).
+  // كبير (Drive backup, WorkManager, SyncGuardian...).
   // على الأجهزة القوية، تعمل بالتوازي كما كان.
   // ✅ Sync Simplification (2026-08-10): Secondary sync مُعطّل بالكامل.
   // Appwrite primary هو authority الوحيد للمزامنة. إزالة هذا المسار
@@ -453,15 +450,10 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
       // من AppState ولا تعتمد على هذا المكدس.
       dlog(
         '⏸️ Google Drive sync disabled — skipped Drive backup, '
-        'AutoSyncEngine, WorkManager, and sync guardians bootstrap',
+        'WorkManager, and sync guardians bootstrap',
       );
       return;
     }
-
-    dlog('📝 Initializing Google Drive Logger...');
-    final driveLogger = GoogleDriveLogger();
-    await driveLogger.initialize(minLevel: LogLevel.debug);
-    dlog('✅ Logger initialized');
 
     dlog('🔐 Initializing Google Drive Backup Service...');
     final backupService = GoogleDriveBackupService();
@@ -487,31 +479,10 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     await unifiedOrchestrator.initialize(database: database);
     dlog('✅ Unified Sync Orchestrator ready');
 
-    dlog('🎯 [5/7] Initializing Unified Sync Coordinator...');
-    final coordinator = GoogleDriveUnifiedSyncCoordinator.instance;
-    await coordinator.initialize(
-      backupService: backupService,
-      database: database,
-      logger: driveLogger,
-    );
-    dlog('✅ Coordinator initialized');
-
-    dlog('🤝 [6/7] Initializing Conflict Resolver...');
-    final conflictResolver = GoogleDriveConflictResolver.instance;
-    conflictResolver.initialize(driveLogger);
-
-    await conflictResolver.setStrategy(ConflictResolutionStrategy.remoteWins);
-    await conflictResolver.setConflictThreshold(30);
-    dlog('✅ Conflict Resolver initialized (strategy: newerWins)');
-
     dlog('🧠 [7/8] Initializing SmartSyncManager...');
     final smartSync = SmartSyncManager.instance;
     await smartSync.initialize(backupService);
-    await unifiedOrchestrator.initialize(
-      smart: smartSync,
-      driveCoordinator: coordinator,
-      database: database,
-    );
+    await unifiedOrchestrator.initialize(smart: smartSync, database: database);
     dlog('✅ SmartSyncManager initialized');
 
     // ✅ تفعيل SyncGuardian — الحارس الذي يدير المزامنة الخلفية وإعادة التشغيل
@@ -542,51 +513,17 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
       dwarn(() => 'WorkManager init failed (non-fatal): $e');
     }
 
-    dlog('🤖 [8/8] Initializing & Starting Auto Sync Engine...');
-    final autoSyncEngine = AutoSyncEngine.instance;
-
-    await autoSyncEngine.initialize(
-      backupService: backupService,
-      database: database,
-      logger: driveLogger,
-    );
-
-    await _configureAutoSyncEngine(autoSyncEngine);
-
-    // تفعيل المزامنة التلقائية عند فتح التطبيق بعد اجتياز feature gate أعلاه.
-    if (backupService.isSignedIn) {
-      dlog('🔔 إشعار أنظمة المزامنة بتسجيل الدخول...');
-      await autoSyncEngine.start();
-      await autoSyncEngine.onSignInChanged(true);
-      await smartSync.onGoogleDriveSignInChanged(true);
-      dlog('✅ تم إشعار جميع أنظمة المزامنة وبدء المراقبة');
-    } else {
-      dlog(
-        'ℹ️ المستخدم لم يسجل دخول Google Drive بعد - لن تبدأ المزامنة التلقائية',
-      );
-    }
-
     await SyncQueueService.instance.initialize();
-
-    _startEngineMonitoring(autoSyncEngine);
-
-    dlog('✅ Auto Sync Engine started');
 
     dlog('🔗 Registering Database Sync Callbacks...');
     DatabaseSyncCoordinator.initialize();
 
     // Register stop callbacks
     DatabaseSyncCoordinator.registerStopCallback(() async {
-      autoSyncEngine.stop();
-    });
-    DatabaseSyncCoordinator.registerStopCallback(() async {
       await SyncGuardian.instance.stop();
     });
 
     // Register restart callbacks
-    DatabaseSyncCoordinator.registerRestartCallback(() async {
-      await autoSyncEngine.restart();
-    });
     DatabaseSyncCoordinator.registerRestartCallback(() async {
       await SyncGuardian.instance.restart();
     });
@@ -610,72 +547,6 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     derr(() => 'Stack trace: $stackTrace');
     dlog('═══════════════════════════════════════════════════════');
   }
-}
-
-Future<void> _configureAutoSyncEngine(AutoSyncEngine engine) async {
-  dlog('⚙️ Configuring Auto Sync Engine...');
-
-  const engineDebounceKey = 'auto_sync_engine_debounce';
-  const legacyDebounceKey = 'auto_sync_debounce';
-  const enginePullIntervalKey = 'auto_sync_engine_pull_interval';
-  const legacyPullIntervalKey = 'auto_sync_pull_interval';
-  const engineRetryKey = 'auto_sync_engine_retry_enabled';
-  const legacyRetryKey = 'auto_sync_retry_enabled';
-
-  final prefs = await SharedPreferences.getInstance();
-
-  final debounceSeconds = await migrateAutoSyncPreference<int>(
-    prefs: prefs,
-    newKey: engineDebounceKey,
-    legacyKey: legacyDebounceKey,
-    defaultValue: 5,
-    apply: (value) => engine.setDebounceSeconds(value),
-  );
-  dlog(() => '   ⏱️ Debounce: ${debounceSeconds}s');
-
-  final pullInterval = await migrateAutoSyncPreference<int>(
-    prefs: prefs,
-    newKey: enginePullIntervalKey,
-    legacyKey: legacyPullIntervalKey,
-    defaultValue: 2,
-    apply: (value) => engine.setPullInterval(value),
-  );
-  dlog(() => '   ⏰ Pull interval: ${pullInterval}min');
-
-  final retryEnabled = await migrateAutoSyncPreference<bool>(
-    prefs: prefs,
-    newKey: engineRetryKey,
-    legacyKey: legacyRetryKey,
-    defaultValue: true,
-    apply: (value) => engine.setRetryEnabled(value),
-  );
-  dlog(() => '   🔁 Auto-retry: $retryEnabled');
-
-  final conflictStrategy = prefs.getString('conflict_strategy') ?? 'remoteWins';
-  final strategy = ConflictResolutionStrategy.values.firstWhere(
-    (s) => s.name == conflictStrategy,
-    orElse: () => ConflictResolutionStrategy.remoteWins,
-  );
-  await engine.setConflictStrategy(strategy);
-  dlog(() => '   🤝 Conflict strategy: ${strategy.name}');
-
-  dlog('✅ Configuration complete');
-}
-
-/// يخزن اشتراك مراقبة المحرك لاستخدامه في Dispose
-StreamSubscription<void>? _globalEngineMonitoringSub;
-
-void _startEngineMonitoring(AutoSyncEngine engine) {
-  _globalEngineMonitoringSub?.cancel();
-  _globalEngineMonitoringSub = engine.stateStream.listen((state) {
-    dlog(
-      () =>
-          '📊 ENGINE ${state.isRunning ? '🟢' : '🔴'} | '
-          'Net: ${state.hasNetworkConnection ? '🌐' : '📴'} | '
-          'Auth: ${state.isSignedIn ? '🔐' : '🔓'} | '
-          'Pending: ${state.pendingChangesCount}',
-    );
-  });
 }
 
 class App extends ConsumerStatefulWidget {
@@ -990,12 +861,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       // push فقط — لا نسحب لتوفير الوقت قبل أن يقتل النظام التطبيق
       // مهلة 10 ثوانٍ — إذا لم يكتمل، البيانات محفوظة في outbox
       await UnifiedSyncOrchestrator.instance
-          .syncNow(
-            push: true,
-            pull: false,
-            reason: 'app_background',
-            includeGoogleDrive: false,
-          )
+          .syncNow(push: true, pull: false, reason: 'app_background')
           .timeout(const Duration(seconds: 10));
       dlog('✅ Push on pause completed');
     } catch (e) {
@@ -1081,19 +947,9 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       dwarn(() => 'Error disposing HotelDayTicker: $e');
     }
     try {
-      AutoSyncEngine.disposeInstance();
-    } catch (e) {
-      dwarn(() => 'Error disposing auto sync engine: $e');
-    }
-    try {
       UnifiedSyncOrchestrator.disposeInstance();
     } catch (e) {
       dwarn(() => 'Error disposing UnifiedSyncOrchestrator: $e');
-    }
-    try {
-      GoogleDriveUnifiedSyncCoordinator.disposeInstance();
-    } catch (e) {
-      dwarn(() => 'Error disposing GoogleDriveUnifiedSyncCoordinator: $e');
     }
     try {
       CentralSyncCoordinator.disposeInstance();

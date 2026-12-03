@@ -9,9 +9,6 @@ import '../utils/weak_device_optimizer.dart';
 import 'analytics_service.dart';
 import 'appwrite_service.dart';
 import 'appwrite_sync_manager.dart' show AppwriteSyncManager, SyncStatus;
-import 'google_drive_backup_service.dart';
-import 'google_drive_logger.dart';
-import 'google_drive_unified_sync_coordinator.dart';
 import 'local_db.dart';
 import 'smart_sync_manager.dart';
 import 'sync_integrity_checker.dart';
@@ -69,12 +66,10 @@ class UnifiedSyncOrchestrator {
   static final UnifiedSyncOrchestrator instance = UnifiedSyncOrchestrator._();
 
   AppwriteSyncManager? _appwrite;
-  GoogleDriveUnifiedSyncCoordinator? _driveCoordinator;
   SmartSyncManager? _smart;
   AppDatabase? _database;
 
   StreamSubscription<void>? _appwriteSub;
-  StreamSubscription<SyncResult>? _driveSub;
   Timer? _debounceTimer;
 
   bool _initialized = false;
@@ -92,7 +87,6 @@ class UnifiedSyncOrchestrator {
 
   Future<void> initialize({
     AppwriteSyncManager? appwrite,
-    GoogleDriveUnifiedSyncCoordinator? driveCoordinator,
     SmartSyncManager? smart,
     AppDatabase? database,
   }) async {
@@ -101,14 +95,10 @@ class UnifiedSyncOrchestrator {
       _appwrite = appwrite;
       await _appwrite!.initialize();
     }
-    if (driveCoordinator != null) {
-      _driveCoordinator = driveCoordinator;
-    }
-    _smart = smart ?? _smart ?? SmartSyncManager.instance;
+    _smart = smart ?? SmartSyncManager.instance;
     if (database != null) {
       _database = database;
     }
-    _driveCoordinator ??= GoogleDriveUnifiedSyncCoordinator.instance;
 
     // ✅ P1-1 fix: عدم إعادة attachListeners إذا تمت مسبقاً
     if (!_initialized) {
@@ -120,7 +110,6 @@ class UnifiedSyncOrchestrator {
 
   Future<void> _attachListeners() async {
     await _appwriteSub?.cancel();
-    await _driveSub?.cancel();
 
     if (_appwrite != null) {
       _appwriteSub = _appwrite!.syncStatusStream.listen((status) async {
@@ -164,43 +153,11 @@ class UnifiedSyncOrchestrator {
         }
       });
     }
-
-    if (_driveCoordinator != null) {
-      _driveSub = _driveCoordinator!.syncResults.listen((result) {
-        if (result.success) {
-          _emit(
-            _state.copyWith(
-              phase: 'completing',
-              message: result.message,
-              timestamp: DateTime.now(),
-              lastPushAt:
-                  result.pushedChanges != null && result.pushedChanges! > 0
-                  ? DateTime.now()
-                  : _state.lastPushAt,
-              lastPullAt:
-                  result.pulledChanges != null && result.pulledChanges! > 0
-                  ? DateTime.now()
-                  : _state.lastPullAt,
-            ),
-          );
-        } else {
-          _emit(
-            _state.copyWith(
-              phase: 'error',
-              message: result.message,
-              timestamp: DateTime.now(),
-              lastError: result.error,
-            ),
-          );
-        }
-      });
-    }
   }
 
   Future<void> dispose() async {
     _debounceTimer?.cancel();
     await _appwriteSub?.cancel();
-    await _driveSub?.cancel();
     unawaited(_stateController.close());
     _initialized = false;
   }
@@ -247,12 +204,7 @@ class UnifiedSyncOrchestrator {
 
       dlog(() => '🔄 رفع تلقائي إلى Appwrite: $reason');
 
-      final success = await syncNow(
-        push: true,
-        pull: false,
-        reason: reason,
-        includeGoogleDrive: false,
-      );
+      final success = await syncNow(push: true, pull: false, reason: reason);
 
       if (success) {
         dlog(() => '✅ تم الرفع التلقائي إلى Appwrite');
@@ -272,7 +224,6 @@ class UnifiedSyncOrchestrator {
     bool pull = true,
     String reason = 'manual',
     bool forceSnapshot = false,
-    bool includeGoogleDrive = true,
   }) async {
     while (_syncing &&
         (reason == 'app_foreground' || reason == 'app_background')) {
@@ -313,12 +264,6 @@ class UnifiedSyncOrchestrator {
       if (appwriteEnabled) {
         success =
             await _syncAppwrite(push: push, pull: pull, reason: reason) &&
-            success;
-      }
-
-      if (includeGoogleDrive && googleDriveEnabled) {
-        success =
-            await _syncGoogleDrive(push: push, pull: pull, reason: reason) &&
             success;
       }
 
@@ -383,12 +328,7 @@ class UnifiedSyncOrchestrator {
   Future<void> onAppForeground() async {
     // دورة متسلسلة: ارفع Outbox أولاً، ثم اسحب إذا انقضت ساعة كاملة
     // منذ آخر pull ناجح. لا تعتمد هذه الدورة على Google Drive أو Realtime.
-    await syncNow(
-      push: true,
-      pull: true,
-      reason: 'app_foreground',
-      includeGoogleDrive: false,
-    );
+    await syncNow(push: true, pull: true, reason: 'app_foreground');
   }
 
   /// ينفذ دورة foreground بالترتيب المطلوب، مع إبقاء قرار استحقاق السحب
@@ -591,55 +531,6 @@ class UnifiedSyncOrchestrator {
     await manager.initialize();
     _appwrite = manager;
     return manager;
-  }
-
-  Future<bool> _syncGoogleDrive({
-    required bool push,
-    required bool pull,
-    required String reason,
-  }) async {
-    final coordinator =
-        _driveCoordinator ?? GoogleDriveUnifiedSyncCoordinator.instance;
-    _driveCoordinator ??= coordinator;
-
-    if (!coordinator.isInitialized) {
-      final backupService = GoogleDriveBackupService();
-      final account = await backupService.attemptSilentSignIn();
-      if (account == null) {
-        return false;
-      }
-      final logger = GoogleDriveLogger();
-      await logger.initialize();
-      final db = _database ?? DatabaseManager.instance;
-      _database ??= db;
-      await coordinator.initialize(
-        backupService: backupService,
-        database: db,
-        logger: logger,
-      );
-    }
-
-    if (push && pull) {
-      final result = await coordinator.performSync(trigger: SyncTrigger.manual);
-      return result.success;
-    }
-
-    if (push && !pull) {
-      final result = await coordinator.performSync(
-        trigger: SyncTrigger.localChange,
-      );
-      return result.success;
-    }
-
-    if (!push && pull) {
-      final result = await coordinator.performSync(
-        trigger: SyncTrigger.periodic,
-        mode: SyncMode.deltaOnly,
-      );
-      return result.success;
-    }
-
-    return true;
   }
 
   Future<void> _verifySyncIntegrity() async {

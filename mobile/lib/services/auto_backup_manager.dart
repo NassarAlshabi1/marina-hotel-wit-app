@@ -11,7 +11,6 @@ import 'appwrite_service.dart';
 import 'appwrite_sync_manager.dart';
 import 'booking_derived_fields_service.dart';
 import 'google_drive_backup_service.dart';
-import 'google_drive_delta_sync.dart';
 import 'local_db.dart';
 import 'smart_sync_manager.dart';
 
@@ -36,7 +35,6 @@ class AutoBackupManager {
   static AutoBackupManager get instance => _instance ??= AutoBackupManager._();
 
   GoogleDriveBackupService? _backupService;
-  GoogleDriveDeltaSync? _googleDriveDeltaSync;
   AppwriteService? _appwriteService;
   AppDatabase? _database;
   Timer? _debounceTimer;
@@ -79,9 +77,6 @@ class AutoBackupManager {
     await _schedulePeriodicCleanup();
 
     if (database != null) {
-      _googleDriveDeltaSync = GoogleDriveDeltaSync.instance;
-      await _googleDriveDeltaSync!.initialize(backupService, database);
-
       await _startDeltaSyncTimer();
     }
 
@@ -115,8 +110,7 @@ class AutoBackupManager {
         _currentMode == BackupMode.both) {
       _currentMode = BackupMode.deltaSync;
       dlog(
-        () =>
-            '🧠 Low-RAM policy: full automatic backups are disabled for this session',
+        () => '🧠 Low-RAM policy: full automatic backups are disabled for this session',
       );
     }
   }
@@ -591,34 +585,8 @@ class AutoBackupManager {
     try {
       dlog('🔄 بدء المزامنة التفاضلية...');
 
-      if (await isGoogleDriveDeltaSyncEnabled() &&
-          _googleDriveDeltaSync != null) {
-        try {
-          final pushResult = await _googleDriveDeltaSync!.pushDeltaChanges();
-          final pullResult = await _googleDriveDeltaSync!.pullDeltaChanges();
-          results['google_drive'] = {
-            'push': {
-              'success': pushResult.success,
-              'count': pushResult.changesCount,
-            },
-            'pull': {
-              'success': pullResult.success,
-              'count': pullResult.changesCount,
-            },
-          };
-          if (!pushResult.success || !pullResult.success) {
-            results['success'] = false;
-          }
-          dlog(
-            () =>
-                '✅ Google Drive Delta: رفع ${pushResult.changesCount}، سحب ${pullResult.changesCount}',
-          );
-        } catch (e) {
-          results['google_drive'] = {'error': e.toString()};
-          results['success'] = false;
-          derr(() => 'خطأ في مزامنة Google Drive التفاضلية: $e');
-        }
-      }
+      // ✅ مزامنة Google Drive التفاضلية معطّلة (قرار منتج — Drive للنسخ الاحتياطي فقط)
+      results['google_drive'] = null;
 
       // ✅ تم ترحيل المزامنة إلى AppwriteSyncManager (الطريقة الجديدة)
       // AppwriteDeltaSync محذوف — كل المزامنة عبر AppwriteSyncManager.sync()
@@ -751,9 +719,7 @@ class AutoBackupManager {
       'appwrite_enabled': true, // ✅ مفعّل دائماً عبر AppwriteSyncManager
       'is_syncing': _isDeltaSyncing,
       'backup_mode': _currentMode.name,
-      'google_drive_status': _googleDriveDeltaSync != null
-          ? await _googleDriveDeltaSync!.getStatus()
-          : null,
+      'google_drive_status': null,
     };
   }
 
