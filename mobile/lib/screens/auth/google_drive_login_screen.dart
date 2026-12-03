@@ -147,8 +147,15 @@ class _GoogleDriveLoginScreenState
     });
     try {
       final manager = ref.read(appwrite.appwriteSyncManagerProvider);
+      final messenger = ScaffoldMessenger.of(context);
+      _showAppwritePullSnackBar(
+        messenger,
+        message:
+            'بدأ سحب جميع البيانات من Appwrite بالخلفية. يمكنك الدخول الآن.',
+        loading: true,
+      );
       // يبدأ السحب قبل تغيير المسار، لكنه لا يحجز شاشة الدخول حتى اكتماله.
-      unawaited(_pullAppwriteInBackground(manager));
+      unawaited(_pullAppwriteInBackground(manager, messenger));
       await ref.read(backupStatusProvider.notifier).setSkippedDriveLogin(true);
     } catch (e) {
       dlog(() => '❌ Failed to start Appwrite pull after Drive skip: $e');
@@ -164,7 +171,10 @@ class _GoogleDriveLoginScreenState
     }
   }
 
-  Future<void> _pullAppwriteInBackground(AppwriteSyncManager manager) async {
+  Future<void> _pullAppwriteInBackground(
+    AppwriteSyncManager manager,
+    ScaffoldMessengerState messenger,
+  ) async {
     try {
       final completed = await manager.pullAllDataWithDisabledFK();
       if (!completed) {
@@ -172,12 +182,61 @@ class _GoogleDriveLoginScreenState
           '⚠️ Appwrite background pull did not complete; '
           'the user can retry from Appwrite settings',
         );
+        _showAppwritePullSnackBar(
+          messenger,
+          message: 'لم يكتمل سحب بيانات Appwrite. أعد المحاولة من الإعدادات.',
+          backgroundColor: AppColors.warningColor,
+        );
         return;
       }
       dlog('✅ Appwrite background pull completed after Drive skip');
+      _showAppwritePullSnackBar(
+        messenger,
+        message: 'اكتمل سحب جميع البيانات من Appwrite بنجاح.',
+        backgroundColor: AppColors.successColor,
+      );
     } catch (e) {
       dlog(() => '❌ Appwrite auto pull after skip error: $e');
+      _showAppwritePullSnackBar(
+        messenger,
+        message:
+            'تعذّر سحب بيانات Appwrite. يمكنك إعادة المحاولة من الإعدادات.',
+        backgroundColor: AppColors.dangerColor,
+      );
     }
+  }
+
+  void _showAppwritePullSnackBar(
+    ScaffoldMessengerState messenger, {
+    required String message,
+    Color? backgroundColor,
+    bool loading = false,
+  }) {
+    if (!messenger.mounted) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            if (loading) ...[
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 12),
+            ],
+            Expanded(child: Text(message)),
+          ],
+        ),
+        backgroundColor: backgroundColor,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 6),
+      ),
+    );
   }
 
   @override
