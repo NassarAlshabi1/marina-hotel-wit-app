@@ -884,7 +884,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   void dispose() {
     _databaseSub.close();
     AppwriteRealtimeSync().stop();
-    _globalEngineMonitoringSub?.cancel();
     _localAutoSyncSub?.cancel();
     _conflictSubscription?.cancel();
     _localAutoSyncDebounce?.cancel();

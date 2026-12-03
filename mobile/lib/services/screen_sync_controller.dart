@@ -10,6 +10,7 @@ import 'sync_core/retry_strategy.dart';
 import 'sync_core/sync_error_handler.dart';
 import 'sync_core/sync_validator.dart';
 import 'sync_locks.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 typedef ScreenSyncOperation = Future<bool> Function();
@@ -102,7 +103,8 @@ class ScreenSyncController {
 
     try {
       final connectivityResults =
-          await (_checkConnectivity?.call() ?? Connectivity().checkConnectivity());
+          await (_checkConnectivity?.call() ??
+              Connectivity().checkConnectivity());
       final hasConnection = connectivityResults.any(
         (r) => r != ConnectivityResult.none,
       );
@@ -132,7 +134,6 @@ class ScreenSyncController {
               push: true,
               pull: false,
               reason: 'screen:$screenId',
-              includeGoogleDrive: false,
             );
           });
         },

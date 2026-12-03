@@ -342,27 +342,6 @@ class UnifiedSyncOrchestrator {
     return pullOnForegroundIfDue();
   }
 
-  Future<void> onDriveSignInChanged(bool isSignedIn) async {
-    if (_driveCoordinator == null) {
-      return;
-    }
-    await _driveCoordinator!.onSignInChanged(isSignedIn);
-  }
-
-  Future<void> setDebounceSeconds(int seconds) async {
-    if (_driveCoordinator == null) {
-      return;
-    }
-    await _driveCoordinator!.setDebounceSeconds(seconds);
-  }
-
-  Future<void> setPullInterval(int minutes) async {
-    if (_driveCoordinator == null) {
-      return;
-    }
-    await _driveCoordinator!.setPullInterval(minutes);
-  }
-
   Future<void> snapshotNow() async {
     await _takeSnapshot();
   }
