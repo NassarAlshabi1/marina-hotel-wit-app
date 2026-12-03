@@ -229,6 +229,15 @@ class CircularBufferLogger {
 
   /// ✅ OCR FIX: سبب تعطّل الـ persistence (إن وُجد)، null إذا كانت تعمل.
   String? get persistenceFailureReason => _initFailureReason;
+
+  /// إغلاق الموارد: إلغاء timer و flushing.
+  void dispose() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_writeBuffer.isNotEmpty) {
+      _flushBuffer();
+    }
+  }
 }
 
 enum LogLevel { debug, info, warning, error }

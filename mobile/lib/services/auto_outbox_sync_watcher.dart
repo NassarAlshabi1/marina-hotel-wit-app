@@ -189,5 +189,8 @@ class AutoOutboxSyncWatcher {
     _started = false;
   }
 
+  /// إغلاق الموارد (alias لـ [stop]) — متوافق مع نمط dispose() في Flutter.
+  void dispose() => stop();
+
   bool get isRunning => _started;
 }

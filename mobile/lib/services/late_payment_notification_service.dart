@@ -67,6 +67,9 @@ class LatePaymentNotificationService {
     dlog('🔕 LatePaymentNotificationService stopped');
   }
 
+  /// إغلاق الموارد (alias لـ [stop]).
+  void dispose() => stop();
+
   /// الفحص الدوري: يُستدعى كل دقيقة.
   Future<void> _tick() async {
     try {

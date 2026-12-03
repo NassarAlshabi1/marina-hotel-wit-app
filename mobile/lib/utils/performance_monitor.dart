@@ -215,6 +215,14 @@ class PerformanceMonitor {
     dlog('🛑 PerformanceMonitor توقَّف');
   }
 
+  /// إغلاق الموارد (alias لـ [stop]).
+  void dispose() {
+    stop();
+    if (!_warningController.isClosed) {
+      _warningController.close();
+    }
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   //  مقاييس FPS
   // ═══════════════════════════════════════════════════════════════════

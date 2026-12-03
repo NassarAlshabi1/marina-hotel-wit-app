@@ -77,4 +77,7 @@ mixin SyncTriggerMixin {
   void cancelPendingSync() {
     _syncDebounceTimer?.cancel();
   }
+
+  /// إغلاق الموارد (يُستدعى من dispose() في الكلاس المضيف).
+  void disposeSyncResources() => cancelPendingSync();
 }
