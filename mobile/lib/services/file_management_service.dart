@@ -429,7 +429,7 @@ class FileManagementService {
       };
 
       BackupMetadata? latestMetadata;
-      int totalRecords = 0;
+      var totalRecords = 0;
       final idsByUuid = <String, Map<String, int>>{
         for (final key in mergedData.keys) key: <String, int>{},
       };
@@ -437,132 +437,38 @@ class FileManagementService {
         for (final key in mergedData.keys) key: <int, String>{},
       };
       final roomUuidByNumber = <String, String>{};
+      final mergeState = _MergeState(
+        mergedData: mergedData,
+        idsByUuid: idsByUuid,
+        uuidById: uuidById,
+        roomUuidByNumber: roomUuidByNumber,
+      );
 
       for (final backupPath in backupPaths) {
         try {
-          final file = File(backupPath);
-          final content = await file.readAsString();
-          final backupData = jsonDecode(content) as Map<String, dynamic>;
-
-          // دمج البيانات
+          final backupData = await _readBackupFile(backupPath);
           for (final key in mergedData.keys) {
-            if (backupData.containsKey(key) && backupData[key] is List) {
-              final tableData = backupData[key] as List<dynamic>;
-              for (final record in tableData) {
-                // تجنب التكرار باستخدام localUuid
-                if (record is! Map) {
-                  throw StateError('Invalid $key record: expected JSON object');
-                }
-                final recordMap = Map<String, dynamic>.from(record);
-                final uuidValue = recordMap['localUuid'];
-                final idValue = recordMap['id'];
-                if (uuidValue is! String || uuidValue.trim().isEmpty) {
-                  throw StateError('$key record has no trusted localUuid');
-                }
-                if (idValue is! num || idValue.toInt() != idValue) {
-                  throw StateError(
-                    '$key/$uuidValue has no valid local SQLite id',
-                  );
-                }
-                final uuid = uuidValue;
-                final localId = idValue.toInt();
-                if (key == 'rooms') {
-                  final roomNumber = recordMap['roomNumber'];
-                  if (roomNumber is! String || roomNumber.trim().isEmpty) {
-                    throw StateError('Room $uuid has no valid roomNumber');
-                  }
-                  final existingRoomUuid = roomUuidByNumber[roomNumber];
-                  if (existingRoomUuid != null && existingRoomUuid != uuid) {
-                    throw StateError(
-                      'roomNumber $roomNumber is claimed by multiple UUIDs; merge aborted',
-                    );
-                  }
-                  roomUuidByNumber[roomNumber] = uuid;
-                }
-                final existingId = idsByUuid[key]![uuid];
-                if (existingId != null) {
-                  final existing = mergedData[key]!
-                      .cast<Map<String, dynamic>>()
-                      .firstWhere((item) => item['localUuid'] == uuid);
-                  if (existingId != localId ||
-                      jsonEncode(_canonicalizeJson(existing)) !=
-                          jsonEncode(_canonicalizeJson(recordMap))) {
-                    throw StateError(
-                      'Conflicting $key record for UUID $uuid; manual review required',
-                    );
-                  }
-                  continue;
-                }
-                final idOwner = uuidById[key]![localId];
-                if (idOwner != null && idOwner != uuid) {
-                  throw StateError(
-                    'SQLite primary-key collision in $key: id=$localId belongs to $idOwner and $uuid',
-                  );
-                }
-                idsByUuid[key]![uuid] = localId;
-                uuidById[key]![localId] = uuid;
-                mergedData[key]!.add(recordMap);
-                totalRecords++;
-              }
-            }
+            totalRecords += _mergeTable(mergeState, key, backupData[key]);
           }
-
-          // تحديث metadata
-          if (backupData.containsKey('metadata')) {
-            final metadataSource = backupData['metadata'];
-            if (metadataSource is Map) {
-              final metadata = BackupMetadata.fromJson(
-                Map<String, dynamic>.from(metadataSource),
-              );
-              if (latestMetadata == null ||
-                  metadata.backupTimestamp.isAfter(
-                    latestMetadata.backupTimestamp,
-                  )) {
-                latestMetadata = metadata;
-              }
-            }
-          }
+          latestMetadata = _pickLatestMetadata(
+            backupData['metadata'],
+            latestMetadata,
+          );
         } catch (e) {
           dlog(() => '❌ رفض دمج النسخة $backupPath بسبب تعارض/خطأ: $e');
           rethrow;
         }
       }
 
-      final bookingIds = idsByUuid['bookings']!.values.toSet();
-      for (final payment in mergedData['payments']!) {
-        if (payment is! Map) continue;
-        final bookingLocalId = payment['bookingLocalId'];
-        if (bookingLocalId != null &&
-            (bookingLocalId is! num ||
-                !bookingIds.contains(bookingLocalId.toInt()))) {
-          throw StateError(
-            'Payment ${payment['localUuid']} references an unresolved local booking id; merge aborted',
-          );
-        }
-      }
+      _validatePaymentReferences(mergeState);
 
-      // إنشاء البيانات المدمجة
-      final mergedBackup = {
-        'metadata': {
-          'app_version': latestMetadata?.appVersion ?? '1.2.0+3',
-          'database_version': latestMetadata?.databaseVersion ?? 3,
-          'backup_timestamp': DateTime.now().toIso8601String(),
-          'total_records': totalRecords,
-          'device_info': 'Merged Backup',
-          'source_files': backupPaths.length,
-        },
-        ...mergedData,
-      };
-
-      // حفظ الملف المدمج
-      final exportDir = await _getExportDirectory();
-      final mergedPath = '${exportDir.path}/$mergedFileName';
-      final mergedFile = File(mergedPath);
-
-      final jsonString = const JsonEncoder.withIndent(
-        '  ',
-      ).convert(mergedBackup);
-      await mergedFile.writeAsString(jsonString);
+      final mergedPath = await _writeMergedBackup(
+        mergedData: mergedData,
+        latestMetadata: latestMetadata,
+        totalRecords: totalRecords,
+        sourceFiles: backupPaths.length,
+        mergedFileName: mergedFileName,
+      );
 
       dlog(() => '✅ تم دمج النسخ بنجاح: $mergedPath');
       dlog(() => '📊 إجمالي السجلات المدمجة: $totalRecords');
@@ -572,6 +478,173 @@ class FileManagementService {
       dlog(() => '❌ خطأ في دمج النسخ الاحتياطية: $e');
       rethrow;
     }
+  }
+
+  /// قراءة ملف نسخة احتياطية وفك ترميزه.
+  Future<Map<String, dynamic>> _readBackupFile(String backupPath) async {
+    final file = File(backupPath);
+    final content = await file.readAsString();
+    return jsonDecode(content) as Map<String, dynamic>;
+  }
+
+  /// دمج جدول كامل من نسخة واحدة — يُرجع عدد السجلات المضافة فعلياً.
+  int _mergeTable(_MergeState state, String key, Object? tableData) {
+    if (tableData is! List<dynamic>) {
+      return 0;
+    }
+    var added = 0;
+    for (final record in tableData) {
+      if (_mergeRecord(state, key, record)) {
+        added++;
+      }
+    }
+    return added;
+  }
+
+  /// دمج سجل واحد — يُرجع `true` إن أُضيف سجل جديد.
+  ///
+  /// يرفع [StateError] عند أي تعارض لا يقبل الدمج التلقائي.
+  bool _mergeRecord(_MergeState state, String key, dynamic record) {
+    // تجنب التكرار باستخدام localUuid
+    if (record is! Map) {
+      throw StateError('Invalid $key record: expected JSON object');
+    }
+    final recordMap = Map<String, dynamic>.from(record);
+    final uuidValue = recordMap['localUuid'];
+    final idValue = recordMap['id'];
+    if (uuidValue is! String || uuidValue.trim().isEmpty) {
+      throw StateError('$key record has no trusted localUuid');
+    }
+    if (idValue is! num || idValue.toInt() != idValue) {
+      throw StateError('$key/$uuidValue has no valid local SQLite id');
+    }
+    final uuid = uuidValue;
+    final localId = idValue.toInt();
+
+    if (key == 'rooms') {
+      _registerRoomNumber(state, recordMap['roomNumber'], uuid);
+    }
+
+    final existingId = state.idsByUuid[key]![uuid];
+    if (existingId != null) {
+      _assertDuplicateRecordMatches(state, key, uuid, localId, recordMap);
+      return false;
+    }
+
+    final idOwner = state.uuidById[key]![localId];
+    if (idOwner != null && idOwner != uuid) {
+      throw StateError(
+        'SQLite primary-key collision in $key: id=$localId belongs to $idOwner and $uuid',
+      );
+    }
+    state.idsByUuid[key]![uuid] = localId;
+    state.uuidById[key]![localId] = uuid;
+    state.mergedData[key]!.add(recordMap);
+    return true;
+  }
+
+  /// تسجيل رقم الغرفة وضمان ألا يدّعيه UUID آخر.
+  void _registerRoomNumber(_MergeState state, Object? roomNumber, String uuid) {
+    if (roomNumber is! String || roomNumber.trim().isEmpty) {
+      throw StateError('Room $uuid has no valid roomNumber');
+    }
+    final existingRoomUuid = state.roomUuidByNumber[roomNumber];
+    if (existingRoomUuid != null && existingRoomUuid != uuid) {
+      throw StateError(
+        'roomNumber $roomNumber is claimed by multiple UUIDs; merge aborted',
+      );
+    }
+    state.roomUuidByNumber[roomNumber] = uuid;
+  }
+
+  /// التحقق من تطابق نسخة مكرّرة (نفس UUID) مع النسخة المحفوظة.
+  void _assertDuplicateRecordMatches(
+    _MergeState state,
+    String key,
+    String uuid,
+    int localId,
+    Map<String, dynamic> recordMap,
+  ) {
+    final existing = state.mergedData[key]!
+        .cast<Map<String, dynamic>>()
+        .firstWhere((item) => item['localUuid'] == uuid);
+    final sameId = state.idsByUuid[key]![uuid] == localId;
+    final samePayload =
+        jsonEncode(_canonicalizeJson(existing)) ==
+        jsonEncode(_canonicalizeJson(recordMap));
+    if (!sameId || !samePayload) {
+      throw StateError(
+        'Conflicting $key record for UUID $uuid; manual review required',
+      );
+    }
+  }
+
+  /// اختيار أحدث metadata بين الحالية والواردة.
+  BackupMetadata? _pickLatestMetadata(
+    Object? metadataSource,
+    BackupMetadata? current,
+  ) {
+    if (metadataSource is! Map) {
+      return current;
+    }
+    final metadata = BackupMetadata.fromJson(
+      Map<String, dynamic>.from(metadataSource),
+    );
+    if (current == null ||
+        metadata.backupTimestamp.isAfter(current.backupTimestamp)) {
+      return metadata;
+    }
+    return current;
+  }
+
+  /// التأكد من أن كل دفعة مرتبطة بمعرّف حجز محلي معروف.
+  void _validatePaymentReferences(_MergeState state) {
+    final bookingIds = state.idsByUuid['bookings']!.values.toSet();
+    for (final payment in state.mergedData['payments']!) {
+      if (payment is! Map) {
+        continue;
+      }
+      final bookingLocalId = payment['bookingLocalId'];
+      if (bookingLocalId == null) {
+        continue;
+      }
+      final isResolved =
+          bookingLocalId is num && bookingIds.contains(bookingLocalId.toInt());
+      if (!isResolved) {
+        throw StateError(
+          'Payment ${payment['localUuid']} references an unresolved local booking id; merge aborted',
+        );
+      }
+    }
+  }
+
+  /// إنشاء ملف النسخة المدمجة وإرجاع مساره.
+  Future<String> _writeMergedBackup({
+    required Map<String, List<dynamic>> mergedData,
+    required BackupMetadata? latestMetadata,
+    required int totalRecords,
+    required int sourceFiles,
+    required String mergedFileName,
+  }) async {
+    final mergedBackup = {
+      'metadata': {
+        'app_version': latestMetadata?.appVersion ?? '1.2.0+3',
+        'database_version': latestMetadata?.databaseVersion ?? 3,
+        'backup_timestamp': DateTime.now().toIso8601String(),
+        'total_records': totalRecords,
+        'device_info': 'Merged Backup',
+        'source_files': sourceFiles,
+      },
+      ...mergedData,
+    };
+
+    final exportDir = await _getExportDirectory();
+    final mergedPath = '${exportDir.path}/$mergedFileName';
+    final mergedFile = File(mergedPath);
+
+    final jsonString = const JsonEncoder.withIndent('  ').convert(mergedBackup);
+    await mergedFile.writeAsString(jsonString);
+    return mergedPath;
   }
 
   /// تحويل النسخة الاحتياطية إلى تنسيق قابل للقراءة البشرية
@@ -721,4 +794,19 @@ class FileManagementService {
       }
     }
   }
+}
+
+/// حالة تراكمية أثناء دمج النسخ الاحتياطية.
+class _MergeState {
+  _MergeState({
+    required this.mergedData,
+    required this.idsByUuid,
+    required this.uuidById,
+    required this.roomUuidByNumber,
+  });
+
+  final Map<String, List<dynamic>> mergedData;
+  final Map<String, Map<String, int>> idsByUuid;
+  final Map<String, Map<int, String>> uuidById;
+  final Map<String, String> roomUuidByNumber;
 }

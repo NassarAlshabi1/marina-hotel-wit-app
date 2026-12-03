@@ -506,63 +506,85 @@ class SmartSyncManager {
     Map<String, dynamic> backupData,
   ) async {
     try {
-      // التحقق من وجود ملاحظات جديدة في ShiftNotes
-      if (backupData.containsKey('shift_notes')) {
-        final notes = backupData['shift_notes'] as List<dynamic>;
-        if (notes.isEmpty) {
-          return;
-        }
-
-        // جلب آخر وقت مزامنة لمعرفة ما هو الجديد
-        final lastSync = await getLastSyncTime();
-        if (lastSync == null) {
-          return; // أول مزامنة، لا داعي للإزعاج
-        }
-
-        int newNotesCount = 0;
-        String lastNoteTitle = '';
-        String noteCreator = 'الإدارة';
-
-        for (final noteData in notes) {
-          if (noteData is Map<String, dynamic>) {
-            // التحقق من تاريخ الملاحظة
-            final String? createdAtStr = noteData['created_at'] as String?;
-            // في بعض الأحيان يكون التاريخ بتنسيق مختلف، نحاول التحليل
-            if (createdAtStr != null) {
-              try {
-                final createdAt = DateTime.parse(createdAtStr);
-                // إذا كانت الملاحظة أحدث من آخر مزامنة وليست من هذا الجهاز
-                // ملاحظة: نحن نفترض أن createdBy يحمل اسم المستخدم أو معرفه
-                // لكن هنا سنعتمد على الوقت بشكل أساسي
-                if (createdAt.isAfter(lastSync)) {
-                  newNotesCount++;
-                  lastNoteTitle =
-                      (noteData['title'] as String?) ?? 'بدون عنوان';
-                  noteCreator = (noteData['created_by'] as String?) ?? 'مسؤول';
-                }
-              } catch (e) {
-                _log('⚠️ تعذر تحليل تاريخ الملاحظة: $createdAtStr - $e');
-              }
-            }
-          }
-        }
-
-        if (newNotesCount > 0) {
-          final message = newNotesCount == 1
-              ? 'ملاحظة جديدة من $noteCreator: $lastNoteTitle'
-              : '$newNotesCount ملاحظات إدارية جديدة';
-
-          _log('🔔 🔔 تنبيه: $message');
-
-          await SyncNotificationManager.instance.showSystemNotification(
-            title: 'تنبيه إداري جديد 📝',
-            body: message,
-          );
-        }
+      final notes = _extractShiftNotes(backupData);
+      if (notes == null) {
+        return; // أول مزامنة، لا داعي للإزعاج
       }
+
+      final lastSync = await getLastSyncTime();
+      if (lastSync == null) {
+        return; // أول مزامنة، لا داعي للإزعاج
+      }
+
+      final summary = _summarizeNewNotes(notes, lastSync);
+      if (summary.count == 0) {
+        return;
+      }
+
+      await _notifyNewNotes(summary);
     } catch (e) {
       _log('⚠️ خطأ في فحص الملاحظات الجديدة: $e');
     }
+  }
+
+  /// استخراج قائمة ملاحظات الوردية من بيانات النسخة الاحتياطية.
+  ///
+  /// يُرجع `null` عندما لا توجد ملاحظات (أو القائمة فارغة).
+  List<dynamic>? _extractShiftNotes(Map<String, dynamic> backupData) {
+    final raw = backupData['shift_notes'];
+    if (raw is! List<dynamic> || raw.isEmpty) {
+      return null;
+    }
+    return raw;
+  }
+
+  /// إحصاء الملاحظات الأحدث من آخر مزامنة واستخراج آخر عنوان/كاتب.
+  _NewNotesSummary _summarizeNewNotes(List<dynamic> notes, DateTime lastSync) {
+    var count = 0;
+    var lastTitle = '';
+    var creator = 'الإدارة';
+
+    for (final noteData in notes) {
+      if (noteData is! Map<String, dynamic>) {
+        continue;
+      }
+      final createdAt = _parseNoteDate(noteData['created_at'] as String?);
+      if (createdAt == null || !createdAt.isAfter(lastSync)) {
+        continue;
+      }
+      count++;
+      lastTitle = (noteData['title'] as String?) ?? 'بدون عنوان';
+      creator = (noteData['created_by'] as String?) ?? 'مسؤول';
+    }
+
+    return _NewNotesSummary(count: count, title: lastTitle, creator: creator);
+  }
+
+  /// تحليل تاريخ الملاحظة — يُرجع `null` عند غياب التاريخ أو تعذّر تحليله.
+  DateTime? _parseNoteDate(String? createdAtStr) {
+    if (createdAtStr == null) {
+      return null;
+    }
+    try {
+      return DateTime.parse(createdAtStr);
+    } catch (e) {
+      _log('⚠️ تعذر تحليل تاريخ الملاحظة: $createdAtStr - $e');
+      return null;
+    }
+  }
+
+  /// عرض إشعار نظام بعدد الملاحظات الإدارية الجديدة.
+  Future<void> _notifyNewNotes(_NewNotesSummary summary) async {
+    final message = summary.count == 1
+        ? 'ملاحظة جديدة من ${summary.creator}: ${summary.title}'
+        : '${summary.count} ملاحظات إدارية جديدة';
+
+    _log('🔔 🔔 تنبيه: $message');
+
+    await SyncNotificationManager.instance.showSystemNotification(
+      title: 'تنبيه إداري جديد 📝',
+      body: message,
+    );
   }
 
   /// دمج بيانات النسخ الاحتياطي
@@ -1084,4 +1106,17 @@ class DataConflict {
   final Map<String, dynamic> remoteRecord;
   final DateTime localTimestamp;
   final DateTime remoteTimestamp;
+}
+
+/// ملخّص الملاحظات الإدارية الجديدة المكتشفة أثناء المزامنة.
+class _NewNotesSummary {
+  const _NewNotesSummary({
+    required this.count,
+    required this.title,
+    required this.creator,
+  });
+
+  final int count;
+  final String title;
+  final String creator;
 }

@@ -116,30 +116,7 @@ class DateTimeFormatter {
 
     try {
       final date = DateTime.parse(isoString);
-      final now = DateTime.now();
-      final difference = now.difference(date);
-
-      if (difference.inSeconds < 60) {
-        return 'منذ لحظات';
-      } else if (difference.inMinutes < 60) {
-        final minutes = difference.inMinutes;
-        return 'منذ $minutes ${minutes == 1 ? 'دقيقة' : 'دقائق'}';
-      } else if (difference.inHours < 24) {
-        final hours = difference.inHours;
-        return 'منذ $hours ${hours == 1 ? 'ساعة' : 'ساعات'}';
-      } else if (difference.inDays < 7) {
-        final days = difference.inDays;
-        return 'منذ $days ${days == 1 ? 'يوم' : 'أيام'}';
-      } else if (difference.inDays < 30) {
-        final weeks = (difference.inDays / 7).floor();
-        return 'منذ $weeks ${weeks == 1 ? 'أسبوع' : 'أسابيع'}';
-      } else if (difference.inDays < 365) {
-        final months = (difference.inDays / 30).floor();
-        return 'منذ $months ${months == 1 ? 'شهر' : 'أشهر'}';
-      } else {
-        final years = (difference.inDays / 365).floor();
-        return 'منذ $years ${years == 1 ? 'سنة' : 'سنوات'}';
-      }
+      return _describeRelativeTime(DateTime.now().difference(date));
     } catch (e) {
       return 'تاريخ غير صالح';
     }
@@ -234,4 +211,32 @@ class DateTimeFormatter {
 
     return parts.isEmpty ? '0 ثانية' : parts.join(' و ');
   }
+}
+
+/// وصف المدة المنقضية — مستخرجة من [getRelativeTime] لتقليل التعشيش.
+String _describeRelativeTime(Duration difference) {
+  if (difference.inSeconds < 60) {
+    return 'منذ لحظات';
+  }
+  if (difference.inMinutes < 60) {
+    return _relativeLabel(difference.inMinutes, 'دقيقة', 'دقائق');
+  }
+  if (difference.inHours < 24) {
+    return _relativeLabel(difference.inHours, 'ساعة', 'ساعات');
+  }
+  if (difference.inDays < 7) {
+    return _relativeLabel(difference.inDays, 'يوم', 'أيام');
+  }
+  if (difference.inDays < 30) {
+    return _relativeLabel((difference.inDays / 7).floor(), 'أسبوع', 'أسابيع');
+  }
+  if (difference.inDays < 365) {
+    return _relativeLabel((difference.inDays / 30).floor(), 'شهر', 'أشهر');
+  }
+  return _relativeLabel((difference.inDays / 365).floor(), 'سنة', 'سنوات');
+}
+
+/// صياغة لصيقة زمنية واحدة/جمع بصيغة "منذ ...".
+String _relativeLabel(int amount, String singular, String plural) {
+  return 'منذ $amount ${amount == 1 ? singular : plural}';
 }

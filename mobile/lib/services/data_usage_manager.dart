@@ -203,26 +203,34 @@ class DataUsageManager {
         return 'No Connection';
       }
 
-      // ترتيب الأولوية في عرض نوع الاتصال
-      if (results.contains(ConnectivityResult.wifi)) {
-        return 'WiFi';
-      } else if (results.contains(ConnectivityResult.ethernet)) {
-        return 'Ethernet';
-      } else if (results.contains(ConnectivityResult.mobile)) {
-        return 'Mobile Data';
-      } else if (results.contains(ConnectivityResult.vpn)) {
-        return 'VPN';
-      } else if (results.contains(ConnectivityResult.bluetooth)) {
-        return 'Bluetooth';
-      } else if (results.contains(ConnectivityResult.other)) {
-        return 'Other';
-      } else {
-        return 'No Connection';
-      }
+      return _connectionLabel(results);
     } catch (e) {
       dlog(() => '❌ خطأ في الحصول على نوع الاتصال: $e');
       return 'Unknown';
     }
+  }
+
+  /// ترتيب الأولوية في عرض نوع الاتصال.
+  String _connectionLabel(List<ConnectivityResult> results) {
+    if (results.contains(ConnectivityResult.wifi)) {
+      return 'WiFi';
+    }
+    if (results.contains(ConnectivityResult.ethernet)) {
+      return 'Ethernet';
+    }
+    if (results.contains(ConnectivityResult.mobile)) {
+      return 'Mobile Data';
+    }
+    if (results.contains(ConnectivityResult.vpn)) {
+      return 'VPN';
+    }
+    if (results.contains(ConnectivityResult.bluetooth)) {
+      return 'Bluetooth';
+    }
+    if (results.contains(ConnectivityResult.other)) {
+      return 'Other';
+    }
+    return 'No Connection';
   }
 
   /// التحقق من حالة البطارية المنخفضة

@@ -14,10 +14,10 @@ import '../../services/local_db.dart';
 import '../../services/sync_service.dart';
 import '../../utils/booking_nights_display.dart';
 import '../../utils/performance_config.dart';
-import '../../utils/status_utils.dart';
 import '../payments/booking_payment_screen.dart';
 import '../payments/payments_main_screen.dart';
 import 'booking_edit_screen.dart';
+import 'widgets/detailed_booking_row.dart';
 
 class BookingsListScreen extends ConsumerStatefulWidget {
   const BookingsListScreen({super.key});
@@ -390,7 +390,7 @@ class _CompactBookingCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      _formatDate(booking.checkinDate) +
+                      formatBookingDate(booking.checkinDate) +
                           (plannedText == null ? '' : ' • حتى $plannedText'),
                       style: const TextStyle(
                         fontSize: 9,
@@ -502,258 +502,48 @@ class _BookingRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final paidAsync = ref.watch(bookingPaidAmountProvider(booking.id));
-    final baseTextStyle = TextStyle(
-      color: Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black,
-    );
-    final smallTextStyle = baseTextStyle.copyWith(fontSize: 12);
-    final boldTextStyle = baseTextStyle.copyWith(fontWeight: FontWeight.w600);
-    final nightsLabel = actualNights == expectedNights
-        ? expectedNights.toString()
-        : '$expectedNights ($actualNights فعلي)';
-    final plannedText = plannedCheckout == null
-        ? null
-        : _formatDate(plannedCheckout!.toIso8601String());
-    final actualText = actualCheckout == null
-        ? null
-        : _formatDate(actualCheckout!.toIso8601String());
-
-    final guestTooltipLines = [
-      'الاسم: ${booking.guestName}',
-      if (booking.guestPhone.isNotEmpty) 'الهاتف: ${booking.guestPhone}',
-      if (booking.guestIdNumber.isNotEmpty)
-        'الهوية: ${booking.guestIdType} ${booking.guestIdNumber}',
-      if (booking.guestNationality.isNotEmpty)
-        'الجنسية: ${booking.guestNationality}',
-      if (booking.guestEmail != null && booking.guestEmail!.isNotEmpty)
-        'البريد: ${booking.guestEmail}',
-      if (booking.guestAddress != null && booking.guestAddress!.isNotEmpty)
-        'العنوان: ${booking.guestAddress}',
-    ];
-    final guestTooltip = guestTooltipLines.join('\n');
-
     final paid = paidAsync.maybeWhen(data: (total) => total, orElse: () => 0.0);
-    // ✅ لا قصّ للرصيد: المتبقي السالب رصيد دائن للنزيل ويجب أن يظهر كما هو
-    // (اتساقاً مع شاشة الدفع وشاشة المغادرة والاشتقاق — نفس الثابت المالي).
-    final remaining = totalAmount - paid;
-    final bool hasGuestCredit = remaining < -0.005;
-    final Color statusColor = hasGuestCredit
-        ? Colors.orange
-        : (remaining <= 0.0
-              ? Colors.green
-              : (paid > 0 ? Colors.orange : Colors.red));
-    final String statusText = hasGuestCredit
-        ? 'دائن'
-        : (remaining <= 0.0 ? 'مسددة' : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
+    final rowData = BookingRowData.build(
+      context: context,
+      booking: booking,
+      index: index,
+      expectedNights: expectedNights,
+      actualNights: actualNights,
+      pricePerNight: pricePerNight,
+      totalAmount: totalAmount,
+      currencyFmt: currencyFmt,
+      plannedCheckout: plannedCheckout,
+      actualCheckout: actualCheckout,
+      paid: paid,
+      onTap: () => _openPaymentScreen(context),
+    );
 
-    return compact
-        ? _CompactBookingCard(
-            booking: booking,
-            index: index,
-            nightsLabel: nightsLabel,
-            paid: paid,
-            remaining: remaining,
-            statusColor: statusColor,
-            statusText: statusText,
-            plannedText: plannedText,
-            actualText: actualText,
-            currencyFmt: currencyFmt,
-            pricePerNight: pricePerNight,
-            totalAmount: totalAmount,
-          )
-        : InkWell(
-            onTap: () async {
-              await Navigator.push<void>(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => BookingPaymentScreen(booking: booking),
-                ),
-              );
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: Color(0xFFE0E0E0))),
-              ),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 40,
-                    child: Text(
-                      index.toString(),
-                      textAlign: TextAlign.center,
-                      style: baseTextStyle,
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Tooltip(
-                        message: guestTooltip,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              booking.guestName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: boldTextStyle.copyWith(fontSize: 16),
-                            ),
-                            if (booking.guestPhone.isNotEmpty)
-                              Text(booking.guestPhone, style: smallTextStyle),
-                            const SizedBox(height: 2),
-                            Text(
-                              booking.guestIdNumber.isEmpty
-                                  ? booking.guestIdType
-                                  : '${booking.guestIdType} • ${booking.guestIdNumber}',
-                              style: smallTextStyle,
-                            ),
-                            if (booking.guestNationality.isNotEmpty)
-                              Text(
-                                booking.guestNationality,
-                                style: smallTextStyle,
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(booking.roomNumber, style: baseTextStyle),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        currencyFmt.format(pricePerNight),
-                        style: baseTextStyle,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    flex: 2,
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _formatDate(booking.checkinDate),
-                            style: baseTextStyle,
-                          ),
-                          if (plannedText != null)
-                            Text('حتى $plannedText', style: smallTextStyle),
-                          if (actualText != null)
-                            Text(
-                              'خروج فعلي $actualText',
-                              style: smallTextStyle,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(nightsLabel, style: baseTextStyle),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        currencyFmt.format(paid),
-                        style: baseTextStyle,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        currencyFmt.format(remaining),
-                        style: baseTextStyle,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: statusColor.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: statusColor),
-                        ),
-                        child: Text(
-                          statusText,
-                          style: baseTextStyle.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: _buildBookingStatusChip(
-                        booking.status,
-                        baseTextStyle,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-  }
-}
-
-Widget _buildBookingStatusChip(String status, TextStyle baseTextStyle) {
-  Color bg;
-  String txt;
-
-  if (StatusUtils.isProvisional(status)) {
-    bg = Colors.orange.shade100;
-    txt = 'مؤقت';
-  } else if (StatusUtils.isActiveBooking(status)) {
-    bg = Colors.green.shade100;
-    txt = 'محجوزة';
-  } else {
-    switch (status.toLowerCase()) {
-      case 'completed':
-      case 'مكتمل':
-        bg = Colors.blue.shade100;
-        txt = 'مكتمل';
-      case 'cancelled':
-      case 'ملغي':
-        bg = Colors.red.shade100;
-        txt = 'ملغي';
-      default:
-        bg = Colors.grey.shade100;
-        txt = status;
+    if (compact) {
+      return _CompactBookingCard(
+        booking: booking,
+        index: index,
+        nightsLabel: rowData.nightsLabel,
+        paid: paid,
+        remaining: rowData.remaining,
+        statusColor: rowData.statusColor,
+        statusText: rowData.statusText,
+        plannedText: rowData.plannedText,
+        actualText: rowData.actualText,
+        currencyFmt: currencyFmt,
+        pricePerNight: pricePerNight,
+        totalAmount: totalAmount,
+      );
     }
+    return DetailedBookingRow(data: rowData);
   }
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-    decoration: BoxDecoration(
-      color: bg,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Text(
-      txt,
-      style: baseTextStyle.copyWith(fontSize: 12, fontWeight: FontWeight.w500),
-    ),
-  );
-}
 
-String _formatDate(String s) {
-  try {
-    final d = DateTime.parse(s);
-    return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
-  } catch (_) {
-    return s;
+  /// فتح شاشة الدفع لهذا الحجز.
+  Future<void> _openPaymentScreen(BuildContext context) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => BookingPaymentScreen(booking: booking),
+      ),
+    );
   }
 }

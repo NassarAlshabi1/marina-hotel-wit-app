@@ -1249,527 +1249,8 @@ class GoogleDriveBackupService {
 
       try {
         await db.transaction(() async {
-          // حذف جميع الجداول بالترتيب الصحيح (الأبناء قبل الآباء)
-          // Level 3 – أبناء بعيدة (تشير لأبناء أو آباء)
-          await db.delete(db.bookingNotes).go();
-          await db.delete(db.bookingNights).go();
-          await db.delete(db.bookingPriceAdjustments).go();
-          await db.delete(db.paymentVoids).go();
-          // Level 2 – أبناء مباشرة تشير للآباء الرئيسية
-          await db.delete(db.payments).go();
-          await db.delete(db.debts).go();
-          await db
-              .delete(db.salaryPayments)
-              .go(); // FK → employees, salaryCycles
-          await db.delete(db.salaryWithdrawals).go(); // FK → employees
-          await db.delete(db.salaryCarryOverLogs).go(); // FK → employees
-          await db
-              .delete(db.inventoryTransactions)
-              .go(); // FK → inventory_items
-          await db.delete(db.expenses).go();
-          await db.delete(db.cashTransactions).go();
-          await db.delete(db.auditLogs).go();
-          await db.delete(db.guestInfos).go();
-          await db.delete(db.inventoryItems).go();
-          // Level 1 – آباء رئيسية (يُشار إليها من جداول أعلاه)
-          await db.delete(db.bookings).go();
-          await db.delete(db.rooms).go();
-          await db.delete(db.employees).go();
-          await db.delete(db.salaryCycles).go();
-          // Level 0 – جداول مستقلة بدون FK صادرة
-          await db.delete(db.hotelDayLedger).go();
-          await db.delete(db.shiftNotes).go();
-          await db.delete(db.blacklist).go();
-          await db.delete(db.integrityViolations).go();
-          await db.delete(db.autoFixRuns).go();
-          await db.delete(db.syncConflicts).go();
-          await db.delete(db.syncLog).go();
-          await db.delete(db.syncQueue).go();
-          await db.delete(db.syncState).go();
-          await db.delete(db.restoreFixLog).go();
-          await db.delete(db.appSessions).go();
-
-          // استعادة البيانات بالترتيب الصحيح (الجداول الرئيسية أولاً)
-          if (backupData.containsKey('rooms')) {
-            final roomsData = backupData['rooms'] as List<dynamic>;
-            for (final roomJson in roomsData) {
-              await adapterRegistry.rooms.upsertFromJson(
-                Map<String, dynamic>.from(roomJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('inventory_items')) {
-            final itemsData = backupData['inventory_items'] as List<dynamic>;
-            for (final itemJson in itemsData) {
-              await adapterRegistry.inventoryItems.upsertFromJson(
-                Map<String, dynamic>.from(itemJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('inventory_transactions')) {
-            final movementsData =
-                backupData['inventory_transactions'] as List<dynamic>;
-            for (final movementJson in movementsData) {
-              await adapterRegistry.inventoryTransactions.upsertFromJson(
-                Map<String, dynamic>.from(movementJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('bookings')) {
-            final bookingsData = backupData['bookings'] as List<dynamic>;
-            // ✅ إصلاح P3-16 + PR review: استخدام batchUpsertFromJson لإدراج
-            // آلاف الحجوزات في batch واحد بدلاً من INSERT منفصل لكل صف.
-            // ✅ إصلاح PR review: استبدلنا Map.from بـ cast لتجنب استنساخ
-            // الـ list بالكامل (يضاعف الذاكرة لـ 8K+ صف). batchUpsertFromJson
-            // لا يُعدّل الـ Maps الأصلية (يستخدم jsonCopy داخلياً).
-            final result = await adapterRegistry.bookings.batchUpsertFromJson(
-              bookingsData.cast<Map<String, dynamic>>().toList(),
-              src: Source.drive,
-            );
-            if (result.skipped > 0) {
-              _log(
-                '⚠️ تم تخطي ${result.skipped} حجز بسبب مراجع FK مفقودة '
-                'أو بيانات غير صالحة',
-              );
-            }
-            _log('✅ تم استعادة ${result.inserted} حجز');
-          }
-
-          if (backupData.containsKey('booking_notes')) {
-            final notesData = backupData['booking_notes'] as List<dynamic>;
-            int skippedNotes = 0;
-            for (final noteJson in notesData) {
-              try {
-                await adapterRegistry.bookingNotes.upsertFromJson(
-                  Map<String, dynamic>.from(noteJson as Map),
-                  src: Source.drive,
-                );
-              } on InvalidDataException catch (e) {
-                skippedNotes++;
-                _log('⚠️ تم تخطي ملاحظة حجز بسبب FK مفقود: $e');
-              } catch (e) {
-                _log('⚠️ فشل استعادة ملاحظة حجز: $e');
-              }
-            }
-            if (skippedNotes > 0) {
-              _log('⚠️ تم تخطي $skippedNotes ملاحظة حجز بسبب مراجع FK مفقودة');
-            }
-          }
-
-          if (backupData.containsKey('booking_nights')) {
-            final nightsData = backupData['booking_nights'] as List<dynamic>;
-            int skippedNights = 0;
-            for (final nightJson in nightsData) {
-              try {
-                await adapterRegistry.nights.upsertFromJson(
-                  Map<String, dynamic>.from(nightJson as Map),
-                  src: Source.drive,
-                );
-              } on InvalidDataException catch (e) {
-                skippedNights++;
-                _log('⚠️ تم تخطي ليلة حجز بسبب FK مفقود: $e');
-              } catch (e) {
-                _log('⚠️ فشل استعادة ليلة حجز: $e');
-              }
-            }
-            if (skippedNights > 0) {
-              _log('⚠️ تم تخطي $skippedNights ليلة حجز بسبب مراجع FK مفقودة');
-            }
-          }
-
-          if (backupData.containsKey('hotel_day_ledger')) {
-            final ledgerList = backupData['hotel_day_ledger'] as List<dynamic>;
-            for (final ledgerJson in ledgerList) {
-              final map = Map<String, dynamic>.from(ledgerJson as Map);
-              final data = HotelDayLedgerEntry.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.hotelDayLedger).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('shift_notes')) {
-            final shiftsData = backupData['shift_notes'] as List<dynamic>;
-            for (final shiftJson in shiftsData) {
-              final map = Map<String, dynamic>.from(shiftJson as Map);
-              final data = ShiftNote.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.shiftNotes).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('blacklist')) {
-            final blacklistData = backupData['blacklist'] as List<dynamic>;
-            for (final itemJson in blacklistData) {
-              final map = Map<String, dynamic>.from(itemJson as Map);
-              final data = BlacklistData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.blacklist).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('employees')) {
-            final employeesData = backupData['employees'] as List<dynamic>;
-            for (final employeeJson in employeesData) {
-              await adapterRegistry.employees.upsertFromJson(
-                Map<String, dynamic>.from(employeeJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('expenses')) {
-            final expensesData = backupData['expenses'] as List<dynamic>;
-            // ✅ إصلاح P3-16: batch insert للمصروفات (قد تكون آلاف السجلات)
-            // ✅ إصلاح PR review: استبدلنا Map.from بـ cast (تجنب استنساخ list)
-            final result = await adapterRegistry.expenses.batchUpsertFromJson(
-              expensesData.cast<Map<String, dynamic>>().toList(),
-              src: Source.drive,
-            );
-            if (result.skipped > 0) {
-              _log('⚠️ تم تخطي ${result.skipped} مصروف بسبب بيانات غير صالحة');
-            }
-          }
-
-          if (backupData.containsKey('cash_transactions')) {
-            final transactionsData =
-                backupData['cash_transactions'] as List<dynamic>;
-            for (final transactionJson in transactionsData) {
-              final map = Map<String, dynamic>.from(transactionJson as Map);
-              final data = CashTransaction.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.cashTransactions).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('payments')) {
-            final paymentsData = backupData['payments'] as List<dynamic>;
-            // ✅ إصلاح P3-16: batch insert للمدفوعات (عادةً أكبر جدول — آلاف السجلات)
-            // ✅ إصلاح PR review: استبدلنا Map.from بـ cast (تجنب استنساخ list)
-            final result = await adapterRegistry.payments.batchUpsertFromJson(
-              paymentsData.cast<Map<String, dynamic>>().toList(),
-              src: Source.drive,
-            );
-            if (result.skipped > 0) {
-              _log(
-                '⚠️ تم تخطي ${result.skipped} دفعة بسبب مراجع FK مفقودة '
-                'أو بيانات غير صالحة',
-              );
-            }
-            _log('✅ تم استعادة ${result.inserted} دفعة');
-          }
-
-          if (backupData.containsKey('debts')) {
-            final debtsList = backupData['debts'] as List<dynamic>;
-            int skippedDebts = 0;
-            for (final debtJson in debtsList) {
-              try {
-                await adapterRegistry.debts.upsertFromJson(
-                  Map<String, dynamic>.from(debtJson as Map),
-                  src: Source.drive,
-                );
-              } on InvalidDataException catch (e) {
-                skippedDebts++;
-                _log('⚠️ تم تخطي دين بسبب FK مفقود: $e');
-              } catch (e) {
-                _log('⚠️ فشل استعادة دين: $e');
-              }
-            }
-            if (skippedDebts > 0) {
-              _log('⚠️ تم تخطي $skippedDebts دين بسبب مراجع FK مفقودة');
-            }
-          }
-
-          if (backupData.containsKey('auto_fix_runs')) {
-            final runsList = backupData['auto_fix_runs'] as List<dynamic>;
-            for (final runJson in runsList) {
-              final map = Map<String, dynamic>.from(runJson as Map);
-              final data = AutoFixRun.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.autoFixRuns).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('integrity_violations')) {
-            final violationsList =
-                backupData['integrity_violations'] as List<dynamic>;
-            for (final violationJson in violationsList) {
-              final map = Map<String, dynamic>.from(violationJson as Map);
-              final data = IntegrityViolation.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db
-                  .into(db.integrityViolations)
-                  .insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('app_sessions')) {
-            final sessionsList = backupData['app_sessions'] as List<dynamic>;
-            for (final sessionJson in sessionsList) {
-              final map = Map<String, dynamic>.from(sessionJson as Map);
-              final data = AppSession.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.appSessions).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('salary_cycles')) {
-            final cyclesList = backupData['salary_cycles'] as List<dynamic>;
-            for (final cycleJson in cyclesList) {
-              await adapterRegistry.salaryCycles.upsertFromJson(
-                Map<String, dynamic>.from(cycleJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('salary_payments')) {
-            final salaryList = backupData['salary_payments'] as List<dynamic>;
-            int skippedPayments = 0;
-            for (final salaryJson in salaryList) {
-              try {
-                await adapterRegistry.salaryPayments.upsertFromJson(
-                  Map<String, dynamic>.from(salaryJson as Map),
-                  src: Source.drive,
-                );
-              } on InvalidDataException catch (e) {
-                skippedPayments++;
-                _log(
-                  '⚠️ تم تخطي دفعة راتب بسبب بيانات غير صالحة (FK مفقود): $e',
-                );
-              } catch (e) {
-                _log('⚠️ فشل استعادة دفعة راتب: $e');
-              }
-            }
-            if (skippedPayments > 0) {
-              _log(
-                '⚠️ تم تخطي $skippedPayments دفعة راتب بسبب مراجع FK مفقودة',
-              );
-            }
-          }
-
-          if (backupData.containsKey('salary_withdrawals')) {
-            final withdrawalsList =
-                backupData['salary_withdrawals'] as List<dynamic>;
-            int skippedWithdrawals = 0;
-            for (final wJson in withdrawalsList) {
-              try {
-                await adapterRegistry.salaryWithdrawals.upsertFromJson(
-                  Map<String, dynamic>.from(wJson as Map),
-                  src: Source.drive,
-                );
-              } on InvalidDataException catch (e) {
-                skippedWithdrawals++;
-                _log(
-                  '⚠️ تم تخطي سحب راتب بسبب بيانات غير صالحة (FK مفقود): $e',
-                );
-              } catch (e) {
-                _log('⚠️ فشل استعادة سحب راتب: $e');
-              }
-            }
-            if (skippedWithdrawals > 0) {
-              _log(
-                '⚠️ تم تخطي $skippedWithdrawals سحب راتب بسبب مراجع FK مفقودة',
-              );
-            }
-          }
-
-          if (backupData.containsKey('salary_carry_over_logs')) {
-            final carryOverList =
-                backupData['salary_carry_over_logs'] as List<dynamic>;
-            for (final cJson in carryOverList) {
-              try {
-                await adapterRegistry.salaryCarryOverLogs.upsertFromJson(
-                  Map<String, dynamic>.from(cJson as Map),
-                  src: Source.drive,
-                );
-              } catch (e) {
-                _log('⚠️ فشل استعادة سجل ترحيل راتب: $e');
-              }
-            }
-          }
-
-          if (backupData.containsKey('price_adjustments')) {
-            final adjList = backupData['price_adjustments'] as List<dynamic>;
-            for (final adjJson in adjList) {
-              await adapterRegistry.priceAdjustments.upsertFromJson(
-                Map<String, dynamic>.from(adjJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('booking_price_adjustments')) {
-            final bpaList =
-                backupData['booking_price_adjustments'] as List<dynamic>;
-            for (final bpaJson in bpaList) {
-              await adapterRegistry.bookingPriceAdjustments.upsertFromJson(
-                Map<String, dynamic>.from(bpaJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('audit_logs')) {
-            final logsList = backupData['audit_logs'] as List<dynamic>;
-            for (final logJson in logsList) {
-              await adapterRegistry.auditLogs.upsertFromJson(
-                Map<String, dynamic>.from(logJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('payment_voids')) {
-            final voidsList = backupData['payment_voids'] as List<dynamic>;
-            for (final voidJson in voidsList) {
-              await adapterRegistry.paymentVoids.upsertFromJson(
-                Map<String, dynamic>.from(voidJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          if (backupData.containsKey('guest_infos')) {
-            final guestList = backupData['guest_infos'] as List<dynamic>;
-            for (final guestJson in guestList) {
-              await adapterRegistry.guestInfos.upsertFromJson(
-                Map<String, dynamic>.from(guestJson as Map),
-                src: Source.drive,
-              );
-            }
-          }
-
-          // استعادة إعدادات الواتساب → SharedPreferences
-          if (backupData.containsKey('whatsapp_settings')) {
-            final restorePrefs = await SharedPreferences.getInstance();
-            final waSettings = Map<String, dynamic>.from(
-              backupData['whatsapp_settings'] as Map,
-            );
-            if (waSettings.isNotEmpty) {
-              for (final entry in waSettings.entries) {
-                final value = entry.value?.toString() ?? '';
-                if (value.isNotEmpty) {
-                  await restorePrefs.setString(entry.key, value);
-                }
-              }
-              _log('📱 تم استعادة إعدادات الواتساب (${waSettings.length} حقل)');
-            }
-          }
-
-          if (backupData.containsKey('restore_fix_log')) {
-            final restoreList = backupData['restore_fix_log'] as List<dynamic>;
-            for (final logJson in restoreList) {
-              final map = Map<String, dynamic>.from(logJson as Map);
-              final data = RestoreFixLogData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.restoreFixLog).insertOnConflictUpdate(data);
-            }
-          }
-
-          // لا نستعيد sync_queue/sync_log/sync_conflicts من جهاز المصدر:
-          // هذه سجلات محلية مرتبطة بهوية الجهاز وcheckpoints الخاصة به، وقد
-          // تعيد تشغيل عمليات قديمة أو تخفي تغييرات الجهاز الحالي. يتم مسحها
-          // في بداية الاستعادة، ثم يبدأ الجهاز الحالي مزامنة كاملة جديدة.
-
-          // BUG-3 FIX: Don't restore sync_state - new device should sync from scratch
-          // sync_state contains lastPullTs/deviceId from source device
-          if (backupData.containsKey('sync_state')) {
-            await db.delete(db.syncState).go();
-            _log('🔄 تم مسح sync_state — الجهاز الجديد سيبدأ مزامنة كاملة');
-          }
-
-          // استعادة وتطبيق الإعدادات العامة إذا وجدت
-          if (backupData.containsKey('system_settings')) {
-            _log('⚙️ تطبيق إعدادات النظام من النسخة الاحتياطية...');
-            try {
-              final rawSettings = backupData['system_settings'];
-              if (rawSettings is! Map) {
-                throw Exception('صيغة إعدادات النظام غير صالحة');
-              }
-              final settings = Map<String, dynamic>.from(rawSettings);
-              final prefs = await SharedPreferences.getInstance();
-
-              const keys = SystemSettingKeys.all;
-
-              bool settingsChanged = false;
-              for (final key in keys) {
-                if (settings.containsKey(key) && settings[key] != null) {
-                  final val = settings[key];
-                  final currentVal = prefs.get(key);
-
-                  if (val != currentVal) {
-                    if (val is bool) {
-                      await prefs.setBool(key, val);
-                    }
-                    if (val is String) {
-                      await prefs.setString(key, val);
-                    }
-                    if (val is int) {
-                      await prefs.setInt(key, val);
-                    }
-                    if (val is double) {
-                      await prefs.setDouble(key, val);
-                    }
-                    settingsChanged = true;
-                    _log('   UPDATED: $key = $val');
-                  }
-                }
-              }
-
-              // إعادة جدولة المهام إذا تغيرت الإعدادات
-              if (settingsChanged) {
-                _log(
-                  '🔄 إعادة جدولة مهام النسخ الاحتياطي وفق الإعدادات الجديدة...',
-                );
-
-                final timeStr = prefs.getString('auto_backup_time') ?? '21:00';
-                final parts = timeStr.split(':');
-                final parsedHour = parts.isNotEmpty
-                    ? int.tryParse(parts[0])
-                    : null;
-                final parsedMinute = parts.length > 1
-                    ? int.tryParse(parts[1])
-                    : null;
-
-                final hour = (parsedHour ?? 21).clamp(0, 23);
-                final minute = (parsedMinute ?? 0).clamp(0, 59);
-                final scheduledEnabled =
-                    prefs.getBool('scheduled_backup_enabled') ?? true;
-
-                if (scheduledEnabled) {
-                  await AlarmBackup.rescheduleDaily(hour, minute);
-                  await AutoBackupTask.scheduleDaily(time: timeStr);
-                } else {
-                  await AlarmBackup.cancelAlarm();
-                  await AutoBackupTask.cancelScheduled();
-                }
-              }
-            } catch (e) {
-              _log('⚠️ خطأ في تطبيق الإعدادات المستعادة: $e');
-            }
-          }
+          await _wipeAllTablesBeforeRestore(db);
+          await _restoreDataTables(backupData, db, adapterRegistry);
 
           _log('✅ تم استعادة ${metadata.totalRecords} سجل بنجاح');
           final fixService = RestoreFixService(db);
@@ -2323,6 +1804,538 @@ class GoogleDriveBackupService {
   // الذي يتطابق عبر الأجهزة.
 
   /// إعادة ربط المدفوعات بالحجوزات باستخدام UUID
+  /// حذف جميع الجداول بالترتيب الصحيح قبل الاستعادة (الأبناء قبل الآباء).
+  Future<void> _wipeAllTablesBeforeRestore(AppDatabase db) async {
+    // Level 3 – أبناء بعيدة (تشير لأبناء أو آباء)
+    await db.delete(db.bookingNotes).go();
+    await db.delete(db.bookingNights).go();
+    await db.delete(db.bookingPriceAdjustments).go();
+    await db.delete(db.paymentVoids).go();
+    // Level 2 – أبناء مباشرة تشير للآباء الرئيسية
+    await db.delete(db.payments).go();
+    await db.delete(db.debts).go();
+    await db.delete(db.salaryPayments).go(); // FK → employees, salaryCycles
+    await db.delete(db.salaryWithdrawals).go(); // FK → employees
+    await db.delete(db.salaryCarryOverLogs).go(); // FK → employees
+    await db.delete(db.inventoryTransactions).go(); // FK → inventory_items
+    await db.delete(db.expenses).go();
+    await db.delete(db.cashTransactions).go();
+    await db.delete(db.auditLogs).go();
+    await db.delete(db.guestInfos).go();
+    await db.delete(db.inventoryItems).go();
+    // Level 1 – آباء رئيسية (يُشار إليها من جداول أعلاه)
+    await db.delete(db.bookings).go();
+    await db.delete(db.rooms).go();
+    await db.delete(db.employees).go();
+    await db.delete(db.salaryCycles).go();
+    // Level 0 – جداول مستقلة بدون FK صادرة
+    await db.delete(db.hotelDayLedger).go();
+    await db.delete(db.shiftNotes).go();
+    await db.delete(db.blacklist).go();
+    await db.delete(db.integrityViolations).go();
+    await db.delete(db.autoFixRuns).go();
+    await db.delete(db.syncConflicts).go();
+    await db.delete(db.syncLog).go();
+    await db.delete(db.syncQueue).go();
+    await db.delete(db.syncState).go();
+    await db.delete(db.restoreFixLog).go();
+    await db.delete(db.appSessions).go();
+  }
+
+  /// استعادة كل جداول البيانات من النسخة الاحتياطية بالترتيب الصحيح.
+  Future<void> _restoreDataTables(
+    Map<String, dynamic> backupData,
+    AppDatabase db,
+    AdapterRegistry adapterRegistry,
+  ) async {
+    await _restoreCoreTables(backupData, adapterRegistry);
+    await _restoreOperationalTables(backupData, db, adapterRegistry);
+    await _restorePayrollAndAuditTables(backupData, adapterRegistry);
+    await _restoreLocalStateTables(backupData, db);
+    await _applyRestoredSystemSettings(backupData);
+  }
+
+  /// استعادة الجداول الأساسية (غرف، مخزون، حجوزات، ليالٍ، موظفون).
+  Future<void> _restoreCoreTables(
+    Map<String, dynamic> backupData,
+    AdapterRegistry adapterRegistry,
+  ) async {
+    if (backupData.containsKey('rooms')) {
+      final roomsData = backupData['rooms'] as List<dynamic>;
+      for (final roomJson in roomsData) {
+        await adapterRegistry.rooms.upsertFromJson(
+          Map<String, dynamic>.from(roomJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('inventory_items')) {
+      final itemsData = backupData['inventory_items'] as List<dynamic>;
+      for (final itemJson in itemsData) {
+        await adapterRegistry.inventoryItems.upsertFromJson(
+          Map<String, dynamic>.from(itemJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('inventory_transactions')) {
+      final movementsData =
+          backupData['inventory_transactions'] as List<dynamic>;
+      for (final movementJson in movementsData) {
+        await adapterRegistry.inventoryTransactions.upsertFromJson(
+          Map<String, dynamic>.from(movementJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('bookings')) {
+      final bookingsData = backupData['bookings'] as List<dynamic>;
+      // ✅ إصلاح P3-16 + PR review: استخدام batchUpsertFromJson لإدراج
+      // آلاف الحجوزات في batch واحد بدلاً من INSERT منفصل لكل صف.
+      // ✅ إصلاح PR review: استبدلنا Map.from بـ cast لتجنب استنساخ
+      // الـ list بالكامل (يضاعف الذاكرة لـ 8K+ صف). batchUpsertFromJson
+      // لا يُعدّل الـ Maps الأصلية (يستخدم jsonCopy داخلياً).
+      final bookingsResult = await adapterRegistry.bookings.batchUpsertFromJson(
+        bookingsData.cast<Map<String, dynamic>>().toList(),
+        src: Source.drive,
+      );
+      if (bookingsResult.skipped > 0) {
+        _log(
+          '⚠️ تم تخطي ${bookingsResult.skipped} حجز بسبب مراجع FK مفقودة '
+          'أو بيانات غير صالحة',
+        );
+      }
+      _log('✅ تم استعادة ${bookingsResult.inserted} حجز');
+    }
+    if (backupData.containsKey('booking_notes')) {
+      final notesData = backupData['booking_notes'] as List<dynamic>;
+      int skippedNotes = 0;
+      for (final noteJson in notesData) {
+        try {
+          await adapterRegistry.bookingNotes.upsertFromJson(
+            Map<String, dynamic>.from(noteJson as Map),
+            src: Source.drive,
+          );
+        } on InvalidDataException catch (e) {
+          skippedNotes++;
+          _log('⚠️ تم تخطي ملاحظة حجز بسبب FK مفقود: $e');
+        } catch (e) {
+          _log('⚠️ فشل استعادة ملاحظة حجز: $e');
+        }
+      }
+      if (skippedNotes > 0) {
+        _log('⚠️ تم تخطي $skippedNotes ملاحظة حجز بسبب مراجع FK مفقودة');
+      }
+    }
+    if (backupData.containsKey('booking_nights')) {
+      final nightsData = backupData['booking_nights'] as List<dynamic>;
+      int skippedNights = 0;
+      for (final nightJson in nightsData) {
+        try {
+          await adapterRegistry.nights.upsertFromJson(
+            Map<String, dynamic>.from(nightJson as Map),
+            src: Source.drive,
+          );
+        } on InvalidDataException catch (e) {
+          skippedNights++;
+          _log('⚠️ تم تخطي ليلة حجز بسبب FK مفقود: $e');
+        } catch (e) {
+          _log('⚠️ فشل استعادة ليلة حجز: $e');
+        }
+      }
+      if (skippedNights > 0) {
+        _log('⚠️ تم تخطي $skippedNights ليلة حجز بسبب مراجع FK مفقودة');
+      }
+    }
+    if (backupData.containsKey('employees')) {
+      final employeesData = backupData['employees'] as List<dynamic>;
+      for (final employeeJson in employeesData) {
+        await adapterRegistry.employees.upsertFromJson(
+          Map<String, dynamic>.from(employeeJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+  }
+
+  /// استعادة الجداول التشغيلية (يومية، ملاحظات، مصروفات، نقد، مدفوعات، ديون).
+  Future<void> _restoreOperationalTables(
+    Map<String, dynamic> backupData,
+    AppDatabase db,
+    AdapterRegistry adapterRegistry,
+  ) async {
+    if (backupData.containsKey('hotel_day_ledger')) {
+      final ledgerList = backupData['hotel_day_ledger'] as List<dynamic>;
+      for (final ledgerJson in ledgerList) {
+        final map = Map<String, dynamic>.from(ledgerJson as Map);
+        final data = HotelDayLedgerEntry.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.hotelDayLedger).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('shift_notes')) {
+      final shiftsData = backupData['shift_notes'] as List<dynamic>;
+      for (final shiftJson in shiftsData) {
+        final map = Map<String, dynamic>.from(shiftJson as Map);
+        final data = ShiftNote.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.shiftNotes).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('blacklist')) {
+      final blacklistData = backupData['blacklist'] as List<dynamic>;
+      for (final itemJson in blacklistData) {
+        final map = Map<String, dynamic>.from(itemJson as Map);
+        final data = BlacklistData.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.blacklist).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('expenses')) {
+      final expensesData = backupData['expenses'] as List<dynamic>;
+      // ✅ إصلاح P3-16: batch insert للمصروفات (قد تكون آلاف السجلات)
+      // ✅ إصلاح PR review: استبدلنا Map.from بـ cast (تجنب استنساخ list)
+      final expensesResult = await adapterRegistry.expenses.batchUpsertFromJson(
+        expensesData.cast<Map<String, dynamic>>().toList(),
+        src: Source.drive,
+      );
+      if (expensesResult.skipped > 0) {
+        _log(
+          '⚠️ تم تخطي ${expensesResult.skipped} مصروف بسبب بيانات غير صالحة',
+        );
+      }
+    }
+    if (backupData.containsKey('cash_transactions')) {
+      final transactionsData = backupData['cash_transactions'] as List<dynamic>;
+      for (final transactionJson in transactionsData) {
+        final map = Map<String, dynamic>.from(transactionJson as Map);
+        final data = CashTransaction.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.cashTransactions).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('payments')) {
+      final paymentsData = backupData['payments'] as List<dynamic>;
+      // ✅ إصلاح P3-16: batch insert للمدفوعات (عادةً أكبر جدول — آلاف السجلات)
+      // ✅ إصلاح PR review: استبدلنا Map.from بـ cast (تجنب استنساخ list)
+      final paymentsResult = await adapterRegistry.payments.batchUpsertFromJson(
+        paymentsData.cast<Map<String, dynamic>>().toList(),
+        src: Source.drive,
+      );
+      if (paymentsResult.skipped > 0) {
+        _log(
+          '⚠️ تم تخطي ${paymentsResult.skipped} دفعة بسبب مراجع FK مفقودة '
+          'أو بيانات غير صالحة',
+        );
+      }
+      _log('✅ تم استعادة ${paymentsResult.inserted} دفعة');
+    }
+    if (backupData.containsKey('debts')) {
+      final debtsList = backupData['debts'] as List<dynamic>;
+      int skippedDebts = 0;
+      for (final debtJson in debtsList) {
+        try {
+          await adapterRegistry.debts.upsertFromJson(
+            Map<String, dynamic>.from(debtJson as Map),
+            src: Source.drive,
+          );
+        } on InvalidDataException catch (e) {
+          skippedDebts++;
+          _log('⚠️ تم تخطي دين بسبب FK مفقود: $e');
+        } catch (e) {
+          _log('⚠️ فشل استعادة دين: $e');
+        }
+      }
+      if (skippedDebts > 0) {
+        _log('⚠️ تم تخطي $skippedDebts دين بسبب مراجع FK مفقودة');
+      }
+    }
+    if (backupData.containsKey('auto_fix_runs')) {
+      final runsList = backupData['auto_fix_runs'] as List<dynamic>;
+      for (final runJson in runsList) {
+        final map = Map<String, dynamic>.from(runJson as Map);
+        final data = AutoFixRun.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.autoFixRuns).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('integrity_violations')) {
+      final violationsList =
+          backupData['integrity_violations'] as List<dynamic>;
+      for (final violationJson in violationsList) {
+        final map = Map<String, dynamic>.from(violationJson as Map);
+        final data = IntegrityViolation.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.integrityViolations).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('app_sessions')) {
+      final sessionsList = backupData['app_sessions'] as List<dynamic>;
+      for (final sessionJson in sessionsList) {
+        final map = Map<String, dynamic>.from(sessionJson as Map);
+        final data = AppSession.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.appSessions).insertOnConflictUpdate(data);
+      }
+    }
+  }
+
+  /// استعادة جداول الرواتب والتدقيق والضيفان.
+  Future<void> _restorePayrollAndAuditTables(
+    Map<String, dynamic> backupData,
+    AdapterRegistry adapterRegistry,
+  ) async {
+    if (backupData.containsKey('salary_cycles')) {
+      final cyclesList = backupData['salary_cycles'] as List<dynamic>;
+      for (final cycleJson in cyclesList) {
+        await adapterRegistry.salaryCycles.upsertFromJson(
+          Map<String, dynamic>.from(cycleJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('salary_payments')) {
+      final salaryList = backupData['salary_payments'] as List<dynamic>;
+      int skippedPayments = 0;
+      for (final salaryJson in salaryList) {
+        try {
+          await adapterRegistry.salaryPayments.upsertFromJson(
+            Map<String, dynamic>.from(salaryJson as Map),
+            src: Source.drive,
+          );
+        } on InvalidDataException catch (e) {
+          skippedPayments++;
+          _log('⚠️ تم تخطي دفعة راتب بسبب بيانات غير صالحة (FK مفقود): $e');
+        } catch (e) {
+          _log('⚠️ فشل استعادة دفعة راتب: $e');
+        }
+      }
+      if (skippedPayments > 0) {
+        _log('⚠️ تم تخطي $skippedPayments دفعة راتب بسبب مراجع FK مفقودة');
+      }
+    }
+    if (backupData.containsKey('salary_withdrawals')) {
+      final withdrawalsList = backupData['salary_withdrawals'] as List<dynamic>;
+      int skippedWithdrawals = 0;
+      for (final wJson in withdrawalsList) {
+        try {
+          await adapterRegistry.salaryWithdrawals.upsertFromJson(
+            Map<String, dynamic>.from(wJson as Map),
+            src: Source.drive,
+          );
+        } on InvalidDataException catch (e) {
+          skippedWithdrawals++;
+          _log('⚠️ تم تخطي سحب راتب بسبب بيانات غير صالحة (FK مفقود): $e');
+        } catch (e) {
+          _log('⚠️ فشل استعادة سحب راتب: $e');
+        }
+      }
+      if (skippedWithdrawals > 0) {
+        _log('⚠️ تم تخطي $skippedWithdrawals سحب راتب بسبب مراجع FK مفقودة');
+      }
+    }
+    if (backupData.containsKey('salary_carry_over_logs')) {
+      final carryOverList =
+          backupData['salary_carry_over_logs'] as List<dynamic>;
+      for (final cJson in carryOverList) {
+        try {
+          await adapterRegistry.salaryCarryOverLogs.upsertFromJson(
+            Map<String, dynamic>.from(cJson as Map),
+            src: Source.drive,
+          );
+        } catch (e) {
+          _log('⚠️ فشل استعادة سجل ترحيل راتب: $e');
+        }
+      }
+    }
+    if (backupData.containsKey('price_adjustments')) {
+      final adjList = backupData['price_adjustments'] as List<dynamic>;
+      for (final adjJson in adjList) {
+        await adapterRegistry.priceAdjustments.upsertFromJson(
+          Map<String, dynamic>.from(adjJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('booking_price_adjustments')) {
+      final bpaList = backupData['booking_price_adjustments'] as List<dynamic>;
+      for (final bpaJson in bpaList) {
+        await adapterRegistry.bookingPriceAdjustments.upsertFromJson(
+          Map<String, dynamic>.from(bpaJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('audit_logs')) {
+      final logsList = backupData['audit_logs'] as List<dynamic>;
+      for (final logJson in logsList) {
+        await adapterRegistry.auditLogs.upsertFromJson(
+          Map<String, dynamic>.from(logJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('payment_voids')) {
+      final voidsList = backupData['payment_voids'] as List<dynamic>;
+      for (final voidJson in voidsList) {
+        await adapterRegistry.paymentVoids.upsertFromJson(
+          Map<String, dynamic>.from(voidJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+    if (backupData.containsKey('guest_infos')) {
+      final guestList = backupData['guest_infos'] as List<dynamic>;
+      for (final guestJson in guestList) {
+        await adapterRegistry.guestInfos.upsertFromJson(
+          Map<String, dynamic>.from(guestJson as Map),
+          src: Source.drive,
+        );
+      }
+    }
+  }
+
+  /// استعادة جداول الإعدادات والسجلات المحلية.
+  Future<void> _restoreLocalStateTables(
+    Map<String, dynamic> backupData,
+    AppDatabase db,
+  ) async {
+    if (backupData.containsKey('whatsapp_settings')) {
+      final restorePrefs = await SharedPreferences.getInstance();
+      final waSettings = Map<String, dynamic>.from(
+        backupData['whatsapp_settings'] as Map,
+      );
+      if (waSettings.isNotEmpty) {
+        for (final entry in waSettings.entries) {
+          final value = entry.value?.toString() ?? '';
+          if (value.isNotEmpty) {
+            await restorePrefs.setString(entry.key, value);
+          }
+        }
+        _log('📱 تم استعادة إعدادات الواتساب (${waSettings.length} حقل)');
+      }
+    }
+    if (backupData.containsKey('restore_fix_log')) {
+      final restoreList = backupData['restore_fix_log'] as List<dynamic>;
+      for (final logJson in restoreList) {
+        final map = Map<String, dynamic>.from(logJson as Map);
+        final data = RestoreFixLogData.fromJson(
+          map,
+          serializer: lenientValueSerializer,
+        );
+        await db.into(db.restoreFixLog).insertOnConflictUpdate(data);
+      }
+    }
+    if (backupData.containsKey('sync_state')) {
+      await db.delete(db.syncState).go();
+      _log('🔄 تم مسح sync_state — الجهاز الجديد سيبدأ مزامنة كاملة');
+    }
+  }
+
+  /// استعادة وتطبيق الإعدادات العامة إذا وجدت في النسخة الاحتياطية.
+  Future<void> _applyRestoredSystemSettings(
+    Map<String, dynamic> backupData,
+  ) async {
+    if (!backupData.containsKey('system_settings')) {
+      return;
+    }
+    _log('⚙️ تطبيق إعدادات النظام من النسخة الاحتياطية...');
+    try {
+      final rawSettings = backupData['system_settings'];
+      if (rawSettings is! Map) {
+        throw Exception('صيغة إعدادات النظام غير صالحة');
+      }
+      final settings = Map<String, dynamic>.from(rawSettings);
+      final prefs = await SharedPreferences.getInstance();
+
+      final settingsChanged = await _applySettingsValues(prefs, settings);
+
+      // إعادة جدولة المهام إذا تغيرت الإعدادات
+      if (settingsChanged) {
+        await _rescheduleBackupFromPrefs(prefs);
+      }
+    } catch (e) {
+      _log('⚠️ خطأ في تطبيق الإعدادات المستعادة: $e');
+    }
+  }
+
+  /// تطبيق قيم الإعدادات على SharedPreferences — تُرجع `true` إن تغيّر شيء.
+  Future<bool> _applySettingsValues(
+    SharedPreferences prefs,
+    Map<String, dynamic> settings,
+  ) async {
+    var settingsChanged = false;
+    for (final key in SystemSettingKeys.all) {
+      if (!settings.containsKey(key) || settings[key] == null) {
+        continue;
+      }
+      final incomingValue = settings[key];
+      if (incomingValue == prefs.get(key)) {
+        continue;
+      }
+      await _writePrefValue(prefs, key, incomingValue);
+      settingsChanged = true;
+      _log('   UPDATED: $key = $incomingValue');
+    }
+    return settingsChanged;
+  }
+
+  /// كتابة قيمة إعداد واحدة بنوعها الصحيح.
+  Future<void> _writePrefValue(
+    SharedPreferences prefs,
+    String key,
+    Object? settingValue,
+  ) async {
+    if (settingValue is bool) {
+      await prefs.setBool(key, settingValue);
+    } else if (settingValue is String) {
+      await prefs.setString(key, settingValue);
+    } else if (settingValue is int) {
+      await prefs.setInt(key, settingValue);
+    } else if (settingValue is double) {
+      await prefs.setDouble(key, settingValue);
+    }
+  }
+
+  /// إعادة جدولة مهام النسخ الاحتياطي وفق الإعدادات المستعادة.
+  Future<void> _rescheduleBackupFromPrefs(SharedPreferences prefs) async {
+    _log('🔄 إعادة جدولة مهام النسخ الاحتياطي وفق الإعدادات الجديدة...');
+
+    final timeStr = prefs.getString('auto_backup_time') ?? '21:00';
+    final hour = _parseTimePart(timeStr, 0, 23, 21);
+    final minute = _parseTimePart(timeStr, 1, 59, 0);
+    final scheduledEnabled = prefs.getBool('scheduled_backup_enabled') ?? true;
+
+    if (scheduledEnabled) {
+      await AlarmBackup.rescheduleDaily(hour, minute);
+      await AutoBackupTask.scheduleDaily(time: timeStr);
+    } else {
+      await AlarmBackup.cancelAlarm();
+      await AutoBackupTask.cancelScheduled();
+    }
+  }
+
+  /// تحليل جزء من نص وقت بصيغة HH:mm مع قيمة افتراضية وحدود قصوى.
+  int _parseTimePart(String timeStr, int index, int max, int fallback) {
+    final parts = timeStr.split(':');
+    final parsed = parts.length > index ? int.tryParse(parts[index]) : null;
+    return (parsed ?? fallback).clamp(0, max);
+  }
+
   Future<void> _relinkPaymentsToBookings(AppDatabase db) async {
     try {
       // جلب كل الحجوزات مع UUID → id

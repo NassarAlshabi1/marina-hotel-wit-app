@@ -317,129 +317,202 @@ class SecondaryAppwriteService {
     await ensureInitialized();
     final dbId = SecondaryAppwriteConfig.databaseId;
 
-    // ✅ مصنّفات الأخطاء موحّدة الآن كدوالّ static (isNotFoundError…) — أغلفة
-    //    محلية قصيرة للحفاظ على قابلية القراءة داخل هذا المسار.
-    bool isNotFound(AppwriteException e) => isNotFoundError(e);
-    bool isAlreadyExists(AppwriteException e) => isAlreadyExistsError(e);
-    bool isRateLimit(AppwriteException e) => isRateLimitError(e);
-
     // ✅ معالجة ID بدون شرطات (نفس Primary)
     final altDocumentId = SecondaryAppwriteService.altDocumentId(documentId);
-
-    // ✅ إصلاح إرهاق 429 (2026-07-22): تمييز "محاولة كشف الوجود" (probe) عن
-    //    "الكتابة الفعلية". الـ probe (updateDocument للتحقق: هل المستند موجود؟)
-    //    يجب أن يفشل سريعاً (محاولة واحدة) بدلاً من استهلاك 2×60s على إعادة
-    //    محاولات 429 قبل أن يُرجع 404 حتماً للمستندات الجديدة — كما في السجلات.
-    //    الكتابة الفعلية (create + fallback updates) تبقى بكامل المحاولات.
-    Future<models.Document> doUpdate(
-      String id, {
-      bool suppressErrorLog = false,
-      bool probe = false,
-    }) {
-      return _networkHelper.withRetryAndTimeout(
-        operation: () =>
-            // ignore: deprecated_member_use
-            _databases!.updateDocument(
-              databaseId: dbId,
-              collectionId: collectionId,
-              documentId: id,
-              data: data,
-            ),
-        operationName: 'secondary_updateDocument',
-        suppressErrorLog: suppressErrorLog,
-        // probe: محاولة واحدة فقط — لا انتظار طويل على 429/أخطاء عابرة.
-        maxRetries: probe ? 1 : null,
-      );
-    }
-
-    Future<models.Document> doCreate() {
-      return _networkHelper.withRetryAndTimeout(
-        // ignore: deprecated_member_use
-        operation: () => _databases!.createDocument(
-          databaseId: dbId,
-          collectionId: collectionId,
-          documentId: documentId,
-          data: data,
-        ),
-        operationName: 'secondary_createDocument',
-        suppressErrorLog: true,
-      );
-    }
+    final target = _SecondaryUpsertTarget(
+      collectionId: collectionId,
+      documentId: documentId,
+      data: data,
+      dbId: dbId,
+    );
 
     // الخطوة 1: updateDocument بالـ ID الأصلي (probe: محاولة واحدة)
     // ✅ معالجة 429: على المستندات الجديدة يُرجع 404 حتماً — نفشل سريعاً
     //    وننتقل للإنشاء بدل استهلاك 2×60s على إعادة محاولات 429 (كما في السجلات).
     try {
-      return await doUpdate(documentId, suppressErrorLog: true, probe: true);
+      return await _secondaryProbeUpdate(target, documentId);
     } on AppwriteException catch (updateError) {
-      if (isRateLimit(updateError)) {
-        _logger.warning(
-          'secondary_upsert: 429 on update $documentId — waiting 65s then create',
-          tag: 'RATE_LIMIT',
-        );
-        await Future<void>.delayed(const Duration(seconds: 65));
-        // انتقل مباشرة للخطوة 2 (create) — لا إعادة try update
-      } else if (!isNotFound(updateError)) {
-        if (isAlreadyExists(updateError)) {
-          try {
-            return await doCreate();
-          } on AppwriteException catch (e2) {
-            if (isAlreadyExists(e2)) {
-              try {
-                return await doUpdate(documentId);
-              } catch (e3) {
-                rethrow;
-              }
-            }
-            rethrow;
-          }
-        }
-        rethrow;
+      final outcome = await _handleSecondaryUpdateFailure(target, updateError);
+      if (outcome != null) {
+        return outcome;
       }
     }
 
     // ✅ الخطوة 1.5: قبل الإنشاء، جرّب تحديث الـ ID البديل (بدون شرطات)
     // لسدّ مسار التكرار: update(بشرطات)=404 ثم create(بشرطات) ينجح رغم وجود
     // نسخة بدون شرطات. نحدّث في مكانه بدل إنشاء نسخة مكررة.
-    if (altDocumentId.isNotEmpty) {
-      try {
-        return await doUpdate(
-          altDocumentId,
-          suppressErrorLog: true,
-          probe: true,
-        );
-      } on AppwriteException catch (altError) {
-        if (!isNotFound(altError)) {
-          rethrow;
-        }
-      }
+    final altOutcome = await _trySecondaryAltId(target, altDocumentId);
+    if (altOutcome != null) {
+      return altOutcome;
     }
 
     // الخطوة 2: createDocument
+    return _secondaryCreateOrRecover(target, altDocumentId);
+  }
+
+  /// محاولة كشف واحدة (probe) لتحديث مستند بالمعرّف المعطى.
+  Future<models.Document> _secondaryProbeUpdate(
+    _SecondaryUpsertTarget target,
+    String id,
+  ) {
+    return _executeSecondaryUpdate(
+      target,
+      id,
+      suppressErrorLog: true,
+      probe: true,
+    );
+  }
+
+  /// التعامل مع فشل تحديث الخطوة 1.
+  ///
+  /// تُرجع مستنداً عند الاسترداد، أو `null` للاستمرار إلى الخطوة 1.5.
+  Future<models.Document?> _handleSecondaryUpdateFailure(
+    _SecondaryUpsertTarget target,
+    AppwriteException updateError,
+  ) async {
+    if (isRateLimitError(updateError)) {
+      _logger.warning(
+        'secondary_upsert: 429 on update ${target.documentId} — waiting 65s then create',
+        tag: 'RATE_LIMIT',
+      );
+      await Future<void>.delayed(const Duration(seconds: 65));
+      // انتقل مباشرة للخطوة 2 (create) — لا إعادة try update
+      return null;
+    }
+    if (isNotFoundError(updateError)) {
+      return null;
+    }
+    if (isAlreadyExistsError(updateError)) {
+      return _recoverSecondaryUpdateConflict(target);
+    }
+    throw updateError;
+  }
+
+  /// استرداد بعد 409 على تحديث الخطوة 1: أنشئ ثم حدّث.
+  Future<models.Document> _recoverSecondaryUpdateConflict(
+    _SecondaryUpsertTarget target,
+  ) async {
     try {
-      return await doCreate();
+      return await _executeSecondaryCreate(target);
     } on AppwriteException catch (createError) {
-      if (isAlreadyExists(createError)) {
-        // ✅ تجربة ID البديل فقط — بلا حذف/ترحيل (نفس Primary)
-        if (altDocumentId.isNotEmpty) {
-          try {
-            return await doUpdate(altDocumentId, suppressErrorLog: true);
-          } on AppwriteException catch (altError) {
-            if (!isNotFound(altError)) {
-              rethrow;
-            }
-          }
-        }
-        // ✅ P1-4 fix: إضافة await هنا — بدونه يُعاد الـ Future فوراً ولا
-        // يلتقط catch أي فشل async (النظام الأساسي يستخدم return await).
-        try {
-          return await doUpdate(documentId, suppressErrorLog: true);
-        } catch (_) {
-          rethrow;
-        }
+      if (isAlreadyExistsError(createError)) {
+        return _executeSecondaryUpdate(target, target.documentId);
       }
       rethrow;
     }
+  }
+
+  /// الخطوة 1.5: تحديث المستند البديل (بدون شرطات) إن وُجد.
+  Future<models.Document?> _trySecondaryAltId(
+    _SecondaryUpsertTarget target,
+    String altDocumentId,
+  ) async {
+    if (altDocumentId.isEmpty) {
+      return null;
+    }
+    try {
+      return await _executeSecondaryUpdate(
+        target,
+        altDocumentId,
+        suppressErrorLog: true,
+        probe: true,
+      );
+    } on AppwriteException catch (altError) {
+      if (!isNotFoundError(altError)) {
+        rethrow;
+      }
+      // 404 على البديل — المستند غير موجود بأي صيغة → ننتقل للإنشاء
+      return null;
+    }
+  }
+
+  /// الخطوة 2/3: إنشاء المستند، مع استرداد عند 409.
+  Future<models.Document> _secondaryCreateOrRecover(
+    _SecondaryUpsertTarget target,
+    String altDocumentId,
+  ) async {
+    try {
+      return await _executeSecondaryCreate(target);
+    } on AppwriteException catch (createError) {
+      if (!isAlreadyExistsError(createError)) {
+        rethrow;
+      }
+      // ✅ تجربة ID البديل فقط — بلا حذف/ترحيل (نفس Primary)
+      final altOutcome = await _trySecondaryAltWrite(target, altDocumentId);
+      if (altOutcome != null) {
+        return altOutcome;
+      }
+      // ✅ P1-4 fix: إضافة await — بدونه يُعاد الـ Future فوراً ولا يلتقط
+      // catch أي فشل async (النظام الأساسي يستخدم return await).
+      return _executeSecondaryUpdate(
+        target,
+        target.documentId,
+        suppressErrorLog: true,
+      );
+    }
+  }
+
+  /// محاولة كتابة (تحديث) على المعرّف البديل بعد 409 — تُرجع `null` عند 404.
+  Future<models.Document?> _trySecondaryAltWrite(
+    _SecondaryUpsertTarget target,
+    String altDocumentId,
+  ) async {
+    if (altDocumentId.isEmpty) {
+      return null;
+    }
+    try {
+      return await _executeSecondaryUpdate(
+        target,
+        altDocumentId,
+        suppressErrorLog: true,
+      );
+    } on AppwriteException catch (altError) {
+      if (!isNotFoundError(altError)) {
+        rethrow;
+      }
+      return null;
+    }
+  }
+
+  /// تنفيذ updateDocument مع إعادة المحاولة والزمن المهلة.
+  ///
+  /// [probe] = true → محاولة واحدة فقط — لا انتظار طويل على 429/أخطاء عابرة.
+  Future<models.Document> _executeSecondaryUpdate(
+    _SecondaryUpsertTarget target,
+    String id, {
+    bool suppressErrorLog = false,
+    bool probe = false,
+  }) {
+    return _networkHelper.withRetryAndTimeout(
+      operation: () =>
+          // ignore: deprecated_member_use
+          _databases!.updateDocument(
+            databaseId: target.dbId,
+            collectionId: target.collectionId,
+            documentId: id,
+            data: target.data,
+          ),
+      operationName: 'secondary_updateDocument',
+      suppressErrorLog: suppressErrorLog,
+      maxRetries: probe ? 1 : null,
+    );
+  }
+
+  /// تنفيذ createDocument مع إعادة المحاولة والزمن المهلة.
+  Future<models.Document> _executeSecondaryCreate(
+    _SecondaryUpsertTarget target,
+  ) {
+    return _networkHelper.withRetryAndTimeout(
+      // ignore: deprecated_member_use
+      operation: () => _databases!.createDocument(
+        databaseId: target.dbId,
+        collectionId: target.collectionId,
+        documentId: target.documentId,
+        data: target.data,
+      ),
+      operationName: 'secondary_createDocument',
+      suppressErrorLog: true,
+    );
   }
 
   /// حذف مستند من Secondary
@@ -808,4 +881,19 @@ class CollectionData {
   final String name;
   final String collectionId;
   final List<Map<String, dynamic>> records;
+}
+
+/// بيانات عملية رفع (upsert) واحدة في Secondary.
+class _SecondaryUpsertTarget {
+  const _SecondaryUpsertTarget({
+    required this.collectionId,
+    required this.documentId,
+    required this.data,
+    required this.dbId,
+  });
+
+  final String collectionId;
+  final String documentId;
+  final Map<String, dynamic> data;
+  final String dbId;
 }

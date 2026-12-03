@@ -651,24 +651,6 @@ class AppwriteService {
   }) async {
     final dbId = AppwriteConfigManager.databaseId;
 
-    bool isNotFound(AppwriteException e) =>
-        e.code == 404 ||
-        (e.type ?? '').contains('document_not_found') ||
-        e.toString().contains('document_not_found');
-
-    bool isAlreadyExists(AppwriteException e) =>
-        e.code == 409 ||
-        (e.type ?? '').contains('document_already_exists') ||
-        (e.type ?? '').contains('conflict') ||
-        e.toString().contains('document_already_exists');
-
-    bool isRateLimit(AppwriteException e) =>
-        e.code == 429 ||
-        (e.type ?? '').contains('rate_limit') ||
-        (e.type ?? '').contains('general_rate_limit_exceeded') ||
-        e.toString().contains('429') ||
-        e.toString().contains('rate limit');
-
     // ✅ إصلاح حرج (2026-06-28): معالجة مستندات بـ ID بدون شرطات
     //
     // بعض المستندات القديمة خُزّنت في Appwrite بـ ID بدون شرطات:
@@ -684,76 +666,22 @@ class AppwriteService {
     final altDocumentId = documentId.contains('-')
         ? documentId.replaceAll('-', '') // إزالة الشرطات
         : ''; // ID أصلاً بدون شرطات — لا بديل
-
-    // مساعد لتنفيذ updateDocument بـ ID محدد
-    // ✅ إصلاح إرهاق 429 (2026-07-22): probe=true → محاولة واحدة فقط (كشف وجود
-    //    سريع). المستندات الجديدة تُرجع 404 حتماً، فلا داعي لاستهلاك 2×60s على
-    //    إعادة محاولات 429 قبل الانتقال للإنشاء. الكتابة الفعلية تبقى بكامل المحاولات.
-    Future<models.Document> doUpdate(
-      String id, {
-      bool suppressErrorLog = false,
-      bool probe = false,
-    }) {
-      return _networkHelper.withRetryAndTimeout(
-        operation: () =>
-            // ignore: deprecated_member_use
-            _databases.updateDocument(
-              databaseId: dbId,
-              collectionId: collectionId,
-              documentId: id,
-              data: data,
-            ),
-        operationName: 'updateDocument',
-        suppressErrorLog: suppressErrorLog,
-        maxRetries: probe ? 1 : null,
-      );
-    }
-
-    // مساعد لتنفيذ createDocument
-    Future<models.Document> doCreate() {
-      return _networkHelper.withRetryAndTimeout(
-        operation: () =>
-            // ignore: deprecated_member_use
-            _databases.createDocument(
-              databaseId: dbId,
-              collectionId: collectionId,
-              documentId: documentId,
-              data: data,
-            ),
-        operationName: 'createDocument',
-        suppressErrorLog: true,
-      );
-    }
+    final target = _UpsertTarget(
+      collectionId: collectionId,
+      documentId: documentId,
+      data: data,
+      dbId: dbId,
+    );
 
     // ─── الخطوة 1: updateDocument بالـ ID الأصلي (بالشرطات) — probe ───
     // ✅ معالجة 429: محاولة كشف واحدة؛ على المستندات الجديدة يُرجع 404 سريعاً
     //    فننتقل للإنشاء بدل استهلاك 2×60s على إعادة محاولات 429.
     try {
-      return await doUpdate(documentId, suppressErrorLog: true, probe: true);
+      return await _upsertProbeUpdate(target, documentId);
     } on AppwriteException catch (updateError) {
-      if (isRateLimit(updateError)) {
-        dlog(
-          () =>
-              '⚠️ primary_upsert: 429 on update $documentId — waiting 65s then create',
-        );
-        await Future<void>.delayed(const Duration(seconds: 65));
-        // انتقل مباشرة للخطوة 2 (create)
-      } else if (!isNotFound(updateError)) {
-        if (isAlreadyExists(updateError)) {
-          try {
-            return await doCreate();
-          } on AppwriteException catch (e2) {
-            if (isAlreadyExists(e2)) {
-              try {
-                return await doUpdate(documentId);
-              } catch (e3) {
-                rethrow;
-              }
-            }
-            rethrow;
-          }
-        }
-        rethrow;
+      final outcome = await _handleUpdateFailure(target, updateError);
+      if (outcome != null) {
+        return outcome;
       }
       // 404 — متوقع للسجلات الجديدة أو المستندات بدون شرطات
     }
@@ -764,74 +692,227 @@ class AppwriteService {
     // في هذه الحالة update(بشرطات) يعطي 404 ثم create(بشرطات) ينجح
     // فتُنشأ نسخة مكررة (نفس UUID بصيغتين). لذا نحدّث المستند البديل في مكانه
     // إن وُجد، ونتجنّب الإنشاء المكرر تمامًا.
-    if (altDocumentId.isNotEmpty) {
-      try {
-        return await doUpdate(
-          altDocumentId,
-          suppressErrorLog: true,
-          probe: true,
-        );
-      } on AppwriteException catch (altError) {
-        if (!isNotFound(altError)) {
-          rethrow; // خطأ آخر غير 404
-        }
-        // 404 على البديل أيضًا — المستند غير موجود بأي صيغة → ننتقل للإنشاء
-      }
+    final altOutcome = await _tryUpdateAltId(target, altDocumentId);
+    if (altOutcome != null) {
+      return altOutcome;
     }
 
     // ─── الخطوة 2: createDocument ───
-    try {
-      return await doCreate();
-    } on AppwriteException catch (createError) {
-      if (isAlreadyExists(createError)) {
-        // ─── الخطوة 3: create فشل بـ 409 → المستند موجود بـ ID مختلف ───
-        //
-        // ✅ إصلاح (2026-06-28): تجربة ID البديل فقط — بلا حذف/ترحيل
-        //
-        // الدرس السابق: الترحيل الذاتي (delete + create) كان يخاطر بحذف
-        // بيانات من Appwrite Cloud إذا فشل create بعد delete.
-        // بدلاً من ذلك: نجرب updateDocument بالـ ID البديل (بدون شرطات).
-        // إذا نجح → البيانات محدّثة في مكانها الصحيح.
-        // إذا فشل → السجل يبقى في outbox لإعادة المحاولة. لا حذف.
+    return _createOrRecover(target, altDocumentId);
+  }
 
-        if (altDocumentId.isNotEmpty) {
-          try {
-            _logger.debug(
-              'upsert: trying alt ID (no dashes): $altDocumentId',
-              tag: 'UPSERT',
-            );
-            return await doUpdate(altDocumentId, suppressErrorLog: true);
-          } on AppwriteException catch (altError) {
-            if (!isNotFound(altError)) {
-              rethrow; // خطأ آخر غير 404
-            }
-            // 404 على ID البديل — المستند موجود بصيغة أخرى أو مشكلة في DB
-          }
-        }
+  /// محاولة كشف واحدة (probe) لتحديث مستند بالمعرّف المعطى.
+  Future<models.Document> _upsertProbeUpdate(_UpsertTarget target, String id) {
+    return _executeUpsertUpdate(
+      target,
+      id,
+      suppressErrorLog: true,
+      probe: true,
+    );
+  }
 
-        // محاولة أخيرة: updateDocument بالـ ID الأصلي
-        try {
-          return await doUpdate(documentId, suppressErrorLog: true);
-        } on AppwriteException catch (finalErr) {
-          if (isNotFound(finalErr)) {
-            _logger.warning(
-              '⚠️ upsert: document exists (409) but unreachable by any ID format. '
-              'collection=$collectionId, docId=$documentId',
-              tag: 'UPSERT',
-            );
-          }
-          rethrow;
-        }
-      }
-      // create فشل بخطأ آخر (وليس 409)
-      _logger.error(
-        'upsert: createDocument failed. '
-        'collection=$collectionId, docId=$documentId. Error: $createError',
-        tag: 'UPSERT',
+  /// التعامل مع فشل تحديث الخطوة 1.
+  ///
+  /// تُرجع مستنداً عند النجاح/الاسترداد، أو `null` للاستمرار إلى الخطوة 1.5
+  /// (حالة 404 المتوقعة).
+  Future<models.Document?> _handleUpdateFailure(
+    _UpsertTarget target,
+    AppwriteException updateError,
+  ) async {
+    if (_isUpsertRateLimit(updateError)) {
+      dlog(
+        () =>
+            '⚠️ primary_upsert: 429 on update ${target.documentId} — waiting 65s then create',
       );
+      await Future<void>.delayed(const Duration(seconds: 65));
+      // انتقل مباشرة للخطوة 2 (create)
+      return null;
+    }
+    if (_isUpsertNotFound(updateError)) {
+      // 404 — متوقع للسجلات الجديدة أو المستندات بدون شرطات
+      return null;
+    }
+    if (_isUpsertAlreadyExists(updateError)) {
+      return _recoverFromUpdateConflict(target);
+    }
+    throw updateError;
+  }
+
+  /// استرداد بعد 409 على تحديث الخطوة 1: أنشئ ثم حدّث.
+  Future<models.Document> _recoverFromUpdateConflict(
+    _UpsertTarget target,
+  ) async {
+    try {
+      return await _executeUpsertCreate(target);
+    } on AppwriteException catch (createError) {
+      if (_isUpsertAlreadyExists(createError)) {
+        return _executeUpsertUpdate(target, target.documentId);
+      }
       rethrow;
     }
   }
+
+  /// الخطوة 1.5: تحديث المستند البديل (بدون شرطات) إن وُجد.
+  ///
+  /// تُرجع `null` إن لم يوجد مستند بالصيغة البديلة (أو لا توجد صيغة بديلة).
+  Future<models.Document?> _tryUpdateAltId(
+    _UpsertTarget target,
+    String altDocumentId,
+  ) async {
+    if (altDocumentId.isEmpty) {
+      return null;
+    }
+    try {
+      return await _executeUpsertUpdate(
+        target,
+        altDocumentId,
+        suppressErrorLog: true,
+        probe: true,
+      );
+    } on AppwriteException catch (altError) {
+      if (!_isUpsertNotFound(altError)) {
+        rethrow; // خطأ آخر غير 404
+      }
+      // 404 على البديل أيضًا — المستند غير موجود بأي صيغة → ننتقل للإنشاء
+      return null;
+    }
+  }
+
+  /// الخطوة 2/3: إنشاء المستند، مع استرداد عند 409.
+  Future<models.Document> _createOrRecover(
+    _UpsertTarget target,
+    String altDocumentId,
+  ) async {
+    try {
+      return await _executeUpsertCreate(target);
+    } on AppwriteException catch (createError) {
+      if (!_isUpsertAlreadyExists(createError)) {
+        // create فشل بخطأ آخر (وليس 409)
+        _logger.error(
+          'upsert: createDocument failed. '
+          'collection=${target.collectionId}, docId=${target.documentId}. '
+          'Error: $createError',
+          tag: 'UPSERT',
+        );
+        rethrow;
+      }
+      return _resolveAlreadyExists(target, altDocumentId);
+    }
+  }
+
+  /// ─── الخطوة 3: create فشل بـ 409 → المستند موجود بـ ID مختلف ───
+  ///
+  /// ✅ إصلاح (2026-06-28): تجربة ID البديل فقط — بلا حذف/ترحيل
+  ///
+  /// الدرس السابق: الترحيل الذاتي (delete + create) كان يخاطر بحذف
+  /// بيانات من Appwrite Cloud إذا فشل create بعد delete.
+  /// بدلاً من ذلك: نجرب updateDocument بالـ ID البديل (بدون شرطات).
+  /// إذا نجح → البيانات محدّثة في مكانها الصحيح.
+  /// إذا فشل → السجل يبقى في outbox لإعادة المحاولة. لا حذف.
+  Future<models.Document> _resolveAlreadyExists(
+    _UpsertTarget target,
+    String altDocumentId,
+  ) async {
+    if (altDocumentId.isNotEmpty) {
+      try {
+        _logger.debug(
+          'upsert: trying alt ID (no dashes): $altDocumentId',
+          tag: 'UPSERT',
+        );
+        return await _executeUpsertUpdate(
+          target,
+          altDocumentId,
+          suppressErrorLog: true,
+        );
+      } on AppwriteException catch (altError) {
+        if (!_isUpsertNotFound(altError)) {
+          rethrow; // خطأ آخر غير 404
+        }
+        // 404 على ID البديل — المستند موجود بصيغة أخرى أو مشكلة في DB
+      }
+    }
+
+    // محاولة أخيرة: updateDocument بالـ ID الأصلي
+    try {
+      return await _executeUpsertUpdate(
+        target,
+        target.documentId,
+        suppressErrorLog: true,
+      );
+    } on AppwriteException catch (finalErr) {
+      if (_isUpsertNotFound(finalErr)) {
+        _logger.warning(
+          '⚠️ upsert: document exists (409) but unreachable by any ID format. '
+          'collection=${target.collectionId}, docId=${target.documentId}',
+          tag: 'UPSERT',
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// تنفيذ updateDocument مع إعادة المحاولة والزمن المهلة.
+  ///
+  /// [probe] = true → محاولة واحدة فقط (كشف وجود سريع). المستندات الجديدة
+  /// تُرجع 404 حتماً، فلا داعي لاستهلاك 2×60s على إعادة محاولات 429 قبل
+  /// الانتقال للإنشاء. الكتابة الفعلية تبقى بكامل المحاولات.
+  Future<models.Document> _executeUpsertUpdate(
+    _UpsertTarget target,
+    String id, {
+    bool suppressErrorLog = false,
+    bool probe = false,
+  }) {
+    return _networkHelper.withRetryAndTimeout(
+      operation: () =>
+          // ignore: deprecated_member_use
+          _databases.updateDocument(
+            databaseId: target.dbId,
+            collectionId: target.collectionId,
+            documentId: id,
+            data: target.data,
+          ),
+      operationName: 'updateDocument',
+      suppressErrorLog: suppressErrorLog,
+      maxRetries: probe ? 1 : null,
+    );
+  }
+
+  /// تنفيذ createDocument مع إعادة المحاولة والزمن المهلة.
+  Future<models.Document> _executeUpsertCreate(_UpsertTarget target) {
+    return _networkHelper.withRetryAndTimeout(
+      operation: () =>
+          // ignore: deprecated_member_use
+          _databases.createDocument(
+            databaseId: target.dbId,
+            collectionId: target.collectionId,
+            documentId: target.documentId,
+            data: target.data,
+          ),
+      operationName: 'createDocument',
+      suppressErrorLog: true,
+    );
+  }
+
+  /// هل الخطأ "المستند غير موجود" (404)؟
+  bool _isUpsertNotFound(AppwriteException e) =>
+      e.code == 404 ||
+      (e.type ?? '').contains('document_not_found') ||
+      e.toString().contains('document_not_found');
+
+  /// هل الخطأ "المستند موجود مسبقاً" (409)؟
+  bool _isUpsertAlreadyExists(AppwriteException e) =>
+      e.code == 409 ||
+      (e.type ?? '').contains('document_already_exists') ||
+      (e.type ?? '').contains('conflict') ||
+      e.toString().contains('document_already_exists');
+
+  /// هل الخطأ تجاوز حد الطلبات (429)؟
+  bool _isUpsertRateLimit(AppwriteException e) =>
+      e.code == 429 ||
+      (e.type ?? '').contains('rate_limit') ||
+      (e.type ?? '').contains('general_rate_limit_exceeded') ||
+      e.toString().contains('429') ||
+      e.toString().contains('rate limit');
 
   Future<void> _deleteDocumentInternal({
     required String collectionId,
@@ -2064,4 +2145,19 @@ class AppwriteService {
       'initialized': _initialized.toString(),
     };
   }
+}
+
+/// بيانات عملية رفع (upsert) واحدة — تُمرَّر للدوّال المساعدة.
+class _UpsertTarget {
+  const _UpsertTarget({
+    required this.collectionId,
+    required this.documentId,
+    required this.data,
+    required this.dbId,
+  });
+
+  final String collectionId;
+  final String documentId;
+  final Map<String, dynamic> data;
+  final String dbId;
 }

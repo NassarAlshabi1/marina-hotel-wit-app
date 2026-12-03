@@ -163,8 +163,8 @@ class DatabaseFixer {
   /// مصروفات `'employee'` و `'booking'` تحتفظ بسلوكها القديم (التصفير)
   /// لأنها لا تحمل UUID محمولًا.
   Future<int> _fixOrphanExpenses() async {
-    int fixed = 0;
-    int relinked = 0;
+    var fixed = 0;
+    var relinked = 0;
 
     // ✅ استخدم ExpensesRepository.update() بدل customUpdate المباشر لضمان:
     // - تحديث lastModified + updatedAt تلقائياً (للرفع للسحاب)
@@ -187,158 +187,24 @@ class DatabaseFixer {
         final expenseType = expense.data['expense_type'] as String;
         final employeeUuid = expense.data['employee_uuid'] as String?;
 
-        bool shouldFix = false;
-
-        // التحقق من وجود البيانات المرتبطة بناءً على نوع المصروف
-        if (relatedId != null) {
-          // ✅ التوصية 6: فرع مصروفات الرواتب — إعادة ربط عبر UUID لا تصفير.
-          if (PayloadMapper.isSalaryExpenseType(expenseType)) {
-            // تحقق أن الموظف المحلي المرتبط عبر relatedId ما زال موجودًا.
-            final employee =
-                await (db.select(db.employees)
-                      ..where((e) => e.id.equals(relatedId))
-                      ..limit(1))
-                    .getSingleOrNull();
-            if (employee == null) {
-              // الموظف المحلي غير موجود — حاول إعادة الربط عبر employeeUuid.
-              if (employeeUuid != null && employeeUuid.isNotEmpty) {
-                final byUuid =
-                    await (db.select(db.employees)
-                          ..where((e) => e.localUuid.equals(employeeUuid))
-                          ..limit(1))
-                        .getSingleOrNull();
-                if (byUuid == null) {
-                  // UUID موجود لكن الموظف لم يصل بعد — لا نُصفّر.
-                  dlog(
-                    () =>
-                        '⚠️ Salary expense #$expenseId has employeeUuid '
-                        '$employeeUuid but employee not yet synced — '
-                        'left related_id=$relatedId intact (not zeroed).',
-                  );
-                  continue;
-                } else {
-                  // ✅ إعادة الربط عبر UUID — لا تصفير.
-                  // repo.update يُحدّث lastModified + updatedAt + يُضيف للـ outbox.
-                  await repo.update(
-                    expenseId,
-                    relatedId: byUuid.id,
-                    employeeUuid: byUuid.localUuid,
-                  );
-                  relinked++;
-                  dlog(
-                    () =>
-                        'Re-linked orphan salary expense #$expenseId → '
-                        'employee #${byUuid.id} (uuid: $employeeUuid) '
-                        '+ lastModified updated for cloud sync',
-                  );
-                  // تمت المعالجة — لا نمرّ عبر فرع التصفير.
-                  continue;
-                }
-              } else {
-                // ✅ لا UUID ولا موظف محلي — حاول عبر salary_withdrawals
-                // كرابط عكسي موثوق (السحب يحتفظ بـ employeeId الصحيح دائماً).
-                // هذا يُكمّل التوصية 6 ويُغطّي البيانات القديمة جداً التي
-                // ليس لها employeeUuid أصلاً.
-                int? employeeIdFromWithdrawal;
-                try {
-                  final swRow = await db
-                      .customSelect(
-                        'SELECT employee_id FROM salary_withdrawals '
-                        'WHERE expense_id = ? AND deleted_at IS NULL LIMIT 1',
-                        variables: [Variable.withInt(expenseId)],
-                        readsFrom: {db.salaryWithdrawals},
-                      )
-                      .getSingleOrNull();
-                  if (swRow != null) {
-                    employeeIdFromWithdrawal = swRow.read<int>('employee_id');
-                  }
-                } catch (_) {
-                  // العمود expense_id قد لا يكون موجوداً في DBs القديمة جداً.
-                }
-
-                // fallback: ابحث عبر reason للسجلات القديمة جداً.
-                if (employeeIdFromWithdrawal == null) {
-                  final swByReason = await db
-                      .customSelect(
-                        'SELECT employee_id, reason FROM salary_withdrawals '
-                        'WHERE deleted_at IS NULL AND reason LIKE ?',
-                        variables: [Variable.withString('%exp_$expenseId%')],
-                        readsFrom: {db.salaryWithdrawals},
-                      )
-                      .get();
-                  for (final sw in swByReason) {
-                    final reason = sw.read<String?>('reason');
-                    if (reason != null &&
-                        matchesExpenseRef(reason, expenseId)) {
-                      employeeIdFromWithdrawal = sw.read<int>('employee_id');
-                      break;
-                    }
-                  }
-                }
-
-                if (employeeIdFromWithdrawal != null) {
-                  // حلّ الموظف من employeeId المستخرج من السحب.
-                  final byWithdrawal =
-                      await (db.select(db.employees)
-                            ..where(
-                              (e) => e.id.equals(employeeIdFromWithdrawal!),
-                            )
-                            ..where((e) => e.deletedAt.isNull())
-                            ..limit(1))
-                          .getSingleOrNull();
-                  if (byWithdrawal != null) {
-                    // ✅ إعادة ربط عبر السحب + ملء employeeUuid لتفادي
-                    // المشكلة مستقبلاً (التوصية 1).
-                    // repo.update يُحدّث lastModified + updatedAt + يُضيف للـ outbox.
-                    await repo.update(
-                      expenseId,
-                      relatedId: byWithdrawal.id,
-                      employeeUuid: byWithdrawal.localUuid,
-                    );
-                    relinked++;
-                    dlog(
-                      () =>
-                          'Re-linked orphan salary expense #$expenseId via '
-                          'salary_withdrawal → employee #${byWithdrawal.id} '
-                          '(uuid: ${byWithdrawal.localUuid}) '
-                          '+ lastModified updated for cloud sync',
-                    );
-                    continue;
-                  }
-                }
-
-                // فشل كل شيء: لا نُصفّر مصروف الراتب (تفادي فقدان الربط
-                // بصمت). نترك relatedId القديم ونُسجّل تحذيرًا.
-                dlog(
-                  () =>
-                      '⚠️ Salary expense #$expenseId is orphan with empty '
-                      'employeeUuid and no salary_withdrawal — left '
-                      'related_id=$relatedId intact (not zeroed).',
-                );
-                continue;
-              }
-            }
-            // الموظف المحلي موجود — الربط سليم، لا شيء لنفعله.
-            continue;
-          } else if (expenseType == 'employee') {
-            final employee = await (db.select(
-              db.employees,
-            )..where((e) => e.id.equals(relatedId))).getSingleOrNull();
-            if (employee == null) {
-              shouldFix = true;
-            }
-          } else if (expenseType == 'booking') {
-            final booking = await (db.select(
-              db.bookings,
-            )..where((b) => b.id.equals(relatedId))).getSingleOrNull();
-            if (booking == null) {
-              shouldFix = true;
-            }
-          }
+        if (relatedId == null) {
+          continue;
         }
 
-        if (shouldFix) {
-          // إزالة الربط بالبيانات غير الموجودة (يبقى سلوك 'employee'/'booking' كما هو)
+        // ✅ التوصية 6: فرع مصروفات الرواتب — إعادة ربط عبر UUID لا تصفير.
+        if (PayloadMapper.isSalaryExpenseType(expenseType)) {
+          relinked += await _relinkSalaryExpense(
+            repo: repo,
+            expenseId: expenseId,
+            relatedId: relatedId,
+            employeeUuid: employeeUuid,
+          );
+          continue;
+        }
+
+        if (await _isTargetMissing(expenseType, relatedId)) {
+          // إزالة الربط بالبيانات غير الموجودة
+          // (يبقى سلوك 'employee'/'booking' كما هو)
           await db.customUpdate(
             'UPDATE expenses SET related_id = NULL WHERE id = ?',
             variables: [Variable.withInt(expenseId)],
@@ -358,6 +224,196 @@ class DatabaseFixer {
     }
 
     return fixed + relinked;
+  }
+
+  /// هل الهدف المرتبط بـ `relatedId` مفقود فعلاً؟
+  ///
+  /// تُرجع `true` فقط لأنواع `'employee'`/`'booking'` التي فُقد هدفها،
+  /// و`false` لكل نوع آخر (بما فيها الأنواع غير المعروفة سابقاً).
+  Future<bool> _isTargetMissing(String expenseType, int relatedId) async {
+    if (expenseType == 'employee') {
+      final employee = await (db.select(
+        db.employees,
+      )..where((e) => e.id.equals(relatedId))).getSingleOrNull();
+      return employee == null;
+    }
+    if (expenseType == 'booking') {
+      final booking = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(relatedId))).getSingleOrNull();
+      return booking == null;
+    }
+    return false;
+  }
+
+  /// إعادة ربط مصروف راتب يتيم — تُرجع 1 عند نجاح إعادة الربط وإلا 0.
+  ///
+  /// لا تُصفّر `related_id` أبداً في مسار الرواتب، حتى لا يُفقد الربط بصمت.
+  Future<int> _relinkSalaryExpense({
+    required ExpensesRepository repo,
+    required int expenseId,
+    required int relatedId,
+    required String? employeeUuid,
+  }) async {
+    // تحقق أن الموظف المحلي المرتبط عبر relatedId ما زال موجودًا.
+    final localEmployee =
+        await (db.select(db.employees)
+              ..where((e) => e.id.equals(relatedId))
+              ..limit(1))
+            .getSingleOrNull();
+    if (localEmployee != null) {
+      // الموظف المحلي موجود — الربط سليم، لا شيء لنفعله.
+      return 0;
+    }
+
+    final hasUuid = employeeUuid != null && employeeUuid.isNotEmpty;
+    if (hasUuid) {
+      return _relinkByEmployeeUuid(
+        repo: repo,
+        expenseId: expenseId,
+        relatedId: relatedId,
+        employeeUuid: employeeUuid,
+      );
+    }
+
+    // ✅ لا UUID ولا موظف محلي — حاول عبر salary_withdrawals
+    // كرابط عكسي موثوق (السحب يحتفظ بـ employeeId الصحيح دائماً).
+    final employeeIdFromWithdrawal = await _employeeIdFromWithdrawals(
+      expenseId,
+    );
+    if (employeeIdFromWithdrawal != null) {
+      return _relinkByWithdrawal(
+        repo: repo,
+        expenseId: expenseId,
+        employeeId: employeeIdFromWithdrawal,
+      );
+    }
+
+    // فشل كل شيء: لا نُصفّر مصروف الراتب (تفادي فقدان الربط بصمت).
+    dlog(
+      () =>
+          '⚠️ Salary expense #$expenseId is orphan with empty '
+          'employeeUuid and no salary_withdrawal — left '
+          'related_id=$relatedId intact (not zeroed).',
+    );
+    return 0;
+  }
+
+  /// إعادة الربط عبر `employeeUuid` — تُرجع 1 عند النجاح وإلا 0.
+  Future<int> _relinkByEmployeeUuid({
+    required ExpensesRepository repo,
+    required int expenseId,
+    required int relatedId,
+    required String employeeUuid,
+  }) async {
+    final byUuid =
+        await (db.select(db.employees)
+              ..where((e) => e.localUuid.equals(employeeUuid))
+              ..limit(1))
+            .getSingleOrNull();
+    if (byUuid == null) {
+      // UUID موجود لكن الموظف لم يصل بعد — لا نُصفّر.
+      dlog(
+        () =>
+            '⚠️ Salary expense #$expenseId has employeeUuid '
+            '$employeeUuid but employee not yet synced — '
+            'left related_id=$relatedId intact (not zeroed).',
+      );
+      return 0;
+    }
+
+    // ✅ إعادة الربط عبر UUID — لا تصفير.
+    // repo.update يُحدّث lastModified + updatedAt + يُضيف للـ outbox.
+    await repo.update(
+      expenseId,
+      relatedId: byUuid.id,
+      employeeUuid: byUuid.localUuid,
+    );
+    dlog(
+      () =>
+          'Re-linked orphan salary expense #$expenseId → '
+          'employee #${byUuid.id} (uuid: $employeeUuid) '
+          '+ lastModified updated for cloud sync',
+    );
+    return 1;
+  }
+
+  /// إعادة الربط عبر السحب المرتبط — تُرجع 1 عند النجاح وإلا 0.
+  Future<int> _relinkByWithdrawal({
+    required ExpensesRepository repo,
+    required int expenseId,
+    required int employeeId,
+  }) async {
+    // حلّ الموظف من employeeId المستخرج من السحب.
+    final byWithdrawal =
+        await (db.select(db.employees)
+              ..where((e) => e.id.equals(employeeId))
+              ..where((e) => e.deletedAt.isNull())
+              ..limit(1))
+            .getSingleOrNull();
+    if (byWithdrawal == null) {
+      return 0;
+    }
+
+    // ✅ إعادة ربط عبر السحب + ملء employeeUuid لتفادي المشكلة مستقبلاً.
+    // repo.update يُحدّث lastModified + updatedAt + يُضيف للـ outbox.
+    await repo.update(
+      expenseId,
+      relatedId: byWithdrawal.id,
+      employeeUuid: byWithdrawal.localUuid,
+    );
+    dlog(
+      () =>
+          'Re-linked orphan salary expense #$expenseId via '
+          'salary_withdrawal → employee #${byWithdrawal.id} '
+          '(uuid: ${byWithdrawal.localUuid}) '
+          '+ lastModified updated for cloud sync',
+    );
+    return 1;
+  }
+
+  /// استخراج `employee_id` من سجلات الصرف المرتبطة بالمصروف.
+  ///
+  /// يحاول أولاً عمود `expense_id` الصريح، ثم يسقط إلى فحص `reason`
+  /// للسجلات القديمة جداً التي لا تحتوي العمود.
+  Future<int?> _employeeIdFromWithdrawals(int expenseId) async {
+    int? employeeIdFromWithdrawal;
+    try {
+      final swRow = await db
+          .customSelect(
+            'SELECT employee_id FROM salary_withdrawals '
+            'WHERE expense_id = ? AND deleted_at IS NULL LIMIT 1',
+            variables: [Variable.withInt(expenseId)],
+            readsFrom: {db.salaryWithdrawals},
+          )
+          .getSingleOrNull();
+      if (swRow != null) {
+        employeeIdFromWithdrawal = swRow.read<int>('employee_id');
+      }
+    } catch (_) {
+      // العمود expense_id قد لا يكون موجوداً في DBs القديمة جداً.
+    }
+
+    if (employeeIdFromWithdrawal != null) {
+      return employeeIdFromWithdrawal;
+    }
+
+    // fallback: ابحث عبر reason للسجلات القديمة جداً.
+    final swByReason = await db
+        .customSelect(
+          'SELECT employee_id, reason FROM salary_withdrawals '
+          'WHERE deleted_at IS NULL AND reason LIKE ?',
+          variables: [Variable.withString('%exp_$expenseId%')],
+          readsFrom: {db.salaryWithdrawals},
+        )
+        .get();
+    for (final sw in swByReason) {
+      final reason = sw.read<String?>('reason');
+      if (reason != null && matchesExpenseRef(reason, expenseId)) {
+        return sw.read<int>('employee_id');
+      }
+    }
+    return null;
   }
 
   /// التحقق من صحة قاعدة البيانات

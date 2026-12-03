@@ -9,6 +9,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/repositories/blacklist_repository.dart';
 import '../../services/sync_service.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import 'widgets/blacklist_body.dart';
 
 class BlacklistScreen extends ConsumerStatefulWidget {
   const BlacklistScreen({super.key});
@@ -49,369 +50,18 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
       body: RepaintBoundary(
         child: StreamBuilder<List<BlacklistEntry>>(
           stream: repo.watchAll(),
-          builder: (context, snapshot) {
-            // ✅ P0 fix: معالجة أخطاء الـ stream
-            if (snapshot.hasError) {
-              return Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.error_outline,
-                      size: 64,
-                      color: Colors.red,
-                    ),
-                    const SizedBox(height: 16),
-                    Text('خطأ في تحميل البيانات: ${snapshot.error}'),
-                    const SizedBox(height: 16),
-                    ElevatedButton.icon(
-                      onPressed: () => setState(() {}),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('إعادة المحاولة'),
-                    ),
-                  ],
-                ),
-              );
-            }
-            if (!snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            var entries = snapshot.data!;
-            if (_filterText.isNotEmpty) {
-              final query = _filterText.trim().toLowerCase();
-              entries = entries
-                  .where(
-                    (e) =>
-                        e.name.toLowerCase().contains(query) ||
-                        (e.nationalId?.toLowerCase().contains(query) ??
-                            false) ||
-                        (e.phone?.toLowerCase().contains(query) ?? false) ||
-                        (e.nationality?.toLowerCase().contains(query) ?? false),
-                  )
-                  .toList();
-            }
-            if (entries.isEmpty) {
-              return _EmptyState(
-                onAdd: () => _openEntryDialog(context, repo),
-                isFiltered: _filterText.isNotEmpty,
-              );
-            }
-            return Column(
-              children: [
-                if (_filterText.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 4,
-                    ),
-                    child: Row(
-                      children: [
-                        Text(
-                          'نتائج البحث: ${entries.length}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.grey,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                        const Spacer(),
-                        InkWell(
-                          onTap: () => setState(() => _filterText = ''),
-                          child: const Text(
-                            'مسح الفلتر',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.blue,
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: () =>
-                        _performSync(ref.read(syncServiceProvider)),
-                    child: ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: entries.length,
-                      itemBuilder: (context, index) {
-                        final e = entries[index];
-                        return Card(
-                          elevation: 2,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            side: BorderSide(
-                              color: e.active
-                                  ? Colors.red.withValues(alpha: 0.3)
-                                  : Colors.grey.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: () =>
-                                _openEntryDialog(context, repo, entry: e),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              child: ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: e.active
-                                      ? Colors.red.shade100
-                                      : Colors.grey.shade300,
-                                  child: Icon(
-                                    Icons.gavel,
-                                    color: e.active ? Colors.red : Colors.grey,
-                                  ),
-                                ),
-                                title: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        e.name,
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          decoration: e.active
-                                              ? TextDecoration.none
-                                              : TextDecoration.lineThrough,
-                                          color: e.active ? null : Colors.grey,
-                                        ),
-                                      ),
-                                    ),
-                                    if (e.active)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.red.shade50,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          'نشط',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.red,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: Colors.grey.shade200,
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          'معطّل',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.grey,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                subtitle: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (e.nationality != null &&
-                                        e.nationality!.isNotEmpty)
-                                      Text(
-                                        'الجنسية: ${e.nationality!}',
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
-                                    if (e.nationalId != null &&
-                                        e.nationalId!.isNotEmpty)
-                                      Text(
-                                        'الهوية: ${e.nationalId!}',
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
-                                    if (e.phone != null && e.phone!.isNotEmpty)
-                                      Text(
-                                        'الهاتف: ${e.phone!}',
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
-                                    if (e.reason != null &&
-                                        e.reason!.isNotEmpty)
-                                      Text(
-                                        'السبب: ${e.reason!}',
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
-                                  ],
-                                ),
-                                trailing: PopupMenuButton<String>(
-                                  onSelected: (value) async {
-                                    switch (value) {
-                                      case 'edit':
-                                        _openEntryDialog(
-                                          context,
-                                          repo,
-                                          entry: e,
-                                        );
-                                      case 'toggle':
-                                        try {
-                                          await repo.updateActive(
-                                            e.id,
-                                            !e.active,
-                                          );
-                                          if (!mounted) {
-                                            return;
-                                          }
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                e.active
-                                                    ? 'تم تعطيل: ${e.name}'
-                                                    : 'تم تفعيل: ${e.name}',
-                                              ),
-                                              backgroundColor: e.active
-                                                  ? Colors.orange
-                                                  : Colors.green,
-                                            ),
-                                          );
-                                        } catch (err) {
-                                          if (!mounted) {
-                                            return;
-                                          }
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'فشل تحديث الحالة: $err',
-                                              ),
-                                              backgroundColor:
-                                                  Colors.red.shade900,
-                                            ),
-                                          );
-                                        }
-                                      case 'delete':
-                                        final confirmed =
-                                            await _showDeleteConfirmDialog(
-                                              context,
-                                              e.name,
-                                            );
-                                        if (confirmed ?? false) {
-                                          try {
-                                            await repo.delete(e.id);
-                                            // ✅ رفع فوري لحذف عنصر من القائمة السوداء.
-                                            unawaited(
-                                              ref
-                                                  .read(
-                                                    appwriteSyncManagerProvider,
-                                                  )
-                                                  .pushLocalChanges(),
-                                            );
-                                            if (!mounted) {
-                                              return;
-                                            }
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'تم حذف: ${e.name}',
-                                                ),
-                                                backgroundColor: Colors.red,
-                                              ),
-                                            );
-                                          } catch (err) {
-                                            if (!mounted) {
-                                              return;
-                                            }
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'فشل الحذف: $err',
-                                                ),
-                                                backgroundColor:
-                                                    Colors.red.shade900,
-                                              ),
-                                            );
-                                          }
-                                        }
-                                    }
-                                  },
-                                  itemBuilder: (context) => [
-                                    const PopupMenuItem(
-                                      value: 'edit',
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.edit,
-                                            size: 18,
-                                            color: Colors.blue,
-                                          ),
-                                          SizedBox(width: 8),
-                                          Text('تعديل'),
-                                        ],
-                                      ),
-                                    ),
-                                    PopupMenuItem(
-                                      value: 'toggle',
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            e.active
-                                                ? Icons.visibility_off
-                                                : Icons.visibility,
-                                            size: 18,
-                                            color: e.active
-                                                ? Colors.orange
-                                                : Colors.green,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Text(e.active ? 'تعطيل' : 'تفعيل'),
-                                        ],
-                                      ),
-                                    ),
-                                    const PopupMenuItem(
-                                      value: 'delete',
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.delete,
-                                            size: 18,
-                                            color: Colors.red,
-                                          ),
-                                          SizedBox(width: 8),
-                                          Text(
-                                            'حذف',
-                                            style: TextStyle(color: Colors.red),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+          builder: (context, snapshot) => BlacklistBody(
+            snapshot: snapshot,
+            filterText: _filterText,
+            onRetry: () => setState(() {}),
+            onClearFilter: () => setState(() => _filterText = ''),
+            onAdd: () => _openEntryDialog(context, repo),
+            onRefresh: () => _performSync(ref.read(syncServiceProvider)),
+            onEditEntry: (entry) =>
+                _openEntryDialog(context, repo, entry: entry),
+            onToggleEntry: (entry) => _toggleActive(repo, entry),
+            onDeleteEntry: (entry) => _deleteEntry(repo, entry),
+          ),
         ),
       ), // RepaintBoundary
       fab: FloatingActionButton(
@@ -419,6 +69,60 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
         tooltip: 'إضافة شخص للقائمة السوداء',
         child: const Icon(Icons.person_add_disabled),
       ),
+    );
+  }
+
+  /// تفعيل/تعطيل عنصر مع إشعار النتيجة.
+  Future<void> _toggleActive(
+    BlacklistRepository repo,
+    BlacklistEntry entry,
+  ) async {
+    try {
+      await repo.updateActive(entry.id, !entry.active);
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar(
+        entry.active ? 'تم تعطيل: ${entry.name}' : 'تم تفعيل: ${entry.name}',
+        entry.active ? Colors.orange : Colors.green,
+      );
+    } catch (err) {
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar('فشل تحديث الحالة: $err', Colors.red.shade900);
+    }
+  }
+
+  /// تأكيد حذف عنصر ثم تنفيذه ورفعه للسحابة.
+  Future<void> _deleteEntry(
+    BlacklistRepository repo,
+    BlacklistEntry entry,
+  ) async {
+    final confirmed = await _showDeleteConfirmDialog(context, entry.name);
+    if (confirmed != true) {
+      return;
+    }
+    try {
+      await repo.delete(entry.id);
+      // ✅ رفع فوري لحذف عنصر من القائمة السوداء.
+      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar('تم حذف: ${entry.name}', Colors.red);
+    } catch (err) {
+      if (!mounted) {
+        return;
+      }
+      _showSnackBar('فشل الحذف: $err', Colors.red.shade900);
+    }
+  }
+
+  /// إظهار رسالة سفلية موحّدة.
+  void _showSnackBar(String message, Color background) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: background),
     );
   }
 
@@ -689,41 +393,5 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
       reasonCtrl.dispose();
       notesCtrl.dispose();
     });
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.onAdd, this.isFiltered = false});
-  final VoidCallback onAdd;
-  final bool isFiltered;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            isFiltered ? Icons.search_off : Icons.person_off,
-            size: 64,
-            color: Colors.grey,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            isFiltered
-                ? 'لا توجد نتائج مطابقة للبحث'
-                : 'لا توجد أسماء في القائمة السوداء',
-            style: const TextStyle(fontSize: 16, color: Colors.grey),
-          ),
-          const SizedBox(height: 8),
-          if (!isFiltered)
-            ElevatedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add),
-              label: const Text('إضافة اسم'),
-            ),
-        ],
-      ),
-    );
   }
 }

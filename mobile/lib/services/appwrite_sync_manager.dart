@@ -11950,134 +11950,7 @@ class AppwriteSyncManager {
           .get();
 
       if (violations.isNotEmpty) {
-        _logger.warning(
-          '⚠️ تم اكتشاف ${violations.length} انتهاك للمفاتيح الأجنبية بعد المزامنة',
-          tag: 'SYNC_INTEGRITY',
-        );
-
-        for (final row in violations) {
-          final table = row.data['table']?.toString() ?? '';
-          final rowId = row.data['rowid']?.toString() ?? '';
-          final parent = row.data['parent']?.toString() ?? '';
-          _logger.debug(
-            'FK Violation: Table=$table, RowId=$rowId, Parent=$parent',
-            tag: 'SYNC_INTEGRITY',
-          );
-
-          // ✅ (المرحلة 0 — P0.1 / R1) لا حذف نهائي لبيانات مالية أبداً.
-          // السجلات اليتيمة في جداول الرواتب كانت تُحذف نهائياً بعد كل
-          // مزامنة (DELETE ... WHERE rowid) — فقدان دائم لسجلات قد لم تُرفع
-          // بعد ولا tombstone ولا أثر. الآن: عزل منطقي — نُبقي الصف كما هو
-          // ونسجّل صفّه كاملاً للمراجعة اليدوية (شاشة الصيانة — المرحلة 6).
-          // جداول الحجوزات غير المالية (payments/debts) تبقى كما هي لأن
-          // ربطها بحجز قابل للتصفير بسلامة دون فقدان بيانات.
-          try {
-            if (table == 'salary_withdrawals' ||
-                table == 'salary_cycles' ||
-                table == 'salary_payments') {
-              final orphanRowId = int.tryParse(rowId);
-              final orphanRow = orphanRowId == null
-                  ? null
-                  : await database
-                        .customSelect(
-                          'SELECT * FROM $table WHERE rowid = ?',
-                          variables: [drift.Variable.withInt(orphanRowId)],
-                        )
-                        .getSingleOrNull();
-              _logger.warning(
-                '⛔ سجل يتيم محفوظ (لا حذف) في $table rowid=$rowId '
-                'parent=$parent — يتطلب مراجعة. الصف: ${orphanRow?.data}',
-                tag: 'SYNC_INTEGRITY',
-              );
-            } else if (table == 'payments' && parent == 'bookings') {
-              // دفعة تشير لحجز غير موجود - إزالة FK الرقمي فقط مع الحفاظ على booking_uuid_cache لإعادة الربط
-              await database.customStatement(
-                'UPDATE payments SET booking_local_id = NULL WHERE rowid = ?',
-                [int.tryParse(rowId)],
-              );
-              _logger.info(
-                '🧹 تم إزالة ربط الدفعة اليتيمة بالحجز مع الاحتفاظ بـ booking_uuid_cache (rowid=$rowId)',
-                tag: 'SYNC_INTEGRITY',
-              );
-            } else if (table == 'debts' && parent == 'bookings') {
-              // دين يشير لحجز غير موجود - إزالة FK فقط (لأن bookingLocalId nullable)
-              await database.customStatement(
-                'UPDATE debts SET booking_local_id = NULL WHERE rowid = ?',
-                [int.tryParse(rowId)],
-              );
-              _logger.info(
-                '🧹 تم إزالة ربط الدين اليتيم بالحجز (rowid=$rowId)',
-                tag: 'SYNC_INTEGRITY',
-              );
-            }
-          } catch (fixError) {
-            _logger.warning(
-              '⚠️ فشل إصلاح سجل يتيم في $table: $fixError',
-              tag: 'SYNC_INTEGRITY',
-            );
-          }
-        }
-
-        // تسجيل الأخطاء في Crashlytics للمراقبة
-        await CrashlyticsService.instance.recordSyncError(
-          operation: 'post_sync_integrity_check',
-          error:
-              'Foreign key violations detected: ${violations.length} rows '
-              '(financial orphans preserved for review — no hard delete)',
-          context: {'violations_count': violations.length.toString()},
-        );
-
-        // ✅ إصلاح تلقائي: حذف السجلات غير المالية التي تشير إلى آباء غير موجودين
-        // الدفعات والديون المالية لا تُحذف (تُحفظ مع booking_uuid_cache لإعادة الربط)
-        try {
-          for (final row in violations) {
-            final table = row.data['table']?.toString();
-            final rowId = row.data['rowid'];
-
-            if (table == null || rowId == null) continue;
-
-            // الجداول المالية (salary_*, payments, debts) لا تُحذف هنا إطلاقاً —
-            // تُحفظ مع مفاتيح UUID الخاصة بها لإعادة الربط اللاحق.
-            if (table != 'booking_nights' &&
-                table != 'booking_price_adjustments') {
-              continue;
-            }
-
-            _logger.info(
-              '🔧 إصلاح تلقائي: حذف سجل يتيم من $table (rowId=$rowId)',
-              tag: 'SYNC_INTEGRITY',
-            );
-
-            try {
-              final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-              if (table == 'booking_nights') {
-                await (database.update(
-                  database.bookingNights,
-                )..where((t) => t.id.equals(rowId as int))).write(
-                  BookingNightsCompanion(deletedAt: drift.Value(nowEpoch)),
-                );
-              } else if (table == 'booking_price_adjustments') {
-                await (database.update(
-                  database.bookingPriceAdjustments,
-                )..where((t) => t.id.equals(rowId as int))).write(
-                  BookingPriceAdjustmentsCompanion(
-                    deletedAt: drift.Value(nowEpoch),
-                  ),
-                );
-              }
-            } catch (fixError) {
-              _logger.warning(
-                '⚠️ فشل إصلاح سجل يتيم في $table (rowId=$rowId): $fixError',
-                tag: 'SYNC_INTEGRITY',
-              );
-            }
-          }
-        } catch (e) {
-          _logger.warning(
-            '⚠️ فشل إصلاح انتهاكات FK: $e',
-            tag: 'SYNC_INTEGRITY',
-          );
-        }
+        await _handleForeignKeyViolations(violations);
       }
 
       // 2. التحقق من السجلات اليتيمة - يشمل booking_local_id غير الصالح أو NULL مع وجود booking_uuid_cache
@@ -12163,6 +12036,155 @@ class AppwriteSyncManager {
         '❌ فشل إجراء فحص سلامة البيانات',
         error: e,
         stackTrace: st,
+        tag: 'SYNC_INTEGRITY',
+      );
+    }
+  }
+
+  /// معالجة انتهاكات المفاتيح الأجنبية المكتشفة بعد المزامنة.
+  ///
+  /// ✅ (المرحلة 0 — P0.1 / R1) السجلات المالية اليتيمة تُحفَظ وتُسجَّل
+  /// فقط — لا حذف نهائي أبداً (كان DELETE بعد كل مزامنة = فقدان دائم).
+  /// جدول الحجوزات (payments/debts) يبقى بإزالة ربط الحجز القابلة للتصفير.
+  Future<void> _handleForeignKeyViolations(
+    List<drift.QueryRow> violations,
+  ) async {
+    _logger.warning(
+      '⚠️ تم اكتشاف ${violations.length} انتهاك للمفاتيح الأجنبية بعد المزامنة',
+      tag: 'SYNC_INTEGRITY',
+    );
+
+    for (final row in violations) {
+      await _isolateOrphanRecord(row);
+    }
+
+    // تسجيل الأخطاء في Crashlytics للمراقبة
+    await CrashlyticsService.instance.recordSyncError(
+      operation: 'post_sync_integrity_check',
+      error:
+          'Foreign key violations detected: ${violations.length} rows '
+          '(financial orphans preserved for review — no hard delete)',
+      context: {'violations_count': violations.length.toString()},
+    );
+
+    // ✅ إصلاح تلقائي: حذف السجلات غير المالية التي تشير إلى آباء غير موجودين
+    // الدفعات والديون المالية لا تُحذف (تُحفظ مع booking_uuid_cache لإعادة الربط)
+    try {
+      for (final row in violations) {
+        await _softDeleteNonFinancialOrphan(row);
+      }
+    } catch (e) {
+      _logger.warning('⚠️ فشل إصلاح انتهاكات FK: $e', tag: 'SYNC_INTEGRITY');
+    }
+  }
+
+  /// عزل سجل يتيم واحد منطقياً (بلا حذف نهائي).
+  Future<void> _isolateOrphanRecord(drift.QueryRow row) async {
+    final table = row.data['table']?.toString() ?? '';
+    final rowId = row.data['rowid']?.toString() ?? '';
+    final parent = row.data['parent']?.toString() ?? '';
+    _logger.debug(
+      'FK Violation: Table=$table, RowId=$rowId, Parent=$parent',
+      tag: 'SYNC_INTEGRITY',
+    );
+
+    try {
+      if (_isFinancialOrphanTable(table)) {
+        await _logPreservedOrphan(table: table, rowId: rowId, parent: parent);
+      } else if (table == 'payments' && parent == 'bookings') {
+        // دفعة تشير لحجز غير موجود - إزالة FK الرقمي فقط مع الحفاظ على
+        // booking_uuid_cache لإعادة الربط
+        await database.customStatement(
+          'UPDATE payments SET booking_local_id = NULL WHERE rowid = ?',
+          [int.tryParse(rowId)],
+        );
+        _logger.info(
+          '🧹 تم إزالة ربط الدفعة اليتيمة بالحجز مع الاحتفاظ بـ booking_uuid_cache (rowid=$rowId)',
+          tag: 'SYNC_INTEGRITY',
+        );
+      } else if (table == 'debts' && parent == 'bookings') {
+        // دين يشير لحجز غير موجود - إزالة FK فقط (لأن bookingLocalId nullable)
+        await database.customStatement(
+          'UPDATE debts SET booking_local_id = NULL WHERE rowid = ?',
+          [int.tryParse(rowId)],
+        );
+        _logger.info(
+          '🧹 تم إزالة ربط الدين اليتيم بالحجز (rowid=$rowId)',
+          tag: 'SYNC_INTEGRITY',
+        );
+      }
+    } catch (fixError) {
+      _logger.warning(
+        '⚠️ فشل إصلاح سجل يتيم في $table: $fixError',
+        tag: 'SYNC_INTEGRITY',
+      );
+    }
+  }
+
+  /// هل الجدول من الجداول المالية التي يُمنع حذف سجلاتها اليتيمة؟
+  bool _isFinancialOrphanTable(String table) =>
+      table == 'salary_withdrawals' ||
+      table == 'salary_cycles' ||
+      table == 'salary_payments';
+
+  /// تسجيل صف السجل المالي اليتيم كاملاً للمراجعة اليدوية (بلا حذف).
+  Future<void> _logPreservedOrphan({
+    required String table,
+    required String rowId,
+    required String parent,
+  }) async {
+    final orphanRowId = int.tryParse(rowId);
+    final orphanRow = orphanRowId == null
+        ? null
+        : await database
+              .customSelect(
+                'SELECT * FROM $table WHERE rowid = ?',
+                variables: [drift.Variable.withInt(orphanRowId)],
+              )
+              .getSingleOrNull();
+    _logger.warning(
+      '⛔ سجل يتيم محفوظ (لا حذف) في $table rowid=$rowId '
+      'parent=$parent — يتطلب مراجعة. الصف: ${orphanRow?.data}',
+      tag: 'SYNC_INTEGRITY',
+    );
+  }
+
+  /// حذف منطقي (soft delete) للسجل اليتيم غير المالي — الجداول المسموح بها فقط.
+  Future<void> _softDeleteNonFinancialOrphan(drift.QueryRow row) async {
+    final table = row.data['table']?.toString();
+    final rowId = row.data['rowid'];
+
+    if (table == null || rowId == null) {
+      return;
+    }
+
+    // الجداول المالية (salary_*, payments, debts) لا تُحذف هنا إطلاقاً —
+    // تُحفظ مع مفاتيح UUID الخاصة بها لإعادة الربط اللاحق.
+    if (table != 'booking_nights' && table != 'booking_price_adjustments') {
+      return;
+    }
+
+    _logger.info(
+      '🔧 إصلاح تلقائي: حذف سجل يتيم من $table (rowId=$rowId)',
+      tag: 'SYNC_INTEGRITY',
+    );
+
+    try {
+      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      if (table == 'booking_nights') {
+        await (database.update(database.bookingNights)
+              ..where((t) => t.id.equals(rowId as int)))
+            .write(BookingNightsCompanion(deletedAt: drift.Value(nowEpoch)));
+      } else if (table == 'booking_price_adjustments') {
+        await (database.update(
+          database.bookingPriceAdjustments,
+        )..where((t) => t.id.equals(rowId as int))).write(
+          BookingPriceAdjustmentsCompanion(deletedAt: drift.Value(nowEpoch)),
+        );
+      }
+    } catch (fixError) {
+      _logger.warning(
+        '⚠️ فشل إصلاح سجل يتيم في $table (rowId=$rowId): $fixError',
         tag: 'SYNC_INTEGRITY',
       );
     }
