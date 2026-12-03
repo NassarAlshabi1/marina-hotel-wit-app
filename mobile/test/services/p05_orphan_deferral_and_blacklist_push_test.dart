@@ -29,7 +29,7 @@ import 'package:marina_hotel_mobile/services/appwrite_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
+import 'package:marina_hotel_mobile/repositories/guest_infos_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// AppwriteService مُسجِّل بلا شبكة.

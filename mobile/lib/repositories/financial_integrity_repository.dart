@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart' as d;
 
-import '../adapters/id_resolver.dart';
-import '../local_db.dart';
-import '../salary_expense_classifier.dart';
+import '../services/adapters/id_resolver.dart';
+import '../services/local_db.dart';
+import '../services/salary_expense_classifier.dart';
 
 /// صف تقرير السلامة العام (§11) — قراءة فقط، لا حذف ولا تصحيح تلقائي.
 class FinancialIntegrityReport {

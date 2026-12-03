@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart' as d;
 
-import '../crashlytics_service.dart';
-import '../daos/cash_transactions_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
+import '../services/crashlytics_service.dart';
+import '../services/daos/cash_transactions_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
 
 class CashRepository {
   CashRepository(this.db)

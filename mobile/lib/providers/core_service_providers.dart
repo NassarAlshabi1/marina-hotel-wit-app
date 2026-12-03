@@ -13,7 +13,7 @@ import '../services/google_drive_backup_service.dart';
 import '../services/google_drive_conflict_resolver.dart';
 import '../services/local_backup_service.dart';
 import '../services/price_adjustment_service.dart';
-import '../services/repositories/payments_repository.dart';
+import '../repositories/payments_repository.dart';
 import '../services/salary_entitlement_service.dart';
 import '../services/screen_sync_controller.dart';
 import '../services/secondary_appwrite_config.dart';

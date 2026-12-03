@@ -3,8 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
-import 'package:marina_hotel_mobile/services/repositories/debts_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/debts_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 
 void main() {

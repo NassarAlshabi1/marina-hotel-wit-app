@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart' as d;
 
-import '../appwrite_sync_manager.dart';
-import '../adapters/adapter_registry.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
-import '../../utils/id.dart';
+import '../services/appwrite_sync_manager.dart';
+import '../services/adapters/adapter_registry.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
+import '../utils/id.dart';
 
 class InventoryRepository {
   InventoryRepository(this.db, [AdapterRegistry? registry])

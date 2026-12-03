@@ -12,8 +12,8 @@ import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 import 'package:marina_hotel_mobile/utils/hotel_timezone.dart';
 

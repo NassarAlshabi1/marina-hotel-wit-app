@@ -20,9 +20,9 @@ import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_servic
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/payments_booking_link_backfill_service.dart';
-import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
+import 'package:marina_hotel_mobile/repositories/bookings_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 
 void main() {

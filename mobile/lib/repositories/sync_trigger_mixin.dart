@@ -17,8 +17,8 @@ import 'dart:async';
 
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
-import '../appwrite_sync_manager.dart';
-import '../auto_outbox_sync_watcher.dart';
+import '../services/appwrite_sync_manager.dart';
+import '../services/auto_outbox_sync_watcher.dart';
 
 mixin SyncTriggerMixin {
   Timer? _syncDebounceTimer;

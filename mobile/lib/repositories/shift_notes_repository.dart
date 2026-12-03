@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../models/shift_note_adapter.dart';
-import '../daos/booking_notes_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart' show AppDatabase, BookingNotesCompanion;
+import '../services/../models/shift_note_adapter.dart';
+import '../services/daos/booking_notes_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart' show AppDatabase, BookingNotesCompanion;
 
 /// Repository للملاحظات العامة (ملاحظات النوبات)
 /// يستخدم جدول BookingNotes مع bookingId = -1 للملاحظات العامة

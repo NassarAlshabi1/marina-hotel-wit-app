@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/expenses_repository.dart';
+import 'package:marina_hotel_mobile/repositories/expenses_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

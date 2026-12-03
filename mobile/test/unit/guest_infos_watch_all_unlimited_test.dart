@@ -20,7 +20,7 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
+import 'package:marina_hotel_mobile/repositories/guest_infos_repository.dart';
 
 import '../helpers/test_database.dart';
 

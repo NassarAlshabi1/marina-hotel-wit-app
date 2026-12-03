@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/id.dart';
-import '../../utils/time.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
+import '../utils/id.dart';
+import '../utils/time.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
 
 class GuestInfosRepository {
   GuestInfosRepository(this._db) : _outboxDao = OutboxDao(_db);

@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/status_utils.dart';
-import '../auto_backup_manager.dart';
-import '../crashlytics_service.dart';
-import '../daos/outbox_dao.dart';
-import '../daos/rooms_dao.dart';
-import '../local_db.dart';
+import '../utils/status_utils.dart';
+import '../services/auto_backup_manager.dart';
+import '../services/crashlytics_service.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/daos/rooms_dao.dart';
+import '../services/local_db.dart';
 
 class RoomsRepository {
   RoomsRepository(this.db) {

@@ -4,7 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
+import 'package:marina_hotel_mobile/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/utils/device_attribution.dart';
 
 /// ✅ اختبارات إسناد سحوبات الرواتب لمسجّلها وجهازها (2026-09-14).

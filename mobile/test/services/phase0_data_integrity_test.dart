@@ -31,7 +31,7 @@ import 'package:marina_hotel_mobile/services/appwrite_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/google_drive_delta_sync.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
+import 'package:marina_hotel_mobile/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
 
 void main() {

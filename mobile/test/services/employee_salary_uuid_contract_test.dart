@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/expenses_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
+import 'package:marina_hotel_mobile/repositories/employees_repository.dart';
+import 'package:marina_hotel_mobile/repositories/expenses_repository.dart';
+import 'package:marina_hotel_mobile/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/services/salary_advance_installments_service.dart';
 import 'package:marina_hotel_mobile/services/salary_entitlement_service.dart';
 

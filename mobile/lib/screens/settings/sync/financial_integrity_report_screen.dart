@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../components/app_scaffold.dart';
 import '../../../providers/repository_providers.dart';
-import '../../../services/repositories/financial_integrity_repository.dart';
+import '../../../repositories/financial_integrity_repository.dart';
 
 /// ✅ «وثيقة الربط والمزامنة Appwrite الموحدة» — §11 تقرير سلامة دائم.
 ///

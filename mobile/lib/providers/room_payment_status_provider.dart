@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/local_db.dart';
-import '../services/repositories/payments_repository.dart';
+import '../repositories/payments_repository.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/dashboard_provider_timing.dart';

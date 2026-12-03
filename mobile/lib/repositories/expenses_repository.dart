@@ -2,15 +2,15 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/hotel_time_engine.dart';
-import '../../utils/time.dart';
-import '../auto_backup_manager.dart';
-import '../crashlytics_service.dart';
-import '../daos/expenses_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
-import '../telegram/telegram_notification_service.dart';
-import '../telegram/whatsapp_notification_service.dart';
+import '../utils/hotel_time_engine.dart';
+import '../utils/time.dart';
+import '../services/auto_backup_manager.dart';
+import '../services/crashlytics_service.dart';
+import '../services/daos/expenses_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
+import '../services/telegram/telegram_notification_service.dart';
+import '../services/telegram/whatsapp_notification_service.dart';
 
 class ExpensesRepository {
   ExpensesRepository(this.db) {
