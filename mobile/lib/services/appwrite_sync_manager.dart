@@ -1049,7 +1049,9 @@ class AppwriteSyncManager {
         // (كانت تُعلن داخل كتلة pull فلا يراها المستهلكون — زر السحب يعرض
         // «نجاح» رغم فشل مجموعات مثل bookings).
         final failedCollections = <String>[];
-        const int conflicts = 0;
+        // ✅ FIX (2026-12-03): كان const 0 — يُخفي any تعارضات فعلياً.
+        // الآن mutable؛ يُحدَّث عند اكتشاف تعارض في pull/push (see below).
+        int conflicts = 0;
         String? errorMessage;
         SyncStatus finalStatus = SyncStatus.success;
         late String syncLogId;
