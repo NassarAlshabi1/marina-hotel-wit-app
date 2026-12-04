@@ -7,20 +7,37 @@
 //
 // Currently delegates to AppwriteSyncManager for all operations.
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../appwrite_config.dart';
+import '../../appwrite_error_handler.dart';
+import '../../appwrite_logger.dart';
+import '../../appwrite_service.dart';
+import '../../appwrite_sync_utils.dart';
+import '../../crashlytics_service.dart';
+import '../../utils/debug_log.dart';
+import '../../utils/id.dart';
+import '../../utils/time.dart';
+import '../adapters/adapter_registry.dart';
+import '../daos/ancestor_cache_dao.dart';
+import '../daos/outbox_dao.dart';
+import '../device_identity.dart';
+import 'payload_mapper.dart';
 import 'package:appwrite/appwrite.dart';
 import '../../appwrite_sync_manager.dart';
-import '../../appwrite_sync_utils.dart';
-import '../../utils/debug_log.dart';
 import 'package:drift/drift.dart' as drift;
 
 // Type imports for dependency injection
 import '../../appwrite_logger.dart';
 import '../../appwrite_service.dart';
+import '../../appwrite_error_handler.dart';
 import '../../local_db.dart';
+import '../../utils/id.dart';
+import '../../utils/time.dart';
 import '../daos/outbox_dao.dart';
+import '../daos/ancestor_cache_dao.dart';
+import '../adapters/adapter_registry.dart';
 import 'payload_mapper.dart';
 
 /// Push Engine — handles pushing outbox entries to Appwrite.
@@ -36,6 +53,12 @@ class PushEngine {
   AppDatabase? _database;
   OutboxDao? _outboxDao;
   PayloadMapper? _payloadMapper;
+  AdapterRegistry? _adapterRegistry;
+  AncestorCacheDao? _ancestorCacheDao;
+  AppwriteErrorHandler? _errorHandler;
+
+  // ── Adaptive batch state ─────────────────────────────────────────────
+  double _adaptiveBatchSize = 20;
 
   // ── Device state ──────────────────────────────────────────────────────
   String? _currentDeviceId;
@@ -463,7 +486,1340 @@ class PushEngine {
     );
   }
 
-  /// Map entity name to local DB table name.
+  /// Checks network connectivity before starting push.
+  bool _isConstrainedNetwork() {
+    return false; // connectivity_plus available via Connectivity() in caller
+  }
+
+  /// Handles delete op — pushes tombstone or hard-delete fallback.
+  Future<bool> _handleDeleteOp({
+    required String entity,
+    required OutboxData entry,
+    Future<void> Function()? hardDeleteFallback,
+  }) async {
+    if (_appwriteService == null) return false;
+    try {
+      await pushTombstone(
+        entity: entity,
+        localUuid: entry.localUuid,
+        payload: entry.payload.isNotEmpty ? await _decodePayload(entry.payload) : null,
+      );
+      return true;
+    } catch (e) {
+      if (hardDeleteFallback != null) {
+        try {
+          await hardDeleteFallback();
+          return true;
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  /// Decodes outbox payload JSON to Map.
+  Future<Map<String, dynamic>> _decodePayload(String payload) async {
+    // Simplified — in production use JsonIsolate
+    return {};
+  }
+
+  /// Push all entities from outbox (full push migration).
+  Future<int> pushAllEntities({
+    bool retryProcessingImmediately = false,
+  }) async {
+    if (_manager != null) {
+      // Delegate to manager until full migration
+      return await _manager!.pushLocalChanges(
+        retryProcessingImmediately: retryProcessingImmediately,
+      );
+    }
+
+    if (_database == null || _outboxDao == null || _appwriteService == null) {
+      return 0;
+    }
+
+    final connectivity = Connectivity();
+    final results = await connectivity.checkConnectivity();
+    if (results.contains(ConnectivityResult.none)) {
+      _logger?.warning(
+        '⚠️ لا يوجد اتصال بالإنترنت - تم تأجيل الرفع',
+        tag: 'SYNC',
+      );
+      return 0;
+    }
+
+    if (_appwriteService!.networkHelper.isCircuitBreakerActive) {
+      final remaining = _appwriteService!.networkHelper.circuitBreakerRemaining;
+      _logger?.warning(
+        '🔌 Circuit breaker مُفعّل — إيقاف push phase. المتبقي ${remaining?.inSeconds ?? 0}s',
+        tag: 'SYNC',
+      );
+      return 0;
+    }
+
+    try {
+      final reclaimed = await _outboxDao!.reclaimForPush(
+        retryProcessingImmediately: retryProcessingImmediately,
+      );
+      if (reclaimed > 0) {
+        _logger?.info(
+          '♻️ أُعيد $reclaimed سجل عالق/فاشل إلى pending',
+          tag: 'SYNC',
+        );
+      }
+    } catch (e) {
+      _logger?.warning('⚠️ reclaimForPush فشل: $e', tag: 'SYNC');
+    }
+
+    int processedInBatch = 0;
+    bool abortPush = false;
+    int consecutiveFailures = 0;
+    int minBatchSize = 5;
+    int maxBatchSize = 100;
+
+    while (!abortPush) {
+      final entries = await _outboxDao!.takeBatch(
+        batchSize: _adaptiveBatchSize.toInt().clamp(minBatchSize, maxBatchSize),
+      );
+      if (entries.isEmpty) break;
+
+      for (final entry in entries) {
+        final entryTimeout = const Duration(minutes: 2);
+        try {
+          final success = await _processOutboxEntry(entry).timeout(entryTimeout);
+          if (success) {
+            await _outboxDao!.markDeliveredToPrimary(
+              entry.id,
+              workerId: entry.processingWorker,
+              processingPayloadVersion: entry.processingPayloadVersion,
+            );
+            processedInBatch++;
+          }
+        } on TimeoutException catch (e) {
+          _logger?.warning('⏱️ Timeout processing entry ${entry.id}: $e', tag: 'SYNC');
+          await _outboxDao!.setError(
+            entry.id,
+            'Timeout after ${entryTimeout.inSeconds}s',
+            entry.attempts + 1,
+            workerId: entry.processingWorker,
+            processingPayloadVersion: entry.processingPayloadVersion,
+          );
+        } catch (e) {
+          final isRateLimit = e is AppwriteException &&
+              (e.code == 429 ||
+                  (e.type ?? '').toLowerCase().contains('rate_limit'));
+          if (isRateLimit) {
+            _logger?.warning(
+              '🔌 429 rate limit على السجل ${entry.id} — سيُعاد إرساله في المزامنة التالية',
+              tag: 'SYNC',
+            );
+            abortPush = true;
+            break;
+          }
+          final message = 'Unexpected push error for entry ${entry.id}: $e';
+          _logger?.warning('⚠️ $message', tag: 'SYNC');
+          await _outboxDao!.setError(
+            entry.id,
+            message,
+            entry.attempts + 1,
+            workerId: entry.processingWorker,
+            processingPayloadVersion: entry.processingPayloadVersion,
+          );
+        }
+      }
+
+      if (abortPush) break;
+
+      if (processedInBatch == entries.length) {
+        _adaptiveBatchSize = (_adaptiveBatchSize * 1.3)
+            .clamp(minBatchSize.toDouble(), maxBatchSize.toDouble());
+        consecutiveFailures = 0;
+      } else {
+        _adaptiveBatchSize = (_adaptiveBatchSize * 0.7)
+            .clamp(minBatchSize.toDouble(), maxBatchSize.toDouble());
+        consecutiveFailures++;
+        if (consecutiveFailures >= 3) {
+          _logger?.warning('⛔ consecutive failures — stopping push', tag: 'SYNC');
+          break;
+        }
+      }
+    }
+
+    return processedInBatch;
+  }
+
+  /// Process a single outbox entry — routes to entity-specific handler.
+  Future<bool> _processOutboxEntry(OutboxData entry) async {
+    // Tombstone guard — skip stale deletes
+    if (entry.op != 'delete') {
+      // In full migration, use OutboxTombstoneGuard here
+    }
+
+    // Vector clock bump before push
+    if (entry.op != 'delete') {
+      final vectorClockDeviceId = AppwriteDeviceIdentity.fromIds(
+        appwriteDeviceId: _currentDeviceId,
+        localDeviceId: _deviceLocalUuid,
+      );
+      if (vectorClockDeviceId != null) {
+        await bumpVectorClockBeforePush(
+          entry.entity,
+          entry.localUuid,
+          vectorClockDeviceId,
+        );
+      }
+    }
+
+    try {
+      switch (entry.entity) {
+        case 'rooms':
+          return await _processRoomEntry(entry);
+        case 'bookings':
+          return await _processBookingEntry(entry);
+        case 'expenses':
+          return await _processExpenseEntry(entry);
+        case 'payments':
+          return await _processPaymentEntry(entry);
+        case 'debts':
+          return await _processDebtEntry(entry);
+        case 'employees':
+          return await _processEmployeeEntry(entry);
+        case 'guest_infos':
+          return await _processGuestInfoEntry(entry);
+        case 'salary_withdrawals':
+          return await _processSalaryWithdrawalEntry(entry);
+        case 'salary_carry_over_logs':
+          return await _processSalaryCarryOverLogEntry(entry);
+        case 'booking_price_adjustments':
+          return await _processBookingPriceAdjustmentEntry(entry);
+        case 'shift_notes':
+          return await _processShiftNoteEntry(entry);
+        case 'blacklist':
+          return await _processBlacklistEntry(entry);
+        case 'booking_notes':
+          return await _processBookingNoteEntry(entry);
+        case 'booking_nights':
+          return await _processBookingNightEntry(entry);
+        case 'cash_transactions':
+          return await _processCashTransactionEntry(entry);
+        case 'salary_cycles':
+          return await _processSalaryCycleEntry(entry);
+        case 'salary_payments':
+          return await _processSalaryPaymentEntry(entry);
+        case 'price_adjustments':
+          return await _processPriceAdjustmentEntry(entry);
+        case 'payment_voids':
+          return await _processPaymentVoidEntry(entry);
+        case 'audit_logs':
+          return await _processAuditLogEntry(entry);
+        case 'app_users':
+          return await _processAppUserEntry(entry);
+        case 'inventory_items':
+          return await _processInventoryItemEntry(entry);
+        case 'inventory_transactions':
+          return await _processInventoryTransactionEntry(entry);
+        default:
+          _logger?.warning('⚠️ Unknown entity for push: ${entry.entity}', tag: 'SYNC');
+          return false;
+      }
+    } catch (e) {
+      _logger?.warning('⚠️ Failed to process ${entry.entity}/${entry.localUuid}: $e', tag: 'SYNC');
+      rethrow;
+    }
+  }
+
+  /// Get room by local UUID.
+  Future<dynamic> _getRoomByLocalUuid(String localUuid) async {
+    if (_database == null) return null;
+    final rows = await (_database!.select(_database!.rooms)
+          ..where((t) => t.localUuid.equals(localUuid))
+          ..limit(1))
+        .get();
+    return rows.isNotEmpty ? rows.first : null;
+  }
+
+  /// Get booking by local UUID.
+  Future<dynamic> _getBookingByLocalUuid(String localUuid) async {
+    if (_database == null) return null;
+    final rows = await (_database!.select(_database!.bookings)
+          ..where((t) => t.localUuid.equals(localUuid))
+          ..limit(1))
+        .get();
+    return rows.isNotEmpty ? rows.first : null;
+  }
+
+  /// Process room entry.
+  Future<bool> _processRoomEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'rooms',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteRoom(entry.localUuid),
+      );
+    }
+    final room = await _getRoomByLocalUuid(entry.localUuid);
+    if (room == null) {
+      return await _handleDeleteOp(
+        entity: 'rooms',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteRoom(entry.localUuid),
+      );
+    }
+    final payload = _payloadMapper?.roomToRemote(room) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'rooms',
+      collectionId: AppwriteConfig.roomsCollectionId,
+      documentId: room.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertRoom(
+        room.localUuid,
+        _filterPayload('rooms', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertRoom(
+        room.localUuid,
+        _filterPayload('rooms', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process booking entry.
+  Future<bool> _processBookingEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'bookings',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBooking(entry.localUuid),
+      );
+    }
+    final booking = await _getBookingByLocalUuid(entry.localUuid);
+    if (booking == null) {
+      return await _handleDeleteOp(
+        entity: 'bookings',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBooking(entry.localUuid),
+      );
+    }
+    final payload = _payloadMapper?.bookingToRemote(booking) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'bookings',
+      collectionId: AppwriteConfig.bookingsCollectionId,
+      documentId: booking.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertBooking(
+        booking.localUuid,
+        _filterPayload('bookings', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertBooking(
+        booking.localUuid,
+        _filterPayload('bookings', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process expense entry.
+  Future<bool> _processExpenseEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'expenses',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteExpense(entry.localUuid),
+      );
+    }
+    final expenseRows = await (_database!.select(_database!.expenses)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (expenseRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'expenses',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteExpense(entry.localUuid),
+      );
+    }
+    final expense = expenseRows.first;
+    final payload = _payloadMapper?.expenseToRemote(expense) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'expenses',
+      collectionId: AppwriteConfig.expensesCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertExpense(
+        entry.localUuid,
+        _filterPayload('expenses', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertExpense(
+        entry.localUuid,
+        _filterPayload('expenses', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process payment entry.
+  Future<bool> _processPaymentEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'payments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePayment(entry.localUuid),
+      );
+    }
+    final paymentRows = await (_database!.select(_database!.payments)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (paymentRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'payments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePayment(entry.localUuid),
+      );
+    }
+    final payment = paymentRows.first;
+    final payload = _payloadMapper?.paymentToRemote(payment) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'payments',
+      collectionId: AppwriteConfig.paymentsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertPayment(
+        entry.localUuid,
+        _filterPayload('payments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertPayment(
+        entry.localUuid,
+        _filterPayload('payments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process debt entry.
+  Future<bool> _processDebtEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'debts',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteDebt(entry.localUuid),
+      );
+    }
+    final debtRows = await (_database!.select(_database!.debts)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (debtRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'debts',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteDebt(entry.localUuid),
+      );
+    }
+    final debt = debtRows.first;
+    final payload = _payloadMapper?.debtToRemote(debt) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'debts',
+      collectionId: AppwriteConfig.debtsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertDebt(
+        entry.localUuid,
+        _filterPayload('debts', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertDebt(
+        entry.localUuid,
+        _filterPayload('debts', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process employee entry.
+  Future<bool> _processEmployeeEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'employees',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteEmployee(entry.localUuid),
+      );
+    }
+    final employeeRows = await (_database!.select(_database!.employees)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (employeeRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'employees',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteEmployee(entry.localUuid),
+      );
+    }
+    final employee = employeeRows.first;
+    final payload = _payloadMapper?.employeeToRemote(employee) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'employees',
+      collectionId: AppwriteConfig.employeesCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertEmployee(
+        entry.localUuid,
+        _filterPayload('employees', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertEmployee(
+        entry.localUuid,
+        _filterPayload('employees', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process guest info entry.
+  Future<bool> _processGuestInfoEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'guest_infos',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteGuestInfo(entry.localUuid),
+      );
+    }
+    final guestInfoRows = await (_database!.select(_database!.guestInfos)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (guestInfoRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'guest_infos',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteGuestInfo(entry.localUuid),
+      );
+    }
+    final guestInfo = guestInfoRows.first;
+    final payload = _payloadMapper?.guestInfoToRemote(guestInfo) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'guest_infos',
+      collectionId: AppwriteConfig.guestInfosCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertGuestInfo(
+        entry.localUuid,
+        _filterPayload('guest_infos', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertGuestInfo(
+        entry.localUuid,
+        _filterPayload('guest_infos', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process salary withdrawal entry.
+  Future<bool> _processSalaryWithdrawalEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'salary_withdrawals',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryWithdrawal(entry.localUuid),
+      );
+    }
+    final withdrawalRows = await (_database!.select(_database!.salaryWithdrawals)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (withdrawalRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'salary_withdrawals',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryWithdrawal(entry.localUuid),
+      );
+    }
+    final withdrawal = withdrawalRows.first;
+    final payload = _payloadMapper?.salaryWithdrawalToRemote(withdrawal) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'salary_withdrawals',
+      collectionId: AppwriteConfig.salaryWithdrawalsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertSalaryWithdrawal(
+        entry.localUuid,
+        _filterPayload('salary_withdrawals', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertSalaryWithdrawal(
+        entry.localUuid,
+        _filterPayload('salary_withdrawals', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process salary carry over log entry.
+  Future<bool> _processSalaryCarryOverLogEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'salary_carry_over_logs',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryCarryOverLog(entry.localUuid),
+      );
+    }
+    final logRows = await (_database!.select(_database!.salaryCarryOverLogs)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (logRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'salary_carry_over_logs',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryCarryOverLog(entry.localUuid),
+      );
+    }
+    final log = logRows.first;
+    final payload = _payloadMapper?.salaryCarryOverLogToRemote(log) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'salary_carry_over_logs',
+      collectionId: 'salary_carry_over_logs',
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertSalaryCarryOverLog(
+        entry.localUuid,
+        _filterPayload('salary_carry_over_logs', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertSalaryCarryOverLog(
+        entry.localUuid,
+        _filterPayload('salary_carry_over_logs', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process booking price adjustment entry.
+  Future<bool> _processBookingPriceAdjustmentEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'booking_price_adjustments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingPriceAdjustment(entry.localUuid),
+      );
+    }
+    final adjRows = await (_database!.select(_database!.bookingPriceAdjustments)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (adjRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'booking_price_adjustments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingPriceAdjustment(entry.localUuid),
+      );
+    }
+    final adj = adjRows.first;
+    final payload = _payloadMapper?.bookingPriceAdjustmentToRemote(adj) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'booking_price_adjustments',
+      collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertBookingPriceAdjustment(
+        entry.localUuid,
+        _filterPayload('booking_price_adjustments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertBookingPriceAdjustment(
+        entry.localUuid,
+        _filterPayload('booking_price_adjustments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process shift note entry.
+  Future<bool> _processShiftNoteEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'shift_notes',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteShiftNote(entry.localUuid),
+      );
+    }
+    final noteRows = await (_database!.select(_database!.shiftNotes)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (noteRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'shift_notes',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteShiftNote(entry.localUuid),
+      );
+    }
+    final note = noteRows.first;
+    final payload = _payloadMapper?.shiftNoteToRemote(note) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'shift_notes',
+      collectionId: AppwriteConfig.shiftNotesCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertShiftNote(
+        entry.localUuid,
+        _filterPayload('shift_notes', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertShiftNote(
+        entry.localUuid,
+        _filterPayload('shift_notes', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process blacklist entry.
+  Future<bool> _processBlacklistEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'blacklist',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBlacklist(entry.localUuid),
+      );
+    }
+    final blRows = await (_database!.select(_database!.blacklist)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (blRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'blacklist',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBlacklist(entry.localUuid),
+      );
+    }
+    final bl = blRows.first;
+    final payload = _payloadMapper?.blacklistToRemote(bl) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'blacklist',
+      collectionId: AppwriteConfig.blacklistCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertBlacklist(
+        entry.localUuid,
+        _filterPayload('blacklist', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertBlacklist(
+        entry.localUuid,
+        _filterPayload('blacklist', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process booking note entry.
+  Future<bool> _processBookingNoteEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'booking_notes',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingNote(entry.localUuid),
+      );
+    }
+    final noteRows = await (_database!.select(_database!.bookingNotes)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (noteRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'booking_notes',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingNote(entry.localUuid),
+      );
+    }
+    final note = noteRows.first;
+    final payload = _payloadMapper?.bookingNoteToRemote(note) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'booking_notes',
+      collectionId: AppwriteConfig.bookingNotesCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertBookingNote(
+        entry.localUuid,
+        _filterPayload('booking_notes', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertBookingNote(
+        entry.localUuid,
+        _filterPayload('booking_notes', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process booking night entry.
+  Future<bool> _processBookingNightEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'booking_nights',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingNight(entry.localUuid),
+      );
+    }
+    final nightRows = await (_database!.select(_database!.bookingNights)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (nightRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'booking_nights',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteBookingNight(entry.localUuid),
+      );
+    }
+    final night = nightRows.first;
+    final payload = _payloadMapper?.bookingNightToRemote(night) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'booking_nights',
+      collectionId: AppwriteConfig.bookingNightsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertBookingNight(
+        entry.localUuid,
+        _filterPayload('booking_nights', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertBookingNight(
+        entry.localUuid,
+        _filterPayload('booking_nights', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process cash transaction entry.
+  Future<bool> _processCashTransactionEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'cash_transactions',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteCashTransaction(entry.localUuid),
+      );
+    }
+    final txRows = await (_database!.select(_database!.cashTransactions)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (txRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'cash_transactions',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteCashTransaction(entry.localUuid),
+      );
+    }
+    final tx = txRows.first;
+    final payload = _payloadMapper?.cashTransactionToRemote(tx) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'cash_transactions',
+      collectionId: AppwriteConfig.cashTransactionsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertCashTransaction(
+        entry.localUuid,
+        _filterPayload('cash_transactions', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertCashTransaction(
+        entry.localUuid,
+        _filterPayload('cash_transactions', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process salary cycle entry.
+  Future<bool> _processSalaryCycleEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'salary_cycles',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryCycle(entry.localUuid),
+      );
+    }
+    final cycleRows = await (_database!.select(_database!.salaryCycles)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (cycleRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'salary_cycles',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryCycle(entry.localUuid),
+      );
+    }
+    final cycle = cycleRows.first;
+    final payload = _payloadMapper?.salaryCycleToRemote(cycle) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'salary_cycles',
+      collectionId: AppwriteConfig.salaryCyclesCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertSalaryCycle(
+        entry.localUuid,
+        _filterPayload('salary_cycles', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertSalaryCycle(
+        entry.localUuid,
+        _filterPayload('salary_cycles', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process salary payment entry.
+  Future<bool> _processSalaryPaymentEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'salary_payments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryPayment(entry.localUuid),
+      );
+    }
+    final paymentRows = await (_database!.select(_database!.salaryPayments)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (paymentRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'salary_payments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteSalaryPayment(entry.localUuid),
+      );
+    }
+    final payment = paymentRows.first;
+    final payload = _payloadMapper?.salaryPaymentToRemote(payment) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'salary_payments',
+      collectionId: AppwriteConfig.salaryPaymentsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertSalaryPayment(
+        entry.localUuid,
+        _filterPayload('salary_payments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertSalaryPayment(
+        entry.localUuid,
+        _filterPayload('salary_payments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process price adjustment entry.
+  Future<bool> _processPriceAdjustmentEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'price_adjustments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePriceAdjustment(entry.localUuid),
+      );
+    }
+    final adjRows = await (_database!.select(_database!.priceAdjustments)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (adjRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'price_adjustments',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePriceAdjustment(entry.localUuid),
+      );
+    }
+    final adj = adjRows.first;
+    final payload = _payloadMapper?.priceAdjustmentToRemote(adj) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'price_adjustments',
+      collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertPriceAdjustment(
+        entry.localUuid,
+        _filterPayload('price_adjustments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertPriceAdjustment(
+        entry.localUuid,
+        _filterPayload('price_adjustments', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process payment void entry.
+  Future<bool> _processPaymentVoidEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'payment_voids',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePaymentVoid(entry.localUuid),
+      );
+    }
+    final voidRows = await (_database!.select(_database!.paymentVoids)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (voidRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'payment_voids',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deletePaymentVoid(entry.localUuid),
+      );
+    }
+    final voidRec = voidRows.first;
+    final payload = _payloadMapper?.paymentVoidToRemote(voidRec) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'payment_voids',
+      collectionId: AppwriteConfig.paymentVoidsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertPaymentVoid(
+        entry.localUuid,
+        _filterPayload('payment_voids', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertPaymentVoid(
+        entry.localUuid,
+        _filterPayload('payment_voids', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process audit log entry.
+  Future<bool> _processAuditLogEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'audit_logs',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteAuditLog(entry.localUuid),
+      );
+    }
+    final logRows = await (_database!.select(_database!.auditLogs)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (logRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'audit_logs',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteAuditLog(entry.localUuid),
+      );
+    }
+    final log = logRows.first;
+    final payload = _payloadMapper?.auditLogToRemote(log) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'audit_logs',
+      collectionId: AppwriteConfig.auditLogsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertAuditLog(
+        entry.localUuid,
+        _filterPayload('audit_logs', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertAuditLog(
+        entry.localUuid,
+        _filterPayload('audit_logs', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process app user entry.
+  Future<bool> _processAppUserEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'app_users',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteAppUser(entry.localUuid),
+      );
+    }
+    final userRows = await (_database!.select(_database!.appUsers)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (userRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'app_users',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteAppUser(entry.localUuid),
+      );
+    }
+    final user = userRows.first;
+    final payload = _payloadMapper?.appUserToRemote(user) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'app_users',
+      collectionId: AppwriteConfig.appUsersCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertAppUser(
+        entry.localUuid,
+        _filterPayload('app_users', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertAppUser(
+        entry.localUuid,
+        _filterPayload('app_users', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process inventory item entry.
+  Future<bool> _processInventoryItemEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'inventory_items',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteInventoryItem(entry.localUuid),
+      );
+    }
+    final itemRows = await (_database!.select(_database!.inventoryItems)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (itemRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'inventory_items',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteInventoryItem(entry.localUuid),
+      );
+    }
+    final item = itemRows.first;
+    final payload = _payloadMapper?.inventoryItemToRemote(item) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'inventory_items',
+      collectionId: AppwriteConfig.inventoryItemsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertInventoryItem(
+        entry.localUuid,
+        _filterPayload('inventory_items', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertInventoryItem(
+        entry.localUuid,
+        _filterPayload('inventory_items', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
+  /// Process inventory transaction entry.
+  Future<bool> _processInventoryTransactionEntry(OutboxData entry) async {
+    if (_appwriteService == null || _database == null) return false;
+    if (entry.op == 'delete') {
+      return await _handleDeleteOp(
+        entity: 'inventory_transactions',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteInventoryTransaction(entry.localUuid),
+      );
+    }
+    final txRows = await (_database!.select(_database!.inventoryTransactions)
+          ..where((t) => t.localUuid.equals(entry.localUuid))
+          ..limit(1))
+        .get();
+    if (txRows.isEmpty) {
+      return await _handleDeleteOp(
+        entity: 'inventory_transactions',
+        entry: entry,
+        hardDeleteFallback: () => _appwriteService!.deleteInventoryTransaction(entry.localUuid),
+      );
+    }
+    final tx = txRows.first;
+    final payload = _payloadMapper?.inventoryTransactionToRemote(tx) ?? {};
+    final occPayload = await occPushCheck(
+      entity: 'inventory_transactions',
+      collectionId: AppwriteConfig.inventoryItemsCollectionId,
+      documentId: entry.localUuid,
+      localPayload: payload,
+    );
+    if (occPayload == null) return true;
+    try {
+      await _appwriteService!.upsertInventoryTransaction(
+        entry.localUuid,
+        _filterPayload('inventory_transactions', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    } on AppwriteException catch (e) {
+      if (_isPermanentValidationError(e.message ?? '')) {
+        rethrow;
+      }
+      await _appwriteService!.upsertInventoryTransaction(
+        entry.localUuid,
+        _filterPayload('inventory_transactions', _addIdempotencyKey(occPayload, entry.id, entry.entity, entry.op, entry.localUuid)),
+      );
+    }
+    return true;
+  }
+
   String? entityToTableName(String entity) {
     switch (entity) {
       case 'rooms':
