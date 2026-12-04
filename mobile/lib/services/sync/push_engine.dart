@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 
 import '../appwrite_config.dart';
 import '../appwrite_sync_manager.dart';
+import '../appwrite_sync_utils.dart';
 import '../utils/debug_log.dart';
 
 // Type imports for dependency injection
@@ -33,6 +34,18 @@ class PushEngine {
   AppDatabase? _database;
   OutboxDao? _outboxDao;
   PayloadMapper? _payloadMapper;
+
+  // ── Device state ──────────────────────────────────────────────────────
+  String? _currentDeviceId;
+  String? _deviceLocalUuid;
+
+  void setDeviceState({String? deviceId, String? localUuid}) {
+    _currentDeviceId = deviceId ?? _currentDeviceId;
+    _deviceLocalUuid = localUuid ?? _deviceLocalUuid;
+  }
+
+  String? get currentDeviceId => _currentDeviceId;
+  String? get deviceLocalUuid => _deviceLocalUuid;
 
   /// Initialize with the main sync manager (called during bootstrap).
   void bind(AppwriteSyncManager manager) {
@@ -151,6 +164,23 @@ class PushEngine {
   /// Normalize UUID for comparison: trim + remove dashes + lowercase.
   String compactUuidToken(Object? value) =>
       (value?.toString() ?? '').trim().replaceAll('-', '').toLowerCase();
+
+  /// Filter payload for collection — keeps only fields in Appwrite schema.
+  Map<String, dynamic> filterPayload(
+    String collectionId,
+    Map<String, dynamic> payload,
+  ) {
+    // Import AppwriteDeviceIdentity from device_identity.dart
+    final deviceId = _currentDeviceId; // simplified
+    final normalized = AppwriteSyncUtils.normalizeDeviceIdInPayload(
+      payload,
+      fallbackDeviceId: deviceId,
+    );
+    return AppwriteSyncUtils.filterPayloadForCollection(
+      collectionId,
+      normalized,
+    );
+  }
 
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
