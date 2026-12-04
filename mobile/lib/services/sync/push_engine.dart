@@ -9,19 +9,19 @@
 
 import 'package:flutter/foundation.dart';
 
-import '../appwrite_config.dart';
+import '../../appwrite_config.dart';
 import 'package:appwrite/appwrite.dart';
-import '../appwrite_sync_manager.dart';
-import '../appwrite_sync_utils.dart';
-import '../utils/debug_log.dart';
+import '../../appwrite_sync_manager.dart';
+import '../../appwrite_sync_utils.dart';
+import '../../utils/debug_log.dart';
 import 'package:drift/drift.dart' as drift;
 
 // Type imports for dependency injection
-import '../appwrite_logger.dart';
-import '../appwrite_service.dart';
-import '../local_db.dart';
-import 'daos/outbox_dao.dart';
-import '../payload_mapper.dart';
+import '../../appwrite_logger.dart';
+import '../../appwrite_service.dart';
+import '../../local_db.dart';
+import '../daos/outbox_dao.dart';
+import 'payload_mapper.dart';
 
 /// Push Engine — handles pushing outbox entries to Appwrite.
 class PushEngine {
@@ -345,17 +345,6 @@ class PushEngine {
   }) async {
     if (_database == null) return;
     try {
-      final conflictData = {
-        'entity': entity,
-        'uuid': uuid,
-        'type': conflictType,
-        'localVectorClock': localVc,
-        'remoteVectorClock': remoteVc,
-        'localLastModified': localLastModified,
-        'remoteLastModified': remoteLastModified,
-        'resolution': resolution,
-        'timestamp': DateTime.now().toIso8601String(),
-      };
       _logger?.warning(
         '⚠️ Concurrent conflict: entity=$entity, uuid=$uuid, '
         'localVc=$localVc, remoteVc=$remoteVc',
