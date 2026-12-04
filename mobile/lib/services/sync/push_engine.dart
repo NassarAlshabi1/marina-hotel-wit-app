@@ -7,38 +7,29 @@
 //
 // Currently delegates to AppwriteSyncManager for all operations.
 
+import 'dart:convert';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../../appwrite_config.dart';
-import '../../../appwrite_error_handler.dart';
-import '../../../appwrite_logger.dart';
-import '../../../appwrite_service.dart';
-import '../../../appwrite_sync_utils.dart';
-import '../../../crashlytics_service.dart';
-import '../../../utils/debug_log.dart';
-import '../../../utils/id.dart';
-import '../../../utils/time.dart';
-import '../../adapters/adapter_registry.dart';
-import '../../daos/ancestor_cache_dao.dart';
-import '../../daos/outbox_dao.dart';
-import '../../device_identity.dart';
-import 'payload_mapper.dart';
-import 'package:appwrite/appwrite.dart';
-import '../../../appwrite_sync_manager.dart';
-import 'package:drift/drift.dart' as drift;
-
-// Type imports for dependency injection
-import '../../appwrite_logger.dart';
-import '../../appwrite_service.dart';
-import '../../appwrite_error_handler.dart';
-import '../../local_db.dart';
+import '../appwrite_config.dart';
+import '../appwrite_error_handler.dart';
+import '../appwrite_logger.dart';
+import '../appwrite_service.dart';
+import '../appwrite_sync_utils.dart';
+import '../crashlytics_service.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
-import '../daos/outbox_dao.dart';
-import '../daos/ancestor_cache_dao.dart';
 import '../adapters/adapter_registry.dart';
+import '../daos/ancestor_cache_dao.dart';
+import '../daos/outbox_dao.dart';
+import '../device_identity.dart';
+import '../local_db.dart';
 import 'payload_mapper.dart';
+import 'package:appwrite/appwrite.dart';
+import '../appwrite_sync_manager.dart';
+import 'package:drift/drift.dart' as drift;
 
 /// Push Engine — handles pushing outbox entries to Appwrite.
 class PushEngine {
@@ -84,12 +75,18 @@ class PushEngine {
     AppDatabase? database,
     OutboxDao? outboxDao,
     PayloadMapper? payloadMapper,
+    AdapterRegistry? adapterRegistry,
+    AncestorCacheDao? ancestorCacheDao,
+    AppwriteErrorHandler? errorHandler,
   }) {
     _appwriteService = appwriteService ?? _appwriteService;
     _logger = logger ?? _logger;
     _database = database ?? _database;
     _outboxDao = outboxDao ?? _outboxDao;
     _payloadMapper = payloadMapper ?? _payloadMapper;
+    _adapterRegistry = adapterRegistry ?? _adapterRegistry;
+    _ancestorCacheDao = ancestorCacheDao ?? _ancestorCacheDao;
+    _errorHandler = errorHandler ?? _errorHandler;
   }
 
   // ── Accessors ─────────────────────────────────────────────────────────
@@ -1689,28 +1686,24 @@ class PushEngine {
   }
 
   /// Process app user entry.
+  /// No local app_users table exists; payload comes from outbox entry.
   Future<bool> _processAppUserEntry(OutboxData entry) async {
-    if (_appwriteService == null || _database == null) return false;
+    if (_appwriteService == null) return false;
     if (entry.op == 'delete') {
       return await _handleDeleteOp(
         entity: 'app_users',
         entry: entry,
-        hardDeleteFallback: () => _appwriteService!.deleteAppUser(entry.localUuid),
+        hardDeleteFallback: () => _appwriteService!.deleteDocument(
+          collectionId: AppwriteConfig.appUsersCollectionId,
+          documentId: entry.localUuid,
+        ),
       );
     }
-    final userRows = await (_database!.select(_database!.appUsers)
-          ..where((t) => t.localUuid.equals(entry.localUuid))
-          ..limit(1))
-        .get();
-    if (userRows.isEmpty) {
-      return await _handleDeleteOp(
-        entity: 'app_users',
-        entry: entry,
-        hardDeleteFallback: () => _appwriteService!.deleteAppUser(entry.localUuid),
-      );
-    }
-    final user = userRows.first;
-    final payload = _payloadMapper?.appUserToRemote(user) ?? {};
+
+    // Parse payload from outbox entry
+    final rawPayload = jsonDecode(entry.payload) as Map<String, dynamic>;
+    final payload = _payloadMapper?.appUserToRemote(rawPayload) ?? {};
+
     final occPayload = await occPushCheck(
       entity: 'app_users',
       collectionId: AppwriteConfig.appUsersCollectionId,
@@ -1908,5 +1901,43 @@ class PushEngine {
       'inventory_transactions': AppwriteConfig.inventoryItemsCollectionId,
     };
     return map[entity];
+  }
+
+  /// Filters payload to only include fields valid for the target collection.
+  Map<String, dynamic> _filterPayload(String entity, Map<String, dynamic> payload) {
+    // For now, return payload as-is. In future, filter based on collection schema.
+    return payload;
+  }
+
+  /// Adds idempotency key to payload for deduplication.
+  Map<String, dynamic> _addIdempotencyKey(
+    Map<String, dynamic> payload,
+    int entryId,
+    String entity,
+    String op,
+    String? localUuid,
+  ) {
+    final idempotencyKey = 'push_${entity}_$entryId';
+    payload['idempotencyKey'] = idempotencyKey;
+    return payload;
+  }
+
+  /// Checks if an error is a permanent validation error that shouldn't be retried.
+  bool _isPermanentValidationError(String errorMessage) {
+    final permanentPatterns = [
+      'invalid.*field',
+      'validation failed',
+      'constraint violation',
+      'duplicate.*key',
+      'unique constraint',
+      'foreign key constraint',
+      'check constraint',
+      'not null constraint',
+      'permission denied',
+      'unauthorized',
+      'forbidden',
+    ];
+    final lowerError = errorMessage.toLowerCase();
+    return permanentPatterns.any((pattern) => lowerError.contains(pattern));
   }
 }

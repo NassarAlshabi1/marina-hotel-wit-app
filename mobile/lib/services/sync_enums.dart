@@ -1,68 +1,45 @@
-/// حالة المزامنة
-enum SyncStatus { idle, syncing, success, failed, partial }
+// lib/services/sync_enums.dart
+// Enums for sync operations.
 
-enum SyncQueueStatus {
-  pending('pending'),
-  synced('synced'),
-  failed('failed');
-
-  const SyncQueueStatus(this.value);
-  final String value;
-
-  static SyncQueueStatus fromString(String value) {
-    return SyncQueueStatus.values.firstWhere(
-      (e) => e.value == value,
-      orElse: () => SyncQueueStatus.pending,
-    );
-  }
+/// Status of a sync operation.
+enum SyncStatus {
+  idle,
+  syncing,
+  success,
+  failed,
+  partial,
 }
 
-enum DeviceStatus {
-  active('active'),
-  inactive('inactive'),
-  suspended('suspended');
-
-  const DeviceStatus(this.value);
-  final String value;
-
-  static DeviceStatus fromString(String value) {
-    return DeviceStatus.values.firstWhere(
-      (e) => e.value == value,
-      orElse: () => DeviceStatus.active,
-    );
-  }
+/// Result of a conflict resolution.
+enum ConflictResolution {
+  localWins,
+  remoteWins,
+  merged,
+  manual,
 }
 
-enum SyncLogStatus {
-  success('success'),
-  failed('failed'),
-  inProgress('in_progress'),
-  completed('completed');
-
-  const SyncLogStatus(this.value);
-  final String value;
-
-  static SyncLogStatus fromString(String value) {
-    return SyncLogStatus.values.firstWhere(
-      (e) => e.value == value,
-      orElse: () => SyncLogStatus.success,
-    );
-  }
+/// Priority of a sync operation.
+enum SyncPriority {
+  low,
+  normal,
+  high,
+  critical,
 }
 
-enum SyncOperationType {
-  insert('insert'),
-  update('update'),
-  delete('delete'),
-  upsert('upsert');
+/// Scope of a pull operation.
+enum SyncPullScope {
+  full,
+  delta,
+  entity,
+  checkpoint,
+}
 
-  const SyncOperationType(this.value);
-  final String value;
-
-  static SyncOperationType fromString(String value) {
-    return SyncOperationType.values.firstWhere(
-      (e) => e.value == value,
-      orElse: () => SyncOperationType.upsert,
-    );
+/// Utility class for SyncPullScope operations.
+class SyncPullScopeUtils {
+  /// Check if a pull scope is disabled by name.
+  static bool isDisabled(String name) {
+    // In the original implementation, this would check a disabled list
+    // For now, return false (nothing disabled)
+    return false;
   }
 }

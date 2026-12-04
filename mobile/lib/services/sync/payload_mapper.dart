@@ -1052,4 +1052,133 @@ class PayloadMapper {
     putIfStringNotEmpty(data, 'paymentUuid', voidRecord.paymentUuid);
     return data;
   }
+
+  /// يحوّل [AuditLog] محلي إلى payload لـ Appwrite.
+  Map<String, dynamic> auditLogToRemote(AuditLog log) {
+    final now = Time.nowEpoch();
+    final data = <String, dynamic>{
+      'localUuid': log.localUuid,
+      'createdAt': log.createdAt,
+      'updatedAt': log.updatedAt,
+      'lastModified': log.lastModified,
+      'lastModifiedEpoch': log.lastModifiedEpoch,
+      'createdAtEpoch': log.createdAtEpoch,
+      'version': log.version,
+      'origin': log.origin,
+      'sync_origin': log.origin,
+      'syncTimestamp': now,
+      'vectorClock': log.vectorClock,
+      'deviceId': log.deviceId,
+      'operationType': log.operationType,
+      'entityType': log.entityType,
+      'entityUuid': log.entityUuid,
+      'entityId': log.entityId,
+      'previousState': log.previousState,
+      'newState': log.newState,
+      'changedFields': log.changedFields,
+      'performedBy': log.performedBy,
+      'ipAddress': log.ipAddress,
+      'hotelDayKey': log.hotelDayKey,
+      'timestamp': log.timestamp,
+      'timestampIso': log.timestampIso,
+      'isFinancial': log.isFinancial,
+      'amountImpact': log.amountImpact,
+    };
+    putIfNotNull(data, 'serverId', log.serverId);
+    putIfNotNull(data, 'deletedAt', log.deletedAt);
+    putIfStringNotEmpty(data, 'idempotencyKey', log.idempotencyKey);
+    return data;
+  }
+
+  /// يحوّل بيانات مستخدم سحابي (AppUser) إلى payload لـ Appwrite.
+  /// بما أنه لا يوجد جدول محلي للمستخدمين، يقبل Map من outbox payload.
+  Map<String, dynamic> appUserToRemote(Map<String, dynamic> userData) {
+    final now = Time.nowEpoch();
+    final data = <String, dynamic>{
+      'localUuid': userData['localUuid'],
+      'createdAt': userData['createdAt'],
+      'updatedAt': userData['updatedAt'],
+      'lastModified': now,
+      'lastModifiedEpoch': now,
+      'createdAtEpoch': userData['createdAtEpoch'],
+      'version': (userData['version'] ?? 0) + 1,
+      'origin': userData['origin'] ?? 'local',
+      'sync_origin': userData['origin'] ?? 'local',
+      'syncTimestamp': now,
+      'vectorClock': userData['vectorClock'],
+      'deviceId': userData['deviceId'],
+      'email': userData['email'],
+      'name': userData['name'],
+      'role': userData['role'],
+      'userType': userData['userType'] ?? userData['user_type'],
+      'user_type': userData['user_type'] ?? userData['userType'],
+      'credentialsVersion': (userData['credentials_version'] ?? 0) + 1,
+    };
+    putIfNotNull(data, 'serverId', userData['serverId']);
+    putIfNotNull(data, 'deletedAt', userData['deletedAt']);
+    putIfStringNotEmpty(data, 'idempotencyKey', userData['idempotencyKey']);
+    putIfStringNotEmpty(data, 'phone', userData['phone']);
+    putIfStringNotEmpty(data, 'avatarUrl', userData['avatarUrl']);
+    return data;
+  }
+
+  /// يحوّل [InventoryItem] محلي إلى payload لـ Appwrite.
+  Map<String, dynamic> inventoryItemToRemote(InventoryItem item) {
+    final now = Time.nowEpoch();
+    final data = <String, dynamic>{
+      'localUuid': item.localUuid,
+      'createdAt': item.createdAt,
+      'updatedAt': item.updatedAt,
+      'lastModified': item.lastModified,
+      'lastModifiedEpoch': item.lastModifiedEpoch,
+      'createdAtEpoch': item.createdAtEpoch,
+      'version': item.version,
+      'origin': item.origin,
+      'sync_origin': item.origin,
+      'syncTimestamp': now,
+      'vectorClock': item.vectorClock,
+      'deviceId': item.deviceId,
+      'name': item.name,
+      'unit': item.unit,
+      'category': item.category,
+      'quantity': item.quantity,
+      'minimumQuantity': item.minimumQuantity,
+      'isActive': item.isActive,
+    };
+    putIfNotNull(data, 'serverId', item.serverId);
+    putIfNotNull(data, 'deletedAt', item.deletedAt);
+    putIfStringNotEmpty(data, 'idempotencyKey', item.idempotencyKey);
+    return data;
+  }
+
+  /// يحوّل [InventoryTransaction] محلي إلى payload لـ Appwrite.
+  Map<String, dynamic> inventoryTransactionToRemote(InventoryTransaction tx) {
+    final now = Time.nowEpoch();
+    final data = <String, dynamic>{
+      'localUuid': tx.localUuid,
+      'createdAt': tx.createdAt,
+      'updatedAt': tx.updatedAt,
+      'lastModified': tx.lastModified,
+      'lastModifiedEpoch': tx.lastModifiedEpoch,
+      'createdAtEpoch': tx.createdAtEpoch,
+      'version': tx.version,
+      'origin': tx.origin,
+      'sync_origin': tx.origin,
+      'syncTimestamp': now,
+      'vectorClock': tx.vectorClock,
+      'deviceId': tx.deviceId,
+      'itemLocalUuid': tx.itemLocalUuid,
+      'itemId': tx.itemId,
+      'movementType': tx.movementType,
+      'quantity': tx.quantity,
+      'balanceAfter': tx.balanceAfter,
+      'note': tx.note,
+      'userId': tx.userId,
+      'userName': tx.userName,
+    };
+    putIfNotNull(data, 'serverId', tx.serverId);
+    putIfNotNull(data, 'deletedAt', tx.deletedAt);
+    putIfStringNotEmpty(data, 'idempotencyKey', tx.idempotencyKey);
+    return data;
+  }
 }

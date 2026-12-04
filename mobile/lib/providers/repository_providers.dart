@@ -79,7 +79,7 @@ final ancestorCacheDaoProvider = Provider<AncestorCacheDao>(
   (ref) => AncestorCacheDao(ref.read(databaseProvider)),
 );
 final payloadMapperProvider = Provider<PayloadMapper>(
-  (ref) => PayloadMapper.instance,
+  (ref) => const PayloadMapper(),
 );
 final bookingsDaoProvider = Provider<BookingsDao>(
   (ref) => BookingsDao(

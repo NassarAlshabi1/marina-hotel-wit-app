@@ -172,3 +172,28 @@ final whatsappSettingsSyncProvider = Provider<WhatsAppSettingsSync>((ref) {
 final localBackupServiceProvider = Provider<LocalBackupService>((ref) {
   return LocalBackupService();
 });
+
+// ============ Sync Engine Providers ============
+
+final pushEngineProvider = Provider<PushEngine>((ref) {
+  return PushEngine.instance;
+});
+
+final pullEngineProvider = Provider<PullEngine>((ref) {
+  return PullEngine.instance;
+});
+
+final conflictResolverProvider = Provider<ConflictResolver>((ref) {
+  return ConflictResolver.instance;
+});
+
+final outboxManagerProvider = Provider<OutboxManager>((ref) {
+  return OutboxManager.instance;
+});
+
+final deviceRegistrarProvider = Provider<DeviceRegistrar>((ref) {
+  return DeviceRegistrar(
+    appwriteService: ref.read(appwriteServiceProvider),
+    logger: ref.read(appwriteLoggerProvider),
+  );
+});

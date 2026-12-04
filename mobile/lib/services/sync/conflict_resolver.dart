@@ -6,16 +6,16 @@
 
 import 'dart:convert';
 
-import '../../../appwrite_logger.dart';
-import '../../../appwrite_service.dart';
-import '../../../appwrite_sync_utils.dart';
-import '../../../utils/debug_log.dart';
-import '../../../utils/time.dart';
-import '../../daos/outbox_dao.dart';
-import '../../device_identity.dart';
-import '../../local_db.dart';
-import '../../sync_enums.dart';
-import '../../vector_clock_service.dart';
+import '../appwrite_logger.dart';
+import '../appwrite_service.dart';
+import '../appwrite_sync_utils.dart';
+import '../../utils/debug_log.dart';
+import '../../utils/time.dart';
+import '../daos/outbox_dao.dart';
+import '../device_identity.dart';
+import '../local_db.dart';
+import '../sync_enums.dart';
+import '../vector_clock_service.dart' show VectorClock;
 import 'payload_mapper.dart';
 import 'package:appwrite/appwrite.dart';
 import 'package:appwrite/models.dart' as models;
@@ -35,7 +35,7 @@ class ConflictResolver {
   OutboxDao? _outboxDao;
   PayloadMapper? _payloadMapper;
   AdapterRegistry? _adapterRegistry;
-  VectorClockService? _vectorClockService;
+  VectorClock? _vectorClock;
 
   String? _currentDeviceId;
   String? _deviceLocalUuid;
@@ -61,7 +61,7 @@ class ConflictResolver {
     OutboxDao? outboxDao,
     PayloadMapper? payloadMapper,
     AdapterRegistry? adapterRegistry,
-    VectorClockService? vectorClockService,
+    VectorClock? vectorClock,
   }) {
     _appwriteService = appwriteService ?? _appwriteService;
     _logger = logger ?? _logger;
@@ -69,7 +69,7 @@ class ConflictResolver {
     _outboxDao = outboxDao ?? _outboxDao;
     _payloadMapper = payloadMapper ?? _payloadMapper;
     _adapterRegistry = adapterRegistry ?? _adapterRegistry;
-    _vectorClockService = vectorClockService ?? _vectorClockService;
+    _vectorClock = vectorClock ?? _vectorClock;
   }
 
   // ── Public API ────────────────────────────────────────────────────────

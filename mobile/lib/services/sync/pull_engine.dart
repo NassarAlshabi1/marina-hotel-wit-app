@@ -12,30 +12,32 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../appwrite_config.dart';
-import '../../../appwrite_logger.dart';
-import '../../../appwrite_service.dart';
-import '../../../appwrite_sync_manager.dart';
-import '../../../appwrite_sync_utils.dart';
-import '../../../crashlytics_service.dart';
-import '../../../utils/debug_log.dart';
-import '../../../utils/id.dart';
-import '../../../utils/time.dart';
-import '../../daos/ancestor_cache_dao.dart';
-import '../../daos/outbox_dao.dart'
-    show OutboxData, OutboxCompanion, OutboxPullPolicy;
-import '../../device_identity.dart';
-import '../../local_db.dart';
-import '../../repositories/bookings_repository.dart';
-import '../../repositories/rooms_repository.dart';
-import '../../remote_change_notification_service.dart';
-import '../../sync_constants.dart';
-import '../../sync_enums.dart';
-import '../../sync_pull_scope.dart';
-import '../../adapters/adapter_registry.dart';
-import '../../adapters/source.dart';
-import '../../../booking_derived_fields_service.dart';
-import '../../../utils/status_utils.dart';
+import '../appwrite_config.dart';
+import '../appwrite_logger.dart';
+import '../appwrite_service.dart';
+import '../appwrite_sync_manager.dart';
+import '../appwrite_sync_utils.dart';
+import '../crashlytics_service.dart';
+import '../../utils/debug_log.dart';
+import '../../utils/id.dart';
+import '../../utils/time.dart';
+import '../daos/ancestor_cache_dao.dart';
+import '../daos/outbox_dao.dart'
+    show OutboxData, OutboxCompanion;
+import 'outbox_pull_policy.dart'
+    show OutboxPullPolicy;
+import '../device_identity.dart';
+import '../local_db.dart';
+import '../repositories/bookings_repository.dart';
+import '../repositories/rooms_repository.dart';
+import '../remote_change_notification_service.dart';
+import '../sync_constants.dart';
+import '../sync_enums.dart';
+import '../sync_pull_scope.dart';
+import '../adapters/adapter_registry.dart';
+import '../adapters/source.dart';
+import '../booking_derived_fields_service.dart';
+import '../../utils/status_utils.dart';
 import 'payload_mapper.dart';
 import 'package:appwrite/appwrite.dart';
 import 'package:appwrite/models.dart' as models;
@@ -227,7 +229,7 @@ class PullEngine {
       final tasks = _buildPullTasks();
 
       for (final task in tasks) {
-        if (!SyncPullScope.isDisabled(task.name)) {
+        if (!SyncPullScopeUtils.isDisabled(task.name)) {
           try {
             final plan = PullPlan(
               queries: _buildQueries(task.name),
@@ -547,7 +549,7 @@ class PullEngine {
 
     // Apply scope filtering and identity guard
     final scoped = tasks
-        .where((t) => !SyncPullScope.isDisabled(t.name))
+        .where((t) => !SyncPullScopeUtils.isDisabled(t.name))
         .toList(growable: false);
 
     return scoped.map((task) {
