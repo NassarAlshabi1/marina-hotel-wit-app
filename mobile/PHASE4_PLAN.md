@@ -52,7 +52,7 @@ lib/services/sync/
 
 ## Current Status
 - [x] Step 1: Extract PushEngine (skeleton + helpers + occPushCheck + pushTombstone + VC helpers + _pushAllEntities + 24 _process*Entry)
-- [ ] Step 2: Extract PullEngine
+- [~] Step 2: Extract PullEngine (skeleton + pullRemoteChanges + _pullRemoteChangesDetailed + _buildPullTasks + _applyPullDocumentsWithIdentityGuard + _extractUpdatedAtSec)
 - [ ] Step 3: Extract ConflictResolver
 - [ ] Step 4: Extract OutboxManager
 - [ ] Step 5: Extract DeviceRegistration
