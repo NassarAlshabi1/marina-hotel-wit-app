@@ -309,6 +309,36 @@ class PushEngine {
     );
   }
 
+  /// Read vector clock from DB for an entity/uuid.
+  Future<String?> readVectorClock(String entity, String localUuid) async {
+    final tableName = entityToTableName(entity);
+    if (tableName == null || _database == null) return null;
+    try {
+      final rows = await _database!.customSelect(
+        'SELECT vector_clock AS vc FROM $tableName WHERE local_uuid = ? LIMIT 1',
+        variables: [drift.Variable<String>(localUuid)],
+      ).get();
+      if (rows.isEmpty) return '{}';
+      return (rows.first.data['vc'] as String?) ?? '{}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Write vector clock to DB for an entity/uuid.
+  Future<void> writeVectorClock(
+    String entity,
+    String localUuid,
+    String vc,
+  ) async {
+    final tableName = entityToTableName(entity);
+    if (tableName == null || _database == null) return;
+    await _database!.customStatement(
+      'UPDATE $tableName SET vector_clock = ? WHERE local_uuid = ?',
+      [vc, localUuid],
+    );
+  }
+
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
     switch (entity) {
