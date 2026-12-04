@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart' as d;
 
-import '../daos/booking_notes_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
+import '../services/daos/booking_notes_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
 
 class NotesRepository {
   NotesRepository(this.db)

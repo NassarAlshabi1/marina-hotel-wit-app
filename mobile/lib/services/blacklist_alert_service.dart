@@ -1,4 +1,4 @@
-import 'repositories/blacklist_repository.dart';
+import '../repositories/blacklist_repository.dart';
 import 'sync_notification_manager.dart';
 
 /// تنبيه أمني عند تسجيل مطلوب في الحجوزات.

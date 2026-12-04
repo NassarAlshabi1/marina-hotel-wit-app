@@ -2,7 +2,7 @@ import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/employee_financial_report_repository.dart';
+import 'package:marina_hotel_mobile/repositories/employee_financial_report_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

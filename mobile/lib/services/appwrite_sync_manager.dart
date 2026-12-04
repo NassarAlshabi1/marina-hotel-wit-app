@@ -17,6 +17,7 @@ import 'package:sqlite3/sqlite3.dart' show SqliteException;
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/id.dart';
+import '../utils/json_isolate.dart';
 import '../utils/secure_storage.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -38,8 +39,8 @@ import 'device_identity.dart';
 import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
-import 'repositories/bookings_repository.dart';
-import 'repositories/rooms_repository.dart';
+import '../repositories/bookings_repository.dart';
+import '../repositories/rooms_repository.dart';
 import 'salary_fix_helper.dart';
 import 'secondary_appwrite_config.dart';
 import 'sync_constants.dart';
@@ -4598,7 +4599,7 @@ class AppwriteSyncManager {
     // نُحاول الحفاظ على vectorClock من الـ entry الأصلي إذا وُجد
     if (entry.payload.isNotEmpty) {
       try {
-        final payloadMap = jsonDecode(entry.payload) as Map<String, dynamic>;
+        final payloadMap = await JsonIsolate.decodeAsMap(entry.payload);
         final vc = payloadMap['vectorClock'];
         if (vc != null) {
           tombstone['vectorClock'] = vc;
@@ -5240,8 +5241,7 @@ class AppwriteSyncManager {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_pendingSalaryWithdrawalOrphansKey);
       if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return <Map<String, dynamic>>[];
+      final decoded = await JsonIsolate.decodeAsList(raw);
       return decoded
           .whereType<Map<String, dynamic>>()
           .map(Map<String, dynamic>.from)
@@ -9244,10 +9244,7 @@ class AppwriteSyncManager {
       );
     }
 
-    final rawPayload = jsonDecode(entry.payload);
-    if (rawPayload is! Map) {
-      throw const FormatException('Invalid app_users outbox payload');
-    }
+    final rawPayload = await JsonIsolate.decodeAsMap(entry.payload);
     final payload = Map<String, dynamic>.from(rawPayload);
 
     try {
@@ -11540,12 +11537,10 @@ class AppwriteSyncManager {
         final rawConfig = data['config_json'];
         if (rawConfig is String && rawConfig.isNotEmpty) {
           try {
-            final decoded = jsonDecode(rawConfig);
-            if (decoded is Map) {
-              decoded.forEach((k, v) {
-                data[k.toString()] = v;
-              });
-            }
+            final decoded = await JsonIsolate.decodeAsMap(rawConfig);
+            decoded.forEach((k, v) {
+              data[k.toString()] = v;
+            });
           } catch (e) {
             _logger.warning(
               'app_settings: تعذّر فكّ config_json: $e',

@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/time.dart';
-import '../local_db.dart';
-import '../salary_expense_classifier.dart';
+import '../utils/time.dart';
+import '../services/local_db.dart';
+import '../services/salary_expense_classifier.dart';
 
 /// ✅ (2026-11-04 — وثيقة الربط والمزامنة الموحدة §16) مستودع التقارير
 /// المالية للموظف — طبقة استعلام موحّدة UUID-first.

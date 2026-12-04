@@ -1,7 +1,11 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../utils/env.dart';
+import '../utils/json_isolate.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class ApiConfig {
@@ -92,7 +96,7 @@ class ApiConfigService {
     final configJson = prefs.getString(_configKey);
     if (configJson != null) {
       try {
-        final json = jsonDecode(configJson) as Map<String, dynamic>;
+        final json = await JsonIsolate.decodeAsMap(configJson);
         _currentConfig = ApiConfig.fromJson(json);
         configNotifier.value = _currentConfig;
       } catch (e) {
@@ -107,7 +111,7 @@ class ApiConfigService {
     final serverListJson = prefs.getString(_serverListKey);
     if (serverListJson != null) {
       try {
-        final list = jsonDecode(serverListJson) as List;
+        final list = await JsonIsolate.decodeAsList(serverListJson);
         _serverList.clear();
         _serverList.addAll(
           list.map((e) => ServerInfo.fromJson(e as Map<String, dynamic>)),

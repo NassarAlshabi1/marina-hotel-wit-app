@@ -29,9 +29,9 @@ import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.da
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/payment_void_service.dart';
-import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
+import 'package:marina_hotel_mobile/repositories/bookings_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/services/stay_balance_calculator.dart';
 
 void main() {

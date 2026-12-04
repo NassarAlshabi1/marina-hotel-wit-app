@@ -16,7 +16,7 @@ import 'package:drift/drift.dart' as d;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/financial_integrity_repository.dart';
+import 'package:marina_hotel_mobile/repositories/financial_integrity_repository.dart';
 import 'package:marina_hotel_mobile/services/sync_core/financial_link_relink_service.dart';
 import 'package:marina_hotel_mobile/services/sync_core/pending_links_service.dart';
 import '../helpers/test_database.dart';

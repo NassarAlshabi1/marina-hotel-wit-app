@@ -10,11 +10,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/auto_backup_task.dart';
 import '../services/file_management_service.dart';
-import '../services/google_drive_auto_sync_engine.dart';
 import '../services/google_drive_backup_service.dart'
     show GoogleDriveBackupService, BackupFormat, DriveBackupFile;
 import '../services/google_drive_logger.dart';
-import '../services/google_drive_unified_sync_coordinator.dart';
 import '../services/local_backup_service.dart'
     show LocalBackupService, LocalBackupFile;
 import '../services/local_db.dart';
@@ -24,6 +22,7 @@ import '../services/smart_sync_manager.dart';
 import '../services/sqlite_backup_restore.dart';
 import 'appwrite_providers.dart';
 import 'smart_sync_provider.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 const _driveLoginSkippedKey = 'drive_login_skipped';
@@ -297,8 +296,7 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       if (account != null && skipPref) {
         await prefs.setBool(_driveLoginSkippedKey, false);
       }
-      final driveLoginSkipped =
-          account == null && skipPref;
+      final driveLoginSkipped = account == null && skipPref;
       final gdSyncEnabled = prefs.getBool('google_drive_sync_enabled') ?? false;
 
       state = state.copyWith(
@@ -351,34 +349,12 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         dlog(() => '⚠️ خطأ في التحكم بـ SmartSyncManager: $e');
       }
 
-      // 2. التحكم في محرك المزامنة التلقائية (AutoSyncEngine)
+      // 2. التحكم في منسق المزامنة الموحد (تم ترحيله إلى Appwrite)
       try {
-        final autoSyncEngine = AutoSyncEngine.instance;
-        if (enabled) {
-          if (!autoSyncEngine.currentState.isRunning && state.isSignedIn) {
-            await autoSyncEngine.start();
-            dlog('🔧 AutoSyncEngine: تم التشغيل');
-          }
-        } else {
-          autoSyncEngine.stop();
-          dlog('🔧 AutoSyncEngine: تم الإيقاف');
-        }
+        // لا يوجد منسق Google Drive بعد الحذف — المزامنة عبر Appwrite فقط
+        dlog('🔧 مزامنة Google Drive معطّلة (النسخ الاحتياطي فقط)');
       } catch (e) {
-        dlog(() => '⚠️ خطأ في التحكم بمحرك المزامنة التلقائية: $e');
-      }
-
-      // 3. التحكم في منسق المزامنة الموحد (UnifiedSyncCoordinator)
-      try {
-        final coordinator = GoogleDriveUnifiedSyncCoordinator.instance;
-        if (enabled && state.isSignedIn && coordinator.isInitialized) {
-          await coordinator.onSignInChanged(true);
-          dlog('🔧 Coordinator: تم تفعيل المراقبة');
-        } else if (!enabled) {
-          await coordinator.onSignInChanged(false);
-          dlog('🔧 Coordinator: تم إيقاف المراقبة');
-        }
-      } catch (e) {
-        dlog(() => '⚠️ خطأ في التحكم بمنسق المزامنة: $e');
+        dlog(() => '⚠️ خطأ في التحكم بالمزامنة: $e');
       }
 
       state = state.copyWith(
@@ -418,14 +394,6 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       await smartSync.onGoogleDriveSignInChanged(isSignedIn);
     } catch (e) {
       dlog(() => '⚠️ خطأ في إشعار مدير المزامنة: $e');
-    }
-
-    // إشعار محرك المزامنة التلقائية
-    try {
-      final autoSyncEngine = AutoSyncEngine.instance;
-      await autoSyncEngine.onSignInChanged(isSignedIn);
-    } catch (e) {
-      dlog(() => '⚠️ خطأ في إشعار محرك المزامنة التلقائية: $e');
     }
   }
 
@@ -1173,9 +1141,8 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         progress: 0.8,
       );
 
-      final fixReport = await RestoreFixService(
-        DatabaseManager.instance,
-      ).runAutoFixAfterRestore();
+      final fixReport = await RestoreFixService(DatabaseManager.instance)
+          .runAutoFixAfterRestore();
       if (!fixReport.success) {
         dlog(
           () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',
@@ -1657,6 +1624,16 @@ final availableBackupsProvider = Provider<List<DriveBackupFile>>((ref) {
 final localBackupsProvider = Provider<List<LocalBackupFile>>((ref) {
   final state = ref.watch(backupStatusProvider);
   return state.localBackups;
+});
+
+// ══════════════════════════════════════════════════════════════════════
+// ✅ declarative routing (GoRouter): بوابة خفيفة لتوجيه الجلسة — يقرأها
+// redirect في core/app_router.dart بدلاً من قراءة backupStatusProvider
+// الثقيل (يُنشئ خدمات Drive/Backup بمؤقتات). override سهل في الاختبارات.
+// ══════════════════════════════════════════════════════════════════════
+final driveLoginGateProvider = Provider<bool>((ref) {
+  final backup = ref.watch(backupStatusProvider);
+  return backup.requiresDriveLogin;
 });
 
 // Provider لحالة تسجيل الدخول

@@ -4,11 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/appwrite_providers.dart' as ap;
 import '../../providers/auto_backup_provider.dart';
-import '../../providers/auto_sync_engine_providers.dart';
 import '../../providers/backup_provider.dart';
 import '../../providers/smart_sync_provider.dart';
 import '../../services/alarm_backup.dart';
 import '../../services/smart_sync_manager.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/performance_monitor.dart';
 import 'appwrite_settings_screen.dart';
 import '../../utils/english_digits_input_formatter.dart';
@@ -248,9 +248,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('google_drive_sync_enabled', enabled);
-      if (!enabled) {
-        await ref.read(unifiedSyncCoordinatorProvider).setPushEnabled(false);
-      }
+      // منسق Google Drive مزوفوض — المزامنة عبر Appwrite فقط
       if (!mounted) {
         return;
       }
@@ -333,7 +331,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     }
     setState(() => _syncBusy = true);
     try {
-      await ref.read(unifiedSyncCoordinatorProvider).setPushEnabled(enabled);
+      // منسق Google Drive مزوفوض — المزامنة عبر Appwrite فقط
+      dlog(() => '🔧 Google Drive push معطّل (النسخ الاحتياطي فقط)');
       if (!mounted) {
         return;
       }
@@ -456,9 +455,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
     } catch (e) {
       if (!mounted) {
         return;

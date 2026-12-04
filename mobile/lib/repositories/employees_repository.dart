@@ -2,14 +2,14 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/status_utils.dart';
-import '../auto_backup_manager.dart';
-import '../crashlytics_service.dart';
-import '../daos/employees_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../employee_link_consistency_service.dart';
-import '../local_db.dart';
-import '../../utils/debug_log.dart';
+import '../utils/status_utils.dart';
+import '../services/auto_backup_manager.dart';
+import '../services/crashlytics_service.dart';
+import '../services/daos/employees_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/employee_link_consistency_service.dart';
+import '../services/local_db.dart';
+import '../utils/debug_log.dart';
 
 class EmployeesRepository {
   EmployeesRepository(this.db)

@@ -4,7 +4,7 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/inventory_repository.dart';
+import 'package:marina_hotel_mobile/repositories/inventory_repository.dart';
 
 void main() {
   late AppDatabase db;

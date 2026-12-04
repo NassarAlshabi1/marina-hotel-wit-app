@@ -23,7 +23,7 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
+import 'package:marina_hotel_mobile/repositories/guest_infos_repository.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
 
 import '../helpers/test_database.dart';

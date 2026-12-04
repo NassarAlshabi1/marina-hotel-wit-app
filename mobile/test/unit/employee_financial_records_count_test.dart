@@ -5,8 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // local_db.dart exports ExpensesCompanion, EmployeesCompanion, etc.
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
+import 'package:marina_hotel_mobile/repositories/employees_repository.dart';
+import 'package:marina_hotel_mobile/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/utils/status_utils.dart';
 
 /// ✅ اختبارات حارس حذف الموظفين (سياسة الفصل 2026-09-21):

@@ -2,11 +2,11 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
-import '../auto_backup_manager.dart';
-import '../crashlytics_service.dart';
-import '../daos/debts_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../local_db.dart';
+import '../services/auto_backup_manager.dart';
+import '../services/crashlytics_service.dart';
+import '../services/daos/debts_dao.dart';
+import '../services/daos/outbox_dao.dart';
+import '../services/local_db.dart';
 
 class DebtsRepository {
   DebtsRepository(this.db) : dao = DebtsDao(db, OutboxDao(db));

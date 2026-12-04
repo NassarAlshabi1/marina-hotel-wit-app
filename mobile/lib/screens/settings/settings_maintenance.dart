@@ -13,7 +13,6 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/auto_sync_engine_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
@@ -23,6 +22,7 @@ import '../../services/sqlite_backup_restore.dart';
 import '../../services/sync/sync_gate.dart';
 import '../../services/sync_guard.dart';
 import '../../utils/env.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 // ═══════════════════════════════════════════════════════════════
@@ -1209,7 +1209,6 @@ class _SettingsMaintenanceScreenState
               _showLoading('جاري إعادة تشغيل الخدمات...');
               try {
                 await ref.read(syncGuardianProvider).restart();
-                await ref.read(autoSyncEngineProvider).restart();
                 _hideLoading();
                 _showSnack('تم إعادة تشغيل الخدمات بنجاح', color: Colors.green);
                 unawaited(_loadSystemInfo());

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:marina_hotel_mobile/services/employee_link_consistency_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
+import 'package:marina_hotel_mobile/repositories/employees_repository.dart';
 
 /// ✅ اختبارات قاعدة «تعديل الموظف يحدّث الجداول المرتبطة بلا سجلات يتيمة».
 ///

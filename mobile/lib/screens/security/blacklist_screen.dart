@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
-import '../../services/repositories/blacklist_repository.dart';
+import '../../repositories/blacklist_repository.dart';
 import '../../services/sync_service.dart';
 import '../../utils/english_digits_input_formatter.dart';
 

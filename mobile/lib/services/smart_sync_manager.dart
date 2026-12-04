@@ -10,7 +10,6 @@ import '../utils/debug_logs.dart';
 import 'daos/outbox_dao.dart';
 import 'data_usage_manager.dart';
 import 'google_drive_backup_service.dart';
-import 'google_drive_delta_sync.dart';
 import 'local_db.dart';
 import 'sync_conflict_event_bus.dart';
 import 'sync_constants.dart';
@@ -759,14 +758,6 @@ class SmartSyncManager {
     await prefs.setString(_prefsLastSyncKey, DateTime.now().toIso8601String());
   }
 
-  Future<void> _updateLastPushTime() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(
-      'smart_sync_last_push_ts',
-      DateTime.now().millisecondsSinceEpoch,
-    );
-  }
-
   Future<DateTime?> getLastSyncTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getString(_prefsLastSyncKey);
@@ -892,34 +883,7 @@ class SmartSyncManager {
     }
 
     try {
-      _log('📤 رفع التغييرات المحلية إلى Google Drive...');
-
-      // استخدام Delta Sync فقط (رفع التغييرات الجديدة فقط)
-      if (!GoogleDriveDeltaSync.instance.isInitialized) {
-        _log('⚙️ تهيئة Delta Sync...');
-        final db = DatabaseManager.instance;
-        await GoogleDriveDeltaSync.instance.initialize(_backupService!, db);
-      }
-
-      _log('🔄 استخدام Delta Sync للتحديثات السريعة...');
-      final deltaResult = await GoogleDriveDeltaSync.instance
-          .pushDeltaChanges();
-
-      if (deltaResult.success) {
-        await _updateLastSyncTime();
-        await _updateLastPushTime();
-        _log('✅ تم رفع ${deltaResult.changesCount} تغيير عبر Delta Sync');
-        return true;
-      } else if (deltaResult.changesCount == 0) {
-        _log('✓ لا توجد تغييرات للرفع');
-        await _updateLastPushTime();
-        return true;
-      } else {
-        _log('❌ فشل Delta Sync: ${deltaResult.message}');
-        return false;
-      }
-    } catch (e) {
-      _log('❌ خطأ في رفع التغييرات: $e');
+      _log('⛔ Drive push معطّل بقرار منتج — نسخ احتياطي كامل واستعادة فقط');
       return false;
     } finally {
       await SyncLocks.smartSyncLock.synchronized(() async {
@@ -958,67 +922,7 @@ class SmartSyncManager {
     }
 
     try {
-      _log('📥 سحب التغييرات من Google Drive...');
-
-      if (GoogleDriveDeltaSync.instance.isInitialized) {
-        _log('🔄 استخدام Delta Sync للتحديثات السريعة...');
-        final deltaResult = await GoogleDriveDeltaSync.instance
-            .pullDeltaChanges();
-
-        if (deltaResult.success && deltaResult.changesCount > 0) {
-          await _updateLastSyncTime();
-          _log('✅ تم سحب ${deltaResult.changesCount} تغيير عبر Delta Sync');
-          return true;
-        } else if (deltaResult.success && deltaResult.changesCount == 0) {
-          _log('✓ لا توجد تغييرات للسحب');
-          return false;
-        } else {
-          _log('⚠️ فشل Delta Sync: ${deltaResult.message} - fallback إلى Full');
-        }
-      }
-
-      // جلب قائمة النسخ الاحتياطية
-      final backupFiles = await _backupService!.listBackupFiles();
-      if (backupFiles.isEmpty) {
-        _log('📭 لا توجد نسخ احتياطية في Google Drive');
-        return false;
-      }
-
-      // ترتيب حسب التاريخ (الأحدث أولاً)
-      backupFiles.sort((a, b) => b.createdTime.compareTo(a.createdTime));
-      final latestBackup = backupFiles.first;
-
-      // التحقق من آخر timestamp محفوظ محلياً
-      final lastRemoteTimestamp = await _getLastRemoteTimestamp();
-
-      // إذا كانت النسخة أحدث من آخر سحب
-      if (lastRemoteTimestamp == null ||
-          latestBackup.createdTime.isAfter(lastRemoteTimestamp)) {
-        // التحقق من أن النسخة ليست من نفس الجهاز
-        final backupDeviceId = latestBackup.appProperties['device_id'];
-        if (backupDeviceId == _deviceId) {
-          _log('📱 النسخة الأحدث من نفس هذا الجهاز');
-          return false;
-        }
-
-        _log('🆕 تم العثور على نسخة جديدة من جهاز: $backupDeviceId');
-
-        // ✅ إصلاح حرج (audit agent-8 H2):
-        // pullRemoteChanges كان يستدعي restoreFromBackup بشكل تدميري
-        // (يحذف كل البيانات المحلية ثم يُدرج من النسخة). هذا يُسبب فقدان
-        // التغييرات المحلية المعلقة في outbox التي لم تُرفع بعد!
-        // الحل: نرفض الاستعادة التدميرية التلقائية — المستخدم يجب أن
-        // يبدأ الاستعادة يدوياً مع تأكيد واضح.
-        // دلتا sync فقط هو المسار الآمن للسحب التلقائي.
-        _log(
-          '⚠️ تم رفض الاستعادة التدميرية التلقائية أثناء pullRemoteChanges '
-          'لمنع فقدان التغييرات المحلية المعلقة. '
-          'استخدم delta sync أو اطلب من المستخدم الاستعادة يدوياً.',
-        );
-        return false;
-      }
-
-      _log('ℹ️ لا توجد تغييرات جديدة');
+      _log('⛔ Drive pull معطّل بقرار منتج — نسخ احتياطي كامل واستعادة فقط');
       return false;
     } catch (e) {
       _log('❌ خطأ في سحب التغييرات: $e');

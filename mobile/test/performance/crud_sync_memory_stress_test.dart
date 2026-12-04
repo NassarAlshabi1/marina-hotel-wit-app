@@ -28,8 +28,8 @@ import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/rooms_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
-import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/bookings_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
 
 const _runRemoteSync = bool.fromEnvironment(
   'RUN_APPWRITE_SYNC_STRESS',

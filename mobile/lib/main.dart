@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 import 'dart:io' show Platform;
-import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
@@ -14,28 +12,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 import 'package:workmanager/workmanager.dart';
 
-import 'components/admin_layout.dart';
+import 'core/app_router.dart';
 import 'providers/appwrite_providers.dart' as appwrite;
-import 'providers/auth_provider.dart';
 import 'providers/repository_providers.dart';
 import 'providers/theme_provider.dart';
-import 'screens/ai/ai_chat_screen.dart';
-import 'screens/auth/google_drive_login_screen.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/bookings/bookings_list.dart';
-import 'screens/dashboard_screen.dart';
-import 'screens/debts/debts_list.dart';
-import 'screens/employees/employees_list.dart';
-import 'screens/expenses/expenses_list.dart';
-import 'screens/finance/finance_screen.dart';
-import 'screens/information/information_screen.dart';
-import 'screens/notes/notes_screen.dart';
-import 'screens/payments/payments_main_screen.dart';
-import 'screens/reports/reports_screen.dart';
-import 'screens/rooms/rooms_list.dart';
-import 'screens/security/blacklist_screen.dart';
-import 'screens/settings/settings_screen.dart';
 import 'services/alarm_backup.dart';
+import 'services/workmanager_dispatcher.dart';
 import 'services/api_config_service.dart';
 import 'services/app_session_manager.dart';
 import 'services/appwrite_cache_manager.dart';
@@ -56,11 +38,7 @@ import 'services/database_startup_guard.dart';
 import 'services/database_sync_coordinator.dart';
 import 'services/diagnostics/diagnostics_logger.dart';
 import 'services/fcm_service.dart';
-import 'services/google_drive_auto_sync_engine.dart';
 import 'services/google_drive_backup_service.dart';
-import 'services/google_drive_conflict_resolver.dart';
-import 'services/google_drive_logger.dart';
-import 'services/google_drive_unified_sync_coordinator.dart';
 import 'services/hotel_day_key_fix_service.dart';
 import 'services/booking_child_uuid_backfill_service.dart';
 import 'services/payments_booking_link_backfill_service.dart';
@@ -84,7 +62,6 @@ import 'services/sync_queue_service.dart';
 import 'services/sync_service.dart';
 // AutoSync Engine imports
 import 'services/unified_sync_orchestrator.dart';
-import 'utils/auto_sync_preferences.dart';
 import 'utils/debug_log.dart';
 import 'utils/env.dart';
 import 'utils/hotel_day_ticker.dart';
@@ -330,7 +307,7 @@ Future<void> main() async {
 
   // ✅ Performance Fix (2026-08-10): على الأجهزة الضعيفة، نؤجل نظام المزامنة
   // الكامل والـ health checker لما بعد أول frame. هذه الخدمات تستهلك CPU/RAM
-  // كبير (Drive backup, WorkManager, SyncGuardian, AutoSyncEngine...).
+  // كبير (Drive backup, WorkManager, SyncGuardian...).
   // على الأجهزة القوية، تعمل بالتوازي كما كان.
   // ✅ Sync Simplification (2026-08-10): Secondary sync مُعطّل بالكامل.
   // Appwrite primary هو authority الوحيد للمزامنة. إزالة هذا المسار
@@ -453,15 +430,10 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
       // من AppState ولا تعتمد على هذا المكدس.
       dlog(
         '⏸️ Google Drive sync disabled — skipped Drive backup, '
-        'AutoSyncEngine, WorkManager, and sync guardians bootstrap',
+        'WorkManager, and sync guardians bootstrap',
       );
       return;
     }
-
-    dlog('📝 Initializing Google Drive Logger...');
-    final driveLogger = GoogleDriveLogger();
-    await driveLogger.initialize(minLevel: LogLevel.debug);
-    dlog('✅ Logger initialized');
 
     dlog('🔐 Initializing Google Drive Backup Service...');
     final backupService = GoogleDriveBackupService();
@@ -487,31 +459,10 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     await unifiedOrchestrator.initialize(database: database);
     dlog('✅ Unified Sync Orchestrator ready');
 
-    dlog('🎯 [5/7] Initializing Unified Sync Coordinator...');
-    final coordinator = GoogleDriveUnifiedSyncCoordinator.instance;
-    await coordinator.initialize(
-      backupService: backupService,
-      database: database,
-      logger: driveLogger,
-    );
-    dlog('✅ Coordinator initialized');
-
-    dlog('🤝 [6/7] Initializing Conflict Resolver...');
-    final conflictResolver = GoogleDriveConflictResolver.instance;
-    conflictResolver.initialize(driveLogger);
-
-    await conflictResolver.setStrategy(ConflictResolutionStrategy.remoteWins);
-    await conflictResolver.setConflictThreshold(30);
-    dlog('✅ Conflict Resolver initialized (strategy: newerWins)');
-
     dlog('🧠 [7/8] Initializing SmartSyncManager...');
     final smartSync = SmartSyncManager.instance;
     await smartSync.initialize(backupService);
-    await unifiedOrchestrator.initialize(
-      smart: smartSync,
-      driveCoordinator: coordinator,
-      database: database,
-    );
+    await unifiedOrchestrator.initialize(smart: smartSync, database: database);
     dlog('✅ SmartSyncManager initialized');
 
     // ✅ تفعيل SyncGuardian — الحارس الذي يدير المزامنة الخلفية وإعادة التشغيل
@@ -532,7 +483,7 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     dlog('⚙️ [7.6/8] Initializing WorkManager + SyncContinuationService...');
     try {
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
-        await Workmanager().initialize(_unifiedCallbackDispatcher);
+        await Workmanager().initialize(unifiedCallbackDispatcher);
       }
       await SyncContinuationService.initialize(debug: kDebugMode);
       // تسجيل فحص دوري للمزامنات المعلّقة (كل 15 دقيقة)
@@ -542,51 +493,17 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
       dwarn(() => 'WorkManager init failed (non-fatal): $e');
     }
 
-    dlog('🤖 [8/8] Initializing & Starting Auto Sync Engine...');
-    final autoSyncEngine = AutoSyncEngine.instance;
-
-    await autoSyncEngine.initialize(
-      backupService: backupService,
-      database: database,
-      logger: driveLogger,
-    );
-
-    await _configureAutoSyncEngine(autoSyncEngine);
-
-    // تفعيل المزامنة التلقائية عند فتح التطبيق بعد اجتياز feature gate أعلاه.
-    if (backupService.isSignedIn) {
-      dlog('🔔 إشعار أنظمة المزامنة بتسجيل الدخول...');
-      await autoSyncEngine.start();
-      await autoSyncEngine.onSignInChanged(true);
-      await smartSync.onGoogleDriveSignInChanged(true);
-      dlog('✅ تم إشعار جميع أنظمة المزامنة وبدء المراقبة');
-    } else {
-      dlog(
-        'ℹ️ المستخدم لم يسجل دخول Google Drive بعد - لن تبدأ المزامنة التلقائية',
-      );
-    }
-
     await SyncQueueService.instance.initialize();
-
-    _startEngineMonitoring(autoSyncEngine);
-
-    dlog('✅ Auto Sync Engine started');
 
     dlog('🔗 Registering Database Sync Callbacks...');
     DatabaseSyncCoordinator.initialize();
 
     // Register stop callbacks
     DatabaseSyncCoordinator.registerStopCallback(() async {
-      autoSyncEngine.stop();
-    });
-    DatabaseSyncCoordinator.registerStopCallback(() async {
       await SyncGuardian.instance.stop();
     });
 
     // Register restart callbacks
-    DatabaseSyncCoordinator.registerRestartCallback(() async {
-      await autoSyncEngine.restart();
-    });
     DatabaseSyncCoordinator.registerRestartCallback(() async {
       await SyncGuardian.instance.restart();
     });
@@ -610,72 +527,6 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
     derr(() => 'Stack trace: $stackTrace');
     dlog('═══════════════════════════════════════════════════════');
   }
-}
-
-Future<void> _configureAutoSyncEngine(AutoSyncEngine engine) async {
-  dlog('⚙️ Configuring Auto Sync Engine...');
-
-  const engineDebounceKey = 'auto_sync_engine_debounce';
-  const legacyDebounceKey = 'auto_sync_debounce';
-  const enginePullIntervalKey = 'auto_sync_engine_pull_interval';
-  const legacyPullIntervalKey = 'auto_sync_pull_interval';
-  const engineRetryKey = 'auto_sync_engine_retry_enabled';
-  const legacyRetryKey = 'auto_sync_retry_enabled';
-
-  final prefs = await SharedPreferences.getInstance();
-
-  final debounceSeconds = await migrateAutoSyncPreference<int>(
-    prefs: prefs,
-    newKey: engineDebounceKey,
-    legacyKey: legacyDebounceKey,
-    defaultValue: 5,
-    apply: (value) => engine.setDebounceSeconds(value),
-  );
-  dlog(() => '   ⏱️ Debounce: ${debounceSeconds}s');
-
-  final pullInterval = await migrateAutoSyncPreference<int>(
-    prefs: prefs,
-    newKey: enginePullIntervalKey,
-    legacyKey: legacyPullIntervalKey,
-    defaultValue: 2,
-    apply: (value) => engine.setPullInterval(value),
-  );
-  dlog(() => '   ⏰ Pull interval: ${pullInterval}min');
-
-  final retryEnabled = await migrateAutoSyncPreference<bool>(
-    prefs: prefs,
-    newKey: engineRetryKey,
-    legacyKey: legacyRetryKey,
-    defaultValue: true,
-    apply: (value) => engine.setRetryEnabled(value),
-  );
-  dlog(() => '   🔁 Auto-retry: $retryEnabled');
-
-  final conflictStrategy = prefs.getString('conflict_strategy') ?? 'remoteWins';
-  final strategy = ConflictResolutionStrategy.values.firstWhere(
-    (s) => s.name == conflictStrategy,
-    orElse: () => ConflictResolutionStrategy.remoteWins,
-  );
-  await engine.setConflictStrategy(strategy);
-  dlog(() => '   🤝 Conflict strategy: ${strategy.name}');
-
-  dlog('✅ Configuration complete');
-}
-
-/// يخزن اشتراك مراقبة المحرك لاستخدامه في Dispose
-StreamSubscription<void>? _globalEngineMonitoringSub;
-
-void _startEngineMonitoring(AutoSyncEngine engine) {
-  _globalEngineMonitoringSub?.cancel();
-  _globalEngineMonitoringSub = engine.stateStream.listen((state) {
-    dlog(
-      () =>
-          '📊 ENGINE ${state.isRunning ? '🟢' : '🔴'} | '
-          'Net: ${state.hasNetworkConnection ? '🌐' : '📴'} | '
-          'Auth: ${state.isSignedIn ? '🔐' : '🔓'} | '
-          'Pending: ${state.pendingChangesCount}',
-    );
-  });
 }
 
 class App extends ConsumerStatefulWidget {
@@ -990,12 +841,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       // push فقط — لا نسحب لتوفير الوقت قبل أن يقتل النظام التطبيق
       // مهلة 10 ثوانٍ — إذا لم يكتمل، البيانات محفوظة في outbox
       await UnifiedSyncOrchestrator.instance
-          .syncNow(
-            push: true,
-            pull: false,
-            reason: 'app_background',
-            includeGoogleDrive: false,
-          )
+          .syncNow(push: true, pull: false, reason: 'app_background')
           .timeout(const Duration(seconds: 10));
       dlog('✅ Push on pause completed');
     } catch (e) {
@@ -1018,7 +864,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   void dispose() {
     _databaseSub.close();
     AppwriteRealtimeSync().stop();
-    _globalEngineMonitoringSub?.cancel();
     _localAutoSyncSub?.cancel();
     _conflictSubscription?.cancel();
     _localAutoSyncDebounce?.cancel();
@@ -1081,19 +926,9 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       dwarn(() => 'Error disposing HotelDayTicker: $e');
     }
     try {
-      AutoSyncEngine.disposeInstance();
-    } catch (e) {
-      dwarn(() => 'Error disposing GoogleDriveAutoSyncEngine: $e');
-    }
-    try {
       UnifiedSyncOrchestrator.disposeInstance();
     } catch (e) {
       dwarn(() => 'Error disposing UnifiedSyncOrchestrator: $e');
-    }
-    try {
-      GoogleDriveUnifiedSyncCoordinator.disposeInstance();
-    } catch (e) {
-      dwarn(() => 'Error disposing GoogleDriveUnifiedSyncCoordinator: $e');
     }
     try {
       CentralSyncCoordinator.disposeInstance();
@@ -1206,7 +1041,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       child: Consumer(
         builder: (context, ref, _) {
           final isDark = ref.watch(themeSettingsProvider);
-          return MaterialApp(
+          return MaterialApp.router(
             title: 'مارينا هوتيل',
             theme: buildTheme(),
             darkTheme: buildDarkTheme(),
@@ -1222,7 +1057,8 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             // ويُمركزه — لا أثر على مسار الهاتف (<768).
             builder: (context, child) =>
                 ResponsiveContent(child: child ?? const SizedBox.shrink()),
-            home: const RootRouter(),
+            // ✅ declarative routing (GoRouter) — استبدال RootRouter اليدوي.
+            routerConfig: ref.watch(appRouterProvider),
           );
         },
       ),
@@ -1230,419 +1066,3 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   }
 }
 
-class RootRouter extends ConsumerWidget {
-  const RootRouter({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authProvider);
-    final backup = ref.watch(backupStatusProvider);
-    if (auth.isRestoring) {
-      return const Directionality(
-        textDirection: TextDirection.rtl,
-        child: Scaffold(body: Center(child: CircularProgressIndicator())),
-      );
-    }
-    if (!auth.isAuthenticated && backup.requiresDriveLogin) {
-      return const GoogleDriveLoginScreen();
-    }
-    if (auth.isAuthenticated) {
-      return const HomeShell();
-    }
-    return const LoginScreen();
-  }
-}
-
-class HomeShell extends ConsumerStatefulWidget {
-  const HomeShell({super.key});
-  @override
-  ConsumerState<HomeShell> createState() => _HomeShellState();
-}
-
-class _HomeShellState extends ConsumerState<HomeShell> {
-  String _currentRoute = '/dashboard';
-
-  /// قائمة بالمسارات الصالحة (للتحقق من الصلاحيات)
-  static const _validRoutes = [
-    '/dashboard',
-    '/rooms',
-    '/bookings',
-    '/payments',
-    '/debts',
-    '/employees',
-    '/expenses',
-    '/finance',
-    '/reports',
-    '/notes',
-    '/blacklist',
-    '/information',
-    '/settings',
-    '/ai',
-  ];
-
-  /// إنشاء الصفحة المطلوبة بأسلوب lazy — لا تُنشأ أي صفحة حتى يتم طلبها
-  Widget _buildRoute(String route) {
-    switch (route) {
-      case '/dashboard':
-        return const DashboardScreen();
-      case '/rooms':
-        return const RoomsListScreen();
-      case '/bookings':
-        return const BookingsListScreen();
-      case '/payments':
-        return const PaymentsMainScreen();
-      case '/debts':
-        return const DebtsListScreen();
-      case '/employees':
-        return const EmployeesListScreen();
-      case '/expenses':
-        return const ExpensesListScreen();
-      case '/finance':
-        return const FinanceScreen();
-      case '/reports':
-        return const ReportsScreen();
-      case '/notes':
-        return const NotesScreen();
-      case '/blacklist':
-        return const BlacklistScreen();
-      case '/information':
-        return const InformationScreen();
-      case '/settings':
-        return const SettingsScreen();
-      case '/ai':
-        return const AiChatScreen();
-      default:
-        return const DashboardScreen();
-    }
-  }
-
-  bool _can(String key) {
-    final auth = ref.read(authProvider);
-    final u = auth.currentUser;
-    if (u == null) {
-      return false;
-    }
-    return u.canAccessModule(key);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final routeKey = _currentRoute.replaceAll('/', '');
-    final allowed = _can(routeKey.isEmpty ? 'dashboard' : routeKey);
-    final body = allowed
-        ? _buildRoute(_currentRoute)
-        : const Center(child: Text('ليس لديك صلاحية لعرض هذه الصفحة'));
-
-    final actions = _buildGlobalActions(context);
-
-    return AdminLayout(
-      currentRoute: _currentRoute,
-      body: body,
-      actions: actions,
-      onRouteSelected: _navigateToRoute,
-    );
-  }
-
-  List<Widget> _buildGlobalActions(BuildContext context) {
-    final unreadCountAsync = ref.watch(simpleNotesUnreadCountProvider);
-    final unreadCount = unreadCountAsync.maybeWhen(
-      data: (count) => count,
-      orElse: () => 0,
-    );
-    final hasUnread = unreadCount > 0;
-
-    return [
-      IconButton(
-        onPressed: () {
-          Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(builder: (_) => const NotesScreen()),
-          );
-        },
-        tooltip: 'التنبيهات',
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              hasUnread ? Icons.notifications_active : Icons.notifications_none,
-            ),
-            if (hasUnread)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.red,
-                    shape: BoxShape.circle,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: 16,
-                    minHeight: 16,
-                  ),
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ];
-  }
-
-  void _navigateToRoute(String route) {
-    if (_validRoutes.contains(route)) {
-      setState(() {
-        _currentRoute = route;
-      });
-    }
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════
-//  Unified WorkManager Callback Dispatcher
-// ═══════════════════════════════════════════════════════════════
-//
-// ✅ نقطة دخول موحّدة لكل مهام WorkManager في التطبيق.
-// ضرورية لأن Workmanager().initialize() يقبل callback واحد فقط.
-//
-// المهام المُغطّاة:
-// - marina_sync_completion_immediate (SyncContinuationService)
-// - marina_sync_completion (SyncContinuationService periodic)
-// - marina_auto_sync_now (AutoSyncTask)
-// - marina_auto_sync_periodic (AutoSyncTask)
-// - backupAfterInactivity (AppSessionManager)
-// - marina-hotel-background-sync (BackgroundSyncService legacy)
-// - marina-hotel-periodic-sync (BackgroundSyncService legacy)
-// - marina-hotel-battery-aware-sync (BackgroundSyncService legacy)
-// - autoBackup / autoBackupTask
-// - default → محاولة المزامنة كـ fallback
-
-@pragma('vm:entry-point')
-void _unifiedCallbackDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    // ✅ تهيئة إلزامية في بداية الـ callback — قبل أي عمل.
-    // WidgetsFlutterBinding: ضروري لـ MethodChannel, SharedPreferences, Firebase.
-    // DartPluginRegistrant: ضروري لـ plugins المُسجّلة (connectivity_plus,
-    // shared_preferences_android, firebase_*) في background context.
-    // بدونها: MissingPluginException عند أول استدعاء لـ SharedPreferences.
-    WidgetsFlutterBinding.ensureInitialized();
-    DartPluginRegistrant.ensureInitialized();
-
-    // ✅ Gemini #4: تهيئة الإعدادات والـ singletons داخل isolate المنفصل
-    // Workmanager يعمل في isolate منفصل — لا يشارك state من main()
-    try {
-      await SecondaryAppwriteConfig.ensureInitialized();
-      await AppwriteConfigManager.init();
-    } catch (e) {
-      developer.log('⚠️ [WorkManager] Init failed: $e', name: 'WorkManager');
-    }
-
-    developer.log('📋 [WorkManager] Task executed: $task', name: 'WorkManager');
-
-    try {
-      // توجيه المهمة بناءً على اسمها
-      switch (task) {
-        case kSyncCompletionImmediateTask:
-        case kSyncCompletionTask:
-          return await _executeSyncCompletionTask(task, inputData);
-
-        case 'marina_auto_sync_now':
-        case 'marina_auto_sync_periodic':
-          return await _executeAutoSyncTask(task, inputData);
-
-        case 'backupAfterInactivity':
-          return await _executeBackupAfterInactivity(task, inputData);
-
-        case 'marina-hotel-background-sync':
-        case 'marina-hotel-periodic-sync':
-        case 'marina-hotel-battery-aware-sync':
-        case 'autoBackup':
-        case 'autoBackupTask':
-          return await _executeLegacySyncTask(task, inputData);
-
-        default:
-          developer.log(
-            '⚠️ [WorkManager] Unknown task: $task → fallback to sync',
-            name: 'WorkManager',
-          );
-          return await _executeLegacySyncTask(task, inputData);
-      }
-    } catch (e, st) {
-      developer.log(
-        '❌ [WorkManager] Task $task failed',
-        name: 'WorkManager',
-        error: e,
-        stackTrace: st,
-      );
-      return false;
-    }
-  });
-}
-
-/// تنفيذ مهمة إكمال المزامنة (SyncContinuationService)
-///
-/// ✅ تستخدم public constants من sync_continuation_service.dart (kSyncPendingPushFlag,
-/// kSyncPendingPullFlag, kSyncActiveFlag, kSyncStartTimeKey) — لا string literals.
-/// ✅ تتحقق من المدة المنقضية (kMaxSyncDuration) لتجنّب المزامنات القديمة جداً.
-/// ✅ تنظيف flags عند النجاح فقط — عند الفشل، WorkManager يُعيد المحاولة تلقائياً.
-Future<bool> _executeSyncCompletionTask(
-  String task,
-  Map<String, dynamic>? inputData,
-) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final hasPendingPush = prefs.getBool(kSyncPendingPushFlag) ?? false;
-    final hasPendingPull = prefs.getBool(kSyncPendingPullFlag) ?? false;
-
-    if (!hasPendingPush && !hasPendingPull) {
-      developer.log(
-        'ℹ️ [SyncContinuation] لا توجد عمليات معلّقة',
-        name: 'SyncContinuation',
-      );
-      return true;
-    }
-
-    // ✅ فحص المدة — إذا تجاوزت kMaxSyncDuration، نُلغي (المزامنة الدورية ستلتقط لاحقاً)
-    final startTimeMs = prefs.getInt(kSyncStartTimeKey) ?? 0;
-    if (startTimeMs > 0) {
-      final elapsedMs = DateTime.now().millisecondsSinceEpoch - startTimeMs;
-      if (elapsedMs > kMaxSyncDuration.inMilliseconds) {
-        developer.log(
-          '⚠️ [SyncContinuation] تجاوز الحد الزمني (${elapsedMs ~/ 1000}s) — إلغاء',
-          name: 'SyncContinuation',
-        );
-        // تنظيف flags لأن المهمة قديمة جداً
-        await prefs.setBool(kSyncActiveFlag, false);
-        await prefs.setBool(kSyncPendingPushFlag, false);
-        await prefs.setBool(kSyncPendingPullFlag, false);
-        await prefs.remove(kSyncStartTimeKey);
-        return true; // نجاح (ألغينا المهمة عمداً)
-      }
-    }
-
-    developer.log(
-      '🔄 [SyncContinuation] تنفيذ push=$hasPendingPush, pull=$hasPendingPull',
-      name: 'SyncContinuation',
-    );
-
-    // ✅ UnifiedSyncOrchestrator.instance هو singleton — syncNow() يُهيّئ
-    // _appwrite و _database داخلياً عبر _ensureAppwriteManager() إن كانا null.
-    final success = await UnifiedSyncOrchestrator.instance.syncNow(
-      push: hasPendingPush,
-      pull: hasPendingPull,
-      reason: 'workmanager_sync_completion',
-    );
-
-    if (success) {
-      // ✅ تنظيف flags باستخدام public constants (لا string literals)
-      await prefs.setBool(kSyncActiveFlag, false);
-      await prefs.setBool(kSyncPendingPushFlag, false);
-      await prefs.setBool(kSyncPendingPullFlag, false);
-      await prefs.remove(kSyncStartTimeKey);
-      developer.log(
-        '✅ [SyncContinuation] اكتملت المزامنة في الخلفية',
-        name: 'SyncContinuation',
-      );
-    } else {
-      developer.log(
-        '⚠️ [SyncContinuation] فشلت — سيُعيد WorkManager المحاولة',
-        name: 'SyncContinuation',
-      );
-    }
-
-    return success;
-  } catch (e, st) {
-    developer.log(
-      '❌ [SyncContinuation] فشل',
-      name: 'SyncContinuation',
-      error: e,
-      stackTrace: st,
-    );
-    return false;
-  }
-}
-
-/// تنفيذ مهمة AutoSyncTask (Google Drive)
-Future<bool> _executeAutoSyncTask(
-  String task,
-  Map<String, dynamic>? inputData,
-) async {
-  try {
-    final prefs = await SharedPreferences.getInstance();
-    final googleDriveEnabled =
-        prefs.getBool('google_drive_sync_enabled') ?? false;
-
-    if (!googleDriveEnabled) {
-      developer.log(
-        'ℹ️ [AutoSyncTask] Google Drive معطّل — تخطّي',
-        name: 'AutoSyncTask',
-      );
-      return true;
-    }
-
-    final success = await UnifiedSyncOrchestrator.instance.syncNow(
-      reason: 'workmanager_auto_sync',
-    );
-
-    // ✅ تحديث flag المعلّق (يُستخدم من SyncGuardian)
-    await prefs.setBool('auto_sync_pending', !success);
-
-    return success;
-  } catch (e, st) {
-    developer.log(
-      '❌ [AutoSyncTask] فشل',
-      name: 'AutoSyncTask',
-      error: e,
-      stackTrace: st,
-    );
-    return false;
-  }
-}
-
-/// تنفيذ مهمة backupAfterInactivity (AppSessionManager)
-Future<bool> _executeBackupAfterInactivity(
-  String task,
-  Map<String, dynamic>? inputData,
-) async {
-  try {
-    final success = await UnifiedSyncOrchestrator.instance.syncNow(
-      reason: 'workmanager_backup_inactivity',
-    );
-    return success;
-  } catch (e, st) {
-    developer.log(
-      '❌ [BackupInactivity] فشل',
-      name: 'BackupInactivity',
-      error: e,
-      stackTrace: st,
-    );
-    return false;
-  }
-}
-
-/// تنفيذ مهمة legacy sync
-Future<bool> _executeLegacySyncTask(
-  String task,
-  Map<String, dynamic>? inputData,
-) async {
-  try {
-    final success = await UnifiedSyncOrchestrator.instance.syncNow(
-      reason: 'workmanager_legacy_$task',
-    );
-    return success;
-  } catch (e, st) {
-    developer.log(
-      '❌ [LegacySync] فشل ($task)',
-      name: 'LegacySync',
-      error: e,
-      stackTrace: st,
-    );
-    return false;
-  }
-}
