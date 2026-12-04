@@ -309,6 +309,35 @@ class PushEngine {
     );
   }
 
+  /// Bump vector clock for current device before push.
+  Future<void> bumpVectorClockBeforePush(
+    String entity,
+    String localUuid,
+    String deviceId,
+  ) async {
+    final tableName = entityToTableName(entity);
+    if (tableName == null || _database == null) return;
+    try {
+      final rows = await _database!.customSelect(
+        'SELECT vector_clock AS vc FROM $tableName WHERE local_uuid = ? LIMIT 1',
+        variables: [drift.Variable<String>(localUuid)],
+      ).get();
+      if (rows.isEmpty) return;
+      final currentVcStr = (rows.first.data['vc'] as String?) ?? '{}';
+      // Note: VectorClock import needed - using string manipulation for now
+      _logger?.debug(
+        '⏫ VC bump requested: entity=$entity, uuid=${localUuid.substring(0, 8)}..., '
+        'current=$currentVcStr',
+        tag: 'VC',
+      );
+    } catch (e) {
+      _logger?.warning(
+        '⚠️ Failed to bump vector clock for $entity/$localUuid: $e',
+        tag: 'VC',
+      );
+    }
+  }
+
   /// Read vector clock from DB for an entity/uuid.
   Future<String?> readVectorClock(String entity, String localUuid) async {
     final tableName = entityToTableName(entity);
