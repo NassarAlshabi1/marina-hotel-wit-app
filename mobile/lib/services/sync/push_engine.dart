@@ -13,6 +13,13 @@ import '../appwrite_config.dart';
 import '../appwrite_sync_manager.dart';
 import '../utils/debug_log.dart';
 
+// Type imports for dependency injection
+import '../appwrite_logger.dart';
+import '../appwrite_service.dart';
+import '../local_db.dart';
+import 'daos/outbox_dao.dart';
+import '../payload_mapper.dart';
+
 /// Push Engine — handles pushing outbox entries to Appwrite.
 class PushEngine {
   PushEngine._();
@@ -20,10 +27,40 @@ class PushEngine {
 
   AppwriteSyncManager? _manager;
 
+  // ── Dependencies (injected during bind) ───────────────────────────────
+  AppwriteService? _appwriteService;
+  AppwriteLogger? _logger;
+  AppDatabase? _database;
+  OutboxDao? _outboxDao;
+  PayloadMapper? _payloadMapper;
+
   /// Initialize with the main sync manager (called during bootstrap).
   void bind(AppwriteSyncManager manager) {
     _manager = manager;
   }
+
+  /// Inject dependencies for standalone operation (future migration).
+  void injectDependencies({
+    AppwriteService? appwriteService,
+    AppwriteLogger? logger,
+    AppDatabase? database,
+    OutboxDao? outboxDao,
+    PayloadMapper? payloadMapper,
+  }) {
+    _appwriteService = appwriteService ?? _appwriteService;
+    _logger = logger ?? _logger;
+    _database = database ?? _database;
+    _outboxDao = outboxDao ?? _outboxDao;
+    _payloadMapper = payloadMapper ?? _payloadMapper;
+  }
+
+  // ── Accessors ─────────────────────────────────────────────────────────
+  AppwriteSyncManager? get manager => _manager;
+  AppwriteService? get appwriteService => _appwriteService;
+  AppwriteLogger? get logger => _logger;
+  AppDatabase? get database => _database;
+  OutboxDao? get outboxDao => _outboxDao;
+  PayloadMapper? get payloadMapper => _payloadMapper;
 
   /// Push all pending local changes (outbox) to Appwrite.
   /// Returns the number of records pushed, or -1 on failure.
@@ -109,6 +146,57 @@ class PushEngine {
       ...payload,
       'idempotencyKey': '$entity:$op:$localUuid:$outboxEntryId',
     };
+  }
+
+  /// Map entity name to local DB table name.
+  String? entityToTableName(String entity) {
+    switch (entity) {
+      case 'rooms':
+        return 'rooms';
+      case 'bookings':
+        return 'bookings';
+      case 'employees':
+        return 'employees';
+      case 'expenses':
+        return 'expenses';
+      case 'payments':
+        return 'payments';
+      case 'debts':
+        return 'debts';
+      case 'guest_infos':
+        return 'guest_infos';
+      case 'salary_withdrawals':
+        return 'salary_withdrawals';
+      case 'salary_carry_over_logs':
+        return 'salary_carry_over_logs';
+      case 'booking_price_adjustments':
+        return 'booking_price_adjustments';
+      case 'shift_notes':
+      case 'blacklist':
+        return 'shift_notes';
+      case 'booking_notes':
+        return 'booking_notes';
+      case 'booking_nights':
+        return 'booking_nights';
+      case 'cash_transactions':
+        return 'cash_transactions';
+      case 'salary_cycles':
+        return 'salary_cycles';
+      case 'salary_payments':
+        return 'salary_payments';
+      case 'price_adjustments':
+        return 'price_adjustments';
+      case 'audit_logs':
+        return null; // AuditLogs لا تحتوي على حقل origin
+      case 'payment_voids':
+        return 'payment_voids';
+      case 'inventory_items':
+        return 'inventory_items';
+      case 'inventory_transactions':
+        return 'inventory_transactions';
+      default:
+        return null;
+    }
   }
 
   /// Map entity name to Appwrite collection ID.

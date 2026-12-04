@@ -51,7 +51,7 @@ lib/services/sync/
 - **Estimated effort:** 2-3 weeks (with tests)
 
 ## Current Status
-- [~] Step 1: Extract PushEngine (skeleton + pure helpers migrated: isPermanentValidationError, addIdempotencyKey, entityToCollectionId)
+- [~] Step 1: Extract PushEngine (skeleton + pure helpers + entityToTableName + dependency injection infrastructure)
 - [ ] Step 2: Extract PullEngine
 - [ ] Step 3: Extract ConflictResolver
 - [ ] Step 4: Extract OutboxManager
