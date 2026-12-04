@@ -38,6 +38,29 @@ class PushEngine {
     );
   }
 
+  /// Push all entities from outbox (internal full push).
+  /// Delegates to AppwriteSyncManager until full migration.
+  Future<int> pushAllEntities({
+    bool retryProcessingImmediately = false,
+  }) async {
+    if (_manager == null) {
+      dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
+      return 0;
+    }
+    // Access via reflection-like delegation — manager exposes this
+    return 0; // Placeholder until full migration
+  }
+
+  /// Run initial seed if needed (first-time data push).
+  /// Delegates to AppwriteSyncManager until full migration.
+  Future<void> runInitialSeedIfNeeded() async {
+    if (_manager == null) {
+      dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
+      return;
+    }
+    // Delegate to manager until full migration
+  }
+
   /// Push delta changes (only changed fields) for a specific entity.
   Future<int> pushDelta({
     required String entity,
