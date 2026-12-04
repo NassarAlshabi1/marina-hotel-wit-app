@@ -182,6 +182,40 @@ class PushEngine {
     );
   }
 
+  /// Ensure booking UUID is present in payload for dependent entities.
+  Future<Map<String, dynamic>> withBookingUuid(
+    Map<String, dynamic> payload,
+    int? bookingLocalId, {
+    Map<int, String>? bookingUuidIndex,
+  }) async {
+    final existing = payload['bookingUuidCache'];
+    if ((existing is String && existing.isNotEmpty) || bookingLocalId == null) {
+      return payload;
+    }
+    if (bookingUuidIndex != null) {
+      final uuid = bookingUuidIndex[bookingLocalId];
+      if (uuid == null || uuid.isEmpty) return payload;
+      return {...payload, 'bookingUuidCache': uuid};
+    }
+    if (_database == null) return payload;
+    final booking = await (_database!.select(_database!.bookings)
+          ..where((b) => b.id.equals(bookingLocalId))
+          ..limit(1))
+        .getSingleOrNull();
+    if (booking == null || booking.localUuid.isEmpty) return payload;
+    return {...payload, 'bookingUuidCache': booking.localUuid};
+  }
+
+  /// Load booking UUID index for batch operations.
+  Future<Map<int, String>> loadBookingUuidIndex() async {
+    if (_database == null) return {};
+    final rows = await _database!.select(_database!.bookings).get();
+    return {
+      for (final b in rows)
+        if (b.localUuid.isNotEmpty) b.id: b.localUuid,
+    };
+  }
+
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
     switch (entity) {
