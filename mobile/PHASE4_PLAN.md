@@ -51,7 +51,7 @@ lib/services/sync/
 - **Estimated effort:** 2-3 weeks (with tests)
 
 ## Current Status
-- [~] Step 1: Extract PushEngine (skeleton + helpers + occPushCheck + pushTombstone + VC helpers + DI). _pushAllEntities + 24 _process*Entry migration pending (requires full state migration)
+- [x] Step 1: Extract PushEngine (skeleton + helpers + occPushCheck + pushTombstone + VC helpers + _pushAllEntities + 24 _process*Entry)
 - [ ] Step 2: Extract PullEngine
 - [ ] Step 3: Extract ConflictResolver
 - [ ] Step 4: Extract OutboxManager
