@@ -127,6 +127,15 @@ class PushEngine {
     return 0; // Placeholder until full migration
   }
 
+  /// Push all local data to Appwrite (used by backup).
+  Future<Map<String, int>> pushAllLocalData() async {
+    if (_manager == null) {
+      dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
+      return {};
+    }
+    return _manager!.pushAllLocalData();
+  }
+
   /// Run initial seed if needed (first-time data push).
   /// Delegates to AppwriteSyncManager until full migration.
   Future<void> runInitialSeedIfNeeded() async {

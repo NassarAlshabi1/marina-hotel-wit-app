@@ -5,6 +5,10 @@ import '../services/appwrite_logger.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/auth_local_store.dart';
 import '../services/sync/push_engine.dart';
+import '../services/sync/pull_engine.dart';
+import '../services/sync/conflict_resolver.dart';
+import '../services/sync/outbox_manager.dart';
+import '../services/sync/device_registrar.dart';
 import '../services/booking_derived_fields_service.dart';
 import '../services/booking_price_adjustment_service.dart';
 import '../services/conflict_manager.dart';
@@ -112,11 +116,26 @@ final secondaryBackupServiceProvider = Provider<SecondaryBackupService>((ref) {
 final appwriteSyncManagerProvider2 = Provider<AppwriteSyncManager>((ref) {
   final service = ref.read(appwriteServiceProvider);
   final database = ref.read(databaseProvider);
+  final logger = ref.read(appwriteLoggerProvider);
+  final outboxDao = ref.read(outboxDaoProvider);
+  final ancestorCacheDao = ref.read(ancestorCacheDaoProvider);
+  final bookingsRepository = ref.read(bookingsRepoProvider);
+  final roomsRepository = ref.read(roomsRepoProvider);
+  final payloadMapper = ref.read(payloadMapperProvider);
   final manager = AppwriteSyncManager(
     appwriteService: service,
+    logger: logger,
     database: database,
+    outboxDao: outboxDao,
+    ancestorCacheDao: ancestorCacheDao,
+    bookingsRepository: bookingsRepository,
+    roomsRepository: roomsRepository,
+    payloadMapper: payloadMapper,
   );
   PushEngine.instance.bind(manager);
+  PullEngine.instance.bind(manager);
+  ConflictResolver.instance.bind(manager);
+  OutboxManager.instance.bind(manager);
   ref.onDispose(manager.dispose);
   return manager;
 });

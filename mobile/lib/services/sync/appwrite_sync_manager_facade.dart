@@ -412,6 +412,11 @@ class AppwriteSyncManager {
   /// Get device ID.
   String? get currentDeviceId => _currentDeviceId;
 
+  /// Push all local data to Appwrite (used by backup).
+  Future<Map<String, int>> pushAllLocalData() async {
+    return await _pushEngine.pushAllLocalData();
+  }
+
   /// Dispose resources.
   void dispose() {
     stopAutoSync();

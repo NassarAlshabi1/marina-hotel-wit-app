@@ -12,6 +12,7 @@ import '../services/daos/debts_dao.dart';
 import '../services/daos/employees_dao.dart';
 import '../services/daos/expenses_dao.dart';
 import '../services/daos/outbox_dao.dart';
+import '../services/daos/ancestor_cache_dao.dart';
 // ✅ P2 Performance Fix (2026-08-10): استيراد WeakDeviceOptimizer
 // لاستخدام maxListItemsBeforePagination في تقييد القوائم على الأجهزة الضعيفة.
 import '../utils/weak_device_optimizer.dart';
@@ -73,6 +74,12 @@ final adapterRegistryProvider = Provider<AdapterRegistry>(
 final outboxDaoProvider = Provider<OutboxDao>(
   (ref) =>
       OutboxDao(ref.read(databaseProvider), ref.read(adapterRegistryProvider)),
+);
+final ancestorCacheDaoProvider = Provider<AncestorCacheDao>(
+  (ref) => AncestorCacheDao(ref.read(databaseProvider)),
+);
+final payloadMapperProvider = Provider<PayloadMapper>(
+  (ref) => PayloadMapper.instance,
 );
 final bookingsDaoProvider = Provider<BookingsDao>(
   (ref) => BookingsDao(
