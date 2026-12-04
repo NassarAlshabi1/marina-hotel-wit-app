@@ -13,6 +13,7 @@ import '../appwrite_config.dart';
 import '../appwrite_sync_manager.dart';
 import '../appwrite_sync_utils.dart';
 import '../utils/debug_log.dart';
+import 'package:drift/drift.dart' as drift;
 
 // Type imports for dependency injection
 import '../appwrite_logger.dart';
@@ -214,6 +215,35 @@ class PushEngine {
       for (final b in rows)
         if (b.localUuid.isNotEmpty) b.id: b.localUuid,
     };
+  }
+
+  /// Supersede conflicting outbox ops for a given entity/uuid.
+  Future<void> supersedeConflictingOutboxOps(
+    String? entityName,
+    String? localUuid,
+  ) async {
+    if (entityName == null || entityName.isEmpty) return;
+    if (localUuid == null || localUuid.isEmpty) return;
+    if (_database == null) return;
+    try {
+      final marked = await (_database!.update(_database!.outbox)
+            ..where((t) =>
+                t.entity.equals(entityName) &
+                t.localUuid.equals(localUuid) &
+                t.processingStatus.isIn(const ['pending', 'failed'])))
+          .write(OutboxCompanion(processingStatus: const drift.Value('superseded_by_cloud')));
+      if (marked > 0) {
+        _logger?.info(
+          '🏷️ superseded $marked outbox ops for $entityName/$localUuid',
+          tag: 'CONFLICT',
+        );
+      }
+    } catch (e) {
+      _logger?.warning(
+        '⚠️ Failed to supersede outbox ops for $entityName/$localUuid: $e',
+        tag: 'CONFLICT',
+      );
+    }
   }
 
   /// Map entity name to local DB table name.
