@@ -51,7 +51,7 @@ lib/services/sync/
 - **Estimated effort:** 2-3 weeks (with tests)
 
 ## Current Status
-- [~] Step 1: Extract PushEngine (skeleton created, bound in provider, method signatures added)
+- [~] Step 1: Extract PushEngine (skeleton + pure helpers migrated: isPermanentValidationError, addIdempotencyKey, entityToCollectionId)
 - [ ] Step 2: Extract PullEngine
 - [ ] Step 3: Extract ConflictResolver
 - [ ] Step 4: Extract OutboxManager

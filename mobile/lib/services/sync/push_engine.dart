@@ -9,6 +9,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import '../appwrite_config.dart';
 import '../appwrite_sync_manager.dart';
 import '../utils/debug_log.dart';
 
@@ -85,5 +86,59 @@ class PushEngine {
   /// Cancel any in-flight push operations.
   void cancel() {
     // No-op for now — manager handles cancellation
+  }
+
+  // ── Pure helper methods (no instance state) ─────────────────────────────
+
+  /// Whether a validation error is permanent (should not be retried).
+  bool isPermanentValidationError(String message) {
+    final normalized = message.toLowerCase();
+    return normalized.contains('string length') &&
+        normalized.contains('configured limit');
+  }
+
+  /// Add an idempotency key to a payload for safe retries.
+  Map<String, dynamic> addIdempotencyKey(
+    Map<String, dynamic> payload,
+    int outboxEntryId,
+    String entity,
+    String op,
+    String localUuid,
+  ) {
+    return {
+      ...payload,
+      'idempotencyKey': '$entity:$op:$localUuid:$outboxEntryId',
+    };
+  }
+
+  /// Map entity name to Appwrite collection ID.
+  String? entityToCollectionId(String entity) {
+    final map = <String, String>{
+      'rooms': AppwriteConfig.roomsCollectionId,
+      'bookings': AppwriteConfig.bookingsCollectionId,
+      'payments': AppwriteConfig.paymentsCollectionId,
+      'expenses': AppwriteConfig.expensesCollectionId,
+      'debts': AppwriteConfig.debtsCollectionId,
+      'employees': AppwriteConfig.employeesCollectionId,
+      'booking_notes': AppwriteConfig.bookingNotesCollectionId,
+      'booking_nights': AppwriteConfig.bookingNightsCollectionId,
+      'cash_transactions': AppwriteConfig.cashTransactionsCollectionId,
+      'shift_notes': AppwriteConfig.shiftNotesCollectionId,
+      'salary_cycles': AppwriteConfig.salaryCyclesCollectionId,
+      'salary_payments': AppwriteConfig.salaryPaymentsCollectionId,
+      'salary_withdrawals': AppwriteConfig.salaryWithdrawalsCollectionId,
+      'guest_infos': AppwriteConfig.guestInfosCollectionId,
+      'blacklist': AppwriteConfig.blacklistCollectionId,
+      'booking_price_adjustments':
+          AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+      'price_adjustments': AppwriteConfig.priceAdjustmentsCollectionId,
+      'payment_voids': AppwriteConfig.paymentVoidsCollectionId,
+      'salary_carry_over_logs': 'salary_carry_over_logs',
+      'audit_logs': AppwriteConfig.auditLogsCollectionId,
+      'app_users': AppwriteConfig.appUsersCollectionId,
+      'inventory_items': AppwriteConfig.inventoryItemsCollectionId,
+      'inventory_transactions': AppwriteConfig.inventoryItemsCollectionId,
+    };
+    return map[entity];
   }
 }
