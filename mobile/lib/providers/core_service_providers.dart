@@ -4,6 +4,7 @@ import '../services/alarm_backup.dart';
 import '../services/appwrite_logger.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/auth_local_store.dart';
+import '../services/sync/push_engine.dart';
 import '../services/booking_derived_fields_service.dart';
 import '../services/booking_price_adjustment_service.dart';
 import '../services/conflict_manager.dart';
@@ -115,6 +116,7 @@ final appwriteSyncManagerProvider2 = Provider<AppwriteSyncManager>((ref) {
     appwriteService: service,
     database: database,
   );
+  PushEngine.instance.bind(manager);
   ref.onDispose(manager.dispose);
   return manager;
 });
