@@ -261,6 +261,54 @@ class PushEngine {
     return localPayload;
   }
 
+  /// Push a tombstone (durable delete) for an entity.
+  Future<void> pushTombstone({
+    required String entity,
+    required String localUuid,
+    Map<String, dynamic>? payload,
+  }) async {
+    final collectionId = entityToCollectionId(entity);
+    if (collectionId == null) {
+      throw StateError(
+        'Cannot push tombstone for unregistered sync entity: $entity',
+      );
+    }
+    if (_appwriteService == null) {
+      throw StateError('PushEngine not initialized with appwriteService');
+    }
+
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final nowIso = DateTime.fromMillisecondsSinceEpoch(
+      nowSec * 1000,
+      isUtc: true,
+    ).toIso8601String();
+
+    final tombstone = <String, dynamic>{
+      'localUuid': localUuid,
+      'deletedAt': nowSec,
+      'deletedAtIso': nowIso,
+      'lastModified': nowSec,
+      'lastModifiedEpoch': nowSec,
+    };
+
+    if (payload != null) {
+      final vc = payload['vectorClock'];
+      if (vc != null) {
+        tombstone['vectorClock'] = vc;
+      }
+    }
+
+    await _appwriteService!.upsertDocument(
+      collectionId: collectionId,
+      documentId: localUuid,
+      data: tombstone,
+    );
+    _logger?.info(
+      '🪦 Tombstone pushed: $entity/$localUuid',
+      tag: 'SYNC',
+    );
+  }
+
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
     switch (entity) {
