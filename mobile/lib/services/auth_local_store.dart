@@ -424,7 +424,7 @@ class AuthLocalStore {
       // مستخدم سحابي — الصلاحيات من الحقل JSON
       try {
         final permsJson = account['permissions_json'] as String? ?? '[]';
-        final parsed = await JsonIsolate.decodeAsMap(permsJson);
+        final parsed = await JsonIsolate.decode(permsJson);
         perms = (parsed as List).map((e) => e.toString()).toList();
       } catch (e, st) {
         AppLogger.warning(
@@ -976,11 +976,7 @@ class AuthLocalStore {
     if (raw == null || raw.isEmpty) return null;
     try {
       final json = await JsonIsolate.decodeAsMap(raw);
-      if (json is Map<String, dynamic>) return json;
-      if (json is Map) {
-        return json.map((key, value) => MapEntry(key.toString(), value));
-      }
-      return null;
+      return json;
     } catch (e, st) {
       AppLogger.warning(
         'بيانات المستخدم الحالي غير صالحة في التخزين المحلي',
@@ -1039,7 +1035,7 @@ class AuthLocalStore {
       final cloudAccount = cloudAccounts[username];
       if (cloudAccount != null) {
         final permsJson = cloudAccount['permissions_json'] as String? ?? '[]';
-        final parsed = await JsonIsolate.decodeAsMap(permsJson);
+        final parsed = await JsonIsolate.decode(permsJson);
         if (parsed is List && parsed.isNotEmpty) {
           return parsed.map((e) => e.toString()).toList();
         }

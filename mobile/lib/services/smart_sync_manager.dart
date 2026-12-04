@@ -758,14 +758,6 @@ class SmartSyncManager {
     await prefs.setString(_prefsLastSyncKey, DateTime.now().toIso8601String());
   }
 
-  Future<void> _updateLastPushTime() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(
-      'smart_sync_last_push_ts',
-      DateTime.now().millisecondsSinceEpoch,
-    );
-  }
-
   Future<DateTime?> getLastSyncTime() async {
     final prefs = await SharedPreferences.getInstance();
     final timestamp = prefs.getString(_prefsLastSyncKey);
