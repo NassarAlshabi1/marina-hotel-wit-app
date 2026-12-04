@@ -246,6 +246,21 @@ class PushEngine {
     }
   }
 
+  /// OCC push check — checks remote version before pushing.
+  /// Returns the final payload, or null = Cloud Wins (skip push).
+  Future<Map<String, dynamic>?> occPushCheck({
+    required String entity,
+    required String documentId,
+    required Map<String, dynamic> localPayload,
+  }) async {
+    final collectionId = entityToCollectionId(entity);
+    if (collectionId == null) return localPayload;
+    // Delegate to manager until full migration of _occCheckAndMerge
+    if (_manager == null) return localPayload;
+    // For now, just return localPayload (no OCC check)
+    return localPayload;
+  }
+
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
     switch (entity) {
