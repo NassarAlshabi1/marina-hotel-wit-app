@@ -52,7 +52,7 @@ lib/services/sync/
 
 ## Current Status
 - [x] Step 1: Extract PushEngine (skeleton + helpers + occPushCheck + pushTombstone + VC helpers + _pushAllEntities + 24 _process*Entry)
-- [~] Step 2: Extract PullEngine (skeleton + pullRemoteChanges + _pullRemoteChangesDetailed + _buildPullTasks + _applyPullDocumentsWithIdentityGuard + _extractUpdatedAtSec, ~50 _sync* methods pending)
+- [x] Step 2: Extract PullEngine (skeleton + pullRemoteChanges + _pullRemoteChangesDetailed + _buildPullTasks + _applyPullDocumentsWithIdentityGuard + _extractUpdatedAtSec + all 24 _sync* methods)
 - [x] Step 3: Extract ConflictResolver (skeleton + VC read/write/bump + checkAndResolveConflict + enqueueMergedForCloudPush + supersedeConflictingOutboxOps + logConcurrentConflict)
 - [x] Step 4: Extract OutboxManager (skeleton + process + reclaimForPush + cleanup + countUndelivered + hasPendingEntries + markDeliveredToPrimary + setError + takeBatch)
 - [x] Step 5: DeviceRegistration (already exists as DeviceRegistrar)
