@@ -1,0 +1,102 @@
+# Name: Build Flutter Release AAB (Play Store)
+#
+# ✅ Release build optimization (audit item 8 — 🟢 منخفضة):
+# بناء Android App Bundle (.aab) للإصدار النهائي مع تفعيل R8/ProGuard
+# (minifyEnabled + shrinkResources مفعلان في android/app/build.gradle).
+#
+# التشغيل: يدوياً (workflow_dispatch) أو على دفع الوسم v*.
+# التوقيع: نفس الهوية الموحدة (release.keystore + key.properties) المستخدمة
+# في APK staging — SHA-1 ثابت: 67:12:57:A2:9B:53:FA:71:AC:BC:0F:A8:C9:54:2F:3F:46:0B:A8:1C
+#
+# المخرجات:
+#   - build/app/outputs/bundle/release/app-release.aab (artifact)
+#   - GitHub Release تلقائي عند الدفع بوسم v* (يتضمن الأداة)
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+name: Build Flutter Release AAB
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_release:
+        description: 'Skip GitHub Release creation (build only)'
+        required: false
+        default: 'false'
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-release-aab:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.44.6'
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-${{ hashFiles('**/pubspec.lock') }}
+
+      - name: Verify Android Signing Files
+        # key.properties يشير إلى release.keystore الموحّد الملتزم في المستودع.
+        run: |
+          echo "Verifying local signing files..."
+          ls -la android/app/release.keystore
+          ls -la android/key.properties
+          echo "Local signing files verified successfully."
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code (Freezed, json_serializable, drift)
+        run: flutter pub run build_runner build --delete-conflicting-outputs
+
+      - name: Build release AAB (R8 + resource shrinking enabled)
+        # minifyEnabled + shrinkResources + proguard-rules.pro مفعّلة في
+        # android/app/build.gradle — R8 يقلص ويشوش كود Java/Kotlin.
+        run: flutter build appbundle --release
+
+      - name: Verify AAB output
+        run: |
+          ls -lh build/app/outputs/bundle/release/app-release.aab
+          echo "AAB built successfully with unified signing."
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: marina-hotel-release-aab
+          path: mobile/build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Extract version for release
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: version
+        run: echo "TAG=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release with AAB
+        if: startsWith(github.ref, 'refs/tags/v') && inputs.skip_release != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.TAG }}
+          name: Marina Hotel ${{ steps.version.outputs.TAG }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            mobile/build/app/outputs/bundle/release/app-release.aab

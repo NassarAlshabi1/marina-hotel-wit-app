@@ -9,15 +9,11 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
-import '../utils/debug_log.dart';
 
 import 'secondary_appwrite_config.dart';
 import 'appwrite_config_manager.dart';
 import 'unified_sync_orchestrator.dart';
 import 'sync_continuation_service.dart';
-import '../tasks/auto_sync_task.dart';
-import 'app_session_manager.dart';
-import 'background_sync_service.dart';
 
 
 // ═══════════════════════════════════════════════════════════════

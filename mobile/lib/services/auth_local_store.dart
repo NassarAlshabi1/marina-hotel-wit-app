@@ -192,17 +192,15 @@ class AuthLocalStore {
     }
     try {
       final decoded = await JsonIsolate.decodeAsMap(raw);
-      if (decoded is Map) {
-        return decoded.map((key, value) {
-          if (value is Map) {
-            return MapEntry(
-              key.toString(),
-              value.map((k, v) => MapEntry(k.toString(), v)),
-            );
-          }
-          return MapEntry(key.toString(), <String, dynamic>{});
-        });
-      }
+      return decoded.map((key, value) {
+        if (value is Map) {
+          return MapEntry(
+            key.toString(),
+            value.map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+        return MapEntry(key.toString(), <String, dynamic>{});
+      });
     } catch (e, st) {
       AppLogger.warning(
         'فشل قراءة الحسابات المخصصة المحفوظة',
@@ -352,7 +350,6 @@ class AuthLocalStore {
       final raw = await _accountCache.read(_kCachedCloudAccounts);
       if (raw == null || raw.isEmpty) return {};
       final decoded = await JsonIsolate.decodeAsMap(raw);
-      if (decoded is! Map) return {};
       return decoded.map((key, value) {
         if (value is Map) {
           return MapEntry(
@@ -654,13 +651,11 @@ class AuthLocalStore {
     if (raw != null) {
       try {
         final decoded = await JsonIsolate.decodeAsMap(raw);
-        if (decoded is Map) {
-          final permissions = decoded.map(
-            (key, value) => MapEntry(key.toString(), value),
-          );
-          permissions.remove(username);
-          await prefs.setString(_kPermissionsMap, jsonEncode(permissions));
-        }
+        final permissions = decoded.map(
+          (key, value) => MapEntry(key.toString(), value),
+        );
+        permissions.remove(username);
+        await prefs.setString(_kPermissionsMap, jsonEncode(permissions));
       } catch (e, st) {
         AppLogger.warning(
           'تعذر تنظيف صلاحيات المستخدم المحلي المحذوف $username',
@@ -1055,11 +1050,9 @@ class AuthLocalStore {
     if (raw == null) return _fixedPermissions[username] ?? <String>[];
     try {
       final map = await JsonIsolate.decodeAsMap(raw);
-      if (map is Map) {
-        final v = map[username];
-        if (v is List) {
-          return v.map((e) => e.toString()).toList();
-        }
+      final v = map[username];
+      if (v is List) {
+        return v.map((e) => e.toString()).toList();
       }
       return _fixedPermissions[username] ?? <String>[];
     } catch (e, st) {
@@ -1080,9 +1073,7 @@ class AuthLocalStore {
     if (raw != null) {
       try {
         final decoded = await JsonIsolate.decodeAsMap(raw);
-        if (decoded is Map) {
-          map = decoded.map((k, v) => MapEntry(k.toString(), v));
-        }
+        map = decoded.map((k, v) => MapEntry(k.toString(), v));
       } catch (e, st) {
         AppLogger.warning(
           'فشل قراءة بيانات الأذونات المحفوظة',
@@ -1252,10 +1243,8 @@ class AuthLocalStore {
     if (raw != null) {
       try {
         final decoded = await JsonIsolate.decodeAsMap(raw);
-        if (decoded is Map) {
-          for (final k in decoded.keys) {
-            names.add(k.toString());
-          }
+        for (final k in decoded.keys) {
+          names.add(k.toString());
         }
       } catch (e, st) {
         AppLogger.warning(

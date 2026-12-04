@@ -110,10 +110,22 @@ class AppwriteHealthNotifier extends StateNotifier<AppwriteHealthState> {
   AppwriteHealthNotifier._() : super(AppwriteHealthState.initial);
 
   /// Singleton instance — يُستخدم من main.dart و Riverpod provider.
-  static final AppwriteHealthNotifier instance = AppwriteHealthNotifier._();
+  /// ✅ قابل لإعادة الإنشاء: إذا فُكّكت الحاوية (Riverpod) فُكّك الـ StateNotifier
+  /// نهائياً — لا يمكن إحياؤه. في الإنتاج لا تُفكّك الحاوية أبداً، أما في
+  /// بيئة الاختبارات (حاوية لكل اختبار) فـ [resetIfDisposed] يعيد بناءه.
+  static AppwriteHealthNotifier _instance = AppwriteHealthNotifier._();
+  static AppwriteHealthNotifier get instance => _instance;
 
   /// Factory constructor يُرجع نفس الـ instance دائماً.
-  factory AppwriteHealthNotifier() => instance;
+  factory AppwriteHealthNotifier() => _instance;
+
+  /// ✅ إعادة بناء الـ singleton إذا كان قد فُكّك (بيئة الاختبارات فقط).
+  /// في الإنتاج: mounted دائماً true → لا تأثير أي على الأداء أو الحالة.
+  static void resetIfDisposed() {
+    if (!_instance.mounted) {
+      _instance = AppwriteHealthNotifier._();
+    }
+  }
 
   Timer? _checkTimer;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
@@ -355,6 +367,9 @@ class _HealthCheckResult {
 /// الذي يستخدمه main.dart، مما يضمن أن الـ UI يرى تحديثات الفحص الدوري.
 final appwriteHealthProvider =
     StateNotifierProvider<AppwriteHealthNotifier, AppwriteHealthState>((ref) {
+      // ✅ Test-safety: الحاوية تُفكّك بين الاختبارات فتُفكّك الـ StateNotifier
+      // نهائياً — أعد بناء الـ singleton إذا لزم قبل تسليمه (لا تأثير في الإنتاج).
+      AppwriteHealthNotifier.resetIfDisposed();
       return AppwriteHealthNotifier.instance;
     });
 

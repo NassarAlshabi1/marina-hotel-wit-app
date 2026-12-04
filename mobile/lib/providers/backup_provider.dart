@@ -1626,6 +1626,16 @@ final localBackupsProvider = Provider<List<LocalBackupFile>>((ref) {
   return state.localBackups;
 });
 
+// ══════════════════════════════════════════════════════════════════════
+// ✅ declarative routing (GoRouter): بوابة خفيفة لتوجيه الجلسة — يقرأها
+// redirect في core/app_router.dart بدلاً من قراءة backupStatusProvider
+// الثقيل (يُنشئ خدمات Drive/Backup بمؤقتات). override سهل في الاختبارات.
+// ══════════════════════════════════════════════════════════════════════
+final driveLoginGateProvider = Provider<bool>((ref) {
+  final backup = ref.watch(backupStatusProvider);
+  return backup.requiresDriveLogin;
+});
+
 // Provider لحالة تسجيل الدخول
 final googleDriveSignInStatusProvider = Provider<bool>((ref) {
   final state = ref.watch(backupStatusProvider);

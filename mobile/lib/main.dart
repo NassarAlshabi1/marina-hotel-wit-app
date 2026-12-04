@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:developer' as developer;
 import 'dart:io' show Platform;
-import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
@@ -14,27 +12,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 import 'package:workmanager/workmanager.dart';
 
-import 'components/admin_layout.dart';
+import 'core/app_router.dart';
 import 'providers/appwrite_providers.dart' as appwrite;
-import 'providers/auth_provider.dart';
 import 'providers/repository_providers.dart';
 import 'providers/theme_provider.dart';
-import 'screens/ai/ai_chat_screen.dart';
-import 'screens/auth/google_drive_login_screen.dart';
-import 'screens/auth/login_screen.dart';
-import 'screens/bookings/bookings_list.dart';
-import 'screens/dashboard_screen.dart';
-import 'screens/debts/debts_list.dart';
-import 'screens/employees/employees_list.dart';
-import 'screens/expenses/expenses_list.dart';
-import 'screens/finance/finance_screen.dart';
-import 'screens/information/information_screen.dart';
-import 'screens/notes/notes_screen.dart';
-import 'screens/payments/payments_main_screen.dart';
-import 'screens/reports/reports_screen.dart';
-import 'screens/rooms/rooms_list.dart';
-import 'screens/security/blacklist_screen.dart';
-import 'screens/settings/settings_screen.dart';
 import 'services/alarm_backup.dart';
 import 'services/workmanager_dispatcher.dart';
 import 'services/api_config_service.dart';
@@ -81,7 +62,6 @@ import 'services/sync_queue_service.dart';
 import 'services/sync_service.dart';
 // AutoSync Engine imports
 import 'services/unified_sync_orchestrator.dart';
-import 'utils/auto_sync_preferences.dart';
 import 'utils/debug_log.dart';
 import 'utils/env.dart';
 import 'utils/hotel_day_ticker.dart';
@@ -1061,7 +1041,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       child: Consumer(
         builder: (context, ref, _) {
           final isDark = ref.watch(themeSettingsProvider);
-          return MaterialApp(
+          return MaterialApp.router(
             title: 'مارينا هوتيل',
             theme: buildTheme(),
             darkTheme: buildDarkTheme(),
@@ -1077,7 +1057,8 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             // ويُمركزه — لا أثر على مسار الهاتف (<768).
             builder: (context, child) =>
                 ResponsiveContent(child: child ?? const SizedBox.shrink()),
-            home: const RootRouter(),
+            // ✅ declarative routing (GoRouter) — استبدال RootRouter اليدوي.
+            routerConfig: ref.watch(appRouterProvider),
           );
         },
       ),
@@ -1085,176 +1066,3 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   }
 }
 
-class RootRouter extends ConsumerWidget {
-  const RootRouter({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final auth = ref.watch(authProvider);
-    final backup = ref.watch(backupStatusProvider);
-    if (auth.isRestoring) {
-      return const Directionality(
-        textDirection: TextDirection.rtl,
-        child: Scaffold(body: Center(child: CircularProgressIndicator())),
-      );
-    }
-    if (!auth.isAuthenticated && backup.requiresDriveLogin) {
-      return const GoogleDriveLoginScreen();
-    }
-    if (auth.isAuthenticated) {
-      return const HomeShell();
-    }
-    return const LoginScreen();
-  }
-}
-
-class HomeShell extends ConsumerStatefulWidget {
-  const HomeShell({super.key});
-  @override
-  ConsumerState<HomeShell> createState() => _HomeShellState();
-}
-
-class _HomeShellState extends ConsumerState<HomeShell> {
-  String _currentRoute = '/dashboard';
-
-  /// قائمة بالمسارات الصالحة (للتحقق من الصلاحيات)
-  static const _validRoutes = [
-    '/dashboard',
-    '/rooms',
-    '/bookings',
-    '/payments',
-    '/debts',
-    '/employees',
-    '/expenses',
-    '/finance',
-    '/reports',
-    '/notes',
-    '/blacklist',
-    '/information',
-    '/settings',
-    '/ai',
-  ];
-
-  /// إنشاء الصفحة المطلوبة بأسلوب lazy — لا تُنشأ أي صفحة حتى يتم طلبها
-  Widget _buildRoute(String route) {
-    switch (route) {
-      case '/dashboard':
-        return const DashboardScreen();
-      case '/rooms':
-        return const RoomsListScreen();
-      case '/bookings':
-        return const BookingsListScreen();
-      case '/payments':
-        return const PaymentsMainScreen();
-      case '/debts':
-        return const DebtsListScreen();
-      case '/employees':
-        return const EmployeesListScreen();
-      case '/expenses':
-        return const ExpensesListScreen();
-      case '/finance':
-        return const FinanceScreen();
-      case '/reports':
-        return const ReportsScreen();
-      case '/notes':
-        return const NotesScreen();
-      case '/blacklist':
-        return const BlacklistScreen();
-      case '/information':
-        return const InformationScreen();
-      case '/settings':
-        return const SettingsScreen();
-      case '/ai':
-        return const AiChatScreen();
-      default:
-        return const DashboardScreen();
-    }
-  }
-
-  bool _can(String key) {
-    final auth = ref.read(authProvider);
-    final u = auth.currentUser;
-    if (u == null) {
-      return false;
-    }
-    return u.canAccessModule(key);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final routeKey = _currentRoute.replaceAll('/', '');
-    final allowed = _can(routeKey.isEmpty ? 'dashboard' : routeKey);
-    final body = allowed
-        ? _buildRoute(_currentRoute)
-        : const Center(child: Text('ليس لديك صلاحية لعرض هذه الصفحة'));
-
-    final actions = _buildGlobalActions(context);
-
-    return AdminLayout(
-      currentRoute: _currentRoute,
-      body: body,
-      actions: actions,
-      onRouteSelected: _navigateToRoute,
-    );
-  }
-
-  List<Widget> _buildGlobalActions(BuildContext context) {
-    final unreadCountAsync = ref.watch(simpleNotesUnreadCountProvider);
-    final unreadCount = unreadCountAsync.maybeWhen(
-      data: (count) => count,
-      orElse: () => 0,
-    );
-    final hasUnread = unreadCount > 0;
-
-    return [
-      IconButton(
-        onPressed: () {
-          Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(builder: (_) => const NotesScreen()),
-          );
-        },
-        tooltip: 'التنبيهات',
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              hasUnread ? Icons.notifications_active : Icons.notifications_none,
-            ),
-            if (hasUnread)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.red,
-                    shape: BoxShape.circle,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: 16,
-                    minHeight: 16,
-                  ),
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ];
-  }
-
-  void _navigateToRoute(String route) {
-    if (_validRoutes.contains(route)) {
-      setState(() {
-        _currentRoute = route;
-      });
-    }
-  }
-}

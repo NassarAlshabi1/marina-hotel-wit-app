@@ -5242,7 +5242,6 @@ class AppwriteSyncManager {
       final raw = prefs.getString(_pendingSalaryWithdrawalOrphansKey);
       if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
       final decoded = await JsonIsolate.decodeAsList(raw);
-      if (decoded is! List) return <Map<String, dynamic>>[];
       return decoded
           .whereType<Map<String, dynamic>>()
           .map(Map<String, dynamic>.from)
@@ -9246,9 +9245,6 @@ class AppwriteSyncManager {
     }
 
     final rawPayload = await JsonIsolate.decodeAsMap(entry.payload);
-    if (rawPayload is! Map) {
-      throw const FormatException('Invalid app_users outbox payload');
-    }
     final payload = Map<String, dynamic>.from(rawPayload);
 
     try {
@@ -11542,11 +11538,9 @@ class AppwriteSyncManager {
         if (rawConfig is String && rawConfig.isNotEmpty) {
           try {
             final decoded = await JsonIsolate.decodeAsMap(rawConfig);
-            if (decoded is Map) {
-              decoded.forEach((k, v) {
-                data[k.toString()] = v;
-              });
-            }
+            decoded.forEach((k, v) {
+              data[k.toString()] = v;
+            });
           } catch (e) {
             _logger.warning(
               'app_settings: تعذّر فكّ config_json: $e',
