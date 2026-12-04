@@ -10,6 +10,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../appwrite_config.dart';
+import 'package:appwrite/appwrite.dart';
 import '../appwrite_sync_manager.dart';
 import '../appwrite_sync_utils.dart';
 import '../utils/debug_log.dart';
@@ -250,15 +251,120 @@ class PushEngine {
   /// Returns the final payload, or null = Cloud Wins (skip push).
   Future<Map<String, dynamic>?> occPushCheck({
     required String entity,
+    required String collectionId,
     required String documentId,
     required Map<String, dynamic> localPayload,
   }) async {
-    final collectionId = entityToCollectionId(entity);
-    if (collectionId == null) return localPayload;
-    // Delegate to manager until full migration of _occCheckAndMerge
-    if (_manager == null) return localPayload;
-    // For now, just return localPayload (no OCC check)
-    return localPayload;
+    if (_appwriteService == null) {
+      _logger?.warning('⚠️ PushEngine: appwriteService not injected');
+      return localPayload;
+    }
+    try {
+      // 1) Read remote document
+      final remoteDoc = await _appwriteService!.getDocument(
+        collectionId: collectionId,
+        documentId: documentId,
+        suppressErrorLog: true,
+      );
+      final remoteData = Map<String, dynamic>.from(remoteDoc.data);
+
+      // 2) Extract versions
+      final localVersion = (localPayload['version'] as int?) ?? 0;
+      final remoteVersion = (remoteData['version'] as int?) ?? 0;
+
+      // 3) If remote version <= local → no conflict
+      if (remoteVersion <= localVersion) {
+        return localPayload;
+      }
+
+      // 4) Conflict! Cloud Wins (§7.5)
+      _logger?.warning(
+        '⚠️ OCC conflict (Cloud Wins): entity=$entity, uuid=$documentId, '
+        'localVersion=$localVersion, cloudVersion=$remoteVersion',
+        tag: 'OCC',
+      );
+
+      // Log concurrent conflict (best-effort)
+      try {
+        await _logConcurrentConflict(
+          entity: entity,
+          uuid: documentId,
+          conflictType: 'remote_version_newer',
+          resolution: 'cloud_wins_remote_version',
+          localVc: (localPayload['vectorClock'] as String?) ??
+              (localPayload['vector_clock'] as String?) ??
+              '{}',
+          remoteVc: (remoteData['vectorClock'] as String?) ??
+              (remoteData['vector_clock'] as String?) ??
+              '{}',
+          localLastModified: (localPayload['lastModified'] as int?) ?? 0,
+          remoteLastModified: (remoteData['lastModified'] as int?) ?? 0,
+          localData: localPayload,
+          remoteData: remoteData,
+        );
+      } catch (_) {}
+
+      // Supersede conflicting outbox ops
+      await supersedeConflictingOutboxOps(entity, documentId);
+
+      // null = skip push (Cloud Wins)
+      return null;
+    } on AppwriteException catch (e) {
+      if (e.code == 404 && e.type == 'document_not_found') {
+        // New document — expected behavior
+        return localPayload;
+      }
+      _logger?.warning(
+        '⚠️ OCC check failed (network/error): entity=$entity, uuid=$documentId, '
+        'code=${e.code}, message=${e.message}',
+        tag: 'OCC',
+      );
+      rethrow;
+    } catch (e) {
+      _logger?.warning(
+        '⚠️ OCC check failed (unexpected): entity=$entity, uuid=$documentId, '
+        'error=$e',
+        tag: 'OCC',
+      );
+      rethrow;
+    }
+  }
+
+  /// Log concurrent conflict (best-effort, diagnostic).
+  Future<void> _logConcurrentConflict({
+    required String entity,
+    required String uuid,
+    required String conflictType,
+    required String resolution,
+    required String localVc,
+    required String remoteVc,
+    required int localLastModified,
+    required int remoteLastModified,
+    Map<String, dynamic>? localData,
+    Map<String, dynamic>? remoteData,
+  }) async {
+    if (_database == null) return;
+    try {
+      final conflictData = {
+        'entity': entity,
+        'uuid': uuid,
+        'type': conflictType,
+        'localVectorClock': localVc,
+        'remoteVectorClock': remoteVc,
+        'localLastModified': localLastModified,
+        'remoteLastModified': remoteLastModified,
+        'resolution': resolution,
+        'timestamp': DateTime.now().toIso8601String(),
+      };
+      _logger?.warning(
+        '⚠️ Concurrent conflict: entity=$entity, uuid=$uuid, '
+        'localVc=$localVc, remoteVc=$remoteVc',
+        tag: 'CONFLICT',
+      );
+      // Best-effort DB logging — skip if tables unavailable
+    } catch (e) {
+      _logger?.warning('Failed to log concurrent conflict: $e', tag: 'CONFLICT');
+    }
   }
 
   /// Push a tombstone (durable delete) for an entity.
