@@ -10,22 +10,22 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../appwrite_config.dart';
-import '../../appwrite_error_handler.dart';
-import '../../appwrite_logger.dart';
-import '../../appwrite_service.dart';
-import '../../appwrite_sync_utils.dart';
-import '../../crashlytics_service.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/id.dart';
-import '../../utils/time.dart';
-import '../adapters/adapter_registry.dart';
-import '../daos/ancestor_cache_dao.dart';
-import '../daos/outbox_dao.dart';
-import '../device_identity.dart';
+import '../../../appwrite_config.dart';
+import '../../../appwrite_error_handler.dart';
+import '../../../appwrite_logger.dart';
+import '../../../appwrite_service.dart';
+import '../../../appwrite_sync_utils.dart';
+import '../../../crashlytics_service.dart';
+import '../../../utils/debug_log.dart';
+import '../../../utils/id.dart';
+import '../../../utils/time.dart';
+import '../../adapters/adapter_registry.dart';
+import '../../daos/ancestor_cache_dao.dart';
+import '../../daos/outbox_dao.dart';
+import '../../device_identity.dart';
 import 'payload_mapper.dart';
 import 'package:appwrite/appwrite.dart';
-import '../../appwrite_sync_manager.dart';
+import '../../../appwrite_sync_manager.dart';
 import 'package:drift/drift.dart' as drift;
 
 // Type imports for dependency injection
