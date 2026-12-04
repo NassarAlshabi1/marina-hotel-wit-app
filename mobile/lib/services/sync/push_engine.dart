@@ -148,6 +148,10 @@ class PushEngine {
     };
   }
 
+  /// Normalize UUID for comparison: trim + remove dashes + lowercase.
+  String compactUuidToken(Object? value) =>
+      (value?.toString() ?? '').trim().replaceAll('-', '').toLowerCase();
+
   /// Map entity name to local DB table name.
   String? entityToTableName(String entity) {
     switch (entity) {
