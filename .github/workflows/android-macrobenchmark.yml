@@ -63,14 +63,8 @@ jobs:
             -camera-back none -no-snapshot-save -no-snapshot-load
           disable-animations: true
           script: |
-            cd "${{ github.workspace }}/mobile"
-            mkdir -p build/performance
-            flutter drive \
-              --profile \
-              --no-dds \
-              --driver=test_driver/perf_driver.dart \
-              --target=integration_test/macrobenchmark_login_test.dart \
-              -d emulator-5554
+            mkdir -p "${{ github.workspace }}/mobile/build/performance"
+            cd "${{ github.workspace }}/mobile" && flutter drive --profile --no-dds --driver=test_driver/perf_driver.dart --target=integration_test/macrobenchmark_login_test.dart -d emulator-5554
 
       - name: Validate and summarize timeline output
         if: always()
