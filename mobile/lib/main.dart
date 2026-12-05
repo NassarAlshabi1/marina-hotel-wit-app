@@ -29,7 +29,6 @@ import 'services/appwrite_service.dart';
 import 'services/appwrite_sync_manager.dart';
 import 'services/auto_backup_manager.dart';
 import 'services/auto_outbox_sync_watcher.dart';
-import 'services/background_sync_service.dart';
 import 'services/battery_optimizer.dart';
 import 'services/central_sync_coordinator.dart';
 import 'services/connectivity_service.dart';
@@ -58,7 +57,6 @@ import 'services/sync_constants.dart';
 import 'services/sync_continuation_service.dart';
 import 'services/sync_guardian.dart';
 import 'services/sync_performance_optimizer.dart';
-import 'services/sync_queue_service.dart';
 import 'services/sync_service.dart';
 // AutoSync Engine imports
 import 'services/unified_sync_orchestrator.dart';
@@ -493,7 +491,6 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
       dwarn(() => 'WorkManager init failed (non-fatal): $e');
     }
 
-    await SyncQueueService.instance.initialize();
 
     dlog('🔗 Registering Database Sync Callbacks...');
     DatabaseSyncCoordinator.initialize();
@@ -934,11 +931,6 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
       CentralSyncCoordinator.disposeInstance();
     } catch (e) {
       dwarn(() => 'Error disposing CentralSyncCoordinator: $e');
-    }
-    try {
-      BackgroundSyncService.disposeInstance();
-    } catch (e) {
-      dwarn(() => 'Error disposing BackgroundSyncService: $e');
     }
     // ✅ تنظيف خدمات إضافية كانت تتسرب StreamController
     try {

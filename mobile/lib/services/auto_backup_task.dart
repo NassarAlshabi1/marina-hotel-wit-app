@@ -12,7 +12,7 @@ class AutoBackupTask {
 
   /// ✅ P0-7 fix: لا نُهيّئ Workmanager هنا — يُهيّأ من مكان واحد موحّد
   static Future<void> initialize() async {
-    // Workmanager يُهيّأ من BackgroundSyncService فقط
+    // Workmanager يُهيّأ من workmanager_dispatcher فقط
     dlog('✅ AutoBackupTask جاهز (Workmanager يُهيّأ موحّداً)');
   }
 

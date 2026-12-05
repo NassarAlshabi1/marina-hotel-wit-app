@@ -60,7 +60,7 @@ class AutoSyncTask {
   static bool _initialized = false;
 
   /// ✅ P0-7 fix: تهيئة موحّدة — لا نُهيّئ Workmanager هنا
-  /// Workmanager يُهيّأ مرة واحدة فقط من BackgroundSyncService
+  /// Workmanager يُهيّأ مرة واحدة فقط من workmanager_dispatcher
   /// هذا يمنع تعدّد المُوزّعات الذي يكسر المهام الخلفية
   static Future<void> initialize({bool debug = false}) async {
     if (_initialized) {

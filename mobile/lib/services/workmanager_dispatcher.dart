@@ -29,9 +29,7 @@ import 'sync_continuation_service.dart';
 // - marina_auto_sync_now (AutoSyncTask)
 // - marina_auto_sync_periodic (AutoSyncTask)
 // - backupAfterInactivity (AppSessionManager)
-// - marina-hotel-background-sync (BackgroundSyncService legacy)
-// - marina-hotel-periodic-sync (BackgroundSyncService legacy)
-// - marina-hotel-battery-aware-sync (BackgroundSyncService legacy)
+// - marina-hotel-background-sync / periodic / battery-aware (unified fallback)
 // - autoBackup / autoBackupTask
 // - default → محاولة المزامنة كـ fallback
 
