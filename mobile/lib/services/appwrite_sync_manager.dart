@@ -198,7 +198,7 @@ class _NightUpsertEntry {
 /// مدير المزامنة الثنائية
 class AppwriteSyncManager {
   static const String lastSuccessfulPullPreferenceKey =
-      'appwrite_last_successful_pull_time';
+      SyncConstants.lastSuccessfulPullPreferenceKey;
   static const Duration foregroundPullInterval = Duration(hours: 1);
 
   /// Reads the persisted completion time as epoch milliseconds.

@@ -1,5 +1,7 @@
 class SyncConstants {
   static const Duration foregroundPullInterval = Duration(hours: 1);
+  static const String lastSuccessfulPullPreferenceKey =
+      'appwrite_last_successful_pull_time';
   SyncConstants._();
 
   /// ✅ إصلاح حرج (audit agent-10): ترتيب الجداول المتزامنة الكاملة

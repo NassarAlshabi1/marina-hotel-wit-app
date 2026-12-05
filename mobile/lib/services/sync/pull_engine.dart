@@ -13,7 +13,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../appwrite_config.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
-import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../../utils/time.dart';
 import '../daos/ancestor_cache_dao.dart';
@@ -193,7 +192,7 @@ class PullEngine {
 
   /// Read last successful pull epoch from preferences.
   static int? _readLastSuccessfulPullEpoch(SharedPreferences preferences) =>
-      preferences.getInt(AppwriteSyncManager.lastSuccessfulPullPreferenceKey);
+      preferences.getInt(SyncConstants.lastSuccessfulPullPreferenceKey);
 
   /// Save last successful pull time.
   static Future<void> _saveLastSuccessfulPullTime(
@@ -201,7 +200,7 @@ class PullEngine {
     DateTime completedAt,
   ) async {
     await preferences.setInt(
-      AppwriteSyncManager.lastSuccessfulPullPreferenceKey,
+      SyncConstants.lastSuccessfulPullPreferenceKey,
       completedAt.millisecondsSinceEpoch,
     );
   }

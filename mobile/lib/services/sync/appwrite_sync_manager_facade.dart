@@ -18,6 +18,7 @@ import '../../repositories/bookings_repository.dart';
 import '../../repositories/rooms_repository.dart'
     show RoomsRepository;
 import '../sync_enums.dart';
+import '../sync_constants.dart';
 import 'outbox_pull_policy.dart' show OutboxPullPolicy;
 import 'conflict_resolver.dart';
 import 'device_registrar.dart';
@@ -34,7 +35,7 @@ import 'push_engine.dart'
 class AppwriteSyncManager {
   // ── Constants ────────────────────────────────────────────────────────
   static const String lastSuccessfulPullPreferenceKey =
-      'appwrite_last_successful_pull_time';
+      SyncConstants.lastSuccessfulPullPreferenceKey;
   static const Duration foregroundPullInterval = Duration(hours: 1);
 
   // ── Dependencies ────────────────────────────────────────────────────
