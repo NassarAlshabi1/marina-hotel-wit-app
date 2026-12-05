@@ -63,7 +63,6 @@ jobs:
             -camera-back none -no-snapshot-save -no-snapshot-load
           disable-animations: true
           script: |
-            cd "${{ github.workspace }}/mobile"
             mkdir -p build/performance
             flutter drive \
               --profile \
@@ -75,7 +74,6 @@ jobs:
       - name: Validate and summarize timeline output
         if: always()
         run: |
-          cd mobile
           test -d build/performance
           echo '## Flutter macrobenchmark results' >> "$GITHUB_STEP_SUMMARY"
           shopt -s nullglob
