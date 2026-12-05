@@ -42,6 +42,8 @@ import 'local_db.dart';
 import '../repositories/bookings_repository.dart';
 import '../repositories/rooms_repository.dart';
 import 'salary_fix_helper.dart';
+import 'sync/idempotency_key_builder.dart';
+import 'sync/sync_manager_port.dart';
 import 'secondary_appwrite_config.dart';
 import 'sync_constants.dart';
 import 'sync_guard.dart';
@@ -196,7 +198,7 @@ class _NightUpsertEntry {
 }
 
 /// مدير المزامنة الثنائية
-class AppwriteSyncManager {
+class AppwriteSyncManager implements SyncManagerPort {
   static const String lastSuccessfulPullPreferenceKey =
       SyncConstants.lastSuccessfulPullPreferenceKey;
   static const Duration foregroundPullInterval = Duration(hours: 1);
@@ -1977,7 +1979,7 @@ class AppwriteSyncManager {
         entityName != null &&
         localUuid != null) {
       try {
-        await _enqueueMergedForCloudPush(
+        await enqueueMergedForCloudPush(
           entity: entityName,
           localUuid: localUuid,
           mergedData: result.mergedData!,
@@ -2017,7 +2019,7 @@ class AppwriteSyncManager {
   /// 2. إذا كان هناك إدخال outbox سابق للكيان نفسه، استبداله بالإصدار المدمج
   ///    يمنع إرسال نسخة قديمة بعدها.
   /// 3. دمج إدخال 'delete' موجود لا يُبدّل إلى 'update' (حماية P0-3).
-  Future<void> _enqueueMergedForCloudPush({
+  Future<void> enqueueMergedForCloudPush({
     required String entity,
     required String localUuid,
     required Map<String, dynamic> mergedData,
@@ -2192,7 +2194,7 @@ class AppwriteSyncManager {
           remoteData: remoteData,
         );
 
-        await _supersedeConflictingOutboxOps(entityName, localUuid);
+        await supersedeConflictingOutboxOps(entityName, localUuid);
 
         return const _RemoteNewerResult(shouldApplyRemote: true);
     }
@@ -2205,7 +2207,7 @@ class AppwriteSyncManager {
   /// هذا السجل فقط (entity + localUuid) — لا تُمس عمليات سجلات أخرى أو
   /// عمليات غير متعارضة؛ الحالة تبقى أثراً تشخيصياً غير قابل لإعادة
   /// الإرسال (takeBatch يلتقط pending/failed فقط).
-  Future<void> _supersedeConflictingOutboxOps(
+  Future<void> supersedeConflictingOutboxOps(
     String? entityName,
     String? localUuid,
   ) async {
@@ -3925,11 +3927,13 @@ class AppwriteSyncManager {
     Map<String, dynamic> payload,
     OutboxData entry,
   ) {
-    return {
-      ...payload,
-      'idempotencyKey':
-          '${entry.entity}:${entry.op}:${entry.localUuid}:${entry.id}',
-    };
+    return IdempotencyKeyBuilder.add(
+      payload: payload,
+      outboxEntryId: entry.id,
+      entity: entry.entity,
+      op: entry.op,
+      localUuid: entry.localUuid,
+    );
   }
 
   /// تصفية الحمولة قبل الإرسال — إبقاء فقط الحقول الموجودة في مخطط Appwrite الفعلي
@@ -4111,7 +4115,7 @@ class AppwriteSyncManager {
         );
       } catch (_) {}
 
-      await _supersedeConflictingOutboxOps(entity, documentId);
+      await supersedeConflictingOutboxOps(entity, documentId);
 
       try {
         await _ancestorCacheDao.saveAncestor(

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../utils/app_logger.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../utils/performance_config.dart';
@@ -625,9 +626,20 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
           ],
         ),
       ),
-    ).then((_) {
-      reasonController.dispose();
-    });
+    ).then<void>(
+      (_) {
+        reasonController.dispose();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        reasonController.dispose();
+        AppLogger.warning(
+          'فشل إغلاق حوار الشاشة',
+          tag: 'UI_DIALOG',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      },
+    );
   }
 
   /// إعادة تفعيل موظف مفصول
@@ -1231,6 +1243,12 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
         ),
       ),
     );
+    final name = nameCtrl.text.trim();
+    final basicSalary = CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0;
+    final position = positionCtrl.text.trim().isEmpty
+        ? 'موظف'
+        : positionCtrl.text.trim();
+    final phone = phoneCtrl.text.trim();
     nameCtrl.dispose();
     salaryCtrl.dispose();
     positionCtrl.dispose();
@@ -1250,12 +1268,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
 
       if (existing == null) {
         await repo.create(
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );
@@ -1271,12 +1287,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
       } else {
         await repo.update(
           existing.id,
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );

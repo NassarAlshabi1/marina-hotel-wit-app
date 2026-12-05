@@ -24,6 +24,8 @@ import '../daos/outbox_dao.dart';
 import '../device_identity.dart';
 import '../local_db.dart';
 import 'payload_mapper.dart';
+import 'sync_manager_port.dart';
+import 'idempotency_key_builder.dart';
 import 'package:appwrite/appwrite.dart';
 import 'package:drift/drift.dart' as drift;
 
@@ -32,7 +34,7 @@ class PushEngine {
   PushEngine._();
   static final PushEngine instance = PushEngine._();
 
-  dynamic _manager;
+  SyncManagerPort? _manager;
 
   // ── Dependencies (injected during bind) ───────────────────────────────
   AppwriteService? _appwriteService;
@@ -60,7 +62,7 @@ class PushEngine {
   String? get deviceLocalUuid => _deviceLocalUuid;
 
   /// Initialize with the main sync manager (called during bootstrap).
-  void bind(dynamic manager) {
+  void bind(SyncManagerPort manager) {
     _manager = manager;
   }
 
@@ -86,7 +88,7 @@ class PushEngine {
   }
 
   // ── Accessors ─────────────────────────────────────────────────────────
-  dynamic get manager => _manager;
+  SyncManagerPort? get manager => _manager;
   AppwriteService? get appwriteService => _appwriteService;
   AppwriteLogger? get logger => _logger;
   AppDatabase? get database => _database;
@@ -169,10 +171,13 @@ class PushEngine {
     String op,
     String localUuid,
   ) {
-    return {
-      ...payload,
-      'idempotencyKey': '$entity:$op:$localUuid:$outboxEntryId',
-    };
+    return IdempotencyKeyBuilder.add(
+      payload: payload,
+      outboxEntryId: outboxEntryId,
+      entity: entity,
+      op: op,
+      localUuid: localUuid,
+    );
   }
 
   /// Normalize UUID for comparison: trim + remove dashes + lowercase.
@@ -1901,9 +1906,13 @@ class PushEngine {
     String op,
     String? localUuid,
   ) {
-    final idempotencyKey = 'push_${entity}_$entryId';
-    payload['idempotencyKey'] = idempotencyKey;
-    return payload;
+    return IdempotencyKeyBuilder.add(
+      payload: payload,
+      outboxEntryId: entryId,
+      entity: entity,
+      op: op,
+      localUuid: localUuid,
+    );
   }
 
   /// Checks if an error is a permanent validation error that shouldn't be retried.

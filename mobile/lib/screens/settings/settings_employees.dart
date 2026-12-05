@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../utils/app_logger.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../utils/performance_config.dart';
@@ -721,13 +722,26 @@ class SettingsEmployeesScreen extends ConsumerWidget {
           ],
         ),
       ),
-    ).then((_) {
+    ).then<void>((_) {
       // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
       nameController.dispose();
       positionController.dispose();
       salaryController.dispose();
       phoneController.dispose();
       hireDateController.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+      nameController.dispose();
+      positionController.dispose();
+      salaryController.dispose();
+      phoneController.dispose();
+      hireDateController.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 
@@ -993,9 +1007,18 @@ class SettingsEmployeesScreen extends ConsumerWidget {
           ],
         ),
       ),
-    ).then((_) {
+    ).then<void>((_) {
       // ✅ إصلاح تسرب ذاكرة: dispose المتحكم بعد إغلاق الحوار
       reasonController.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      // ✅ إصلاح تسرب ذاكرة: dispose المتحكم بعد إغلاق الحوار
+      reasonController.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 
@@ -1514,10 +1537,20 @@ class SettingsEmployeesScreen extends ConsumerWidget {
           ],
         ),
       ),
-    ).then((_) {
+    ).then<void>((_) {
       // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
       amountController.dispose();
       noteController.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+      amountController.dispose();
+      noteController.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 

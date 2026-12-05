@@ -344,6 +344,13 @@ class AppwriteMessagingService {
           }
           _showLocalNotification(title, body, data);
           _triggerSync();
+        }).catchError((Object error, StackTrace stackTrace) {
+          AppLogger.warning(
+            'فشل تحديد جهاز Appwrite Messaging قبل تشغيل المزامنة',
+            tag: 'MESSAGING',
+            error: error,
+            stackTrace: stackTrace,
+          );
         });
       } else {
         _showLocalNotification(title, body, data);

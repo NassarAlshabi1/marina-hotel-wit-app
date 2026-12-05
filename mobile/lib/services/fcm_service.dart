@@ -172,6 +172,13 @@ class FcmService {
         dlog('📩 FCM: opened from terminated state');
         _handleIncomingMessage(message);
       }
+    }).catchError((Object error, StackTrace stackTrace) {
+      AppLogger.warning(
+        'فشل قراءة إشعار FCM الافتتاحي',
+        tag: 'FCM',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 
@@ -259,6 +266,13 @@ class FcmService {
         }
         // تشغيل السحب من Appwrite
         _triggerPull();
+      }).catchError((Object error, StackTrace stackTrace) {
+        AppLogger.warning(
+          'فشل تحديد جهاز FCM قبل تشغيل السحب',
+          tag: 'FCM',
+          error: error,
+          stackTrace: stackTrace,
+        );
       });
     } else {
       // لا يوجد معرف جهاز مرسل — نسحب على أي حال

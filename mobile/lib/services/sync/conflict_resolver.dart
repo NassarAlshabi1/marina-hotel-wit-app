@@ -17,6 +17,7 @@ import '../sync_core/smart_conflict_resolver.dart'
     show ResolutionStrategy, SmartConflictResolver;
 import '../../utils/time.dart' show Time;
 import 'payload_mapper.dart';
+import 'sync_manager_port.dart';
 import 'package:drift/drift.dart' as drift;
 
 /// Conflict Resolver — handles vector clock, 3-way merge, conflict detection/resolution.
@@ -24,7 +25,7 @@ class ConflictResolver {
   ConflictResolver._();
   static final ConflictResolver instance = ConflictResolver._();
 
-  dynamic _manager;
+  SyncManagerPort? _manager;
 
   // ── Dependencies ──────────────────────────────────────────────────────
   AppwriteService? _appwriteService;
@@ -48,7 +49,7 @@ class ConflictResolver {
   String? get deviceLocalUuid => _deviceLocalUuid;
 
   /// Initialize with the main sync manager.
-  void bind(dynamic manager) {
+  void bind(SyncManagerPort manager) {
     _manager = manager;
   }
 
@@ -202,7 +203,7 @@ class ConflictResolver {
     int? serverId,
   }) async {
     if (_manager != null) {
-      await _manager!._enqueueMergedForCloudPush(
+      await _manager!.enqueueMergedForCloudPush(
         entity: entity,
         localUuid: localUuid,
         mergedData: mergedData,
@@ -217,7 +218,7 @@ class ConflictResolver {
     String localUuid,
   ) async {
     if (_manager != null) {
-      await _manager!._supersedeConflictingOutboxOps(entity, localUuid);
+      await _manager!.supersedeConflictingOutboxOps(entity, localUuid);
     }
   }
 

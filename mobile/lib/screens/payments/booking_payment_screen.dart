@@ -9,6 +9,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:marina_hotel_mobile/utils/app_logger.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -1321,14 +1322,30 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ],
         ),
       ),
-    ).then((_) {
-      // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
-      amountController.dispose();
-      notesController.dispose();
-      referenceController.dispose();
-      cardDigitsController.dispose();
-      bankController.dispose();
-    });
+    ).then<void>(
+      (_) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+        amountController.dispose();
+        notesController.dispose();
+        referenceController.dispose();
+        cardDigitsController.dispose();
+        bankController.dispose();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+        amountController.dispose();
+        notesController.dispose();
+        referenceController.dispose();
+        cardDigitsController.dispose();
+        bankController.dispose();
+        AppLogger.warning(
+          'فشل إغلاق حوار الشاشة',
+          tag: 'UI_DIALOG',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      },
+    );
   }
 
   Future<void> _sendPaymentConfirmation(
@@ -1572,10 +1589,22 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ),
         ],
       ),
-    ).then((_) {
-      // ✅ إصلاح تسرب ذاكرة: dispose المتحكم بعد إغلاق الحوار
-      notesController.dispose();
-    });
+    ).then<void>(
+      (_) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكم بعد إغلاق الحوار
+        notesController.dispose();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكم بعد إغلاق الحوار
+        notesController.dispose();
+        AppLogger.warning(
+          'فشل إغلاق حوار الشاشة',
+          tag: 'UI_DIALOG',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      },
+    );
   }
 
   /// معالجة دفع الليالي الإضافية
@@ -3222,88 +3251,95 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     final amountController = TextEditingController();
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.discount, color: Colors.green),
-              SizedBox(width: 8),
-              Text('خصم مبلغ من الليالي الفعلية'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    bool? confirmed;
+    String amountText = '';
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: ui.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Row(
               children: [
-                Text(
-                  'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                _infoRow(
-                  'إجمالي الفاتورة',
-                  _currencyFmt.format(summary.totalAmount),
-                ),
-                _infoRow('المدفوع', _currencyFmt.format(summary.paidAmount)),
-                _infoRow(
-                  'المتبقي',
-                  _currencyFmt.format(summary.remainingAmount),
-                ),
-                if (booking.discount > 0)
-                  _infoRow('خصم حالي', _currencyFmt.format(booking.discount)),
-                const Divider(),
-                const Text(
-                  'مبلغ الخصم الجديد:',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: const [englishIntegerInputFormatter],
-                  decoration: const InputDecoration(
-                    hintText: '0',
-                    suffixText: 'ريال',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    prefixIcon: Icon(Icons.attach_money, size: 18),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.',
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
-                ),
+                Icon(Icons.discount, color: Colors.green),
+                SizedBox(width: 8),
+                Text('خصم مبلغ من الليالي الفعلية'),
               ],
             ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  _infoRow(
+                    'إجمالي الفاتورة',
+                    _currencyFmt.format(summary.totalAmount),
+                  ),
+                  _infoRow('المدفوع', _currencyFmt.format(summary.paidAmount)),
+                  _infoRow(
+                    'المتبقي',
+                    _currencyFmt.format(summary.remainingAmount),
+                  ),
+                  if (booking.discount > 0)
+                    _infoRow('خصم حالي', _currencyFmt.format(booking.discount)),
+                  const Divider(),
+                  const Text(
+                    'مبلغ الخصم الجديد:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: const [englishIntegerInputFormatter],
+                    decoration: const InputDecoration(
+                      hintText: '0',
+                      suffixText: 'ريال',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      prefixIcon: Icon(Icons.attach_money, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.',
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop<bool>(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop<bool>(ctx, true),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                child: const Text('تطبيق الخصم'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop<bool>(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop<bool>(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-              child: const Text('تطبيق الخصم'),
-            ),
-          ],
         ),
-      ),
-    );
+      );
+      amountText = amountController.text;
+    } finally {
+      amountController.dispose();
+    }
 
     if (confirmed != true) return;
 
-    final amountStr = amountController.text.replaceAll(RegExp('[^0-9.]'), '');
+    final amountStr = amountText.replaceAll(RegExp('[^0-9.]'), '');
     final amount = double.tryParse(amountStr) ?? 0;
     if (amount <= 0) {
       if (!mounted) return;
@@ -4732,11 +4768,24 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ),
         ],
       ),
-    ).then((_) {
-      // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
-      nightsController.dispose();
-      notesController.dispose();
-    });
+    ).then<void>(
+      (_) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+        nightsController.dispose();
+        notesController.dispose();
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات بعد إغلاق الحوار
+        nightsController.dispose();
+        notesController.dispose();
+        AppLogger.warning(
+          'فشل إغلاق حوار الشاشة',
+          tag: 'UI_DIALOG',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      },
+    );
   }
 
   /// معالجة تمديد الإقامة

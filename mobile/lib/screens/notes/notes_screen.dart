@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../utils/app_logger.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
@@ -358,9 +359,18 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
           ],
         ),
       ),
-    ).then((_) {
+    ).then<void>((_) {
       titleController.dispose();
       contentController.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      titleController.dispose();
+      contentController.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 

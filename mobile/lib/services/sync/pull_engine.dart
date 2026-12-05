@@ -30,6 +30,7 @@ import '../booking_derived_fields_service.dart';
 import '../sync_core/pending_links_service.dart';
 import '../../utils/status_utils.dart';
 import 'payload_mapper.dart';
+import 'sync_manager_port.dart';
 import 'conflict_resolver.dart';
 import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
@@ -39,7 +40,7 @@ class PullEngine {
   PullEngine._();
   static final PullEngine instance = PullEngine._();
 
-  dynamic _manager;
+  SyncManagerPort? _manager;
 
   // ── Dependencies ──────────────────────────────────────────────────────
   AppwriteService? _appwriteService;
@@ -70,7 +71,7 @@ class PullEngine {
   }
 
   /// Initialize with the main sync manager.
-  void bind(dynamic manager) {
+  void bind(SyncManagerPort manager) {
     _manager = manager;
   }
 

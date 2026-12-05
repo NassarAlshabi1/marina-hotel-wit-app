@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../utils/app_logger.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
@@ -492,8 +493,16 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
           ),
         ],
       ),
-    ).then((_) {
+    ).then<void>((_) {
       controller.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      controller.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 
@@ -681,13 +690,26 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
           ),
         ],
       ),
-    ).then((_) {
+    ).then<void>((_) {
       nameCtrl.dispose();
       nationalityCtrl.dispose();
       nationalIdCtrl.dispose();
       phoneCtrl.dispose();
       reasonCtrl.dispose();
       notesCtrl.dispose();
+    }, onError: (Object error, StackTrace stackTrace) {
+      nameCtrl.dispose();
+      nationalityCtrl.dispose();
+      nationalIdCtrl.dispose();
+      phoneCtrl.dispose();
+      reasonCtrl.dispose();
+      notesCtrl.dispose();
+      AppLogger.warning(
+        'فشل إغلاق حوار الشاشة',
+        tag: 'UI_DIALOG',
+        error: error,
+        stackTrace: stackTrace,
+      );
     });
   }
 }

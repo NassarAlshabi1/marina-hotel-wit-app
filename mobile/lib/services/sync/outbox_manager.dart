@@ -12,13 +12,14 @@ import '../appwrite_service.dart'
 import '../daos/outbox_dao.dart'
     show OutboxDao;
 import '../local_db.dart';
+import 'sync_manager_port.dart';
 
 /// Outbox Manager — handles outbox queue, stuck recovery, cleanup.
 class OutboxManager {
   OutboxManager._();
   static final OutboxManager instance = OutboxManager._();
 
-  dynamic _manager;
+  SyncManagerPort? _manager;
 
   // ── Dependencies ──────────────────────────────────────────────────────
   AppwriteService? _appwriteService;
@@ -27,7 +28,7 @@ class OutboxManager {
   OutboxDao? _outboxDao;
 
   /// Initialize with the main sync manager.
-  void bind(dynamic manager) {
+  void bind(SyncManagerPort manager) {
     _manager = manager;
   }
 

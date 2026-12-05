@@ -140,6 +140,9 @@ class AppwriteCacheManager {
             set(key, value, ttl: ttl);
           }
           return value;
+        }, onError: (Object error, StackTrace stackTrace) {
+          dlog(() => '⚠️ Cache loader failed for $key: $error');
+          Error.throwWithStackTrace(error, stackTrace);
         })
         .whenComplete(() {
           // لا نعيد Future المحذوف من callback؛ إعادته ستنشئ دورة انتظار
