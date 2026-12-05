@@ -1,0 +1,98 @@
+name: Android Macrobenchmark
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 0'
+
+concurrency:
+  group: android-macrobenchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macrobenchmark:
+    name: Flutter profile macrobenchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Flutter 3.44.6
+        uses: subosito/flutter-action@v2.23.0
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+          cache-key: flutter-:os:-:channel:-:version:-:arch:-:hash:-${{ hashFiles('**/pubspec.lock') }}
+
+      - name: Install dependencies and generate code
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run profile macrobenchmark on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+            -camera-back none -no-snapshot-save -no-snapshot-load
+          disable-animations: true
+          script: |
+            cd "${{ github.workspace }}/mobile"
+            mkdir -p build/performance
+            flutter drive \
+              --profile \
+              --no-dds \
+              --driver=test_driver/perf_driver.dart \
+              --target=integration_test/macrobenchmark_login_test.dart \
+              -d emulator-5554
+
+      - name: Validate and summarize timeline output
+        if: always()
+        run: |
+          cd mobile
+          test -d build/performance
+          echo '## Flutter macrobenchmark results' >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          files=(build/performance/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo 'No timeline files were produced.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            echo "- \\`$file\\` ($(du -h "$file" | cut -f1))" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Upload timeline artifacts
+        if: always()
+        uses: actions/upload-artifact@v4.6.2
+        with:
+          name: android-macrobenchmark-${{ github.run_id }}
+          path: mobile/build/performance/
+          if-no-files-found: error
+          retention-days: 30
