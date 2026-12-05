@@ -18,7 +18,7 @@ import '../crashlytics_service.dart';
 import '../../utils/time.dart';
 import '../daos/ancestor_cache_dao.dart';
 import '../daos/outbox_dao.dart'
-    show OutboxDao, OutboxData, OutboxCompanion;
+    show OutboxDao;
 import '../local_db.dart';
 import '../../repositories/bookings_repository.dart';
 import '../../repositories/rooms_repository.dart';
@@ -102,7 +102,7 @@ class PullEngine {
   /// Pull remote changes from Appwrite.
   Future<bool> pullRemoteChanges() async {
     if (_manager != null) {
-      return await (_manager!.pullRemoteChanges() as Future<bool>);
+      return _manager!.pullRemoteChanges() as Future<bool>;
     }
     final outcome = await _pullRemoteChangesDetailed();
     return outcome.recordsPulled > 0;
@@ -213,7 +213,6 @@ class PullEngine {
       return const PullExecutionOutcome.skipped();
     }
 
-    final startTime = DateTime.now();
     _maxUpdatedAtInPull = null;
     int recordsPulled = 0;
     final failedCollections = <String>[];
@@ -881,8 +880,6 @@ class PullEngine {
 
   Future<void> _refreshSingleRoomOccupancy(String roomNumber) async {
     try {
-      final activeBooking = await _bookingsRepository!.getActiveBookingForRoom(roomNumber);
-
       final room = await (_database!.select(_database!.rooms)
             ..where((r) => r.roomNumber.equals(roomNumber))
             ..limit(1))
@@ -1022,7 +1019,6 @@ class PullEngine {
 
         final expenseEmployeeUuid =
             (data['employeeUuid'] as String?) ?? (data['employee_uuid'] as String?);
-        final remoteRelatedId = _asIntSafe(data, 'relatedId');
         if (expenseEmployeeUuid != null &&
             expenseEmployeeUuid.isNotEmpty &&
             _isSalaryExpenseType(
@@ -1084,7 +1080,7 @@ class PullEngine {
       try {
         final data = Map<String, dynamic>.from(doc.data);
         data['localUuid'] ??= doc.$id;
-        data['serverId'] ??= _asIntSafe(data, 'id') ?? _asIntSafe(data, 'serverId');
+        data['serverId'] ??= _asIntSafe(data, 'id');
 
         final refs = await _adapterRegistry!.payments.adapter.resolveRefs(
           _database!,
@@ -1123,7 +1119,7 @@ class PullEngine {
           if (refs.bookingLocalId != null &&
               localBookingUuid != null &&
               localBookingUuid.isNotEmpty &&
-              localBookingUuid == (refs.bookingUuidCache as String?) &&
+              localBookingUuid == refs.bookingUuidCache &&
               existingPayment.bookingLocalId != _asIntNullable(refs.bookingLocalId)) {
             final previousBookingId = existingPayment.bookingLocalId;
             if (previousBookingId != null) {
@@ -1640,6 +1636,7 @@ class PullEngine {
   }
 
   /// Sync shift notes.
+  // ignore: unused_element
   Future<int> _syncShiftNotes(List<models.Document> documents) async {
     if (documents.isEmpty) return 0;
     var processed = 0;

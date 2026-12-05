@@ -10,7 +10,7 @@ import '../appwrite_logger.dart';
 import '../appwrite_service.dart'
     show AppwriteService;
 import '../daos/outbox_dao.dart'
-    show OutboxData, OutboxCompanion, OutboxDao;
+    show OutboxDao;
 import '../local_db.dart';
 
 /// Outbox Manager — handles outbox queue, stuck recovery, cleanup.
@@ -51,9 +51,9 @@ class OutboxManager {
     bool retryProcessingImmediately = false,
   }) async {
     if (_manager != null) {
-      return await (_manager!.pushLocalChanges(
+      return _manager!.pushLocalChanges(
         retryProcessingImmediately: retryProcessingImmediately,
-      ) as Future<int>);
+      ) as Future<int>;
     }
     return 0;
   }
@@ -63,7 +63,7 @@ class OutboxManager {
     bool retryProcessingImmediately = false,
   }) async {
     if (_manager != null && _outboxDao != null) {
-      return await _outboxDao!.reclaimForPush(
+      return _outboxDao!.reclaimForPush(
         retryProcessingImmediately: retryProcessingImmediately,
       );
     }

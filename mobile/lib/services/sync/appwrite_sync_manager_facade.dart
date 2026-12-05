@@ -17,7 +17,6 @@ import '../local_db.dart';
 import '../../repositories/bookings_repository.dart';
 import '../../repositories/rooms_repository.dart'
     show RoomsRepository;
-import '../sync_constants.dart';
 import '../sync_enums.dart';
 import 'outbox_pull_policy.dart' show OutboxPullPolicy;
 import 'conflict_resolver.dart';
@@ -26,7 +25,7 @@ import 'outbox_manager.dart'
     show OutboxManager;
 import 'payload_mapper.dart';
 import 'pull_engine.dart'
-    show PullEngine, PullExecutionOutcome;
+    show PullEngine;
 import 'push_engine.dart'
     show PushEngine;
 
@@ -44,8 +43,6 @@ class AppwriteSyncManager {
   final AppDatabase database;
   final OutboxDao outboxDao;
   final AncestorCacheDao ancestorCacheDao;
-  final BookingsRepository _bookingsRepository;
-  final RoomsRepository _roomsRepository;
   final PayloadMapper _payloadMapper;
 
   // ── Engines ─────────────────────────────────────────────────────────
@@ -59,20 +56,13 @@ class AppwriteSyncManager {
   bool _isInitialized = false;
   Future<void>? _initializationFuture;
   Future<void>? _initialSeedFuture;
-  final double _adaptiveBatchSize = 20;
   StreamSubscription<void>? _outboxSubscription;
-  final Duration _debounceWindow = SyncConstants.outboxDebounceWindow;
   SyncStatus _currentStatus = SyncStatus.idle;
-  DateTime? _lastSyncTime;
-
-  final int _lastPullRecords = 0;
-  DateTime? _lastPullAt;
   String? _currentDeviceId;
   String? _deviceLocalUuid;
   int? _deviceVersion;
   int? _deviceCreatedAtEpoch;
   String? _fcmToken;
-  int? _maxUpdatedAtInPull;
 
   final _syncController = StreamController<SyncStatus>.broadcast();
   Stream<SyncStatus> get syncStatusStream => _syncController.stream;
@@ -86,9 +76,7 @@ class AppwriteSyncManager {
     required BookingsRepository bookingsRepository,
     required RoomsRepository roomsRepository,
     required PayloadMapper payloadMapper,
-  })  : _bookingsRepository = bookingsRepository,
-        _roomsRepository = roomsRepository,
-        _payloadMapper = payloadMapper {
+  })  : _payloadMapper = payloadMapper {
     _initEngines();
   }
 
@@ -323,7 +311,6 @@ class AppwriteSyncManager {
 
       _currentStatus = SyncStatus.success;
       _syncController.add(_currentStatus);
-      _lastSyncTime = DateTime.now();
       await _saveSettings();
 
       return SyncResult(
@@ -388,7 +375,7 @@ class AppwriteSyncManager {
   /// Start auto-sync timer.
   void startAutoSync({required Duration interval}) {
     _outboxSubscription?.cancel();
-    _outboxSubscription = Stream.periodic(interval).listen((_) {
+    _outboxSubscription = Stream<void>.periodic(interval).listen((_) {
       if (_currentStatus != SyncStatus.syncing) {
         sync(push: true, pull: true);
       }
