@@ -1558,6 +1558,178 @@ class AppwriteService {
     );
   }
 
+  Future<models.Document> upsertPriceAdjustment(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deletePriceAdjustment(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertBookingPriceAdjustment(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteBookingPriceAdjustment(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertPaymentVoid(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.paymentVoidsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deletePaymentVoid(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.paymentVoidsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertAuditLog(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.auditLogsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteAuditLog(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.auditLogsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertAppUser(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.appUsersCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteAppUser(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.appUsersCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertInventoryItem(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.inventoryItemsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteInventoryItem(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.inventoryItemsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertInventoryTransaction(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.inventoryTransactionsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteInventoryTransaction(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.inventoryTransactionsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<models.Document> upsertSalaryCarryOverLog(
+    String documentId,
+    Map<String, dynamic> data,
+  ) async {
+    await _ensureInitialized();
+    return _upsertDocumentInternal(
+      collectionId: AppwriteConfig.salaryCarryOverLogsCollectionId,
+      documentId: documentId,
+      data: data,
+    );
+  }
+
+  Future<void> deleteSalaryCarryOverLog(String documentId) async {
+    await _ensureInitialized();
+    return _deleteDocumentInternal(
+      collectionId: AppwriteConfig.salaryCarryOverLogsCollectionId,
+      documentId: documentId,
+    );
+  }
+
+  Future<List<models.Document>> listSalaryCarryOverLogs({
+    List<String>? queries,
+    bool useCache = true,
+  }) async {
+    await _ensureInitialized();
+    return _listAllDocumentsInternal(
+      collectionId: AppwriteConfig.salaryCarryOverLogsCollectionId,
+      queries: queries ?? const [],
+      useCache: useCache,
+    );
+  }
+
   /// اختبار اتصال سريع (قراءة فقط)
   Future<bool> quickConnectionTest() async {
     try {

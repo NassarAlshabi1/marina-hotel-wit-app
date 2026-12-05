@@ -7,20 +7,17 @@
 //
 // Currently delegates to AppwriteSyncManager for all operations.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/foundation.dart';
 
 import '../appwrite_config.dart';
 import '../appwrite_error_handler.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
 import '../appwrite_sync_utils.dart';
-import '../crashlytics_service.dart';
 import '../../utils/debug_log.dart';
-import '../../utils/id.dart';
-import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../daos/ancestor_cache_dao.dart';
 import '../daos/outbox_dao.dart';
@@ -28,7 +25,6 @@ import '../device_identity.dart';
 import '../local_db.dart';
 import 'payload_mapper.dart';
 import 'package:appwrite/appwrite.dart';
-import '../appwrite_sync_manager.dart';
 import 'package:drift/drift.dart' as drift;
 
 /// Push Engine — handles pushing outbox entries to Appwrite.
@@ -36,7 +32,7 @@ class PushEngine {
   PushEngine._();
   static final PushEngine instance = PushEngine._();
 
-  AppwriteSyncManager? _manager;
+  dynamic _manager;
 
   // ── Dependencies (injected during bind) ───────────────────────────────
   AppwriteService? _appwriteService;
@@ -64,7 +60,7 @@ class PushEngine {
   String? get deviceLocalUuid => _deviceLocalUuid;
 
   /// Initialize with the main sync manager (called during bootstrap).
-  void bind(AppwriteSyncManager manager) {
+  void bind(dynamic manager) {
     _manager = manager;
   }
 
@@ -90,7 +86,7 @@ class PushEngine {
   }
 
   // ── Accessors ─────────────────────────────────────────────────────────
-  AppwriteSyncManager? get manager => _manager;
+  dynamic get manager => _manager;
   AppwriteService? get appwriteService => _appwriteService;
   AppwriteLogger? get logger => _logger;
   AppDatabase? get database => _database;
@@ -106,22 +102,9 @@ class PushEngine {
       dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
       return -1;
     }
-    return _manager!.pushLocalChanges(
+    return await (_manager!.pushLocalChanges(
       retryProcessingImmediately: retryProcessingImmediately,
-    );
-  }
-
-  /// Push all entities from outbox (internal full push).
-  /// Delegates to AppwriteSyncManager until full migration.
-  Future<int> pushAllEntities({
-    bool retryProcessingImmediately = false,
-  }) async {
-    if (_manager == null) {
-      dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
-      return 0;
-    }
-    // Access via reflection-like delegation — manager exposes this
-    return 0; // Placeholder until full migration
+    ) as Future<int>);
   }
 
   /// Push all local data to Appwrite (used by backup).
@@ -130,7 +113,7 @@ class PushEngine {
       dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
       return {};
     }
-    return _manager!.pushAllLocalData();
+    return await (_manager!.pushAllLocalData() as Future<Map<String, int>>);
   }
 
   /// Run initial seed if needed (first-time data push).
@@ -154,7 +137,7 @@ class PushEngine {
       return -1;
     }
     // Delegate to manager until full migration
-    return _manager!.pushLocalChanges();
+    return await (_manager!.pushLocalChanges() as Future<int>);
   }
 
   /// Check if there are pending outbox entries.
@@ -261,7 +244,7 @@ class PushEngine {
                 t.entity.equals(entityName) &
                 t.localUuid.equals(localUuid) &
                 t.processingStatus.isIn(const ['pending', 'failed'])))
-          .write(OutboxCompanion(processingStatus: const drift.Value('superseded_by_cloud')));
+          .write(const OutboxCompanion(processingStatus: drift.Value('superseded_by_cloud')));
       if (marked > 0) {
         _logger?.info(
           '🏷️ superseded $marked outbox ops for $entityName/$localUuid',
@@ -534,9 +517,9 @@ class PushEngine {
   }) async {
     if (_manager != null) {
       // Delegate to manager until full migration
-      return await _manager!.pushLocalChanges(
+      return await (_manager!.pushLocalChanges(
         retryProcessingImmediately: retryProcessingImmediately,
-      );
+      ) as Future<int>);
     }
 
     if (_database == null || _outboxDao == null || _appwriteService == null) {
@@ -584,12 +567,12 @@ class PushEngine {
 
     while (!abortPush) {
       final entries = await _outboxDao!.takeBatch(
-        batchSize: _adaptiveBatchSize.toInt().clamp(minBatchSize, maxBatchSize),
+         _adaptiveBatchSize.toInt().clamp(minBatchSize, maxBatchSize),
       );
       if (entries.isEmpty) break;
 
       for (final entry in entries) {
-        final entryTimeout = const Duration(minutes: 2);
+        const entryTimeout = Duration(minutes: 2);
         try {
           final success = await _processOutboxEntry(entry).timeout(entryTimeout);
           if (success) {
@@ -734,7 +717,7 @@ class PushEngine {
   }
 
   /// Get room by local UUID.
-  Future<dynamic> _getRoomByLocalUuid(String localUuid) async {
+  Future<Room?> _getRoomByLocalUuid(String localUuid) async {
     if (_database == null) return null;
     final rows = await (_database!.select(_database!.rooms)
           ..where((t) => t.localUuid.equals(localUuid))
@@ -744,7 +727,7 @@ class PushEngine {
   }
 
   /// Get booking by local UUID.
-  Future<dynamic> _getBookingByLocalUuid(String localUuid) async {
+  Future<Booking?> _getBookingByLocalUuid(String localUuid) async {
     if (_database == null) return null;
     final rows = await (_database!.select(_database!.bookings)
           ..where((t) => t.localUuid.equals(localUuid))
@@ -757,7 +740,7 @@ class PushEngine {
   Future<bool> _processRoomEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'rooms',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteRoom(entry.localUuid),
@@ -765,7 +748,7 @@ class PushEngine {
     }
     final room = await _getRoomByLocalUuid(entry.localUuid);
     if (room == null) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'rooms',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteRoom(entry.localUuid),
@@ -800,7 +783,7 @@ class PushEngine {
   Future<bool> _processBookingEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'bookings',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBooking(entry.localUuid),
@@ -808,7 +791,7 @@ class PushEngine {
     }
     final booking = await _getBookingByLocalUuid(entry.localUuid);
     if (booking == null) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'bookings',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBooking(entry.localUuid),
@@ -843,7 +826,7 @@ class PushEngine {
   Future<bool> _processExpenseEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'expenses',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteExpense(entry.localUuid),
@@ -854,7 +837,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (expenseRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'expenses',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteExpense(entry.localUuid),
@@ -890,7 +873,7 @@ class PushEngine {
   Future<bool> _processPaymentEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'payments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePayment(entry.localUuid),
@@ -901,7 +884,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (paymentRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'payments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePayment(entry.localUuid),
@@ -937,7 +920,7 @@ class PushEngine {
   Future<bool> _processDebtEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'debts',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteDebt(entry.localUuid),
@@ -948,7 +931,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (debtRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'debts',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteDebt(entry.localUuid),
@@ -984,7 +967,7 @@ class PushEngine {
   Future<bool> _processEmployeeEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'employees',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteEmployee(entry.localUuid),
@@ -995,7 +978,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (employeeRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'employees',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteEmployee(entry.localUuid),
@@ -1031,7 +1014,7 @@ class PushEngine {
   Future<bool> _processGuestInfoEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'guest_infos',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteGuestInfo(entry.localUuid),
@@ -1042,7 +1025,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (guestInfoRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'guest_infos',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteGuestInfo(entry.localUuid),
@@ -1078,7 +1061,7 @@ class PushEngine {
   Future<bool> _processSalaryWithdrawalEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_withdrawals',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryWithdrawal(entry.localUuid),
@@ -1089,7 +1072,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (withdrawalRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_withdrawals',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryWithdrawal(entry.localUuid),
@@ -1125,7 +1108,7 @@ class PushEngine {
   Future<bool> _processSalaryCarryOverLogEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_carry_over_logs',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryCarryOverLog(entry.localUuid),
@@ -1136,7 +1119,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (logRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_carry_over_logs',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryCarryOverLog(entry.localUuid),
@@ -1172,7 +1155,7 @@ class PushEngine {
   Future<bool> _processBookingPriceAdjustmentEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_price_adjustments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingPriceAdjustment(entry.localUuid),
@@ -1183,7 +1166,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (adjRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_price_adjustments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingPriceAdjustment(entry.localUuid),
@@ -1219,7 +1202,7 @@ class PushEngine {
   Future<bool> _processShiftNoteEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'shift_notes',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteShiftNote(entry.localUuid),
@@ -1230,7 +1213,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (noteRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'shift_notes',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteShiftNote(entry.localUuid),
@@ -1266,7 +1249,7 @@ class PushEngine {
   Future<bool> _processBlacklistEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'blacklist',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBlacklist(entry.localUuid),
@@ -1277,7 +1260,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (blRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'blacklist',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBlacklist(entry.localUuid),
@@ -1313,7 +1296,7 @@ class PushEngine {
   Future<bool> _processBookingNoteEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_notes',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingNote(entry.localUuid),
@@ -1324,7 +1307,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (noteRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_notes',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingNote(entry.localUuid),
@@ -1360,7 +1343,7 @@ class PushEngine {
   Future<bool> _processBookingNightEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_nights',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingNight(entry.localUuid),
@@ -1371,7 +1354,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (nightRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'booking_nights',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteBookingNight(entry.localUuid),
@@ -1407,7 +1390,7 @@ class PushEngine {
   Future<bool> _processCashTransactionEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'cash_transactions',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteCashTransaction(entry.localUuid),
@@ -1418,7 +1401,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (txRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'cash_transactions',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteCashTransaction(entry.localUuid),
@@ -1454,7 +1437,7 @@ class PushEngine {
   Future<bool> _processSalaryCycleEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_cycles',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryCycle(entry.localUuid),
@@ -1465,7 +1448,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (cycleRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_cycles',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryCycle(entry.localUuid),
@@ -1501,7 +1484,7 @@ class PushEngine {
   Future<bool> _processSalaryPaymentEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_payments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryPayment(entry.localUuid),
@@ -1512,7 +1495,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (paymentRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'salary_payments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteSalaryPayment(entry.localUuid),
@@ -1548,7 +1531,7 @@ class PushEngine {
   Future<bool> _processPriceAdjustmentEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'price_adjustments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePriceAdjustment(entry.localUuid),
@@ -1559,7 +1542,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (adjRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'price_adjustments',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePriceAdjustment(entry.localUuid),
@@ -1595,7 +1578,7 @@ class PushEngine {
   Future<bool> _processPaymentVoidEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'payment_voids',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePaymentVoid(entry.localUuid),
@@ -1606,7 +1589,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (voidRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'payment_voids',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deletePaymentVoid(entry.localUuid),
@@ -1642,7 +1625,7 @@ class PushEngine {
   Future<bool> _processAuditLogEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'audit_logs',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteAuditLog(entry.localUuid),
@@ -1653,7 +1636,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (logRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'audit_logs',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteAuditLog(entry.localUuid),
@@ -1690,7 +1673,7 @@ class PushEngine {
   Future<bool> _processAppUserEntry(OutboxData entry) async {
     if (_appwriteService == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'app_users',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteDocument(
@@ -1732,7 +1715,7 @@ class PushEngine {
   Future<bool> _processInventoryItemEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'inventory_items',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteInventoryItem(entry.localUuid),
@@ -1743,7 +1726,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (itemRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'inventory_items',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteInventoryItem(entry.localUuid),
@@ -1779,7 +1762,7 @@ class PushEngine {
   Future<bool> _processInventoryTransactionEntry(OutboxData entry) async {
     if (_appwriteService == null || _database == null) return false;
     if (entry.op == 'delete') {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'inventory_transactions',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteInventoryTransaction(entry.localUuid),
@@ -1790,7 +1773,7 @@ class PushEngine {
           ..limit(1))
         .get();
     if (txRows.isEmpty) {
-      return await _handleDeleteOp(
+      return _handleDeleteOp(
         entity: 'inventory_transactions',
         entry: entry,
         hardDeleteFallback: () => _appwriteService!.deleteInventoryTransaction(entry.localUuid),
@@ -1938,6 +1921,6 @@ class PushEngine {
       'forbidden',
     ];
     final lowerError = errorMessage.toLowerCase();
-    return permanentPatterns.any((pattern) => lowerError.contains(pattern));
+    return permanentPatterns.any(lowerError.contains);
   }
 }

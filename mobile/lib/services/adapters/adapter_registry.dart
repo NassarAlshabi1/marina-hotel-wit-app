@@ -193,6 +193,8 @@ class AdapterRegistry {
   /// قانوني لـ late final، وهو أقدم من أي استخدام للمخزن.
   late final BaseRepository<BookingNight, BookingNightsCompanion> nights;
   final BaseRepository<Booking, BookingsCompanion> bookings;
+  BaseRepository<dynamic, dynamic> get bookingNights => nights;
+  BaseRepository<dynamic, dynamic> get blacklist => throw UnsupportedError('Blacklist adapter is not registered');
   final BaseRepository<Payment, PaymentsCompanion> payments;
   final BaseRepository<Expense, ExpensesCompanion> expenses;
   final BaseRepository<Debt, DebtsCompanion> debts;

@@ -9,19 +9,16 @@ import 'dart:async';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart'
     show AppwriteService;
-import '../../utils/debug_log.dart';
-import '../../utils/time.dart';
 import '../daos/outbox_dao.dart'
     show OutboxData, OutboxCompanion, OutboxDao;
 import '../local_db.dart';
-import 'package:drift/drift.dart' as drift;
 
 /// Outbox Manager — handles outbox queue, stuck recovery, cleanup.
 class OutboxManager {
   OutboxManager._();
   static final OutboxManager instance = OutboxManager._();
 
-  AppwriteSyncManager? _manager;
+  dynamic _manager;
 
   // ── Dependencies ──────────────────────────────────────────────────────
   AppwriteService? _appwriteService;
@@ -30,7 +27,7 @@ class OutboxManager {
   OutboxDao? _outboxDao;
 
   /// Initialize with the main sync manager.
-  void bind(AppwriteSyncManager manager) {
+  void bind(dynamic manager) {
     _manager = manager;
   }
 
@@ -54,9 +51,9 @@ class OutboxManager {
     bool retryProcessingImmediately = false,
   }) async {
     if (_manager != null) {
-      return await _manager!.pushLocalChanges(
+      return await (_manager!.pushLocalChanges(
         retryProcessingImmediately: retryProcessingImmediately,
-      );
+      ) as Future<int>);
     }
     return 0;
   }
@@ -82,7 +79,7 @@ class OutboxManager {
   /// Get count of undelivered entries.
   Future<int> countUndelivered() async {
     if (_outboxDao != null) {
-      return await _outboxDao!.countUndeliveredToPrimary();
+      return _outboxDao!.countUndeliveredToPrimary();
     }
     return 0;
   }
@@ -135,7 +132,7 @@ class OutboxManager {
     required int batchSize,
   }) async {
     if (_outboxDao != null) {
-      return await _outboxDao!.takeBatch(batchSize: batchSize);
+      return _outboxDao!.takeBatch(batchSize);
     }
     return [];
   }

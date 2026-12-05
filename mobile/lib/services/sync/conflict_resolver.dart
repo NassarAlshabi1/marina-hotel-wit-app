@@ -4,21 +4,14 @@
 //
 // Phase 4 Step 3: Extract ConflictResolver from AppwriteSyncManager.
 
-import 'dart:convert';
 
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
-import '../appwrite_sync_utils.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/time.dart';
+import '../adapters/adapter_registry.dart';
 import '../daos/outbox_dao.dart';
-import '../device_identity.dart';
 import '../local_db.dart';
-import '../sync_enums.dart';
 import '../vector_clock_service.dart' show VectorClock;
 import 'payload_mapper.dart';
-import 'package:appwrite/appwrite.dart';
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
 
 /// Conflict Resolver — handles vector clock, 3-way merge, conflict detection/resolution.
@@ -26,7 +19,7 @@ class ConflictResolver {
   ConflictResolver._();
   static final ConflictResolver instance = ConflictResolver._();
 
-  AppwriteSyncManager? _manager;
+  dynamic _manager;
 
   // ── Dependencies ──────────────────────────────────────────────────────
   AppwriteService? _appwriteService;
@@ -49,7 +42,7 @@ class ConflictResolver {
   String? get deviceLocalUuid => _deviceLocalUuid;
 
   /// Initialize with the main sync manager.
-  void bind(AppwriteSyncManager manager) {
+  void bind(dynamic manager) {
     _manager = manager;
   }
 
@@ -83,9 +76,9 @@ class ConflictResolver {
   }) async {
     if (_manager != null) {
       // Delegate to manager until full migration
-      return ConflictResolutionResult(shouldApplyRemote: true);
+      return const ConflictResolutionResult(shouldApplyRemote: true);
     }
-    return ConflictResolutionResult(shouldApplyRemote: true);
+    return const ConflictResolutionResult(shouldApplyRemote: true);
   }
 
   /// Enqueue merged result for cloud push.

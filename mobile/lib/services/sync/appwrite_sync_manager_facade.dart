@@ -6,25 +6,20 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
 import '../crashlytics_service.dart';
-import '../../utils/app_logger.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/time.dart'
-    show Time;
 import '../daos/outbox_dao.dart';
 import '../daos/ancestor_cache_dao.dart';
 import '../local_db.dart';
-import '../repositories/bookings_repository.dart';
-import '../repositories/rooms_repository.dart'
+import '../../repositories/bookings_repository.dart';
+import '../../repositories/rooms_repository.dart'
     show RoomsRepository;
 import '../sync_constants.dart';
 import '../sync_enums.dart';
-import '../sync_guard.dart';
+import 'outbox_pull_policy.dart' show OutboxPullPolicy;
 import 'conflict_resolver.dart';
 import 'device_registrar.dart';
 import 'outbox_manager.dart'
@@ -64,13 +59,13 @@ class AppwriteSyncManager {
   bool _isInitialized = false;
   Future<void>? _initializationFuture;
   Future<void>? _initialSeedFuture;
-  double _adaptiveBatchSize = 20;
+  final double _adaptiveBatchSize = 20;
   StreamSubscription<void>? _outboxSubscription;
-  Duration _debounceWindow = SyncConstants.outboxDebounceWindow;
+  final Duration _debounceWindow = SyncConstants.outboxDebounceWindow;
   SyncStatus _currentStatus = SyncStatus.idle;
   DateTime? _lastSyncTime;
 
-  int _lastPullRecords = 0;
+  final int _lastPullRecords = 0;
   DateTime? _lastPullAt;
   String? _currentDeviceId;
   String? _deviceLocalUuid;
@@ -346,7 +341,7 @@ class AppwriteSyncManager {
       logger.error('Sync failed', error: e, stackTrace: stackTrace, tag: 'SYNC');
       await CrashlyticsService.instance.recordSyncError(
         operation: 'sync',
-        error: errorMessage!,
+        error: errorMessage,
         stackTrace: stackTrace,
       );
       return SyncResult(
@@ -362,19 +357,19 @@ class AppwriteSyncManager {
   Future<int> pushLocalChanges({
     bool retryProcessingImmediately = false,
   }) async {
-    return await _pushEngine.pushLocalChanges(
+    return _pushEngine.pushLocalChanges(
       retryProcessingImmediately: retryProcessingImmediately,
     );
   }
 
   /// Pull remote changes only.
   Future<bool> pullRemoteChanges() async {
-    return await _pullEngine.pullRemoteChanges();
+    return _pullEngine.pullRemoteChanges();
   }
 
   /// Pull on foreground if due.
   Future<bool> pullOnForegroundIfDue() async {
-    return await _pullEngine.pullOnForegroundIfDue();
+    return _pullEngine.pullOnForegroundIfDue();
   }
 
   /// Register device.
@@ -383,7 +378,7 @@ class AppwriteSyncManager {
     String? deviceModel,
     String? osVersion,
   }) async {
-    return await _deviceRegistrar.registerDevice(
+    return _deviceRegistrar.registerDevice(
       deviceName: deviceName,
       deviceModel: deviceModel,
       osVersion: osVersion,
@@ -414,7 +409,7 @@ class AppwriteSyncManager {
 
   /// Push all local data to Appwrite (used by backup).
   Future<Map<String, int>> pushAllLocalData() async {
-    return await _pushEngine.pushAllLocalData();
+    return _pushEngine.pushAllLocalData();
   }
 
   /// Dispose resources.
