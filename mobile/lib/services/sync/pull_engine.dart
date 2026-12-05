@@ -31,6 +31,7 @@ import '../booking_derived_fields_service.dart';
 import '../sync_core/pending_links_service.dart';
 import '../../utils/status_utils.dart';
 import 'payload_mapper.dart';
+import 'conflict_resolver.dart';
 import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
 
@@ -49,6 +50,7 @@ class PullEngine {
   PayloadMapper? _payloadMapper;
   AdapterRegistry? _adapterRegistry;
   AncestorCacheDao? _ancestorCacheDao;
+  final ConflictResolver _conflictResolver = ConflictResolver.instance;
   PendingLinksService? _pendingLinks;
   BookingsRepository? _bookingsRepository;
   RoomsRepository? _roomsRepository;
@@ -93,6 +95,13 @@ class PullEngine {
     _payloadMapper = payloadMapper ?? _payloadMapper;
     _adapterRegistry = adapterRegistry ?? _adapterRegistry;
     _ancestorCacheDao = ancestorCacheDao ?? _ancestorCacheDao;
+    _conflictResolver.injectDependencies(
+      appwriteService: _appwriteService,
+      logger: _logger,
+      database: _database,
+      outboxDao: _outboxDao,
+      ancestorCacheDao: _ancestorCacheDao,
+    );
     _bookingsRepository = bookingsRepository ?? _bookingsRepository;
     _roomsRepository = roomsRepository ?? _roomsRepository;
   }
@@ -2406,8 +2415,17 @@ class PullEngine {
     required String localUuid,
     dynamic localData,
   }) async {
-    // Simplified - delegate to ConflictResolver or implement full logic
-    return const RemoteNewerResult(shouldApplyRemote: true);
+    final result = await _conflictResolver.checkAndResolveConflict(
+      entity: entityName,
+      localUuid: localUuid,
+      remoteData: remoteData,
+      localData: localData,
+    );
+    return RemoteNewerResult(
+      shouldApplyRemote: result.shouldApplyRemote,
+      mergedData: result.mergedData,
+      pushedToRemote: result.pushedToRemote,
+    );
   }
 
   /// Collapse duplicate remote documents.
@@ -2504,8 +2522,14 @@ class PullEngine {
 
 /// Remote newer result.
 class RemoteNewerResult {
-  const RemoteNewerResult({required this.shouldApplyRemote});
+  const RemoteNewerResult({
+    required this.shouldApplyRemote,
+    this.mergedData,
+    this.pushedToRemote = false,
+  });
   final bool shouldApplyRemote;
+  final Map<String, dynamic>? mergedData;
+  final bool pushedToRemote;
 }
 
 /// Internal pull task definition.

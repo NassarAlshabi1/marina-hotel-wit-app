@@ -8,9 +8,14 @@
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
 import '../adapters/adapter_registry.dart';
+import '../daos/ancestor_cache_dao.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
-import '../vector_clock_service.dart' show VectorClock;
+import '../vector_clock_service.dart'
+    show VectorClock, VectorClockComparator, VectorClockComparison;
+import '../sync_core/smart_conflict_resolver.dart'
+    show ResolutionStrategy, SmartConflictResolver;
+import '../../utils/time.dart' show Time;
 import 'payload_mapper.dart';
 import 'package:drift/drift.dart' as drift;
 
@@ -26,6 +31,7 @@ class ConflictResolver {
   AppwriteLogger? _logger;
   AppDatabase? _database;
   OutboxDao? _outboxDao;
+  AncestorCacheDao? _ancestorCacheDao;
   PayloadMapper? _payloadMapper;
   AdapterRegistry? _adapterRegistry;
   VectorClock? _vectorClock;
@@ -52,6 +58,7 @@ class ConflictResolver {
     AppwriteLogger? logger,
     AppDatabase? database,
     OutboxDao? outboxDao,
+    AncestorCacheDao? ancestorCacheDao,
     PayloadMapper? payloadMapper,
     AdapterRegistry? adapterRegistry,
     VectorClock? vectorClock,
@@ -60,6 +67,7 @@ class ConflictResolver {
     _logger = logger ?? _logger;
     _database = database ?? _database;
     _outboxDao = outboxDao ?? _outboxDao;
+    _ancestorCacheDao = ancestorCacheDao ?? _ancestorCacheDao;
     _payloadMapper = payloadMapper ?? _payloadMapper;
     _adapterRegistry = adapterRegistry ?? _adapterRegistry;
     _vectorClock = vectorClock ?? _vectorClock;
@@ -74,11 +82,116 @@ class ConflictResolver {
     required Map<String, dynamic> remoteData,
     required Map<String, dynamic>? localData,
   }) async {
-    if (_manager != null) {
-      // Delegate to manager until full migration
+    final localDeletedAt = _asInt(localData?['deletedAt']) ??
+        _asInt(localData?['deleted_at']);
+    final remoteDeletedAt =
+        _asInt(remoteData['deletedAt']) ?? _asInt(remoteData['deleted_at']);
+
+    // Tombstones are durable: never resurrect a locally active record.
+    if (localDeletedAt != null) {
+      return ConflictResolutionResult(shouldApplyRemote: remoteDeletedAt != null);
+    }
+    if (remoteDeletedAt != null && remoteDeletedAt > 0) {
       return const ConflictResolutionResult(shouldApplyRemote: true);
     }
-    return const ConflictResolutionResult(shouldApplyRemote: true);
+    if (localData == null || localUuid.isEmpty) {
+      return const ConflictResolutionResult(shouldApplyRemote: true);
+    }
+
+    final remoteTs = _timestamp(remoteData);
+    final localTs = _timestamp(localData);
+    if (remoteTs == null) {
+      return const ConflictResolutionResult(shouldApplyRemote: true);
+    }
+
+    final localVc = VectorClock.fromString(
+      (localData['vectorClock'] ?? localData['vector_clock'] ?? '{}').toString(),
+    );
+    final remoteVc = VectorClock.fromString(
+      (remoteData['vectorClock'] ?? remoteData['vector_clock'] ?? '{}').toString(),
+    );
+
+    // Legacy records without both clocks use deterministic LWW fallback.
+    if (localVc.isEmpty || remoteVc.isEmpty) {
+      final remoteDevice = remoteData['deviceId']?.toString() ?? '';
+      final localDevice =
+          localData['deviceId']?.toString() ?? _currentDeviceId ?? '';
+      return ConflictResolutionResult(
+        shouldApplyRemote: remoteTs > (localTs ?? 0) ||
+            (remoteTs == (localTs ?? 0) &&
+                remoteDevice.compareTo(localDevice) < 0),
+      );
+    }
+
+    switch (VectorClockComparator.compare(localVc, remoteVc)) {
+      case VectorClockComparison.equal:
+        return ConflictResolutionResult(
+          shouldApplyRemote: !_sameContent(localData, remoteData),
+        );
+      case VectorClockComparison.remoteNewer:
+        return const ConflictResolutionResult(shouldApplyRemote: true);
+      case VectorClockComparison.localNewer:
+        return const ConflictResolutionResult(shouldApplyRemote: false);
+      case VectorClockComparison.concurrent:
+        final ancestor = await _ancestorCacheDao?.getAncestor(entity, localUuid);
+        final resolved = SmartConflictResolver.resolve(
+          entity: entity,
+          localData: localData,
+          remoteData: remoteData,
+          commonAncestor: ancestor,
+        );
+        if (resolved.strategy == ResolutionStrategy.localWins) {
+          return const ConflictResolutionResult(shouldApplyRemote: false);
+        }
+
+        // PullEngine applies the same mutable map, so the merged payload is
+        // written locally instead of the stale remote copy.
+        remoteData
+          ..clear()
+          ..addAll(resolved.mergedData);
+
+        if (resolved.pushedToRemote && _outboxDao != null) {
+          await _outboxDao!.merge(
+            entity: entity,
+            op: 'update',
+            localUuid: localUuid,
+            payload: resolved.mergedData,
+            clientTs: Time.nowEpoch(),
+            serverId: _asInt(resolved.mergedData['serverId']) ??
+                _asInt(resolved.mergedData['id']),
+            source: 'local',
+          );
+        }
+        return ConflictResolutionResult(
+          shouldApplyRemote: true,
+          mergedData: resolved.mergedData,
+          pushedToRemote: resolved.pushedToRemote,
+        );
+    }
+  }
+
+  int? _timestamp(Map<String, dynamic> data) =>
+      _asInt(data['lastModified']) ??
+      _asInt(data['last_modified']) ??
+      _asInt(data['lastModifiedEpoch']);
+
+  int? _asInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  bool _sameContent(Map<String, dynamic> local, Map<String, dynamic> remote) {
+    const ignored = {
+      r'$id', r'$createdAt', r'$updatedAt', 'lastModified', 'last_modified',
+      'lastModifiedEpoch', 'version', 'vectorClock', 'vector_clock',
+    };
+    final keys = {...local.keys, ...remote.keys}
+        .where((key) => !ignored.contains(key));
+    for (final key in keys) {
+      if (local[key].toString() != remote[key].toString()) return false;
+    }
+    return true;
   }
 
   /// Enqueue merged result for cloud push.

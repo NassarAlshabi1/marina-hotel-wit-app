@@ -10,6 +10,7 @@
 //  - 3-way merge على مستوى الحقل يحافظ على الحقول غير المتعارضة محلياً.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marina_hotel_mobile/services/sync/conflict_resolver.dart';
 import 'package:marina_hotel_mobile/services/sync_core/conflict_detector.dart';
 import 'package:marina_hotel_mobile/services/sync_core/smart_conflict_resolver.dart';
 
@@ -162,6 +163,38 @@ void main() {
       expect(result.mergedData['guest'], equals('ahmed'));
       // price متعارض → يُحسم عبر tie-break deviceId (device-A < device-B) → محلي.
       expect(result.mergedData['price'], equals(500));
+    });
+  });
+
+  group('ConflictResolver integration with Vector Clock', () {
+    test('يحسم التعارض المتزامن تلقائياً ويعيد payload مدمجاً', () async {
+      final local = <String, dynamic>{
+        'localUuid': 'payment-vc-test',
+        'amount': 100,
+        'lastModified': 100,
+        'deviceId': 'device-A',
+        'vectorClock': '{"device-A":1}',
+      };
+      final remote = <String, dynamic>{
+        'localUuid': 'payment-vc-test',
+        'amount': 200,
+        'lastModified': 200,
+        'deviceId': 'device-B',
+        'vectorClock': '{"device-B":1}',
+      };
+
+      final result = await ConflictResolver.instance.checkAndResolveConflict(
+        entity: 'payments',
+        localUuid: 'payment-vc-test',
+        remoteData: remote,
+        localData: local,
+      );
+
+      expect(result.shouldApplyRemote, isTrue);
+      expect(result.mergedData, isNotNull);
+      expect(remote['amount'], equals(200));
+      expect(remote['vectorClock'], contains('device-A'));
+      expect(remote['vectorClock'], contains('device-B'));
     });
   });
 }

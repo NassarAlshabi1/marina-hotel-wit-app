@@ -122,6 +122,7 @@ class AppwriteSyncManager {
         logger: logger,
         database: database,
         outboxDao: outboxDao,
+        ancestorCacheDao: ancestorCacheDao,
         payloadMapper: _payloadMapper,
       );
       _conflictResolver.injectDependencies(
@@ -129,6 +130,7 @@ class AppwriteSyncManager {
         logger: logger,
         database: database,
         outboxDao: outboxDao,
+        ancestorCacheDao: ancestorCacheDao,
         payloadMapper: _payloadMapper,
       );
       _outboxManager.injectDependencies(
