@@ -4,6 +4,11 @@ import '../services/alarm_backup.dart';
 import '../services/appwrite_logger.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/auth_local_store.dart';
+import '../services/sync/push_engine.dart';
+import '../services/sync/pull_engine.dart';
+import '../services/sync/conflict_resolver.dart';
+import '../services/sync/outbox_manager.dart';
+import '../services/sync/device_registrar.dart';
 import '../services/booking_derived_fields_service.dart';
 import '../services/booking_price_adjustment_service.dart';
 import '../services/conflict_manager.dart';
@@ -109,13 +114,11 @@ final secondaryBackupServiceProvider = Provider<SecondaryBackupService>((ref) {
 });
 
 final appwriteSyncManagerProvider2 = Provider<AppwriteSyncManager>((ref) {
-  final service = ref.read(appwriteServiceProvider);
-  final database = ref.read(databaseProvider);
-  final manager = AppwriteSyncManager(
-    appwriteService: service,
-    database: database,
-  );
-  ref.onDispose(manager.dispose);
+  final manager = ref.watch(appwriteSyncManagerProvider);
+  PushEngine.instance.bind(manager);
+  PullEngine.instance.bind(manager);
+  ConflictResolver.instance.bind(manager);
+  OutboxManager.instance.bind(manager);
   return manager;
 });
 
@@ -150,4 +153,29 @@ final whatsappSettingsSyncProvider = Provider<WhatsAppSettingsSync>((ref) {
 
 final localBackupServiceProvider = Provider<LocalBackupService>((ref) {
   return LocalBackupService();
+});
+
+// ============ Sync Engine Providers ============
+
+final pushEngineProvider = Provider<PushEngine>((ref) {
+  return PushEngine.instance;
+});
+
+final pullEngineProvider = Provider<PullEngine>((ref) {
+  return PullEngine.instance;
+});
+
+final conflictResolverProvider = Provider<ConflictResolver>((ref) {
+  return ConflictResolver.instance;
+});
+
+final outboxManagerProvider = Provider<OutboxManager>((ref) {
+  return OutboxManager.instance;
+});
+
+final deviceRegistrarProvider = Provider<DeviceRegistrar>((ref) {
+  return DeviceRegistrar(
+    appwriteService: ref.read(appwriteServiceProvider),
+    logger: ref.read(appwriteLoggerProvider),
+  );
 });
