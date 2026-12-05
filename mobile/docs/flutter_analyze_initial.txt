@@ -1,0 +1,16 @@
+Running build hooks...Running build hooks...Analyzing mobile...                                             
+
+   info • The member 'enqueueMergedForCloudPush' overrides an inherited member but isn't annotated with '@override'. Try adding the '@override' annotation • lib/services/appwrite_sync_manager.dart:2022:16 • annotate_overrides
+   info • The member 'supersedeConflictingOutboxOps' overrides an inherited member but isn't annotated with '@override'. Try adding the '@override' annotation • lib/services/appwrite_sync_manager.dart:2210:16 • annotate_overrides
+   info • The member 'pushLocalChanges' overrides an inherited member but isn't annotated with '@override'. Try adding the '@override' annotation • lib/services/appwrite_sync_manager.dart:7144:15 • annotate_overrides
+   info • The member 'pullRemoteChanges' overrides an inherited member but isn't annotated with '@override'. Try adding the '@override' annotation • lib/services/appwrite_sync_manager.dart:7622:16 • annotate_overrides
+   info • The member 'pushAllLocalData' overrides an inherited member but isn't annotated with '@override'. Try adding the '@override' annotation • lib/services/appwrite_sync_manager.dart:7834:28 • annotate_overrides
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/outbox_manager.dart:55:14 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/pull_engine.dart:114:14 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/pull_engine.dart:2423:39 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/push_engine.dart:107:12 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/push_engine.dart:118:12 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/push_engine.dart:142:12 • unnecessary_cast
+warning • Unnecessary cast. Try removing the cast • lib/services/sync/push_engine.dart:526:14 • unnecessary_cast
+
+12 issues found. (ran in 59.2s)

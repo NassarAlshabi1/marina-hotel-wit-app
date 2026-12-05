@@ -106,7 +106,7 @@ class PushEngine {
     }
     return _manager!.pushLocalChanges(
       retryProcessingImmediately: retryProcessingImmediately,
-    ) as Future<int>;
+    );
   }
 
   /// Push all local data to Appwrite (used by backup).
@@ -115,7 +115,7 @@ class PushEngine {
       dlog(() => '⚠️ PushEngine: not bound to AppwriteSyncManager');
       return {};
     }
-    return _manager!.pushAllLocalData() as Future<Map<String, int>>;
+    return _manager!.pushAllLocalData();
   }
 
   /// Run initial seed if needed (first-time data push).
@@ -139,7 +139,7 @@ class PushEngine {
       return -1;
     }
     // Delegate to manager until full migration
-    return _manager!.pushLocalChanges() as Future<int>;
+    return _manager!.pushLocalChanges();
   }
 
   /// Check if there are pending outbox entries.
@@ -525,7 +525,7 @@ class PushEngine {
       // Delegate to manager until full migration
       return _manager!.pushLocalChanges(
         retryProcessingImmediately: retryProcessingImmediately,
-      ) as Future<int>;
+      );
     }
 
     if (_database == null || _outboxDao == null || _appwriteService == null) {

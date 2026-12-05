@@ -111,7 +111,7 @@ class PullEngine {
   /// Pull remote changes from Appwrite.
   Future<bool> pullRemoteChanges() async {
     if (_manager != null) {
-      return _manager!.pullRemoteChanges() as Future<bool>;
+      return _manager!.pullRemoteChanges();
     }
     final outcome = await _pullRemoteChangesDetailed();
     return outcome.recordsPulled > 0;
@@ -2420,7 +2420,7 @@ class PullEngine {
       localUuid: localUuid,
       remoteData: remoteData,
       localData: localData is Map
-          ? Map<String, dynamic>.from(localData as Map)
+          ? Map<String, dynamic>.from(localData)
           : null,
     );
     return RemoteNewerResult(

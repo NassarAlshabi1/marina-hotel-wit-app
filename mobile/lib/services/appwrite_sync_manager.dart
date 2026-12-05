@@ -2019,6 +2019,7 @@ class AppwriteSyncManager implements SyncManagerPort {
   /// 2. إذا كان هناك إدخال outbox سابق للكيان نفسه، استبداله بالإصدار المدمج
   ///    يمنع إرسال نسخة قديمة بعدها.
   /// 3. دمج إدخال 'delete' موجود لا يُبدّل إلى 'update' (حماية P0-3).
+  @override
   Future<void> enqueueMergedForCloudPush({
     required String entity,
     required String localUuid,
@@ -2207,6 +2208,7 @@ class AppwriteSyncManager implements SyncManagerPort {
   /// هذا السجل فقط (entity + localUuid) — لا تُمس عمليات سجلات أخرى أو
   /// عمليات غير متعارضة؛ الحالة تبقى أثراً تشخيصياً غير قابل لإعادة
   /// الإرسال (takeBatch يلتقط pending/failed فقط).
+  @override
   Future<void> supersedeConflictingOutboxOps(
     String? entityName,
     String? localUuid,
@@ -7141,6 +7143,7 @@ class AppwriteSyncManager implements SyncManagerPort {
   /// ✅ P1-3 fix: يُرجع عدد السجلات المدفوعة فعلياً بدل bool
   /// ✅ P1-3 موسّع: يُرجع `-1` عند الفشل الحقيقي (فشل `sync()` أو استثناء)
   /// حتى لا يعرض النداء «نجاح» كاذماً عند بقاء Outbox ممتلئاً.
+  @override
   Future<int> pushLocalChanges({
     bool retryProcessingImmediately = false,
   }) async {
@@ -7619,6 +7622,7 @@ class AppwriteSyncManager implements SyncManagerPort {
 
   /// سحب التغييرات من Appwrite. يبقى معنى الإرجاع متوافقاً: true عند تطبيق
   /// سجل واحد أو أكثر، وfalse عند عدم وجود تغييرات أو عند عدم بدء السحب.
+  @override
   Future<bool> pullRemoteChanges() async {
     final outcome = await _pullRemoteChangesDetailed();
     return outcome.recordsPulled > 0;
@@ -7831,6 +7835,7 @@ class AppwriteSyncManager implements SyncManagerPort {
   }
 
   /// يرفع جميع سجلات الأعمال المحلية مباشرةً إلى Appwrite، لا Outbox فقط.
+  @override
   Future<Map<String, int>> pushAllLocalData() =>
       pushAllLocalDataToAppwrite(skipDeleted: false);
 

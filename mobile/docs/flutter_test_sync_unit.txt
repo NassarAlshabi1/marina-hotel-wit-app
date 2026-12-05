@@ -1,0 +1,6 @@
+Running build hooks...Running build hooks...00:00 +0: loading /home/ubuntu/marina-hotel-wit-app/mobile/test/unit/sync_manager_port_and_idempotency_key_builder_test.dart
+00:00 +0: IdempotencyKeyBuilder creates a stable key without mutating the original payload
+00:00 +1: IdempotencyKeyBuilder preserves a null local UUID deterministically
+00:00 +2: IdempotencyKeyBuilder overwrites an existing key with the canonical value
+00:00 +3: SyncManagerPort defines the operations required by extracted engines
+00:00 +4: All tests passed!

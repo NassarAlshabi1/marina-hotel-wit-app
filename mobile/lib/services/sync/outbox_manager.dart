@@ -54,7 +54,7 @@ class OutboxManager {
     if (_manager != null) {
       return _manager!.pushLocalChanges(
         retryProcessingImmediately: retryProcessingImmediately,
-      ) as Future<int>;
+      );
     }
     return 0;
   }
