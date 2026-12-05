@@ -22,7 +22,7 @@ import '../local_db.dart';
 import '../../repositories/bookings_repository.dart';
 import '../../repositories/rooms_repository.dart';
 import '../remote_change_notification_service.dart';
-import '../sync_constants.dart';
+import '../../utils/hotel_timezone.dart';
 import '../sync_pull_scope.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
@@ -134,7 +134,7 @@ class PullEngine {
         return true;
       }
       final lastSuccessfulPullEpoch = _readLastSuccessfulPullEpoch(prefs);
-      final now = DateTime.now();
+      final now = HotelTimezone.now();
       if (!isPullDue(
         lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
         now: now,
@@ -164,7 +164,7 @@ class PullEngine {
 
       final outcome = await _pullRemoteChangesDetailed();
       if (outcome.succeeded) {
-        await _saveLastSuccessfulPullTime(prefs, DateTime.now());
+        await _saveLastSuccessfulPullTime(prefs, HotelTimezone.now());
       }
       return outcome.succeeded;
     } catch (e, stackTrace) {
@@ -276,7 +276,7 @@ class PullEngine {
 
       if (outcome.succeeded) {
         final prefs = await SharedPreferences.getInstance();
-        await _saveLastSuccessfulPullTime(prefs, DateTime.now());
+        await _saveLastSuccessfulPullTime(prefs, HotelTimezone.now());
       }
 
       return outcome;

@@ -7,15 +7,16 @@ class Time {
   static const int hotelDayBoundaryHour = 14;
   static const int hotelDayBoundaryMinute = 1;
 
-  static int nowEpoch() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
-  static String nowIso() => DateTime.now().toIso8601String();
+  static DateTime now() => HotelTimezone.now();
+  static int nowEpoch() => HotelTimezone.now().millisecondsSinceEpoch ~/ 1000;
+  static String nowIso() => HotelTimezone.now().toIso8601String();
   static String nowPaymentIso() => HotelTimezone.nowPaymentTimestamp();
 
   static String paymentIsoFromInstant(DateTime instant) =>
       HotelTimezone.paymentTimestampFromInstant(instant);
 
   static String nowDateString() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 

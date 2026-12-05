@@ -16,7 +16,7 @@ import '../appwrite_config.dart';
 import '../appwrite_error_handler.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
-import '../appwrite_sync_utils.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/debug_log.dart';
 import '../adapters/adapter_registry.dart';
 import '../daos/ancestor_cache_dao.dart';
@@ -389,7 +389,7 @@ class PushEngine {
       throw StateError('PushEngine not initialized with appwriteService');
     }
 
-    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final nowSec = HotelTimezone.now().millisecondsSinceEpoch ~/ 1000;
     final nowIso = DateTime.fromMillisecondsSinceEpoch(
       nowSec * 1000,
       isUtc: true,

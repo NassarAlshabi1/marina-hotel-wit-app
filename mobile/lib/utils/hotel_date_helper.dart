@@ -53,7 +53,7 @@ class HotelDateHelper {
 
   /// إرجاع مفتاح اليوم الفندقي كنص (YYYY-MM-DD).
   static String getHotelDayKey({DateTime? dateTime}) {
-    final dt = dateTime ?? DateTime.now();
+    final dt = dateTime ?? HotelTimezone.now();
     return Time.dateToString(getHotelDay(dt));
   }
 
@@ -117,7 +117,7 @@ class HotelDateHelper {
   /// هل الوقت الحالي بعد ساعة بداية اليوم الفندقي؟
   /// true إذا الوقت >= 14:01:00.
   static bool isNowAfterCutoff() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     return now.hour > hotelStartHour ||
         (now.hour == hotelStartHour && now.minute >= hotelStartMinute);
   }
@@ -133,7 +133,7 @@ class HotelDateHelper {
 
   /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01).
   static Duration timeUntilNextHotelDay() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     var next = DateTime(
       now.year,
       now.month,

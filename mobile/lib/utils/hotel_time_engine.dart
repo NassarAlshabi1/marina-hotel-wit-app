@@ -365,7 +365,7 @@ class HotelTimeEngine {
 
   /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01).
   static Duration timeUntilNextHotelDay() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     var next = DateTime(
       now.year,
       now.month,

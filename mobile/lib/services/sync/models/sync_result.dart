@@ -1,3 +1,5 @@
+import '../../utils/hotel_timezone.dart';
+
 /// نموذج نتيجة المزامنة
 class SyncResult {
   SyncResult({
@@ -79,7 +81,7 @@ class SyncError {
     this.code,
     this.stackTrace,
     DateTime? timestamp,
-  }) : timestamp = timestamp ?? DateTime.now();
+  }) : timestamp = timestamp ?? HotelTimezone.now();
   final String message;
   final String? code;
   final DateTime timestamp;

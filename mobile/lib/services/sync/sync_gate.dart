@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../utils/hotel_timezone.dart';
 
 /// حالة بوّابة المزامنة العامة — تعكس ما إذا كانت أي عملية مزامنة
 /// جارية في التطبيق كله، بصرف النظر عن المصدر (زر يدوي، سحب تلقائي
@@ -36,7 +36,7 @@ class SyncGateState {
 
   /// مدة العملية الحالية بالمللي ثانية، أو null إذا لم تكن مشغولة.
   int? get elapsedMs => isBusy && startedAt != null
-      ? DateTime.now().difference(startedAt!).inMilliseconds
+      ? HotelTimezone.now().difference(startedAt!).inMilliseconds
       : null;
 
   SyncGateState copyWith({
@@ -119,7 +119,7 @@ class SyncGate {
       isBusy: true,
       operation: operation,
       source: source,
-      startedAt: DateTime.now(),
+      startedAt: HotelTimezone.now(),
     );
     if (kDebugMode) {
       dlog(() => '🔒 [SyncGate] entered: $operation from $source');

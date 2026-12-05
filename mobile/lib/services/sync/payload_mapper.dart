@@ -1,3 +1,4 @@
+import '../../utils/hotel_timezone.dart';
 import '../../utils/time.dart';
 import '../appwrite_config.dart';
 import '../appwrite_sync_utils.dart';
@@ -808,7 +809,7 @@ class PayloadMapper {
   }) {
     final now = Time.nowEpoch();
     final effectiveWithdrawDate = withdrawal.withdrawDate.isEmpty
-        ? DateTime.now().toIso8601String().split('T').first
+        ? HotelTimezone.now().toIso8601String().split('T').first
         : withdrawal.withdrawDate;
 
     final data = <String, dynamic>{
