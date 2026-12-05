@@ -63,6 +63,7 @@ jobs:
             -camera-back none -no-snapshot-save -no-snapshot-load
           disable-animations: true
           script: |
+            cd "${{ github.workspace }}/mobile"
             mkdir -p build/performance
             flutter drive \
               --profile \
