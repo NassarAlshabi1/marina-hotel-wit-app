@@ -1,22 +1,13 @@
-// lib/services/sync_locks.dart
-// Locks for sync operations to prevent concurrent access.
-
 import 'package:synchronized/synchronized.dart';
 
-/// Collection of locks for different sync operations.
+/// أقفال المزامنة الفعالة — تم إزالة الأقفال الميتة (baseSyncLock, schedulerLock, queueLock)
 class SyncLocks {
-  /// Lock for Appwrite sync operations.
-  static final Lock appwriteSyncLock = Lock();
+  SyncLocks._();
 
-  /// Lock for database operations.
-  static final Lock databaseLock = Lock();
-
-  /// Lock for outbox operations.
-  static final Lock outboxLock = Lock();
-
-  /// Lock for pull operations.
-  static final Lock pullLock = Lock();
-
-  /// Lock for push operations.
-  static final Lock pushLock = Lock();
+  static final mainSyncLock = Lock();
+  static final deltaSyncLock = Lock();
+  static final autoEngineLock = Lock();
+  static final smartSyncLock = Lock();
+  static final appwriteSyncLock = Lock();
+  static final screenSyncLock = Lock();
 }

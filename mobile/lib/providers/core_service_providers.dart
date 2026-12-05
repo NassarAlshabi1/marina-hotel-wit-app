@@ -114,29 +114,11 @@ final secondaryBackupServiceProvider = Provider<SecondaryBackupService>((ref) {
 });
 
 final appwriteSyncManagerProvider2 = Provider<AppwriteSyncManager>((ref) {
-  final service = ref.read(appwriteServiceProvider);
-  final database = ref.read(databaseProvider);
-  final logger = ref.read(appwriteLoggerProvider);
-  final outboxDao = ref.read(outboxDaoProvider);
-  final ancestorCacheDao = ref.read(ancestorCacheDaoProvider);
-  final bookingsRepository = ref.read(bookingsRepoProvider);
-  final roomsRepository = ref.read(roomsRepoProvider);
-  final payloadMapper = ref.read(payloadMapperProvider);
-  final manager = AppwriteSyncManager(
-    appwriteService: service,
-    logger: logger,
-    database: database,
-    outboxDao: outboxDao,
-    ancestorCacheDao: ancestorCacheDao,
-    bookingsRepository: bookingsRepository,
-    roomsRepository: roomsRepository,
-    payloadMapper: payloadMapper,
-  );
+  final manager = ref.watch(appwriteSyncManagerProvider);
   PushEngine.instance.bind(manager);
   PullEngine.instance.bind(manager);
   ConflictResolver.instance.bind(manager);
   OutboxManager.instance.bind(manager);
-  ref.onDispose(manager.dispose);
   return manager;
 });
 

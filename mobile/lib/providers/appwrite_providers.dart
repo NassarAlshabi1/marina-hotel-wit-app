@@ -5,10 +5,8 @@ import '../services/appwrite_error_handler.dart';
 import '../services/appwrite_logger.dart';
 import '../services/appwrite_service.dart';
 import '../services/appwrite_sync_manager.dart';
-import '../services/daos/outbox_dao.dart';
 import '../services/providers.dart';
 import '../services/smart_sync_manager.dart';
-import '../services/sync/payload_mapper.dart';
 import '../services/unified_sync_orchestrator.dart';
 import 'repository_providers.dart';
 
@@ -24,21 +22,9 @@ final appwriteSyncManagerProvider = Provider<AppwriteSyncManager>((ref) {
   // ✅ إصلاح Gemini: استخدام ref.watch بدلاً من ref.read داخل provider
   final service = ref.watch(appwriteServiceProvider);
   final database = ref.watch(databaseProvider);
-  final logger = ref.watch(appwriteLoggerProvider);
-  final outboxDao = ref.watch(outboxDaoProvider);
-  final ancestorCacheDao = ref.watch(ancestorCacheDaoProvider);
-  final bookingsRepository = ref.watch(bookingsRepoProvider);
-  final roomsRepository = ref.watch(roomsRepoProvider);
-  final payloadMapper = ref.watch(payloadMapperProvider);
   final manager = AppwriteSyncManager(
     appwriteService: service,
-    logger: logger,
     database: database,
-    outboxDao: outboxDao,
-    ancestorCacheDao: ancestorCacheDao,
-    bookingsRepository: bookingsRepository,
-    roomsRepository: roomsRepository,
-    payloadMapper: payloadMapper,
   );
 
   ref.onDispose(manager.dispose);

@@ -1,0 +1,295 @@
+Analyzing mobile...
+
+   info • The import of '../services/providers.dart' is unnecessary because all of the used elements are also provided by the import of 'repository_providers.dart'. Try removing the import directive • lib/providers/appwrite_providers.dart:9:8 • unnecessary_import
+  error • Unused import: '../services/sync/payload_mapper.dart'. Try removing the import directive • lib/providers/appwrite_providers.dart:11:8 • unused_import
+  error • The named parameter 'logger' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'logger' • lib/providers/appwrite_providers.dart:35:5 • undefined_named_parameter
+  error • The named parameter 'outboxDao' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'outboxDao' • lib/providers/appwrite_providers.dart:37:5 • undefined_named_parameter
+  error • The named parameter 'ancestorCacheDao' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'ancestorCacheDao' • lib/providers/appwrite_providers.dart:38:5 • undefined_named_parameter
+  error • The named parameter 'bookingsRepository' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'bookingsRepository' • lib/providers/appwrite_providers.dart:39:5 • undefined_named_parameter
+  error • The named parameter 'roomsRepository' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'roomsRepository' • lib/providers/appwrite_providers.dart:40:5 • undefined_named_parameter
+  error • The named parameter 'payloadMapper' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'payloadMapper' • lib/providers/appwrite_providers.dart:41:5 • undefined_named_parameter
+  error • The named parameter 'logger' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'logger' • lib/providers/core_service_providers.dart:127:5 • undefined_named_parameter
+  error • The named parameter 'outboxDao' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'outboxDao' • lib/providers/core_service_providers.dart:129:5 • undefined_named_parameter
+  error • The named parameter 'ancestorCacheDao' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'ancestorCacheDao' • lib/providers/core_service_providers.dart:130:5 • undefined_named_parameter
+  error • The named parameter 'bookingsRepository' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'bookingsRepository' • lib/providers/core_service_providers.dart:131:5 • undefined_named_parameter
+  error • The named parameter 'roomsRepository' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'roomsRepository' • lib/providers/core_service_providers.dart:132:5 • undefined_named_parameter
+  error • The named parameter 'payloadMapper' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'payloadMapper' • lib/providers/core_service_providers.dart:133:5 • undefined_named_parameter
+  error • The name 'PayloadMapper' isn't a type, so it can't be used as a type argument. Try correcting the name to an existing type, or defining a type named 'PayloadMapper' • lib/providers/repository_providers.dart:81:40 • non_type_as_type_argument
+  error • The name 'PayloadMapper' isn't a class. Try correcting the name to match an existing class • lib/providers/repository_providers.dart:82:18 • creation_with_non_type
+  error • The getter 'screenSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'screenSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'screenSyncLock' • lib/services/screen_sync_controller.dart:88:38 • undefined_getter
+  error • The getter 'screenSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'screenSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'screenSyncLock' • lib/services/screen_sync_controller.dart:184:23 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:249:38 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:297:23 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:816:39 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:859:41 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:869:38 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:889:23 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:908:38 • undefined_getter
+  error • The getter 'smartSyncLock' isn't defined for the type 'SyncLocks'. Try importing the library that defines 'smartSyncLock', correcting the name to the name of an existing getter, or defining a getter or field named 'smartSyncLock' • lib/services/smart_sync_manager.dart:931:23 • undefined_getter
+  error • Target of URI doesn't exist: '../repositories/bookings_repository.dart'. Try creating the file referenced by the URI, or try using a URI for a file that does exist • lib/services/sync/appwrite_sync_manager_facade.dart:22:8 • uri_does_not_exist
+  error • Target of URI doesn't exist: '../repositories/rooms_repository.dart'. Try creating the file referenced by the URI, or try using a URI for a file that does exist • lib/services/sync/appwrite_sync_manager_facade.dart:23:8 • uri_does_not_exist
+  error • Undefined class 'BookingsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'BookingsRepository' • lib/services/sync/appwrite_sync_manager_facade.dart:52:9 • undefined_class
+warning • The value of the field '_bookingsRepository' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:52:28 • unused_field
+warning • The value of the field '_roomsRepository' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:53:25 • unused_field
+   info • The private field _adaptiveBatchSize could be 'final'. Try making the field 'final' • lib/services/sync/appwrite_sync_manager_facade.dart:67:10 • prefer_final_fields
+warning • The value of the field '_adaptiveBatchSize' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:67:10 • unused_field
+   info • The private field _debounceWindow could be 'final'. Try making the field 'final' • lib/services/sync/appwrite_sync_manager_facade.dart:69:12 • prefer_final_fields
+warning • The value of the field '_debounceWindow' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:69:12 • unused_field
+warning • The value of the field '_lastSyncTime' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:71:13 • unused_field
+   info • The private field _lastPullRecords could be 'final'. Try making the field 'final' • lib/services/sync/appwrite_sync_manager_facade.dart:73:7 • prefer_final_fields
+warning • The value of the field '_lastPullRecords' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:73:7 • unused_field
+warning • The value of the field '_lastPullAt' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:74:13 • unused_field
+warning • The value of the field '_maxUpdatedAtInPull' isn't used. Try removing the field, or using it • lib/services/sync/appwrite_sync_manager_facade.dart:80:8 • unused_field
+  error • Undefined class 'BookingsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'BookingsRepository' • lib/services/sync/appwrite_sync_manager_facade.dart:91:14 • undefined_class
+  error • The argument type 'AppwriteSyncManager (where AppwriteSyncManager is defined in /home/ubuntu/marina-hotel-wit-app/mobile/lib/services/sync/appwrite_sync_manager_facade.dart)' can't be assigned to the parameter type 'AppwriteSyncManager (where AppwriteSyncManager is defined in /home/ubuntu/marina-hotel-wit-app/mobile/lib/services/appwrite_sync_manager.dart)'.  • lib/services/sync/appwrite_sync_manager_facade.dart:124:24 • argument_type_not_assignable
+  error • The argument type 'AppwriteSyncManager (where AppwriteSyncManager is defined in /home/ubuntu/marina-hotel-wit-app/mobile/lib/services/sync/appwrite_sync_manager_facade.dart)' can't be assigned to the parameter type 'AppwriteSyncManager (where AppwriteSyncManager is defined in /home/ubuntu/marina-hotel-wit-app/mobile/lib/services/appwrite_sync_manager.dart)'.  • lib/services/sync/appwrite_sync_manager_facade.dart:125:24 • argument_type_not_assignable
+  error • Undefined name 'OutboxPullPolicy'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/appwrite_sync_manager_facade.dart:281:12 • undefined_identifier
+  error • Undefined name 'OutboxPullPolicy'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/appwrite_sync_manager_facade.dart:282:25 • undefined_identifier
+warning • The '!' will have no effect because the receiver can't be null. Try removing the '!' operator • lib/services/sync/appwrite_sync_manager_facade.dart:349:28 • unnecessary_non_null_assertion
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/appwrite_sync_manager_facade.dart:365:12 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/appwrite_sync_manager_facade.dart:372:12 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/appwrite_sync_manager_facade.dart:377:12 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/appwrite_sync_manager_facade.dart:386:12 • unnecessary_await_in_return
+warning • The type argument(s) of the constructor 'Stream.periodic' can't be inferred. Use explicit type argument(s) for 'Stream.periodic' • lib/services/sync/appwrite_sync_manager_facade.dart:396:27 • inference_failure_on_instance_creation
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/appwrite_sync_manager_facade.dart:417:12 • unnecessary_await_in_return
+  error • Undefined class 'AppwriteSyncManager'. Try changing the name to the name of an existing class, or creating a class with the name 'AppwriteSyncManager' • lib/services/sync/conflict_resolver.dart:29:3 • undefined_class
+  error • Undefined class 'AdapterRegistry'. Try changing the name to the name of an existing class, or creating a class with the name 'AdapterRegistry' • lib/services/sync/conflict_resolver.dart:37:3 • undefined_class
+  error • Undefined class 'AppwriteSyncManager'. Try changing the name to the name of an existing class, or creating a class with the name 'AppwriteSyncManager' • lib/services/sync/conflict_resolver.dart:52:13 • undefined_class
+  error • Undefined class 'AdapterRegistry'. Try changing the name to the name of an existing class, or creating a class with the name 'AdapterRegistry' • lib/services/sync/conflict_resolver.dart:63:5 • undefined_class
+   info • Use 'const' with the constructor to improve performance. Try adding the 'const' keyword to the constructor invocation • lib/services/sync/conflict_resolver.dart:86:14 • prefer_const_constructors
+   info • Use 'const' with the constructor to improve performance. Try adding the 'const' keyword to the constructor invocation • lib/services/sync/conflict_resolver.dart:88:12 • prefer_const_constructors
+warning • The library 'package:marina_hotel_mobile/services/daos/outbox_dao.dart' doesn't export a member with the shown name 'OutboxData'. Try removing the name from the list of shown members • lib/services/sync/outbox_manager.dart:15:10 • undefined_shown_name
+warning • The library 'package:marina_hotel_mobile/services/daos/outbox_dao.dart' doesn't export a member with the shown name 'OutboxCompanion'. Try removing the name from the list of shown members • lib/services/sync/outbox_manager.dart:15:22 • undefined_shown_name
+  error • Undefined class 'AppwriteSyncManager'. Try changing the name to the name of an existing class, or creating a class with the name 'AppwriteSyncManager' • lib/services/sync/outbox_manager.dart:24:3 • undefined_class
+  error • Undefined class 'AppwriteSyncManager'. Try changing the name to the name of an existing class, or creating a class with the name 'AppwriteSyncManager' • lib/services/sync/outbox_manager.dart:33:13 • undefined_class
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/outbox_manager.dart:69:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/outbox_manager.dart:85:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/outbox_manager.dart:138:14 • unnecessary_await_in_return
+  error • 1 positional argument expected by 'takeBatch', but 0 found. Try adding the missing argument • lib/services/sync/outbox_manager.dart:138:42 • not_enough_positional_arguments
+  error • The named parameter 'batchSize' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'batchSize' • lib/services/sync/outbox_manager.dart:138:42 • undefined_named_parameter
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/payload_mapper.dart:1119:49 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/payload_mapper.dart:1120:40 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/payload_mapper.dart:1121:44 • argument_type_not_assignable
+warning • The library 'package:marina_hotel_mobile/services/daos/outbox_dao.dart' doesn't export a member with the shown name 'OutboxData'. Try removing the name from the list of shown members • lib/services/sync/pull_engine.dart:26:10 • undefined_shown_name
+warning • The library 'package:marina_hotel_mobile/services/daos/outbox_dao.dart' doesn't export a member with the shown name 'OutboxCompanion'. Try removing the name from the list of shown members • lib/services/sync/pull_engine.dart:26:22 • undefined_shown_name
+  error • Target of URI doesn't exist: '../repositories/bookings_repository.dart'. Try creating the file referenced by the URI, or try using a URI for a file that does exist • lib/services/sync/pull_engine.dart:31:8 • uri_does_not_exist
+  error • Target of URI doesn't exist: '../repositories/rooms_repository.dart'. Try creating the file referenced by the URI, or try using a URI for a file that does exist • lib/services/sync/pull_engine.dart:32:8 • uri_does_not_exist
+  error • Undefined class 'OutboxDao'. Try changing the name to the name of an existing class, or creating a class with the name 'OutboxDao' • lib/services/sync/pull_engine.dart:57:3 • undefined_class
+  error • Undefined class 'BookingsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'BookingsRepository' • lib/services/sync/pull_engine.dart:61:3 • undefined_class
+  error • Undefined class 'RoomsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'RoomsRepository' • lib/services/sync/pull_engine.dart:62:3 • undefined_class
+  error • Undefined class 'OutboxDao'. Try changing the name to the name of an existing class, or creating a class with the name 'OutboxDao' • lib/services/sync/pull_engine.dart:89:5 • undefined_class
+  error • Undefined class 'BookingsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'BookingsRepository' • lib/services/sync/pull_engine.dart:93:5 • undefined_class
+  error • Undefined class 'RoomsRepository'. Try changing the name to the name of an existing class, or creating a class with the name 'RoomsRepository' • lib/services/sync/pull_engine.dart:94:5 • undefined_class
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/pull_engine.dart:112:14 • unnecessary_await_in_return
+  error • The getter 'foregroundPullInterval' isn't defined for the type 'SyncConstants'. Try importing the library that defines 'foregroundPullInterval', correcting the name to the name of an existing getter, or defining a getter or field named 'foregroundPullInterval' • lib/services/sync/pull_engine.dart:189:61 • undefined_getter
+warning • The value of the local variable 'startTime' isn't used. Try removing the variable or using it • lib/services/sync/pull_engine.dart:223:11 • unused_local_variable
+  error • Undefined name 'SyncPullScopeUtils'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/pull_engine.dart:232:14 • undefined_identifier
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:325:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:330:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:365:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:370:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:394:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:399:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:439:23 • unused_catch_stack
+warning • The stack trace variable 'st' isn't used and can be removed. Try removing the stack trace variable, or using it • lib/services/sync/pull_engine.dart:456:23 • unused_catch_stack
+  error • The method 'listSalaryCarryOverLogs' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'listSalaryCarryOverLogs' • lib/services/sync/pull_engine.dart:542:44 • undefined_method
+  error • Undefined name 'SyncPullScopeUtils'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/pull_engine.dart:552:24 • undefined_identifier
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:685:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:686:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:688:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:691:22 • argument_type_not_assignable
+warning • The value of the local variable 'activeBooking' isn't used. Try removing the variable or using it • lib/services/sync/pull_engine.dart:891:13 • unused_local_variable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:938:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:939:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:941:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:944:22 • argument_type_not_assignable
+warning • The operand can't be 'null', so the condition is always 'true'. Remove the condition • lib/services/sync/pull_engine.dart:950:22 • unnecessary_null_comparison
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/pull_engine.dart:982:12 • unnecessary_await_in_return
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1019:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1020:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1022:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1025:22 • argument_type_not_assignable
+warning • The operand can't be 'null', so the condition is always 'true'. Remove the condition • lib/services/sync/pull_engine.dart:1047:57 • unnecessary_null_comparison
+warning • The left operand can't be null, so the right operand is never executed. Try removing the operator and the right operand • lib/services/sync/pull_engine.dart:1094:56 • dead_null_aware_expression
+  error • Undefined name '_pendingLinks'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/pull_engine.dart:1103:17 • undefined_identifier
+  error • The operands of the operator '&&' must be assignable to 'bool' • lib/services/sync/pull_engine.dart:1128:40 • non_bool_operand
+  error • The operands of the operator '&&' must be assignable to 'bool' • lib/services/sync/pull_engine.dart:1132:15 • non_bool_operand
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int'.  • lib/services/sync/pull_engine.dart:1137:38 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int'.  • lib/services/sync/pull_engine.dart:1140:97 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int'.  • lib/services/sync/pull_engine.dart:1151:34 • argument_type_not_assignable
+  error • Undefined name '_pendingLinks'. Try correcting the name to one that is defined, or defining the name • lib/services/sync/pull_engine.dart:1192:19 • undefined_identifier
+  error • The operands of the operator '&&' must be assignable to 'bool' • lib/services/sync/pull_engine.dart:1262:37 • non_bool_operand
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1341:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1342:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1344:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1347:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1409:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1410:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1412:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1415:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1477:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1478:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1480:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1483:22 • argument_type_not_assignable
+  error • The getter 'blacklist' isn't defined for the type 'AdapterRegistry'. Try importing the library that defines 'blacklist', correcting the name to the name of an existing getter, or defining a getter or field named 'blacklist' • lib/services/sync/pull_engine.dart:1488:33 • undefined_getter
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1545:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1546:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1548:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1551:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1613:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1614:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1616:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1619:22 • argument_type_not_assignable
+warning • The declaration '_syncShiftNotes' isn't referenced. Try removing the declaration of '_syncShiftNotes' • lib/services/sync/pull_engine.dart:1650:15 • unused_element
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1681:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1682:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1684:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1687:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1749:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1750:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1752:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1755:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1817:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1818:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1820:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1823:22 • argument_type_not_assignable
+  error • The getter 'bookingNights' isn't defined for the type 'AdapterRegistry'. Try importing the library that defines 'bookingNights', correcting the name to the name of an existing getter, or defining a getter or field named 'bookingNights' • lib/services/sync/pull_engine.dart:1828:33 • undefined_getter
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1885:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1886:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1888:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1891:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1953:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:1954:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:1956:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:1959:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2021:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2022:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2024:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2027:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2089:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2090:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2092:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2095:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2157:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2158:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2160:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2163:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2225:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2226:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2228:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2231:22 • argument_type_not_assignable
+warning • The type argument(s) of the function 'select' can't be inferred. Use explicit type argument(s) for 'select' • lib/services/sync/pull_engine.dart:2278:47 • inference_failure_on_function_invocation
+  error • The getter 'appSettings' isn't defined for the type 'AppDatabase'. Try importing the library that defines 'appSettings', correcting the name to the name of an existing getter, or defining a getter or field named 'appSettings' • lib/services/sync/pull_engine.dart:2278:65 • undefined_getter
+  error • The getter 'localUuid' isn't defined for the type 'HasResultSet'. Try importing the library that defines 'localUuid', correcting the name to the name of an existing getter, or defining a getter or field named 'localUuid' • lib/services/sync/pull_engine.dart:2279:36 • undefined_getter
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2293:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2294:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2296:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2299:22 • argument_type_not_assignable
+  error • The getter 'appSettings' isn't defined for the type 'AdapterRegistry'. Try importing the library that defines 'appSettings', correcting the name to the name of an existing getter, or defining a getter or field named 'appSettings' • lib/services/sync/pull_engine.dart:2304:33 • undefined_getter
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2361:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2362:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2364:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2367:22 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2429:11 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'int?'.  • lib/services/sync/pull_engine.dart:2430:27 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String?'.  • lib/services/sync/pull_engine.dart:2432:29 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Map<String, dynamic>?'.  • lib/services/sync/pull_engine.dart:2435:22 • argument_type_not_assignable
+   info • Use 'const' with the constructor to improve performance. Try adding the 'const' keyword to the constructor invocation • lib/services/sync/pull_engine.dart:2481:12 • prefer_const_constructors
+  error • Unused import: 'package:flutter/foundation.dart'. Try removing the import directive • lib/services/sync/push_engine.dart:13:8 • unused_import
+  error • Unused import: '../crashlytics_service.dart'. Try removing the import directive • lib/services/sync/push_engine.dart:20:8 • unused_import
+  error • Unused import: '../../utils/id.dart'. Try removing the import directive • lib/services/sync/push_engine.dart:22:8 • unused_import
+  error • Unused import: '../../utils/time.dart'. Try removing the import directive • lib/services/sync/push_engine.dart:23:8 • unused_import
+   info • Use 'const' with the constructor to improve performance. Try adding the 'const' keyword to the constructor invocation • lib/services/sync/push_engine.dart:264:18 • prefer_const_constructors
+warning • The declaration '_isConstrainedNetwork' isn't referenced. Try removing the declaration of '_isConstrainedNetwork' • lib/services/sync/push_engine.dart:496:8 • unused_element
+  error • The name 'pushAllEntities' is already defined. Try renaming one of the declarations • lib/services/sync/push_engine.dart:532:15 • duplicate_definition
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:537:14 • unnecessary_await_in_return
+  error • 1 positional argument expected by 'takeBatch', but 0 found. Try adding the missing argument • lib/services/sync/push_engine.dart:587:9 • not_enough_positional_arguments
+  error • The named parameter 'batchSize' isn't defined. Try correcting the name to an existing named parameter's name, or defining a named parameter with the name 'batchSize' • lib/services/sync/push_engine.dart:587:9 • undefined_named_parameter
+   info • Use 'const' for final variables initialized to a constant value. Try replacing 'final' with 'const' • lib/services/sync/push_engine.dart:592:9 • prefer_const_declarations
+  error • The name 'TimeoutException' isn't a type and can't be used in an on-catch clause. Try correcting the name to match an existing class • lib/services/sync/push_engine.dart:603:14 • non_type_in_catch_clause
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:760:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:768:14 • unnecessary_await_in_return
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Room'.  • lib/services/sync/push_engine.dart:774:50 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:778:19 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:784:9 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:792:9 • argument_type_not_assignable
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:803:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:811:14 • unnecessary_await_in_return
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'Booking'.  • lib/services/sync/push_engine.dart:817:53 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:821:19 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:827:9 • argument_type_not_assignable
+  error • The argument type 'dynamic' can't be assigned to the parameter type 'String'.  • lib/services/sync/push_engine.dart:835:9 • argument_type_not_assignable
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:846:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:857:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:893:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:904:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:940:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:951:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:987:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:998:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1034:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1045:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1081:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1092:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1128:14 • unnecessary_await_in_return
+  error • The method 'deleteSalaryCarryOverLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteSalaryCarryOverLog' • lib/services/sync/push_engine.dart:1131:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1139:14 • unnecessary_await_in_return
+  error • The method 'deleteSalaryCarryOverLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteSalaryCarryOverLog' • lib/services/sync/push_engine.dart:1142:53 • undefined_method
+  error • The method 'upsertSalaryCarryOverLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertSalaryCarryOverLog' • lib/services/sync/push_engine.dart:1155:31 • undefined_method
+  error • The method 'upsertSalaryCarryOverLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertSalaryCarryOverLog' • lib/services/sync/push_engine.dart:1163:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1175:14 • unnecessary_await_in_return
+  error • The method 'deleteBookingPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteBookingPriceAdjustment' • lib/services/sync/push_engine.dart:1178:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1186:14 • unnecessary_await_in_return
+  error • The method 'deleteBookingPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteBookingPriceAdjustment' • lib/services/sync/push_engine.dart:1189:53 • undefined_method
+  error • The method 'upsertBookingPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertBookingPriceAdjustment' • lib/services/sync/push_engine.dart:1202:31 • undefined_method
+  error • The method 'upsertBookingPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertBookingPriceAdjustment' • lib/services/sync/push_engine.dart:1210:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1222:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1233:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1269:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1280:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1316:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1327:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1363:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1374:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1410:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1421:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1457:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1468:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1504:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1515:14 • unnecessary_await_in_return
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1551:14 • unnecessary_await_in_return
+  error • The method 'deletePriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deletePriceAdjustment' • lib/services/sync/push_engine.dart:1554:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1562:14 • unnecessary_await_in_return
+  error • The method 'deletePriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deletePriceAdjustment' • lib/services/sync/push_engine.dart:1565:53 • undefined_method
+  error • The method 'upsertPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertPriceAdjustment' • lib/services/sync/push_engine.dart:1578:31 • undefined_method
+  error • The method 'upsertPriceAdjustment' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertPriceAdjustment' • lib/services/sync/push_engine.dart:1586:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1598:14 • unnecessary_await_in_return
+  error • The method 'deletePaymentVoid' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deletePaymentVoid' • lib/services/sync/push_engine.dart:1601:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1609:14 • unnecessary_await_in_return
+  error • The method 'deletePaymentVoid' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deletePaymentVoid' • lib/services/sync/push_engine.dart:1612:53 • undefined_method
+  error • The method 'upsertPaymentVoid' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertPaymentVoid' • lib/services/sync/push_engine.dart:1625:31 • undefined_method
+  error • The method 'upsertPaymentVoid' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertPaymentVoid' • lib/services/sync/push_engine.dart:1633:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1645:14 • unnecessary_await_in_return
+  error • The method 'deleteAuditLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteAuditLog' • lib/services/sync/push_engine.dart:1648:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1656:14 • unnecessary_await_in_return
+  error • The method 'deleteAuditLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteAuditLog' • lib/services/sync/push_engine.dart:1659:53 • undefined_method
+  error • The method 'upsertAuditLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertAuditLog' • lib/services/sync/push_engine.dart:1672:31 • undefined_method
+  error • The method 'upsertAuditLog' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertAuditLog' • lib/services/sync/push_engine.dart:1680:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1693:14 • unnecessary_await_in_return
+  error • The method 'upsertAppUser' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertAppUser' • lib/services/sync/push_engine.dart:1715:31 • undefined_method
+  error • The method 'upsertAppUser' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertAppUser' • lib/services/sync/push_engine.dart:1723:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1735:14 • unnecessary_await_in_return
+  error • The method 'deleteInventoryItem' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteInventoryItem' • lib/services/sync/push_engine.dart:1738:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1746:14 • unnecessary_await_in_return
+  error • The method 'deleteInventoryItem' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteInventoryItem' • lib/services/sync/push_engine.dart:1749:53 • undefined_method
+  error • The method 'upsertInventoryItem' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertInventoryItem' • lib/services/sync/push_engine.dart:1762:31 • undefined_method
+  error • The method 'upsertInventoryItem' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertInventoryItem' • lib/services/sync/push_engine.dart:1770:31 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1782:14 • unnecessary_await_in_return
+  error • The method 'deleteInventoryTransaction' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteInventoryTransaction' • lib/services/sync/push_engine.dart:1785:53 • undefined_method
+   info • Unnecessary 'await'. Try removing the 'await' • lib/services/sync/push_engine.dart:1793:14 • unnecessary_await_in_return
+  error • The method 'deleteInventoryTransaction' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'deleteInventoryTransaction' • lib/services/sync/push_engine.dart:1796:53 • undefined_method
+  error • The method 'upsertInventoryTransaction' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertInventoryTransaction' • lib/services/sync/push_engine.dart:1809:31 • undefined_method
+  error • The method 'upsertInventoryTransaction' isn't defined for the type 'AppwriteService'. Try correcting the name to the name of an existing method, or defining a method named 'upsertInventoryTransaction' • lib/services/sync/push_engine.dart:1817:31 • undefined_method
+   info • Closure should be a tearoff. Try using a tearoff rather than a closure • lib/services/sync/push_engine.dart:1941:34 • unnecessary_lambdas
+
+291 issues found. (ran in 15.0s)
