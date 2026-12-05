@@ -13,6 +13,7 @@ import '../services/daos/employees_dao.dart';
 import '../services/daos/expenses_dao.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/daos/ancestor_cache_dao.dart';
+import '../services/sync/payload_mapper.dart';
 // ✅ P2 Performance Fix (2026-08-10): استيراد WeakDeviceOptimizer
 // لاستخدام maxListItemsBeforePagination في تقييد القوائم على الأجهزة الضعيفة.
 import '../utils/weak_device_optimizer.dart';

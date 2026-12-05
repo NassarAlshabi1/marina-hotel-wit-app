@@ -23,10 +23,11 @@ class PayloadMapper {
   void putIfStringNotEmpty(
     Map<String, dynamic> map,
     String key,
-    String? value,
+    Object? value,
   ) {
-    if (value != null && value.isNotEmpty) {
-      map[key] = value;
+    final text = value?.toString();
+    if (text != null && text.isNotEmpty) {
+      map[key] = text;
     }
   }
 

@@ -1,4 +1,5 @@
 class SyncConstants {
+  static const Duration foregroundPullInterval = Duration(hours: 1);
   SyncConstants._();
 
   /// ✅ إصلاح حرج (audit agent-10): ترتيب الجداول المتزامنة الكاملة
