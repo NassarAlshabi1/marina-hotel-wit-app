@@ -2419,7 +2419,9 @@ class PullEngine {
       entity: entityName,
       localUuid: localUuid,
       remoteData: remoteData,
-      localData: localData,
+      localData: localData is Map
+          ? Map<String, dynamic>.from(localData as Map)
+          : null,
     );
     return RemoteNewerResult(
       shouldApplyRemote: result.shouldApplyRemote,
