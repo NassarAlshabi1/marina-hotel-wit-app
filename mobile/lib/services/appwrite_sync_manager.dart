@@ -16,6 +16,7 @@ import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
+import '../utils/hotel_time_engine.dart';
 import '../utils/id.dart';
 import '../utils/json_isolate.dart';
 import '../utils/secure_storage.dart';
@@ -2353,8 +2354,9 @@ class AppwriteSyncManager {
     final data = Map<String, dynamic>.from(decoded);
     data['localUuid'] ??= row.localUuid;
     final tsSec = row.lastAttemptAt ?? row.createdAt;
-    final ts = DateTime.fromMillisecondsSinceEpoch(tsSec * 1000)
-        .toIso8601String();
+    final ts = DateTime.fromMillisecondsSinceEpoch(
+      tsSec * 1000,
+    ).toIso8601String();
     return models.Document(
       $id: row.localUuid,
       $sequence: 0,
@@ -2655,8 +2657,13 @@ class AppwriteSyncManager {
         // لأن الحقول المحسوبة لا تُسحب من Appwrite وتبدأ صفراً هنا، وإلا
         // تظهر الإقامة "مدفوعة بالكامل". الحجوزات غير النشطة الأخرى (بلا
         // actualCheckout) تبقى دون إعادة حساب حتى لا تُعاد بناء لياليها.
+        //
+        // لحظة حساب موحدة (توقيت الفندق) تُلتقط مرة واحدة هنا وتُمرر
+        // صراحة إلى محرك الحساب — فحص التجميد والحساب على نفس اللحظة.
+        final calcMoment = HotelTimeEngine.calculationMoment();
         final isFrozenStay = BookingDerivedFieldsService.isFrozenCompletedStay(
           booking,
+          now: calcMoment,
         );
         final isActive =
             StatusUtils.isActiveBooking(booking.status) &&
@@ -2665,6 +2672,7 @@ class AppwriteSyncManager {
         if (isFrozenStay || isActive) {
           await _bookingsRepository.derivedFields.refreshForBookingId(
             booking.id,
+            now: calcMoment,
             enqueueOutbox: false,
           );
         } else {
@@ -3342,10 +3350,14 @@ class AppwriteSyncManager {
       }
     }
 
+    // ✅ لحظة حساب موحدة (توقيت الفندق) لكل عمليات إعادة الاشتقاق بعد
+    // سحب الدفعات — كل الحجوزات المتأثرة تُحسب على نفس اللحظة.
+    final calcMoment = HotelTimeEngine.calculationMoment();
     for (final bookingId in affectedBookingIds) {
       try {
         await _bookingsRepository.derivedFields.refreshForBookingId(
           bookingId,
+          now: calcMoment,
           enqueueOutbox: false,
         );
       } catch (e) {
@@ -3671,8 +3683,9 @@ class AppwriteSyncManager {
           break;
         }
         try {
-          final success = await _processOutboxEntry(entry)
-              .timeout(entryTimeout);
+          final success = await _processOutboxEntry(
+            entry,
+          ).timeout(entryTimeout);
           if (success) {
             // ✅ Dual-delivery: نضع علامة "مُسلّم للرئيسي" بدلاً من الحذف.
             // السجل يُحذف تلقائياً فقط إذا كان مُسلّماً للثانوي أيضاً.
@@ -10485,10 +10498,13 @@ class AppwriteSyncManager {
       return;
     }
 
+    // ✅ لحظة حساب موحدة (توقيت الفندق) لكل الليالي المسحوبة.
+    final calcMoment = HotelTimeEngine.calculationMoment();
     for (final bookingId in bookingIds) {
       try {
         await _bookingsRepository.derivedFields.refreshForBookingId(
           bookingId,
+          now: calcMoment,
           enqueueOutbox: false,
         );
       } catch (e) {
@@ -11034,6 +11050,10 @@ class AppwriteSyncManager {
     // ✅ (2026-11-03) درع فقدان صامت — انظر الرمي قبل return أدناه.
     final failed = <String>[];
 
+    // ✅ لحظة حساب موحدة (توقيت الفندق) لكل عمليات إعادة الحساب بعد
+    // سحب التعديلات — المرحلتان الأولى والثانية على نفس اللحظة.
+    final calcMoment = HotelTimeEngine.calculationMoment();
+
     // المرحلة الأولى: معالجة تعديلات الأسعار
     for (final doc in documents) {
       try {
@@ -11085,6 +11105,7 @@ class AppwriteSyncManager {
           if (adj != null && adj.bookingLocalId != null) {
             await _bookingsRepository.derivedFields.refreshForBookingId(
               adj.bookingLocalId!,
+              now: calcMoment,
               enqueueOutbox: false,
             );
           }
@@ -11148,6 +11169,7 @@ class AppwriteSyncManager {
             if (adj != null && adj.bookingLocalId != null) {
               await _bookingsRepository.derivedFields.refreshForBookingId(
                 adj.bookingLocalId!,
+                now: calcMoment,
                 enqueueOutbox: false,
               );
             }
@@ -11249,6 +11271,8 @@ class AppwriteSyncManager {
                 );
               }
               // إعادة حساب الحجوزات النشطة للغرفة
+              // ✅ لحظة حساب موحدة (توقيت الفندق) لكل الحجوزات المتأثرة.
+              final calcMoment = HotelTimeEngine.calculationMoment();
               final activeBookings =
                   await (database.select(database.bookings)
                         ..where((b) => b.roomNumber.equals(room.roomNumber))
@@ -11258,6 +11282,7 @@ class AppwriteSyncManager {
               for (final booking in activeBookings) {
                 await derivedFieldsService.refreshForBookingId(
                   booking.id,
+                  now: calcMoment,
                   forceRebuild: true,
                   enqueueOutbox: false,
                 );
@@ -11753,10 +11778,14 @@ class AppwriteSyncManager {
       }
     }
 
+    // ✅ لحظة حساب موحدة (توقيت الفندق) لإعادة اشتقاق الحجوزات المتأثرة
+    // بإلغاء الدفعات — كلها على نفس اللحظة.
+    final calcMoment = HotelTimeEngine.calculationMoment();
     for (final bookingId in affectedBookingIds) {
       try {
         await _bookingsRepository.derivedFields.refreshForBookingId(
           bookingId,
+          now: calcMoment,
           enqueueOutbox: false,
         );
       } catch (e) {
@@ -12261,6 +12290,8 @@ class AppwriteSyncManager {
         );
 
         // أعد حساب الحجوزات المتأثرة
+        // ✅ لحظة حساب موحدة (توقيت الفندق) لكل عمليات إعادة الربط.
+        final calcMoment = HotelTimeEngine.calculationMoment();
         final relinkedBookingIds = <int>{};
         for (final row in orphans) {
           final paymentId = row.read<int>('id');
@@ -12275,6 +12306,7 @@ class AppwriteSyncManager {
           try {
             await _bookingsRepository.derivedFields.refreshForBookingId(
               bookingId,
+              now: calcMoment,
               enqueueOutbox: false,
             );
           } catch (e) {

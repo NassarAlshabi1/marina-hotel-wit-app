@@ -47,7 +47,9 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final moment = now ?? DateTime.now();
+    // لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — أو اللحظة
+    // الممررة من دورة مزامنة/مقارنة واحدة بدل لحظات متفرقة.
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final context = _resolveDateRange(booking, moment);
     final breakdown = await _buildNightlyBreakdown(booking, context: context);
 
@@ -82,7 +84,10 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final context = _resolveDateRange(booking, now ?? DateTime.now());
+    final context = _resolveDateRange(
+      booking,
+      now ?? HotelTimeEngine.calculationMoment(),
+    );
     return _buildNightlyBreakdown(booking, context: context);
   }
 
@@ -180,7 +185,10 @@ class EnhancedBookingCalculationService {
     bool inTransaction = false,
     bool enqueueOutbox = true,
   }) async {
-    final context = _resolveDateRange(booking, now ?? DateTime.now());
+    final context = _resolveDateRange(
+      booking,
+      now ?? HotelTimeEngine.calculationMoment(),
+    );
     final resolvedBreakdown =
         breakdown ?? await _buildNightlyBreakdown(booking, context: context);
     await _replaceBookingNights(

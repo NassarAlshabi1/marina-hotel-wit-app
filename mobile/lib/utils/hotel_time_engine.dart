@@ -9,6 +9,13 @@ import 'hotel_timezone.dart';
 /// - يُستهلك من المحرك الموحد (EnhancedBookingCalculationService) وحاسبة الرصيد
 /// - لا يعتمد على أي حقل محسوب في قاعدة البيانات
 ///
+/// **توقيت الفندق وحدّ القطع اليومي في جميع الأجهزة:**
+/// - كل أسئلة «الآن» تُجاب بتوقيت الفندق (Asia/Aden) عبر [HotelTimezone.now]
+///   وليس بساعة الجهاز المحلية — فالأجهزة قد تكون بمناطق زمنية مختلفة.
+/// - عمليات المزامنة والمقارنة تلتقط لحظة حساب موحدة واحدة عبر
+///   [calculationMoment] وتُمررها صراحة إلى محرك الحساب عبر معامل `now`
+///   بدل التقاط لحظات متفرقة داخل كل استدعاء.
+///
 /// **قاعدة 14:01:**
 /// - اليوم الفندقي يمتد من 14:01 حتى 14:00 من اليوم التالي
 /// - check-in قبل 14:01 = يوم فندقي سابق
@@ -27,6 +34,27 @@ class HotelTimeEngine {
   /// دقيقة بداية اليوم الفندقي (01).
   /// اليوم الفندقي يبدأ الساعة 14:01 وليس 14:00.
   static const int boundaryMinute = Time.hotelDayBoundaryMinute;
+
+  // ═══════════════════════════════════════════════════════════════
+  // لحظة الحساب الموحدة (توقيت الفندق)
+  // ═══════════════════════════════════════════════════════════════
+
+  /// لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — مهما كانت منطقة
+  /// الجهاز الزمنية.
+  ///
+  /// **عقد الاستخدام في المزامنة والمقارنة:**
+  /// تُلتقط مرة واحدة لكل دورة مزامنة أو مقارنة:
+  /// ```dart
+  /// final calcMoment = HotelTimeEngine.calculationMoment();
+  /// await derivedFields.refreshForBookingId(id, now: calcMoment);
+  /// await BookingDerivedFieldsService.isFrozenCompletedStay(b, now: calcMoment);
+  /// ```
+  /// وتُمرر صراحة عبر معامل `now` إلى محرك الحساب، حتى لا تحصل كل خطوة
+  /// على لحظة مختلفة (خاصة عند عبور حدّ 14:01 أثناء دورة طويلة).
+  ///
+  /// إذا مُررت [asOf] (لحظة ملتقطة مسبقاً) تُعاد كما هي — لا تُشتق لحظة ثانية.
+  static DateTime calculationMoment([DateTime? asOf]) =>
+      asOf ?? HotelTimezone.now();
 
   /// دالة لتحديد بداية ونهاية اليوم الفندقي لتاريخ معين.
   /// اليوم الفندقي يبدأ الساعة 14:01 وينتهي في اليوم التالي الساعة 14:00:59.
@@ -334,12 +362,14 @@ class HotelTimeEngine {
     }
 
     try {
-      final checkout = DateTime.parse(
+      // توقيت الفندق: القيم بلا منطقة زمنية هي توقيت عدن حسب اتفاقية
+      // HotelTimezone، والمقارنة تتم بتوقيت الفندق لا بساعة الجهاز.
+      final checkoutHotelTime = HotelTimezone.parseHotelDateTime(
         checkoutDate.contains('T')
             ? checkoutDate
             : checkoutDate.replaceFirst(' ', 'T'),
       );
-      return DateTime.now().isAfter(checkout);
+      return HotelTimezone.now().isAfter(checkoutHotelTime);
     } catch (_) {
       return false;
     }
@@ -363,9 +393,9 @@ class HotelTimeEngine {
     return calculateDays(checkIn, checkOut: checkOut);
   }
 
-  /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01).
+  /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01 بتوقيت الفندق).
   static Duration timeUntilNextHotelDay() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     var next = DateTime(
       now.year,
       now.month,

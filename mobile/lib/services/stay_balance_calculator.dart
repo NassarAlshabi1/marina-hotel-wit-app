@@ -214,14 +214,15 @@ class StayBalanceCalculator {
   /// [booking] - بيانات الحجز من قاعدة البيانات
   /// [roomRate] - سعر الليلة الفعلي (من جدول الغرف)
   /// [priceAdjustments] - تعديلات الأسعار النشطة (من booking_price_adjustments)
-  /// [now] - الوقت الحالي (للاختبار، يُستخدم DateTime.now() تلقائياً)
+  /// [now] - لحظة الحساب الموحدة (توقيت الفندق). إن لم تمرر تُلتقط
+  /// لحظة فندقية موحدة واحدة تلقائياً — لا تُستخدم ساعة الجهاز أبداً.
   static StayBalanceResult calculate(
     Booking booking, {
     double? roomRate,
     List<BookingPriceAdjustment>? priceAdjustments,
     DateTime? now,
   }) {
-    final moment = now ?? DateTime.now();
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final checkinDateOnly = DateTime(checkin.year, checkin.month, checkin.day);
     final recordedCheckout =
@@ -286,11 +287,10 @@ class StayBalanceCalculator {
     // على ليالي الإقامة الفعلية داخل النطاق — حتى نهاية الإقامة القانونية
     // (المغادرة الفعلية الماضية أو الآن للحجز النشط) — لا على أيام النطاق
     // التقويمي للتعديل نفسه الذي كان يمتد التغطية زوراً حتى +365 يوماً.
-    DateTime hotelDayDate(DateTime instant) => DateTime.parse(
-          HotelTimeEngine.getHotelDayKey(dateTime: instant),
-        );
-    final distributionEnd = recordedCheckout != null &&
-            !recordedCheckout.isAfter(moment)
+    DateTime hotelDayDate(DateTime instant) =>
+        DateTime.parse(HotelTimeEngine.getHotelDayKey(dateTime: instant));
+    final distributionEnd =
+        recordedCheckout != null && !recordedCheckout.isAfter(moment)
         ? hotelDayDate(recordedCheckout)
         : hotelDayDate(moment);
     // ✅ منع الاشتقاق المزدوج: إذا اشتُق baseRate من متوسط المستحق المخبأ
@@ -382,7 +382,10 @@ class StayBalanceCalculator {
       // بتكلفة صادقة (مجموع الأسعار = 0) لكنها تُعلن كشذوذ ولا تمر بصمت.
       if (toMinor(nightRate) <= 0) {
         final alreadyFlagged = anomalyNights.any(
-          (n) => n.year == consumedNight.year && n.month == consumedNight.month && n.day == consumedNight.day,
+          (n) =>
+              n.year == consumedNight.year &&
+              n.month == consumedNight.month &&
+              n.day == consumedNight.day,
         );
         if (!alreadyFlagged) {
           anomalyNights.add(consumedNight);
@@ -578,7 +581,9 @@ class StayBalanceCalculator {
         // per_night: يُطبّق المبلغ كاملاً على كل ليلة في نطاق التقويم
         // (يشمل المستقبلي) — بحد أمان سنة واحدة.
         final perNightEnd =
-            adjEnd ?? manualCheckout ?? checkinDateOnly.add(const Duration(days: 365));
+            adjEnd ??
+            manualCheckout ??
+            checkinDateOnly.add(const Duration(days: 365));
         DateTime night = effDateOnly;
         int safetyCounter = 0;
         while (!night.isAfter(perNightEnd) && safetyCounter < 365) {

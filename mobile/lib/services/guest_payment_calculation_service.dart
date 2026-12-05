@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 import 'package:intl/intl.dart';
+import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'local_db.dart';
@@ -108,7 +109,7 @@ class GuestPaymentCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final moment = now ?? DateTime.now();
+    final moment = now ?? HotelTimeEngine.calculationMoment();
 
     // جلب الغرفة لمعرفة السعر الأساسي
     final room =
@@ -320,7 +321,7 @@ class GuestPaymentCalculationService {
         .length;
 
     return PaymentsSummaryReport(
-      generatedAt: now ?? DateTime.now(),
+      generatedAt: now ?? HotelTimeEngine.calculationMoment(),
       totalGuests: totalGuests,
       totalPaid: totalPaid,
       totalRemaining: totalRemaining,

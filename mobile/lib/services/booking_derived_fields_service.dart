@@ -20,7 +20,7 @@ class BookingDerivedFieldsService {
   static bool isFrozenCompletedStay(Booking booking, {DateTime? now}) {
     final actualCheckout = _parseDateTime(booking.actualCheckout);
     return actualCheckout != null &&
-        !actualCheckout.isAfter(now ?? DateTime.now());
+        !actualCheckout.isAfter(now ?? HotelTimeEngine.calculationMoment());
   }
 
   Future<void> refreshForBookingId(
@@ -74,7 +74,7 @@ class BookingDerivedFieldsService {
     bool forceRebuild = false,
     bool enqueueOutbox = true,
   }) async {
-    final moment = now ?? DateTime.now();
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final calcService = EnhancedBookingCalculationService(db);
     final actualCheckout = _parseDateTime(booking.actualCheckout);
     final preserveCompletedStay =
@@ -258,7 +258,7 @@ class BookingDerivedFieldsService {
     bool enqueueOutbox = true,
     bool promoteProvisional = true,
   }) async {
-    final moment = now ?? DateTime.now();
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final activeBookings =
         await (db.select(db.bookings)
               ..where(
