@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../components/widgets/neu_card.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
 
 /// نطاق تاريخ للتقرير
 class DateRange {
@@ -46,13 +47,17 @@ class DateFilterController {
 
   /// النطاق الافتراضي لليوم الفندقي الحالي (14:01 → 14:00 من اليوم التالي)
   static DateRange getDefaultHotelDayRange() {
-    final range = HotelTimeEngine.getHotelDayRange(DateTime.now());
+    // ✅ توقيت الفندق لا ساعة الجهاز — الأجهزة قد تكون بمناطق زمنية مختلفة
+    final range = HotelTimeEngine.getHotelDayRange(HotelTimezone.now());
     return DateRange(from: range['start'], to: range['end']);
   }
 
   /// حساب نطاق زمني لفلتر سريع محدد
   static DateRange computeQuickFilterRange(String type) {
-    final now = DateTime.now();
+    // ✅ توقيت الفندق لا ساعة الجهاز — كل حسابات اليوم/الأسبوع/الشهر/السنة
+    // يجب أن تُشتق من ساعة الفندق (Asia/Aden) لتفادي إزاحة النطاق على
+    // الأجهزة خارج المنطقة الزمنية للفندق.
+    final now = HotelTimezone.now();
     switch (type) {
       case 'hotelDay':
         final range = HotelTimeEngine.getHotelDayRange(now);
@@ -310,7 +315,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// هل الفلتر الحالي مطابق لليوم الفندقي؟
   bool _isHotelDayActive() {
-    final hotelDay = HotelTimeEngine.getHotelDay(DateTime.now());
+    final hotelDay = HotelTimeEngine.getHotelDay(HotelTimezone.now());
     final expectedFrom = DateTime(
       hotelDay.year,
       hotelDay.month,
@@ -325,7 +330,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// هل الفلتر الحالي مطابق لبداية الأسبوع الحالي؟
   bool _isThisWeekActive() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     final weekStart = now.subtract(Duration(days: now.weekday - 1));
     final hotelWeekStart = HotelTimeEngine.getHotelDay(weekStart);
     return _fromDate.year == hotelWeekStart.year &&
@@ -335,7 +340,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// هل الفلتر الحالي مطابق لبداية الشهر الحالي؟
   bool _isThisMonthActive() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     final monthStart = DateTime(now.year, now.month);
     final hotelMonthStart = HotelTimeEngine.getHotelDay(monthStart);
     return _fromDate.year == hotelMonthStart.year &&
@@ -345,7 +350,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// هل الفلتر الحالي مطابق لبداية السنة الحالية؟
   bool _isThisYearActive() {
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     final yearStart = DateTime(now.year);
     final hotelYearStart = HotelTimeEngine.getHotelDay(yearStart);
     return _fromDate.year == hotelYearStart.year &&

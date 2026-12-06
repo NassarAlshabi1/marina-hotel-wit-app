@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -14,7 +15,6 @@ import '../../components/widgets/empty_state.dart';
 import '../../components/widgets/neu_card.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/daos/bookings_dao.dart';
-import '../../services/daos/debts_dao.dart';
 import '../../services/daos/employees_dao.dart';
 import '../../services/daos/expenses_dao.dart';
 import '../../services/daos/outbox_dao.dart';
@@ -25,6 +25,7 @@ import '../../services/salary_mirror_matcher.dart';
 import '../../src/pdf/report_templates/income_expense_report_pdf.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
+import '../../utils/sql_date_range.dart';
 import '../../utils/status_utils.dart';
 import '../../widgets/report_date_filter.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
@@ -64,7 +65,6 @@ class _IncomeExpenseReportScreenState
   int _activeEmployeesCount = 0;
   int _terminatedEmployeesCount = 0;
   double _totalSalaryObligation = 0;
-  // الديون غير المسددة في الفترة المحددة فقط
 
   @override
   void initState() {
@@ -143,7 +143,6 @@ class _IncomeExpenseReportScreenState
 
       // بيانات إضافية للتقرير التفصيلي للدورة المالية
       final bookingsDao = BookingsDao(db, outboxDao);
-      final debtsDao = DebtsDao(db, outboxDao);
       final employeesDao = EmployeesDao(db, outboxDao);
 
       // الحجوزات: فلترة بنطاق تاريخ checkin (تاريخ فقط بدون وقت)
@@ -153,75 +152,6 @@ class _IncomeExpenseReportScreenState
         from: bookingFromStr,
         to: bookingToStr,
       );
-
-      // الديون: فلترة بتاريخ التسجيل ضمن الفترة المحددة
-      final allDebts = await debtsDao.list();
-      final debtsInPeriod = allDebts.where((d) {
-        // فلترة الديون بنطاق التاريخ
-        if (d.dateRecorded.isNotEmpty) {
-          try {
-            final debtDate = DateTime.parse(
-              d.dateRecorded.length > 10
-                  ? d.dateRecorded.replaceFirst(' ', 'T')
-                  : d.dateRecorded,
-            );
-            // مقارنة باليوم فقط (بدون وقت) ضمن النطاق
-            final debtDay = DateTime(
-              debtDate.year,
-              debtDate.month,
-              debtDate.day,
-            );
-            final fromDay = DateTime(
-              fromDate.year,
-              fromDate.month,
-              fromDate.day,
-            );
-            final toDay = DateTime(toDate.year, toDate.month, toDate.day);
-            return !debtDay.isBefore(fromDay) && !debtDay.isAfter(toDay);
-          } catch (e) {
-            dlog(
-              () =>
-                  '⚠️ تعذر تحليل تاريخ الدين dateRecorded="${d.dateRecorded}": $e',
-            );
-            return false; // استبعاد السجل غير الصالح من فلترة الفترة
-          }
-        }
-        // إذا لم يوجد dateRecorded نعتمد على paymentDate
-        if (d.paymentDate.isNotEmpty) {
-          try {
-            final debtDate = DateTime.parse(
-              d.paymentDate.length > 10
-                  ? d.paymentDate.replaceFirst(' ', 'T')
-                  : d.paymentDate,
-            );
-            final debtDay = DateTime(
-              debtDate.year,
-              debtDate.month,
-              debtDate.day,
-            );
-            final fromDay = DateTime(
-              fromDate.year,
-              fromDate.month,
-              fromDate.day,
-            );
-            final toDay = DateTime(toDate.year, toDate.month, toDate.day);
-            return !debtDay.isBefore(fromDay) && !debtDay.isAfter(toDay);
-          } catch (e) {
-            dlog(
-              () =>
-                  '⚠️ تعذر تحليل تاريخ الدين paymentDate="${d.paymentDate}": $e',
-            );
-            return false; // استبعاد السجل غير الصالح من فلترة الفترة
-          }
-        }
-        return false; // ✅ إصلاح: استبعاد الديون بدون تواريخ صالحة
-      }).toList();
-
-      // الديون غير المسددة: نحتاج كل الديون غير المسددة (حتى خارج الفترة)
-      // لأنها تمثل التزامات مالية لا تزال قائمة
-      final unsettledDebtsAll = allDebts
-          .where((d) => d.isSettled == 0)
-          .toList();
 
       final allEmployees = await employeesDao.list();
       final employees = allEmployees
@@ -284,18 +214,6 @@ class _IncomeExpenseReportScreenState
           checkoutBookingsCount: bookings
               .where((b) => b.status == 'checked_out')
               .length,
-          totalDebtsCount: debtsInPeriod.length,
-          unsettledDebtsCount: unsettledDebtsAll.length,
-          unsettledDebtsAmount: unsettledDebtsAll.fold<double>(
-            0,
-            (s, d) => s + d.remainingAmount,
-          ),
-          unsettledDebtsInPeriodCount: debtsInPeriod
-              .where((d) => d.isSettled == 0)
-              .length,
-          unsettledDebtsInPeriodAmount: debtsInPeriod
-              .where((d) => d.isSettled == 0)
-              .fold<double>(0, (s, d) => s + d.remainingAmount),
           activeEmployeesCount: employees.length,
           terminatedEmployeesCount: terminatedEmployees.length,
           totalSalaryObligation: employees.fold<double>(
@@ -323,8 +241,18 @@ class _IncomeExpenseReportScreenState
         });
       }
     } catch (e) {
+      dlog(() => '⚠️ فشل بناء تقرير الدخل والمصروفات: $e');
       if (mounted) {
         setState(() => _loading = false);
+        // ✅ إصلاح: الفشل الصامت كان يعرض «لا توجد بيانات» وكأن الفترة
+        // فارغة فعلاً — الآن يظهر سبب واضح للمستخدم. الالتقاط هنا بعد
+        // اكتمال initState فلا يتعارض مع قيود dependOnInheritedWidget.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر تحميل بيانات التقرير: $e'),
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     }
   }
@@ -353,6 +281,10 @@ class _IncomeExpenseReportScreenState
     try {
       var q = db.select(db.salaryWithdrawals)
         ..where((tbl) => tbl.deletedAt.isNull());
+      // ✅ الصفوف القديمة بلا hotelDayKey تُفلتر بتاريخ السحب بالنصف المفتوح
+      // [بداية اليوم، بداية اليوم التالي) عبر SqlDateRange — نفس نمط
+      // ExpensesDao، فتُحتسب سحوبات آخر يوم حتى لو خُزّن تاريخها بوقت.
+      final endRange = SqlDateRange.forDay(toHotelDay);
       q = q
         ..where(
           (tbl) =>
@@ -366,7 +298,11 @@ class _IncomeExpenseReportScreenState
               (tbl.hotelDayKey.isNotNull() &
                   tbl.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
               (tbl.hotelDayKey.isNull() &
-                  tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)),
+                  (endRange == null
+                      ? tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)
+                      : tbl.withdrawDate.isSmallerThanValue(
+                          endRange.endExclusive,
+                        ))),
         );
       final withdrawals = await q.get();
       if (withdrawals.isEmpty) return rows;
@@ -605,8 +541,9 @@ class _IncomeExpenseReportScreenState
       );
 
       for (final entry in allEntries) {
+        // ✅ تهريب علامات التنصيص وفق معيار CSV حتى لا تكسر الأعمدة
         buffer.writeln(
-          '${entry["type"]},${entry["date"]},"${entry["desc"]}",${entry["amount"]},${entry["category"]}',
+          '${csvEscape(entry["type"])},${entry["date"]},"${csvEscape(entry["desc"])}",${entry["amount"]},${csvEscape(entry["category"])}',
         );
       }
 
@@ -617,7 +554,10 @@ class _IncomeExpenseReportScreenState
       buffer.writeln('مصروفات الرواتب,$_salaryTotal');
       buffer.writeln('صافي الربح,$_net');
 
-      final csvBytes = buffer.toString().codeUnits;
+      // ✅ إصلاح: الترميز UTF-8 لا codeUnits — codeUnits كانت تقتطع وحدات
+      // UTF-16 العربية (0x0600+) إلى بايت واحد فيتلف النص العربي كاملاً
+      // في الملف المُصدَّر، بينما UTF-8 يحفظ العربية وعلامة BOM صحيحين.
+      final csvBytes = utf8.encode(buffer.toString());
       final dir = await getTemporaryDirectory();
       final filename =
           'تقرير-${DateFormat('yyyyMMdd').format(DateTime.now())}.csv';
@@ -1246,11 +1186,6 @@ class _ReportParams {
     this.bookingsCount = 0,
     this.activeBookingsCount = 0,
     this.checkoutBookingsCount = 0,
-    this.totalDebtsCount = 0,
-    this.unsettledDebtsCount = 0,
-    this.unsettledDebtsAmount = 0,
-    this.unsettledDebtsInPeriodCount = 0,
-    this.unsettledDebtsInPeriodAmount = 0,
     this.activeEmployeesCount = 0,
     this.terminatedEmployeesCount = 0,
     this.totalSalaryObligation = 0,
@@ -1262,11 +1197,6 @@ class _ReportParams {
   final int bookingsCount;
   final int activeBookingsCount;
   final int checkoutBookingsCount;
-  final int totalDebtsCount;
-  final int unsettledDebtsCount;
-  final double unsettledDebtsAmount;
-  final int unsettledDebtsInPeriodCount;
-  final double unsettledDebtsInPeriodAmount;
   final int activeEmployeesCount;
   final int terminatedEmployeesCount;
   final double totalSalaryObligation;
@@ -1283,11 +1213,6 @@ class _ReportResult {
     this.bookingsCount = 0,
     this.activeBookingsCount = 0,
     this.checkoutBookingsCount = 0,
-    this.totalDebtsCount = 0,
-    this.unsettledDebtsCount = 0,
-    this.unsettledDebtsAmount = 0,
-    this.unsettledDebtsInPeriodCount = 0,
-    this.unsettledDebtsInPeriodAmount = 0,
     this.activeEmployeesCount = 0,
     this.terminatedEmployeesCount = 0,
     this.totalSalaryObligation = 0,
@@ -1301,15 +1226,15 @@ class _ReportResult {
   final int bookingsCount;
   final int activeBookingsCount;
   final int checkoutBookingsCount;
-  final int totalDebtsCount;
-  final int unsettledDebtsCount;
-  final double unsettledDebtsAmount;
-  final int unsettledDebtsInPeriodCount;
-  final double unsettledDebtsInPeriodAmount;
   final int activeEmployeesCount;
   final int terminatedEmployeesCount;
   final double totalSalaryObligation;
 }
+
+/// تهريب حقل نصي وفق معيار CSV: علامة التنصيص المزدوجة تُضاعف داخل
+/// الحقل المقتبس حتى لا تكسر حدود الأعمدة عند فتح الملف في Excel.
+String csvEscape(Object? value) =>
+    (value?.toString() ?? '').replaceAll('"', '""');
 
 _ReportResult _processReportData(_ReportParams params) {
   // ✅ إزالة الفلترة المزدوجة: المدفوعات مُفلترة حسب اليوم الفندقي
@@ -1377,6 +1302,14 @@ _ReportResult _processReportData(_ReportParams params) {
       continue;
     }
 
+    // ✅ توحيد مع تقرير المصروفات (expenses_report_screen): «تسديد سلفة»
+    // سداد لرصيد السلفة لا نقد خارج للموظف (مرآة سالبة بلا مصروف نقدي /
+    // تعديل استحقاق من الراتب) — احتسابه مصروفاً كان يضخّم إجمالي
+    // المصروفات ويخفض صافي الربح بمبالغ لم تخرج من الصندوق.
+    if (SalaryExpenseClassifier.isLoanRepayment(type)) {
+      continue;
+    }
+
     expenseList.add(
       _ExpenseEntry(
         date: dt,
@@ -1407,11 +1340,6 @@ _ReportResult _processReportData(_ReportParams params) {
     bookingsCount: params.bookingsCount,
     activeBookingsCount: params.activeBookingsCount,
     checkoutBookingsCount: params.checkoutBookingsCount,
-    totalDebtsCount: params.totalDebtsCount,
-    unsettledDebtsCount: params.unsettledDebtsCount,
-    unsettledDebtsAmount: params.unsettledDebtsAmount,
-    unsettledDebtsInPeriodCount: params.unsettledDebtsInPeriodCount,
-    unsettledDebtsInPeriodAmount: params.unsettledDebtsInPeriodAmount,
     activeEmployeesCount: params.activeEmployeesCount,
     terminatedEmployeesCount: params.terminatedEmployeesCount,
     totalSalaryObligation: params.totalSalaryObligation,

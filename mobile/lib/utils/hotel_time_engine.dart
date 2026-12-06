@@ -58,26 +58,35 @@ class HotelTimeEngine {
 
   /// دالة لتحديد بداية ونهاية اليوم الفندقي لتاريخ معين.
   /// اليوم الفندقي يبدأ الساعة 14:01 وينتهي في اليوم التالي الساعة 14:00:59.
+  ///
+  /// ⚠️ المدخل يُطبَّع على توقيت الفندق (Asia/Aden) قبل قراءة الساعة —
+  /// فالأجهزة قد تكون بمناطق زمنية مختلفة، ومقارنة الساعة بحدّ 14:01
+  /// على ساعة الجهاز كانت تزيح النطاق بمقدار فرق المنطقة الزمنية.
+  /// TZDateTime (مثل HotelTimezone.now()) يمر كما هو، والقيم بلا منطقة
+  /// زمنية تُعامل كتوقيت فندق وفق اصطلاح [HotelTimezone.toHotelDateTime].
   static Map<String, DateTime> getHotelDayRange(DateTime date) {
+    final hotelDate = HotelTimezone.toHotelDateTime(date);
+
     DateTime hotelDayStart;
     DateTime hotelDayEnd;
 
     // إذا كان الوقت الحالي قبل الساعة 14:01
-    if (date.hour < boundaryHour ||
-        (date.hour == boundaryHour && date.minute < boundaryMinute)) {
+    if (hotelDate.hour < boundaryHour ||
+        (hotelDate.hour == boundaryHour &&
+            hotelDate.minute < boundaryMinute)) {
       // اليوم الفندقي بدأ أمس الساعة 14:01
       hotelDayStart = DateTime(
-        date.year,
-        date.month,
-        date.day - 1,
+        hotelDate.year,
+        hotelDate.month,
+        hotelDate.day - 1,
         boundaryHour,
         boundaryMinute,
       );
       // وينتهي اليوم الساعة 14:00:59
       hotelDayEnd = DateTime(
-        date.year,
-        date.month,
-        date.day,
+        hotelDate.year,
+        hotelDate.month,
+        hotelDate.day,
         boundaryHour,
         0,
         59,
@@ -87,17 +96,17 @@ class HotelTimeEngine {
       // إذا كان الوقت الحالي بعد أو يساوي الساعة 14:01
       // اليوم الفندقي بدأ اليوم الساعة 14:01
       hotelDayStart = DateTime(
-        date.year,
-        date.month,
-        date.day,
+        hotelDate.year,
+        hotelDate.month,
+        hotelDate.day,
         boundaryHour,
         boundaryMinute,
       );
       // وينتهي غداً الساعة 14:00:59
       hotelDayEnd = DateTime(
-        date.year,
-        date.month,
-        date.day + 1,
+        hotelDate.year,
+        hotelDate.month,
+        hotelDate.day + 1,
         boundaryHour,
         0,
         59,

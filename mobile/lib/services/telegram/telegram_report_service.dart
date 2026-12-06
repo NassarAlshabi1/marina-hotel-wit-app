@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as d;
 
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
 import '../local_db.dart';
 import 'telegram_config.dart';
 import 'telegram_service.dart';
@@ -113,7 +114,9 @@ class TelegramReportService {
   Future<TelegramDailyReportData?> _gatherReportData() async {
     try {
       final db = DatabaseManager.instance;
-      final now = DateTime.now();
+      // ✅ توقيت الفندق لا ساعة الجهاز — مفتاح اليوم ونطاقه يجب أن يُشتقا
+      // من ساعة الفندق (Asia/Aden) ولو كان الجهاز بمنطقة زمنية أخرى.
+      final now = HotelTimezone.now();
       final hotelDayKey = HotelTimeEngine.getHotelDayKey(dateTime: now);
       final range = HotelTimeEngine.getHotelDayRange(now);
       final startEpoch = range['start']!.millisecondsSinceEpoch ~/ 1000;
