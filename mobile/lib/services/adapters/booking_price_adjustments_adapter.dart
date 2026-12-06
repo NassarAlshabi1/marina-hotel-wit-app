@@ -227,6 +227,14 @@ class BookingPriceAdjustmentsAdapter
       _k(src, 'appliedBy', 'applied_by'): model.appliedBy,
       _k(src, 'cancelledAt', 'cancelled_at'): model.cancelledAt,
       _k(src, 'cancelledBy', 'cancelled_by'): model.cancelledBy,
+      // ✅ (إصلاح جذري — لماذا لا يُسحَب booking_price_adjustments) الحقلان
+      // كانا يُقرآن في fromJson فقط (Wave 6b غطّت السحب لا الرفع) ولم
+      // يُرسَلا أبداً: booking_uuid هو المفتاح العالمي الذي يحل رابط الحجز
+      // على الأجهزة الأخرى (uuidCacheColumn في fk_rules + healFromCache)
+      // — غيابه كان يؤجّل صفوف السحب للأبد (أب غير محلول) ثم يحجرها،
+      // وapplied_at يفقد طابع التطبيق عبر الأجهزة.
+      _k(src, 'bookingUuid', 'booking_uuid'): model.bookingUuid,
+      _k(src, 'appliedAt', 'applied_at'): model.appliedAt,
       _k(src, 'createdAt', 'created_at'): model.createdAt,
       _k(src, 'createdAtEpoch', 'created_at_epoch'): model.createdAtEpoch,
       _k(src, 'createdAtIso', 'created_at_iso'): model.createdAtIso,
