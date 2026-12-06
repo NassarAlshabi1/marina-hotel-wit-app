@@ -16,13 +16,17 @@ import '../appwrite_config.dart';
 import '../appwrite_error_handler.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
+import '../appwrite_sync_manager.dart';
+import '../appwrite_sync_utils.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../daos/ancestor_cache_dao.dart';
 import '../daos/outbox_dao.dart';
 import '../device_identity.dart';
 import '../local_db.dart';
+import '../vector_clock_service.dart' show VectorClock;
 import 'payload_mapper.dart';
 import 'sync_manager_port.dart';
 import 'idempotency_key_builder.dart';
@@ -436,10 +440,16 @@ class PushEngine {
       ).get();
       if (rows.isEmpty) return;
       final currentVcStr = (rows.first.data['vc'] as String?) ?? '{}';
-      // Note: VectorClock import needed - using string manipulation for now
+      final vc = VectorClock.fromString(currentVcStr);
+      vc.increment(deviceId);
+      final newVcStr = vc.toString();
+      await _database!.customStatement(
+        'UPDATE $tableName SET vector_clock = ? WHERE local_uuid = ?',
+        [newVcStr, localUuid],
+      );
       _logger?.debug(
-        '⏫ VC bump requested: entity=$entity, uuid=${localUuid.substring(0, 8)}..., '
-        'current=$currentVcStr',
+        '⏫ VC bumped: entity=$entity, uuid=${localUuid.substring(0, 8)}..., '
+        'old=$currentVcStr, new=$newVcStr',
         tag: 'VC',
       );
     } catch (e) {

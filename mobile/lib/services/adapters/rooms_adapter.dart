@@ -128,6 +128,7 @@ class RoomsAdapter extends EntityAdapter<Room, RoomsCompanion> {
         altKey: 'idempotency_key',
       ),
       deviceId: _vStr(json, 'deviceId', src, altKey: 'device_id', fallback: ''),
+      syncTimestamp: _vInt(json, 'syncTimestamp', src, fallback: 0),
     );
   }
 
@@ -162,6 +163,7 @@ class RoomsAdapter extends EntityAdapter<Room, RoomsCompanion> {
       _k(src, 'version', 'version'): model.version,
       _k(src, 'origin', 'origin'): model.origin,
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
+      _k(src, 'syncTimestamp', 'sync_timestamp'): model.syncTimestamp,
       'idempotencyKey': model.idempotencyKey,
       'deviceId': model.deviceId,
     };

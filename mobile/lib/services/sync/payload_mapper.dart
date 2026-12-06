@@ -63,6 +63,8 @@ class PayloadMapper {
       // ✅ إصلاح: إضافة vectorClock (كان مفقوداً — يُعطّل كشف التعارضات)
       'vectorClock': room.vectorClock,
       'deviceId': room.deviceId,
+      // ✅ إضافة syncTimestamp
+      'syncTimestamp': room.lastModified,
       // تمت إزالة الحقول الزائدة التي لا توجد في المخطط (floor, bedsCount, roomType, basePrice)
     };
     putIfNotNull(data, 'serverId', room.serverId);
