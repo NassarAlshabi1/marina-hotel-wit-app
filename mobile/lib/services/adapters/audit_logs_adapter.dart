@@ -155,6 +155,15 @@ class AuditLogsAdapter extends EntityAdapter<AuditLog, AuditLogsCompanion> {
 
   @override
   Map<String, dynamic> toJson(AuditLog model, {required Source src}) {
+    // ⚠️ تناسق مقصود (2026-12): مخطط audit_logs على Cloud لا يملك حقول
+    // SyncFields (serverId/updatedAt/lastModified/version/origin/vectorClock/
+    // idempotencyKey/...) — انظر appwrite_schema_verifier.dart
+    // ('includeSyncFields': false) ووثيقة الإنشاء APPWRITE_SCHEMA_AUDIT.md.
+    // لذلك يكتب الرفع الحقول العملية فقط، بينما يقرأ fromJson حقول المزامنة
+    // مع قيم احتياطية (fallback إلى createdAt/version=1/'{}'/'server')
+    // لتغطية إمكانية وجودها على Cloud مستقبلاً.
+    // ⚠️ لا تضف حقول المزامنة هنا قبل إنشائها فعلياً على Cloud — سيفشل
+    // الرفع بـ "Unknown attribute" وستُعزل السجلات في Outbox.
     return {
       _k(src, 'id', 'id'): model.id,
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,

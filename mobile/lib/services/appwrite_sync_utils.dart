@@ -105,6 +105,11 @@ class AppwriteSyncUtils {
       'scheduled_backup_enabled',
       'secondary_appwrite_config',
       'serverId',
+      // ✅ تناسق الرفع/السحب (2026-12): vectorClock موجود فعلاً على Cloud
+      //    (تقرير حي 2026-06-27) وكلا مساري الرفع (_appSettingsToMap
+      //    في Secondary والمسار الأساسي) يكتبه — كان يُسقط هنا فلا يصل
+      //    للسحابة بينما تُرفع بقية حقول SyncFields.
+      'vectorClock',
       'syncTimestamp',
       'sync_origin',
       'sync_performance_profile',
@@ -146,6 +151,21 @@ class AppwriteSyncUtils {
       'lastModified',
       'vectorClock',
       'deviceId',
+      // ✅ تناسق الرفع/السحب (2026-12): باقي حقول SyncFields الموجودة فعلاً
+      //    على Cloud (المُحقق: includeSyncFields=true يبنيها من _syncFields).
+      //    كانت مفقودة هنا فكان filterPayload يُسقطها بعد أن يكتبها مسار
+      //    الرفع صراحةً — createdAtEpoch في _processAppUserEntry و
+      //    idempotencyKey في _addIdempotencyKey (يمنع تكرار العمليات
+      //    عبر الأجهزة). ملاحظة: sync_origin غير موجود في مخطط app_users
+      //    على Cloud فلا يجوز إضافته هنا.
+      'serverId',
+      'createdAtEpoch',
+      'createdAtIso',
+      'updatedAtIso',
+      'deletedAt',
+      'deletedAtIso',
+      'origin',
+      'idempotencyKey',
     },
     'audit_logs': {
       'action',
@@ -1669,24 +1689,22 @@ class AppwriteSyncUtils {
       'cancelledBy': 'string',
     },
     'audit_logs': {
+      // ✅ تناسق الرفع/السحب (2026-12): مواءمة مع مخطط Cloud الفعلي
+      //    (appwrite_schema_verifier.dart: 'includeSyncFields': false +
+      //    وثيقة الإنشاء APPWRITE_SCHEMA_AUDIT.md). على Cloud تملك
+      //    audit_logs حقلاً مزامنةً ثلاثة فقط: localUuid/createdAt/deviceId
+      //    (مضمنة في قائمة سماتها الصريحة) ولا تملك
+      //    serverId/createdAtEpoch/createdAtIso/updatedAt/updatedAtIso/
+      //    deletedAt/deletedAtIso/lastModified/lastModifiedEpoch/version/
+      //    origin/vectorClock/idempotencyKey/syncTimestamp/sync_origin.
+      //    إبقاؤها هنا كان يسمح بمرورها إلى Cloud ثم رفض Appwrite للحمولة
+      //    بـ "Unknown attribute" (خاصة idempotencyKey التي يضيفها
+      //    _addIdempotencyKey لكل عملية رفع عبر Outbox) فتُعزل السجلات.
+      //    انظر أيضًا AuditLogsAdapter.toJson — عدم كتابة حقول المزامنة
+      //    مقصود ومطابق لهذه القائمة.
       'localUuid': 'string',
-      'serverId': 'integer',
       'createdAt': 'integer',
-      'createdAtEpoch': 'integer',
-      'createdAtIso': 'string',
-      'updatedAt': 'integer',
-      'updatedAtIso': 'string',
-      'deletedAt': 'integer',
-      'deletedAtIso': 'string',
-      'lastModified': 'integer',
-      'lastModifiedEpoch': 'integer',
-      'version': 'integer',
-      'origin': 'string',
-      'vectorClock': 'string',
       'deviceId': 'string',
-      'idempotencyKey': 'string',
-      'syncTimestamp': 'integer',
-      'sync_origin': 'string',
       'operationType': 'string',
       'entityType': 'string',
       'entityUuid': 'string',
