@@ -327,6 +327,14 @@ class EmployeesRepository {
         ),
       );
       if (result > 0) {
+        // ✅ (لا سجلات يتيمة — نفس عقد update) الفصل تعديل لموظف:
+        // لحظة شفاء للروابط مثل أي تعديل آخر — مصروف يحمل employee_uuid
+        // للمفصول لكن related_id منكسر يُعاد ربطه هنا وإلا بقي يتيماً
+        // بعد آخر تعديل سيُجريه المستخدم عليه (نهاية الخدمة).
+        final emp = await dao.getById(id);
+        if (emp != null) {
+          await _reconcileLinkedRecords(id: emp.id, localUuid: emp.localUuid);
+        }
         unawaited(
           AutoBackupManager.instance.onDataChange(
             'employees',

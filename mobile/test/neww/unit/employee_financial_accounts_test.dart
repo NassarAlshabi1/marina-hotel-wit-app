@@ -27,6 +27,12 @@ import '../helpers/test_database.dart';
 
 const _now = 1760000000;
 
+/// ✅ (اختبارات حتمية) زمن مرجعي ثابت — 10 أشهر كاملة منذ
+/// hireDate الافتراضي 2026-01-01 → استحقاق 10×1000 = 10000 كما تتوقع
+/// كل معادلات المجموعة. يُمرَّر للخدمة عبر معامل now القابل للحقن
+/// بدل الاعتماد على تاريخ تشغيل الاختبار (كان يكسر مع كل شهر جديد).
+final _fixedNow = DateTime(2026, 11, 15);
+
 AppDatabase _db() => TestDatabase.create();
 
 Future<Employee> _insertEmployee(
@@ -143,7 +149,10 @@ void main() {
         );
 
         final service = SalaryEntitlementService(db);
-        final e = await service.calculateEmployeeEntitlement(emp);
+        final e = await service.calculateEmployeeEntitlement(
+          emp,
+          now: _fixedNow,
+        );
 
         expect(e.totalEntitlement, 10000);
         expect(e.totalAdvances, 500);
@@ -173,7 +182,7 @@ void main() {
 
       final e = await SalaryEntitlementService(
         db,
-      ).calculateEmployeeEntitlement(emp);
+      ).calculateEmployeeEntitlement(emp, now: _fixedNow);
 
       expect(e.remainingSalary, 9700);
       expect(e.advanceBalance, 0);
@@ -221,7 +230,7 @@ void main() {
 
         final e = await SalaryEntitlementService(
           db,
-        ).calculateEmployeeEntitlement(emp);
+        ).calculateEmployeeEntitlement(emp, now: _fixedNow);
 
         // المتبقي = 10000 − 0 سحوبات − 0 خصومات − 200 تسديد من الراتب
         expect(e.remainingSalary, 9800);
@@ -265,7 +274,7 @@ void main() {
 
       final e = await SalaryEntitlementService(
         db,
-      ).calculateEmployeeEntitlement(emp);
+      ).calculateEmployeeEntitlement(emp, now: _fixedNow);
 
       expect(e.remainingSalary, 10000); // لا تغيير في المتبقي
       expect(e.advanceBalance, 300); // 500 − 200
@@ -311,7 +320,7 @@ void main() {
 
       final e = await SalaryEntitlementService(
         db,
-      ).calculateEmployeeEntitlement(emp);
+      ).calculateEmployeeEntitlement(emp, now: _fixedNow);
 
       expect(e.repaymentsFromSalary, 100);
       expect(e.repaymentsCash, 0); // المرآة مرتبطة — لا تُحتسب نقدياً
@@ -349,7 +358,7 @@ void main() {
 
         final e = await SalaryEntitlementService(
           db,
-        ).calculateEmployeeEntitlement(emp);
+        ).calculateEmployeeEntitlement(emp, now: _fixedNow);
 
         expect(e.installmentsPaid, 100);
         expect(e.repaymentsFromSalary, 100);

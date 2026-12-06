@@ -165,6 +165,10 @@ class SalaryWithdrawalsRepository {
   }) async {
     final now = Time.nowEpoch();
     final uuid = IdGen.uuid();
+    // ✅ (إسناد 2026-09-14 — نفس عقد createDirect) السحبة تُوسم
+    // بجهاز تسجيلها ليصل الإسناد للسحابة ويُعرض في التقارير بدل
+    // «سجل بلا صاحب». القيمة فارغة قبل تهيئة مزامنة الجهاز.
+    final deviceId = AppwriteSyncManager.currentDeviceIdStatic ?? '';
     // ✅ (2026-09-19) مرجع الموظف المستقر — يُخزَّن في العمود الجديد
     // (migration 68) فيُرسل مع كل دفعة مزامنة لاحقة عبر toJson.
     final employeeUuid = await _requireEmployeeUuidRef(employeeId);
@@ -185,6 +189,7 @@ class SalaryWithdrawalsRepository {
         recorderName: recorderName != null && recorderName.isNotEmpty
             ? d.Value(recorderName)
             : const d.Value(null),
+        deviceId: d.Value(deviceId),
         hotelDayKey: d.Value(hotelDayKey ?? _computeHotelDayKey(date)),
         withdrawalType: d.Value(withdrawalType),
         description: d.Value(description),
@@ -239,6 +244,12 @@ class SalaryWithdrawalsRepository {
         // employeeUuid (مرجع مستقر عبر الأجهزة) — employee_id وحده رقم
         // محلي على جهاز المصدر ولا يحل خادمياً (server_id عمود هجرة فقط).
         payload['employeeUuid'] = employeeUuid;
+        // ✅ (إسناد 2026-09-14) deviceId دائماً + recorderName عند
+        // توفره — نفس عقد createDirect (يرتفعان في حقل name السحابي).
+        payload['deviceId'] = deviceId;
+        if (recorderName != null && recorderName.isNotEmpty) {
+          payload['recorderName'] = recorderName;
+        }
         if (expenseId > 0) {
           payload['expenseId'] = expenseId;
           if (expenseUuid != null) payload['expenseUuid'] = expenseUuid;
@@ -630,6 +641,9 @@ class SalaryWithdrawalsRepository {
             deletedAt: d.Value(now),
             updatedAt: d.Value(now),
             lastModified: d.Value(now),
+            // ✅ (عقد الطابع الزمني) lastModifiedEpoch يُكتب مع lastModified
+            // دائماً — ترك أحدهما يجعل LWW متناقضاً بين الأجهزة.
+            lastModifiedEpoch: d.Value(now),
             version: d.Value(duplicate.version + 1),
           ),
         );
@@ -645,6 +659,7 @@ class SalaryWithdrawalsRepository {
               'expenseUuid': duplicate.expenseUuid,
               'deletedAt': now,
               'lastModified': now,
+              'lastModifiedEpoch': now,
             },
             clientTs: now,
           );
@@ -660,6 +675,9 @@ class SalaryWithdrawalsRepository {
             deletedAt: d.Value(now),
             updatedAt: d.Value(now),
             lastModified: d.Value(now),
+            // ✅ (عقد الطابع الزمني) lastModifiedEpoch يُكتب مع lastModified
+            // دائماً — ترك أحدهما يجعل LWW متناقضاً بين الأجهزة.
+            lastModifiedEpoch: d.Value(now),
             version: d.Value(stale.version + 1),
           ),
         );
@@ -680,6 +698,7 @@ class SalaryWithdrawalsRepository {
               'expenseUuid': stale.expenseUuid,
               'deletedAt': now,
               'lastModified': now,
+              'lastModifiedEpoch': now,
             },
             clientTs: now,
           );
@@ -712,6 +731,10 @@ class SalaryWithdrawalsRepository {
                 : d.Value(deviceId),
             updatedAt: d.Value(now),
             lastModified: d.Value(now),
+            // ✅ (عقد الطابع الزمني) lastModifiedEpoch يُكتب مع lastModified
+            // دائماً — ترك أحدهما يجعل LWW متناقضاً بين الأجهزة
+            // (اختبار «التعديل: last_modified_epoch يُحدَّث مع last_modified»).
+            lastModifiedEpoch: d.Value(now),
             version: d.Value(matchedVersion + 1),
           ),
         );
@@ -757,6 +780,7 @@ class SalaryWithdrawalsRepository {
               'description': note,
               'hotelDayKey': hotelDayKey ?? _computeHotelDayKey(date),
               'lastModified': now,
+              'lastModifiedEpoch': now,
               'expenseId': expenseId,
               // ✅ (هجرة 68) هوية المصروف على المرآة — الرابط الدائم
               if (expenseLocalUuid.isNotEmpty) 'expenseUuid': expenseLocalUuid,
@@ -994,6 +1018,9 @@ class SalaryWithdrawalsRepository {
             deletedAt: d.Value(now),
             updatedAt: d.Value(now),
             lastModified: d.Value(now),
+            // ✅ (عقد الطابع الزمني) lastModifiedEpoch يُكتب مع lastModified
+            // دائماً — ترك أحدهما يجعل LWW متناقضاً بين الأجهزة.
+            lastModifiedEpoch: d.Value(now),
             version: d.Value(item.version + 1),
           ),
         );
@@ -1002,7 +1029,18 @@ class SalaryWithdrawalsRepository {
         // الحذف الناعم (soft-delete) يجب أن يستخدم 'update' لكي يُحدث سجل Appwrite
         // بدلاً من حذفه نهائياً — هذا يضمن رؤية deletedAt على الأجهزة الأخرى
         // ✅ إصلاح: إضافة employeeId للحمولة لضمان مزامنة relatedId/employeeId بشكل صحيح
+        // ✅ (عقد الهوية — «107 سجل محجوب: أب غير محلول») الحمولة تحمل
+        // أيضاً employeeUuid وexpenseUuid — المرجعين المستقرين عبر
+        // الأجهزة؛ employeeId الرقمي وحده لا يحل خادمياً فيتجمد الحذف
+        // على الأجهزة الأخرى (أب غير محلول). القيمة من الصف نفسه، وعند
+        // غيابها (صف تراثي قبل migration 68) تُشتق من جدول الموظفين.
         if (!originIsServer) {
+          var employeeUuid = (item.employeeUuid ?? '').trim();
+          if (employeeUuid.isEmpty) {
+            employeeUuid = (await _employeeUuidRef(item.employeeId) ?? '')
+                .trim();
+          }
+          final expenseUuid = (item.expenseUuid ?? '').trim();
           await _outboxDao.merge(
             entity: 'salary_withdrawals',
             op: 'update',
@@ -1010,8 +1048,11 @@ class SalaryWithdrawalsRepository {
             serverId: item.serverId,
             payload: {
               'employeeId': item.employeeId,
+              if (employeeUuid.isNotEmpty) 'employeeUuid': employeeUuid,
+              if (expenseUuid.isNotEmpty) 'expenseUuid': expenseUuid,
               'deletedAt': now,
               'lastModified': now,
+              'lastModifiedEpoch': now,
             },
             clientTs: now,
           );
@@ -1212,12 +1253,29 @@ class SalaryWithdrawalsRepository {
       if (!originIsServer &&
           expenseLocalUuid != null &&
           expenseLocalUuid.isNotEmpty) {
+        // ✅ (عقد OutboxDao.merge — الاستبدال مقصود) الحمولة الجزئية
+        // {'lastModified': now} كانت تستبدل حمولة الإنشاء الكاملة
+        // فترفع المصروف بلا employeeUuid/withdrawalUuid نحو D1
+        // (اختبار عقد الأقساط: السلفة والأقساط تنشئ مصروفات وسحوبات
+        // outbox بعلاقات UUID كاملة). لقطة الصف الكاملة بعد الختم —
+        // نفس عقد _queueExpenseReverseLink أعلاه.
+        final fresh =
+            await (_db.select(_db.expenses)
+                  ..where((e) => e.localUuid.equals(expenseLocalUuid))
+                  ..limit(1))
+                .getSingleOrNull();
+        final payload = fresh == null
+            ? <String, dynamic>{'lastModified': now}
+            : _outboxDao.adapters.expenses.toJsonForSource(
+                fresh,
+                src: Source.appwrite,
+              );
         await _outboxDao.merge(
           entity: 'expenses',
           op: 'update',
           localUuid: expenseLocalUuid,
           serverId: expenseServerId,
-          payload: {'lastModified': now},
+          payload: payload,
           clientTs: now,
         );
       }

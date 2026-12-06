@@ -120,9 +120,12 @@ class SalaryEntitlementService {
   }
 
   Future<SalaryEntitlement> calculateEmployeeEntitlement(
-    Employee employee,
-  ) async {
-    final now = DateTime.now();
+    Employee employee, {
+    // ✅ (اختبارات حتمية) تاريخ مرجعي قابل للحقن — الافتراضي الآن.
+    // يسمح للاختبارات بتثبيت الزمن بدل الاعتماد على تاريخ تشغيلها.
+    DateTime? now,
+  }) async {
+    now ??= DateTime.now();
     DateTime hireDate;
     try {
       hireDate = employee.hireDate.isNotEmpty
