@@ -232,6 +232,57 @@ class AppwriteSyncManager {
         now.difference(lastSuccessfulPull) >= foregroundPullInterval;
   }
 
+  /// ✅ بوابة «السحب عند فتح التطبيق» (2026-12): عند فتح التطبيق بعد بقائه
+  /// مغلقاً أكثر من ساعة يجب سحب تغييرات Appwrite تلقائياً، حتى لو كانت مهام
+  /// الخلفية قد سجّلت سحباً ناجحاً حديثاً — الطلب صريح من صاحب التطبيق.
+  /// مفتاح تخزين آخر وقت فتح للتطبيق (epoch milliseconds).
+  static const String lastAppOpenPreferenceKey = 'appwrite_last_app_open_time';
+
+  /// Reads the persisted last app-open time as epoch milliseconds.
+  static int? readLastAppOpenEpoch(SharedPreferences preferences) =>
+      preferences.getInt(lastAppOpenPreferenceKey);
+
+  /// Persists an app-open time as epoch milliseconds.
+  static Future<void> saveLastAppOpenTime(
+    SharedPreferences preferences,
+    DateTime openedAt,
+  ) async {
+    await preferences.setInt(
+      lastAppOpenPreferenceKey,
+      openedAt.millisecondsSinceEpoch,
+    );
+  }
+
+  /// True when the previous app open is unknown, lies in the future (device
+  /// clock moved behind), or is at least [foregroundPullInterval] old — i.e.
+  /// the app has been closed for over an hour since the previous open.
+  static bool isAppOpenPullDue({
+    required int? lastAppOpenEpoch,
+    required DateTime now,
+  }) {
+    if (lastAppOpenEpoch == null) return true;
+    final lastAppOpen = DateTime.fromMillisecondsSinceEpoch(lastAppOpenEpoch);
+    return lastAppOpen.isAfter(now) ||
+        now.difference(lastAppOpen) >= foregroundPullInterval;
+  }
+
+  /// Combined foreground-pull decision: pull is due when the app itself was
+  /// closed for over an hour since the previous open (fresh-open trigger),
+  /// or when no fully successful pull happened within the last hour.
+  static bool isForegroundPullRequired({
+    required int? lastAppOpenEpoch,
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (isAppOpenPullDue(lastAppOpenEpoch: lastAppOpenEpoch, now: now)) {
+      return true;
+    }
+    return isForegroundPullDue(
+      lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+      now: now,
+    );
+  }
+
   /// Additional local safeguards before a foreground pull; the pull engine
   /// repeats the Outbox and lock checks as the final source of truth.
   static bool canAttemptForegroundPull({
@@ -6348,16 +6399,25 @@ class AppwriteSyncManager {
   /// توفره؛ وعند تعذّر الحل (صف الموظف غائب محلياً) نُبقي قيمة العمود
   /// إن وُجدت — لا نُسقط رابطاً صالحاً لأن جهازنا فقد صف الموظف.
   Future<Map<String, dynamic>> _expenseToRemoteWithEmployeeLink(
-    Expense expense,
-  ) async {
+    Expense expense, {
+    Map<int, Employee>? employeeById,
+  }) async {
     final payload = _expenseToRemote(expense);
     if (expense.relatedId != null &&
         _isSalaryExpenseType(expense.expenseType)) {
-      final employee =
-          await (database.select(database.employees)
-                ..where((e) => e.id.equals(expense.relatedId!))
-                ..limit(1))
-              .getSingleOrNull();
+      Employee? employee;
+      final preloaded = employeeById;
+      if (preloaded != null) {
+        // ✅ تسريع (2026-12): مسار الرفع الشامل يمرر الفهرس الجاهز بدل
+        // استعلام SQL لكل صف (كان N+1 حقيقياً).
+        employee = preloaded[expense.relatedId];
+      } else {
+        employee =
+            await (database.select(database.employees)
+                  ..where((e) => e.id.equals(expense.relatedId!))
+                  ..limit(1))
+                .getSingleOrNull();
+      }
       if (employee != null && employee.localUuid.isNotEmpty) {
         payload['employeeUuid'] = employee.localUuid;
       }
@@ -7633,9 +7693,13 @@ class AppwriteSyncManager {
     return outcome.recordsPulled > 0;
   }
 
-  /// Pull on app foreground no more than once per hour after a fully
-  /// successful cycle. Failed, partial, Outbox-blocked, or concurrent pulls
-  /// are not recorded as successful and can therefore be retried promptly.
+  /// Pull on app foreground when either trigger fires:
+  ///  1. the previous app open is more than an hour old — the app was closed
+  ///     for over an hour, so opening it must pull Appwrite delta changes
+  ///     automatically, or
+  ///  2. no fully successful pull was recorded within the last hour.
+  /// Failed, partial, Outbox-blocked, or concurrent pulls are not recorded
+  /// as successful and can therefore be retried promptly.
   Future<bool> pullOnForegroundIfDue() async {
     final inFlight = _foregroundPullInFlight;
     if (inFlight != null) return inFlight;
@@ -7661,18 +7725,39 @@ class AppwriteSyncManager {
         );
         return true;
       }
-      final lastSuccessfulPullEpoch = readLastSuccessfulPullEpoch(prefs);
       final now = DateTime.now();
-      if (!isForegroundPullDue(
-        lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+
+      // ✅ بوابة «السحب عند فتح التطبيق» (2026-12): كل استدعاء لهذه الدالة
+      // يمثل حدث فتح/عودة للتطبيق، لذا نقرأ وقت الفتح السابق أولاً ثم نسجّل
+      // وقت هذا الفتح. إذا بقي التطبيق مغلقاً أكثر من ساعة يصبح السحب
+      // التفاضلي (Delta) مستحقاً فوراً بغضّ النظر عن آخر سحب ناجح سجّلته
+      // مهام الخلفية أو مؤقّت المزامنة التلقائي.
+      final lastAppOpenEpoch = readLastAppOpenEpoch(prefs);
+      final appOpenPullDue = isAppOpenPullDue(
+        lastAppOpenEpoch: lastAppOpenEpoch,
         now: now,
-      )) {
+      );
+      await saveLastAppOpenTime(prefs, now);
+
+      if (appOpenPullDue) {
         _logger.info(
-          'Foreground Appwrite pull skipped; last successful pull is less '
-          'than one hour old',
+          'Foreground Appwrite pull due: the app was closed for at least one '
+          'hour since the previous open — pulling delta changes automatically',
           tag: 'SYNC',
         );
-        return true;
+      } else {
+        final lastSuccessfulPullEpoch = readLastSuccessfulPullEpoch(prefs);
+        if (!isForegroundPullDue(
+          lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+          now: now,
+        )) {
+          _logger.info(
+            'Foreground Appwrite pull skipped; the app was opened within the '
+            'last hour and the last successful pull is less than one hour old',
+            tag: 'SYNC',
+          );
+          return true;
+        }
       }
 
       final isOnline = await _hasNetworkConnection();
@@ -7839,6 +7924,37 @@ class AppwriteSyncManager {
     }, timeout: const Duration(minutes: 5));
   }
 
+  /// ✅ تدقيق اكتمال الكولكشنز (2026-12): القائمة الرسمية لكل كولكشن أعمال
+  /// يدخل الرفع الشامل «رفع جميع البيانات» — 22 كولكشن بنفس ترتيب التنفيذ
+  /// (الأب قبل الابن حسب قيود المفاتيح الأجنبية). خريطة الإحصاءات والمجموع
+  /// النهائي يُبنَيان من هذه القائمة مباشرة، وأي كولكشن جديد يُضاف هنا
+  /// يصبح مغطى في الإحصاءات والمجموع تلقائياً. مغطّى باختبار
+  /// full_push_collection_coverage_test.dart ضد كتالوج السحب.
+  static const List<String> fullPushCollections = [
+    'rooms',
+    'employees',
+    'blacklist',
+    'bookings',
+    'expenses',
+    'payments',
+    'payment_voids',
+    'debts',
+    'price_adjustments',
+    'booking_notes',
+    'booking_nights',
+    'cash_transactions',
+    'salary_cycles',
+    'salary_payments',
+    'shift_notes',
+    'booking_price_adjustments',
+    'guest_infos',
+    'salary_withdrawals',
+    'salary_carry_over_logs',
+    'inventory_items',
+    'inventory_transactions',
+    'audit_logs',
+  ];
+
   /// يرفع جميع سجلات الأعمال المحلية مباشرةً إلى Appwrite، لا Outbox فقط.
   Future<Map<String, int>> pushAllLocalData() =>
       pushAllLocalDataToAppwrite(skipDeleted: false);
@@ -7908,38 +8024,52 @@ class AppwriteSyncManager {
     }
   }
 
+  /// ✅ تسريع الرفع الشامل (2026-12): ينفّذ مهام الصفوف بمستوى تزامن محدود
+  /// بدل طلب شبكي متسلسل لكل صف — حتى [SyncConstants.fullPushConcurrency]
+  /// طلبات متوازية داخل الكولكشن الواحد. الدلالات بدون تغيير: الكولكشنز
+  /// نفسها تبقى متسلسلة (الأب قبل الابن حسب قيود FK)، وعدّاد الأخطاء
+  /// لكل صف ورسائل التحذير نفسها، و429 يُعاد تلقائياً بانتظار داخل
+  /// مساعد الشبكة فلا خطر من التزامن المحدود. يعيد عدد الصفوف الناجحة.
+  Future<int> _forEachRowPooled<T>(
+    List<T> rows,
+    Future<bool> Function(T row) task,
+  ) async {
+    if (rows.isEmpty) return 0;
+    var succeeded = 0;
+    var cursor = 0;
+    final concurrency = SyncConstants.fullPushConcurrency.clamp(
+      1,
+      rows.length,
+    );
+    Future<void> worker() async {
+      while (cursor < rows.length) {
+        final row = rows[cursor++];
+        if (await task(row)) {
+          succeeded++;
+        }
+      }
+    }
+
+    await Future.wait(
+      List.generate(concurrency, (_) => worker(), growable: false),
+    );
+    return succeeded;
+  }
+
   /// رفع جميع البيانات المحلية مباشرة إلى Appwrite (بعد الاستعادة من Google Drive)
   Future<Map<String, int>> pushAllLocalDataToAppwrite({
     bool skipDeleted = false, // تغيير إلى false لرفع كل شيء
   }) async {
+    final startedAt = DateTime.now();
     _logger.info(
       '🚀 بدء رفع جميع البيانات المحلية إلى Appwrite...',
       tag: 'SYNC',
     );
 
+    // ✅ تدقيق اكتمال (2026-12): خريطة الإحصاءات تُبنى من قائمة الكولكشنز
+    // الرسمية نفسها — إضافة كولكشن مستقبلاً لا يمكن أن ينسى عدّاده.
     final stats = <String, int>{
-      'rooms': 0,
-      'bookings': 0,
-      'booking_notes': 0,
-      'booking_nights': 0,
-      'employees': 0,
-      'expenses': 0,
-      'cash_transactions': 0,
-      'payments': 0,
-      'debts': 0,
-      'salary_cycles': 0,
-      'salary_payments': 0,
-      'shift_notes': 0,
-      'booking_price_adjustments': 0,
-      'guest_infos': 0,
-      'blacklist': 0,
-      'price_adjustments': 0,
-      'payment_voids': 0,
-      'audit_logs': 0,
-      'inventory_items': 0,
-      'inventory_transactions': 0,
-      'salary_withdrawals': 0,
-      'salary_carry_over_logs': 0,
+      for (final collection in fullPushCollections) collection: 0,
       'errors': 0,
     };
 
@@ -7955,236 +8085,320 @@ class AppwriteSyncManager {
       }
 
       _logger.info('✅ تم تهيئة Appwrite بنجاح', tag: 'SYNC');
-      // رفع الغرف
+      // رفع الغرف — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final rooms = await database.select(database.rooms).get();
       _logger.info(
         '📦 وُجد ${rooms.length} غرفة في قاعدة البيانات المحلية',
         tag: 'SYNC',
       );
-      for (final room in rooms) {
-        if (skipDeleted && room.deletedAt != null) continue;
-        try {
-          final payload = _roomToRemote(room);
-          await appwriteService.upsertRoom(
-            room.localUuid,
-            _filterPayload('rooms', payload),
-          );
-          stats['rooms'] = (stats['rooms'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning(
-            'خطأ في رفع غرفة ${room.roomNumber}: $e',
-            tag: 'SYNC',
-          );
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['rooms'] = stats['rooms']! + await _forEachRowPooled(
+        skipDeleted
+            ? rooms
+                  .where((room) => room.deletedAt == null)
+                  .toList(growable: false)
+            : rooms,
+        (room) async {
+          try {
+            final payload = _roomToRemote(room);
+            await appwriteService.upsertRoom(
+              room.localUuid,
+              _filterPayload('rooms', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning(
+              'خطأ في رفع غرفة ${room.roomNumber}: $e',
+              tag: 'SYNC',
+            );
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info(
         '✅ تم رفع ${stats['rooms']} غرفة من ${rooms.length}',
         tag: 'SYNC',
       );
 
-      // رفع الموظفين
+      // رفع الموظفين — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final employees = await database.select(database.employees).get();
       _logger.info(
         '📦 وُجد ${employees.length} موظف في قاعدة البيانات المحلية',
         tag: 'SYNC',
       );
-      for (final employee in employees) {
-        if (skipDeleted && employee.deletedAt != null) continue;
-        try {
-          final payload = _employeeToRemote(employee);
-          await appwriteService.upsertEmployee(
-            employee.localUuid,
-            _filterPayload('employees', payload),
-          );
-          stats['employees'] = (stats['employees'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع موظف ${employee.name}: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      // ✅ تسريع (2026-12): فهرس الموظفين يُبنى مرة واحدة بدل استعلام SQL
+      // لكل صف لاحق (المصروفات المرتبطة بموظف، دورات الرواتب، الدفعات،
+      // السحوبات، سجلات الترحيل) — كان N+1 حقيقياً يبطئ الرفع الشامل.
+      final employeesById = {for (final e in employees) e.id: e};
+      stats['employees'] = stats['employees']! + await _forEachRowPooled(
+        skipDeleted
+            ? employees
+                  .where((employee) => employee.deletedAt == null)
+                  .toList(growable: false)
+            : employees,
+        (employee) async {
+          try {
+            final payload = _employeeToRemote(employee);
+            await appwriteService.upsertEmployee(
+              employee.localUuid,
+              _filterPayload('employees', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning(
+              'خطأ في رفع موظف ${employee.name}: $e',
+              tag: 'SYNC',
+            );
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info(
         '✅ تم رفع ${stats['employees']} موظف من ${employees.length}',
         tag: 'SYNC',
       );
 
-      // رفع القائمة السوداء (مستقلة عن ترتيب الحجوزات).
+      // رفع القائمة السوداء (مستقلة عن ترتيب الحجوزات) — متوازٍ (تسريع 2026-12)
       final blacklistEntries = await database.select(database.blacklist).get();
-      for (final item in blacklistEntries) {
-        if (skipDeleted && item.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.blacklistToRemote(item);
-          await appwriteService.upsertBlacklist(
-            item.localUuid,
-            _filterPayload('blacklist', payload),
-          );
-          stats['blacklist'] = (stats['blacklist'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع سجل القائمة السوداء: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['blacklist'] = stats['blacklist']! + await _forEachRowPooled(
+        skipDeleted
+            ? blacklistEntries
+                  .where((item) => item.deletedAt == null)
+                  .toList(growable: false)
+            : blacklistEntries,
+        (item) async {
+          try {
+            final payload = _payloadMapper.blacklistToRemote(item);
+            await appwriteService.upsertBlacklist(
+              item.localUuid,
+              _filterPayload('blacklist', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع سجل القائمة السوداء: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
 
-      // رفع الحجوزات
+      // رفع الحجوزات — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final bookings = await database.select(database.bookings).get();
       _logger.info(
         '📦 وُجد ${bookings.length} حجز في قاعدة البيانات المحلية',
         tag: 'SYNC',
       );
-      for (final booking in bookings) {
-        if (skipDeleted && booking.deletedAt != null) continue;
-        try {
-          final payload = _bookingToRemote(booking);
-          await appwriteService.upsertBooking(
-            booking.localUuid,
-            _filterPayload('bookings', payload),
-          );
-          stats['bookings'] = (stats['bookings'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning(
-            'خطأ في رفع حجز ${booking.guestName}: $e',
-            tag: 'SYNC',
-          );
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['bookings'] = stats['bookings']! + await _forEachRowPooled(
+        skipDeleted
+            ? bookings
+                  .where((booking) => booking.deletedAt == null)
+                  .toList(growable: false)
+            : bookings,
+        (booking) async {
+          try {
+            final payload = _bookingToRemote(booking);
+            await appwriteService.upsertBooking(
+              booking.localUuid,
+              _filterPayload('bookings', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning(
+              'خطأ في رفع حجز ${booking.guestName}: $e',
+              tag: 'SYNC',
+            );
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info(
         '✅ تم رفع ${stats['bookings']} حجز من ${bookings.length}',
         tag: 'SYNC',
       );
 
-      // رفع المصروفات
+      // رفع المصروفات — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final expenses = await database.select(database.expenses).get();
-      for (final expense in expenses) {
-        if (skipDeleted && expense.deletedAt != null) continue;
-        try {
-          // ✅ (2026-11-02) نفس إثراء employeeUuid الخاص بمسار outbox —
-          // كان هذا المسار الشامل يرفع مصروفات الرواتب بقيمة العمود فقط:
-          // الصفوف القديمة (عمود فارغ) تُرفع بلا رابط → يتيمة على بقية
-          // الأجهزة؛ والمتقادمة تُرفع برابط خاطئ. الاشتقاق الطازج من
-          // relatedId الحالي يوحّد سلوك المسارين.
-          final payload = await _expenseToRemoteWithEmployeeLink(expense);
-          await appwriteService.upsertExpense(
-            expense.localUuid,
-            _filterPayload('expenses', payload),
-          );
-          stats['expenses'] = (stats['expenses'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع مصروف: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['expenses'] = stats['expenses']! + await _forEachRowPooled(
+        skipDeleted
+            ? expenses
+                  .where((expense) => expense.deletedAt == null)
+                  .toList(growable: false)
+            : expenses,
+        (expense) async {
+          try {
+            // ✅ (2026-11-02) نفس إثراء employeeUuid الخاص بمسار outbox —
+            // كان هذا المسار الشامل يرفع مصروفات الرواتب بقيمة العمود فقط:
+            // الصفوف القديمة (عمود فارغ) تُرفع بلا رابط → يتيمة على بقية
+            // الأجهزة؛ والمتقادمة تُرفع برابط خاطئ. الاشتقاق الطازج من
+            // relatedId الحالي يوحّد سلوك المسارين.
+            // ✅ تسريع (2026-12): الفهرس الجاهز بدل استعلام SQL لكل صف.
+            final payload = await _expenseToRemoteWithEmployeeLink(
+              expense,
+              employeeById: employeesById,
+            );
+            await appwriteService.upsertExpense(
+              expense.localUuid,
+              _filterPayload('expenses', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع مصروف: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info('✅ تم رفع ${stats['expenses']} مصروف', tag: 'SYNC');
 
-      // رفع المدفوعات
+      // رفع المدفوعات — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final payments = await database.select(database.payments).get();
       _logger.info(
         '📦 وُجد ${payments.length} دفعة في قاعدة البيانات المحلية',
         tag: 'SYNC',
       );
-      for (final payment in payments) {
-        if (skipDeleted && payment.deletedAt != null) continue;
-        try {
-          final payload = _paymentToRemote(payment);
-          final paymentDocumentId = payload['localUuid']! as String;
-          await appwriteService.upsertPayment(
-            paymentDocumentId,
-            _filterPayload('payments', payload),
-          );
-          stats['payments'] = (stats['payments'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع دفعة: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['payments'] = stats['payments']! + await _forEachRowPooled(
+        skipDeleted
+            ? payments
+                  .where((payment) => payment.deletedAt == null)
+                  .toList(growable: false)
+            : payments,
+        (payment) async {
+          try {
+            final payload = _paymentToRemote(payment);
+            final paymentDocumentId = payload['localUuid']! as String;
+            await appwriteService.upsertPayment(
+              paymentDocumentId,
+              _filterPayload('payments', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع دفعة: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info(
         '✅ تم رفع ${stats['payments']} دفعة من ${payments.length}',
         tag: 'SYNC',
       );
 
-      // رفع إلغاءات الدفع بعد السجلات الأصلية التي تشير إليها.
+      // رفع إلغاءات الدفع بعد السجلات الأصلية التي تشير إليها — متوازٍ (تسريع 2026-12)
       final paymentVoids = await database.select(database.paymentVoids).get();
-      for (final voidRecord in paymentVoids) {
-        if (skipDeleted && voidRecord.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.paymentVoidToRemote(voidRecord);
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.paymentVoidsCollectionId,
-            documentId: voidRecord.localUuid,
-            data: _filterPayload('payment_voids', payload),
-          );
-          stats['payment_voids'] = (stats['payment_voids'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع إلغاء دفع: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['payment_voids'] = stats['payment_voids']! + await _forEachRowPooled(
+        skipDeleted
+            ? paymentVoids
+                  .where((voidRecord) => voidRecord.deletedAt == null)
+                  .toList(growable: false)
+            : paymentVoids,
+        (voidRecord) async {
+          try {
+            final payload = _payloadMapper.paymentVoidToRemote(voidRecord);
+            await appwriteService.upsertDocument(
+              collectionId: AppwriteConfig.paymentVoidsCollectionId,
+              documentId: voidRecord.localUuid,
+              data: _filterPayload('payment_voids', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع إلغاء دفع: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
 
-      // رفع الديون
+      // رفع الديون — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final debts = await database.select(database.debts).get();
-      for (final debt in debts) {
-        if (skipDeleted && debt.deletedAt != null) continue;
-        try {
-          final payload = _debtToRemote(debt);
-          await appwriteService.upsertDebt(
-            debt.localUuid,
-            _filterPayload('debts', payload),
-          );
-          stats['debts'] = (stats['debts'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع دين: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['debts'] = stats['debts']! + await _forEachRowPooled(
+        skipDeleted
+            ? debts
+                  .where((debt) => debt.deletedAt == null)
+                  .toList(growable: false)
+            : debts,
+        (debt) async {
+          try {
+            final payload = _debtToRemote(debt);
+            await appwriteService.upsertDebt(
+              debt.localUuid,
+              _filterPayload('debts', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع دين: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info('✅ تم رفع ${stats['debts']} دين', tag: 'SYNC');
 
-      // رفع تعديلات الأسعار المستقلة عن تعديلات أسعار الحجوزات.
+      // رفع تعديلات الأسعار المستقلة عن تعديلات أسعار الحجوزات — متوازٍ (تسريع 2026-12)
       final priceAdjustments = await database
           .select(database.priceAdjustments)
           .get();
-      for (final adjustment in priceAdjustments) {
-        if (skipDeleted && adjustment.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.priceAdjustmentToRemote(adjustment);
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
-            documentId: adjustment.localUuid,
-            data: _filterPayload('price_adjustments', payload),
+      stats['price_adjustments'] = stats['price_adjustments']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? priceAdjustments
+                      .where((adjustment) => adjustment.deletedAt == null)
+                      .toList(growable: false)
+                : priceAdjustments,
+            (adjustment) async {
+              try {
+                final payload = _payloadMapper.priceAdjustmentToRemote(
+                  adjustment,
+                );
+                await appwriteService.upsertDocument(
+                  collectionId: AppwriteConfig.priceAdjustmentsCollectionId,
+                  documentId: adjustment.localUuid,
+                  data: _filterPayload('price_adjustments', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع تعديل سعر: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['price_adjustments'] = (stats['price_adjustments'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع تعديل سعر: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
 
-      // رفع ملاحظات الحجوزات
+      // رفع ملاحظات الحجوزات — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final bookingUuidIndex = await _loadBookingUuidIndex();
       final bookingNotes = await database.select(database.bookingNotes).get();
-      for (final note in bookingNotes) {
-        if (skipDeleted && note.deletedAt != null) continue;
-        try {
-          final payload = await _withBookingUuid(
-            _bookingNoteToRemote(note),
-            note.bookingId,
-            bookingUuidIndex: bookingUuidIndex,
-          );
-          await appwriteService.upsertBookingNote(
-            note.localUuid,
-            _filterPayload('booking_notes', payload),
-          );
-          stats['booking_notes'] = (stats['booking_notes'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع ملاحظة حجز: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['booking_notes'] = stats['booking_notes']! + await _forEachRowPooled(
+        skipDeleted
+            ? bookingNotes
+                  .where((note) => note.deletedAt == null)
+                  .toList(growable: false)
+            : bookingNotes,
+        (note) async {
+          try {
+            final payload = await _withBookingUuid(
+              _bookingNoteToRemote(note),
+              note.bookingId,
+              bookingUuidIndex: bookingUuidIndex,
+            );
+            await appwriteService.upsertBookingNote(
+              note.localUuid,
+              _filterPayload('booking_notes', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع ملاحظة حجز: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info(
         '✅ تم رفع ${stats['booking_notes']} ملاحظة حجز',
         tag: 'SYNC',
       );
 
-      // رفع ليالي الحجوزات
+      // رفع ليالي الحجوزات — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final bookingNights = await database.select(database.bookingNights).get();
       final nightPairCounts = <String, int>{};
       for (final night in bookingNights) {
@@ -8195,241 +8409,294 @@ class AppwriteSyncManager {
           .where((entry) => entry.value > 1)
           .map((entry) => entry.key)
           .toSet();
-      for (final night in bookingNights) {
-        if (skipDeleted && night.deletedAt != null) continue;
-        final pair = '${night.bookingLocalId}|${night.hotelDayKey}';
-        if (duplicateNightPairs.contains(pair)) {
-          _logger.warning(
-            'رفع ليلة الحجوزات متوقف لهذا الزوج لوجود سجلات محلية مكررة: '
-            'booking/day=$pair uuid=${night.localUuid}',
-            tag: 'SYNC',
+      stats['booking_nights'] = stats['booking_nights']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? bookingNights
+                      .where((night) => night.deletedAt == null)
+                      .toList(growable: false)
+                : bookingNights,
+            (night) async {
+              final pair = '${night.bookingLocalId}|${night.hotelDayKey}';
+              if (duplicateNightPairs.contains(pair)) {
+                _logger.warning(
+                  'رفع ليلة الحجوزات متوقف لهذا الزوج لوجود سجلات محلية مكررة: '
+                  'booking/day=$pair uuid=${night.localUuid}',
+                  tag: 'SYNC',
+                );
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+              try {
+                final payload = await _withBookingUuid(
+                  _bookingNightToRemote(night),
+                  night.bookingLocalId,
+                  bookingUuidIndex: bookingUuidIndex,
+                );
+                await appwriteService.upsertBookingNight(
+                  night.localUuid,
+                  _filterPayload('booking_nights', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع ليلة حجز: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-          continue;
-        }
-        try {
-          final payload = await _withBookingUuid(
-            _bookingNightToRemote(night),
-            night.bookingLocalId,
-            bookingUuidIndex: bookingUuidIndex,
-          );
-          await appwriteService.upsertBookingNight(
-            night.localUuid,
-            _filterPayload('booking_nights', payload),
-          );
-          stats['booking_nights'] = (stats['booking_nights'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع ليلة حجز: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info('✅ تم رفع ${stats['booking_nights']} ليلة حجز', tag: 'SYNC');
 
-      // رفع المعاملات النقدية
+      // رفع المعاملات النقدية — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final cashTransactions = await database
           .select(database.cashTransactions)
           .get();
-      for (final transaction in cashTransactions) {
-        if (skipDeleted && transaction.deletedAt != null) continue;
-        try {
-          final payload = _cashTransactionToRemote(transaction);
-          await appwriteService.upsertCashTransaction(
-            transaction.localUuid,
-            _filterPayload('cash_transactions', payload),
+      stats['cash_transactions'] = stats['cash_transactions']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? cashTransactions
+                      .where((transaction) => transaction.deletedAt == null)
+                      .toList(growable: false)
+                : cashTransactions,
+            (transaction) async {
+              try {
+                final payload = _cashTransactionToRemote(transaction);
+                await appwriteService.upsertCashTransaction(
+                  transaction.localUuid,
+                  _filterPayload('cash_transactions', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع معاملة نقدية: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['cash_transactions'] = (stats['cash_transactions'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع معاملة نقدية: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info(
         '✅ تم رفع ${stats['cash_transactions']} معاملة نقدية',
         tag: 'SYNC',
       );
 
-      // رفع دورات الرواتب
+      // رفع دورات الرواتب — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final salaryCycles = await database.select(database.salaryCycles).get();
-      for (final cycle in salaryCycles) {
-        if (skipDeleted && cycle.deletedAt != null) continue;
-        try {
-          final payload = _salaryCycleToRemote(cycle);
-          // ✅ (2026-09-19) إغلاق فجوة employee_uuid في الرفع الكامل أيضاً
-          // (نفس منطق _processSalaryCycleEntry التزايدي).
-          final fullPushEmployee =
-              await (database.select(database.employees)
-                    ..where((e) => e.id.equals(cycle.employeeId))
-                    ..limit(1))
-                  .getSingleOrNull();
-          if (fullPushEmployee != null) {
-            payload['employeeUuid'] = fullPushEmployee.localUuid;
-            payload['employeeLocalUuid'] = fullPushEmployee.localUuid;
-          } else if (cycle.employeeUuid != null &&
-              cycle.employeeUuid!.isNotEmpty) {
-            payload['employeeUuid'] = cycle.employeeUuid;
-            payload['employeeLocalUuid'] = cycle.employeeUuid;
+      // ✅ تسريع (2026-12): فهرس الدورات يُبنى مرة واحدة بدل استعلام SQL
+      // لكل دفعة راتب في القسم التالي.
+      final cyclesById = {for (final c in salaryCycles) c.id: c};
+      stats['salary_cycles'] = stats['salary_cycles']! + await _forEachRowPooled(
+        skipDeleted
+            ? salaryCycles
+                  .where((cycle) => cycle.deletedAt == null)
+                  .toList(growable: false)
+            : salaryCycles,
+        (cycle) async {
+          try {
+            final payload = _salaryCycleToRemote(cycle);
+            // ✅ (2026-09-19) إغلاق فجوة employee_uuid في الرفع الكامل أيضاً
+            // (نفس منطق _processSalaryCycleEntry التزايدي).
+            final fullPushEmployee = employeesById[cycle.employeeId];
+            if (fullPushEmployee != null) {
+              payload['employeeUuid'] = fullPushEmployee.localUuid;
+              payload['employeeLocalUuid'] = fullPushEmployee.localUuid;
+            } else if (cycle.employeeUuid != null &&
+                cycle.employeeUuid!.isNotEmpty) {
+              payload['employeeUuid'] = cycle.employeeUuid;
+              payload['employeeLocalUuid'] = cycle.employeeUuid;
+            }
+            await appwriteService.upsertSalaryCycle(
+              cycle.localUuid,
+              _filterPayload('salary_cycles', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع دورة راتب: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
           }
-          await appwriteService.upsertSalaryCycle(
-            cycle.localUuid,
-            _filterPayload('salary_cycles', payload),
-          );
-          stats['salary_cycles'] = (stats['salary_cycles'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع دورة راتب: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+        },
+      );
       _logger.info('✅ تم رفع ${stats['salary_cycles']} دورة راتب', tag: 'SYNC');
 
-      // رفع دفعات الرواتب
+      // رفع دفعات الرواتب — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final salaryPayments = await database
           .select(database.salaryPayments)
           .get();
-      for (final payment in salaryPayments) {
-        if (skipDeleted && payment.deletedAt != null) continue;
-        try {
-          final payload = _salaryPaymentToRemote(payment);
-          // ✅ (2026-09-19) إغلاق فجوة employee_uuid في الرفع الكامل أيضاً:
-          // cycleLocalUuid + employeeUuid (نفس منطق _processSalaryPaymentEntry).
-          final fullPushCycle =
-              await (database.select(database.salaryCycles)
-                    ..where((c) => c.id.equals(payment.cycleId))
-                    ..limit(1))
-                  .getSingleOrNull();
-          if (fullPushCycle != null) {
-            payload['cycleLocalUuid'] = fullPushCycle.localUuid;
-            if (fullPushCycle.employeeUuid != null &&
-                fullPushCycle.employeeUuid!.isNotEmpty) {
-              payload['employeeUuid'] = fullPushCycle.employeeUuid;
-              payload['employeeLocalUuid'] = fullPushCycle.employeeUuid;
-            } else {
-              final fullPushPayEmployee =
-                  await (database.select(database.employees)
-                        ..where((e) => e.id.equals(fullPushCycle.employeeId))
-                        ..limit(1))
-                      .getSingleOrNull();
-              if (fullPushPayEmployee != null) {
-                payload['employeeUuid'] = fullPushPayEmployee.localUuid;
-                payload['employeeLocalUuid'] = fullPushPayEmployee.localUuid;
+      stats['salary_payments'] = stats['salary_payments']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? salaryPayments
+                      .where((payment) => payment.deletedAt == null)
+                      .toList(growable: false)
+                : salaryPayments,
+            (payment) async {
+              try {
+                final payload = _salaryPaymentToRemote(payment);
+                // ✅ (2026-09-19) إغلاق فجوة employee_uuid في الرفع الكامل
+                // أيضاً: cycleLocalUuid + employeeUuid (نفس منطق
+                // _processSalaryPaymentEntry) — بالفهارس الجاهزة بدل
+                // استعلام SQL لكل صف (تسريع 2026-12).
+                final fullPushCycle = cyclesById[payment.cycleId];
+                if (fullPushCycle != null) {
+                  payload['cycleLocalUuid'] = fullPushCycle.localUuid;
+                  if (fullPushCycle.employeeUuid != null &&
+                      fullPushCycle.employeeUuid!.isNotEmpty) {
+                    payload['employeeUuid'] = fullPushCycle.employeeUuid;
+                    payload['employeeLocalUuid'] = fullPushCycle.employeeUuid;
+                  } else {
+                    final fullPushPayEmployee =
+                        employeesById[fullPushCycle.employeeId];
+                    if (fullPushPayEmployee != null) {
+                      payload['employeeUuid'] = fullPushPayEmployee.localUuid;
+                      payload['employeeLocalUuid'] =
+                          fullPushPayEmployee.localUuid;
+                    }
+                  }
+                }
+                await appwriteService.upsertSalaryPayment(
+                  payment.localUuid,
+                  _filterPayload('salary_payments', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع دفعة راتب: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
               }
-            }
-          }
-          await appwriteService.upsertSalaryPayment(
-            payment.localUuid,
-            _filterPayload('salary_payments', payload),
+            },
           );
-          stats['salary_payments'] = (stats['salary_payments'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع دفعة راتب: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info(
         '✅ تم رفع ${stats['salary_payments']} دفعة راتب',
         tag: 'SYNC',
       );
 
-      // رفع ملاحظات الشيفت
+      // رفع ملاحظات الشيفت — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final shiftNotes = await database.select(database.shiftNotes).get();
-      for (final item in shiftNotes) {
-        if (skipDeleted && item.deletedAt != null) continue;
-        try {
-          final payload = _shiftNoteToRemote(item);
-          await appwriteService.upsertShiftNote(
-            item.localUuid,
-            _filterPayload('shift_notes', payload),
-          );
-          stats['shift_notes'] = (stats['shift_notes'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع ملاحظة شيفت: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['shift_notes'] = stats['shift_notes']! + await _forEachRowPooled(
+        skipDeleted
+            ? shiftNotes
+                  .where((item) => item.deletedAt == null)
+                  .toList(growable: false)
+            : shiftNotes,
+        (item) async {
+          try {
+            final payload = _shiftNoteToRemote(item);
+            await appwriteService.upsertShiftNote(
+              item.localUuid,
+              _filterPayload('shift_notes', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع ملاحظة شيفت: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info('✅ تم رفع ${stats['shift_notes']} ملاحظة شيفت', tag: 'SYNC');
 
-      // رفع تعديلات أسعار الحجوزات
+      // رفع تعديلات أسعار الحجوزات — متوازٍ (تسريع الرفع الشامل 2026-12)
       final adjustments = await database
           .select(database.bookingPriceAdjustments)
           .get();
-      for (final adj in adjustments) {
-        if (skipDeleted && adj.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.bookingPriceAdjustmentToRemote(adj);
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
-            documentId: adj.localUuid,
-            data: _filterPayload('booking_price_adjustments', payload),
+      stats['booking_price_adjustments'] = stats['booking_price_adjustments']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? adjustments
+                      .where((adj) => adj.deletedAt == null)
+                      .toList(growable: false)
+                : adjustments,
+            (adj) async {
+              try {
+                final payload = _payloadMapper.bookingPriceAdjustmentToRemote(
+                  adj,
+                );
+                await appwriteService.upsertDocument(
+                  collectionId: AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+                  documentId: adj.localUuid,
+                  data: _filterPayload('booking_price_adjustments', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع تعديل سعر حجز: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['booking_price_adjustments'] =
-              (stats['booking_price_adjustments'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع تعديل سعر حجز: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info(
         '✅ تم رفع ${stats['booking_price_adjustments']} تعديل سعر حجز',
         tag: 'SYNC',
       );
 
-      // رفع معلومات النزلاء
+      // رفع معلومات النزلاء — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final guestInfos = await database.select(database.guestInfos).get();
-      for (final info in guestInfos) {
-        if (skipDeleted && info.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.guestInfoToRemote(info);
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.guestInfosCollectionId,
-            documentId: info.localUuid,
-            data: _filterPayload('guest_infos', payload),
-          );
-          stats['guest_infos'] = (stats['guest_infos'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع معلومة نزيل: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['guest_infos'] = stats['guest_infos']! + await _forEachRowPooled(
+        skipDeleted
+            ? guestInfos
+                  .where((info) => info.deletedAt == null)
+                  .toList(growable: false)
+            : guestInfos,
+        (info) async {
+          try {
+            final payload = _payloadMapper.guestInfoToRemote(info);
+            await appwriteService.upsertDocument(
+              collectionId: AppwriteConfig.guestInfosCollectionId,
+              documentId: info.localUuid,
+              data: _filterPayload('guest_infos', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع معلومة نزيل: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
       _logger.info('✅ تم رفع ${stats['guest_infos']} معلومة نزيل', tag: 'SYNC');
 
-      // رفع سحوبات الرواتب
+      // رفع سحوبات الرواتب — متوازٍ بمستوى تزامن محدود (تسريع الرفع الشامل 2026-12)
       final salaryWithdrawals = await database
           .select(database.salaryWithdrawals)
           .get();
-      for (final withdrawal in salaryWithdrawals) {
-        if (skipDeleted && withdrawal.deletedAt != null) continue;
-        try {
-          // ✅ (2026-11-02) حل employeeUuid هنا أيضاً: بعد إزالة رفع
-          // employeeId الرقمي (معرّف محلي لا معنى له عبر الأجهزة)، هذا
-          // المسار الشامل كان سيرفع السحوبة بلا أي رابط موظف — الآن يحل
-          // الـ UUID من صف الموظف المحلي (نفس مسار outbox).
-          String? bulkEmployeeUuid;
-          final linkedEmp =
-              await (database.select(database.employees)
-                    ..where((e) => e.id.equals(withdrawal.employeeId))
-                    ..limit(1))
-                  .getSingleOrNull();
-          bulkEmployeeUuid = linkedEmp?.localUuid;
-          final payload = _payloadMapper.salaryWithdrawalToRemote(
-            withdrawal,
-            employeeUuid: bulkEmployeeUuid,
+      stats['salary_withdrawals'] = stats['salary_withdrawals']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? salaryWithdrawals
+                      .where((withdrawal) => withdrawal.deletedAt == null)
+                      .toList(growable: false)
+                : salaryWithdrawals,
+            (withdrawal) async {
+              try {
+                // ✅ (2026-11-02) حل employeeUuid هنا أيضاً: بعد إزالة رفع
+                // employeeId الرقمي (معرّف محلي لا معنى له عبر الأجهزة)، هذا
+                // المسار الشامل كان سيرفع السحوبة بلا أي رابط موظف — الآن يحل
+                // الـ UUID من صف الموظف المحلي (نفس مسار outbox).
+                // ✅ تسريع (2026-12): الفهرس الجاهز بدل استعلام SQL لكل صف.
+                final bulkEmployeeUuid =
+                    employeesById[withdrawal.employeeId]?.localUuid;
+                final payload = _payloadMapper.salaryWithdrawalToRemote(
+                  withdrawal,
+                  employeeUuid: bulkEmployeeUuid,
+                );
+                await appwriteService.upsertDocument(
+                  collectionId: AppwriteConfig.salaryWithdrawalsCollectionId,
+                  documentId: withdrawal.localUuid,
+                  data: _filterPayload('salary_withdrawals', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع سحب راتب: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.salaryWithdrawalsCollectionId,
-            documentId: withdrawal.localUuid,
-            data: _filterPayload('salary_withdrawals', payload),
-          );
-          stats['salary_withdrawals'] = (stats['salary_withdrawals'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع سحب راتب: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info(
         '✅ تم رفع ${stats['salary_withdrawals']} سحب راتب',
         tag: 'SYNC',
       );
 
-      // ✅ رفع سجلات ترحيل الراتب
+      // ✅ رفع سجلات ترحيل الراتب — متوازٍ (تسريع الرفع الشامل 2026-12)
       final carryOverLogs = await database
           .select(database.salaryCarryOverLogs)
           .get();
@@ -8437,135 +8704,146 @@ class AppwriteSyncManager {
         '📦 وُجد ${carryOverLogs.length} سجل ترحيل راتب',
         tag: 'SYNC',
       );
-      for (final log in carryOverLogs) {
-        if (skipDeleted && log.deletedAt != null) continue;
-        try {
-          final payload = _payloadMapper.salaryCarryOverLogToRemote(log);
-          // ✅ (2026-11-03) إغلاق فجوة employee_uuid في الرفع الكامل —
-          // كان مسار outbox فقط (_processSalaryCarryOverLogEntry) يُثري
-          // الموظف بالـ UUID، بينما الرفع الكامل كان يرسل payload بدون
-          // أي رابط هوية للموظف (employeeId الرقمي أُزيل من الـ mapper).
-          // نفس منطق المسار التزايدي: الموظف الحي أولاً ثم عمود السجل.
-          final carryEmployee =
-              await (database.select(database.employees)
-                    ..where((e) => e.id.equals(log.employeeId))
-                    ..limit(1))
-                  .getSingleOrNull();
-          if (carryEmployee != null) {
-            payload['employeeUuid'] = carryEmployee.localUuid;
-            payload['employeeLocalUuid'] = carryEmployee.localUuid;
-          } else if (log.employeeUuid != null && log.employeeUuid!.isNotEmpty) {
-            payload['employeeUuid'] = log.employeeUuid;
-            payload['employeeLocalUuid'] = log.employeeUuid;
-          }
-          await appwriteService.upsertDocument(
-            collectionId: 'salary_carry_over_logs',
-            documentId: log.localUuid,
-            data: _filterPayload('salary_carry_over_logs', payload),
+      stats['salary_carry_over_logs'] = stats['salary_carry_over_logs']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? carryOverLogs
+                      .where((log) => log.deletedAt == null)
+                      .toList(growable: false)
+                : carryOverLogs,
+            (log) async {
+              try {
+                final payload = _payloadMapper.salaryCarryOverLogToRemote(log);
+                // ✅ (2026-11-03) إغلاق فجوة employee_uuid في الرفع الكامل —
+                // كان مسار outbox فقط (_processSalaryCarryOverLogEntry) يُثري
+                // الموظف بالـ UUID، بينما الرفع الكامل كان يرسل payload بدون
+                // أي رابط هوية للموظف (employeeId الرقمي أُزيل من الـ mapper).
+                // نفس منطق المسار التزايدي: الموظف الحي أولاً ثم عمود السجل.
+                // ✅ تسريع (2026-12): الفهرس الجاهز بدل استعلام SQL لكل صف.
+                final carryEmployee = employeesById[log.employeeId];
+                if (carryEmployee != null) {
+                  payload['employeeUuid'] = carryEmployee.localUuid;
+                  payload['employeeLocalUuid'] = carryEmployee.localUuid;
+                } else if (log.employeeUuid != null &&
+                    log.employeeUuid!.isNotEmpty) {
+                  payload['employeeUuid'] = log.employeeUuid;
+                  payload['employeeLocalUuid'] = log.employeeUuid;
+                }
+                await appwriteService.upsertDocument(
+                  collectionId: 'salary_carry_over_logs',
+                  documentId: log.localUuid,
+                  data: _filterPayload('salary_carry_over_logs', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع سجل ترحيل: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['salary_carry_over_logs'] =
-              (stats['salary_carry_over_logs'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع سجل ترحيل: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
       _logger.info(
         '✅ تم رفع ${stats['salary_carry_over_logs']} سجل ترحيل راتب',
         tag: 'SYNC',
       );
 
-      // رفع أصناف المخزون قبل حركاته لضمان وجود السجل الأب أولاً.
+      // رفع أصناف المخزون قبل حركاته لضمان وجود السجل الأب أولاً — متوازٍ (تسريع 2026-12)
       final inventoryItems = await database
           .select(database.inventoryItems)
           .get();
-      for (final item in inventoryItems) {
-        if (skipDeleted && item.deletedAt != null) continue;
-        try {
-          final payload = _adapterRegistry.inventoryItems.toJsonForSource(
-            item,
-            src: Source.appwrite,
+      stats['inventory_items'] = stats['inventory_items']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? inventoryItems
+                      .where((item) => item.deletedAt == null)
+                      .toList(growable: false)
+                : inventoryItems,
+            (item) async {
+              try {
+                final payload = _adapterRegistry.inventoryItems.toJsonForSource(
+                  item,
+                  src: Source.appwrite,
+                );
+                await appwriteService.upsertDocument(
+                  collectionId: AppwriteConfig.inventoryItemsCollectionId,
+                  documentId: item.localUuid,
+                  data: _filterPayload('inventory_items', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع صنف مخزون: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.inventoryItemsCollectionId,
-            documentId: item.localUuid,
-            data: _filterPayload('inventory_items', payload),
-          );
-          stats['inventory_items'] = (stats['inventory_items'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع صنف مخزون: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
 
       final inventoryTransactions = await database
           .select(database.inventoryTransactions)
           .get();
-      for (final transaction in inventoryTransactions) {
-        if (skipDeleted && transaction.deletedAt != null) continue;
-        try {
-          final payload = _adapterRegistry.inventoryTransactions
-              .toJsonForSource(transaction, src: Source.appwrite);
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.inventoryTransactionsCollectionId,
-            documentId: transaction.localUuid,
-            data: _filterPayload('inventory_transactions', payload),
+      stats['inventory_transactions'] = stats['inventory_transactions']! +
+          await _forEachRowPooled(
+            skipDeleted
+                ? inventoryTransactions
+                      .where((transaction) => transaction.deletedAt == null)
+                      .toList(growable: false)
+                : inventoryTransactions,
+            (transaction) async {
+              try {
+                final payload = _adapterRegistry.inventoryTransactions
+                    .toJsonForSource(transaction, src: Source.appwrite);
+                await appwriteService.upsertDocument(
+                  collectionId: AppwriteConfig.inventoryTransactionsCollectionId,
+                  documentId: transaction.localUuid,
+                  data: _filterPayload('inventory_transactions', payload),
+                );
+                return true;
+              } catch (e) {
+                _logger.warning('خطأ في رفع حركة مخزون: $e', tag: 'SYNC');
+                stats['errors'] = (stats['errors'] ?? 0) + 1;
+                return false;
+              }
+            },
           );
-          stats['inventory_transactions'] =
-              (stats['inventory_transactions'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع حركة مخزون: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
 
-      // سجلات التدقيق أخيراً كي تكون الكيانات التي تشير إليها قد رُفعت أولاً.
+      // سجلات التدقيق أخيراً كي تكون الكيانات التي تشير إليها قد رُفعت أولاً — متوازٍ (تسريع 2026-12)
       final auditLogs = await database.select(database.auditLogs).get();
-      for (final log in auditLogs) {
-        if (skipDeleted && log.deletedAt != null) continue;
-        try {
-          final payload = _adapterRegistry.auditLogs.toJsonForSource(
-            log,
-            src: Source.appwrite,
-          );
-          await appwriteService.upsertDocument(
-            collectionId: AppwriteConfig.auditLogsCollectionId,
-            documentId: log.localUuid,
-            data: _filterPayload('audit_logs', payload),
-          );
-          stats['audit_logs'] = (stats['audit_logs'] ?? 0) + 1;
-        } catch (e) {
-          _logger.warning('خطأ في رفع سجل تدقيق: $e', tag: 'SYNC');
-          stats['errors'] = (stats['errors'] ?? 0) + 1;
-        }
-      }
+      stats['audit_logs'] = stats['audit_logs']! + await _forEachRowPooled(
+        skipDeleted
+            ? auditLogs
+                  .where((log) => log.deletedAt == null)
+                  .toList(growable: false)
+            : auditLogs,
+        (log) async {
+          try {
+            final payload = _adapterRegistry.auditLogs.toJsonForSource(
+              log,
+              src: Source.appwrite,
+            );
+            await appwriteService.upsertDocument(
+              collectionId: AppwriteConfig.auditLogsCollectionId,
+              documentId: log.localUuid,
+              data: _filterPayload('audit_logs', payload),
+            );
+            return true;
+          } catch (e) {
+            _logger.warning('خطأ في رفع سجل تدقيق: $e', tag: 'SYNC');
+            stats['errors'] = (stats['errors'] ?? 0) + 1;
+            return false;
+          }
+        },
+      );
 
-      final totalRecords =
-          stats['rooms']! +
-          stats['bookings']! +
-          stats['booking_notes']! +
-          stats['booking_nights']! +
-          stats['employees']! +
-          stats['expenses']! +
-          stats['cash_transactions']! +
-          stats['payments']! +
-          stats['debts']! +
-          stats['salary_cycles']! +
-          stats['salary_payments']! +
-          stats['shift_notes']! +
-          (stats['booking_price_adjustments'] ?? 0) +
-          (stats['guest_infos'] ?? 0) +
-          (stats['blacklist'] ?? 0) +
-          (stats['price_adjustments'] ?? 0) +
-          (stats['payment_voids'] ?? 0) +
-          (stats['inventory_items'] ?? 0) +
-          (stats['inventory_transactions'] ?? 0) +
-          (stats['audit_logs'] ?? 0) +
-          (stats['salary_withdrawals'] ?? 0) +
-          (stats['salary_carry_over_logs'] ?? 0);
+      // ✅ تدقيق اكتمال (2026-12): المجموع يُحسب من القائمة الرسمية نفسها
+      // فيغطي كل الكولكشنز تلقائياً (عدّاد الأخطاء مستثنى).
+      final totalRecords = fullPushCollections.fold(
+        0,
+        (sum, collection) => sum + (stats[collection] ?? 0),
+      );
 
       _logger.info(
-        '✅ اكتمل رفع البيانات: $totalRecords سجل، ${stats['errors']} خطأ',
+        '✅ اكتمل رفع البيانات: $totalRecords سجل، ${stats['errors']} خطأ، '
+        'استغرق ${DateTime.now().difference(startedAt).inSeconds} ثانية',
         tag: 'SYNC',
       );
 

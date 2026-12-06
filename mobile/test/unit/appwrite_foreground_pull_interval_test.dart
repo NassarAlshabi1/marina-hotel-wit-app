@@ -133,4 +133,159 @@ void main() {
       );
     });
   });
+
+  group('Appwrite last app-open timestamp persistence', () {
+    test('stores and reads epoch milliseconds after preferences reload',
+        () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final preferences = await SharedPreferences.getInstance();
+      final openedAt = DateTime.utc(2026, 12, 6, 8, 15, 30, 123);
+
+      expect(
+        AppwriteSyncManager.readLastAppOpenEpoch(preferences),
+        isNull,
+      );
+      await AppwriteSyncManager.saveLastAppOpenTime(preferences, openedAt);
+
+      await preferences.reload();
+      final reloadedPreferences = await SharedPreferences.getInstance();
+      expect(
+        reloadedPreferences.getInt(
+          AppwriteSyncManager.lastAppOpenPreferenceKey,
+        ),
+        openedAt.millisecondsSinceEpoch,
+      );
+      expect(
+        AppwriteSyncManager.readLastAppOpenEpoch(reloadedPreferences),
+        openedAt.millisecondsSinceEpoch,
+      );
+    });
+  });
+
+  group('Appwrite app-open pull trigger (auto delta sync on open)', () {
+    final now = DateTime.utc(2026, 12, 6, 14);
+
+    test('pulls on the first open after install or update', () {
+      expect(
+        AppwriteSyncManager.isAppOpenPullDue(lastAppOpenEpoch: null, now: now),
+        isTrue,
+      );
+    });
+
+    test('does not pull when the app was opened less than an hour ago', () {
+      final lastOpen = now.subtract(const Duration(minutes: 59));
+      expect(
+        AppwriteSyncManager.isAppOpenPullDue(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('pulls when exactly one hour passed since the previous open', () {
+      final lastOpen = now.subtract(const Duration(hours: 1));
+      expect(
+        AppwriteSyncManager.isAppOpenPullDue(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+
+    test('pulls when more than one hour passed since the previous open', () {
+      final lastOpen = now.subtract(const Duration(hours: 3, minutes: 12));
+      expect(
+        AppwriteSyncManager.isAppOpenPullDue(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+
+    test('pulls if the device clock moved behind the saved open time', () {
+      final lastOpen = now.add(const Duration(minutes: 5));
+      expect(
+        AppwriteSyncManager.isAppOpenPullDue(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('Combined foreground pull decision', () {
+    final now = DateTime.utc(2026, 12, 6, 14);
+
+    test(
+      'pulls on fresh open after one hour even when a background job pulled '
+      'recently',
+      () {
+        // السيناريو المطلوب: آخر فتح قبل ساعة والنصف، وسحب خلفي ناجح قبل 10
+        // دقائق — يجب أن يتم السحب التلقائي عند الفتح رغم ذلك.
+        final lastOpen = now.subtract(const Duration(hours: 1, minutes: 30));
+        final lastPull = now.subtract(const Duration(minutes: 10));
+        expect(
+          AppwriteSyncManager.isForegroundPullRequired(
+            lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+            lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
+            now: now,
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test('skips when opened recently and a successful pull is fresh', () {
+      final lastOpen = now.subtract(const Duration(minutes: 5));
+      final lastPull = now.subtract(const Duration(minutes: 10));
+      expect(
+        AppwriteSyncManager.isForegroundPullRequired(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isFalse,
+      );
+    });
+
+    test('pulls when opened recently but the last pull is stale', () {
+      final lastOpen = now.subtract(const Duration(minutes: 5));
+      final lastPull = now.subtract(const Duration(hours: 2));
+      expect(
+        AppwriteSyncManager.isForegroundPullRequired(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+
+    test('pulls on fresh open when no pull was ever recorded', () {
+      final lastOpen = now.subtract(const Duration(hours: 2));
+      expect(
+        AppwriteSyncManager.isForegroundPullRequired(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: null,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+
+    test('pulls on the first open when no timestamps exist', () {
+      expect(
+        AppwriteSyncManager.isForegroundPullRequired(
+          lastAppOpenEpoch: null,
+          lastSuccessfulPullEpoch: null,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
+  });
 }
