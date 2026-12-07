@@ -70,6 +70,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   late TextEditingController _phoneController;
   final _currencyFmt = NumberFormat('#,##0', 'en_US');
   double _remainingAmount = 0;
+
+  /// ✅ P1 (double-checkout): قفل تشغيلي يمنع تسجيل المغادرة مرتين
+  /// (منطق refactor/performance-fixes-v2 — إعادة الضغط تستبدل actualCheckout
+  /// بوقت أحدث فتمدد الليالي وتضخّم الفاتورة).
+  bool _checkoutOperationInFlight = false;
   late String _currentGuestPhone;
   // ✅ أداء: ValueNotifier بدلاً من bool + setState — يمنع إعادة بناء الشاشة كاملة
   final _isSavingPaymentNotifier = ValueNotifier<bool>(false);
@@ -621,27 +626,33 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     // مدفوعات الحجز (provider تم تعريفه في الأعلى)
+    // الرصيد الفعلي = مجموع الدفعات الفعلية: غير الملغاة وغير المعلّقة
+    // (متطابق مع قاعدة EnhancedBookingCalculationService._getTotalPayments
+    // حتى تتطابق رقاقة «المدفوع» مع totalPaidCached في كل الشاشات).
     final dbPayments = paymentsAsync.valueOrNull ?? const <db.Payment>[];
     final paidAmount = dbPayments
-        .where((p) => !p.isVoided)
+        .where((p) => !p.isVoided && !p.isPendingBalance)
         .fold<double>(0, (s, p) => s + p.amount);
 
-    // ✅ بطاقة «آخر مبلغ مدفوع»: أحدث دفعة غير ملغاة. الـ provider
-    // (paymentsByBooking) يُرتّب المدفوعات تنازلياً بتاريخ الدفع، ومع ذلك
-    // نتحقق صراحةً بمقارنة التواريخ لضمان الصحيح حتى لو تغيّر الترتيب
-    // مستقبلاً أو وُجد تاريخ بتنسيق غير قابل للتحليل.
+    // ✅ بطاقة «آخر مبلغ مدفوع»: أحدث دفعة غير ملغاة وغير معلّقة لهذا
+    // الحجز. الـ provider (paymentsByBooking) يُرتّب المدفوعات تنازلياً
+    // بتاريخ الدفع، ومع ذلك نتحقق صراحةً بمقارنة التواريخ لضمان الصحيح
+    // حتى لو تغيّر الترتيب مستقبلاً أو وُجد تاريخ بتنسيق غير قابل للتحليل.
     db.Payment? lastPayment;
-    for (final p in dbPayments) {
-      if (p.isVoided) continue;
-      if (lastPayment == null) {
-        lastPayment = p;
-        continue;
-      }
-      final pd = DateTime.tryParse(p.paymentDate);
-      final ld = DateTime.tryParse(lastPayment.paymentDate);
-      if (pd != null && (ld == null || pd.isAfter(ld))) {
-        lastPayment = p;
-      }
+    final activeDbPayments = dbPayments
+        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .toList();
+    if (activeDbPayments.isNotEmpty) {
+      activeDbPayments.sort((a, b) {
+        final dateA = DateTime.tryParse(a.paymentDate);
+        final dateB = DateTime.tryParse(b.paymentDate);
+        final cmp = (dateB ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(
+          dateA ?? DateTime.fromMillisecondsSinceEpoch(0),
+        );
+        if (cmp != 0) return cmp;
+        return b.id.compareTo(a.id);
+      });
+      lastPayment = activeDbPayments.first;
     }
     final hotelDay = HotelTimeEngine.getHotelDayKey();
     final todayPaidAmount = dbPayments
@@ -656,8 +667,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ),
         )
         .fold<double>(0, (s, p) => s + p.amount);
-    double remainingAmount = totalAmount - paidAmount;
-    if (remainingAmount < 0) remainingAmount = 0;
+    // الرصيد السالب يعني رصيداً دائناً للنزيل، وليس متبقياً صفراً
+    // (منطق refactor/performance-fixes-v2 — قصّه إلى صفر كان يخفي
+    // الفائض عن النزيل وعن مسارات الدفع اللاحقة).
+    final remainingAmount = totalAmount - paidAmount;
     _remainingAmount = remainingAmount;
     final uiPayments = dbPayments.map(_mapDbPaymentToUi).toList();
     final summary = BookingPaymentSummary(
@@ -1647,17 +1660,37 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final double roomRate = room?.price ?? 0;
     final checkin =
         DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-    final now = DateTime.now();
-    final currentNights = Time.nightsWithCutoff(checkin, checkout: now);
-    final currentTotal = currentNights * roomRate;
+    final actualCheckout = widget.booking.actualCheckout == null
+        ? null
+        : DateTime.tryParse(widget.booking.actualCheckout!);
+    final database = ref.read(databaseProvider);
+    final storedNights =
+        await (database.select(database.bookingNights)
+              ..where((n) => n.bookingLocalId.equals(widget.booking.id))
+              ..where((n) => n.deletedAt.isNull())
+              ..orderBy([(n) => OrderingTerm.asc(n.hotelDayKey)]))
+            .get();
+    // ✅ حساب موحد للإقامة (منطق refactor/performance-fixes-v2): قبل
+    // الإصلاح كان المجموع = عدد الليالي × سعر الغرفة الأساسي فقط، فكان
+    // يتجاهل الليالي المخزّنة بأسعارها الفعلية (تفاوض/خصم/تعديلات).
+    final stayCalculation = _calculateStay(
+      checkin: checkin,
+      actualCheckout: actualCheckout,
+      nights: storedNights,
+      roomRate: roomRate,
+      discount: widget.booking.discount,
+      discountType: widget.booking.discountType,
+      discountStartDate: _parseDateTime(widget.booking.discountStartDate),
+    );
+    final currentTotal = stayCalculation.totalAmount;
     final allPayments = await paymentsRepo
         .paymentsByBooking(widget.booking.id)
         .first;
-    final totalPaid = allPayments.fold<double>(0, (s, p) => s + p.amount);
-    double newRemaining = currentTotal - totalPaid;
-    if (newRemaining < 0) {
-      newRemaining = 0;
-    }
+    final totalPaid = allPayments
+        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .fold<double>(0, (s, p) => s + p.amount);
+    // Keep negative balances: they represent a credit/overpayment owed to the guest.
+    final double newRemaining = currentTotal - totalPaid;
 
     // إرسال رسالة واتساب
     final cleanedPhone = _cleanAndFormatPhone(_currentGuestPhone);
@@ -1813,11 +1846,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final payments = await paymentsRepo
         .paymentsByBooking(widget.booking.id)
         .first;
-    final paidAmount = payments.fold<double>(0, (s, p) => s + p.amount);
-    double remainingAmount = totalAmount - paidAmount;
-    if (remainingAmount < 0) {
-      remainingAmount = 0;
-    }
+    // الرصيد الفعلي المتّسق مع المحرك الموحد (منطق
+    // refactor/performance-fixes-v2): الدفعات الفعلية فقط — غير الملغاة
+    // وغير المعلّقة. قبل الإصلاح كان هذا المسار يجمع كل الدفعات بما فيها
+    // الملغاة (voided)، فيبدو الحجز مدفوعاً أكثر من الواقع ويُقنَّص المتبقي
+    // فتُتخذ قرارات الفائض/التمديد على أرقام خاطئة.
+    final paidAmount = payments
+        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .fold<double>(0, (s, p) => s + p.amount);
+    // الرصيد السالب يعني رصيداً دائناً للنزيل — لا يُقصّ إلى صفر هنا
+    // (قرار الفائض في _processPayment يعتمد هذه القيمة كما هي).
+    final remainingAmount = totalAmount - paidAmount;
 
     return _PaymentTotals(totalAmount, remainingAmount);
   }
@@ -2589,10 +2628,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         .read(paymentsRepoProvider)
         .paymentsByBooking(current.id)
         .first;
-    final paidAmount = payments.fold<double>(
-      0,
-      (sum, payment) => sum + payment.amount,
-    );
+    // الدفعات الفعلية فقط (غير الملغاة وغير المعلّقة) — منطق
+    // refactor/performance-fixes-v2، حتى لا يبدو الحجز مدفوعاً أكثر من
+    // الواقع فتُرفض تعديلات السعر الخافضة بلا سبب أو تُحسب بقايا خاطئة.
+    final paidAmount = payments
+        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .fold<double>(0, (sum, payment) => sum + payment.amount);
     final currentAverageRate = totals.total / nights.length;
     final controller = TextEditingController();
     _NegotiatedRateInput? input;
@@ -2911,6 +2952,27 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required List<db.BookingNight> nights,
   }) async {
     if (!mounted) return;
+
+    // ✅ P1 (منطق refactor/performance-fixes-v2): لا تُفتح نافذة مغادرة
+    // لحجز مكتمل مسبقاً (الدعوة قد تصل من نسخة قديمة قبل إعادة بناء
+    // ActionsTab الذي يخفي الزر).
+    if (_isAlreadyCheckedOut(booking) ||
+        !StatusUtils.isBookingActive(booking)) {
+      dlog(
+        () =>
+            '🛡️ [CheckoutDialog] رفض فتح نافذة المغادرة — الحجز '
+            '${booking.id} مكتمل (actualCheckout=${booking.actualCheckout})',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(booking) ? ' بتاريخ ${booking.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
+          ),
+          backgroundColor: Colors.orange.shade900,
+        ),
+      );
+      return;
+    }
 
     // حساب المبلغ المستحق
     final checkin = DateTime.tryParse(booking.checkinDate);
@@ -3253,19 +3315,67 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     int unusedNights,
     int actualNights,
   ) async {
+    // ✅ P1 (double-checkout، منطق refactor/performance-fixes-v2): نفس
+    // قفل وحرس _processCheckout — إعادة ضغط «تأكيد المغادرة والمردود»
+    // كانت تنشئ مردوداً نقدياً ثانياً وتستبدل actualCheckout بوقت أحدث.
+    // الشاشة الآن تُغلق بعد النجاح أيضاً.
+    if (_checkoutOperationInFlight) {
+      dlog(() => '🛡️ [EarlyCheckout] عملية مغادرة جارية — تجاهل الطلب المكرر');
+      return;
+    }
+    _checkoutOperationInFlight = true;
     try {
       final bookingsRepo = ref.read(bookingsRepoProvider);
-      final roomsRepo = ref.read(roomsRepoProvider);
       final paymentsRepo = ref.read(paymentsRepoProvider);
+
+      // ✅ P1: قراءة الحالة الحية — لا مغادرة لحجز مكتمل مسبقاً.
+      final current = await bookingsRepo.watchOne(widget.booking.id).first;
+      if (current == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('الحجز غير موجود — ربما حُذف'),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 3),
+            ),
+          );
+        }
+        return;
+      }
+      if (_isAlreadyCheckedOut(current) ||
+          !StatusUtils.isBookingActive(current)) {
+        dlog(
+          () =>
+              '🛡️ [EarlyCheckout] الحجز ${widget.booking.id} مسجل مغادرته '
+              'مسبقاً (actualCheckout=${current.actualCheckout}) — رفض',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
+              ),
+              backgroundColor: Colors.orange.shade900,
+            ),
+          );
+        }
+        return;
+      }
+
       final nowIso = Time.nowIso();
 
-      // 1. تسجيل المغادرة
-      await bookingsRepo.update(
-        widget.booking.id,
-        status: 'مكتمل',
-        actualCheckout: nowIso,
-        calculatedNights: actualNights,
-      );
+      // ✅ تسجيل المغادرة وتحديث إشغال الغرف في معاملة واحدة. لا نفرض
+      // «شاغرة» هنا (منطق refactor/performance-fixes-v2)؛ فقد يكون هناك
+      // حجز نشط آخر للغرفة نفسها فتبقى محجوزة، وإلا تصبح شاغرة.
+      final updated = await bookingsRepo
+          .completeCheckoutAndRefreshRoomOccupancy(
+            id: widget.booking.id,
+            actualCheckout: nowIso,
+            calculatedNights: actualNights,
+          );
+      if (updated == 0) {
+        throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
+      }
 
       // 2. تسجيل دفعة المردود (مبلغ سالب)
       await paymentsRepo.create(
@@ -3280,19 +3390,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         revenueType: 'room',
       );
 
-      // 3. تحرير الغرفة فوراً (تغيير الحالة إلى شاغرة لتظهر باللون الأخضر)
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
-      if (room != null) {
-        dlog(
-          () =>
-              '🏠 [EarlyCheckout] Updating room ${room.roomNumber} status to available',
-        );
-        await roomsRepo.update(room.id, status: 'شاغرة');
-      }
-
-      // ✅ تسجيل تغيير المزامنة بعد تحرير الغرفة
+      // تم تحديث حالة الغرفة ذرياً مع الحجز؛ تبقى محجوزة إن كان هناك
+      // حجز نشط آخر، وإلا تصبح شاغرة. يسجل هذا التغيير للمزامنة.
       markDataChanged();
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)
@@ -3339,6 +3438,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           duration: const Duration(seconds: 3),
         ),
       );
+      // ✅ P1: إغلاق شاشة الدفع بعد المغادرة — تماماً كما يفعل _processCheckout.
+      // بقاء الشاشة مفتوحة بعد المغادرة كان يُبقي أزرار المغادرة قابلة
+      // للإعادة، فتتمدد الليالي ويُنشأ مردود نقدي ثانٍ.
+      Navigator.pop(context);
     } catch (e) {
       dlog(() => '❌ خطأ في المغادرة المبكرة: $e');
       if (mounted) {
@@ -3350,6 +3453,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ),
         );
       }
+    } finally {
+      // ✅ P1: تحرير القفل التشغيلي في كل المسارات (نجاح/فشل/رفض).
+      _checkoutOperationInFlight = false;
     }
   }
 
@@ -3709,32 +3815,69 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// معالجة المغادرة العادية
   Future<void> _processCheckout() async {
+    // ✅ P1 (double-checkout، منطق refactor/performance-fixes-v2): قفل
+    // تشغيلي + حرس حالة حية — يمنع تسجيل المغادرة مرتين (إعادة الضغط
+    // تستبدل actualCheckout بوقت أحدث فتمدد الليالي وتضخّم الفاتورة).
+    // القراءة الحتمية في BookingsRepository.update تحمي كطبقة أخيرة.
+    if (_checkoutOperationInFlight) {
+      dlog(() => '🛡️ [Checkout] عملية مغادرة جارية — تجاهل الطلب المكرر');
+      return;
+    }
+    _checkoutOperationInFlight = true;
     try {
       final bookingsRepo = ref.read(bookingsRepoProvider);
-      final roomsRepo = ref.read(roomsRepoProvider);
+      // ✅ P1: قراءة الحالة الحية من قاعدة البيانات (لا نسخة widget القديمة).
+      final current = await bookingsRepo.watchOne(widget.booking.id).first;
+      if (current == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('الحجز غير موجود — ربما حُذف'),
+              backgroundColor: Colors.red,
+              duration: Duration(seconds: 3),
+            ),
+          );
+        }
+        return;
+      }
+      if (_isAlreadyCheckedOut(current) ||
+          !StatusUtils.isBookingActive(current)) {
+        dlog(
+          () =>
+              '🛡️ [Checkout] الحجز ${widget.booking.id} مسجل مغادرته '
+              'مسبقاً (actualCheckout=${current.actualCheckout}) — رفض',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
+              ),
+              backgroundColor: Colors.orange.shade900,
+            ),
+          );
+        }
+        return;
+      }
+
       final nowIso = Time.nowIso();
       final checkin =
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final nowDate = DateTime.parse(nowIso);
       final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
-      await bookingsRepo.update(
-        widget.booking.id,
-        status: 'مكتمل',
-        actualCheckout: nowIso,
-        calculatedNights: actualNights,
-      );
-      // 2. تحرير الغرفة فوراً (تغيير الحالة إلى شاغرة لتظهر باللون الأخضر)
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
-      if (room != null) {
-        dlog(
-          () =>
-              '🏠 [Checkout] Updating room ${room.roomNumber} status to available',
-        );
-        await roomsRepo.update(room.id, status: 'شاغرة');
+      // ✅ تسجيل المغادرة وتحديث إشغال الغرف في معاملة واحدة. لا نفرض
+      // «شاغرة» هنا (منطق refactor/performance-fixes-v2)؛ فقد يكون هناك
+      // حجز نشط آخر للغرفة نفسها فتبقى محجوزة، وإلا تصبح شاغرة.
+      final updated = await bookingsRepo
+          .completeCheckoutAndRefreshRoomOccupancy(
+            id: widget.booking.id,
+            actualCheckout: nowIso,
+            calculatedNights: actualNights,
+          );
+      if (updated == 0) {
+        throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
-      // ✅ تسجيل تغيير المزامنة بعد تحرير الغرفة
+      // تم تحديث حالة الغرفة ذرياً مع الحجز، مع مراعاة أي حجز نشط آخر.
       markDataChanged();
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)
@@ -3787,6 +3930,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ),
         );
       }
+    } finally {
+      // ✅ P1: تحرير القفل التشغيلي في كل المسارات (نجاح/فشل/رفض).
+      _checkoutOperationInFlight = false;
     }
   }
 
