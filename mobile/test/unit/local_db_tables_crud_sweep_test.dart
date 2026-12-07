@@ -111,8 +111,79 @@ void sweepRooms() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Rooms_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Rooms_createdAtIso'),
+      updatedAtIso: const d.Value('Rooms_updatedAtIso'),
+      deletedAtIso: const d.Value('Rooms_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Rooms_origin'),
+      vectorClock: const d.Value('Rooms_vectorClock'),
+      deviceId: const d.Value('Rooms_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Rooms_idempotencyKey'),
+      roomNumber: const d.Value('Rooms_roomNumber'),
+      type: const d.Value('Rooms_type'),
+      price: const d.Value(7.5),
+      status: const d.Value('Rooms_status'),
+      imageUrl: const d.Value('Rooms_imageUrl'),
+      cleaningStatus: const d.Value('Rooms_cleaningStatus'),
+      lastCleanedHotelDay: const d.Value('Rooms_lastCleanedHotelDay'),
+      lastOccupiedHotelDay: const d.Value('Rooms_lastOccupiedHotelDay'),
+      requiresMaintenance: const d.Value(true),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const RoomsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    RoomsCompanion.custom(
+      localUuid: const d.Constant('Rooms_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Rooms_createdAtIso'),
+      updatedAtIso: const d.Constant('Rooms_updatedAtIso'),
+      deletedAtIso: const d.Constant('Rooms_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Rooms_origin'),
+      vectorClock: const d.Constant('Rooms_vectorClock'),
+      deviceId: const d.Constant('Rooms_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Rooms_idempotencyKey'),
+      id: const d.Constant(7),
+      roomNumber: const d.Constant('Rooms_roomNumber'),
+      type: const d.Constant('Rooms_type'),
+      price: const d.Constant(7.5),
+      status: const d.Constant('Rooms_status'),
+      imageUrl: const d.Constant('Rooms_imageUrl'),
+      cleaningStatus: const d.Constant('Rooms_cleaningStatus'),
+      lastCleanedHotelDay: const d.Constant('Rooms_lastCleanedHotelDay'),
+      lastOccupiedHotelDay: const d.Constant('Rooms_lastOccupiedHotelDay'),
+      requiresMaintenance: const d.Constant(true),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.rooms, 'rooms_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.rooms.get();
@@ -138,6 +209,35 @@ void sweepRooms() {
       bookingsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.rooms.filter((f) => f.localUuid.not.equals('Rooms_localUuid')).get();
+    await db.managers.rooms.filter((f) => f.localUuid.isIn(['Rooms_localUuid'])).get();
+    await db.managers.rooms.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.rooms.filter((f) => f.localUuid.contains('Rooms_localUuid')).get();
+    await db.managers.rooms.filter((f) => f.localUuid.contains('Rooms_localUuid', caseInsensitive: false)).get();
+    await db.managers.rooms.filter((f) => f.localUuid.startsWith('Rooms_localUuid')).get();
+    await db.managers.rooms.filter((f) => f.localUuid.endsWith('Rooms_localUuid')).get();
+    await db.managers.rooms.filter((f) => f.requiresMaintenance.isTrue()).get();
+    await db.managers.rooms.filter((f) => f.requiresMaintenance.isFalse()).get();
+    await db.managers.rooms.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.rooms.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.rooms.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.rooms.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.rooms.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.rooms.filter((f) => f.price.isBiggerThan(7.5)).get();
+    await db.managers.rooms.filter((f) => f.price.isSmallerThan(7.5)).get();
+    await db.managers.rooms.filter((f) => f.price.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.rooms.filter((f) => f.price.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.rooms.filter((f) => f.price.isBetween(7.5, 7.5)).get();
+    await db.managers.rooms.limit(1).get();
+    await db.managers.rooms.filter((f) => f.localUuid.equals('Rooms_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.rooms.filter((f) => f.localUuid.equals('Rooms_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.rooms.withReferences((p) => p()).get();
+    await db.managers.rooms.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.rooms.filter((f) =>
+        f.bookingsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.rooms.update((o) => o(
       localUuid: const d.Value('Rooms_localUuid'),
       createdAt: const d.Value(7),
@@ -212,6 +312,10 @@ void sweepRooms() {
 
     final updated = await db.select(db.rooms).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.rooms).go();
@@ -369,8 +473,129 @@ void sweepBookings() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Bookings_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Bookings_createdAtIso'),
+      updatedAtIso: const d.Value('Bookings_updatedAtIso'),
+      deletedAtIso: const d.Value('Bookings_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Bookings_origin'),
+      vectorClock: const d.Value('Bookings_vectorClock'),
+      deviceId: const d.Value('Bookings_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Bookings_idempotencyKey'),
+      serverBookingId: const d.Value(7),
+      roomNumber: const d.Value('Bookings_roomNumber'),
+      guestName: const d.Value('Bookings_guestName'),
+      guestPhone: const d.Value('Bookings_guestPhone'),
+      guestIdType: const d.Value('Bookings_guestIdType'),
+      guestIdNumber: const d.Value('Bookings_guestIdNumber'),
+      guestIdIssueDate: const d.Value('Bookings_guestIdIssueDate'),
+      guestIdIssuePlace: const d.Value('Bookings_guestIdIssuePlace'),
+      guestNationality: const d.Value('Bookings_guestNationality'),
+      guestEmail: const d.Value('Bookings_guestEmail'),
+      guestAddress: const d.Value('Bookings_guestAddress'),
+      checkinDate: const d.Value('Bookings_checkinDate'),
+      checkoutDate: const d.Value('Bookings_checkoutDate'),
+      actualCheckout: const d.Value('Bookings_actualCheckout'),
+      status: const d.Value('Bookings_status'),
+      notes: const d.Value('Bookings_notes'),
+      discount: const d.Value(7.5),
+      discountType: const d.Value('Bookings_discountType'),
+      discountStartDate: const d.Value('Bookings_discountStartDate'),
+      expectedNights: const d.Value(7),
+      calculatedNights: const d.Value(7),
+      totalNightsCached: const d.Value(7),
+      stayDurationIso: const d.Value('Bookings_stayDurationIso'),
+      lastNightEpoch: const d.Value(7),
+      isOverdue: const d.Value(true),
+      needsCheckoutReview: const d.Value(true),
+      totalDueCached: const d.Value(7.5),
+      totalPaidCached: const d.Value(7.5),
+      remainingBalanceCached: const d.Value(7.5),
+      isFullyPaid: const d.Value(true),
+      hotelDayCheckin: const d.Value('Bookings_hotelDayCheckin'),
+      hotelDayCheckout: const d.Value('Bookings_hotelDayCheckout'),
+      financialFrozenAt: const d.Value(7),
+      financialHash: const d.Value('Bookings_financialHash'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const BookingsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    BookingsCompanion.custom(
+      localUuid: const d.Constant('Bookings_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Bookings_createdAtIso'),
+      updatedAtIso: const d.Constant('Bookings_updatedAtIso'),
+      deletedAtIso: const d.Constant('Bookings_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Bookings_origin'),
+      vectorClock: const d.Constant('Bookings_vectorClock'),
+      deviceId: const d.Constant('Bookings_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Bookings_idempotencyKey'),
+      id: const d.Constant(7),
+      serverBookingId: const d.Constant(7),
+      roomNumber: const d.Constant('Bookings_roomNumber'),
+      guestName: const d.Constant('Bookings_guestName'),
+      guestPhone: const d.Constant('Bookings_guestPhone'),
+      guestIdType: const d.Constant('Bookings_guestIdType'),
+      guestIdNumber: const d.Constant('Bookings_guestIdNumber'),
+      guestIdIssueDate: const d.Constant('Bookings_guestIdIssueDate'),
+      guestIdIssuePlace: const d.Constant('Bookings_guestIdIssuePlace'),
+      guestNationality: const d.Constant('Bookings_guestNationality'),
+      guestEmail: const d.Constant('Bookings_guestEmail'),
+      guestAddress: const d.Constant('Bookings_guestAddress'),
+      checkinDate: const d.Constant('Bookings_checkinDate'),
+      checkoutDate: const d.Constant('Bookings_checkoutDate'),
+      actualCheckout: const d.Constant('Bookings_actualCheckout'),
+      status: const d.Constant('Bookings_status'),
+      notes: const d.Constant('Bookings_notes'),
+      discount: const d.Constant(7.5),
+      discountType: const d.Constant('Bookings_discountType'),
+      discountStartDate: const d.Constant('Bookings_discountStartDate'),
+      expectedNights: const d.Constant(7),
+      calculatedNights: const d.Constant(7),
+      totalNightsCached: const d.Constant(7),
+      stayDurationIso: const d.Constant('Bookings_stayDurationIso'),
+      lastNightEpoch: const d.Constant(7),
+      isOverdue: const d.Constant(true),
+      needsCheckoutReview: const d.Constant(true),
+      totalDueCached: const d.Constant(7.5),
+      totalPaidCached: const d.Constant(7.5),
+      remainingBalanceCached: const d.Constant(7.5),
+      isFullyPaid: const d.Constant(true),
+      hotelDayCheckin: const d.Constant('Bookings_hotelDayCheckin'),
+      hotelDayCheckout: const d.Constant('Bookings_hotelDayCheckout'),
+      financialFrozenAt: const d.Constant(7),
+      financialHash: const d.Constant('Bookings_financialHash'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.bookings, 'bookings_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.bookings.get();
@@ -402,6 +627,44 @@ void sweepBookings() {
       bookingPriceAdjustmentsById: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.bookings.filter((f) => f.localUuid.not.equals('Bookings_localUuid')).get();
+    await db.managers.bookings.filter((f) => f.localUuid.isIn(['Bookings_localUuid'])).get();
+    await db.managers.bookings.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.bookings.filter((f) => f.localUuid.contains('Bookings_localUuid')).get();
+    await db.managers.bookings.filter((f) => f.localUuid.contains('Bookings_localUuid', caseInsensitive: false)).get();
+    await db.managers.bookings.filter((f) => f.localUuid.startsWith('Bookings_localUuid')).get();
+    await db.managers.bookings.filter((f) => f.localUuid.endsWith('Bookings_localUuid')).get();
+    await db.managers.bookings.filter((f) => f.isOverdue.isTrue()).get();
+    await db.managers.bookings.filter((f) => f.isOverdue.isFalse()).get();
+    await db.managers.bookings.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.bookings.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.bookings.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.bookings.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.bookings.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.bookings.filter((f) => f.discount.isBiggerThan(7.5)).get();
+    await db.managers.bookings.filter((f) => f.discount.isSmallerThan(7.5)).get();
+    await db.managers.bookings.filter((f) => f.discount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.bookings.filter((f) => f.discount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.bookings.filter((f) => f.discount.isBetween(7.5, 7.5)).get();
+    await db.managers.bookings.limit(1).get();
+    await db.managers.bookings.filter((f) => f.localUuid.equals('Bookings_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.bookings.filter((f) => f.localUuid.equals('Bookings_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookings.withReferences((p) => p()).get();
+    await db.managers.bookings.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.bookings.filter((f) =>
+        f.bookingNotesRefs((nested) => nested.localUuid.isNull()),
+    ).get();
+    await db.managers.bookings.filter((f) =>
+        f.paymentsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
+    await db.managers.bookings.filter((f) =>
+        f.debtsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
+    await db.managers.bookings.filter((f) =>
+        f.bookingNightsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.bookings.update((o) => o(
       localUuid: const d.Value('Bookings_localUuid'),
       createdAt: const d.Value(7),
@@ -527,6 +790,10 @@ void sweepBookings() {
     final updated = await db.select(db.bookings).get();
     expect(updated, hasLength(1));
 
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
+
     // حذف
     await db.delete(db.bookings).go();
     final afterDelete = await db.select(db.bookings).get();
@@ -625,8 +892,71 @@ void sweepBookingNotes() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('BookingNotes_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('BookingNotes_createdAtIso'),
+      updatedAtIso: const d.Value('BookingNotes_updatedAtIso'),
+      deletedAtIso: const d.Value('BookingNotes_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('BookingNotes_origin'),
+      vectorClock: const d.Value('BookingNotes_vectorClock'),
+      deviceId: const d.Value('BookingNotes_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('BookingNotes_idempotencyKey'),
+      bookingId: const d.Value(7),
+      noteText: const d.Value('BookingNotes_noteText'),
+      alertType: const d.Value('BookingNotes_alertType'),
+      alertUntil: const d.Value('BookingNotes_alertUntil'),
+      isActive: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const BookingNotesCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    BookingNotesCompanion.custom(
+      localUuid: const d.Constant('BookingNotes_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('BookingNotes_createdAtIso'),
+      updatedAtIso: const d.Constant('BookingNotes_updatedAtIso'),
+      deletedAtIso: const d.Constant('BookingNotes_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('BookingNotes_origin'),
+      vectorClock: const d.Constant('BookingNotes_vectorClock'),
+      deviceId: const d.Constant('BookingNotes_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('BookingNotes_idempotencyKey'),
+      id: const d.Constant(7),
+      bookingId: const d.Constant(7),
+      noteText: const d.Constant('BookingNotes_noteText'),
+      alertType: const d.Constant('BookingNotes_alertType'),
+      alertUntil: const d.Constant('BookingNotes_alertUntil'),
+      isActive: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.bookingNotes, 'bookingNotes_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.bookingNotes.get();
@@ -652,6 +982,25 @@ void sweepBookingNotes() {
       bookingId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.bookingNotes.filter((f) => f.localUuid.not.equals('BookingNotes_localUuid')).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.isIn(['BookingNotes_localUuid'])).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.contains('BookingNotes_localUuid')).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.contains('BookingNotes_localUuid', caseInsensitive: false)).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.startsWith('BookingNotes_localUuid')).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.endsWith('BookingNotes_localUuid')).get();
+    await db.managers.bookingNotes.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.bookingNotes.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.bookingNotes.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.bookingNotes.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.bookingNotes.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.bookingNotes.limit(1).get();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.equals('BookingNotes_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.bookingNotes.filter((f) => f.localUuid.equals('BookingNotes_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingNotes.withReferences((p) => p()).get();
+    await db.managers.bookingNotes.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.bookingNotes.update((o) => o(
       localUuid: const d.Value('BookingNotes_localUuid'),
       createdAt: const d.Value(7),
@@ -718,6 +1067,10 @@ void sweepBookingNotes() {
 
     final updated = await db.select(db.bookingNotes).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.bookingNotes).go();
@@ -825,8 +1178,79 @@ void sweepEmployees() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Employees_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Employees_createdAtIso'),
+      updatedAtIso: const d.Value('Employees_updatedAtIso'),
+      deletedAtIso: const d.Value('Employees_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Employees_origin'),
+      vectorClock: const d.Value('Employees_vectorClock'),
+      deviceId: const d.Value('Employees_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Employees_idempotencyKey'),
+      name: const d.Value('Employees_name'),
+      basicSalary: const d.Value(7.5),
+      position: const d.Value('Employees_position'),
+      phone: const d.Value('Employees_phone'),
+      hireDate: const d.Value('Employees_hireDate'),
+      status: const d.Value('Employees_status'),
+      terminationDate: const d.Value('Employees_terminationDate'),
+      terminationReason: const d.Value('Employees_terminationReason'),
+      employeeID: const d.Value('Employees_employeeID'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const EmployeesCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    EmployeesCompanion.custom(
+      localUuid: const d.Constant('Employees_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Employees_createdAtIso'),
+      updatedAtIso: const d.Constant('Employees_updatedAtIso'),
+      deletedAtIso: const d.Constant('Employees_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Employees_origin'),
+      vectorClock: const d.Constant('Employees_vectorClock'),
+      deviceId: const d.Constant('Employees_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Employees_idempotencyKey'),
+      id: const d.Constant(7),
+      name: const d.Constant('Employees_name'),
+      basicSalary: const d.Constant(7.5),
+      position: const d.Constant('Employees_position'),
+      phone: const d.Constant('Employees_phone'),
+      hireDate: const d.Constant('Employees_hireDate'),
+      status: const d.Constant('Employees_status'),
+      terminationDate: const d.Constant('Employees_terminationDate'),
+      terminationReason: const d.Constant('Employees_terminationReason'),
+      employeeID: const d.Constant('Employees_employeeID'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.employees, 'employees_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.employees.get();
@@ -854,6 +1278,39 @@ void sweepEmployees() {
       salaryCarryOverLogsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.employees.filter((f) => f.localUuid.not.equals('Employees_localUuid')).get();
+    await db.managers.employees.filter((f) => f.localUuid.isIn(['Employees_localUuid'])).get();
+    await db.managers.employees.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.employees.filter((f) => f.localUuid.contains('Employees_localUuid')).get();
+    await db.managers.employees.filter((f) => f.localUuid.contains('Employees_localUuid', caseInsensitive: false)).get();
+    await db.managers.employees.filter((f) => f.localUuid.startsWith('Employees_localUuid')).get();
+    await db.managers.employees.filter((f) => f.localUuid.endsWith('Employees_localUuid')).get();
+    await db.managers.employees.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.employees.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.employees.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.employees.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.employees.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.employees.filter((f) => f.basicSalary.isBiggerThan(7.5)).get();
+    await db.managers.employees.filter((f) => f.basicSalary.isSmallerThan(7.5)).get();
+    await db.managers.employees.filter((f) => f.basicSalary.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.employees.filter((f) => f.basicSalary.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.employees.filter((f) => f.basicSalary.isBetween(7.5, 7.5)).get();
+    await db.managers.employees.limit(1).get();
+    await db.managers.employees.filter((f) => f.localUuid.equals('Employees_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.employees.filter((f) => f.localUuid.equals('Employees_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.employees.withReferences((p) => p()).get();
+    await db.managers.employees.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.employees.filter((f) =>
+        f.salaryCyclesRefs((nested) => nested.localUuid.isNull()),
+    ).get();
+    await db.managers.employees.filter((f) =>
+        f.salaryWithdrawalsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
+    await db.managers.employees.filter((f) =>
+        f.salaryCarryOverLogsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.employees.update((o) => o(
       localUuid: const d.Value('Employees_localUuid'),
       createdAt: const d.Value(7),
@@ -928,6 +1385,10 @@ void sweepEmployees() {
 
     final updated = await db.select(db.employees).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.employees).go();
@@ -1041,8 +1502,85 @@ void sweepExpenses() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Expenses_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Expenses_createdAtIso'),
+      updatedAtIso: const d.Value('Expenses_updatedAtIso'),
+      deletedAtIso: const d.Value('Expenses_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Expenses_origin'),
+      vectorClock: const d.Value('Expenses_vectorClock'),
+      deviceId: const d.Value('Expenses_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Expenses_idempotencyKey'),
+      expenseType: const d.Value('Expenses_expenseType'),
+      relatedId: const d.Value(7),
+      description: const d.Value('Expenses_description'),
+      amount: const d.Value(7.5),
+      date: const d.Value('Expenses_date'),
+      cashTransactionId: const d.Value(7),
+      hotelDayKey: const d.Value('Expenses_hotelDayKey'),
+      categoryUuid: const d.Value('Expenses_categoryUuid'),
+      cashFlowUuid: const d.Value('Expenses_cashFlowUuid'),
+      isAutoGenerated: const d.Value(true),
+      employeeUuid: const d.Value('Expenses_employeeUuid'),
+      withdrawalUuid: const d.Value('Expenses_withdrawalUuid'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const ExpensesCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    ExpensesCompanion.custom(
+      localUuid: const d.Constant('Expenses_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Expenses_createdAtIso'),
+      updatedAtIso: const d.Constant('Expenses_updatedAtIso'),
+      deletedAtIso: const d.Constant('Expenses_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Expenses_origin'),
+      vectorClock: const d.Constant('Expenses_vectorClock'),
+      deviceId: const d.Constant('Expenses_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Expenses_idempotencyKey'),
+      id: const d.Constant(7),
+      expenseType: const d.Constant('Expenses_expenseType'),
+      relatedId: const d.Constant(7),
+      description: const d.Constant('Expenses_description'),
+      amount: const d.Constant(7.5),
+      date: const d.Constant('Expenses_date'),
+      cashTransactionId: const d.Constant(7),
+      hotelDayKey: const d.Constant('Expenses_hotelDayKey'),
+      categoryUuid: const d.Constant('Expenses_categoryUuid'),
+      cashFlowUuid: const d.Constant('Expenses_cashFlowUuid'),
+      isAutoGenerated: const d.Constant(true),
+      employeeUuid: const d.Constant('Expenses_employeeUuid'),
+      withdrawalUuid: const d.Constant('Expenses_withdrawalUuid'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.expenses, 'expenses_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.expenses.get();
@@ -1067,6 +1605,32 @@ void sweepExpenses() {
     final withRefs = await db.managers.expenses.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.expenses.filter((f) => f.localUuid.not.equals('Expenses_localUuid')).get();
+    await db.managers.expenses.filter((f) => f.localUuid.isIn(['Expenses_localUuid'])).get();
+    await db.managers.expenses.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.expenses.filter((f) => f.localUuid.contains('Expenses_localUuid')).get();
+    await db.managers.expenses.filter((f) => f.localUuid.contains('Expenses_localUuid', caseInsensitive: false)).get();
+    await db.managers.expenses.filter((f) => f.localUuid.startsWith('Expenses_localUuid')).get();
+    await db.managers.expenses.filter((f) => f.localUuid.endsWith('Expenses_localUuid')).get();
+    await db.managers.expenses.filter((f) => f.isAutoGenerated.isTrue()).get();
+    await db.managers.expenses.filter((f) => f.isAutoGenerated.isFalse()).get();
+    await db.managers.expenses.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.expenses.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.expenses.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.expenses.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.expenses.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.expenses.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.expenses.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.expenses.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.expenses.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.expenses.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.expenses.limit(1).get();
+    await db.managers.expenses.filter((f) => f.localUuid.equals('Expenses_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.expenses.filter((f) => f.localUuid.equals('Expenses_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.expenses.withReferences((p) => p()).get();
+    await db.managers.expenses.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.expenses.update((o) => o(
       localUuid: const d.Value('Expenses_localUuid'),
       createdAt: const d.Value(7),
@@ -1147,6 +1711,10 @@ void sweepExpenses() {
 
     final updated = await db.select(db.expenses).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.expenses).go();
@@ -1252,8 +1820,77 @@ void sweepCashTransactions() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('CashTransactions_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('CashTransactions_createdAtIso'),
+      updatedAtIso: const d.Value('CashTransactions_updatedAtIso'),
+      deletedAtIso: const d.Value('CashTransactions_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('CashTransactions_origin'),
+      vectorClock: const d.Value('CashTransactions_vectorClock'),
+      deviceId: const d.Value('CashTransactions_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('CashTransactions_idempotencyKey'),
+      registerId: const d.Value(7),
+      transactionType: const d.Value('CashTransactions_transactionType'),
+      amount: const d.Value(7.5),
+      referenceType: const d.Value('CashTransactions_referenceType'),
+      referenceId: const d.Value(7),
+      description: const d.Value('CashTransactions_description'),
+      transactionTime: const d.Value('CashTransactions_transactionTime'),
+      createdBy: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const CashTransactionsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    CashTransactionsCompanion.custom(
+      localUuid: const d.Constant('CashTransactions_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('CashTransactions_createdAtIso'),
+      updatedAtIso: const d.Constant('CashTransactions_updatedAtIso'),
+      deletedAtIso: const d.Constant('CashTransactions_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('CashTransactions_origin'),
+      vectorClock: const d.Constant('CashTransactions_vectorClock'),
+      deviceId: const d.Constant('CashTransactions_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('CashTransactions_idempotencyKey'),
+      id: const d.Constant(7),
+      registerId: const d.Constant(7),
+      transactionType: const d.Constant('CashTransactions_transactionType'),
+      amount: const d.Constant(7.5),
+      referenceType: const d.Constant('CashTransactions_referenceType'),
+      referenceId: const d.Constant(7),
+      description: const d.Constant('CashTransactions_description'),
+      transactionTime: const d.Constant('CashTransactions_transactionTime'),
+      createdBy: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.cashTransactions, 'cashTransactions_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.cashTransactions.get();
@@ -1279,6 +1916,33 @@ void sweepCashTransactions() {
       paymentsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.cashTransactions.filter((f) => f.localUuid.not.equals('CashTransactions_localUuid')).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.isIn(['CashTransactions_localUuid'])).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.contains('CashTransactions_localUuid')).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.contains('CashTransactions_localUuid', caseInsensitive: false)).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.startsWith('CashTransactions_localUuid')).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.endsWith('CashTransactions_localUuid')).get();
+    await db.managers.cashTransactions.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.cashTransactions.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.cashTransactions.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.cashTransactions.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.cashTransactions.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.cashTransactions.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.cashTransactions.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.cashTransactions.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.cashTransactions.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.cashTransactions.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.cashTransactions.limit(1).get();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.equals('CashTransactions_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.cashTransactions.filter((f) => f.localUuid.equals('CashTransactions_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.cashTransactions.withReferences((p) => p()).get();
+    await db.managers.cashTransactions.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.cashTransactions.filter((f) =>
+        f.paymentsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.cashTransactions.update((o) => o(
       localUuid: const d.Value('CashTransactions_localUuid'),
       createdAt: const d.Value(7),
@@ -1351,6 +2015,10 @@ void sweepCashTransactions() {
 
     final updated = await db.select(db.cashTransactions).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.cashTransactions).go();
@@ -1498,8 +2166,119 @@ void sweepPayments() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Payments_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Payments_createdAtIso'),
+      updatedAtIso: const d.Value('Payments_updatedAtIso'),
+      deletedAtIso: const d.Value('Payments_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Payments_origin'),
+      vectorClock: const d.Value('Payments_vectorClock'),
+      deviceId: const d.Value('Payments_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Payments_idempotencyKey'),
+      serverPaymentId: const d.Value(7),
+      bookingLocalId: const d.Value(7),
+      serverBookingId: const d.Value(7),
+      roomNumber: const d.Value('Payments_roomNumber'),
+      amount: const d.Value(7.5),
+      paymentDate: const d.Value('Payments_paymentDate'),
+      notes: const d.Value('Payments_notes'),
+      paymentMethod: const d.Value('Payments_paymentMethod'),
+      revenueType: const d.Value('Payments_revenueType'),
+      cashTransactionLocalId: const d.Value(7),
+      cashTransactionServerId: const d.Value(7),
+      referenceNumber: const d.Value('Payments_referenceNumber'),
+      hotelDayKey: const d.Value('Payments_hotelDayKey'),
+      isPendingBalance: const d.Value(true),
+      linkedDebtUuid: const d.Value('Payments_linkedDebtUuid'),
+      bookingUuidCache: const d.Value('Payments_bookingUuidCache'),
+      discountAmount: const d.Value(7.5),
+      discountStartDate: const d.Value('Payments_discountStartDate'),
+      isVoided: const d.Value(true),
+      voidedAt: const d.Value(7),
+      voidedBy: const d.Value('Payments_voidedBy'),
+      voidReason: const d.Value('Payments_voidReason'),
+      isImmutable: const d.Value(true),
+      receivedByUserId: const d.Value(7),
+      receivedByName: const d.Value('Payments_receivedByName'),
+      receivedSessionUuid: const d.Value('Payments_receivedSessionUuid'),
+      receivedByCloudId: const d.Value('Payments_receivedByCloudId'),
+      deletedByDevice: const d.Value('Payments_deletedByDevice'),
+      deletedByName: const d.Value('Payments_deletedByName'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const PaymentsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    PaymentsCompanion.custom(
+      localUuid: const d.Constant('Payments_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Payments_createdAtIso'),
+      updatedAtIso: const d.Constant('Payments_updatedAtIso'),
+      deletedAtIso: const d.Constant('Payments_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Payments_origin'),
+      vectorClock: const d.Constant('Payments_vectorClock'),
+      deviceId: const d.Constant('Payments_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Payments_idempotencyKey'),
+      id: const d.Constant(7),
+      serverPaymentId: const d.Constant(7),
+      bookingLocalId: const d.Constant(7),
+      serverBookingId: const d.Constant(7),
+      roomNumber: const d.Constant('Payments_roomNumber'),
+      amount: const d.Constant(7.5),
+      paymentDate: const d.Constant('Payments_paymentDate'),
+      notes: const d.Constant('Payments_notes'),
+      paymentMethod: const d.Constant('Payments_paymentMethod'),
+      revenueType: const d.Constant('Payments_revenueType'),
+      cashTransactionLocalId: const d.Constant(7),
+      cashTransactionServerId: const d.Constant(7),
+      referenceNumber: const d.Constant('Payments_referenceNumber'),
+      hotelDayKey: const d.Constant('Payments_hotelDayKey'),
+      isPendingBalance: const d.Constant(true),
+      linkedDebtUuid: const d.Constant('Payments_linkedDebtUuid'),
+      bookingUuidCache: const d.Constant('Payments_bookingUuidCache'),
+      discountAmount: const d.Constant(7.5),
+      discountStartDate: const d.Constant('Payments_discountStartDate'),
+      isVoided: const d.Constant(true),
+      voidedAt: const d.Constant(7),
+      voidedBy: const d.Constant('Payments_voidedBy'),
+      voidReason: const d.Constant('Payments_voidReason'),
+      isImmutable: const d.Constant(true),
+      receivedByUserId: const d.Constant(7),
+      receivedByName: const d.Constant('Payments_receivedByName'),
+      receivedSessionUuid: const d.Constant('Payments_receivedSessionUuid'),
+      receivedByCloudId: const d.Constant('Payments_receivedByCloudId'),
+      deletedByDevice: const d.Constant('Payments_deletedByDevice'),
+      deletedByName: const d.Constant('Payments_deletedByName'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.payments, 'payments_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.payments.get();
@@ -1526,6 +2305,32 @@ void sweepPayments() {
       cashTransactionLocalId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.payments.filter((f) => f.localUuid.not.equals('Payments_localUuid')).get();
+    await db.managers.payments.filter((f) => f.localUuid.isIn(['Payments_localUuid'])).get();
+    await db.managers.payments.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.payments.filter((f) => f.localUuid.contains('Payments_localUuid')).get();
+    await db.managers.payments.filter((f) => f.localUuid.contains('Payments_localUuid', caseInsensitive: false)).get();
+    await db.managers.payments.filter((f) => f.localUuid.startsWith('Payments_localUuid')).get();
+    await db.managers.payments.filter((f) => f.localUuid.endsWith('Payments_localUuid')).get();
+    await db.managers.payments.filter((f) => f.isPendingBalance.isTrue()).get();
+    await db.managers.payments.filter((f) => f.isPendingBalance.isFalse()).get();
+    await db.managers.payments.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.payments.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.payments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.payments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.payments.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.payments.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.payments.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.payments.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.payments.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.payments.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.payments.limit(1).get();
+    await db.managers.payments.filter((f) => f.localUuid.equals('Payments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.payments.filter((f) => f.localUuid.equals('Payments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.payments.withReferences((p) => p()).get();
+    await db.managers.payments.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.payments.update((o) => o(
       localUuid: const d.Value('Payments_localUuid'),
       createdAt: const d.Value(7),
@@ -1640,6 +2445,10 @@ void sweepPayments() {
 
     final updated = await db.select(db.payments).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.payments).go();
@@ -1783,8 +2592,115 @@ void sweepDebts() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Debts_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Debts_createdAtIso'),
+      updatedAtIso: const d.Value('Debts_updatedAtIso'),
+      deletedAtIso: const d.Value('Debts_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Debts_origin'),
+      vectorClock: const d.Value('Debts_vectorClock'),
+      deviceId: const d.Value('Debts_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Debts_idempotencyKey'),
+      bookingLocalId: const d.Value(7),
+      guestName: const d.Value('Debts_guestName'),
+      checkinDate: const d.Value('Debts_checkinDate'),
+      checkoutDate: const d.Value('Debts_checkoutDate'),
+      dateRecorded: const d.Value('Debts_dateRecorded'),
+      debtReason: const d.Value('Debts_debtReason'),
+      totalAmount: const d.Value(7.5),
+      paidAmount: const d.Value(7.5),
+      remainingAmount: const d.Value(7.5),
+      paymentDate: const d.Value('Debts_paymentDate'),
+      isSettled: const d.Value(7),
+      pledge: const d.Value('Debts_pledge'),
+      pledgeType: const d.Value('Debts_pledgeType'),
+      note: const d.Value('Debts_note'),
+      debtUuid: const d.Value('Debts_debtUuid'),
+      hotelDayOpened: const d.Value('Debts_hotelDayOpened'),
+      hotelDayClosed: const d.Value('Debts_hotelDayClosed'),
+      isFromAutoFix: const d.Value(true),
+      settlementConfirmed: const d.Value(true),
+      guestPhone: const d.Value('Debts_guestPhone'),
+      description: const d.Value('Debts_description'),
+      status: const d.Value('Debts_status'),
+      dueDate: const d.Value('Debts_dueDate'),
+      bookingUuidCache: const d.Value('Debts_bookingUuidCache'),
+      debtorName: const d.Value('Debts_debtorName'),
+      amount: const d.Value(7.5),
+      date: const d.Value('Debts_date'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const DebtsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    DebtsCompanion.custom(
+      localUuid: const d.Constant('Debts_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Debts_createdAtIso'),
+      updatedAtIso: const d.Constant('Debts_updatedAtIso'),
+      deletedAtIso: const d.Constant('Debts_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Debts_origin'),
+      vectorClock: const d.Constant('Debts_vectorClock'),
+      deviceId: const d.Constant('Debts_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Debts_idempotencyKey'),
+      id: const d.Constant(7),
+      bookingLocalId: const d.Constant(7),
+      guestName: const d.Constant('Debts_guestName'),
+      checkinDate: const d.Constant('Debts_checkinDate'),
+      checkoutDate: const d.Constant('Debts_checkoutDate'),
+      dateRecorded: const d.Constant('Debts_dateRecorded'),
+      debtReason: const d.Constant('Debts_debtReason'),
+      totalAmount: const d.Constant(7.5),
+      paidAmount: const d.Constant(7.5),
+      remainingAmount: const d.Constant(7.5),
+      paymentDate: const d.Constant('Debts_paymentDate'),
+      isSettled: const d.Constant(7),
+      pledge: const d.Constant('Debts_pledge'),
+      pledgeType: const d.Constant('Debts_pledgeType'),
+      note: const d.Constant('Debts_note'),
+      debtUuid: const d.Constant('Debts_debtUuid'),
+      hotelDayOpened: const d.Constant('Debts_hotelDayOpened'),
+      hotelDayClosed: const d.Constant('Debts_hotelDayClosed'),
+      isFromAutoFix: const d.Constant(true),
+      settlementConfirmed: const d.Constant(true),
+      guestPhone: const d.Constant('Debts_guestPhone'),
+      description: const d.Constant('Debts_description'),
+      status: const d.Constant('Debts_status'),
+      dueDate: const d.Constant('Debts_dueDate'),
+      bookingUuidCache: const d.Constant('Debts_bookingUuidCache'),
+      debtorName: const d.Constant('Debts_debtorName'),
+      amount: const d.Constant(7.5),
+      date: const d.Constant('Debts_date'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.debts, 'debts_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.debts.get();
@@ -1810,6 +2726,32 @@ void sweepDebts() {
       bookingLocalId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.debts.filter((f) => f.localUuid.not.equals('Debts_localUuid')).get();
+    await db.managers.debts.filter((f) => f.localUuid.isIn(['Debts_localUuid'])).get();
+    await db.managers.debts.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.debts.filter((f) => f.localUuid.contains('Debts_localUuid')).get();
+    await db.managers.debts.filter((f) => f.localUuid.contains('Debts_localUuid', caseInsensitive: false)).get();
+    await db.managers.debts.filter((f) => f.localUuid.startsWith('Debts_localUuid')).get();
+    await db.managers.debts.filter((f) => f.localUuid.endsWith('Debts_localUuid')).get();
+    await db.managers.debts.filter((f) => f.isFromAutoFix.isTrue()).get();
+    await db.managers.debts.filter((f) => f.isFromAutoFix.isFalse()).get();
+    await db.managers.debts.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.debts.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.debts.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.debts.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.debts.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.debts.filter((f) => f.totalAmount.isBiggerThan(7.5)).get();
+    await db.managers.debts.filter((f) => f.totalAmount.isSmallerThan(7.5)).get();
+    await db.managers.debts.filter((f) => f.totalAmount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.debts.filter((f) => f.totalAmount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.debts.filter((f) => f.totalAmount.isBetween(7.5, 7.5)).get();
+    await db.managers.debts.limit(1).get();
+    await db.managers.debts.filter((f) => f.localUuid.equals('Debts_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.debts.filter((f) => f.localUuid.equals('Debts_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.debts.withReferences((p) => p()).get();
+    await db.managers.debts.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.debts.update((o) => o(
       localUuid: const d.Value('Debts_localUuid'),
       createdAt: const d.Value(7),
@@ -1921,6 +2863,10 @@ void sweepDebts() {
     final updated = await db.select(db.debts).get();
     expect(updated, hasLength(1));
 
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
+
     // حذف
     await db.delete(db.debts).go();
     final afterDelete = await db.select(db.debts).get();
@@ -2023,8 +2969,75 @@ void sweepShiftNotes() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('ShiftNotes_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('ShiftNotes_createdAtIso'),
+      updatedAtIso: const d.Value('ShiftNotes_updatedAtIso'),
+      deletedAtIso: const d.Value('ShiftNotes_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('ShiftNotes_origin'),
+      vectorClock: const d.Value('ShiftNotes_vectorClock'),
+      deviceId: const d.Value('ShiftNotes_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('ShiftNotes_idempotencyKey'),
+      title: const d.Value('ShiftNotes_title'),
+      content: const d.Value('ShiftNotes_content'),
+      priority: const d.Value('ShiftNotes_priority'),
+      shiftType: const d.Value('ShiftNotes_shiftType'),
+      isRead: const d.Value(7),
+      expiresAt: const d.Value('ShiftNotes_expiresAt'),
+      createdBy: const d.Value('ShiftNotes_createdBy'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const ShiftNotesCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    ShiftNotesCompanion.custom(
+      localUuid: const d.Constant('ShiftNotes_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('ShiftNotes_createdAtIso'),
+      updatedAtIso: const d.Constant('ShiftNotes_updatedAtIso'),
+      deletedAtIso: const d.Constant('ShiftNotes_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('ShiftNotes_origin'),
+      vectorClock: const d.Constant('ShiftNotes_vectorClock'),
+      deviceId: const d.Constant('ShiftNotes_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('ShiftNotes_idempotencyKey'),
+      id: const d.Constant(7),
+      title: const d.Constant('ShiftNotes_title'),
+      content: const d.Constant('ShiftNotes_content'),
+      priority: const d.Constant('ShiftNotes_priority'),
+      shiftType: const d.Constant('ShiftNotes_shiftType'),
+      isRead: const d.Constant(7),
+      expiresAt: const d.Constant('ShiftNotes_expiresAt'),
+      createdBy: const d.Constant('ShiftNotes_createdBy'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.shiftNotes, 'shiftNotes_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.shiftNotes.get();
@@ -2049,6 +3062,25 @@ void sweepShiftNotes() {
     final withRefs = await db.managers.shiftNotes.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.shiftNotes.filter((f) => f.localUuid.not.equals('ShiftNotes_localUuid')).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.isIn(['ShiftNotes_localUuid'])).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.contains('ShiftNotes_localUuid')).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.contains('ShiftNotes_localUuid', caseInsensitive: false)).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.startsWith('ShiftNotes_localUuid')).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.endsWith('ShiftNotes_localUuid')).get();
+    await db.managers.shiftNotes.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.shiftNotes.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.shiftNotes.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.shiftNotes.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.shiftNotes.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.shiftNotes.limit(1).get();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.equals('ShiftNotes_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.shiftNotes.filter((f) => f.localUuid.equals('ShiftNotes_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.shiftNotes.withReferences((p) => p()).get();
+    await db.managers.shiftNotes.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.shiftNotes.update((o) => o(
       localUuid: const d.Value('ShiftNotes_localUuid'),
       createdAt: const d.Value(7),
@@ -2119,6 +3151,10 @@ void sweepShiftNotes() {
 
     final updated = await db.select(db.shiftNotes).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.shiftNotes).go();
@@ -2224,8 +3260,77 @@ void sweepBlacklist() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('Blacklist_localUuid'),
       serverId: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('Blacklist_createdAtIso'),
+      updatedAtIso: const d.Value('Blacklist_updatedAtIso'),
+      deletedAtIso: const d.Value('Blacklist_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('Blacklist_origin'),
+      vectorClock: const d.Value('Blacklist_vectorClock'),
+      deviceId: const d.Value('Blacklist_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('Blacklist_idempotencyKey'),
+      name: const d.Value('Blacklist_name'),
+      nationality: const d.Value('Blacklist_nationality'),
+      nationalId: const d.Value('Blacklist_nationalId'),
+      phone: const d.Value('Blacklist_phone'),
+      reason: const d.Value('Blacklist_reason'),
+      notes: const d.Value('Blacklist_notes'),
+      reportedBy: const d.Value('Blacklist_reportedBy'),
+      active: const d.Value(true),
+      createdAt: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const BlacklistCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    BlacklistCompanion.custom(
+      localUuid: const d.Constant('Blacklist_localUuid'),
+      serverId: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('Blacklist_createdAtIso'),
+      updatedAtIso: const d.Constant('Blacklist_updatedAtIso'),
+      deletedAtIso: const d.Constant('Blacklist_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('Blacklist_origin'),
+      vectorClock: const d.Constant('Blacklist_vectorClock'),
+      deviceId: const d.Constant('Blacklist_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('Blacklist_idempotencyKey'),
+      id: const d.Constant(7),
+      name: const d.Constant('Blacklist_name'),
+      nationality: const d.Constant('Blacklist_nationality'),
+      nationalId: const d.Constant('Blacklist_nationalId'),
+      phone: const d.Constant('Blacklist_phone'),
+      reason: const d.Constant('Blacklist_reason'),
+      notes: const d.Constant('Blacklist_notes'),
+      reportedBy: const d.Constant('Blacklist_reportedBy'),
+      active: const d.Constant(true),
+      createdAt: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.blacklist, 'blacklist_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.blacklist.get();
@@ -2250,6 +3355,27 @@ void sweepBlacklist() {
     final withRefs = await db.managers.blacklist.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.blacklist.filter((f) => f.localUuid.not.equals('Blacklist_localUuid')).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.isIn(['Blacklist_localUuid'])).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.contains('Blacklist_localUuid')).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.contains('Blacklist_localUuid', caseInsensitive: false)).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.startsWith('Blacklist_localUuid')).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.endsWith('Blacklist_localUuid')).get();
+    await db.managers.blacklist.filter((f) => f.active.isTrue()).get();
+    await db.managers.blacklist.filter((f) => f.active.isFalse()).get();
+    await db.managers.blacklist.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.blacklist.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.blacklist.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.blacklist.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.blacklist.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.blacklist.limit(1).get();
+    await db.managers.blacklist.filter((f) => f.localUuid.equals('Blacklist_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.blacklist.filter((f) => f.localUuid.equals('Blacklist_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.blacklist.withReferences((p) => p()).get();
+    await db.managers.blacklist.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.blacklist.update((o) => o(
       localUuid: const d.Value('Blacklist_localUuid'),
       updatedAt: const d.Value(7),
@@ -2322,6 +3448,10 @@ void sweepBlacklist() {
 
     final updated = await db.select(db.blacklist).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.blacklist).go();
@@ -2439,8 +3569,89 @@ void sweepBookingNights() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('BookingNights_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('BookingNights_createdAtIso'),
+      updatedAtIso: const d.Value('BookingNights_updatedAtIso'),
+      deletedAtIso: const d.Value('BookingNights_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('BookingNights_origin'),
+      vectorClock: const d.Value('BookingNights_vectorClock'),
+      deviceId: const d.Value('BookingNights_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('BookingNights_idempotencyKey'),
+      bookingLocalId: const d.Value(7),
+      hotelDayKey: const d.Value('BookingNights_hotelDayKey'),
+      nightStart: const d.Value('BookingNights_nightStart'),
+      nightEnd: const d.Value('BookingNights_nightEnd'),
+      nightlyRate: const d.Value(7.5),
+      sequence: const d.Value(7),
+      isProcessedByAutoFix: const d.Value(true),
+      baseRate: const d.Value(7.5),
+      adjustment: const d.Value(7.5),
+      finalRate: const d.Value(7.5),
+      appliedAdjustmentUuid: const d.Value('BookingNights_appliedAdjustmentUuid'),
+      appliedAdjustmentsJson: const d.Value('BookingNights_appliedAdjustmentsJson'),
+      bookingUuidCache: const d.Value('BookingNights_bookingUuidCache'),
+      serverBookingId: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const BookingNightsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    BookingNightsCompanion.custom(
+      localUuid: const d.Constant('BookingNights_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('BookingNights_createdAtIso'),
+      updatedAtIso: const d.Constant('BookingNights_updatedAtIso'),
+      deletedAtIso: const d.Constant('BookingNights_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('BookingNights_origin'),
+      vectorClock: const d.Constant('BookingNights_vectorClock'),
+      deviceId: const d.Constant('BookingNights_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('BookingNights_idempotencyKey'),
+      id: const d.Constant(7),
+      bookingLocalId: const d.Constant(7),
+      hotelDayKey: const d.Constant('BookingNights_hotelDayKey'),
+      nightStart: const d.Constant('BookingNights_nightStart'),
+      nightEnd: const d.Constant('BookingNights_nightEnd'),
+      nightlyRate: const d.Constant(7.5),
+      sequence: const d.Constant(7),
+      isProcessedByAutoFix: const d.Constant(true),
+      baseRate: const d.Constant(7.5),
+      adjustment: const d.Constant(7.5),
+      finalRate: const d.Constant(7.5),
+      appliedAdjustmentUuid: const d.Constant('BookingNights_appliedAdjustmentUuid'),
+      appliedAdjustmentsJson: const d.Constant('BookingNights_appliedAdjustmentsJson'),
+      bookingUuidCache: const d.Constant('BookingNights_bookingUuidCache'),
+      serverBookingId: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.bookingNights, 'bookingNights_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.bookingNights.get();
@@ -2466,6 +3677,32 @@ void sweepBookingNights() {
       bookingLocalId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.bookingNights.filter((f) => f.localUuid.not.equals('BookingNights_localUuid')).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.isIn(['BookingNights_localUuid'])).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.contains('BookingNights_localUuid')).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.contains('BookingNights_localUuid', caseInsensitive: false)).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.startsWith('BookingNights_localUuid')).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.endsWith('BookingNights_localUuid')).get();
+    await db.managers.bookingNights.filter((f) => f.isProcessedByAutoFix.isTrue()).get();
+    await db.managers.bookingNights.filter((f) => f.isProcessedByAutoFix.isFalse()).get();
+    await db.managers.bookingNights.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.bookingNights.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.bookingNights.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.bookingNights.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.bookingNights.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBiggerThan(7.5)).get();
+    await db.managers.bookingNights.filter((f) => f.nightlyRate.isSmallerThan(7.5)).get();
+    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.bookingNights.filter((f) => f.nightlyRate.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBetween(7.5, 7.5)).get();
+    await db.managers.bookingNights.limit(1).get();
+    await db.managers.bookingNights.filter((f) => f.localUuid.equals('BookingNights_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.bookingNights.filter((f) => f.localUuid.equals('BookingNights_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingNights.withReferences((p) => p()).get();
+    await db.managers.bookingNights.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.bookingNights.update((o) => o(
       localUuid: const d.Value('BookingNights_localUuid'),
       createdAt: const d.Value(7),
@@ -2550,6 +3787,10 @@ void sweepBookingNights() {
 
     final updated = await db.select(db.bookingNights).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.bookingNights).go();
@@ -2659,8 +3900,81 @@ void sweepHotelDayLedger() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('HotelDayLedger_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('HotelDayLedger_createdAtIso'),
+      updatedAtIso: const d.Value('HotelDayLedger_updatedAtIso'),
+      deletedAtIso: const d.Value('HotelDayLedger_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('HotelDayLedger_origin'),
+      vectorClock: const d.Value('HotelDayLedger_vectorClock'),
+      deviceId: const d.Value('HotelDayLedger_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('HotelDayLedger_idempotencyKey'),
+      hotelDayKey: const d.Value('HotelDayLedger_hotelDayKey'),
+      totalIncome: const d.Value(7.5),
+      totalExpenses: const d.Value(7.5),
+      pendingBalances: const d.Value(7.5),
+      occupancyRate: const d.Value(7.5),
+      bookingsProcessed: const d.Value(7),
+      paymentsProcessed: const d.Value(7),
+      debtsProcessed: const d.Value(7),
+      expensesProcessed: const d.Value(7),
+      status: const d.Value('HotelDayLedger_status'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const HotelDayLedgerCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    HotelDayLedgerCompanion.custom(
+      localUuid: const d.Constant('HotelDayLedger_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('HotelDayLedger_createdAtIso'),
+      updatedAtIso: const d.Constant('HotelDayLedger_updatedAtIso'),
+      deletedAtIso: const d.Constant('HotelDayLedger_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('HotelDayLedger_origin'),
+      vectorClock: const d.Constant('HotelDayLedger_vectorClock'),
+      deviceId: const d.Constant('HotelDayLedger_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('HotelDayLedger_idempotencyKey'),
+      id: const d.Constant(7),
+      hotelDayKey: const d.Constant('HotelDayLedger_hotelDayKey'),
+      totalIncome: const d.Constant(7.5),
+      totalExpenses: const d.Constant(7.5),
+      pendingBalances: const d.Constant(7.5),
+      occupancyRate: const d.Constant(7.5),
+      bookingsProcessed: const d.Constant(7),
+      paymentsProcessed: const d.Constant(7),
+      debtsProcessed: const d.Constant(7),
+      expensesProcessed: const d.Constant(7),
+      status: const d.Constant('HotelDayLedger_status'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.hotelDayLedger, 'hotelDayLedger_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.hotelDayLedger.get();
@@ -2685,6 +3999,30 @@ void sweepHotelDayLedger() {
     final withRefs = await db.managers.hotelDayLedger.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.not.equals('HotelDayLedger_localUuid')).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.isIn(['HotelDayLedger_localUuid'])).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.contains('HotelDayLedger_localUuid')).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.contains('HotelDayLedger_localUuid', caseInsensitive: false)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.startsWith('HotelDayLedger_localUuid')).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.endsWith('HotelDayLedger_localUuid')).get();
+    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBiggerThan(7.5)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isSmallerThan(7.5)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBetween(7.5, 7.5)).get();
+    await db.managers.hotelDayLedger.limit(1).get();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.equals('HotelDayLedger_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.hotelDayLedger.filter((f) => f.localUuid.equals('HotelDayLedger_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.hotelDayLedger.withReferences((p) => p()).get();
+    await db.managers.hotelDayLedger.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.hotelDayLedger.update((o) => o(
       localUuid: const d.Value('HotelDayLedger_localUuid'),
       createdAt: const d.Value(7),
@@ -2761,6 +4099,10 @@ void sweepHotelDayLedger() {
 
     final updated = await db.select(db.hotelDayLedger).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.hotelDayLedger).go();
@@ -2880,8 +4222,91 @@ void sweepPriceAdjustments() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('PriceAdjustments_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('PriceAdjustments_createdAtIso'),
+      updatedAtIso: const d.Value('PriceAdjustments_updatedAtIso'),
+      deletedAtIso: const d.Value('PriceAdjustments_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('PriceAdjustments_origin'),
+      vectorClock: const d.Value('PriceAdjustments_vectorClock'),
+      deviceId: const d.Value('PriceAdjustments_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('PriceAdjustments_idempotencyKey'),
+      targetType: const d.Value('PriceAdjustments_targetType'),
+      targetUuid: const d.Value('PriceAdjustments_targetUuid'),
+      adjustmentType: const d.Value('PriceAdjustments_adjustmentType'),
+      previousValue: const d.Value(7.5),
+      newValue: const d.Value(7.5),
+      reason: const d.Value('PriceAdjustments_reason'),
+      effectiveDate: const d.Value('PriceAdjustments_effectiveDate'),
+      appliedBy: const d.Value('PriceAdjustments_appliedBy'),
+      hotelDayKey: const d.Value('PriceAdjustments_hotelDayKey'),
+      adjustmentMode: const d.Value('PriceAdjustments_adjustmentMode'),
+      bookingUuid: const d.Value('PriceAdjustments_bookingUuid'),
+      appliedAt: const d.Value(7),
+      isReversed: const d.Value(true),
+      reversedAt: const d.Value('PriceAdjustments_reversedAt'),
+      reversedBy: const d.Value('PriceAdjustments_reversedBy'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const PriceAdjustmentsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    PriceAdjustmentsCompanion.custom(
+      localUuid: const d.Constant('PriceAdjustments_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('PriceAdjustments_createdAtIso'),
+      updatedAtIso: const d.Constant('PriceAdjustments_updatedAtIso'),
+      deletedAtIso: const d.Constant('PriceAdjustments_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('PriceAdjustments_origin'),
+      vectorClock: const d.Constant('PriceAdjustments_vectorClock'),
+      deviceId: const d.Constant('PriceAdjustments_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('PriceAdjustments_idempotencyKey'),
+      id: const d.Constant(7),
+      targetType: const d.Constant('PriceAdjustments_targetType'),
+      targetUuid: const d.Constant('PriceAdjustments_targetUuid'),
+      adjustmentType: const d.Constant('PriceAdjustments_adjustmentType'),
+      previousValue: const d.Constant(7.5),
+      newValue: const d.Constant(7.5),
+      reason: const d.Constant('PriceAdjustments_reason'),
+      effectiveDate: const d.Constant('PriceAdjustments_effectiveDate'),
+      appliedBy: const d.Constant('PriceAdjustments_appliedBy'),
+      hotelDayKey: const d.Constant('PriceAdjustments_hotelDayKey'),
+      adjustmentMode: const d.Constant('PriceAdjustments_adjustmentMode'),
+      bookingUuid: const d.Constant('PriceAdjustments_bookingUuid'),
+      appliedAt: const d.Constant(7),
+      isReversed: const d.Constant(true),
+      reversedAt: const d.Constant('PriceAdjustments_reversedAt'),
+      reversedBy: const d.Constant('PriceAdjustments_reversedBy'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.priceAdjustments, 'priceAdjustments_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.priceAdjustments.get();
@@ -2906,6 +4331,32 @@ void sweepPriceAdjustments() {
     final withRefs = await db.managers.priceAdjustments.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.not.equals('PriceAdjustments_localUuid')).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.isIn(['PriceAdjustments_localUuid'])).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.contains('PriceAdjustments_localUuid')).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.contains('PriceAdjustments_localUuid', caseInsensitive: false)).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.startsWith('PriceAdjustments_localUuid')).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.endsWith('PriceAdjustments_localUuid')).get();
+    await db.managers.priceAdjustments.filter((f) => f.isReversed.isTrue()).get();
+    await db.managers.priceAdjustments.filter((f) => f.isReversed.isFalse()).get();
+    await db.managers.priceAdjustments.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.priceAdjustments.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.priceAdjustments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.priceAdjustments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.priceAdjustments.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBiggerThan(7.5)).get();
+    await db.managers.priceAdjustments.filter((f) => f.previousValue.isSmallerThan(7.5)).get();
+    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.priceAdjustments.filter((f) => f.previousValue.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBetween(7.5, 7.5)).get();
+    await db.managers.priceAdjustments.limit(1).get();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.equals('PriceAdjustments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.priceAdjustments.filter((f) => f.localUuid.equals('PriceAdjustments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.priceAdjustments.withReferences((p) => p()).get();
+    await db.managers.priceAdjustments.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.priceAdjustments.update((o) => o(
       localUuid: const d.Value('PriceAdjustments_localUuid'),
       createdAt: const d.Value(7),
@@ -2992,6 +4443,10 @@ void sweepPriceAdjustments() {
 
     final updated = await db.select(db.priceAdjustments).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.priceAdjustments).go();
@@ -3111,8 +4566,91 @@ void sweepBookingPriceAdjustments() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('BookingPriceAdjustments_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('BookingPriceAdjustments_createdAtIso'),
+      updatedAtIso: const d.Value('BookingPriceAdjustments_updatedAtIso'),
+      deletedAtIso: const d.Value('BookingPriceAdjustments_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('BookingPriceAdjustments_origin'),
+      vectorClock: const d.Value('BookingPriceAdjustments_vectorClock'),
+      deviceId: const d.Value('BookingPriceAdjustments_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('BookingPriceAdjustments_idempotencyKey'),
+      bookingLocalUuid: const d.Value('BookingPriceAdjustments_bookingLocalUuid'),
+      bookingLocalId: const d.Value(7),
+      roomNumber: const d.Value('BookingPriceAdjustme'),
+      amount: const d.Value(7.5),
+      effectiveHotelDay: const d.Value('BookingPriceAdjustments_effectiveHotelDay'),
+      endHotelDay: const d.Value('BookingPriceAdjustments_endHotelDay'),
+      isActive: const d.Value(true),
+      reason: const d.Value('BookingPriceAdjustments_reason'),
+      appliedBy: const d.Value('BookingPriceAdjustments_appliedBy'),
+      cancelledAt: const d.Value('BookingPriceAdjustments_cancelledAt'),
+      cancelledBy: const d.Value('BookingPriceAdjustments_cancelledBy'),
+      bookingUuid: const d.Value('BookingPriceAdjustments_bookingUuid'),
+      adjustmentType: const d.Value(7),
+      adjustmentMode: const d.Value('BookingPriceAdjustments_adjustmentMode'),
+      appliedAt: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const BookingPriceAdjustmentsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    BookingPriceAdjustmentsCompanion.custom(
+      localUuid: const d.Constant('BookingPriceAdjustments_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('BookingPriceAdjustments_createdAtIso'),
+      updatedAtIso: const d.Constant('BookingPriceAdjustments_updatedAtIso'),
+      deletedAtIso: const d.Constant('BookingPriceAdjustments_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('BookingPriceAdjustments_origin'),
+      vectorClock: const d.Constant('BookingPriceAdjustments_vectorClock'),
+      deviceId: const d.Constant('BookingPriceAdjustments_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('BookingPriceAdjustments_idempotencyKey'),
+      id: const d.Constant(7),
+      bookingLocalUuid: const d.Constant('BookingPriceAdjustments_bookingLocalUuid'),
+      bookingLocalId: const d.Constant(7),
+      roomNumber: const d.Constant('BookingPriceAdjustme'),
+      amount: const d.Constant(7.5),
+      effectiveHotelDay: const d.Constant('BookingPriceAdjustments_effectiveHotelDay'),
+      endHotelDay: const d.Constant('BookingPriceAdjustments_endHotelDay'),
+      isActive: const d.Constant(true),
+      reason: const d.Constant('BookingPriceAdjustments_reason'),
+      appliedBy: const d.Constant('BookingPriceAdjustments_appliedBy'),
+      cancelledAt: const d.Constant('BookingPriceAdjustments_cancelledAt'),
+      cancelledBy: const d.Constant('BookingPriceAdjustments_cancelledBy'),
+      bookingUuid: const d.Constant('BookingPriceAdjustments_bookingUuid'),
+      adjustmentType: const d.Constant(7),
+      adjustmentMode: const d.Constant('BookingPriceAdjustments_adjustmentMode'),
+      appliedAt: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.bookingPriceAdjustments, 'bookingPriceAdjustments_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.bookingPriceAdjustments.get();
@@ -3139,6 +4677,32 @@ void sweepBookingPriceAdjustments() {
       bookingLocalId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.not.equals('BookingPriceAdjustments_localUuid')).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.isIn(['BookingPriceAdjustments_localUuid'])).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.contains('BookingPriceAdjustments_localUuid')).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.contains('BookingPriceAdjustments_localUuid', caseInsensitive: false)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.startsWith('BookingPriceAdjustments_localUuid')).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.endsWith('BookingPriceAdjustments_localUuid')).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.isActive.isTrue()).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.isActive.isFalse()).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.bookingPriceAdjustments.limit(1).get();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingPriceAdjustments.withReferences((p) => p()).get();
+    await db.managers.bookingPriceAdjustments.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.bookingPriceAdjustments.update((o) => o(
       localUuid: const d.Value('BookingPriceAdjustments_localUuid'),
       createdAt: const d.Value(7),
@@ -3225,6 +4789,10 @@ void sweepBookingPriceAdjustments() {
 
     final updated = await db.select(db.bookingPriceAdjustments).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.bookingPriceAdjustments).go();
@@ -3342,8 +4910,89 @@ void sweepAuditLogs() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('AuditLogs_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('AuditLogs_createdAtIso'),
+      updatedAtIso: const d.Value('AuditLogs_updatedAtIso'),
+      deletedAtIso: const d.Value('AuditLogs_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('AuditLogs_origin'),
+      vectorClock: const d.Value('AuditLogs_vectorClock'),
+      deviceId: const d.Value('AuditLogs_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('AuditLogs_idempotencyKey'),
+      operationType: const d.Value('AuditLogs_operationType'),
+      entityType: const d.Value('AuditLogs_entityType'),
+      entityUuid: const d.Value('AuditLogs_entityUuid'),
+      entityId: const d.Value(7),
+      previousState: const d.Value('AuditLogs_previousState'),
+      newState: const d.Value('AuditLogs_newState'),
+      changedFields: const d.Value('AuditLogs_changedFields'),
+      performedBy: const d.Value('AuditLogs_performedBy'),
+      ipAddress: const d.Value('AuditLogs_ipAddress'),
+      hotelDayKey: const d.Value('AuditLogs_hotelDayKey'),
+      timestamp: const d.Value(7),
+      timestampIso: const d.Value('AuditLogs_timestampIso'),
+      isFinancial: const d.Value(true),
+      amountImpact: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const AuditLogsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    AuditLogsCompanion.custom(
+      localUuid: const d.Constant('AuditLogs_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('AuditLogs_createdAtIso'),
+      updatedAtIso: const d.Constant('AuditLogs_updatedAtIso'),
+      deletedAtIso: const d.Constant('AuditLogs_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('AuditLogs_origin'),
+      vectorClock: const d.Constant('AuditLogs_vectorClock'),
+      deviceId: const d.Constant('AuditLogs_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('AuditLogs_idempotencyKey'),
+      id: const d.Constant(7),
+      operationType: const d.Constant('AuditLogs_operationType'),
+      entityType: const d.Constant('AuditLogs_entityType'),
+      entityUuid: const d.Constant('AuditLogs_entityUuid'),
+      entityId: const d.Constant(7),
+      previousState: const d.Constant('AuditLogs_previousState'),
+      newState: const d.Constant('AuditLogs_newState'),
+      changedFields: const d.Constant('AuditLogs_changedFields'),
+      performedBy: const d.Constant('AuditLogs_performedBy'),
+      ipAddress: const d.Constant('AuditLogs_ipAddress'),
+      hotelDayKey: const d.Constant('AuditLogs_hotelDayKey'),
+      timestamp: const d.Constant(7),
+      timestampIso: const d.Constant('AuditLogs_timestampIso'),
+      isFinancial: const d.Constant(true),
+      amountImpact: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.auditLogs, 'auditLogs_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.auditLogs.get();
@@ -3368,6 +5017,27 @@ void sweepAuditLogs() {
     final withRefs = await db.managers.auditLogs.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.auditLogs.filter((f) => f.localUuid.not.equals('AuditLogs_localUuid')).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.isIn(['AuditLogs_localUuid'])).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.contains('AuditLogs_localUuid')).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.contains('AuditLogs_localUuid', caseInsensitive: false)).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.startsWith('AuditLogs_localUuid')).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.endsWith('AuditLogs_localUuid')).get();
+    await db.managers.auditLogs.filter((f) => f.isFinancial.isTrue()).get();
+    await db.managers.auditLogs.filter((f) => f.isFinancial.isFalse()).get();
+    await db.managers.auditLogs.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.auditLogs.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.auditLogs.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.auditLogs.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.auditLogs.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.auditLogs.limit(1).get();
+    await db.managers.auditLogs.filter((f) => f.localUuid.equals('AuditLogs_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.auditLogs.filter((f) => f.localUuid.equals('AuditLogs_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.auditLogs.withReferences((p) => p()).get();
+    await db.managers.auditLogs.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.auditLogs.update((o) => o(
       localUuid: const d.Value('AuditLogs_localUuid'),
       createdAt: const d.Value(7),
@@ -3452,6 +5122,10 @@ void sweepAuditLogs() {
 
     final updated = await db.select(db.auditLogs).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.auditLogs).go();
@@ -3569,8 +5243,89 @@ void sweepPaymentVoids() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('PaymentVoids_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('PaymentVoids_createdAtIso'),
+      updatedAtIso: const d.Value('PaymentVoids_updatedAtIso'),
+      deletedAtIso: const d.Value('PaymentVoids_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('PaymentVoids_origin'),
+      vectorClock: const d.Value('PaymentVoids_vectorClock'),
+      deviceId: const d.Value('PaymentVoids_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('PaymentVoids_idempotencyKey'),
+      originalPaymentUuid: const d.Value('PaymentVoids_originalPaymentUuid'),
+      originalPaymentId: const d.Value(7),
+      bookingUuid: const d.Value('PaymentVoids_bookingUuid'),
+      voidedAmount: const d.Value(7),
+      voidReason: const d.Value('PaymentVoids_voidReason'),
+      voidedBy: const d.Value('PaymentVoids_voidedBy'),
+      voidedAt: const d.Value(7),
+      voidedAtIso: const d.Value('PaymentVoids_voidedAtIso'),
+      hotelDayKey: const d.Value('PaymentVoids_hotelDayKey'),
+      reversalPaymentUuid: const d.Value('PaymentVoids_reversalPaymentUuid'),
+      approvedBy: const d.Value('PaymentVoids_approvedBy'),
+      note: const d.Value('PaymentVoids_note'),
+      originalAmount: const d.Value(7.5),
+      paymentUuid: const d.Value('PaymentVoids_paymentUuid'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const PaymentVoidsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    PaymentVoidsCompanion.custom(
+      localUuid: const d.Constant('PaymentVoids_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('PaymentVoids_createdAtIso'),
+      updatedAtIso: const d.Constant('PaymentVoids_updatedAtIso'),
+      deletedAtIso: const d.Constant('PaymentVoids_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('PaymentVoids_origin'),
+      vectorClock: const d.Constant('PaymentVoids_vectorClock'),
+      deviceId: const d.Constant('PaymentVoids_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('PaymentVoids_idempotencyKey'),
+      id: const d.Constant(7),
+      originalPaymentUuid: const d.Constant('PaymentVoids_originalPaymentUuid'),
+      originalPaymentId: const d.Constant(7),
+      bookingUuid: const d.Constant('PaymentVoids_bookingUuid'),
+      voidedAmount: const d.Constant(7),
+      voidReason: const d.Constant('PaymentVoids_voidReason'),
+      voidedBy: const d.Constant('PaymentVoids_voidedBy'),
+      voidedAt: const d.Constant(7),
+      voidedAtIso: const d.Constant('PaymentVoids_voidedAtIso'),
+      hotelDayKey: const d.Constant('PaymentVoids_hotelDayKey'),
+      reversalPaymentUuid: const d.Constant('PaymentVoids_reversalPaymentUuid'),
+      approvedBy: const d.Constant('PaymentVoids_approvedBy'),
+      note: const d.Constant('PaymentVoids_note'),
+      originalAmount: const d.Constant(7.5),
+      paymentUuid: const d.Constant('PaymentVoids_paymentUuid'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.paymentVoids, 'paymentVoids_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.paymentVoids.get();
@@ -3595,6 +5350,30 @@ void sweepPaymentVoids() {
     final withRefs = await db.managers.paymentVoids.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.paymentVoids.filter((f) => f.localUuid.not.equals('PaymentVoids_localUuid')).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.isIn(['PaymentVoids_localUuid'])).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.contains('PaymentVoids_localUuid')).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.contains('PaymentVoids_localUuid', caseInsensitive: false)).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.startsWith('PaymentVoids_localUuid')).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.endsWith('PaymentVoids_localUuid')).get();
+    await db.managers.paymentVoids.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.paymentVoids.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.paymentVoids.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.paymentVoids.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.paymentVoids.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBiggerThan(7.5)).get();
+    await db.managers.paymentVoids.filter((f) => f.originalAmount.isSmallerThan(7.5)).get();
+    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.paymentVoids.filter((f) => f.originalAmount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBetween(7.5, 7.5)).get();
+    await db.managers.paymentVoids.limit(1).get();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.equals('PaymentVoids_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.paymentVoids.filter((f) => f.localUuid.equals('PaymentVoids_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.paymentVoids.withReferences((p) => p()).get();
+    await db.managers.paymentVoids.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.paymentVoids.update((o) => o(
       localUuid: const d.Value('PaymentVoids_localUuid'),
       createdAt: const d.Value(7),
@@ -3679,6 +5458,10 @@ void sweepPaymentVoids() {
 
     final updated = await db.select(db.paymentVoids).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.paymentVoids).go();
@@ -3790,8 +5573,83 @@ void sweepGuestInfos() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('GuestInfos_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('GuestInfos_createdAtIso'),
+      updatedAtIso: const d.Value('GuestInfos_updatedAtIso'),
+      deletedAtIso: const d.Value('GuestInfos_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('GuestInfos_origin'),
+      vectorClock: const d.Value('GuestInfos_vectorClock'),
+      deviceId: const d.Value('GuestInfos_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('GuestInfos_idempotencyKey'),
+      roomNumber: const d.Value('GuestInfos_roomNumber'),
+      guestName: const d.Value('GuestInfos_guestName'),
+      nationality: const d.Value('GuestInfos_nationality'),
+      idNumber: const d.Value('GuestInfos_idNumber'),
+      idType: const d.Value('GuestInfos_idType'),
+      issueDate: const d.Value('GuestInfos_issueDate'),
+      issuePlace: const d.Value('GuestInfos_issuePlace'),
+      governorate: const d.Value('GuestInfos_governorate'),
+      notes: const d.Value('GuestInfos_notes'),
+      entryDate: const d.Value('GuestInfos_entryDate'),
+      guestPhone: const d.Value('GuestInfos_guestPhone'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const GuestInfosCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    GuestInfosCompanion.custom(
+      localUuid: const d.Constant('GuestInfos_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('GuestInfos_createdAtIso'),
+      updatedAtIso: const d.Constant('GuestInfos_updatedAtIso'),
+      deletedAtIso: const d.Constant('GuestInfos_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('GuestInfos_origin'),
+      vectorClock: const d.Constant('GuestInfos_vectorClock'),
+      deviceId: const d.Constant('GuestInfos_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('GuestInfos_idempotencyKey'),
+      id: const d.Constant(7),
+      roomNumber: const d.Constant('GuestInfos_roomNumber'),
+      guestName: const d.Constant('GuestInfos_guestName'),
+      nationality: const d.Constant('GuestInfos_nationality'),
+      idNumber: const d.Constant('GuestInfos_idNumber'),
+      idType: const d.Constant('GuestInfos_idType'),
+      issueDate: const d.Constant('GuestInfos_issueDate'),
+      issuePlace: const d.Constant('GuestInfos_issuePlace'),
+      governorate: const d.Constant('GuestInfos_governorate'),
+      notes: const d.Constant('GuestInfos_notes'),
+      entryDate: const d.Constant('GuestInfos_entryDate'),
+      guestPhone: const d.Constant('GuestInfos_guestPhone'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.guestInfos, 'guestInfos_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.guestInfos.get();
@@ -3816,6 +5674,25 @@ void sweepGuestInfos() {
     final withRefs = await db.managers.guestInfos.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.guestInfos.filter((f) => f.localUuid.not.equals('GuestInfos_localUuid')).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.isIn(['GuestInfos_localUuid'])).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.contains('GuestInfos_localUuid')).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.contains('GuestInfos_localUuid', caseInsensitive: false)).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.startsWith('GuestInfos_localUuid')).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.endsWith('GuestInfos_localUuid')).get();
+    await db.managers.guestInfos.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.guestInfos.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.guestInfos.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.guestInfos.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.guestInfos.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.guestInfos.limit(1).get();
+    await db.managers.guestInfos.filter((f) => f.localUuid.equals('GuestInfos_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.guestInfos.filter((f) => f.localUuid.equals('GuestInfos_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.guestInfos.withReferences((p) => p()).get();
+    await db.managers.guestInfos.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.guestInfos.update((o) => o(
       localUuid: const d.Value('GuestInfos_localUuid'),
       createdAt: const d.Value(7),
@@ -3895,6 +5772,10 @@ void sweepGuestInfos() {
     final updated = await db.select(db.guestInfos).get();
     expect(updated, hasLength(1));
 
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
+
     // حذف
     await db.delete(db.guestInfos).go();
     final afterDelete = await db.select(db.guestInfos).get();
@@ -3967,10 +5848,49 @@ void sweepAutoFixRuns() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       runUuid: const d.Value('AutoFixRuns_runUuid'),
+      source: const d.Value('AutoFixRuns_source'),
+      status: const d.Value('AutoFixRuns_status'),
+      startedAtEpoch: const d.Value(7),
+      startedAtIso: const d.Value('AutoFixRuns_startedAtIso'),
+      completedAtEpoch: const d.Value(7),
+      completedAtIso: const d.Value('AutoFixRuns_completedAtIso'),
+      fixesApplied: const d.Value(7),
+      errorMessage: const d.Value('AutoFixRuns_errorMessage'),
+      metadata: const d.Value('AutoFixRuns_metadata'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const AutoFixRunsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    AutoFixRunsCompanion.custom(
+      id: const d.Constant(7),
+      runUuid: const d.Constant('AutoFixRuns_runUuid'),
+      source: const d.Constant('AutoFixRuns_source'),
+      status: const d.Constant('AutoFixRuns_status'),
+      startedAtEpoch: const d.Constant(7),
+      startedAtIso: const d.Constant('AutoFixRuns_startedAtIso'),
+      completedAtEpoch: const d.Constant(7),
+      completedAtIso: const d.Constant('AutoFixRuns_completedAtIso'),
+      fixesApplied: const d.Constant(7),
+      errorMessage: const d.Constant('AutoFixRuns_errorMessage'),
+      metadata: const d.Constant('AutoFixRuns_metadata'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.autoFixRuns, 'autoFixRuns_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.autoFixRuns.get();
@@ -3996,6 +5916,28 @@ void sweepAutoFixRuns() {
       integrityViolationsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.not.equals('AutoFixRuns_runUuid')).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.isIn(['AutoFixRuns_runUuid'])).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.isNotNull()).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.contains('AutoFixRuns_runUuid')).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.contains('AutoFixRuns_runUuid', caseInsensitive: false)).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.startsWith('AutoFixRuns_runUuid')).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.endsWith('AutoFixRuns_runUuid')).get();
+    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBiggerThan(7)).get();
+    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isSmallerThan(7)).get();
+    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBiggerOrEqualTo(7)).get();
+    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isSmallerOrEqualTo(7)).get();
+    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBetween(7, 7)).get();
+    await db.managers.autoFixRuns.limit(1).get();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.equals('AutoFixRuns_runUuid')).orderBy((o) => o.id.asc()).count();
+    await db.managers.autoFixRuns.filter((f) => f.runUuid.equals('AutoFixRuns_runUuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.autoFixRuns.withReferences((p) => p()).get();
+    await db.managers.autoFixRuns.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.autoFixRuns.filter((f) =>
+        f.integrityViolationsRefs((nested) => nested.affectedTableName.equals('IntegrityViolations_affectedTableName')),
+    ).get();
     await db.managers.autoFixRuns.update((o) => o(
       runUuid: const d.Value('AutoFixRuns_runUuid'),
       source: const d.Value('AutoFixRuns_source'),
@@ -4038,6 +5980,10 @@ void sweepAutoFixRuns() {
 
     final updated = await db.select(db.autoFixRuns).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.autoFixRuns).go();
@@ -4107,10 +6053,45 @@ void sweepIntegrityViolations() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       runId: const d.Value(7),
+      affectedTableName: const d.Value('IntegrityViolations_affectedTableName'),
+      recordUuid: const d.Value('IntegrityViolations_recordUuid'),
+      violationType: const d.Value('IntegrityViolations_violationType'),
+      details: const d.Value('IntegrityViolations_details'),
+      isCritical: const d.Value(true),
+      createdAtIso: const d.Value('IntegrityViolations_createdAtIso'),
+      createdAtEpoch: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const IntegrityViolationsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    IntegrityViolationsCompanion.custom(
+      id: const d.Constant(7),
+      runId: const d.Constant(7),
+      affectedTableName: const d.Constant('IntegrityViolations_affectedTableName'),
+      recordUuid: const d.Constant('IntegrityViolations_recordUuid'),
+      violationType: const d.Constant('IntegrityViolations_violationType'),
+      details: const d.Constant('IntegrityViolations_details'),
+      isCritical: const d.Constant(true),
+      createdAtIso: const d.Constant('IntegrityViolations_createdAtIso'),
+      createdAtEpoch: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.integrityViolations, 'integrityViolations_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.integrityViolations.get();
@@ -4136,6 +6117,27 @@ void sweepIntegrityViolations() {
       runId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.not.equals('IntegrityViolations_affectedTableName')).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.isIn(['IntegrityViolations_affectedTableName'])).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.isNotNull()).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.contains('IntegrityViolations_affectedTableName')).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.contains('IntegrityViolations_affectedTableName', caseInsensitive: false)).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.startsWith('IntegrityViolations_affectedTableName')).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.endsWith('IntegrityViolations_affectedTableName')).get();
+    await db.managers.integrityViolations.filter((f) => f.isCritical.isTrue()).get();
+    await db.managers.integrityViolations.filter((f) => f.isCritical.isFalse()).get();
+    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBiggerThan(7)).get();
+    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isSmallerThan(7)).get();
+    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBiggerOrEqualTo(7)).get();
+    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isSmallerOrEqualTo(7)).get();
+    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBetween(7, 7)).get();
+    await db.managers.integrityViolations.limit(1).get();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.equals('IntegrityViolations_affectedTableName')).orderBy((o) => o.id.asc()).count();
+    await db.managers.integrityViolations.filter((f) => f.affectedTableName.equals('IntegrityViolations_affectedTableName')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.integrityViolations.withReferences((p) => p()).get();
+    await db.managers.integrityViolations.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.integrityViolations.update((o) => o(
       runId: const d.Value(7),
       affectedTableName: const d.Value('IntegrityViolations_affectedTableName'),
@@ -4174,6 +6176,10 @@ void sweepIntegrityViolations() {
 
     final updated = await db.select(db.integrityViolations).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.integrityViolations).go();
@@ -4241,10 +6247,43 @@ void sweepAppSessions() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       sessionUuid: const d.Value('AppSessions_sessionUuid'),
+      deviceId: const d.Value('AppSessions_deviceId'),
+      sessionStartIso: const d.Value('AppSessions_sessionStartIso'),
+      sessionEndIso: const d.Value('AppSessions_sessionEndIso'),
+      durationSeconds: const d.Value(7),
+      lastKnownVersion: const d.Value('AppSessions_lastKnownVersion'),
+      metadata: const d.Value('AppSessions_metadata'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const AppSessionsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    AppSessionsCompanion.custom(
+      id: const d.Constant(7),
+      sessionUuid: const d.Constant('AppSessions_sessionUuid'),
+      deviceId: const d.Constant('AppSessions_deviceId'),
+      sessionStartIso: const d.Constant('AppSessions_sessionStartIso'),
+      sessionEndIso: const d.Constant('AppSessions_sessionEndIso'),
+      durationSeconds: const d.Constant(7),
+      lastKnownVersion: const d.Constant('AppSessions_lastKnownVersion'),
+      metadata: const d.Constant('AppSessions_metadata'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.appSessions, 'appSessions_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.appSessions.get();
@@ -4269,6 +6308,25 @@ void sweepAppSessions() {
     final withRefs = await db.managers.appSessions.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.appSessions.filter((f) => f.sessionUuid.not.equals('AppSessions_sessionUuid')).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.isIn(['AppSessions_sessionUuid'])).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.isNotNull()).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.contains('AppSessions_sessionUuid')).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.contains('AppSessions_sessionUuid', caseInsensitive: false)).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.startsWith('AppSessions_sessionUuid')).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.endsWith('AppSessions_sessionUuid')).get();
+    await db.managers.appSessions.filter((f) => f.durationSeconds.isBiggerThan(7)).get();
+    await db.managers.appSessions.filter((f) => f.durationSeconds.isSmallerThan(7)).get();
+    await db.managers.appSessions.filter((f) => f.durationSeconds.isBiggerOrEqualTo(7)).get();
+    await db.managers.appSessions.filter((f) => f.durationSeconds.isSmallerOrEqualTo(7)).get();
+    await db.managers.appSessions.filter((f) => f.durationSeconds.isBetween(7, 7)).get();
+    await db.managers.appSessions.limit(1).get();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid')).orderBy((o) => o.id.asc()).count();
+    await db.managers.appSessions.filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.appSessions.withReferences((p) => p()).get();
+    await db.managers.appSessions.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.appSessions.update((o) => o(
       sessionUuid: const d.Value('AppSessions_sessionUuid'),
       sessionStartIso: const d.Value('AppSessions_sessionStartIso'),
@@ -4305,6 +6363,10 @@ void sweepAppSessions() {
 
     final updated = await db.select(db.appSessions).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.appSessions).go();
@@ -4412,8 +6474,79 @@ void sweepSalaryCycles() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('SalaryCycles_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('SalaryCycles_createdAtIso'),
+      updatedAtIso: const d.Value('SalaryCycles_updatedAtIso'),
+      deletedAtIso: const d.Value('SalaryCycles_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('SalaryCycles_origin'),
+      vectorClock: const d.Value('SalaryCycles_vectorClock'),
+      deviceId: const d.Value('SalaryCycles_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('SalaryCycles_idempotencyKey'),
+      employeeId: const d.Value(7),
+      employeeUuid: const d.Value('SalaryCycles_employeeUuid'),
+      cycleKey: const d.Value('SalaryCycles_cycleKey'),
+      hotelDayStart: const d.Value('SalaryCycles_hotelDayStart'),
+      hotelDayEnd: const d.Value('SalaryCycles_hotelDayEnd'),
+      expectedAmount: const d.Value(7),
+      actualPaid: const d.Value(7),
+      remainingAmount: const d.Value(7),
+      status: const d.Value('SalaryCycles_status'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SalaryCyclesCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SalaryCyclesCompanion.custom(
+      localUuid: const d.Constant('SalaryCycles_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('SalaryCycles_createdAtIso'),
+      updatedAtIso: const d.Constant('SalaryCycles_updatedAtIso'),
+      deletedAtIso: const d.Constant('SalaryCycles_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('SalaryCycles_origin'),
+      vectorClock: const d.Constant('SalaryCycles_vectorClock'),
+      deviceId: const d.Constant('SalaryCycles_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('SalaryCycles_idempotencyKey'),
+      id: const d.Constant(7),
+      employeeId: const d.Constant(7),
+      employeeUuid: const d.Constant('SalaryCycles_employeeUuid'),
+      cycleKey: const d.Constant('SalaryCycles_cycleKey'),
+      hotelDayStart: const d.Constant('SalaryCycles_hotelDayStart'),
+      hotelDayEnd: const d.Constant('SalaryCycles_hotelDayEnd'),
+      expectedAmount: const d.Constant(7),
+      actualPaid: const d.Constant(7),
+      remainingAmount: const d.Constant(7),
+      status: const d.Constant('SalaryCycles_status'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.salaryCycles, 'salaryCycles_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.salaryCycles.get();
@@ -4440,6 +6573,28 @@ void sweepSalaryCycles() {
       salaryPaymentsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.salaryCycles.filter((f) => f.localUuid.not.equals('SalaryCycles_localUuid')).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.isIn(['SalaryCycles_localUuid'])).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.contains('SalaryCycles_localUuid')).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.contains('SalaryCycles_localUuid', caseInsensitive: false)).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.startsWith('SalaryCycles_localUuid')).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.endsWith('SalaryCycles_localUuid')).get();
+    await db.managers.salaryCycles.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.salaryCycles.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.salaryCycles.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.salaryCycles.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.salaryCycles.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryCycles.limit(1).get();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.equals('SalaryCycles_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.salaryCycles.filter((f) => f.localUuid.equals('SalaryCycles_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryCycles.withReferences((p) => p()).get();
+    await db.managers.salaryCycles.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.salaryCycles.filter((f) =>
+        f.salaryPaymentsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.salaryCycles.update((o) => o(
       localUuid: const d.Value('SalaryCycles_localUuid'),
       createdAt: const d.Value(7),
@@ -4514,6 +6669,10 @@ void sweepSalaryCycles() {
 
     final updated = await db.select(db.salaryCycles).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.salaryCycles).go();
@@ -4619,8 +6778,77 @@ void sweepSalaryPayments() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('SalaryPayments_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('SalaryPayments_createdAtIso'),
+      updatedAtIso: const d.Value('SalaryPayments_updatedAtIso'),
+      deletedAtIso: const d.Value('SalaryPayments_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('SalaryPayments_origin'),
+      vectorClock: const d.Value('SalaryPayments_vectorClock'),
+      deviceId: const d.Value('SalaryPayments_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('SalaryPayments_idempotencyKey'),
+      cycleId: const d.Value(7),
+      employeeUuid: const d.Value('SalaryPayments_employeeUuid'),
+      cycleUuid: const d.Value('SalaryPayments_cycleUuid'),
+      amount: const d.Value(7),
+      hotelDayKey: const d.Value('SalaryPayments_hotelDayKey'),
+      paymentDateIso: const d.Value('SalaryPayments_paymentDateIso'),
+      method: const d.Value('SalaryPayments_method'),
+      isAutoGenerated: const d.Value(true),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SalaryPaymentsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SalaryPaymentsCompanion.custom(
+      localUuid: const d.Constant('SalaryPayments_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('SalaryPayments_createdAtIso'),
+      updatedAtIso: const d.Constant('SalaryPayments_updatedAtIso'),
+      deletedAtIso: const d.Constant('SalaryPayments_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('SalaryPayments_origin'),
+      vectorClock: const d.Constant('SalaryPayments_vectorClock'),
+      deviceId: const d.Constant('SalaryPayments_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('SalaryPayments_idempotencyKey'),
+      id: const d.Constant(7),
+      cycleId: const d.Constant(7),
+      employeeUuid: const d.Constant('SalaryPayments_employeeUuid'),
+      cycleUuid: const d.Constant('SalaryPayments_cycleUuid'),
+      amount: const d.Constant(7),
+      hotelDayKey: const d.Constant('SalaryPayments_hotelDayKey'),
+      paymentDateIso: const d.Constant('SalaryPayments_paymentDateIso'),
+      method: const d.Constant('SalaryPayments_method'),
+      isAutoGenerated: const d.Constant(true),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.salaryPayments, 'salaryPayments_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.salaryPayments.get();
@@ -4646,6 +6874,27 @@ void sweepSalaryPayments() {
       cycleId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.salaryPayments.filter((f) => f.localUuid.not.equals('SalaryPayments_localUuid')).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.isIn(['SalaryPayments_localUuid'])).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.contains('SalaryPayments_localUuid')).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.contains('SalaryPayments_localUuid', caseInsensitive: false)).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.startsWith('SalaryPayments_localUuid')).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.endsWith('SalaryPayments_localUuid')).get();
+    await db.managers.salaryPayments.filter((f) => f.isAutoGenerated.isTrue()).get();
+    await db.managers.salaryPayments.filter((f) => f.isAutoGenerated.isFalse()).get();
+    await db.managers.salaryPayments.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.salaryPayments.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.salaryPayments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.salaryPayments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.salaryPayments.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryPayments.limit(1).get();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.equals('SalaryPayments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.salaryPayments.filter((f) => f.localUuid.equals('SalaryPayments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryPayments.withReferences((p) => p()).get();
+    await db.managers.salaryPayments.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.salaryPayments.update((o) => o(
       localUuid: const d.Value('SalaryPayments_localUuid'),
       createdAt: const d.Value(7),
@@ -4718,6 +6967,10 @@ void sweepSalaryPayments() {
 
     final updated = await db.select(db.salaryPayments).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.salaryPayments).go();
@@ -4829,8 +7082,83 @@ void sweepSalaryWithdrawals() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('SalaryWithdrawals_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('SalaryWithdrawals_createdAtIso'),
+      updatedAtIso: const d.Value('SalaryWithdrawals_updatedAtIso'),
+      deletedAtIso: const d.Value('SalaryWithdrawals_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('SalaryWithdrawals_origin'),
+      vectorClock: const d.Value('SalaryWithdrawals_vectorClock'),
+      deviceId: const d.Value('SalaryWithdrawals_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('SalaryWithdrawals_idempotencyKey'),
+      employeeId: const d.Value(7),
+      employeeUuid: const d.Value('SalaryWithdrawals_employeeUuid'),
+      amount: const d.Value(7.5),
+      withdrawDate: const d.Value('SalaryWithdrawals_withdrawDate'),
+      reason: const d.Value('SalaryWithdrawals_reason'),
+      hotelDayKey: const d.Value('SalaryWithdrawals_hotelDayKey'),
+      withdrawalType: const d.Value('SalaryWithdrawals_withdrawalType'),
+      description: const d.Value('SalaryWithdrawals_description'),
+      expenseId: const d.Value(7),
+      expenseUuid: const d.Value('SalaryWithdrawals_expenseUuid'),
+      recorderName: const d.Value('SalaryWithdrawals_recorderName'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SalaryWithdrawalsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SalaryWithdrawalsCompanion.custom(
+      localUuid: const d.Constant('SalaryWithdrawals_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('SalaryWithdrawals_createdAtIso'),
+      updatedAtIso: const d.Constant('SalaryWithdrawals_updatedAtIso'),
+      deletedAtIso: const d.Constant('SalaryWithdrawals_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('SalaryWithdrawals_origin'),
+      vectorClock: const d.Constant('SalaryWithdrawals_vectorClock'),
+      deviceId: const d.Constant('SalaryWithdrawals_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('SalaryWithdrawals_idempotencyKey'),
+      id: const d.Constant(7),
+      employeeId: const d.Constant(7),
+      employeeUuid: const d.Constant('SalaryWithdrawals_employeeUuid'),
+      amount: const d.Constant(7.5),
+      withdrawDate: const d.Constant('SalaryWithdrawals_withdrawDate'),
+      reason: const d.Constant('SalaryWithdrawals_reason'),
+      hotelDayKey: const d.Constant('SalaryWithdrawals_hotelDayKey'),
+      withdrawalType: const d.Constant('SalaryWithdrawals_withdrawalType'),
+      description: const d.Constant('SalaryWithdrawals_description'),
+      expenseId: const d.Constant(7),
+      expenseUuid: const d.Constant('SalaryWithdrawals_expenseUuid'),
+      recorderName: const d.Constant('SalaryWithdrawals_recorderName'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.salaryWithdrawals, 'salaryWithdrawals_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.salaryWithdrawals.get();
@@ -4856,6 +7184,30 @@ void sweepSalaryWithdrawals() {
       employeeId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.not.equals('SalaryWithdrawals_localUuid')).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.isIn(['SalaryWithdrawals_localUuid'])).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.contains('SalaryWithdrawals_localUuid')).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.contains('SalaryWithdrawals_localUuid', caseInsensitive: false)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.startsWith('SalaryWithdrawals_localUuid')).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.endsWith('SalaryWithdrawals_localUuid')).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.salaryWithdrawals.limit(1).get();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryWithdrawals.withReferences((p) => p()).get();
+    await db.managers.salaryWithdrawals.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.salaryWithdrawals.update((o) => o(
       localUuid: const d.Value('SalaryWithdrawals_localUuid'),
       createdAt: const d.Value(7),
@@ -4934,6 +7286,10 @@ void sweepSalaryWithdrawals() {
 
     final updated = await db.select(db.salaryWithdrawals).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.salaryWithdrawals).go();
@@ -5051,8 +7407,89 @@ void sweepSalaryCarryOverLogs() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('SalaryCarryOverLogs_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('SalaryCarryOverLogs_createdAtIso'),
+      updatedAtIso: const d.Value('SalaryCarryOverLogs_updatedAtIso'),
+      deletedAtIso: const d.Value('SalaryCarryOverLogs_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('SalaryCarryOverLogs_origin'),
+      vectorClock: const d.Value('SalaryCarryOverLogs_vectorClock'),
+      deviceId: const d.Value('SalaryCarryOverLogs_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('SalaryCarryOverLogs_idempotencyKey'),
+      employeeId: const d.Value(7),
+      employeeUuid: const d.Value('SalaryCarryOverLogs_employeeUuid'),
+      amount: const d.Value(7.5),
+      previousCycleStart: const d.Value('SalaryCarryOverLogs_previousCycleStart'),
+      previousCycleEnd: const d.Value('SalaryCarryOverLogs_previousCycleEnd'),
+      newCycleStart: const d.Value('SalaryCarryOverLogs_newCycleStart'),
+      newCycleEnd: const d.Value('SalaryCarryOverLogs_newCycleEnd'),
+      reason: const d.Value('SalaryCarryOverLogs_reason'),
+      carriedAt: const d.Value(7),
+      fromCycleId: const d.Value('SalaryCarryOverLogs_fromCycleId'),
+      toCycleId: const d.Value('SalaryCarryOverLogs_toCycleId'),
+      carryDate: const d.Value('SalaryCarryOverLogs_carryDate'),
+      performedBy: const d.Value('SalaryCarryOverLogs_performedBy'),
+      hotelDayKey: const d.Value('SalaryCarryOverLogs_hotelDayKey'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SalaryCarryOverLogsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SalaryCarryOverLogsCompanion.custom(
+      localUuid: const d.Constant('SalaryCarryOverLogs_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('SalaryCarryOverLogs_createdAtIso'),
+      updatedAtIso: const d.Constant('SalaryCarryOverLogs_updatedAtIso'),
+      deletedAtIso: const d.Constant('SalaryCarryOverLogs_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('SalaryCarryOverLogs_origin'),
+      vectorClock: const d.Constant('SalaryCarryOverLogs_vectorClock'),
+      deviceId: const d.Constant('SalaryCarryOverLogs_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('SalaryCarryOverLogs_idempotencyKey'),
+      id: const d.Constant(7),
+      employeeId: const d.Constant(7),
+      employeeUuid: const d.Constant('SalaryCarryOverLogs_employeeUuid'),
+      amount: const d.Constant(7.5),
+      previousCycleStart: const d.Constant('SalaryCarryOverLogs_previousCycleStart'),
+      previousCycleEnd: const d.Constant('SalaryCarryOverLogs_previousCycleEnd'),
+      newCycleStart: const d.Constant('SalaryCarryOverLogs_newCycleStart'),
+      newCycleEnd: const d.Constant('SalaryCarryOverLogs_newCycleEnd'),
+      reason: const d.Constant('SalaryCarryOverLogs_reason'),
+      carriedAt: const d.Constant(7),
+      fromCycleId: const d.Constant('SalaryCarryOverLogs_fromCycleId'),
+      toCycleId: const d.Constant('SalaryCarryOverLogs_toCycleId'),
+      carryDate: const d.Constant('SalaryCarryOverLogs_carryDate'),
+      performedBy: const d.Constant('SalaryCarryOverLogs_performedBy'),
+      hotelDayKey: const d.Constant('SalaryCarryOverLogs_hotelDayKey'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.salaryCarryOverLogs, 'salaryCarryOverLogs_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.salaryCarryOverLogs.get();
@@ -5078,6 +7515,30 @@ void sweepSalaryCarryOverLogs() {
       employeeId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.not.equals('SalaryCarryOverLogs_localUuid')).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.isIn(['SalaryCarryOverLogs_localUuid'])).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.contains('SalaryCarryOverLogs_localUuid')).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.contains('SalaryCarryOverLogs_localUuid', caseInsensitive: false)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.startsWith('SalaryCarryOverLogs_localUuid')).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.endsWith('SalaryCarryOverLogs_localUuid')).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBiggerThan(7.5)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isSmallerThan(7.5)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.salaryCarryOverLogs.limit(1).get();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryCarryOverLogs.withReferences((p) => p()).get();
+    await db.managers.salaryCarryOverLogs.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.salaryCarryOverLogs.update((o) => o(
       localUuid: const d.Value('SalaryCarryOverLogs_localUuid'),
       createdAt: const d.Value(7),
@@ -5162,6 +7623,10 @@ void sweepSalaryCarryOverLogs() {
 
     final updated = await db.select(db.salaryCarryOverLogs).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.salaryCarryOverLogs).go();
@@ -5261,10 +7726,75 @@ void sweepOutbox() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       entity: const d.Value('Outbox_entity'),
+      op: const d.Value('Outbox_op'),
+      localUuid: const d.Value('Outbox_localUuid'),
+      serverId: const d.Value(7),
+      payload: const d.Value('Outbox_payload'),
+      clientTs: const d.Value(7),
+      attempts: const d.Value(7),
+      lastError: const d.Value('Outbox_lastError'),
+      idempotencyKey: const d.Value('Outbox_idempotencyKey'),
+      processingStatus: const d.Value('Outbox_processingStatus'),
+      processingStartedAt: const d.Value(7),
+      processingWorker: const d.Value('Outbox_processingWorker'),
+      source: const d.Value('Outbox_source'),
+      deliveredToPrimary: const d.Value(true),
+      deliveredToSecondary: const d.Value(true),
+      primaryProcessingStatus: const d.Value('Outbox_primaryProcessingStatus'),
+      primaryAttempts: const d.Value(7),
+      primaryLastError: const d.Value('Outbox_primaryLastError'),
+      secondaryProcessingStatus: const d.Value('Outbox_secondaryProcessingStatus'),
+      secondaryAttempts: const d.Value(7),
+      secondaryLastError: const d.Value('Outbox_secondaryLastError'),
+      payloadVersion: const d.Value(7),
+      processingPayloadVersion: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const OutboxCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    OutboxCompanion.custom(
+      id: const d.Constant(7),
+      entity: const d.Constant('Outbox_entity'),
+      op: const d.Constant('Outbox_op'),
+      localUuid: const d.Constant('Outbox_localUuid'),
+      serverId: const d.Constant(7),
+      payload: const d.Constant('Outbox_payload'),
+      clientTs: const d.Constant(7),
+      attempts: const d.Constant(7),
+      lastError: const d.Constant('Outbox_lastError'),
+      idempotencyKey: const d.Constant('Outbox_idempotencyKey'),
+      processingStatus: const d.Constant('Outbox_processingStatus'),
+      processingStartedAt: const d.Constant(7),
+      processingWorker: const d.Constant('Outbox_processingWorker'),
+      source: const d.Constant('Outbox_source'),
+      deliveredToPrimary: const d.Constant(true),
+      deliveredToSecondary: const d.Constant(true),
+      primaryProcessingStatus: const d.Constant('Outbox_primaryProcessingStatus'),
+      primaryAttempts: const d.Constant(7),
+      primaryLastError: const d.Constant('Outbox_primaryLastError'),
+      secondaryProcessingStatus: const d.Constant('Outbox_secondaryProcessingStatus'),
+      secondaryAttempts: const d.Constant(7),
+      secondaryLastError: const d.Constant('Outbox_secondaryLastError'),
+      payloadVersion: const d.Constant(7),
+      processingPayloadVersion: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.outbox, 'outbox_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.outbox.get();
@@ -5289,6 +7819,27 @@ void sweepOutbox() {
     final withRefs = await db.managers.outbox.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.outbox.filter((f) => f.entity.not.equals('Outbox_entity')).get();
+    await db.managers.outbox.filter((f) => f.entity.isIn(['Outbox_entity'])).get();
+    await db.managers.outbox.filter((f) => f.entity.isNotNull()).get();
+    await db.managers.outbox.filter((f) => f.entity.contains('Outbox_entity')).get();
+    await db.managers.outbox.filter((f) => f.entity.contains('Outbox_entity', caseInsensitive: false)).get();
+    await db.managers.outbox.filter((f) => f.entity.startsWith('Outbox_entity')).get();
+    await db.managers.outbox.filter((f) => f.entity.endsWith('Outbox_entity')).get();
+    await db.managers.outbox.filter((f) => f.deliveredToPrimary.isTrue()).get();
+    await db.managers.outbox.filter((f) => f.deliveredToPrimary.isFalse()).get();
+    await db.managers.outbox.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.outbox.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.outbox.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.outbox.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.outbox.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.outbox.limit(1).get();
+    await db.managers.outbox.filter((f) => f.entity.equals('Outbox_entity')).orderBy((o) => o.id.asc()).count();
+    await db.managers.outbox.filter((f) => f.entity.equals('Outbox_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.outbox.withReferences((p) => p()).get();
+    await db.managers.outbox.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.outbox.update((o) => o(
       entity: const d.Value('Outbox_entity'),
       op: const d.Value('Outbox_op'),
@@ -5358,6 +7909,10 @@ void sweepOutbox() {
     final updated = await db.select(db.outbox).get();
     expect(updated, hasLength(1));
 
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
+
     // حذف
     await db.delete(db.outbox).go();
     final afterDelete = await db.select(db.outbox).get();
@@ -5426,8 +7981,40 @@ void sweepSyncState() {
     final compCopy = compFromRow.copyWith(
       id: const d.Value(7),
       lastServerTs: const d.Value(7),
+      lastPullTs: const d.Value(7),
+      lastPushTs: const d.Value(7),
+      isSyncing: const d.Value(7),
+      version: const d.Value(7),
+      fullSyncComplete: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SyncStateCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SyncStateCompanion.custom(
+      id: const d.Constant(7),
+      lastServerTs: const d.Constant(7),
+      lastPullTs: const d.Constant(7),
+      lastPushTs: const d.Constant(7),
+      isSyncing: const d.Constant(7),
+      version: const d.Constant(7),
+      fullSyncComplete: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.syncState, 'syncState_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.syncState.get();
@@ -5449,6 +8036,21 @@ void sweepSyncState() {
     final withRefs = await db.managers.syncState.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.syncState.filter((f) => f.id.not.equals(7)).get();
+    await db.managers.syncState.filter((f) => f.id.isIn([7])).get();
+    await db.managers.syncState.filter((f) => f.id.isNotNull()).get();
+    await db.managers.syncState.filter((f) => f.id.isBiggerThan(7)).get();
+    await db.managers.syncState.filter((f) => f.id.isSmallerThan(7)).get();
+    await db.managers.syncState.filter((f) => f.id.isBiggerOrEqualTo(7)).get();
+    await db.managers.syncState.filter((f) => f.id.isSmallerOrEqualTo(7)).get();
+    await db.managers.syncState.filter((f) => f.id.isBetween(7, 7)).get();
+    await db.managers.syncState.limit(1).get();
+    await db.managers.syncState.filter((f) => f.id.equals(7)).orderBy((o) => o.id.asc()).count();
+    await db.managers.syncState.filter((f) => f.id.equals(7)).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncState.withReferences((p) => p()).get();
+    await db.managers.syncState.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.syncState.update((o) => o(
       id: const d.Value(7),
       lastServerTs: const d.Value(7),
@@ -5482,6 +8084,10 @@ void sweepSyncState() {
 
     final updated = await db.select(db.syncState).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.syncState).go();
@@ -5550,10 +8156,47 @@ void sweepRestoreFixLog() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       fixId: const d.Value('RestoreFixLog_fixId'),
+      executedAt: const d.Value(7),
+      targetTable: const d.Value('RestoreFixLog_targetTable'),
+      targetRecordId: const d.Value(7),
+      fieldName: const d.Value('RestoreFixLog_fieldName'),
+      oldValue: const d.Value('RestoreFixLog_oldValue'),
+      newValue: const d.Value('RestoreFixLog_newValue'),
+      reason: const d.Value('RestoreFixLog_reason'),
+      fixType: const d.Value('RestoreFixLog_fixType'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const RestoreFixLogCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    RestoreFixLogCompanion.custom(
+      id: const d.Constant(7),
+      fixId: const d.Constant('RestoreFixLog_fixId'),
+      executedAt: const d.Constant(7),
+      targetTable: const d.Constant('RestoreFixLog_targetTable'),
+      targetRecordId: const d.Constant(7),
+      fieldName: const d.Constant('RestoreFixLog_fieldName'),
+      oldValue: const d.Constant('RestoreFixLog_oldValue'),
+      newValue: const d.Constant('RestoreFixLog_newValue'),
+      reason: const d.Constant('RestoreFixLog_reason'),
+      fixType: const d.Constant('RestoreFixLog_fixType'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.restoreFixLog, 'restoreFixLog_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.restoreFixLog.get();
@@ -5578,6 +8221,25 @@ void sweepRestoreFixLog() {
     final withRefs = await db.managers.restoreFixLog.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.restoreFixLog.filter((f) => f.fixId.not.equals('RestoreFixLog_fixId')).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.isIn(['RestoreFixLog_fixId'])).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.isNotNull()).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.contains('RestoreFixLog_fixId')).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.contains('RestoreFixLog_fixId', caseInsensitive: false)).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.startsWith('RestoreFixLog_fixId')).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.endsWith('RestoreFixLog_fixId')).get();
+    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBiggerThan(7)).get();
+    await db.managers.restoreFixLog.filter((f) => f.executedAt.isSmallerThan(7)).get();
+    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBiggerOrEqualTo(7)).get();
+    await db.managers.restoreFixLog.filter((f) => f.executedAt.isSmallerOrEqualTo(7)).get();
+    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBetween(7, 7)).get();
+    await db.managers.restoreFixLog.limit(1).get();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.equals('RestoreFixLog_fixId')).orderBy((o) => o.id.asc()).count();
+    await db.managers.restoreFixLog.filter((f) => f.fixId.equals('RestoreFixLog_fixId')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.restoreFixLog.withReferences((p) => p()).get();
+    await db.managers.restoreFixLog.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.restoreFixLog.update((o) => o(
       fixId: const d.Value('RestoreFixLog_fixId'),
       executedAt: const d.Value(7),
@@ -5618,6 +8280,10 @@ void sweepRestoreFixLog() {
 
     final updated = await db.select(db.restoreFixLog).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.restoreFixLog).go();
@@ -5687,10 +8353,45 @@ void sweepSyncQueue() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       uuid: const d.Value('SyncQueue_uuid'),
+      targetTable: const d.Value('SyncQueue_targetTable'),
+      operation: const d.Value('SyncQueue_operation'),
+      payload: const d.Value('SyncQueue_payload'),
+      updatedAt: const d.Value('SyncQueue_updatedAt'),
+      deviceId: const d.Value('SyncQueue_deviceId'),
+      status: const d.Value('SyncQueue_status'),
+      createdAt: const d.Value('SyncQueue_createdAt'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SyncQueueCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SyncQueueCompanion.custom(
+      id: const d.Constant(7),
+      uuid: const d.Constant('SyncQueue_uuid'),
+      targetTable: const d.Constant('SyncQueue_targetTable'),
+      operation: const d.Constant('SyncQueue_operation'),
+      payload: const d.Constant('SyncQueue_payload'),
+      updatedAt: const d.Constant('SyncQueue_updatedAt'),
+      deviceId: const d.Constant('SyncQueue_deviceId'),
+      status: const d.Constant('SyncQueue_status'),
+      createdAt: const d.Constant('SyncQueue_createdAt'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.syncQueue, 'syncQueue_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.syncQueue.get();
@@ -5712,6 +8413,20 @@ void sweepSyncQueue() {
     final withRefs = await db.managers.syncQueue.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.syncQueue.filter((f) => f.uuid.not.equals('SyncQueue_uuid')).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.isIn(['SyncQueue_uuid'])).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.isNotNull()).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.contains('SyncQueue_uuid')).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.contains('SyncQueue_uuid', caseInsensitive: false)).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.startsWith('SyncQueue_uuid')).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.endsWith('SyncQueue_uuid')).get();
+    await db.managers.syncQueue.limit(1).get();
+    await db.managers.syncQueue.filter((f) => f.uuid.equals('SyncQueue_uuid')).orderBy((o) => o.id.asc()).count();
+    await db.managers.syncQueue.filter((f) => f.uuid.equals('SyncQueue_uuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncQueue.withReferences((p) => p()).get();
+    await db.managers.syncQueue.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.syncQueue.update((o) => o(
       uuid: const d.Value('SyncQueue_uuid'),
       targetTable: const d.Value('SyncQueue_targetTable'),
@@ -5749,6 +8464,10 @@ void sweepSyncQueue() {
 
     final updated = await db.select(db.syncQueue).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.syncQueue).go();
@@ -5820,10 +8539,47 @@ void sweepSyncLog() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       syncId: const d.Value('SyncLog_syncId'),
+      direction: const d.Value('SyncLog_direction'),
+      deviceId: const d.Value('SyncLog_deviceId'),
+      metadata: const d.Value('SyncLog_metadata'),
+      operations: const d.Value('SyncLog_operations'),
+      checksumMatched: const d.Value(7),
+      status: const d.Value('SyncLog_status'),
+      createdAt: const d.Value('SyncLog_createdAt'),
+      completedAt: const d.Value('SyncLog_completedAt'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SyncLogCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SyncLogCompanion.custom(
+      id: const d.Constant(7),
+      syncId: const d.Constant('SyncLog_syncId'),
+      direction: const d.Constant('SyncLog_direction'),
+      deviceId: const d.Constant('SyncLog_deviceId'),
+      metadata: const d.Constant('SyncLog_metadata'),
+      operations: const d.Constant('SyncLog_operations'),
+      checksumMatched: const d.Constant(7),
+      status: const d.Constant('SyncLog_status'),
+      createdAt: const d.Constant('SyncLog_createdAt'),
+      completedAt: const d.Constant('SyncLog_completedAt'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.syncLog, 'syncLog_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.syncLog.get();
@@ -5849,6 +8605,28 @@ void sweepSyncLog() {
       syncConflictsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.syncLog.filter((f) => f.syncId.not.equals('SyncLog_syncId')).get();
+    await db.managers.syncLog.filter((f) => f.syncId.isIn(['SyncLog_syncId'])).get();
+    await db.managers.syncLog.filter((f) => f.syncId.isNotNull()).get();
+    await db.managers.syncLog.filter((f) => f.syncId.contains('SyncLog_syncId')).get();
+    await db.managers.syncLog.filter((f) => f.syncId.contains('SyncLog_syncId', caseInsensitive: false)).get();
+    await db.managers.syncLog.filter((f) => f.syncId.startsWith('SyncLog_syncId')).get();
+    await db.managers.syncLog.filter((f) => f.syncId.endsWith('SyncLog_syncId')).get();
+    await db.managers.syncLog.filter((f) => f.checksumMatched.isBiggerThan(7)).get();
+    await db.managers.syncLog.filter((f) => f.checksumMatched.isSmallerThan(7)).get();
+    await db.managers.syncLog.filter((f) => f.checksumMatched.isBiggerOrEqualTo(7)).get();
+    await db.managers.syncLog.filter((f) => f.checksumMatched.isSmallerOrEqualTo(7)).get();
+    await db.managers.syncLog.filter((f) => f.checksumMatched.isBetween(7, 7)).get();
+    await db.managers.syncLog.limit(1).get();
+    await db.managers.syncLog.filter((f) => f.syncId.equals('SyncLog_syncId')).orderBy((o) => o.id.asc()).count();
+    await db.managers.syncLog.filter((f) => f.syncId.equals('SyncLog_syncId')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncLog.withReferences((p) => p()).get();
+    await db.managers.syncLog.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.syncLog.filter((f) =>
+        f.syncConflictsRefs((nested) => nested.targetTable.equals('SyncConflicts_targetTable')),
+    ).get();
     await db.managers.syncLog.update((o) => o(
       syncId: const d.Value('SyncLog_syncId'),
       direction: const d.Value('SyncLog_direction'),
@@ -5889,6 +8667,10 @@ void sweepSyncLog() {
 
     final updated = await db.select(db.syncLog).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.syncLog).go();
@@ -5956,10 +8738,43 @@ void sweepSyncConflicts() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       logId: const d.Value(7),
+      targetTable: const d.Value('SyncConflicts_targetTable'),
+      uuid: const d.Value('SyncConflicts_uuid'),
+      resolution: const d.Value('SyncConflicts_resolution'),
+      localPayload: const d.Value('SyncConflicts_localPayload'),
+      remotePayload: const d.Value('SyncConflicts_remotePayload'),
+      createdAt: const d.Value('SyncConflicts_createdAt'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SyncConflictsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SyncConflictsCompanion.custom(
+      id: const d.Constant(7),
+      logId: const d.Constant(7),
+      targetTable: const d.Constant('SyncConflicts_targetTable'),
+      uuid: const d.Constant('SyncConflicts_uuid'),
+      resolution: const d.Constant('SyncConflicts_resolution'),
+      localPayload: const d.Constant('SyncConflicts_localPayload'),
+      remotePayload: const d.Constant('SyncConflicts_remotePayload'),
+      createdAt: const d.Constant('SyncConflicts_createdAt'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.syncConflicts, 'syncConflicts_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.syncConflicts.get();
@@ -5982,6 +8797,20 @@ void sweepSyncConflicts() {
       logId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.syncConflicts.filter((f) => f.targetTable.not.equals('SyncConflicts_targetTable')).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.isIn(['SyncConflicts_targetTable'])).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.isNotNull()).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.contains('SyncConflicts_targetTable')).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.contains('SyncConflicts_targetTable', caseInsensitive: false)).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.startsWith('SyncConflicts_targetTable')).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.endsWith('SyncConflicts_targetTable')).get();
+    await db.managers.syncConflicts.limit(1).get();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.equals('SyncConflicts_targetTable')).orderBy((o) => o.id.asc()).count();
+    await db.managers.syncConflicts.filter((f) => f.targetTable.equals('SyncConflicts_targetTable')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncConflicts.withReferences((p) => p()).get();
+    await db.managers.syncConflicts.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.syncConflicts.update((o) => o(
       logId: const d.Value(7),
       targetTable: const d.Value('SyncConflicts_targetTable'),
@@ -6017,6 +8846,10 @@ void sweepSyncConflicts() {
 
     final updated = await db.select(db.syncConflicts).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.syncConflicts).go();
@@ -6118,8 +8951,73 @@ void sweepInventoryItems() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('InventoryItems_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('InventoryItems_createdAtIso'),
+      updatedAtIso: const d.Value('InventoryItems_updatedAtIso'),
+      deletedAtIso: const d.Value('InventoryItems_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('InventoryItems_origin'),
+      vectorClock: const d.Value('InventoryItems_vectorClock'),
+      deviceId: const d.Value('InventoryItems_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('InventoryItems_idempotencyKey'),
+      name: const d.Value('InventoryItems_name'),
+      unit: const d.Value('InventoryItems_unit'),
+      category: const d.Value('InventoryItems_category'),
+      quantity: const d.Value(7),
+      minimumQuantity: const d.Value(7),
+      isActive: const d.Value(true),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const InventoryItemsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    InventoryItemsCompanion.custom(
+      localUuid: const d.Constant('InventoryItems_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('InventoryItems_createdAtIso'),
+      updatedAtIso: const d.Constant('InventoryItems_updatedAtIso'),
+      deletedAtIso: const d.Constant('InventoryItems_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('InventoryItems_origin'),
+      vectorClock: const d.Constant('InventoryItems_vectorClock'),
+      deviceId: const d.Constant('InventoryItems_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('InventoryItems_idempotencyKey'),
+      id: const d.Constant(7),
+      name: const d.Constant('InventoryItems_name'),
+      unit: const d.Constant('InventoryItems_unit'),
+      category: const d.Constant('InventoryItems_category'),
+      quantity: const d.Constant(7),
+      minimumQuantity: const d.Constant(7),
+      isActive: const d.Constant(true),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.inventoryItems, 'inventoryItems_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.inventoryItems.get();
@@ -6145,6 +9043,30 @@ void sweepInventoryItems() {
       inventoryTransactionsRefs: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.inventoryItems.filter((f) => f.localUuid.not.equals('InventoryItems_localUuid')).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.isIn(['InventoryItems_localUuid'])).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.contains('InventoryItems_localUuid')).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.contains('InventoryItems_localUuid', caseInsensitive: false)).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.startsWith('InventoryItems_localUuid')).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.endsWith('InventoryItems_localUuid')).get();
+    await db.managers.inventoryItems.filter((f) => f.isActive.isTrue()).get();
+    await db.managers.inventoryItems.filter((f) => f.isActive.isFalse()).get();
+    await db.managers.inventoryItems.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.inventoryItems.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.inventoryItems.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.inventoryItems.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.inventoryItems.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.inventoryItems.limit(1).get();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.equals('InventoryItems_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.inventoryItems.filter((f) => f.localUuid.equals('InventoryItems_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.inventoryItems.withReferences((p) => p()).get();
+    await db.managers.inventoryItems.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
+    await db.managers.inventoryItems.filter((f) =>
+        f.inventoryTransactionsRefs((nested) => nested.localUuid.isNull()),
+    ).get();
     await db.managers.inventoryItems.update((o) => o(
       localUuid: const d.Value('InventoryItems_localUuid'),
       createdAt: const d.Value(7),
@@ -6213,6 +9135,10 @@ void sweepInventoryItems() {
 
     final updated = await db.select(db.inventoryItems).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.inventoryItems).go();
@@ -6318,8 +9244,77 @@ void sweepInventoryTransactions() {
     final compCopy = compFromRow.copyWith(
       localUuid: const d.Value('InventoryTransactions_localUuid'),
       serverId: const d.Value(7),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
+      deletedAt: const d.Value(7),
+      lastModified: const d.Value(7),
+      createdAtIso: const d.Value('InventoryTransactions_createdAtIso'),
+      updatedAtIso: const d.Value('InventoryTransactions_updatedAtIso'),
+      deletedAtIso: const d.Value('InventoryTransactions_deletedAtIso'),
+      createdAtEpoch: const d.Value(7),
+      lastModifiedEpoch: const d.Value(7),
+      version: const d.Value(7),
+      origin: const d.Value('InventoryTransactions_origin'),
+      vectorClock: const d.Value('InventoryTransactions_vectorClock'),
+      deviceId: const d.Value('InventoryTransactions_deviceId'),
+      syncTimestamp: const d.Value(7),
+      idempotencyKey: const d.Value('InventoryTransactions_idempotencyKey'),
+      itemLocalUuid: const d.Value('InventoryTransactions_itemLocalUuid'),
+      itemId: const d.Value(7),
+      movementType: const d.Value('InventoryTransactions_movementType'),
+      quantity: const d.Value(7),
+      balanceAfter: const d.Value(7),
+      note: const d.Value('InventoryTransactions_note'),
+      userId: const d.Value(7),
+      userName: const d.Value('InventoryTransactions_userName'),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const InventoryTransactionsCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    InventoryTransactionsCompanion.custom(
+      localUuid: const d.Constant('InventoryTransactions_localUuid'),
+      serverId: const d.Constant(7),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+      deletedAt: const d.Constant(7),
+      lastModified: const d.Constant(7),
+      createdAtIso: const d.Constant('InventoryTransactions_createdAtIso'),
+      updatedAtIso: const d.Constant('InventoryTransactions_updatedAtIso'),
+      deletedAtIso: const d.Constant('InventoryTransactions_deletedAtIso'),
+      createdAtEpoch: const d.Constant(7),
+      lastModifiedEpoch: const d.Constant(7),
+      version: const d.Constant(7),
+      origin: const d.Constant('InventoryTransactions_origin'),
+      vectorClock: const d.Constant('InventoryTransactions_vectorClock'),
+      deviceId: const d.Constant('InventoryTransactions_deviceId'),
+      syncTimestamp: const d.Constant(7),
+      idempotencyKey: const d.Constant('InventoryTransactions_idempotencyKey'),
+      id: const d.Constant(7),
+      itemLocalUuid: const d.Constant('InventoryTransactions_itemLocalUuid'),
+      itemId: const d.Constant(7),
+      movementType: const d.Constant('InventoryTransactions_movementType'),
+      quantity: const d.Constant(7),
+      balanceAfter: const d.Constant(7),
+      note: const d.Constant('InventoryTransactions_note'),
+      userId: const d.Constant(7),
+      userName: const d.Constant('InventoryTransactions_userName'),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.inventoryTransactions, 'inventoryTransactions_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.inventoryTransactions.get();
@@ -6345,6 +9340,25 @@ void sweepInventoryTransactions() {
       itemId: true,
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.not.equals('InventoryTransactions_localUuid')).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.isIn(['InventoryTransactions_localUuid'])).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.isNotNull()).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.contains('InventoryTransactions_localUuid')).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.contains('InventoryTransactions_localUuid', caseInsensitive: false)).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.startsWith('InventoryTransactions_localUuid')).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.endsWith('InventoryTransactions_localUuid')).get();
+    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBiggerThan(7)).get();
+    await db.managers.inventoryTransactions.filter((f) => f.serverId.isSmallerThan(7)).get();
+    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
+    await db.managers.inventoryTransactions.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.inventoryTransactions.limit(1).get();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.equals('InventoryTransactions_localUuid')).orderBy((o) => o.localUuid.asc()).count();
+    await db.managers.inventoryTransactions.filter((f) => f.localUuid.equals('InventoryTransactions_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.inventoryTransactions.withReferences((p) => p()).get();
+    await db.managers.inventoryTransactions.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.inventoryTransactions.update((o) => o(
       localUuid: const d.Value('InventoryTransactions_localUuid'),
       createdAt: const d.Value(7),
@@ -6418,6 +9432,10 @@ void sweepInventoryTransactions() {
     final updated = await db.select(db.inventoryTransactions).get();
     expect(updated, hasLength(1));
 
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
+
     // حذف
     await db.delete(db.inventoryTransactions).go();
     final afterDelete = await db.select(db.inventoryTransactions).get();
@@ -6478,10 +9496,37 @@ void sweepAncestorCache() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       entity: const d.Value('AncestorCache_entity'),
+      localUuid: const d.Value('AncestorCache_localUuid'),
+      dataJson: const d.Value('AncestorCache_dataJson'),
+      capturedAt: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const AncestorCacheCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    AncestorCacheCompanion.custom(
+      id: const d.Constant(7),
+      entity: const d.Constant('AncestorCache_entity'),
+      localUuid: const d.Constant('AncestorCache_localUuid'),
+      dataJson: const d.Constant('AncestorCache_dataJson'),
+      capturedAt: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.ancestorCache, 'ancestorCache_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.ancestorCache.get();
@@ -6503,6 +9548,25 @@ void sweepAncestorCache() {
     final withRefs = await db.managers.ancestorCache.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.ancestorCache.filter((f) => f.entity.not.equals('AncestorCache_entity')).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.isIn(['AncestorCache_entity'])).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.isNotNull()).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.contains('AncestorCache_entity')).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.contains('AncestorCache_entity', caseInsensitive: false)).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.startsWith('AncestorCache_entity')).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.endsWith('AncestorCache_entity')).get();
+    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBiggerThan(7)).get();
+    await db.managers.ancestorCache.filter((f) => f.capturedAt.isSmallerThan(7)).get();
+    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBiggerOrEqualTo(7)).get();
+    await db.managers.ancestorCache.filter((f) => f.capturedAt.isSmallerOrEqualTo(7)).get();
+    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBetween(7, 7)).get();
+    await db.managers.ancestorCache.limit(1).get();
+    await db.managers.ancestorCache.filter((f) => f.entity.equals('AncestorCache_entity')).orderBy((o) => o.id.asc()).count();
+    await db.managers.ancestorCache.filter((f) => f.entity.equals('AncestorCache_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.ancestorCache.withReferences((p) => p()).get();
+    await db.managers.ancestorCache.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.ancestorCache.update((o) => o(
       entity: const d.Value('AncestorCache_entity'),
       localUuid: const d.Value('AncestorCache_localUuid'),
@@ -6532,6 +9596,10 @@ void sweepAncestorCache() {
 
     final updated = await db.select(db.ancestorCache).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.ancestorCache).go();
@@ -6593,8 +9661,32 @@ void sweepSyncRemoteMeta() {
     final compCopy = compFromRow.copyWith(
       collection: const d.Value('SyncRemoteMeta_collection'),
       docId: const d.Value('SyncRemoteMeta_docId'),
+      remoteUpdatedAtSec: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const SyncRemoteMetaCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    SyncRemoteMetaCompanion.custom(
+      collection: const d.Constant('SyncRemoteMeta_collection'),
+      docId: const d.Constant('SyncRemoteMeta_docId'),
+      remoteUpdatedAtSec: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.syncRemoteMeta, 'syncRemoteMeta_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.syncRemoteMeta.get();
@@ -6616,6 +9708,25 @@ void sweepSyncRemoteMeta() {
     final withRefs = await db.managers.syncRemoteMeta.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.not.equals('SyncRemoteMeta_collection')).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.isIn(['SyncRemoteMeta_collection'])).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.isNotNull()).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.contains('SyncRemoteMeta_collection')).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.contains('SyncRemoteMeta_collection', caseInsensitive: false)).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.startsWith('SyncRemoteMeta_collection')).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.endsWith('SyncRemoteMeta_collection')).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBiggerThan(7)).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isSmallerThan(7)).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBiggerOrEqualTo(7)).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isSmallerOrEqualTo(7)).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBetween(7, 7)).get();
+    await db.managers.syncRemoteMeta.limit(1).get();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.equals('SyncRemoteMeta_collection')).orderBy((o) => o.collection.asc()).count();
+    await db.managers.syncRemoteMeta.filter((f) => f.collection.equals('SyncRemoteMeta_collection')).orderBy((o) => o.collection.desc()).watch().first;
+    await db.managers.syncRemoteMeta.withReferences((p) => p()).get();
+    await db.managers.syncRemoteMeta.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.syncRemoteMeta.update((o) => o(
       collection: const d.Value('SyncRemoteMeta_collection'),
       docId: const d.Value('SyncRemoteMeta_docId'),
@@ -6641,6 +9752,10 @@ void sweepSyncRemoteMeta() {
 
     final updated = await db.select(db.syncRemoteMeta).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.syncRemoteMeta).go();
@@ -6718,10 +9833,53 @@ void sweepPendingLinks() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       entity: const d.Value('PendingLinks_entity'),
+      localUuid: const d.Value('PendingLinks_localUuid'),
+      parentEntity: const d.Value('PendingLinks_parentEntity'),
+      parentUuid: const d.Value('PendingLinks_parentUuid'),
+      payloadJson: const d.Value('PendingLinks_payloadJson'),
+      reason: const d.Value('PendingLinks_reason'),
+      attempts: const d.Value(7),
+      lastAttemptAt: const d.Value(7),
+      resolvedAt: const d.Value(7),
+      resolvedHow: const d.Value('PendingLinks_resolvedHow'),
+      createdAt: const d.Value(7),
+      updatedAt: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const PendingLinksCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    PendingLinksCompanion.custom(
+      id: const d.Constant(7),
+      entity: const d.Constant('PendingLinks_entity'),
+      localUuid: const d.Constant('PendingLinks_localUuid'),
+      parentEntity: const d.Constant('PendingLinks_parentEntity'),
+      parentUuid: const d.Constant('PendingLinks_parentUuid'),
+      payloadJson: const d.Constant('PendingLinks_payloadJson'),
+      reason: const d.Constant('PendingLinks_reason'),
+      attempts: const d.Constant(7),
+      lastAttemptAt: const d.Constant(7),
+      resolvedAt: const d.Constant(7),
+      resolvedHow: const d.Constant('PendingLinks_resolvedHow'),
+      createdAt: const d.Constant(7),
+      updatedAt: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.pendingLinks, 'pendingLinks_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.pendingLinks.get();
@@ -6746,6 +9904,25 @@ void sweepPendingLinks() {
     final withRefs = await db.managers.pendingLinks.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.pendingLinks.filter((f) => f.entity.not.equals('PendingLinks_entity')).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.isIn(['PendingLinks_entity'])).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.isNotNull()).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.contains('PendingLinks_entity')).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.contains('PendingLinks_entity', caseInsensitive: false)).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.startsWith('PendingLinks_entity')).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.endsWith('PendingLinks_entity')).get();
+    await db.managers.pendingLinks.filter((f) => f.attempts.isBiggerThan(7)).get();
+    await db.managers.pendingLinks.filter((f) => f.attempts.isSmallerThan(7)).get();
+    await db.managers.pendingLinks.filter((f) => f.attempts.isBiggerOrEqualTo(7)).get();
+    await db.managers.pendingLinks.filter((f) => f.attempts.isSmallerOrEqualTo(7)).get();
+    await db.managers.pendingLinks.filter((f) => f.attempts.isBetween(7, 7)).get();
+    await db.managers.pendingLinks.limit(1).get();
+    await db.managers.pendingLinks.filter((f) => f.entity.equals('PendingLinks_entity')).orderBy((o) => o.id.asc()).count();
+    await db.managers.pendingLinks.filter((f) => f.entity.equals('PendingLinks_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.pendingLinks.withReferences((p) => p()).get();
+    await db.managers.pendingLinks.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.pendingLinks.update((o) => o(
       entity: const d.Value('PendingLinks_entity'),
       localUuid: const d.Value('PendingLinks_localUuid'),
@@ -6792,6 +9969,10 @@ void sweepPendingLinks() {
 
     final updated = await db.select(db.pendingLinks).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.pendingLinks).go();
@@ -6855,10 +10036,39 @@ void sweepOrphanQuarantine() {
     expect(compFromRow, isNotNull);
     expect(compAbsent, isNotNull);
     final compCopy = compFromRow.copyWith(
-      id: const d.Value(7),
       entity: const d.Value('OrphanQuarantine_entity'),
+      localUuid: const d.Value('OrphanQuarantine_localUuid'),
+      payloadJson: const d.Value('OrphanQuarantine_payloadJson'),
+      reason: const d.Value('OrphanQuarantine_reason'),
+      quarantinedAt: const d.Value(7),
     );
     expect(compCopy, isNotNull);
+
+    // toColumns على فئة البيانات (nullToAbsent=false)
+    final colsFalse = row0.toColumns(false);
+    expect(colsFalse, isNotEmpty);
+
+    // copyWithCompanion: بناء الصف من الـ companion الكامل
+    final rowViaComp = row0.copyWithCompanion(compFromRow);
+    expect(rowViaComp == row0, isTrue);
+    // companion فارغ: تغطية فروع الحفاظ على القيم الأصلية
+    row0.copyWithCompanion(const OrphanQuarantineCompanion());
+    compFromRow.toString();
+
+    // companion.custom بكل الأعمدة (تغطية RawValuesInsertable)
+    OrphanQuarantineCompanion.custom(
+      id: const d.Constant(7),
+      entity: const d.Constant('OrphanQuarantine_entity'),
+      localUuid: const d.Constant('OrphanQuarantine_localUuid'),
+      payloadJson: const d.Constant('OrphanQuarantine_payloadJson'),
+      reason: const d.Constant('OrphanQuarantine_reason'),
+      quarantinedAt: const d.Constant(7),
+    );
+
+    // alias المولّد: جدول مستعار في استعلام مستقل
+    final aliasedTable = db.alias(db.orphanQuarantine, 'orphanQuarantine_alias');
+    final aliasRows = await db.select(aliasedTable).get();
+    expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
     final mgrRows = await db.managers.orphanQuarantine.get();
@@ -6883,6 +10093,25 @@ void sweepOrphanQuarantine() {
     final withRefs = await db.managers.orphanQuarantine.withReferences((p) => p(
     )).get();
     expect(withRefs, hasLength(1));
+    await db.managers.orphanQuarantine.filter((f) => f.entity.not.equals('OrphanQuarantine_entity')).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.isIn(['OrphanQuarantine_entity'])).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.isNotNull()).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.contains('OrphanQuarantine_entity')).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.contains('OrphanQuarantine_entity', caseInsensitive: false)).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.startsWith('OrphanQuarantine_entity')).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.endsWith('OrphanQuarantine_entity')).get();
+    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBiggerThan(7)).get();
+    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isSmallerThan(7)).get();
+    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBiggerOrEqualTo(7)).get();
+    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isSmallerOrEqualTo(7)).get();
+    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBetween(7, 7)).get();
+    await db.managers.orphanQuarantine.limit(1).get();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.equals('OrphanQuarantine_entity')).orderBy((o) => o.id.asc()).count();
+    await db.managers.orphanQuarantine.filter((f) => f.entity.equals('OrphanQuarantine_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.orphanQuarantine.withReferences((p) => p()).get();
+    await db.managers.orphanQuarantine.replace(row0);
+    compFromRow.toString();
+    expect(compFromRow == row0.toCompanion(false), isTrue);
     await db.managers.orphanQuarantine.update((o) => o(
       entity: const d.Value('OrphanQuarantine_entity'),
       payloadJson: const d.Value('OrphanQuarantine_payloadJson'),
@@ -6915,6 +10144,10 @@ void sweepOrphanQuarantine() {
 
     final updated = await db.select(db.orphanQuarantine).get();
     expect(updated, hasLength(1));
+
+    // toColumns على فئة البيانات (nullToAbsent=true بكل القيم غير الفارغة)
+    final colsTrue = updated.first.toColumns(true);
+    expect(colsTrue, isNotEmpty);
 
     // حذف
     await db.delete(db.orphanQuarantine).go();
