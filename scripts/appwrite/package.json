@@ -16,5 +16,8 @@
   "dependencies": {
     "node-appwrite": "^20.3.0",
     "sqlite3": "^6.0.1"
+  },
+  "overrides": {
+    "tar": "^8.1.5"
   }
 }
