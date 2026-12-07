@@ -61,7 +61,9 @@ class Time {
     final normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
     try {
       return hotelDayKey(
-        now: DateTime.parse(normalized),
+        // ISO بلا منطقة زمنية يُفسَّر كتوقيت جدار الفندق (Asia/Aden) —
+        // لا كتوقيت جهاز القراءة، لذا تتطابق النتيجة عبر الأجهزة.
+        now: HotelTimezone.parseHotelDateTime(normalized),
         cutoffHour: cutoffHour,
         cutoffMinute: cutoffMinute,
       );

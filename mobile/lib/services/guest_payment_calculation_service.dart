@@ -1,7 +1,10 @@
 import 'package:drift/drift.dart' as d;
 import 'package:intl/intl.dart';
 import '../utils/booking_payment_matcher.dart';
+import '../utils/hotel_time_engine.dart';
+import '../utils/status_utils.dart';
 import '../utils/time.dart';
+import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
 
 /// نموذج تفصيلي لحسابات المدفوعات والأيام للنزيل الواحد
@@ -107,7 +110,7 @@ class GuestPaymentCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final moment = now ?? DateTime.now();
+    final moment = now ?? HotelTimeEngine.calculationMoment();
 
     // جلب الغرفة لمعرفة السعر الأساسي
     final room =
@@ -136,24 +139,32 @@ class GuestPaymentCalculationService {
         .where((payment) => BookingPaymentMatcher.matches(payment, booking))
         .toList();
 
-    // حساب الأيام المقضية بناءً على قاعدة الساعة 14:00
+    // حساب الأيام المقضية بناءً على قاعدة الساعة 14:00 مع سقف زمن المغادرة
+    // الفعلي ومراعاة الحجوزات المغلقة (محاذاة refactor): حجز مغلق بلا
+    // مغادرة فعلية مسجلة يتوقف تراكم لياليه عند المغادرة المخططة — لا
+    // يستمر إلى «الآن» إلى ما لا نهاية.
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final actualCheckout =
         booking.actualCheckout != null && booking.actualCheckout!.isNotEmpty
         ? DateTime.tryParse(booking.actualCheckout!)
         : null;
-
-    final effectiveStayEnd = Time.effectiveStayEnd(
-      actualCheckout: actualCheckout,
-      now: moment,
-    );
+    final plannedCheckout = DateTime.tryParse(booking.checkoutDate ?? '');
+    final DateTime effectiveStayEnd;
+    if (actualCheckout != null) {
+      effectiveStayEnd = actualCheckout.isAfter(moment)
+          ? moment
+          : actualCheckout;
+    } else if (!StatusUtils.isActiveBooking(booking.status)) {
+      effectiveStayEnd = plannedCheckout ?? moment;
+    } else {
+      effectiveStayEnd = moment;
+    }
     final actualDaysSpent = Time.nightsWithCutoff(
       checkin,
       checkout: effectiveStayEnd,
     );
 
     // حساب الأيام المتبقية حتى موعد المغادرة المخطط
-    final plannedCheckout = DateTime.tryParse(booking.checkoutDate ?? '');
     int plannedDaysRemaining = 0;
     if (plannedCheckout != null && !plannedCheckout.isBefore(moment)) {
       plannedDaysRemaining = Time.nightsWithCutoff(
@@ -165,14 +176,71 @@ class GuestPaymentCalculationService {
     // حساب سعر الليلة الواحدة بناءً على السعر المخزن في الغرفة
     final nightlyRate = room?.price ?? 0;
 
-    // حساب التكلفة حتى الآن (الأيام المقضية فقط)
-    final costSoFar = actualDaysSpent * nightlyRate;
+    // ✅ (محاذاة refactor) استخدم نفس محرك التسعير المعتمد في شاشة
+    // المدفوعات والتقارير؛ فهو يطبق تعديلات الأسعار والخصومات القديمة
+    // والخصم الإجمالي مرة واحدة.
+    final enhanced = EnhancedBookingCalculationService(db);
+    final financials = await enhanced.calculateFinancials(booking, now: moment);
+    final totalPlannedDays = financials.totalNights > 0
+        ? financials.totalNights
+        : (booking.calculatedNights > 0
+              ? booking.calculatedNights
+              : actualDaysSpent);
+    final totalPlannedCost = financials.totalDue.toDouble();
 
-    // حساب التكلفة الإجمالية المخطط لها
-    final totalPlannedDays = booking.calculatedNights > 0
-        ? booking.calculatedNights
-        : actualDaysSpent;
-    final totalPlannedCost = totalPlannedDays * nightlyRate;
+    // ✅ (محاذاة refactor) تكلفة الليالي المستهلكة: الأولوية لسجلات الليالي
+    // الفعلية التي تحمل finalRate (وتتضمن الخصومات/الزيادات لكل ليلة).
+    // لا نستخدم سعر الغرفة الحالي لإعادة تسعير ليالٍ تاريخية إذا كانت
+    // السجلات متوفرة.
+    final storedNights =
+        await (db.select(db.bookingNights)
+              ..where(
+                (n) =>
+                    n.bookingLocalId.equals(booking.id) |
+                    n.bookingUuidCache.isIn(
+                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
+                    ),
+              )
+              ..where((n) => n.deletedAt.isNull())
+              ..orderBy([(n) => d.OrderingTerm.asc(n.hotelDayKey)]))
+            .get();
+
+    double costSoFar;
+    if (storedNights.length >= actualDaysSpent && actualDaysSpent > 0) {
+      final consumedNights = storedNights.take(actualDaysSpent).toList();
+      costSoFar = consumedNights.fold<double>(0, (sum, night) {
+        final rate = night.finalRate > 0
+            ? night.finalRate
+            : (night.nightlyRate > 0 ? night.nightlyRate : nightlyRate);
+        return sum + rate;
+      });
+      // الخصم الإجمالي لا يُخزّن على مستوى الليلة؛ نوزعه نسبياً على
+      // الفترة المستهلكة حتى لا يظهر في هذا التقرير رصيد أعلى من المحرك.
+      if (booking.discountType == 'total' &&
+          booking.discount > 0 &&
+          totalPlannedDays > 0) {
+        final allocatedDiscount =
+            booking.discount *
+            (actualDaysSpent / totalPlannedDays).clamp(0.0, 1.0);
+        costSoFar = (costSoFar - allocatedDiscount).clamp(0.0, costSoFar);
+      }
+    } else {
+      // توافق مع الحجوزات القديمة التي لا تحتوي على سجلات ليالي.
+      costSoFar = actualDaysSpent * nightlyRate;
+      if (booking.discountType == 'per_night' && booking.discount > 0) {
+        costSoFar = (costSoFar - booking.discount * actualDaysSpent).clamp(
+          0.0,
+          costSoFar,
+        );
+      } else if (booking.discountType == 'total' &&
+          booking.discount > 0 &&
+          totalPlannedDays > 0) {
+        final allocatedDiscount =
+            booking.discount *
+            (actualDaysSpent / totalPlannedDays).clamp(0.0, 1.0);
+        costSoFar = (costSoFar - allocatedDiscount).clamp(0.0, costSoFar);
+      }
+    }
 
     // حساب إجمالي المدفوع
     final totalPaid = payments.fold<double>(0, (sum, p) => sum + p.amount);
@@ -257,7 +325,7 @@ class GuestPaymentCalculationService {
         .length;
 
     return PaymentsSummaryReport(
-      generatedAt: now ?? DateTime.now(),
+      generatedAt: now ?? HotelTimeEngine.calculationMoment(),
       totalGuests: totalGuests,
       totalPaid: totalPaid,
       totalRemaining: totalRemaining,

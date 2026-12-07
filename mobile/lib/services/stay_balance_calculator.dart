@@ -221,7 +221,8 @@ class StayBalanceCalculator {
     List<BookingPriceAdjustment>? priceAdjustments,
     DateTime? now,
   }) {
-    final moment = now ?? DateTime.now();
+    // لحظة الحساب الموحدة بتوقيت الفندق — لا ساعة الجهاز أبداً (عقد refactor).
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final checkinDateOnly = DateTime(checkin.year, checkin.month, checkin.day);
     final recordedCheckout =
@@ -423,7 +424,9 @@ class StayBalanceCalculator {
         : 0;
     final int extraNightsBeyondManual = manualCheckout == null
         ? 0
-        : (totalCoveredNights - plannedNights).clamp(0, totalCoveredNights);
+        : (totalCoveredNights - plannedNights)
+              .clamp(0, totalCoveredNights)
+              .toInt();
     final bool isAutoExtended = extraNightsBeyondManual > 0;
 
     // ─── الفائض المالي بعد تغطية جميع الليالي ───

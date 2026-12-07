@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
-import 'time.dart';
+import 'hotel_time_engine.dart';
 
 /// مساعد أيام الفندق (Hotel Day Logic)
 ///
@@ -8,15 +8,20 @@ import 'time.dart';
 /// اليوم الفندقي يمتد من 14:01 حتى 14:00 من اليوم التالي.
 /// أي تجاوز لساعة 14:01 = يبدأ يوم فندقي جديد.
 ///
+/// ✅ توحيد: كل منطق اليوم الفندقي هنا مفوّض إلى [HotelTimeEngine] —
+/// المحرك الموحد الوحيد لتحديد اليوم الفندقي — حتى تعتمد كل الأجهزة
+/// توقيت الفندق (Asia/Aden) وحدّ القطع اليومي 14:01 بدل ساعة الجهاز.
+/// هذا الصف واجهة توافق قديمة فقط ولا يحتفظ بأي حساب مستقل.
+///
 /// يحتوي أيضاً على قائمة الحقول المحسوبة التي يجب:
 /// - عدم مزامنتها إلى Appwrite (مصدر حقيقة محلي فقط)
 /// - إعادة حسابها محلياً بعد كل عملية سحب من السيرفر
 class HotelDateHelper {
-  /// ساعة بداية اليوم الفندقي
-  static const int hotelStartHour = 14;
+  /// ساعة بداية اليوم الفندقي (مفوضة إلى المحرك الموحد)
+  static const int hotelStartHour = HotelTimeEngine.boundaryHour;
 
-  /// دقيقة بداية اليوم الفندقي
-  static const int hotelStartMinute = 1;
+  /// دقيقة بداية اليوم الفندقي (مفوضة إلى المحرك الموحد)
+  static const int hotelStartMinute = HotelTimeEngine.boundaryMinute;
 
   // ─── تحويل التاريخ إلى يوم فندقي ──────────────────────────────
 
@@ -32,58 +37,33 @@ class HotelDateHelper {
   ///
   /// مثال 1: 01/01 14:01 → 02/01 14:00 = 1 يوم ✅
   /// مثال 2: 01/01 14:01 → 02/01 14:01 = 2 يوم ✅
-  static DateTime getHotelDay(DateTime dateTime) {
-    final cutoff = DateTime(
-      dateTime.year,
-      dateTime.month,
-      dateTime.day,
-      hotelStartHour,
-      hotelStartMinute,
-    );
-    if (!dateTime.isBefore(cutoff)) {
-      return DateTime(dateTime.year, dateTime.month, dateTime.day);
-    } else {
-      return DateTime(
-        dateTime.year,
-        dateTime.month,
-        dateTime.day,
-      ).subtract(const Duration(days: 1));
-    }
-  }
+  static DateTime getHotelDay(DateTime dateTime) =>
+      HotelTimeEngine.getHotelDay(dateTime);
 
   /// إرجاع مفتاح اليوم الفندقي كنص (YYYY-MM-DD).
-  static String getHotelDayKey({DateTime? dateTime}) {
-    final dt = dateTime ?? DateTime.now();
-    return Time.dateToString(getHotelDay(dt));
-  }
+  /// الافتراضي بلا معامل هو الآن بتوقيت الفندق (لا ساعة الجهاز).
+  static String getHotelDayKey({DateTime? dateTime}) =>
+      HotelTimeEngine.getHotelDayKey(dateTime: dateTime);
 
-  /// تحويل ISO string إلى مفتاح يوم فندقي.
-  static String getHotelDayKeyFromIso(String? isoString) {
-    if (isoString == null || isoString.trim().isEmpty) {
-      return getHotelDayKey();
-    }
-    try {
-      final normalized = isoString.trim().contains('T')
-          ? isoString.trim()
-          : isoString.trim().replaceFirst(' ', 'T');
-      final dt = DateTime.parse(normalized);
-      return getHotelDayKey(dateTime: dt);
-    } catch (_) {
-      return getHotelDayKey();
-    }
-  }
+  /// تحويل ISO string إلى مفتاح يوم فندقي (تحليل واعٍ بالمنطقة الزمنية
+  /// عبر المحرك الموحد: بلا منطقة = توقيت عدن، بـ Z/offset = لحظة مطلقة).
+  static String getHotelDayKeyFromIso(String? isoString) =>
+      HotelTimeEngine.getHotelDayKeyFromIso(isoString);
 
   // ─── حساب عدد الليالي ──────────────────────────────────────────
 
   /// حساب عدد الليالي الفندقية بين تاريخ الدخول والخروج.
   ///
-  /// يستخدم نفس خوارزمية [Time.nightsWithCutoff] المُثبتة:
+  /// يستخدم خوارزمية المحرك الموحد (نفس نواة nightsWithCutoff المُثبتة):
   /// - الفرق بالأيام بين تاريخ الدخول والخروج
   /// - نفس اليوم = ليلة واحدة كحد أدنى
   /// - إذا وقت الخروج بعد 14:00:00 (حتى ثانية واحدة) = ليلة إضافية
   /// - عند 14:00:00 بالضبط = لا تُحتسب ليلة إضافية
   static int calculateNights({required DateTime checkIn, DateTime? checkOut}) {
-    return Time.nightsWithCutoff(checkIn, checkout: checkOut);
+    return HotelTimeEngine.calculateNights(
+      checkIn: checkIn,
+      checkOut: checkOut,
+    );
   }
 
   /// حساب عدد الليالي مع مراعاة تاريخ بداية الخصم.
@@ -115,37 +95,18 @@ class HotelDateHelper {
   // ─── فحوصات الوقت ──────────────────────────────────────────────
 
   /// هل الوقت الحالي بعد ساعة بداية اليوم الفندقي؟
-  /// true إذا الوقت >= 14:01:00.
-  static bool isNowAfterCutoff() {
-    final now = DateTime.now();
-    return now.hour > hotelStartHour ||
-        (now.hour == hotelStartHour && now.minute >= hotelStartMinute);
-  }
+  /// true إذا الوقت >= 14:01:00 **بتوقيت الفندق** (لا ساعة الجهاز).
+  static bool isNowAfterCutoff() => HotelTimeEngine.isNowAfterCutoff();
 
   /// هل الوقت المحدد بعد ساعة بداية اليوم الفندقي؟
-  static bool isAfterCutoff(DateTime dateTime) {
-    return dateTime.hour > hotelStartHour ||
-        (dateTime.hour == hotelStartHour &&
-            dateTime.minute >= hotelStartMinute);
-  }
+  static bool isAfterCutoff(DateTime dateTime) =>
+      HotelTimeEngine.isAfterCutoff(dateTime);
 
   // ─── تحديث تلقائي ──────────────────────────────────────────────
 
-  /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01).
-  static Duration timeUntilNextHotelDay() {
-    final now = DateTime.now();
-    var next = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      hotelStartHour,
-      hotelStartMinute,
-    );
-    if (!now.isBefore(next)) {
-      next = next.add(const Duration(days: 1));
-    }
-    return next.difference(now);
-  }
+  /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01 بتوقيت الفندق).
+  static Duration timeUntilNextHotelDay() =>
+      HotelTimeEngine.timeUntilNextHotelDay();
 
   /// إنشاء Timer يُطلق setState عند عبور ساعة 14:00.
   ///

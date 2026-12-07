@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import '../utils/hotel_time_engine.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
 
@@ -421,8 +422,12 @@ class SyncIntegrityChecker {
     }
 
     // إعادة حساب كاملة بدلاً من الاعتماد على القيم المخزنة مؤقتاً (stale)
+    // ✅ لحظة حساب موحدة (توقيت الفندق) تُمرر إلى محرك الحساب (عقد refactor).
     final calcService = EnhancedBookingCalculationService(db);
-    final calculation = await calcService.calculateForBooking(booking);
+    final calculation = await calcService.calculateForBooking(
+      booking,
+      now: HotelTimeEngine.calculationMoment(),
+    );
     final summary = calculation.financialSummary;
 
     await (db.update(

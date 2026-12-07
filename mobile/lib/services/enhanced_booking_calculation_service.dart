@@ -47,7 +47,9 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final moment = now ?? DateTime.now();
+    // لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — أو اللحظة الممررة
+    // من دورة مزامنة/مقارنة واحدة بدل لحظات متفرقة (عقد فرع refactor).
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final context = _resolveDateRange(booking, moment);
     final breakdown = await _buildNightlyBreakdown(booking, context: context);
 
@@ -82,7 +84,10 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    final context = _resolveDateRange(booking, now ?? DateTime.now());
+    final context = _resolveDateRange(
+      booking,
+      now ?? HotelTimeEngine.calculationMoment(),
+    );
     return _buildNightlyBreakdown(booking, context: context);
   }
 
@@ -108,7 +113,10 @@ class EnhancedBookingCalculationService {
     bool inTransaction = false,
     bool enqueueOutbox = true,
   }) async {
-    final context = _resolveDateRange(booking, now ?? DateTime.now());
+    final context = _resolveDateRange(
+      booking,
+      now ?? HotelTimeEngine.calculationMoment(),
+    );
     final resolvedBreakdown =
         breakdown ?? await _buildNightlyBreakdown(booking, context: context);
     await _replaceBookingNights(
@@ -378,6 +386,12 @@ class EnhancedBookingCalculationService {
     final legacyDiscount = booking.discountType == 'total'
         ? 0
         : _asInt(booking.discount);
+    // ✅ (محاذاة refactor) عندما لا يوجد مصدر تعديل نشط، التعديل المخزن على
+    // الليلة بيانات تاريخية جاءت مع الليلة المسحوبة نفسها — لا يجوز محوه
+    // أثناء تحديث ناتج عن سحب لمجرد أن سجل المصدر لم يصل (أو غير مُنمذج)
+    // على هذا الجهاز.
+    final hasCurrentAdjustmentSource =
+        adjustments.isNotEmpty || legacyDiscount > 0;
     final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
     final segments = <_NightSegment>[
       for (final night in nights)
@@ -408,7 +422,13 @@ class EnhancedBookingCalculationService {
               legacyDiscount: legacyDiscount,
               legacyDiscountStart: legacyDiscountStart,
             );
-      final finalRate = (baseRate + nightAdjustments.total).clamp(
+      final applied = hasCurrentAdjustmentSource
+          ? nightAdjustments.applied
+          : <AppliedAdjustment>[];
+      final adjustmentTotal = hasCurrentAdjustmentSource
+          ? nightAdjustments.total
+          : night.adjustment.round();
+      final finalRate = (baseRate + adjustmentTotal).clamp(
         0,
         baseRate * 100,
       );
@@ -418,37 +438,38 @@ class EnhancedBookingCalculationService {
           nightStart: segment.start,
           nightEnd: segment.end,
           baseRate: baseRate,
-          adjustmentAmount: nightAdjustments.total,
+          adjustmentAmount: adjustmentTotal,
           finalRate: finalRate,
-          appliedAdjustments: nightAdjustments.applied,
+          appliedAdjustments: applied,
         ),
       );
 
       final unchanged =
           night.finalRate.round() == finalRate &&
           night.nightlyRate.round() == finalRate &&
-          night.adjustment.round() == nightAdjustments.total &&
+          night.adjustment.round() == adjustmentTotal &&
           night.baseRate.round() == baseRate;
       if (unchanged) {
         continue;
       }
-      final applied = nightAdjustments.applied;
       await (db.update(
         db.bookingNights,
       )..where((n) => n.id.equals(night.id))).write(
         BookingNightsCompanion(
           baseRate: d.Value(baseRate.toDouble()),
-          adjustment: d.Value(nightAdjustments.total.toDouble()),
+          adjustment: d.Value(adjustmentTotal.toDouble()),
           finalRate: d.Value(finalRate.toDouble()),
           nightlyRate: d.Value(finalRate.toDouble()),
-          appliedAdjustmentUuid: d.Value(
-            applied.length == 1 ? applied.first.uuid : null,
-          ),
-          appliedAdjustmentsJson: d.Value(
-            applied.isEmpty
-                ? null
-                : jsonEncode(applied.map((a) => a.toJson()).toList()),
-          ),
+          appliedAdjustmentUuid: hasCurrentAdjustmentSource
+              ? d.Value(applied.length == 1 ? applied.first.uuid : null)
+              : const d.Value.absent(),
+          appliedAdjustmentsJson: hasCurrentAdjustmentSource
+              ? d.Value(
+                  applied.isEmpty
+                      ? null
+                      : jsonEncode(applied.map((a) => a.toJson()).toList()),
+                )
+              : const d.Value.absent(),
           updatedAt: d.Value(stamp),
           updatedAtIso: d.Value(stampIso),
           // إعادة الحساب بعد السحب لا يجوز أن تجعل الصف المشتق يبدو
@@ -722,17 +743,80 @@ class EnhancedBookingCalculationService {
     Future<void> doWrite() async {
       if (!shouldRebuild) return;
 
-      await (db.delete(db.bookingNights)..where(
-            (n) =>
-                n.bookingLocalId.equals(booking.id) |
-                n.bookingUuidCache.isIn(
-                  BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                ),
-          ))
-          .go();
+      // ✅ (محاذاة refactor — بند 3.3 من التدقيق) استقرار هوية الليالي:
+      // لا حذف جذري صامت وإعادة إدراج. الحذف الجذري لا يبلغ السحابة
+      // إطلاقاً فتبقى الليالي المحذوفة عندها وتعود بالسحب. المنطق:
+      //   ① ليلة موجودة بنفس اليوم الفندقي → تحديث في المكان محافظاً على
+      //      localUuid/origin/createdAt (المعرف الحتمي يثبّت الهوية).
+      //   ② ليلة جديدة في الناتج → إدراج بمعرف حتمي (origin: derived).
+      //   ③ ليلة زائدة لم تعد في الناتج → حذف ناعم (deletedAt) + قبر
+      //      مُزامَن عبر outbox بنفس نمط اقتطاع المغادرة المبكرة أعلاه.
+      final allExisting = await (db.select(db.bookingNights)
+            ..where(
+              (n) =>
+                  n.bookingLocalId.equals(booking.id) |
+                  n.bookingUuidCache.isIn(
+                    BookingPaymentMatcher.uuidCandidates(booking.localUuid),
+                  ),
+            ))
+          .get();
+      final existing = allExisting
+          .where((n) => n.deletedAt == null)
+          .toList(growable: false);
+      final existingByDay = <String, BookingNight>{};
+      for (final n in allExisting) {
+        final prev = existingByDay[n.hotelDayKey];
+        if (prev == null || (prev.deletedAt != null && n.deletedAt == null)) {
+          existingByDay[n.hotelDayKey] = n;
+        }
+      }
+      final breakdownDays = breakdown.map((n) => n.hotelDayKey).toSet();
+
+      // ③ الليالي الزائدة → حذف ناعم + قبر مُزامَن
+      final tombstones = <Map<String, dynamic>>[];
+      for (final night in existing) {
+        final chosenForDay = existingByDay[night.hotelDayKey];
+        final isChosenForKeptDay = chosenForDay?.localUuid == night.localUuid;
+        if (breakdownDays.contains(night.hotelDayKey) && isChosenForKeptDay) {
+          continue;
+        }
+        await (db.update(
+          db.bookingNights,
+        )..where((n) => n.localUuid.equals(night.localUuid))).write(
+          BookingNightsCompanion(
+            deletedAt: d.Value(stamp),
+            deletedAtIso: d.Value(stampIso),
+            updatedAt: d.Value(stamp),
+            updatedAtIso: d.Value(stampIso),
+            // lastModified يُحدَّث فقط عند التعديل المحلي (enqueueOutbox)
+            lastModified: enqueueOutbox ? d.Value(stamp) : const d.Value.absent(),
+            lastModifiedEpoch: enqueueOutbox
+                ? d.Value(stamp)
+                : const d.Value.absent(),
+          ),
+        );
+        if (enqueueOutbox) {
+          tombstones.add(<String, dynamic>{
+            'entity': 'booking_nights',
+            'op': 'update',
+            'localUuid': night.localUuid,
+            'payload': <String, dynamic>{
+              'localUuid': night.localUuid,
+              'deletedAt': stamp,
+              'deletedAtIso': stampIso,
+              'lastModified': stamp,
+              'lastModifiedEpoch': stamp,
+            },
+            'clientTs': stamp,
+          });
+        }
+      }
+      if (tombstones.isNotEmpty) {
+        await _outboxDao.mergeBatch(tombstones);
+      }
 
       int sequence = 0;
-      await db.batch((batch) {
+      await db.batch((batch) async {
         for (final night in breakdown) {
           sequence += 1;
           final appliedJson = night.appliedAdjustments.isEmpty
@@ -743,34 +827,79 @@ class EnhancedBookingCalculationService {
           final appliedUuid = night.appliedAdjustments.length == 1
               ? night.appliedAdjustments.first.uuid
               : null;
-
-          batch.insert(
-            db.bookingNights,
-            BookingNightsCompanion(
-              localUuid: d.Value(localUuidForNight(night)),
-              createdAt: d.Value(stamp),
-              updatedAt: d.Value(stamp),
-              lastModified: d.Value(stamp),
-              createdAtIso: d.Value(stampIso),
-              updatedAtIso: d.Value(stampIso),
-              createdAtEpoch: d.Value(stamp),
-              lastModifiedEpoch: d.Value(stamp),
-              origin: const d.Value('derived'),
-              bookingLocalId: d.Value(booking.id),
-              bookingUuidCache: d.Value(booking.localUuid),
-              hotelDayKey: d.Value(night.hotelDayKey),
-              nightStart: d.Value(night.nightStart.toIso8601String()),
-              nightEnd: d.Value(night.nightEnd.toIso8601String()),
-              nightlyRate: d.Value(night.finalRate.toDouble()),
-              baseRate: d.Value(night.baseRate.toDouble()),
-              adjustment: d.Value(night.adjustmentAmount.toDouble()),
-              finalRate: d.Value(night.finalRate.toDouble()),
-              appliedAdjustmentUuid: d.Value(appliedUuid),
-              appliedAdjustmentsJson: d.Value(appliedJson),
-              sequence: d.Value(sequence),
-              isProcessedByAutoFix: const d.Value(false),
-            ),
-          );
+          final current = existingByDay[night.hotelDayKey];
+          if (current != null) {
+            final unchanged =
+                current.deletedAt == null &&
+                current.nightlyRate == night.finalRate.toDouble() &&
+                current.baseRate == night.baseRate.toDouble() &&
+                current.adjustment == night.adjustmentAmount.toDouble() &&
+                current.finalRate == night.finalRate.toDouble() &&
+                current.appliedAdjustmentUuid == appliedUuid &&
+                current.appliedAdjustmentsJson == appliedJson &&
+                current.sequence == sequence &&
+                current.bookingUuidCache == booking.localUuid;
+            if (unchanged) {
+              continue;
+            }
+            // ① تحديث في المكان — نفس المعرف والهوية وتاريخ الإنشاء الأصلي
+            // (مع إحياء إن كانت محذوفة ناعماً). خارج batch: تحديث بشرط
+            // where يحتاج الاستعلام المسماة في drift.
+            await (db.update(
+              db.bookingNights,
+            )..where((n) => n.localUuid.equals(current.localUuid))).write(
+              BookingNightsCompanion(
+                deletedAt: const d.Value(null),
+                deletedAtIso: const d.Value(null),
+                updatedAt: d.Value(stamp),
+                updatedAtIso: d.Value(stampIso),
+                lastModified: enqueueOutbox
+                    ? d.Value(stamp)
+                    : const d.Value.absent(),
+                lastModifiedEpoch: enqueueOutbox
+                    ? d.Value(stamp)
+                    : const d.Value.absent(),
+                bookingUuidCache: d.Value(booking.localUuid),
+                nightlyRate: d.Value(night.finalRate.toDouble()),
+                baseRate: d.Value(night.baseRate.toDouble()),
+                adjustment: d.Value(night.adjustmentAmount.toDouble()),
+                finalRate: d.Value(night.finalRate.toDouble()),
+                appliedAdjustmentUuid: d.Value(appliedUuid),
+                appliedAdjustmentsJson: d.Value(appliedJson),
+                sequence: d.Value(sequence),
+              ),
+            );
+          } else {
+            // ② ليلة جديدة — UUID حتمي من (booking.localUuid, hotelDayKey)
+            batch.insert(
+              db.bookingNights,
+              BookingNightsCompanion(
+                localUuid: d.Value(localUuidForNight(night)),
+                createdAt: d.Value(stamp),
+                updatedAt: d.Value(stamp),
+                lastModified: d.Value(enqueueOutbox ? stamp : 0),
+                createdAtIso: d.Value(stampIso),
+                updatedAtIso: d.Value(stampIso),
+                createdAtEpoch: d.Value(stamp),
+                lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
+                origin: const d.Value('derived'),
+                bookingLocalId: d.Value(booking.id),
+                bookingUuidCache: d.Value(booking.localUuid),
+                hotelDayKey: d.Value(night.hotelDayKey),
+                nightStart: d.Value(night.nightStart.toIso8601String()),
+                nightEnd: d.Value(night.nightEnd.toIso8601String()),
+                nightlyRate: d.Value(night.finalRate.toDouble()),
+                baseRate: d.Value(night.baseRate.toDouble()),
+                adjustment: d.Value(night.adjustmentAmount.toDouble()),
+                finalRate: d.Value(night.finalRate.toDouble()),
+                appliedAdjustmentUuid: d.Value(appliedUuid),
+                appliedAdjustmentsJson: d.Value(appliedJson),
+                sequence: d.Value(sequence),
+                isProcessedByAutoFix: const d.Value(false),
+              ),
+              mode: d.InsertMode.insertOrReplace,
+            );
+          }
         }
       });
     }
@@ -913,7 +1042,20 @@ class EnhancedBookingCalculationService {
     final normalized = v.contains('T') ? v : v.replaceFirst(' ', 'T');
     final withSeconds = normalized.length == 16 ? '$normalized:00' : normalized;
     try {
-      return DateTime.parse(withSeconds);
+      // ✅ (محاذاة refactor) القيم بلا منطقة زمنية تُفسَّر كتوقيت جدار
+      // الفندق (Asia/Aden) لا توقيت الجهاز، مع إعادة DateTime عادية
+      // (لا TZDateTime) حفاظاً على عقد النوع في النتائج العامة.
+      final hotelTime = HotelTimezone.parseHotelDateTime(withSeconds);
+      return DateTime(
+        hotelTime.year,
+        hotelTime.month,
+        hotelTime.day,
+        hotelTime.hour,
+        hotelTime.minute,
+        hotelTime.second,
+        hotelTime.millisecond,
+        hotelTime.microsecond,
+      );
     } catch (_) {
       return null;
     }
@@ -981,8 +1123,8 @@ class EnhancedBookingCalculationService {
       // نهاية الشريحة: وقت المغادرة الفعلي لآخر شريحة، أو بداية يوم الفندق التالي للشرائح البينية
       final nextHotelDay = dayDate.add(const Duration(days: 1));
       final segEnd = i == totalNights - 1
-          ? (checkout.isAfter(segStart)
-                ? checkout
+          ? (hotelCheckout.isAfter(segStart)
+                ? hotelCheckout
                 : segStart.add(const Duration(minutes: 1)))
           : nextHotelDay;
 
