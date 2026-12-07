@@ -250,7 +250,10 @@ class BookingDerivedFieldsService {
       );
     }
 
-    final remainingBalance = (totalDue - totalPaid).clamp(0, totalDue);
+    // الرصيد الموقّع (منطق refactor/performance-fixes-v2): السالب رصيد
+    // دائن للنزيل ولا يجوز قصّه إلى صفر — القصّ كان يخفي الفائض المدفوع
+    // عن شاشات الدفع والتقارير.
+    final remainingBalance = totalDue - totalPaid;
 
     await (db.update(db.bookings)..where((b) => b.id.equals(booking.id))).write(
       BookingsCompanion(

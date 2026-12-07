@@ -13,6 +13,7 @@ import '../daos/outbox_dao.dart';
 import '../local_db.dart';
 import '../telegram/telegram_notification_service.dart';
 import '../telegram/whatsapp_notification_service.dart';
+import 'rooms_repository.dart';
 
 class BookingsRepository {
   BookingsRepository(this.db) {
@@ -285,6 +286,33 @@ class BookingsRepository {
       );
       rethrow;
     }
+  }
+
+  /// ✅ تسجيل المغادرة + تحديث إشغال جميع الغرف في معاملة واحدة
+  /// (منطق refactor/performance-fixes-v2 — completeCheckoutAndRefreshRoomOccupancy):
+  /// بعد إتمام الحجز لا نفرض «شاغرة» على الغرفة يدوياً؛ فقد يكون هناك
+  /// حجز نشط آخر لنفس الغرفة فتبقى محجوزة، وإلا تصبح شاغرة تلقائياً.
+  Future<int> completeCheckoutAndRefreshRoomOccupancy({
+    required int id,
+    required String actualCheckout,
+    required int calculatedNights,
+  }) async {
+    final roomsRepository = RoomsRepository(db);
+
+    final updated = await db.transaction(() async {
+      final result = await update(
+        id,
+        status: 'مكتمل',
+        actualCheckout: actualCheckout,
+        calculatedNights: calculatedNights,
+      );
+      if (result == 0) return 0;
+
+      await roomsRepository.refreshAllRoomOccupancy();
+      return result;
+    });
+
+    return updated;
   }
 
   Future<int> delete(int id) async {
