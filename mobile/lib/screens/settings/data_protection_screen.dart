@@ -13,6 +13,8 @@ import '../../utils/performance_monitor.dart';
 import 'appwrite_settings_screen.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
+part 'data_protection_screen_actions.dart';
+
 class DataProtectionScreen extends ConsumerStatefulWidget {
   const DataProtectionScreen({super.key});
 
@@ -21,7 +23,8 @@ class DataProtectionScreen extends ConsumerStatefulWidget {
       _DataProtectionScreenState();
 }
 
-class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
+class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen>
+    with DataProtectionScreenActions {
   late TextEditingController _maxBackupsController;
   late TextEditingController _retentionDaysController;
   bool _backupBusy = false;

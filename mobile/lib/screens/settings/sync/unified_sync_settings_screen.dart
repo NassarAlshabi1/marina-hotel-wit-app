@@ -210,7 +210,7 @@ class _UnifiedSyncSettingsScreenState
             const SizedBox(height: UIConstants.spacingMD),
             InfoRow(
               label: 'آخر مزامنة',
-              value: DateTimeFormatter.getRelativeTime('2024-01-29T18:00:00'),
+              value: RelativeTimeFormatter.getRelativeTime('2024-01-29T18:00:00'),
               icon: Icons.schedule,
             ),
             const InfoRow(
@@ -475,7 +475,7 @@ class _UnifiedSyncSettingsScreenState
     final at = manager?.lastPullAt;
     if (at == null) return 'لم يُنفّذ سحب بعد في هذه الجلسة';
     final n = manager!.lastPullRecordsCount;
-    final relative = DateTimeFormatter.getRelativeTime(at.toIso8601String());
+    final relative = RelativeTimeFormatter.getRelativeTime(at.toIso8601String());
     return n > 0
         ? 'آخر سحب: $relative — $n سجل'
         : 'آخر سحب: $relative — لا جديد';

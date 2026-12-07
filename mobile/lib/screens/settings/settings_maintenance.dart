@@ -24,6 +24,7 @@ import '../../services/sync_guard.dart';
 import '../../utils/env.dart';
 
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+part 'settings_maintenance_actions.dart';
 
 // ═══════════════════════════════════════════════════════════════
 //  نموذج البيانات الحقيقية
@@ -77,7 +78,8 @@ class SettingsMaintenanceScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsMaintenanceScreenState
-    extends ConsumerState<SettingsMaintenanceScreen> {
+    extends ConsumerState<SettingsMaintenanceScreen>
+    with SettingsMaintenanceScreenActions {
   _SystemInfo? _info;
   bool _isLoadingInfo = true;
   bool _isWorking = false;

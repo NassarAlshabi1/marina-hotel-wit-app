@@ -19,6 +19,8 @@ import '../services/sync_guard.dart';
 import '../utils/loading_snackbar.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
+part 'dashboard_sync_button_actions.dart';
+
 class DashboardSyncButton extends ConsumerStatefulWidget {
   const DashboardSyncButton({super.key});
 
@@ -28,7 +30,7 @@ class DashboardSyncButton extends ConsumerStatefulWidget {
 }
 
 class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, DashboardSyncButtonActions {
   bool _isPulling = false;
   bool _isPushing = false;
   bool _waitingToPush = false;

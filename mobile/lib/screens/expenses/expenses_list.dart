@@ -23,6 +23,8 @@ import '../../utils/status_utils.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
+part 'expenses_list_actions.dart';
+
 class ExpensesListScreen extends ConsumerStatefulWidget {
   const ExpensesListScreen({
     super.key,
@@ -44,7 +46,7 @@ class ExpensesListScreen extends ConsumerStatefulWidget {
 }
 
 class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
-    with SyncOnExitMixin {
+    with SyncOnExitMixin, ExpensesListScreenActions {
   /// تنظيف وتنسيق رقم الهاتف — البادئة الافتراضية 967 (اليمن)
   String _cleanAndFormatPhone(String phone) {
     var digitsOnly = phone.replaceAll(RegExp(r'\D'), '');

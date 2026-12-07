@@ -20,6 +20,8 @@ import 'sync_performance_optimizer.dart';
 import 'telegram/telegram_notification_service.dart';
 import 'telegram/whatsapp_notification_service.dart';
 
+part 'smart_sync_manager_actions.dart';
+
 /// استراتيجيات حل التضارب
 enum ConflictResolution {
   newerWins, // الأحدث يفوز (افتراضي)
@@ -28,7 +30,7 @@ enum ConflictResolution {
 }
 
 /// مدير المزامنة التلقائية الذكي بين الأجهزة المتعددة
-class SmartSyncManager {
+class SmartSyncManager with SmartSyncManagerCoreActions {
   SmartSyncManager._();
   static SmartSyncManager? _instance;
   // ignore: prefer_constructors_over_static_methods

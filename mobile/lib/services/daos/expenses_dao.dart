@@ -8,7 +8,7 @@ import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+import '../sync/device_identity.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
@@ -283,7 +283,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       origin: Value(originIsServer ? 'server' : 'local'),
       deviceId: originIsServer
           ? const Value.absent()
-          : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
+          : Value(DeviceIdentity.instance.currentDeviceId ?? ''),
     );
 
     // ✅ إصلاح PR review: إخراج FCM خارج transaction

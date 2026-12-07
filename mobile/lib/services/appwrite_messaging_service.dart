@@ -32,6 +32,8 @@ import 'appwrite_config.dart';
 import 'appwrite_service.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
+part 'appwrite_messaging_service_actions.dart';
+
 /// Topics المتاحة في Appwrite Messaging
 class MessagingTopics {
   static const String bookingsUpdates = 'bookings_updates';
@@ -59,7 +61,7 @@ class MessagingTopics {
 /// - اشتراك في Topics
 /// - استقبال الإشعارات عبر Realtime
 /// - عرض إشعارات محلية في الـ foreground
-class AppwriteMessagingService {
+class AppwriteMessagingService with AppwriteMessagingServiceCoreActions {
   factory AppwriteMessagingService() => _instance;
   AppwriteMessagingService._internal();
   static final AppwriteMessagingService _instance =

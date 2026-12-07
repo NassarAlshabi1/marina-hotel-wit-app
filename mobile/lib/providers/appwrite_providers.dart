@@ -6,10 +6,9 @@ import '../services/appwrite_logger.dart';
 import '../services/appwrite_service.dart';
 import '../services/appwrite_sync_manager.dart';
 import '../services/daos/outbox_dao.dart';
-import '../services/providers.dart';
 import '../services/smart_sync_manager.dart';
 import '../services/unified_sync_orchestrator.dart';
-import 'repository_providers.dart';
+import 'database_provider.dart';
 
 // ============ Service Providers ============
 

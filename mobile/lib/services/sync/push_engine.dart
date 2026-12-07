@@ -16,14 +16,12 @@ import '../appwrite_config.dart';
 import '../appwrite_error_handler.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
-import '../appwrite_sync_manager.dart';
 import '../appwrite_sync_utils.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/debug_log.dart';
-import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../daos/ancestor_cache_dao.dart';
-import '../daos/outbox_dao.dart';
+import '../daos/outbox_dao.dart' show OutboxDao;
 import '../device_identity.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart' show VectorClock;
@@ -33,8 +31,10 @@ import 'idempotency_key_builder.dart';
 import 'package:appwrite/appwrite.dart';
 import 'package:drift/drift.dart' as drift;
 
+part 'push_engine_actions.dart';
+
 /// Push Engine — handles pushing outbox entries to Appwrite.
-class PushEngine {
+class PushEngine with PushEngineActions {
   PushEngine._();
   static final PushEngine instance = PushEngine._();
 

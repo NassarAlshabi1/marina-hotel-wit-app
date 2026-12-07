@@ -1,4 +1,4 @@
-import '../../utils/hotel_timezone.dart';
+import '../../../utils/hotel_timezone.dart';
 
 /// نموذج نتيجة المزامنة
 class SyncResult {

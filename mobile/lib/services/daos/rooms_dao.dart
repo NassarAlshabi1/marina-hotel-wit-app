@@ -2,7 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../utils/id.dart';
 import '../../utils/time.dart';
-import '../appwrite_sync_manager.dart';
+import '../sync/device_identity.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
 import 'outbox_dao.dart';
@@ -81,7 +81,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
         origin: Value(originIsServer ? 'server' : 'local'),
         deviceId: originIsServer
             ? const Value.absent()
-            : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
+            : Value(DeviceIdentity.instance.currentDeviceId ?? ''),
       );
       await into(rooms).insert(comp);
       if (!originIsServer) {

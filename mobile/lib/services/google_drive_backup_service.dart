@@ -21,14 +21,15 @@ import '../utils/debug_logs.dart';
 import '../utils/system_settings_keys.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
-import 'alarm_backup.dart'; // Added for rescheduling upon setting sync
 import 'appwrite_service.dart';
 import 'appwrite_sync_manager.dart';
-import 'auto_backup_task.dart';
+import 'backup/backup_scheduler_hooks.dart';
 import 'backup_serializers.dart';
 import 'google_drive_logger.dart';
 import 'google_drive_sign_in_manager.dart';
 import 'local_db.dart';
+
+part 'google_drive_backup_service_actions.dart';
 import 'restore_fix_service.dart';
 import 'sqlite_backup_restore.dart';
 import 'sync_core/financial_link_relink_service.dart';
@@ -148,7 +149,7 @@ class GoogleAuthClient extends http.BaseClient {
   }
 }
 
-class GoogleDriveBackupService {
+class GoogleDriveBackupService with GoogleDriveBackupServiceDatabaseActions {
   GoogleDriveBackupService();
   static const String _backupFolderName = 'MarinaHotelBackups';
   static const String _backupFilePrefix = 'marina_hotel_backup_';
@@ -1781,11 +1782,16 @@ class GoogleDriveBackupService {
                     prefs.getBool('scheduled_backup_enabled') ?? true;
 
                 if (scheduledEnabled) {
-                  await AlarmBackup.rescheduleDaily(hour, minute);
-                  await AutoBackupTask.scheduleDaily(time: timeStr);
+                  await BackupSchedulerHooks.instance.rescheduleDaily?.call(
+                    hour,
+                    minute,
+                  );
+                  await BackupSchedulerHooks.instance.scheduleDailyTask?.call(
+                    time: timeStr,
+                  );
                 } else {
-                  await AlarmBackup.cancelAlarm();
-                  await AutoBackupTask.cancelScheduled();
+                  await BackupSchedulerHooks.instance.cancelAlarm?.call();
+                  await BackupSchedulerHooks.instance.cancelScheduledTask?.call();
                 }
               }
             } catch (e) {
@@ -1976,13 +1982,13 @@ class GoogleDriveBackupService {
     }
 
     try {
-      await Workmanager().cancelByUniqueName(AutoBackupTask.taskId);
+      await Workmanager().cancelByUniqueName(BackupSchedulerHooks.instance.taskId);
       await Future<void>.delayed(const Duration(seconds: 1));
-      await AutoBackupTask.initialize();
+      await BackupSchedulerHooks.instance.initializeTasks?.call();
 
       await Workmanager().registerPeriodicTask(
-        AutoBackupTask.taskId,
-        AutoBackupTask.taskName,
+        BackupSchedulerHooks.instance.taskId,
+        BackupSchedulerHooks.instance.taskName,
         frequency: frequencyDuration,
         initialDelay: initialDelay,
         constraints: Constraints(
@@ -2001,7 +2007,7 @@ class GoogleDriveBackupService {
 
   Future<void> cancelAutoBackup() async {
     try {
-      await Workmanager().cancelByUniqueName(AutoBackupTask.taskId);
+      await Workmanager().cancelByUniqueName(BackupSchedulerHooks.instance.taskId);
       _log('✅ تم إلغاء النسخ التلقائي');
     } catch (e) {
       _log('❌ خطأ في إلغاء النسخ التلقائي: $e');

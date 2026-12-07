@@ -17,8 +17,10 @@ import 'secondary_appwrite_config.dart';
 import 'sync/blacklist_timestamp_compat.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
+part 'appwrite_service_actions.dart';
+
 /// خدمة Appwrite الأساسية - CRUD Operations
-class AppwriteService {
+class AppwriteService with AppwriteServiceEntityActions {
   factory AppwriteService() => _instance;
   AppwriteService._internal();
   static final AppwriteService _instance = AppwriteService._internal();

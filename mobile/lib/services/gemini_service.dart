@@ -13,6 +13,8 @@ import '../repositories/payments_repository.dart';
 import 'price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
+part 'gemini_service_actions.dart';
+
 // ═══════════════════════════════════════════════════════════════
 //  أوامر AI
 // ═══════════════════════════════════════════════════════════════
@@ -236,7 +238,7 @@ class AiAuditLog {
 //  خدمة Gemini AI المحسّنة
 // ═══════════════════════════════════════════════════════════════
 
-class GeminiService {
+class GeminiService with GeminiServiceReportActions {
   GeminiService._();
   static final GeminiService _instance = GeminiService._();
   static GeminiService get instance => _instance;

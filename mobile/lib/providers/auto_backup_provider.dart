@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/auto_backup_manager.dart' show AutoBackupManager;
 import 'appwrite_providers.dart'; // AppwriteService + connectionStatus
-import 'repository_providers.dart'; // databaseProvider
+import 'database_provider.dart';
 
 /// Provider لمدير النسخ التلقائي
 final autoBackupManagerProvider = Provider<AutoBackupManager>((ref) {

@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 
 import 'appwrite_config.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../services/adapters/source.dart';
+
+part 'appwrite_cache_manager_actions.dart';
 
 /// نموذج عنصر الذاكرة المؤقتة.
 class CacheEntry<T> {
@@ -59,7 +62,7 @@ class CacheStatistics {
 ///
 /// يستخدم [LinkedHashMap] كـ LRU: المفتاح الأول هو الأقل استخدامًا. بذلك تكون
 /// عملية الإخلاء O(1) لكل عنصر بدلاً من فحص جميع العناصر في كل مرة.
-class AppwriteCacheManager {
+class AppwriteCacheManager with AppwriteCacheManagerCoreActions {
   factory AppwriteCacheManager() => _instance;
   AppwriteCacheManager._internal();
   static final AppwriteCacheManager _instance =

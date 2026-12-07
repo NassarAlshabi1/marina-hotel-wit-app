@@ -13,6 +13,8 @@ import '../utils/time.dart';
 import 'device_identity.dart';
 import 'local_db.dart';
 
+part 'enhanced_booking_calculation_service_actions.dart';
+
 class BookingCalculationResult {
   const BookingCalculationResult({
     required this.breakdown,
@@ -36,7 +38,7 @@ class BookingCalculationResult {
   final String hotelDayCheckout;
 }
 
-class EnhancedBookingCalculationService {
+class EnhancedBookingCalculationService with EnhancedBookingCalculationServiceCoreActions {
   EnhancedBookingCalculationService(this.db, [OutboxDao? outboxDao])
     : _outboxDao = outboxDao ?? OutboxDao(db);
 

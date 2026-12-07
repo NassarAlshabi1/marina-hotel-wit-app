@@ -11,7 +11,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
-import '../providers/repository_providers.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/json_isolate.dart';
@@ -181,7 +180,7 @@ class LocalBackupService {
       }
 
       final backupDir = await getBackupDirectory();
-      final db = getDatabase();
+      final db = DatabaseManager.instance;
       final timestamp = DateTime.now();
       final baseName =
           '$_backupFilePrefix${timestamp.toIso8601String().split('T')[0]}_${timestamp.millisecondsSinceEpoch}';
@@ -556,14 +555,14 @@ class LocalBackupService {
   Future<void> _postRestoreRelinkAndCheckpoints() async {
     // 1) مسح checkpoints — يُجبر السحب الكامل المناسب بعد الاستعادة.
     try {
-      final db = getDatabase();
+      final db = DatabaseManager.instance;
       await db.customStatement('DELETE FROM sync_checkpoints');
       dlog('🧹 تم مسح sync_checkpoints — السحب سيبدأ مناسباً بعد الاستعادة');
     } catch (_) {
       // الجدول المخصص قد لا يكون مُنشأً بعد على نسخة قديمة — غير حرج.
     }
     try {
-      final db = getDatabase();
+      final db = DatabaseManager.instance;
       await db.delete(db.syncState).go();
       dlog('🧹 تم مسح sync_state — إجبار pull مناسب بعد الاستعادة');
     } catch (e) {
@@ -572,7 +571,7 @@ class LocalBackupService {
 
     // 2) إعادة اشتقاق الأرقام المحلية من UUID — بلا outbox/version bump.
     try {
-      final db = getDatabase();
+      final db = DatabaseManager.instance;
       final report = await FinancialLinkRelinkService(db).relinkAll();
       dlog(() => '🔗 relink مالي بعد الاستعادة: $report');
     } catch (e) {
@@ -685,7 +684,7 @@ class LocalBackupService {
     }
 
     dlog('🔄 بدء استعادة البيانات من نسخة JSON...');
-    final db = getDatabase();
+    final db = DatabaseManager.instance;
     final adapterRegistry = AdapterRegistry.instance;
 
     // تعطيل FOREIGN KEYS أثناء الحذف والاستعادة بالكامل

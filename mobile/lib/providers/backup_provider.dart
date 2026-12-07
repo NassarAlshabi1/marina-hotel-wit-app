@@ -21,7 +21,7 @@ import '../services/restore_fix_service.dart';
 import '../services/smart_sync_manager.dart';
 import '../services/sqlite_backup_restore.dart';
 import 'appwrite_providers.dart';
-import 'smart_sync_provider.dart';
+import 'smart_sync_manager_provider.dart';
 
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 

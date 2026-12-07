@@ -46,6 +46,10 @@ import '../utils/dashboard_provider_timing.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/stream_helpers.dart';
+import 'database_provider.dart';
+
+// databaseProvider نُقل إلى database_provider.dart لكسر دورة استيراد
+export 'database_provider.dart' show databaseProvider;
 
 // إضافة Auto Backup Providers
 export '../providers/auto_backup_provider.dart';
@@ -65,9 +69,6 @@ final diagnosticsLoggerProvider = ChangeNotifierProvider<DiagnosticsLogger>(
   (ref) => DiagnosticsLogger.instance,
 );
 
-final databaseProvider = Provider<AppDatabase>(
-  (ref) => DatabaseManager.instance,
-);
 final adapterRegistryProvider = Provider<AdapterRegistry>(
   (ref) => AdapterRegistry.instance,
 );

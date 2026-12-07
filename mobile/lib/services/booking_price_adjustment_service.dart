@@ -12,6 +12,8 @@ import 'daos/outbox_dao.dart';
 import 'local_db.dart';
 import 'stay_balance_calculator.dart';
 
+part 'booking_price_adjustment_service_actions.dart';
+
 enum AdjustmentType {
   discount(0),
   surcharge(1);
@@ -127,7 +129,7 @@ class AdjustmentSummary {
   final double totalImpact;
 }
 
-class BookingPriceAdjustmentService {
+class BookingPriceAdjustmentService with BookingPriceAdjustmentServiceCoreActions {
   BookingPriceAdjustmentService(this.db, {this.derivedFieldsService});
   final AppDatabase db;
   final BookingDerivedFieldsService? derivedFieldsService;

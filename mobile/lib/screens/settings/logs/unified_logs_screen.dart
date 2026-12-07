@@ -443,7 +443,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
                 Icon(Icons.schedule, size: 12, color: Colors.grey.shade600),
                 const SizedBox(width: 4),
                 Text(
-                  DateTimeFormatter.getRelativeTime(timestamp),
+                  RelativeTimeFormatter.getRelativeTime(timestamp),
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
                 ),
               ],

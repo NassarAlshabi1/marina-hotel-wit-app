@@ -22,6 +22,7 @@ import '../utils/secure_storage.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import '../utils/weak_device_optimizer.dart';
+import 'sync/device_identity.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/id_resolver.dart';
 import 'adapters/salary_withdrawals_adapter.dart';
@@ -9721,12 +9722,11 @@ class AppwriteSyncManager implements SyncManagerPort {
 
   /// ✅ static getter لمعرف الجهاز — يُستخدم من DAOs و Repositories
   /// لتعيين deviceId عند إنشاء سجلات جديدة محلياً
-  static String? _staticDeviceId;
-  static String? get currentDeviceIdStatic => _staticDeviceId;
+  static String? get currentDeviceIdStatic => DeviceIdentity.instance.currentDeviceId;
 
   /// تحديث الـ static deviceId — يُستدعى عند تسجيل الجهاز أو تهيئة المزامنة
   static void updateStaticDeviceId(String? id) {
-    _staticDeviceId = AppwriteDeviceIdentity.normalize(id);
+    DeviceIdentity.instance.currentDeviceId = AppwriteDeviceIdentity.normalize(id);
   }
 
   /// ✅ معرف الجهاز المحلي من SharedPreferences (fallback إذا لم يُسجَّل في Appwrite)

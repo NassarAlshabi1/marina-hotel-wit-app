@@ -23,6 +23,7 @@ import '../../repositories/bookings_repository.dart';
 import '../../repositories/rooms_repository.dart';
 import '../remote_change_notification_service.dart';
 import '../../utils/hotel_timezone.dart';
+import '../sync_constants.dart';
 import '../sync_pull_scope.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
@@ -35,8 +36,10 @@ import 'conflict_resolver.dart';
 import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
 
+part 'pull_engine_actions.dart';
+
 /// Pull Engine — handles pulling remote changes from Appwrite.
-class PullEngine {
+class PullEngine with PullEngineActions {
   PullEngine._();
   static final PullEngine instance = PullEngine._();
 

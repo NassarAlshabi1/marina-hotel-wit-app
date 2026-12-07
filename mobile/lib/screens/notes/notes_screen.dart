@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../utils/app_logger.dart';
 
-import '../../components/app_scaffold.dart';
+import '../../components/app_scaffold_view.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../models/shift_note_adapter.dart';
 import '../../providers/repository_providers.dart';
@@ -40,7 +40,7 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
   @override
   Widget build(BuildContext context) {
     return wrapWithSyncOnExit(
-      child: AppScaffold(
+      child: AppScaffoldView(
         title: 'الملاحظات والتنبيهات',
         actions: [
           IconButton(

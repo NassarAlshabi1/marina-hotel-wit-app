@@ -4,6 +4,8 @@ import '../utils/time.dart';
 import '../services/local_db.dart';
 import '../services/salary_expense_classifier.dart';
 
+part 'employee_financial_report_repository_actions.dart';
+
 /// ✅ (2026-11-04 — وثيقة الربط والمزامنة الموحدة §16) مستودع التقارير
 /// المالية للموظف — طبقة استعلام موحّدة UUID-first.
 ///
@@ -19,7 +21,7 @@ import '../services/salary_expense_classifier.dart';
 /// - كشف مسحوبات الموظف: تُحتسب من `salary_withdrawals` فقط — المصروف
 ///   المرآة لا يُجمع مرتين (يُستخدم للربط/العرض فقط).
 /// - كشف حساب الموظف: كل حركة من مصدرها المعتمد مرة واحدة.
-class EmployeeFinancialReportRepository {
+class EmployeeFinancialReportRepository with EmployeeFinancialReportRepositoryActions {
   EmployeeFinancialReportRepository(this._db);
 
   final AppDatabase _db;

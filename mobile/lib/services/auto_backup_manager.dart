@@ -14,11 +14,13 @@ import 'google_drive_backup_service.dart';
 import 'local_db.dart';
 import 'smart_sync_manager.dart';
 
+part 'auto_backup_manager_actions.dart';
+
 /// مدير النسخ الاحتياطي التلقائي الذكي
 /// يراقب التغييرات في قاعدة البيانات ويقوم بعمل نسخ احتياطية تلقائية
 enum BackupMode { fullBackup, deltaSync, both }
 
-class AutoBackupManager {
+class AutoBackupManager with AutoBackupManagerBackupActions {
   AutoBackupManager._();
   static const String _lastAutoBackupKey = 'last_auto_backup_timestamp';
   static const String _autoBackupEnabledKey = 'auto_backup_enabled';

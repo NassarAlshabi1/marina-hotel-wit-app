@@ -13,7 +13,9 @@ import '../services/local_db.dart';
 import '../services/telegram/telegram_notification_service.dart';
 import '../services/telegram/whatsapp_notification_service.dart';
 
-class SalaryWithdrawalsRepository {
+part 'salary_withdrawals_repository_actions.dart';
+
+class SalaryWithdrawalsRepository with SalaryWithdrawalsRepositoryCoreActions {
   SalaryWithdrawalsRepository(this._db) : _outboxDao = OutboxDao(_db);
   final AppDatabase _db;
   final OutboxDao _outboxDao;

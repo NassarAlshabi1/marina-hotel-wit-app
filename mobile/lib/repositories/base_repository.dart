@@ -6,7 +6,10 @@ import '../services/adapters/entity_adapter.dart';
 import '../services/adapters/source.dart';
 import '../services/local_db.dart';
 
-class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
+part 'base_repository_actions.dart';
+
+class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>>
+    with BaseRepositoryCoreActions<D, C> {
   BaseRepository({
     required this.db,
     required this.table,

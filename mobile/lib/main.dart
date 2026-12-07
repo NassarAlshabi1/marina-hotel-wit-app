@@ -17,6 +17,7 @@ import 'providers/appwrite_providers.dart' as appwrite;
 import 'providers/repository_providers.dart';
 import 'providers/theme_provider.dart';
 import 'services/alarm_backup.dart';
+import 'services/auto_backup_task.dart';
 import 'services/workmanager_dispatcher.dart';
 import 'services/api_config_service.dart';
 import 'services/app_session_manager.dart';
@@ -28,6 +29,8 @@ import 'services/appwrite_realtime_sync.dart';
 import 'services/appwrite_service.dart';
 import 'services/appwrite_sync_manager.dart';
 import 'services/auto_backup_manager.dart';
+import 'services/backup/backup_change_notifier.dart';
+import 'services/backup/backup_scheduler_hooks.dart';
 import 'services/auto_outbox_sync_watcher.dart';
 import 'services/battery_optimizer.dart';
 import 'services/central_sync_coordinator.dart';
@@ -70,8 +73,43 @@ import 'utils/responsive.dart';
 import 'utils/theme.dart';
 import 'utils/weak_device_optimizer.dart';
 
+/// يربط الخطافات المحايدة (services/backup) بالتنفيذ الحقيقي.
+///
+/// يُستدعى مرة واحدة قبل أي استخدام للمستودعات أو لخدمة النسخ،
+/// حتى يبقى اتجاه الاستيراد من main إلى الخدمات فقط (بلا دورات).
+void _registerBackupHooks() {
+  BackupSchedulerHooks.instance.rescheduleDaily = (hour, minute) =>
+      AlarmBackup.rescheduleDaily(hour, minute);
+  BackupSchedulerHooks.instance.cancelAlarm = AlarmBackup.cancelAlarm;
+  BackupSchedulerHooks.instance.scheduleDailyTask = ({required String time}) =>
+      AutoBackupTask.scheduleDaily(time: time);
+  BackupSchedulerHooks.instance.cancelScheduledTask =
+      AutoBackupTask.cancelScheduled;
+  BackupSchedulerHooks.instance.initializeTasks = AutoBackupTask.initialize;
+  BackupSchedulerHooks.instance.taskId = AutoBackupTask.taskId;
+  BackupSchedulerHooks.instance.taskName = AutoBackupTask.taskName;
+
+  // lazy: لا يُنشئ AutoBackupManager إلا عند أول تغيّر بيانات فعلي.
+  BackupChangeNotifier.instance.handler =
+      (
+        String tableName,
+        String operation, {
+        Map<String, dynamic>? recordData,
+        int? batchCount,
+      }) => AutoBackupManager.instance.onDataChange(
+        tableName,
+        operation,
+        recordData: recordData,
+        batchCount: batchCount ?? 1,
+      );
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // يربط خطافات النسخ التلقائي/إشعارات تغيّر البيانات بالتنفيذ الحقيقي
+  // (بديل للاستيراد المباشر الذي كان ينشئ دورة استيراد).
+  _registerBackupHooks();
 
   // ✅ DatabaseStartupGuard: فحص تلف قاعدة البيانات (SqliteException 11)
   // قبل أي مستهلك لها — الـ health checker الحالي (SELECT 1) لا يكشف

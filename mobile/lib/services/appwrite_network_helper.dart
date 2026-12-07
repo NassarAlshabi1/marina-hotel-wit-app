@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'appwrite_config.dart';
 import 'appwrite_logger.dart';
 
+part 'appwrite_network_helper_actions.dart';
+
 /// مساعد للعمليات الشبكية مع Retry Logic و Timeout و Rate Limiting ذكي.
 ///
 /// ✅ إصلاح (2026-07-10): معالجة شاملة لخطأ 429 (general_rate_limit_exceeded):
@@ -14,7 +16,7 @@ import 'appwrite_logger.dart';
 ///      (أو backoff أطول: 5s, 15s, 45s, 120s) بدل backoff العادي (2s, 4s, 8s).
 ///   3. **Circuit Breaker**: بعد 5 أخطاء 429 متتالية، نُفعّل وضع "pausing"
 ///      لمدة 60 ثانية يرفض فيها أي طلب جديد فوراً دون ضغط إضافي على الخادم.
-class AppwriteNetworkHelper {
+class AppwriteNetworkHelper with AppwriteNetworkHelperCoreActions {
   factory AppwriteNetworkHelper() => _instance;
   AppwriteNetworkHelper._internal();
   static final AppwriteNetworkHelper _instance =

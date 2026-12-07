@@ -1,11 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../services/smart_sync_manager.dart' show SmartSyncManager;
 import 'backup_provider.dart';
+import 'smart_sync_manager_provider.dart';
 
-/// Provider لمدير المزامنة الذكية
-final smartSyncManagerProvider = Provider<SmartSyncManager>((ref) {
-  return SmartSyncManager.instance;
-});
+// smartSyncManagerProvider نُقل إلى ملف مستقل لكسر دورة استيراد مع backup_provider
+export 'smart_sync_manager_provider.dart' show smartSyncManagerProvider;
 
 /// Provider لحالة المزامنة الذكية
 final smartSyncStatusProvider =

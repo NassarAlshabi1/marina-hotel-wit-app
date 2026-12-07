@@ -14,6 +14,8 @@ import 'permission_catalog.dart';
 import 'appwrite_sync_manager.dart';
 import 'password_hasher.dart';
 
+part 'auth_local_store_actions.dart';
+
 enum AuthType { local }
 
 typedef CloudAccountsLoader =
@@ -37,7 +39,7 @@ class _FlutterSecureAuthAccountCache implements AuthAccountCache {
       _storage.write(key: key, value: value);
 }
 
-class AuthLocalStore {
+class AuthLocalStore with AuthLocalStoreCloudActions {
   AuthLocalStore({
     FlutterSecureStorage? secureStorage,
     AuthAccountCache? accountCache,

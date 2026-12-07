@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' as d;
 
 import '../utils/status_utils.dart';
-import '../services/auto_backup_manager.dart';
+import '../services/backup/backup_change_notifier.dart';
 import '../services/crashlytics_service.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/daos/rooms_dao.dart';
@@ -42,7 +42,7 @@ class RoomsRepository {
         ),
       );
       unawaited(
-        AutoBackupManager.instance.onDataChange(
+        BackupChangeNotifier.instance.notify(
           'rooms',
           'INSERT',
           recordData: {'room_number': roomNumber},
@@ -83,7 +83,7 @@ class RoomsRepository {
       );
       if (result > 0) {
         unawaited(
-          AutoBackupManager.instance.onDataChange(
+          BackupChangeNotifier.instance.notify(
             'rooms',
             'UPDATE',
             recordData: {'id': id},
@@ -127,7 +127,7 @@ class RoomsRepository {
       );
       if (result > 0 && emitPostCommitEffects) {
         unawaited(
-          AutoBackupManager.instance.onDataChange(
+          BackupChangeNotifier.instance.notify(
             'rooms',
             'UPDATE',
             recordData: {'room_number': roomNumber},
@@ -166,7 +166,7 @@ class RoomsRepository {
       final result = await dao.softDelete(roomNumber);
       if (result > 0) {
         unawaited(
-          AutoBackupManager.instance.onDataChange(
+          BackupChangeNotifier.instance.notify(
             'rooms',
             'DELETE',
             recordData: {'room_number': roomNumber},

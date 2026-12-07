@@ -7,18 +7,20 @@ import 'package:uuid/uuid.dart';
 
 import '../adapters/adapter_registry.dart';
 import '../appwrite_logger.dart';
-import '../appwrite_sync_manager.dart';
+import '../sync/device_identity.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 part 'outbox_dao.g.dart';
+part 'outbox_dao_actions.dart';
 
 const _uuid = Uuid();
 
 @DriftAccessor(tables: [Outbox])
-class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
+class OutboxDao extends DatabaseAccessor<AppDatabase>
+    with _$OutboxDaoMixin, OutboxDaoActions {
   OutboxDao(super.db, [AdapterRegistry? a])
     : adapters = a ?? AdapterRegistry.instance;
 
@@ -1337,7 +1339,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     final tableName = _entityTableMap[entity];
     if (tableName == null) return;
 
-    final deviceId = AppwriteSyncManager.currentDeviceIdStatic;
+    final deviceId = DeviceIdentity.instance.currentDeviceId;
     if (deviceId == null || deviceId.isEmpty) return;
 
     try {

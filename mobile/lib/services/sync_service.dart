@@ -22,9 +22,11 @@ import 'sync_mutex.dart';
 import 'sync_performance_optimizer.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
+part 'sync_service_actions.dart';
+
 enum SyncStatus { idle, pushing, pulling, error }
 
-class SyncService {
+class SyncService with SyncServiceCoreActions {
   SyncService(this.db)
     : roomsDao = RoomsDao(db, OutboxDao(db)),
       bookingsDao = BookingsDao(db, OutboxDao(db)),
