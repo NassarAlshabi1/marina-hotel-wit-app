@@ -324,6 +324,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
           'سيتم رفع ${_selected.length} جدولاً ($totalRows صفاً) إلى قاعدة '
           'D1 المحددة. ${_overwriteOnConflict ? 'عند تعارض المفتاح الفريد (سجل مشابه موجود مسبقاً) ستتم الكتابة فوق السجل القديم بأحدث القيم من هذا الجهاز.' : 'سيتم تجاهل الصفوف الموجودة مسبقاً عند تعارض المفتاح الفريد؛ لن تُحدّث أو تُستبدل.'}\n\n'
           '• لا يُحذف أي سجل موجود في D1 (لا حذف، فقط إضافة${_overwriteOnConflict ? ' أو تحديث المتطابق' : ''}).\n'
+          '• تُرفع الجداول أبأً قبل أبناءها وفق المفاتيح الأجنبية (D1 يفرضها ولا يمكن إيقافها) — يُنصح باختيار كل الجداول المتزامنة معاً حتى توجد صفوف الأب عند رفع الأبناء.\n'
           '• لا يتم اختراع employee_uuid أو إعادة ربط سجل بموظف بالتخمين.\n'
           '• قد تظهر تحذيرات للسجلات التاريخية التي تحتاج مراجعة.',
         ),
@@ -366,10 +367,13 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
           rowCount: table.rowCount,
           createSqlList: table.createSqlList,
           readChunk: (limit, offset) async {
+            // ORDER BY rowid يثبّت ترتيب الصفوف بين دفعات LIMIT/OFFSET —
+            // بدون ترتيب صريح قد يعيد SQLite الصفوف بترتيب غير مضمون بين
+            // الاستعلامات فتتكرر صفوف أو تُتخطى في الترقيم الصفحي.
             final rows = await db
                 .customSelect(
-                  'SELECT * FROM "${table.name.replaceAll('"', '""')}" $uploadWhere '
-                  'LIMIT ? OFFSET ?',
+                  'SELECT * FROM "${table.name.replaceAll('"', '""')}" '
+                  '$uploadWhere ORDER BY rowid LIMIT ? OFFSET ?',
                   variables: [
                     Variable.withInt(limit),
                     Variable.withInt(offset),

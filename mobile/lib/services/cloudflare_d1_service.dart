@@ -310,6 +310,88 @@ class CloudflareD1Service {
   //  الرفع
   // ════════════════════════════════════════════════════════════════
 
+  /// براغما تأجيل المفاتيح الأجنبية — مسبوقة لكل دفعة بيانات. مسموح في D1
+  /// (بعكس foreign_keys=OFF الممنوع) ويُعاد ضبطه تلقائياً بعد كل معاملة.
+  static const String _deferFkPragma = 'PRAGMA defer_foreign_keys = on';
+
+  /// مساحة البراغما في النداء: نصها + الفاصل ";\n".
+  static const int _deferFkPragmaChars = _deferFkPragma.length + 2;
+
+  /// مرجع مركّب لالتقاط `REFERENCES <table>` من DDL الجداول المحلية.
+  static final RegExp _fkReferencesRegExp = RegExp(
+    r'\bREFERENCES\s+"?([A-Za-z_][A-Za-z0-9_]*)"?',
+    caseSensitive: false,
+  );
+
+  /// ترتيب الجداول «الأب قبل الابن» وفق قيود المفاتيح الأجنبية في DDL
+  /// المحلي (REFERENCES).
+  ///
+  /// D1 يفرض المفاتيح الأجنبية ولا يدعم `PRAGMA foreign_keys = OFF` (يوفر
+  /// فقط `PRAGMA defer_foreign_keys` المؤجّل لنهاية المعاملة). لذا كان رفع
+  /// الجداول بالترتيب الأبجدي يفشل في الجداول الابنة — مثلاً
+  /// booking_price_adjustments وbooking_nights وbooking_notes قبل bookings،
+  /// وbookings قبل rooms — بخطأ `FOREIGN KEY constraint failed` فلا تُرفع
+  /// بياناتها إطلاقاً. هنا نضمن أن أي جدول مرجَع (أب) داخل المجموعة يُرفع
+  /// قبل جداوله المرجِعة (أبنائه)، مع الحفاظ على الترتيب الأبجدي بين
+  /// الجداول المستقلة لثبات السلوك، والآباء خارج المجموعة المحددة لا
+  /// يؤثرون على الترتيب (يفترض وجودهم مسبقاً في D1). الدورات تُكسر
+  /// بترتيب الإدخال.
+  static List<CloudflareD1SourceTable> orderForForeignKeyConstraints(
+    List<CloudflareD1SourceTable> tables,
+  ) {
+    if (tables.length <= 1) return List.of(tables);
+
+    final byName = <String, CloudflareD1SourceTable>{
+      for (final t in tables) t.name: t,
+    };
+    final names = byName.keys.toSet();
+    // child → مجموعة الآباء داخل المجموعة نفسها فقط.
+    final parentsOf = <String, Set<String>>{};
+    for (final t in tables) {
+      final self = t.name.toLowerCase();
+      final parents = <String>{};
+      for (final sql in t.createSqlList) {
+        for (final m in _fkReferencesRegExp.allMatches(sql)) {
+          final parent = m.group(1)!.toLowerCase();
+          if (parent != self && names.contains(parent)) {
+            parents.add(parent);
+          }
+        }
+      }
+      parentsOf[t.name] = parents;
+    }
+
+    // Kahn: نأخذ في كل دورة كل الجداول الجاهزة (كل آبائها صدرت) مرتبة
+    // أبجدياً، فيضمن الترتيب المستقر بين المستويات المستقلة.
+    final ordered = <CloudflareD1SourceTable>[];
+    final emitted = <String>{};
+    var pending = names.toSet();
+    while (pending.isNotEmpty) {
+      final ready = pending
+          .where(
+            (name) => parentsOf[name]!.every(emitted.contains),
+          )
+          .toList()
+        ..sort();
+      if (ready.isEmpty) {
+        // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
+        final cycleBreak = pending.toList()..sort();
+        for (final name in cycleBreak) {
+          ordered.add(byName[name]!);
+          emitted.add(name);
+        }
+        pending = const <String>{};
+        break;
+      }
+      for (final name in ready) {
+        ordered.add(byName[name]!);
+        emitted.add(name);
+        pending.remove(name);
+      }
+    }
+    return ordered;
+  }
+
   /// رفع الجداول المحددة إلى D1 (مخطط + بيانات):
   /// - [overwrite] == false (الافتراضي): ON CONFLICT DO NOTHING — التعارضات
   ///   مع المفاتيح الفريدة تتخطى السجل الموجود ولا تستبدله.
@@ -357,11 +439,14 @@ class CloudflareD1Service {
       di = end;
     }
 
-    // 2) بيانات الجداول.
-    final totalTables = tables.length;
+    // 2) بيانات الجداول — بترتيب «الأب قبل الابن» وفق المفاتيح الأجنبية
+    //    (انظر orderForForeignKeyConstraints أعلاه: بدون هذا الترتيب تفشل
+    //    الجداول الابنة على D1 بـ FOREIGN KEY constraint failed).
+    final uploadOrder = orderForForeignKeyConstraints(tables);
+    final totalTables = uploadOrder.length;
     for (var ti = 0; ti < totalTables; ti++) {
       if (_cancelled) break;
-      final t = tables[ti];
+      final t = uploadOrder[ti];
       onProgress?.call(
         CloudflareD1Progress(
           stage: 'نقل المخطط والبيانات',
@@ -468,7 +553,11 @@ class CloudflareD1Service {
           var bi = 0;
           while (bi < statements.length) {
             if (_cancelled || firstBatchError != null) break;
-            final end = _batchEnd(statements, bi);
+            final end = _batchEnd(
+              statements,
+              bi,
+              reservedChars: _deferFkPragmaChars,
+            );
             final batch = statements.sublist(bi, end);
             final batchRows = end - bi;
             // ضغط خلفي: لا نبني الدفعة التالية قبل توفّر خانة في النافذة،
@@ -476,7 +565,14 @@ class CloudflareD1Service {
             await awaitSlot();
             inFlight.add(() async {
               try {
-                await executeStatements(batch);
+                // D1 يفرض المفاتيح الأجنبية ولا يدعم إيقافها؛ تأجيل التحقق
+                // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
+                // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
+                // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
+                await executeStatements(<String>[
+                  _deferFkPragma,
+                  ...batch,
+                ]);
               } catch (e) {
                 // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
                 // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
@@ -564,8 +660,15 @@ class CloudflareD1Service {
   /// نهاية الدفعة بدءاً من [start]: حد العدد (_statementBatch) أو حد
   /// الحجم (_maxBatchChars) — أيهما أسبق. يضمن دفعة واحدة على الأقل
   /// للعبارة الأعرض من السقف (لا يمكن تقسيم عبارة واحدة).
-  static int _batchEnd(List<String> statements, int start) {
-    var chars = 0;
+  /// [reservedChars] مساحة محجوزة لاحقاً في النداء (مثل براغما تأجيل
+  /// المفاتيح الأجنبية المسبوقة لكل دفعة بيانات) — تُحسب من السقف منذ
+  /// البداية حتى يبقى النداء المجمع تحت _maxBatchChars فعلياً.
+  static int _batchEnd(
+    List<String> statements,
+    int start, {
+    int reservedChars = 0,
+  }) {
+    var chars = reservedChars;
     var end = start;
     while (end < statements.length && end - start < _statementBatch) {
       chars += statements[end].length + 2; // + الفاصل ";\n"

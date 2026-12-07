@@ -342,9 +342,12 @@ void main() {
     );
 
     expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    final insert = requests.singleWhere(
-      (sql) => sql.startsWith('INSERT INTO "sync_state"'),
-    );
+    // دفعات البيانات مسبوقة ببراغما defer_foreign_keys — البحث على مستوى
+    // العبارة داخل النداء لا على مستوى النداء كله.
+    final insert = requests
+        .expand((sql) => sql.split(';\n'))
+        .map((s) => s.trim())
+        .singleWhere((sql) => sql.startsWith('INSERT INTO "sync_state"'));
     expect(insert, contains('("id","version") VALUES (1,4)'));
     expect(insert, endsWith('ON CONFLICT DO NOTHING'));
   });
