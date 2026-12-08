@@ -89,8 +89,14 @@ class BookingDerivedRefreshParityTest {
         blacklistEntriesDao = db.blacklistEntriesDao()
     )
 
+    private fun enhancedCalculation() = EnhancedBookingCalculationService(
+        db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
+        db.paymentsDao(), db.bookingPriceAdjustmentsDao()
+    )
+
     private fun derivedRefresh() = BookingDerivedRefreshService(
-        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao()
+        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+        enhancedCalculation()
     )
 
     private fun preferences(): SyncPreferences {

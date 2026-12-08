@@ -1399,7 +1399,10 @@ class SyncIngestorRegistryTest {
     }
 
     private fun derivedRefresh() = com.marina.marina.data.repository.BookingDerivedRefreshService(
-        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao()
+        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+        com.marina.marina.data.repository.EnhancedBookingCalculationService(
+            db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao()
+        )
     )
 
     private fun editTestBookingsRepository() = com.marina.marina.data.repository.BookingsRepositoryImpl(

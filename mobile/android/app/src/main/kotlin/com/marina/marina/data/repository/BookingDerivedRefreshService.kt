@@ -52,7 +52,8 @@ class BookingDerivedRefreshService @Inject constructor(
     private val bookingsDao: BookingsDao,
     private val roomsDao: RoomsDao,
     private val paymentsDao: PaymentsDao,
-    private val nightsDao: BookingNightsDao
+    private val nightsDao: BookingNightsDao,
+    private val enhancedCalculation: EnhancedBookingCalculationService
 ) {
 
     /**
@@ -130,6 +131,9 @@ class BookingDerivedRefreshService @Inject constructor(
     suspend fun refreshForBookingId(id: Long): Boolean {
         val booking = bookingsDao.getById(id)?.toDomain() ?: return false
         val moment = System.currentTimeMillis()
+        // مسار التعديل المحلي الصريح يعيد الحساب كاملاً (عقد Dart في تدفق
+        // تعديل الحجز: تغيير التواريخ/الغرفة تسعيرٌ جديد) — منطق الليالي
+        // المجمدة (P0-3) يخص مسار السحب في refreshAllActiveBookings حصراً.
         db.withTransaction { refreshInTransaction(booking, moment) }
         return true
     }
@@ -169,6 +173,17 @@ class BookingDerivedRefreshService @Inject constructor(
                 "حجز مكتمل ${booking.localUuid} بلا ليالٍ محلية: " +
                     "تقدير المستحق مؤقتاً بسعر الغرفة الحالي"
             )
+        }
+
+        // ✅ P0-3 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.3): حجز مجمّد بليالٍ
+        // مخزنة — الإجمالي يُعاد بناؤه من الليالي المخزنة فقط عبر
+        // EnhancedBookingCalculationService.refreshCompletedStay: لياليه
+        // مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي (نظير
+        // `_refreshCompletedStay` في Dart)، وعدد الليالي يبقى المخزن.
+        if (frozen && nights.isNotEmpty() &&
+            enhancedCalculation.refreshCompletedStay(booking, moment)
+        ) {
+            return
         }
 
         val checkin = HotelTimeEngine.parseDate(booking.checkinDate)

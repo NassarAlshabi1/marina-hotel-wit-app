@@ -28,8 +28,15 @@ object PushWireContract {
      *  • idempotencyKey احتياطي: entity_op_localUuid.
      */
     fun buildOperation(row: OutboxEntity, deviceId: String): WorkerPushOperation {
-        val data = normalizeForWire(decodePayload(row.payload)).toMutableMap()
         val entity = canonicalEntity(row.entity)
+        // ✅ P0-1 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.1): الحقول المحسوبة
+        // للحجز لا تُرفع إلى D1 — تُحذف من الحمولة بعد تطبيع السلك وقبل بناء
+        // العملية (نظير stripComputedFields في Flutter قبل Appwrite push).
+        val data = normalizeForWire(decodePayload(row.payload))
+            .let { payload ->
+                if (entity == "bookings") com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload) else payload
+            }
+            .toMutableMap()
         val operation = mapOperation(row.op)
         val localUuid = data["local_uuid"]?.toString()?.takeIf { it.isNotBlank() } ?: row.localUuid
         data["local_uuid"] = localUuid

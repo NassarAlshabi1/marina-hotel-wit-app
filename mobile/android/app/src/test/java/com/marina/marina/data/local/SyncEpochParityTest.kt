@@ -13,6 +13,7 @@ import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.BookingsRepositoryImpl
+import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.RoomsRepositoryImpl
 import com.marina.marina.data.repository.SyncIngestorRegistry
@@ -105,7 +106,8 @@ class SyncEpochParityTest {
     )
 
     private fun derivedRefresh() = BookingDerivedRefreshService(
-        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao()
+        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+        EnhancedBookingCalculationService(db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao())
     )
 
     private fun outboxRepository(): OutboxRepository {

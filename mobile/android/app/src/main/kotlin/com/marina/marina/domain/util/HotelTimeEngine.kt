@@ -385,6 +385,69 @@ object HotelTimeEngine {
         return "$key ${formatDisplay(time).substringAfter(' ')}"
     }
 
+    // -------------------------------------------------------------------------
+    // الحقول المحسوبة للحجز — نظير `bookingComputedFields` في
+    // `hotel_time_engine.dart` (l.427-457): 12 حقلاً تُشتق محلياً ولا تُرفع
+    // إلى Cloudflare D1، حتى لا تتنافس القيم المحسوبة على كل جهاز مع قرار
+    // LWW على الخادم وتُدخل تبايناً بين الأجهزة. تُستخدم في:
+    //  • Cloudflare Delta Sync: حذفها من حمولة الدفع (PushWireContract).
+    //  • المحرك الموحد عند إعادة الاشتقاق: تجاهلها.
+    // -------------------------------------------------------------------------
+
+    /** الحقول المحسوبة التي يجب عدم مزامنتها إلى Cloudflare D1. */
+    val bookingComputedFields: Set<String> = setOf(
+        "calculatedNights",
+        "totalNightsCached",
+        "stayDurationIso",
+        "lastNightEpoch",
+        "isOverdue",
+        "needsCheckoutReview",
+        "totalDueCached",
+        "totalPaidCached",
+        "remainingBalanceCached",
+        "isFullyPaid",
+        "hotelDayCheckin",
+        "hotelDayCheckout"
+    )
+
+    /** فحص هل حقل معين هو حقل محسوب لا يُرفع. */
+    fun isBookingComputedField(fieldName: String): Boolean =
+        fieldName in bookingComputedFields
+
+    /**
+     * تصفية بيانات الحجز من الحقول المحسوبة قبل الرفع — تزيل التمثيلين
+     * camelCase (أسماء Dart المرجعية) وsnake_case (أسماء أعمدة السلك بعد
+     * تطبيع PushWireContract للحمولة).
+     */
+    fun stripComputedFields(payload: Map<String, Any>): Map<String, Any> {
+        val hasComputed = payload.keys.any { key ->
+            key in bookingComputedFields || key in BOOKING_COMPUTED_WIRE_NAMES
+        }
+        if (!hasComputed) return payload
+        val result = payload.toMutableMap()
+        bookingComputedFields.forEach { computed ->
+            result.remove(computed)
+            result.remove(computedBookingWireName(computed))
+        }
+        return result
+    }
+
+    /**
+     * اسم العمود على السلك لكل حقل محسوب — نفس قاعدة camelCase → snake_case
+     * في PushWireContract.toSnakeCase (الحد بين صغير/رقم وكبير فقط)؛ تنفيذ
+     * محلي لأن طبقة domain لا تستورد data.
+     */
+    private fun computedBookingWireName(field: String): String = buildString {
+        field.forEachIndexed { index, ch ->
+            val prev = if (index > 0) field[index - 1] else null
+            if (ch.isUpperCase() && prev != null && (prev.isLowerCase() || prev.isDigit())) append('_')
+            append(ch.lowercaseChar())
+        }
+    }
+
+    private val BOOKING_COMPUTED_WIRE_NAMES: Set<String> =
+        bookingComputedFields.map { computedBookingWireName(it) }.toSet()
+
     private val LEGACY_DATE_PATTERNS = listOf(
         "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
         "dd/MM/yyyy HH:mm", "dd/MM/yyyy"

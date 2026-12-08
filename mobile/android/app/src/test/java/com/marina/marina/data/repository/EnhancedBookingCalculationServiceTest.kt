@@ -1,0 +1,272 @@
+package com.marina.marina.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.data.local.entity.BookingEntity
+import com.marina.marina.data.local.entity.BookingNightEntity
+import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
+import com.marina.marina.data.local.entity.PaymentEntity
+import com.marina.marina.data.local.entity.RoomEntity
+import com.marina.marina.data.mapper.toDomain
+import com.marina.marina.domain.model.BookingCalculationResult
+import com.marina.marina.domain.model.FinancialSummary
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * P0-2 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.2): عقد المحرك الموحد —
+ * التفكيك الليلي، الملخص المالي، الخصومات والتعديلات، إعادة الحساب بعد
+ * السحب، وتجميد الإقامة المكتملة.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class EnhancedBookingCalculationServiceTest {
+
+    private lateinit var db: AppDatabase
+    private lateinit var service: EnhancedBookingCalculationService
+
+    @Before
+    fun openInMemoryDatabase() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        service = EnhancedBookingCalculationService(
+            bookingsDao = db.bookingsDao(),
+            nightsDao = db.bookingNightsDao(),
+            roomsDao = db.roomsDao(),
+            paymentsDao = db.paymentsDao(),
+            bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao()
+        )
+    }
+
+    @After
+    fun closeDatabase() {
+        db.close()
+    }
+
+    private suspend fun seedRoom(price: Double): Long = db.roomsDao().insert(
+        RoomEntity(roomNumber = "101", type = "single", price = price, status = "محجوزة", localUuid = "room-calc")
+    )
+
+    private suspend fun seedBooking(
+        localUuid: String = "calc-b1",
+        checkin: String = "2026-01-01T14:01:00",
+        actualCheckout: String? = null,
+        status: String = "نشط",
+        discount: Double = 0.0,
+        discountType: String = "per_night",
+        calculatedNights: Int = 2
+    ): Long = db.bookingsDao().insert(
+        BookingEntity(
+            roomNumber = "101", guestName = "ضيف", guestPhone = "", guestNationality = "يمني",
+            checkinDate = checkin, checkoutDate = "2026-01-03T14:01:00",
+            actualCheckout = actualCheckout, status = status, localUuid = localUuid,
+            discount = discount, discountType = discountType,
+            calculatedNights = calculatedNights, expectedNights = 2
+        )
+    )
+
+    /** دفتر ليالٍ مخزنة لليلة واحدة بسعر نهائي 90 (أساس 100 وخصم 10). */
+    private suspend fun seedStoredNight(bookingId: Long, uuid: String = "night-1") = db.bookingNightsDao().insert(
+        BookingNightEntity(
+            bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
+            nightStart = "2026-01-01 14:01:00", nightEnd = "2026-01-02 14:00:59",
+            nightlyRate = 100.0, baseRate = 100.0, adjustment = -10.0, finalRate = 90.0,
+            sequence = 1, localUuid = uuid, bookingUuidCache = "calc-b1"
+        )
+    )
+
+    @Test
+    fun synthesizedBreakdownPricesNightsFromRoomRate() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00")
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertEquals(2, result.breakdown.size)
+        assertTrue(result.breakdown.all { it.baseRate == 100.0 && it.finalRate == 100.0 })
+        assertEquals(200.0, result.financialSummary.totalDue, 0.001)
+        assertEquals(0.0, result.financialSummary.totalPaid, 0.001)
+        assertEquals(200.0, result.financialSummary.remainingBalance, 0.001)
+        assertFalse(result.financialSummary.isFullyPaid)
+        assertEquals("2026-01-01", result.hotelDayCheckin)
+        assertTrue(result.stayDurationIso.contains("/"))
+    }
+
+    @Test
+    fun perNightDiscountAppliesWithNullStartDateToAllNights() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(
+            discount = 30.0, discountType = "per_night",
+            actualCheckout = "2026-01-02T14:00:59", calculatedNights = 1
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        // ليلة واحدة، بلا تاريخ بداية خصم ⇒ الخصم على كل الليالي (عقد
+        // countNightsWithDiscount): التعديل -30 والنهاية 70.
+        assertEquals(1, result.breakdown.size)
+        assertEquals(-30.0, result.breakdown[0].adjustmentAmount, 0.001)
+        assertEquals(70.0, result.breakdown[0].finalRate, 0.001)
+        assertEquals(-30.0, result.financialSummary.totalAdjustments, 0.001)
+        assertEquals(70.0, result.financialSummary.totalDue, 0.001)
+    }
+
+    @Test
+    fun bookingPriceAdjustmentPerNightAppliesToItsRange() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
+        // عمود الربط الذي يقرؤه getActiveByBooking هو booking_uuid (المفتاح
+        // العالمي للحجز — يملؤه upsertAdjustment منذ إصلاح P1-5).
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
+                effectiveHotelDay = "2026-01-01", endHotelDay = null,
+                adjustmentMode = "per_night", localUuid = "adj-per-1"
+            )
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        // ليلة واحدة فقط في نطاق التعديل (effective بدون نهاية).
+        val first = result.breakdown.first { it.hotelDayKey == "2026-01-01" }
+        assertEquals(20.0, first.adjustmentAmount, 0.001)
+        assertEquals(120.0, first.finalRate, 0.001)
+        assertEquals(100.0, result.breakdown.first { it.hotelDayKey == "2026-01-02" }.finalRate, 0.001)
+        assertEquals(1, first.appliedAdjustments.size)
+    }
+
+    @Test
+    fun totalModeAdjustmentIsProratedWithRemainderOnLastNight() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50.0,
+                effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-02",
+                adjustmentMode = "total", localUuid = "adj-total-1"
+            )
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        // 50 موزعة على ليلتين: 25 + 25 (الحصّة الأخيرة تستوعب الكسر).
+        assertEquals(50.0, result.breakdown.sumOf { it.adjustmentAmount }, 0.001)
+        assertEquals(250.0, result.financialSummary.totalDue, 0.001)
+    }
+
+    @Test
+    fun storedNightLedgerWinsOverRoomRate() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        seedStoredNight(bookingId)
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertEquals(1, result.breakdown.size)
+        assertEquals(100.0, result.breakdown[0].baseRate, 0.001)
+        assertEquals(-10.0, result.breakdown[0].adjustmentAmount, 0.001)
+        assertEquals(90.0, result.breakdown[0].finalRate, 0.001)
+        assertEquals(90.0, result.financialSummary.totalDue, 0.001)
+    }
+
+    @Test
+    fun financialSummaryExcludesVoidedAndPendingPayments() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        seedStoredNight(bookingId)
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 40.0, paymentDate = "2026-01-01",
+                paymentMethod = "cash", revenueType = "room", localUuid = "pay-ok"
+            )
+        )
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 60.0, paymentDate = "2026-01-01",
+                paymentMethod = "cash", revenueType = "room", localUuid = "pay-voided", isVoided = true
+            )
+        )
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 25.0, paymentDate = "2026-01-01",
+                paymentMethod = "cash", revenueType = "room", localUuid = "pay-pending", isPendingBalance = true
+            )
+        )
+        val summary = service.buildFinancialSummary(
+            db.bookingsDao().getById(bookingId)!!.toDomain(),
+            service.buildNightlyBreakdown(db.bookingsDao().getById(bookingId)!!.toDomain()),
+            db.paymentsDao().getByBookingOnce(bookingId).map { it.toDomain() }
+        )
+        assertEquals(40.0, summary.totalPaid, 0.001)
+        assertEquals(50.0, summary.remainingBalance, 0.001)
+        assertFalse(summary.isFullyPaid)
+    }
+
+    @Test
+    fun overpaymentKeepsNegativeBalanceAndFullyPaid() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        seedStoredNight(bookingId)
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 120.0, paymentDate = "2026-01-01",
+                paymentMethod = "cash", revenueType = "room", localUuid = "pay-over"
+            )
+        )
+        val summary = service.buildFinancialSummary(
+            db.bookingsDao().getById(bookingId)!!.toDomain(),
+            service.buildNightlyBreakdown(db.bookingsDao().getById(bookingId)!!.toDomain()),
+            db.paymentsDao().getByBookingOnce(bookingId).map { it.toDomain() }
+        )
+        assertEquals(-30.0, summary.remainingBalance, 0.001)
+        assertTrue(summary.isFullyPaid)
+    }
+
+    @Test
+    fun recalculateAfterSyncWritesStoredCache() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        seedStoredNight(bookingId)
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 90.0, paymentDate = "2026-01-01",
+                paymentMethod = "cash", revenueType = "room", localUuid = "calc-pay-90"
+            )
+        )
+        assertTrue(service.recalculateAfterSync(bookingId))
+        val refreshed = db.bookingsDao().getById(bookingId)!!
+        assertEquals(1, refreshed.calculatedNights)
+        assertEquals(90.0, refreshed.totalDueCached, 0.001)
+        assertEquals(90.0, refreshed.totalPaidCached, 0.001)
+        assertEquals(0.0, refreshed.remainingBalanceCached, 0.001)
+        assertTrue(refreshed.isFullyPaid)
+    }
+
+    @Test
+    fun refreshCompletedStayNeverRepricesFromCurrentRoomRate() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(
+            actualCheckout = "2026-01-02T14:00:59", status = "مكتمل", calculatedNights = 1
+        )
+        seedStoredNight(bookingId)
+        // سعر الغرفة يتغير بعد انتهاء الإقامة — الليالي المخزنة مجمدة.
+        val room = db.roomsDao().getByNumber("101")!!
+        db.roomsDao().update(room.copy(price = 500.0))
+
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        assertTrue(service.refreshCompletedStay(booking))
+        val refreshed = db.bookingsDao().getById(bookingId)!!
+        assertEquals(90.0, refreshed.totalDueCached, 0.001)
+        assertEquals(1, refreshed.calculatedNights)
+    }
+
+    @Test
+    fun refreshCompletedStayWithoutNightsReportsNotRebuilt() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59", status = "مكتمل")
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        assertFalse(service.refreshCompletedStay(booking))
+    }
+}

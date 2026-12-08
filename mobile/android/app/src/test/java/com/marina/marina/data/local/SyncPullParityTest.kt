@@ -9,6 +9,7 @@ import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPullResponse
 import com.marina.marina.data.repository.BookingDerivedRefreshService
+import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.data.repository.SyncManager
@@ -160,7 +161,10 @@ class SyncPullParityTest {
         return SyncManager(
             OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined),
-            BookingDerivedRefreshService(db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao())
+            BookingDerivedRefreshService(
+                db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+                EnhancedBookingCalculationService(db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao())
+            )
         )
     }
 

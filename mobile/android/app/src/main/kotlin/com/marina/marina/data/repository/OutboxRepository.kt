@@ -12,6 +12,8 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPushResult
+import com.marina.marina.data.sync.ReconciliationAction
+import com.marina.marina.data.sync.SyncReconciliation
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,6 +51,12 @@ class OutboxRepository @Inject constructor(
         // Explicit validation_error/conflict responses still require manual review.
         internal fun retryLimitReached(entity: String, attempts: Int): Boolean =
             entity != "salary_withdrawals" && attempts >= MAX_ATTEMPTS_BEFORE_BACKOFF
+
+        /**
+         * سقف مرات إعادة الإرسال بعد تسوية LOCAL_ADOPT لصف واحد — بعده يصبح
+         * القرار MANUAL نهائياً (حارس حلقة الرفض/التسوية، P0.5).
+         */
+        internal const val MAX_RECONCILIATION_BUMPS = 3
     }
 
     private val gson = Gson()
@@ -183,7 +191,15 @@ class OutboxRepository @Inject constructor(
                                 // be outside that page, and retrying it can create an
                                 // unbounded rejection/reconciliation loop on small devices.
                                 val errorText = "${opResult.status}: ${opResult.error ?: "rejected"}"
-                                recordConflict(row, opResult.status ?: "rejected", errorText)
+                                // ✅ P0.5 (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD):
+                                // تسوية الرفض الدائم (LOCAL_ADOPT/SERVER_ADOPT/MANUAL)
+                                // بحارس حدّي يمنع الحلقة: بعد 3 محاولات bump يصبح
+                                // القرار MANUAL نهائياً — وفشل جلب النسخة الخادمية
+                                // يعني MANUAL (السلوك السابق) كما هو.
+                                val reconciled = reconcilePermanentRejection(row, deviceId, errorText)
+                                if (!reconciled) {
+                                    recordConflict(row, opResult.status ?: "rejected", errorText)
+                                }
                                 outboxDao.markFailedPrimary(row.id, errorText)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                             }
@@ -252,6 +268,74 @@ class OutboxRepository @Inject constructor(
     private fun isPermanentRejection(result: WorkerPushResult): Boolean {
         return result.success != true &&
             (result.status == "validation_error" || result.status == "conflict")
+    }
+
+    /**
+     * ✅ P0.5 — تسوية الرفض الدائم (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD:
+     * Reconciliation LOCAL_ADOPT/SERVER_ADOPT/MANUAL عند الرفض الدائم).
+     *
+     * تُجلب النسخة الخادمية للصف بمعرّفه (لا صفحة عامة)، ثم تُقارن طوابع LWW
+     * مع الحمولة المحلية:
+     *  • LOCAL_ADOPT (المحلي أحدث): bump vector_clock ثم إعادة إرسال كصف
+     *    جديد بمفتاح idempotency طازج — والحارس [MAX_RECONCILIATION_BUMPS]
+     *    يحصر عدد مرات الرفع بعد التسوية فلا حلقة رفض/تسوية لا نهائية.
+     *  • SERVER_ADOPT (الخادم أحدث): تُستوعب النسخة الخادمية محلياً عبر
+     *    ingestor (نفس مسار السحب: ترجمة FK + LWW + حجر).
+     *  • MANUAL (تعارض متزامن، بيانات ناقصة، أو فشل جلب النسخة الخادمية):
+     *    يعود القرار للمُستدعِي فيسجل sync_conflicts — السلوك السابق.
+     *
+     * @return true إذا حُسم الصف بالتسوية (لا تعارض يدوي يُسجَّل).
+     */
+    private suspend fun reconcilePermanentRejection(
+        row: OutboxEntity,
+        deviceId: String,
+        errorText: String
+    ): Boolean {
+        val local = runCatching { PushWireContract.decodePayload(row.payload) }.getOrNull() ?: return false
+        if (SyncReconciliation.reconciliationBumps(local["vector_clock"] as? String) >= MAX_RECONCILIATION_BUMPS) {
+            return false
+        }
+
+        val serverRow = runCatching {
+            syncService.fetchServerRecord(row.entity, row.localUuid).getOrNull()
+        }.getOrNull() ?: return false
+
+        return when (
+            SyncReconciliation.decide(
+                localLastModifiedSec = (local["last_modified"] as? Number)?.toLong(),
+                localVersion = (local["version"] as? Number)?.toInt(),
+                remoteLastModifiedSec = (serverRow["last_modified"] as? Number)?.toLong(),
+                remoteVersion = (serverRow["version"] as? Number)?.toInt(),
+                localVectorClock = local["vector_clock"] as? String,
+                remoteVectorClock = serverRow["vector_clock"] as? String
+            )
+        ) {
+            ReconciliationAction.LOCAL_ADOPT -> {
+                val payload = local.toMutableMap()
+                payload["vector_clock"] = SyncReconciliation.bumpVectorClock(
+                    local["vector_clock"] as? String,
+                    deviceId
+                )
+                enqueue(entity = row.entity, op = "update", localUuid = row.localUuid, payload = payload)
+                Log.i(
+                    "OutboxRepository",
+                    "تسوية LOCAL_ADOPT: أُعيد إرسال ${row.entity}/${row.localUuid} بعد رفض دائم ($errorText)"
+                )
+                true
+            }
+            ReconciliationAction.SERVER_ADOPT -> {
+                val adopted = runCatching { syncIngestorRegistry.ingest(serverRow) }
+                    .getOrDefault(false)
+                if (adopted) {
+                    Log.i(
+                        "OutboxRepository",
+                        "تسوية SERVER_ADOPT: أُعتمدت النسخة الخادمية لـ${row.entity}/${row.localUuid}"
+                    )
+                }
+                adopted
+            }
+            ReconciliationAction.MANUAL -> false
+        }
     }
 
     /**

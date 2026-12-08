@@ -318,7 +318,8 @@ class RepositoryEpochParityTest {
     @Test
     fun paymentsInsertVoidAndSoftDeleteStampSecondsWhilePaymentDateStaysMillis() = runBlocking {
         val derivedRefresh = BookingDerivedRefreshService(
-            db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao()
+            db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+            EnhancedBookingCalculationService(db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao())
         )
         val bookings = BookingsRepositoryImpl(db, db.bookingsDao(), outbox, derivedRefresh)
         // softDelete ⇒ void مقيّد بالدور: جلسة مدير فعّالة حتى لا يرفضها الحارس.
