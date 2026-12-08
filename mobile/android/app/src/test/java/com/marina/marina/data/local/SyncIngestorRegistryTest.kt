@@ -1425,8 +1425,12 @@ class SyncIngestorRegistryTest {
         val operations = db.outboxDao().getPendingPrimary().first().filter { it.entity == entity && it.localUuid == uuid }
         assertEquals(1, operations.count { it.op == "insert" })
         // Employee-expense writes may also enqueue a partial withdrawal_uuid
-        // backfill. Count only business updates carrying the amount field.
-        assertEquals(updates, operations.count { it.op == "update" && it.payload.contains("\"amount\"") })
+        // backfill. Count only full expense updates; other entities have no
+        // such partial update path and retain the original operation count.
+        val businessUpdates = operations.count {
+            it.op == "update" && (entity != "expenses" || it.payload.contains("\"amount\""))
+        }
+        assertEquals(updates, businessUpdates)
         assertEquals(operations.size, operations.map { it.idempotencyKey }.toSet().size)
     }
 
@@ -1718,7 +1722,8 @@ class SyncIngestorRegistryTest {
         assertEquals(1, db.salaryWithdrawalsDao().getByExpenseUuid(after.localUuid).size)
         val rows = db.outboxDao().getPendingPrimary().first().filter { it.entity == "expenses" }
         assertTrue(rows.isNotEmpty())
-        val fullExpenseWrites = rows.filter { it.payload.contains("\"expense_type\"") }
+        // Domain-object payloads retain Gson's camelCase keys until the wire adapter.
+        val fullExpenseWrites = rows.filter { it.payload.contains("\"expenseType\"") }
         assertTrue(fullExpenseWrites.isNotEmpty())
         fullExpenseWrites.forEach {
             assertEquals("salary_installment", PushWireContract.buildOperation(it, "device-A").data["expense_kind"])
