@@ -38,8 +38,7 @@ class ExpensesRepositoryImpl @Inject constructor(
         val prepared = linkedExpense.copy(
             localUuid = linkedExpense.localUuid.ifBlank { UUID.randomUUID().toString() },
             date = linkedExpense.date.ifBlank { HotelTimeEngine.formatIso(nowMillis) },
-            hotelDayKey = linkedExpense.hotelDayKey ?: HotelTimeEngine.computeHotelDayKey(linkedExpense.date).orNull()
-                ?: HotelTimeEngine.currentHotelDayKey(),
+            hotelDayKey = linkedExpense.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
             createdAt = if (linkedExpense.createdAt == 0L) now else linkedExpense.createdAt,
             updatedAt = now
         )
@@ -94,14 +93,12 @@ class ExpensesRepositoryImpl @Inject constructor(
     private suspend fun saveMirror(expense: Expense, allowCreate: Boolean, previousEmployeeUuid: String? = null) {
         if (!isEmployeeExpense(expense) || expense.relatedId == null) return
         withdrawals.saveFromExpense(
-                expenseId = expense.id, employeeId = expense.relatedId,
-                employeeUuid = expense.employeeUuid, employeeName = "",
-                action = expense.expenseType, amount = expense.amount, date = expense.date,
-                note = expense.description, hotelDayKey = expense.hotelDayKey
-                    ?: HotelTimeEngine.computeHotelDayKey(expense.date).orNull()
-                        ?: HotelTimeEngine.currentHotelDayKey(),
-                allowCreate = allowCreate, previousEmployeeUuid = previousEmployeeUuid
-            )
+            expenseId = expense.id, employeeId = expense.relatedId,
+            employeeUuid = expense.employeeUuid, employeeName = "",
+            action = expense.expenseType, amount = expense.amount, date = expense.date,
+            note = expense.description, hotelDayKey = expense.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+            allowCreate = allowCreate, previousEmployeeUuid = previousEmployeeUuid
+        )
     }
 
     override suspend fun getAllOnce(): List<Expense> =

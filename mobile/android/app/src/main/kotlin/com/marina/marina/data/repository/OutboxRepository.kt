@@ -12,7 +12,6 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPushResult
-import com.marina.marina.data.sync.VectorClock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -179,13 +178,14 @@ class OutboxRepository @Inject constructor(
                                 delivered++
                             }
                             isPermanentRejection(opResult) -> {
-                                // ✅ P0-15: Reconciliation عند الرفض الدائم.
-                                // بدلاً من دفن الصف صامتاً، نجلب نسخة الخادم ونقرر:
-                                // - LOCAL_ADOPT: المحلي أحدث → تحديث VC وإعادة الإرسال
-                                // - SERVER_ADOPT: الخادم أحدث → اعتماد نسخة الخادم محلياً
-                                // - MANUAL: تعارض متزامن → تسجيل في sync_conflicts للمراجعة
-                                val action = reconcileOnRejection(row, opResult)
-                                applyReconciliation(row, opResult, action)
+                                // Permanent rejections are terminal for this idempotency
+                                // key. Never fetch a generic pull page here: the row may
+                                // be outside that page, and retrying it can create an
+                                // unbounded rejection/reconciliation loop on small devices.
+                                val errorText = "${opResult.status}: ${opResult.error ?: "rejected"}"
+                                recordConflict(row, opResult.status ?: "rejected", errorText)
+                                outboxDao.markFailedPrimary(row.id, errorText)
+                                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                             }
                             else -> {
                                 // خطأ مؤقت (internal_error) — عوّدها pending.
@@ -252,114 +252,6 @@ class OutboxRepository @Inject constructor(
     private fun isPermanentRejection(result: WorkerPushResult): Boolean {
         return result.success != true &&
             (result.status == "validation_error" || result.status == "conflict")
-    }
-
-    /**
-     * ✅ P0-15: Reconciliation عند رفض الخادم (validation_error/conflict).
-     *
-     * يجلب صف الخادم الحالي، يقارنه مع الحمولة المحلية، ويقرر:
-     * - LOCAL_ADOPT: المحلي أحدث → يُحدث vector_clock ويُعاد إرساله
-     * - SERVER_ADOPT: الخادم أحدث → يُحدث الصف المحلي ليوافق الخادم
-     * - MANUAL: تعارض متزامن حقيقي → يبقى في sync_conflicts للمراجعة اليدوية
-     */
-    private suspend fun reconcileOnRejection(
-        row: OutboxEntity,
-        opResult: WorkerPushResult
-    ): ReconciliationAction {
-        // 1) جلب صف الخادم الحالي
-        val serverResult = syncService.fetchServerRecord(row.entity, row.localUuid)
-        if (serverResult.isFailure) {
-            Log.w("OutboxRepository", "Reconciliation: failed to fetch server record for ${row.entity}/${row.localUuid}", serverResult.exceptionOrNull())
-            return ReconciliationAction.MANUAL
-        }
-        val serverRecord = serverResult.getOrNull() ?: return ReconciliationAction.MANUAL // محذوف على الخادم
-
-        // 2) تحليل الساعات المتجهة
-        val localPayload = PushWireContract.decodePayload(row.payload)
-        val localVc = (localPayload["vector_clock"] as? String) ?: VectorClock.EMPTY
-        val serverVc = (serverRecord["vector_clock"] as? String) ?: VectorClock.EMPTY
-
-        // 3) قرار التسوية
-        if (VectorClock.dominates(localVc, serverVc)) {
-            // المحلي يهيمن → تحديث vector_clock وإعادة الدفع
-            return ReconciliationAction.LOCAL_ADOPT
-        } else if (VectorClock.dominates(serverVc, localVc)) {
-            // الخادم يهيمن → اعتماد نسخة الخادم محلياً
-            return ReconciliationAction.SERVER_ADOPT
-        } else if (VectorClock.isConcurrent(localVc, serverVc)) {
-            // تعارض متزامن حقيقي → مراجعة يدوية
-            return ReconciliationAction.MANUAL
-        } else {
-            // ساعات متساوية أو غير قابلة للمقارنة → خيار آمن: يدوي
-            return ReconciliationAction.MANUAL
-        }
-    }
-
-    /**
-     * يطبق قرار التسوية.
-     */
-    private suspend fun applyReconciliation(
-        row: OutboxEntity,
-        opResult: WorkerPushResult,
-        action: ReconciliationAction
-    ) {
-        when (action) {
-            ReconciliationAction.LOCAL_ADOPT -> {
-                // تحديث vector_clock في صف outbox وإعادته pending
-                val updatedPayload = PushWireContract.decodePayload(row.payload).toMutableMap()
-                val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
-                val newVc = VectorClock.bump(updatedPayload["vector_clock"] as? String, deviceId)
-                updatedPayload["vector_clock"] = newVc
-                val newRow = row.copy(
-                    payload = Gson().toJson(updatedPayload),
-                    primaryAttempts = 0, // إعادة تعيين المحاولات
-                    primaryLastError = null
-                )
-                outboxDao.update(newRow)
-                outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
-                Log.i("OutboxRepository", "Reconciliation: LOCAL_ADOPT for ${row.entity}/${row.localUuid}, bumped VC, re-queued")
-            }
-            ReconciliationAction.SERVER_ADOPT -> {
-                // تطبيق نسخة الخادم على الصف المحلي (عبر المستوعب المناسب)
-                // ثم تمييز outbox كـ delivered (لأن الخادم يملك الحقيقة)
-                val serverResult = syncService.fetchServerRecord(row.entity, row.localUuid)
-                if (serverResult.isSuccess) {
-                    val serverRecord = serverResult.getOrNull()
-                    if (serverRecord != null) {
-                        // إضافة _entity للمستوعب
-                        val ingestRecord = serverRecord.toMutableMap()
-                        ingestRecord["_entity"] = row.entity
-                        try {
-                            syncIngestorRegistry.ingestPage(listOf(ingestRecord))
-                            outboxDao.markDeliveredPrimary(row.id)
-                            outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                            Log.i("OutboxRepository", "Reconciliation: SERVER_ADOPT for ${row.entity}/${row.localUuid}, local updated from server")
-                        } catch (e: Exception) {
-                            Log.w("OutboxRepository", "Reconciliation: failed to ingest server record", e)
-                            // فشل التطبيق → يدوي
-                            recordConflict(row, opResult.status ?: "conflict", "SERVER_ADOPT ingest failed: ${e.message}")
-                            outboxDao.markFailedPrimary(row.id, "SERVER_ADOPT ingest failed: ${e.message}")
-                            outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                        }
-                    }
-                }
-            }
-            ReconciliationAction.MANUAL -> {
-                // تسجيل في sync_conflicts للمراجعة اليدوية (السلوك الحالي المحسّن)
-                val errorText = "${opResult.status}: ${opResult.error ?: "rejected"}"
-                recordConflict(row, opResult.status ?: "rejected", errorText)
-                outboxDao.markFailedPrimary(row.id, errorText)
-                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                Log.i("OutboxRepository", "Reconciliation: MANUAL for ${row.entity}/${row.localUuid}, logged to sync_conflicts")
-            }
-        }
-    }
-
-    /** إجراءات التسوية الممكنة. */
-    private enum class ReconciliationAction {
-        LOCAL_ADOPT,   // المحلي أحدث → إعادة إرسال
-        SERVER_ADOPT,  // الخادم أحدث → تحديث المحلي
-        MANUAL         // تعارض حقيقي → مراجعة يدوية
     }
 
     /**

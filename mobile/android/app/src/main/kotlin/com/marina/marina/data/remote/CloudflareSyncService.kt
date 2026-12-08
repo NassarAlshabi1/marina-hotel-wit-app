@@ -267,7 +267,7 @@ class CloudflareSyncService @Inject constructor(
                 excludeDevice = null,
                 includeRemaining = null,
                 normalizeTimestamps = null,
-                tombstonesOnly = false
+                tombstonesOnly = null
             ).execute()
             val body = response.body()
             if (response.isSuccessful && body != null) {
