@@ -12,6 +12,8 @@ data class BookingNote(
     val alertType: String = "",
     val alertUntil: String? = null,
     val isActive: Boolean = true,
+    /** ذاكرة UUID الحجز الأب (D1 booking_uuid_cache من هجرة 0016). */
+    val bookingUuidCache: String? = null,
     val localUuid: String = "",
     val createdAt: Long = 0,
     val updatedAt: Long = 0

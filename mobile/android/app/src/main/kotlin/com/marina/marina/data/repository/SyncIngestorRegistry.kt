@@ -35,6 +35,7 @@ import com.marina.marina.data.local.dao.SalaryPaymentsDao
 import com.marina.marina.data.local.dao.SalaryWithdrawalsDao
 import com.marina.marina.data.local.dao.ShiftNotesDao
 import com.marina.marina.data.local.entity.BaseSyncEntity
+import com.marina.marina.data.local.entity.DebtEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
 import com.marina.marina.data.local.entity.ExpenseEntity
 import com.marina.marina.data.local.entity.PaymentEntity
@@ -541,7 +542,7 @@ class SyncIngestorRegistry @Inject constructor(
             }
         }
         val existingForLink = if (
-            entity in setOf("payments", "expenses", "salary_cycles", "salary_payments", "salary_withdrawals", "salary_carry_over_logs")
+            entity in setOf("payments", "expenses", "debts", "salary_cycles", "salary_payments", "salary_withdrawals", "salary_carry_over_logs")
         ) {
             asString(mapped["local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }?.let { fetchExisting(entity, it) }
         } else {
@@ -611,6 +612,29 @@ class SyncIngestorRegistry @Inject constructor(
                 ) ?: resolveBookingId(uuid = asString(mapped["booking_uuid"]))
                 if (resolvedAdj != null) mapped["booking_local_id"] = resolvedAdj
                 else mapped.remove("booking_local_id")
+            }
+            "debts" -> {
+                // الديون كانت خارج كتلة ترجمة FK إطلاقاً: الرقمي
+                // booking_local_id على السلك فضاء معرّفات جهاز المرسل ولا
+                // يجوز الوثوق به عبر الأجهزة. العمود booking_uuid_cache
+                // (هجرة 0005) هو المفتاح: عند حضوره يُحلّ الأب ويُكتب
+                // القانوني في ذاكرة الصف؛ عند غيابه يُسقَط الرقمي (لا
+                // يُوثق به) — خدمة backfill تعيد رفع الديون القديمة بذاكرة
+                // UUID فتسترجع الربط بأمان.
+                val incomingDebtUuid = asString(mapped["booking_uuid_cache"])?.trim()?.takeIf { it.isNotEmpty() }
+                val resolvedDebt = resolveBookingId(uuid = incomingDebtUuid)
+                when {
+                    resolvedDebt != null -> {
+                        mapped["booking_local_id"] = resolvedDebt
+                        val existingDebt = existingForLink as? DebtEntity
+                        val canonicalDebtUuid = incomingDebtUuid
+                            ?: existingDebt?.bookingUuidCache?.takeIf { it.isNotBlank() }
+                            ?: bookingsDao.getById(resolvedDebt)?.localUuid
+                        canonicalDebtUuid?.let { mapped["booking_uuid_cache"] = it }
+                    }
+                    incomingDebtUuid != null -> return ApplyOutcome.Deferred
+                    else -> mapped.remove("booking_local_id")
+                }
             }
             "expenses" -> {
                 val existing = existingForLink as? ExpenseEntity
@@ -790,13 +814,16 @@ class SyncIngestorRegistry @Inject constructor(
                     if (staleTombstone) {
                         ApplyOutcome.Skipped
                     } else {
+                        // requireNotNull يُرفع إلى متغير — الخاصية بـ getter
+                        // مخصص فلا يثبت smart cast داخل وسيطَي الاستدعاء.
+                        val remoteDeletedAtStamp = requireNotNull(remote.deletedAt)
                         applyRemoteTombstone(
                             entity = entity,
                             localId = existing.id,
-                            deletedAt = requireNotNull(remote.deletedAt),
+                            deletedAt = remoteDeletedAtStamp,
                             // Some legacy tombstone payloads omit updated_at;
                             // the deletion timestamp is still authoritative.
-                            updatedAt = maxOf(remote.updatedAt, remote.deletedAt)
+                            updatedAt = maxOf(remote.updatedAt, remoteDeletedAtStamp)
                         )
                         ApplyOutcome.Applied
                     }

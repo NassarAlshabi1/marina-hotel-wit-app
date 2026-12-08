@@ -1310,6 +1310,7 @@ class SyncIngestorRegistryTest {
             db.bookingNightsDao(),
             db.bookingNotesDao(),
             db.paymentsDao(),
+            db.debtsDao(),
             outboxRepository(),
             EncryptedSharedPreferencesManager(context)
         )
@@ -1508,7 +1509,7 @@ class SyncIngestorRegistryTest {
             val outbox = outboxRepository()
             val income = com.marina.marina.presentation.reports.IncomeExpenseReportViewModel(
                 repository, expensesRepository(), bookings,
-                com.marina.marina.data.repository.DebtsRepositoryImpl(db.debtsDao(), outbox),
+                com.marina.marina.data.repository.DebtsRepositoryImpl(db.debtsDao(), db, outbox),
                 com.marina.marina.data.repository.EmployeesRepositoryImpl(db.employeesDao(), outbox)
             )
             store.put("income", income)

@@ -139,7 +139,7 @@ class RepositoryEpochParityTest {
 
     private fun blacklist() = BlacklistRepositoryImpl(db.blacklistEntriesDao(), outbox)
     private fun cash() = CashRepositoryImpl(db.cashTransactionsDao(), outbox)
-    private fun debts() = DebtsRepositoryImpl(db.debtsDao(), outbox)
+    private fun debts() = DebtsRepositoryImpl(db.debtsDao(), db, outbox)
     private fun employees() = EmployeesRepositoryImpl(db.employeesDao(), outbox)
     private fun guestInfos() = GuestInfosRepositoryImpl(db.guestInfosDao(), outbox)
     private fun shiftNotes() = ShiftNotesRepositoryImpl(db.shiftNotesDao(), outbox)

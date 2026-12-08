@@ -1,5 +1,6 @@
 package com.marina.marina.data.repository
 
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.DebtsDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class DebtsRepositoryImpl @Inject constructor(
     private val debtsDao: DebtsDao,
+    private val db: AppDatabase,
     private val outboxRepository: OutboxRepository
 ) : DebtsRepository {
 
@@ -33,8 +35,16 @@ class DebtsRepositoryImpl @Inject constructor(
 
     override suspend fun insert(debt: Debt): Long {
         val now = SyncEpochs.nowSeconds()
+        val localUuid = debt.localUuid.ifBlank { UUID.randomUUID().toString() }
+        // مفتاحا الربط العابر للأجهزة (هجرة 0005): booking_uuid_cache من الحجز
+        // الأب، وdebt_uuid كونّه هوية الدين نفسها — كلاهما يُملأ عند الكتابة
+        // حتى يستقبل الـWorker المفتاح العالمي لا رقم الجهاز المحلي.
+        val bookingUuid = debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
+            ?.trim()?.takeIf { it.isNotEmpty() }
         val prepared = debt.copy(
-            localUuid = debt.localUuid.ifBlank { UUID.randomUUID().toString() },
+            localUuid = localUuid,
+            debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() } ?: localUuid,
+            bookingUuidCache = debt.bookingUuidCache?.takeIf { it.isNotBlank() } ?: bookingUuid,
             createdAt = if (debt.createdAt == 0L) now else debt.createdAt,
             updatedAt = now
         )
@@ -46,10 +56,24 @@ class DebtsRepositoryImpl @Inject constructor(
     override suspend fun update(debt: Debt) {
         val now = SyncEpochs.nowSeconds()
         val existing = debtsDao.getById(debt.id)
-        val prepared = debt.copy(updatedAt = now)
+        val localUuid = debt.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+        // @Update يكتب الصف كاملاً — أعمدة UUID التي يحملها الصف الموجود (من
+        // السحابة أو كتابة سابقة) يجب أن تُعاد إلى الصف الجديد وإلا محاها التعديل.
+        val bookingUuid = debt.bookingUuidCache?.takeIf { it.isNotBlank() }
+            ?: existing?.bookingUuidCache?.takeIf { it.isNotBlank() }
+            ?: debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
+                ?.trim()?.takeIf { it.isNotEmpty() }
+        val prepared = debt.copy(
+            localUuid = localUuid,
+            debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() }
+                ?: existing?.debtUuid?.takeIf { it.isNotBlank() }
+                ?: localUuid,
+            bookingUuidCache = bookingUuid,
+            updatedAt = now
+        )
         debtsDao.update(
             prepared.toEntity().copy(
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                localUuid = localUuid,
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                 lastModified = now,
                 lastModifiedEpoch = now,

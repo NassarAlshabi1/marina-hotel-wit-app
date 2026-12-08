@@ -40,4 +40,21 @@ interface DebtsDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM debts")
     suspend fun listAllIncludingDeleted(): List<DebtEntity>
+
+    /** الديون المرتبطة محلياً والناقصة هوية الحجز العابرة للأجهزة (هجرة 0005). */
+    @Query(
+        "SELECT d.id AS id, d.local_uuid AS localUuid, b.local_uuid AS bookingUuid " +
+            "FROM debts d JOIN bookings b ON b.id = d.booking_local_id " +
+            "WHERE (d.booking_uuid_cache IS NULL OR d.booking_uuid_cache = '') " +
+            "AND d.deleted_at IS NULL " +
+            "AND b.local_uuid IS NOT NULL AND b.local_uuid <> ''"
+    )
+    suspend fun listMissingBookingUuid(): List<UuidBackfillRow>
+
+    /** ترقيع ذاكرة الربط فقط — لا يُمس أي طابع زمني للدين نفسه. */
+    @Query(
+        "UPDATE debts SET booking_uuid_cache = :uuid " +
+            "WHERE id = :id AND (booking_uuid_cache IS NULL OR booking_uuid_cache = '')"
+    )
+    suspend fun setBookingUuidCache(id: Long, uuid: String): Int
 }

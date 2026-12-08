@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BookingNightsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
+import com.marina.marina.data.local.dao.DebtsDao
 import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.di.EncryptedSharedPreferencesManager
@@ -30,6 +31,7 @@ class BookingChildUuidBackfillService @Inject constructor(
     private val nightsDao: BookingNightsDao,
     private val notesDao: BookingNotesDao,
     private val paymentsDao: PaymentsDao,
+    private val debtsDao: DebtsDao,
     private val outboxRepository: OutboxRepository,
     private val preferences: EncryptedSharedPreferencesManager
 ) {
@@ -43,10 +45,11 @@ class BookingChildUuidBackfillService @Inject constructor(
             val nights = backfillNights()
             val payments = backfillPayments()
             val notes = repushNotesOnce()
-            if (nights > 0 || payments > 0 || notes > 0) {
+            val debts = backfillDebts()
+            if (nights > 0 || payments > 0 || notes > 0 || debts > 0) {
                 Log.d(
                     TAG,
-                    "BookingChildUuidBackfill: ليالي=$nights، دفعات=$payments، ملاحظات=$notes " +
+                    "BookingChildUuidBackfill: ليالي=$nights، دفعات=$payments، ملاحظات=$notes، ديون=$debts " +
                         "أُضيفت إلى طابور الرفع"
                 )
             }
@@ -87,6 +90,33 @@ class BookingChildUuidBackfillService @Inject constructor(
                 if (paymentsDao.setBookingUuidCache(row.id, row.bookingUuid) == 0) continue
                 outboxRepository.enqueue(
                     entity = "payments",
+                    op = "update",
+                    localUuid = row.localUuid,
+                    payload = mapOf(
+                        "local_uuid" to row.localUuid,
+                        "booking_uuid_cache" to row.bookingUuid
+                    )
+                )
+                queued++
+            }
+        }
+        return queued
+    }
+
+    /**
+     * ديون قديمة رُفعت بلا `booking_uuid_cache` (هجرة 0005) — تُستعاد هوية
+     * الحجز الأب من FK المحلي الموثوق وتُرفع قيمة UUID نفسها للخادم. الديون
+     * كانت الكيان الوحيد المربوط بالحجوزات الذي لا تغطيه الخدمة إطلاقاً.
+     */
+    suspend fun backfillDebts(): Int {
+        val rows = debtsDao.listMissingBookingUuid()
+        if (rows.isEmpty()) return 0
+        var queued = 0
+        db.withTransaction {
+            for (row in rows) {
+                if (debtsDao.setBookingUuidCache(row.id, row.bookingUuid) == 0) continue
+                outboxRepository.enqueue(
+                    entity = "debts",
                     op = "update",
                     localUuid = row.localUuid,
                     payload = mapOf(

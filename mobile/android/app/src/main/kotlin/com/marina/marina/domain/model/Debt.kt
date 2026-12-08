@@ -27,6 +27,10 @@ data class Debt(
     val hotelDayClosed: String? = null,
     val isFromAutoFix: Boolean = false,
     val settlementConfirmed: Boolean = false,
+    /** معرّف الدين العالمي (D1 debt_uuid) — يُحمل من السحابة ولا يُشتق محلياً. */
+    val debtUuid: String? = null,
+    /** ذاكرة UUID الحجز الأب (D1 booking_uuid_cache) — مفتاح الربط العابر للأجهزة. */
+    val bookingUuidCache: String? = null,
     val localUuid: String = "",
     val serverId: Int? = null,
     val createdAt: Long = 0,
