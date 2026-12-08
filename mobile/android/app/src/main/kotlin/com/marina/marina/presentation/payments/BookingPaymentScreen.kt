@@ -531,6 +531,57 @@ fun BookingPaymentScreen(
         )
     }
 
+    state.surplusChoice?.let { choice ->
+        // Dart `_chooseSurplusAction` (l.1832-1847): المبلغ يتجاوز المتبقي —
+        // لا يُعتمد مسار تلقائياً، المستخدم يختار المعالجة.
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissSurplusChoice() },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Info, null, tint = IndigoPrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("المبلغ يتجاوز المتبقي")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("المبلغ المتبقي الحالي: ${CurrencyFormatter.formatAmount(choice.remaining)}")
+                    Text("المبلغ الفائض: ${CurrencyFormatter.formatAmount(choice.surplus)}")
+                    Spacer(Modifier.height(8.dp))
+                    Text("كيف تريد معالجة المبلغ الفائض؟", fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.chooseNegotiateRate() },
+                    colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Filled.AttachMoney, null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("التفاوض على سعر الغرفة")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { viewModel.dismissSurplusChoice() }) { Text("إلغاء") }
+                    OutlinedButton(onClick = { viewModel.chooseExtendStay() }) {
+                        Icon(Icons.Filled.Update, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("تمديد الإقامة")
+                    }
+                }
+            }
+        )
+    }
+
+    state.negotiatedRatePrompt?.let { prompt ->
+        NegotiatedRateDialog(
+            prompt = prompt,
+            onDismiss = { viewModel.dismissNegotiatedRatePrompt() },
+            onConfirm = { increase -> viewModel.confirmNegotiatedRateAndPay(increase) }
+        )
+    }
+
     if (showSavingBlock) {
         // Dart PopScope dialog: 'جاري الحفظ'.
         AlertDialog(
@@ -1458,6 +1509,105 @@ private fun PaymentDialog(
                 } else {
                     Text("تسجيل الدفعة")
                 }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// حوار التفاوض على سعر الغرفة — Dart `_promptNegotiatedRateIncrease`
+// (l.2259-2396): معاينة لحظية بالكامل في الذاكرة (لا استدعاء ViewModel عند
+// كل حرف) — نفس المعادلات الحسابية البحتة التي تُحدَّث عند كل تغيير.
+// ---------------------------------------------------------------------------
+
+private const val MAX_NEGOTIATED_PER_NIGHT_INCREASE = 5000
+
+@Composable
+private fun NegotiatedRateDialog(
+    prompt: NegotiatedRatePrompt,
+    onDismiss: () -> Unit,
+    onConfirm: (increasePerNight: Int) -> Unit
+) {
+    var increaseText by remember { mutableStateOf("") }
+
+    val increase = increaseText.trim().toIntOrNull()
+    val errorText = when {
+        increaseText.isBlank() -> null
+        increase == null -> "أدخل رقماً صحيحاً"
+        increase < 1 -> "أدخل زيادة أكبر من صفر"
+        increase > MAX_NEGOTIATED_PER_NIGHT_INCREASE ->
+            "الحد الأقصى للزيادة ${CurrencyFormatter.formatAmount(MAX_NEGOTIATED_PER_NIGHT_INCREASE.toDouble())} ريال لليلة"
+        else -> null
+    }
+    val valid = increase != null && errorText == null
+
+    // معاينة لحظية بحتة — نفس معادلات Dart l.2290-2301.
+    val newNightlyRate = if (valid) prompt.baseRoomRate + increase!! else prompt.baseRoomRate
+    val newStayTotal = if (valid) prompt.stayTotal + increase!! * prompt.nightsCount else prompt.stayTotal
+    val rawRemainingAfter = if (valid) {
+        prompt.remaining + increase!! * prompt.nightsCount - prompt.amount
+    } else {
+        prompt.remaining - prompt.amount
+    }
+    val remainingAfter = if (rawRemainingAfter < 0) 0.0 else rawRemainingAfter
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AttachMoney, null, tint = IndigoPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("التفاوض على سعر الغرفة")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("أدخل قيمة الزيادة المتفق عليها لكل ليلة:")
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = increaseText,
+                    onValueChange = { increaseText = it.filter { c -> c.isDigit() } },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("الزيادة لكل ليلة (ريال)") },
+                    isError = errorText != null,
+                    supportingText = errorText?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                if (valid) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("سعر الليلة الأصلي: ${CurrencyFormatter.formatAmount(prompt.baseRoomRate)}")
+                    Text("الزيادة: ${CurrencyFormatter.formatAmount(increase!!.toDouble())}")
+                    Text(
+                        "السعر الجديد لليلة: ${CurrencyFormatter.formatAmount(newNightlyRate)}",
+                        fontWeight = FontWeight.Bold, color = IndigoPrimary
+                    )
+                    Text("عدد الليالي: ${prompt.nightsCount}")
+                    Text(
+                        "إجمالي الإقامة بعد التعديل: ${CurrencyFormatter.formatAmount(newStayTotal)}",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("المتبقي بعد هذه الدفعة: ${CurrencyFormatter.formatAmount(remainingAfter)}")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "التعديل مالي فقط — لا يتغير تاريخ المغادرة ولا عدد الليالي",
+                        color = AppColors.TextSecondary, fontSize = 12.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (valid) onConfirm(increase!!) },
+                enabled = valid,
+                colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
+            ) {
+                Icon(Icons.Filled.CheckCircle, null)
+                Spacer(Modifier.width(4.dp))
+                Text("اعتماد السعر الجديد والدفع")
             }
         },
         dismissButton = {

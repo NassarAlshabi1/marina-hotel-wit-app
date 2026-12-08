@@ -155,14 +155,18 @@ fun BookingPriceAdjustmentEntity.toDomain(): BookingPriceAdjustment = BookingPri
     id = id, bookingLocalUuid = bookingLocalUuid, bookingLocalId = bookingLocalId,
     bookingUuid = bookingUuid,
     roomNumber = roomNumber, amount = amount, effectiveHotelDay = effectiveHotelDay,
-    endHotelDay = endHotelDay, isActive = isActive, reason = reason, localUuid = localUuid
+    endHotelDay = endHotelDay, isActive = isActive, reason = reason,
+    adjustmentType = adjustmentType, adjustmentMode = adjustmentMode,
+    appliedBy = appliedBy, appliedAt = appliedAt, localUuid = localUuid
 )
 
 fun BookingPriceAdjustment.toEntity(): BookingPriceAdjustmentEntity = BookingPriceAdjustmentEntity(
     bookingLocalUuid = bookingLocalUuid, bookingLocalId = bookingLocalId, bookingUuid = bookingUuid,
     roomNumber = roomNumber,
     amount = amount, effectiveHotelDay = effectiveHotelDay, endHotelDay = endHotelDay,
-    isActive = isActive, reason = reason
+    isActive = isActive, reason = reason,
+    adjustmentType = adjustmentType, adjustmentMode = adjustmentMode,
+    appliedBy = appliedBy, appliedAt = appliedAt
 ).copy(id = id, localUuid = localUuid)
 
 fun HotelDayLedgerEntity.toDomain(): HotelDayLedger = HotelDayLedger(

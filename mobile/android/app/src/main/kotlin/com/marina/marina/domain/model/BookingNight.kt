@@ -36,6 +36,17 @@ data class BookingPriceAdjustment(
     val endHotelDay: String? = null,
     val isActive: Boolean = true,
     val reason: String? = null,
+    /**
+     * نظير Dart `AdjustmentType` (0=discount, 1=surcharge) —
+     * كانت مفقودة من النموذج النقي فتُصفَّر عند كل حفظ (انظر تقرير
+     * التدقيق: fully-matched عند DB، ضائعة عند mapper). أُضيفت هنا
+     * لأن مسار «التفاوض على سعر الغرفة» يحتاجها لفحص السقف المجمّع.
+     */
+    val adjustmentType: Int? = null,
+    /** نظير Dart `AdjustmentMode` ("per_night" / "total"). */
+    val adjustmentMode: String? = null,
+    val appliedBy: String? = null,
+    val appliedAt: Long? = null,
     val localUuid: String = ""
 ) : Parcelable
 
