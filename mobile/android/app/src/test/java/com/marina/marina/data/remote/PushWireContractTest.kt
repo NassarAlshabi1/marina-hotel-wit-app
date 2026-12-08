@@ -208,18 +208,18 @@ class PushWireContractTest {
             ),
             deviceId = "cf_dev_1"
         )
-        assertEquals("{\"dev1\":5}", op.vectorClock)
-        assertEquals("{\"dev1\":5}", op.data["vector_clock"])
+        assertEquals("{\"dev1\":5,\"cf_dev_1\":1}", op.vectorClock)
+        assertEquals("{\"dev1\":5,\"cf_dev_1\":1}", op.data["vector_clock"])
     }
 
     @Test
-    fun `vector_clock defaults to empty clock object`() {
+    fun `vector_clock defaults to empty clock and bumps the local device`() {
         val op = PushWireContract.buildOperation(
             outboxRow(payload = emptyMap()),
             deviceId = "cf_dev_1"
         )
-        assertEquals("{}", op.vectorClock)
-        assertEquals("{}", op.data["vector_clock"])
+        assertEquals("{\"cf_dev_1\":1}", op.vectorClock)
+        assertEquals("{\"cf_dev_1\":1}", op.data["vector_clock"])
     }
 
     @Test

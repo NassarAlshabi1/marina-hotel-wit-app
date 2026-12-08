@@ -51,12 +51,14 @@ launch() {
   pid3="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
   sleep 17
   pid20="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r')"
-  if [ -n "$pid20" ]; then
-    echo "STATE[$label]: ALIVE (pid after 3s='$pid3', after 20s='$pid20')"
-    echo "ALIVE pid3=$pid3 pid20=$pid20" > "$OUT/state-$label.txt"
+  adb shell dumpsys activity activities > "$OUT/activities-$label.txt" 2>&1
+  top_activity="$(grep -E -m1 'topResumedActivity|mResumedActivity' "$OUT/activities-$label.txt" || true)"
+  if [ -n "$pid20" ] && [[ "$top_activity" == *"$component"* ]]; then
+    echo "STATE[$label]: ALIVE (pid after 3s='$pid3', after 20s='$pid20'; $top_activity)"
+    echo "ALIVE pid3=$pid3 pid20=$pid20 top=$top_activity" > "$OUT/state-$label.txt"
   else
-    echo "STATE[$label]: DEAD (pid after 3s='$pid3')"
-    echo "DEAD pid3=$pid3" > "$OUT/state-$label.txt"
+    echo "STATE[$label]: DEAD/NOT-RESUMED (pid after 3s='$pid3', after 20s='$pid20'; $top_activity)"
+    echo "DEAD pid3=$pid3 pid20=$pid20 top=$top_activity" > "$OUT/state-$label.txt"
   fi
   snap "$label"
 }
@@ -97,10 +99,12 @@ echo "=== probe done ==="
 # MainActivity cannot survive a launch, so launch regressions gate CI. The
 # bare/probe launches stay informational (framework bisection).
 main_state="$(cat "$OUT/state-main.txt" 2>/dev/null || echo MISSING)"
-if [[ "$main_state" == ALIVE* ]]; then
+main_crashes="$(grep -Eic 'FATAL EXCEPTION|Fatal signal|ForegroundServiceDidNotStartInTimeException|Process: com[.]a[.]a, PID:|ANR in com[.]a[.]a' "$OUT/logcat-crash-main.txt" 2>/dev/null || true)"
+main_exit_info="$(cat "$OUT/exit-info-main.txt" 2>/dev/null || true)"
+if [[ "$main_state" == ALIVE* && "$main_crashes" == "0" ]] && ! grep -Eq 'reason=4 \(APP CRASH' <<< "$main_exit_info"; then
   echo "GATE[main]: PASS — $PKG survived MainActivity launch for 20s ($main_state)"
   exit 0
 fi
-echo "GATE[main]: FAIL — the real MainActivity did not survive launch ($main_state)"
+echo "GATE[main]: FAIL — MainActivity did not survive cleanly (state=$main_state; crash-lines=$main_crashes)"
 echo "Evidence: state-*.txt, logcat-crash-*.txt, exit-info-*.txt in the uploaded artifact."
 exit 1

@@ -63,16 +63,19 @@ object VectorClock {
         return leftAhead && rightAhead
     }
 
-    /** True when [a] is at least as new as [b] on every device. */
+    /** True when [a] is strictly newer than [b], with no counter behind and at least one ahead. */
     fun dominates(a: String?, b: String?): Boolean {
         val left = parse(a)
         val right = parse(b)
-        for ((key, value) in right.entrySet()) {
-            val r = value.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+        var leftAhead = false
+        val keys = left.keySet() + right.keySet()
+        for (key in keys) {
             val l = left.get(key)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+            val r = right.get(key)?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
             if (l < r) return false
+            if (l > r) leftAhead = true
         }
-        return true
+        return leftAhead
     }
 
     private fun normalized(raw: String?): String = parse(raw).toString()

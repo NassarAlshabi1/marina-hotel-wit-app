@@ -1,6 +1,9 @@
 package com.marina.marina.presentation.reports
 
+import com.marina.marina.domain.util.HotelTimeEngine
 import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,7 +23,9 @@ class ReportDateRangeTest {
         assertEquals("2026-10-05", range.toHotelDayKey)
     }
 
-    private fun time(day: Int, hour: Int, minute: Int, second: Int): Long = Calendar.getInstance().apply {
+    private fun time(day: Int, hour: Int, minute: Int, second: Int): Long = Calendar.getInstance(
+        TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID), Locale.US
+    ).apply {
         clear()
         set(2026, Calendar.OCTOBER, day, hour, minute, second)
     }.timeInMillis

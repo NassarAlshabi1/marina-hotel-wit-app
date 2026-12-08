@@ -44,10 +44,16 @@ class SyncForegroundService : Service() {
         } catch (error: RuntimeException) {
             cancelOwnedWork()
             stopSelf()
+            return
         }
+        serviceEntryPoint().foregroundLifetime().onForegroundStarted()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        serviceEntryPoint().foregroundLifetime().stopIfIdle { stopSelfResult(startId) }
+        return START_NOT_STICKY
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     // Android 15 imposes a cumulative dataSync FGS time budget. Stop promptly,
@@ -59,12 +65,16 @@ class SyncForegroundService : Service() {
     }
 
     private fun cancelOwnedWork() {
-        val entry = EntryPointAccessors.fromApplication(applicationContext, SyncServiceEntryPoint::class.java)
+        val entry = serviceEntryPoint()
         entry.foregroundLifetime().invalidate()
         entry.runner().cancelForSystemStop()
     }
 
+    private fun serviceEntryPoint() =
+        EntryPointAccessors.fromApplication(applicationContext, SyncServiceEntryPoint::class.java)
+
     override fun onDestroy() {
+        serviceEntryPoint().foregroundLifetime().onServiceDestroyed()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }

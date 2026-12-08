@@ -90,3 +90,24 @@ from the older successful process-only tests above.
 - Foreground service/notification tests use Robolectric SDK 34; cancellation and
   system-stop handling use controlled coroutines. This is not a physical Home /
   lock-screen / Android 15 time-budget test, nor a new 1 GiB RAM guarantee.
+
+## Foreground start/stop race found by emulator probe (2026-12-08)
+
+The API 34 emulator recorded `ForegroundServiceDidNotStartInTimeException` for
+`SyncForegroundService`. Immediately beforehand, ActivityManager logged
+“Bringing down service while still waiting for start foreground”. A short or
+rejected sync could release its last lease and call `stopService()` before
+Android dispatched the pending `startForegroundService()` request to `onCreate()`.
+That cancelled the service before it posted its notification; Android's
+foreground-start watchdog then terminated the entire app process. This matches
+the report of the app closing without an in-app crash screen, including around
+manual uploads.
+
+The lifetime manager now waits for an explicit acknowledgement after
+`startForeground()` succeeds. A lease released before that acknowledgement no
+longer stops the pending service; once promoted, `onStartCommand()` stops an idle
+service with `stopSelfResult()` under the same lock used by new leases. Regression
+coverage exercises release-before-promotion. The emulator probe also now checks
+that `MainActivity` remains resumed and that crash/exit-info evidence is absent;
+checking `pidof` alone was insufficient because Firebase could restart a
+background service process after the activity had crashed.

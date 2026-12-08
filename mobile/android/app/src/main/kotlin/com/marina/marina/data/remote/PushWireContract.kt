@@ -127,12 +127,17 @@ object PushWireContract {
     }
 
     internal fun decodePayload(json: String): Map<String, Any> {
-        if (json.isBlank()) return emptyMap()
+        if (json.isBlank()) return mapOf("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
         return try {
             val mapType = object : TypeToken<Map<String, Any>>() {}.type
-            gson.fromJson(json, mapType) ?: emptyMap()
+            val decoded = gson.fromJson<Map<String, Any>>(json, mapType) ?: emptyMap()
+            if ((decoded["vector_clock"] as? String).isNullOrBlank()) {
+                decoded + ("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
+            } else {
+                decoded
+            }
         } catch (_: Exception) {
-            emptyMap()
+            mapOf("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
         }
     }
 }

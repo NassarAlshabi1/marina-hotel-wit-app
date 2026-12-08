@@ -38,12 +38,15 @@ class SyncForegroundServiceTest {
         val preflight = lifetime.acquire()
         val operation = lifetime.acquire()
         assertEquals(1, context.starts)
+        lifetime.onForegroundStarted()
         preflight.close()
         preflight.close()
         assertEquals(0, context.stops)
         operation.close()
         assertEquals(1, context.stops)
-        lifetime.acquire().close()
+        val next = lifetime.acquire()
+        lifetime.onForegroundStarted()
+        next.close()
         assertEquals(2, context.starts)
         assertEquals(2, context.stops)
     }
@@ -53,11 +56,14 @@ class SyncForegroundServiceTest {
         val context = RecordingContext(ApplicationProvider.getApplicationContext())
         val lifetime = SyncForegroundLifetime(context)
         val oldWork = lifetime.acquire()
+        lifetime.onForegroundStarted()
         lifetime.invalidate()
         assertTrue(runCatching { lifetime.acquire() }.isFailure)
         assertEquals(1, context.starts)
         oldWork.close()
-        lifetime.acquire().close()
+        val newWork = lifetime.acquire()
+        lifetime.onForegroundStarted()
+        newWork.close()
         assertEquals(2, context.starts)
         assertEquals(2, context.stops)
     }
@@ -69,9 +75,28 @@ class SyncForegroundServiceTest {
         context.reject = true
         assertTrue(runCatching { lifetime.acquire() }.isFailure)
         context.reject = false
-        lifetime.acquire().close()
+        val lease = lifetime.acquire()
+        lifetime.onForegroundStarted()
+        lease.close()
         assertEquals(1, context.starts)
         assertEquals(1, context.stops)
+    }
+
+    @Test
+    fun releaseBeforeForegroundPromotionDoesNotStopPendingStart() {
+        val context = RecordingContext(ApplicationProvider.getApplicationContext())
+        val lifetime = SyncForegroundLifetime(context)
+        lifetime.acquire().close()
+
+        assertEquals(0, context.stops)
+        lifetime.onForegroundStarted()
+        var stopped = false
+        lifetime.stopIfIdle {
+            stopped = true
+            true
+        }
+        assertTrue(stopped)
+        assertEquals(0, context.stops)
     }
 
     @Test

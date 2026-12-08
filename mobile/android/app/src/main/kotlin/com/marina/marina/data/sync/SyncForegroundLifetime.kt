@@ -13,9 +13,23 @@ import javax.inject.Singleton
 class SyncForegroundLifetime @Inject constructor(@ApplicationContext private val context: Context) {
     private var users = 0
     private var stopping = false
+    private var foregroundStarted = false
 
     @Synchronized
     fun invalidate() { stopping = true }
+
+    /** A start request is not ready to stop until the Service has posted its foreground notification. */
+    @Synchronized
+    fun onForegroundStarted() { foregroundStarted = true }
+
+    @Synchronized
+    fun onServiceDestroyed() { foregroundStarted = false }
+
+    /** Serialize idle-stop with acquire so a new lease cannot race the service stop. */
+    @Synchronized
+    fun stopIfIdle(stop: () -> Boolean) {
+        if (users == 0 && foregroundStarted && stop()) foregroundStarted = false
+    }
 
     @Synchronized
     fun acquire(): AutoCloseable {
@@ -35,6 +49,9 @@ class SyncForegroundLifetime @Inject constructor(@ApplicationContext private val
     @Synchronized
     private fun release() {
         users--
-        if (users == 0) context.stopService(Intent(context, SyncForegroundService::class.java))
+        if (users == 0 && foregroundStarted) {
+            context.stopService(Intent(context, SyncForegroundService::class.java))
+            foregroundStarted = false
+        }
     }
 }
