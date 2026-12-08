@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
@@ -14,7 +16,9 @@ import '../../utils/date_parser.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class BookingCheckoutScreen extends ConsumerStatefulWidget {
   const BookingCheckoutScreen({required this.booking, super.key});
@@ -29,6 +33,18 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     with SyncOnExitMixin {
   @override
   String get screenId => 'booking_checkout';
+
+  /// تاريخ العرض: اليوم الفندقي + الوقت الفعلي بتوقيت الفندق
+  /// (منطق refactor/performance-fixes-v2 — عرض موحّد عبر الأجهزة).
+  String _formatPaymentDate(Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
+  }
 
   /// ✅ تحسين أداء: ValueNotifier بدلاً من bool + setState —
   /// يمنع إعادة بناء الشاشة كاملة عند تبديل حالة المعالجة (processing).
@@ -70,6 +86,57 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   }
 
   DateTime? _parseDateTime(String? value) => DateParser.parse(value);
+
+  /// يتحقق من نظافة سجلات BookingNight:
+  /// - لا تكرار في sequence
+  /// - لا فجوات في sequence
+  /// - لا ليالٍ مستقبلية تتجاوز actualNights
+  /// - finalRate/nightlyRate > 0
+  bool _validateNightsIntegrity(List<BookingNight> nights, int expectedNights) {
+    if (nights.isEmpty) return false;
+
+    // 1) لا تكرار في sequence
+    final sequences = nights.map((n) => n.sequence).toList();
+    if (sequences.length != sequences.toSet().length) {
+      dwarn(() => "⚠️ [NightsIntegrity] تكرار في sequence: $sequences");
+      return false;
+    }
+
+    // 2) لا فجوات — sequence يجب أن يكون 1..n متواصلاً
+    sequences.sort();
+    for (int i = 0; i < sequences.length; i++) {
+      if (sequences[i] != i + 1) {
+        dwarn(
+          () =>
+              "⚠️ [NightsIntegrity] فجوة في sequence عند الفهرس $i: ${sequences[i]}",
+        );
+        return false;
+      }
+    }
+
+    // 3) عدد السجلات لا يتجاوز الليالي المتوقعة (منع ليالٍ مستقبلية زائدة)
+    if (nights.length > expectedNights) {
+      dwarn(
+        () =>
+            "⚠️ [NightsIntegrity] سجلات الليالي (${nights.length}) > الليالي المتوقعة ($expectedNights)",
+      );
+      return false;
+    }
+
+    // 4) كل ليلة لها سعر صحيح (> 0)
+    for (final n in nights) {
+      final rate = n.finalRate > 0 ? n.finalRate : n.nightlyRate;
+      if (rate <= 0) {
+        dwarn(
+          () =>
+              "⚠️ [NightsIntegrity] ليلة sequence=${n.sequence} بسعر غير صالح: finalRate=${n.finalRate}, nightlyRate=${n.nightlyRate}",
+        );
+        return false;
+      }
+    }
+
+    return true;
+  }
 
   @override
   void dispose() {
@@ -166,8 +233,14 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final discountType = widget.booking.discountType;
     final discountStartDate = _parseDateTime(widget.booking.discountStartDate);
 
-    final nightsCount = nights.isNotEmpty ? nights.length : actualNights;
-    final nightTotal = nights.isNotEmpty
+    // ── حارس سلامة لسجلات الليالي (منطق refactor/performance-fixes-v2):
+    // تكلفة الإقامة من الليالي المخزنة فقط إن كانت نظيفة؛ وإلا نرجع
+    // للحساب الفعلي حتى لا تُعرض أرقام مالية من سجلات مكررة/مكسورة.
+    final bool nightsAreClean = _validateNightsIntegrity(nights, actualNights);
+    final nightsCount = (nightsAreClean && nights.isNotEmpty)
+        ? nights.length
+        : actualNights;
+    final double nightTotal = (nightsAreClean && nights.isNotEmpty)
         ? nights.fold<double>(
             0,
             (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
@@ -386,7 +459,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                                           ),
                                           Text('النوع: ${payment.revenueType}'),
                                           Text(
-                                            'التاريخ: ${payment.paymentDate}',
+                                            'التاريخ: ${_formatPaymentDate(payment)}',
                                           ),
                                           if (payment.notes != null &&
                                               payment.notes!.isNotEmpty)
@@ -474,7 +547,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       final result = await showDialog<bool>(
         context: context,
         builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
+          textDirection: ui.TextDirection.rtl,
           child: AlertDialog(
             title: const Text('إضافة دفعة جديدة'),
             content: SingleChildScrollView(
@@ -682,7 +755,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
-        textDirection: TextDirection.rtl,
+        textDirection: ui.TextDirection.rtl,
         child: AlertDialog(
           title: const Text('تأكيد إتمام الحجز'),
           content: const Text(
@@ -708,25 +781,27 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
 
       try {
         final bookingsRepo = ref.read(bookingsRepoProvider);
-        final roomsRepo = ref.read(roomsRepoProvider);
 
-        // ✅ تحديث حالة الحجز + حالة الغرفة في معاملة واحدة
         final nowIso = Time.nowIso();
         final checkin =
             DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
         final nowDate = DateTime.parse(nowIso);
         final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
 
-        // استخدام refreshAllRoomOccupancy بدلاً من تحديث يدوي جزئي
-        // هذا يضمن تناسق جميع حالات الغرف
-        await bookingsRepo.update(
-          widget.booking.id,
-          status: 'مكتمل',
-          actualCheckout: nowIso,
-          calculatedNights: actualNights,
-        );
-        // تحديث حالة الغرفة إلى شاغرة عبر المستودع الموحد
-        await roomsRepo.refreshAllRoomOccupancy();
+        // ✅ تسجيل المغادرة + تحديث إشغال جميع الغرف في معاملة واحدة
+        // (منطق refactor/performance-fixes-v2 — completeCheckoutAndRefreshRoomOccupancy):
+        // بعد إتمام الحجز لا نفرض «شاغرة» على الغرفة يدوياً؛ فقد يكون
+        // هناك حجز نشط آخر لنفس الغرفة فتبقى محجوزة، وإلا تصبح شاغرة
+        // تلقائياً — وفشل تحديث الحجز يرمي خطأً بدلاً من نجاح صامت.
+        final updated = await bookingsRepo
+            .completeCheckoutAndRefreshRoomOccupancy(
+              id: widget.booking.id,
+              actualCheckout: nowIso,
+              calculatedNights: actualNights,
+            );
+        if (updated == 0) {
+          throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
+        }
         markDataChanged();
         // ✅ مزامنة فورية بعد الحفظ
         unawaited(syncNow());
