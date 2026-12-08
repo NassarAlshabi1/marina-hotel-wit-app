@@ -2024,6 +2024,34 @@ class SyncIngestorRegistryTest {
         assertEquals(500L, db.salaryWithdrawalsDao().getByLocalUuid("deleted-orphan")!!.deletedAt)
         assertTrue(db.pendingSyncLinksDao().getAll().isEmpty())
     }
+
+    @Test
+    fun staleRemoteTombstoneCannotDeleteNewerLocalUuidVersion() = runBlocking {
+        db.roomsDao().insert(RoomEntity(
+            roomNumber = "T-1",
+            type = "single",
+            price = 250.0,
+            status = "available",
+            localUuid = "tombstone-ordering",
+            lastModified = 1_000L,
+            version = 2
+        ))
+
+        val report = registry.ingestPage(listOf(mapOf(
+            "_entity" to "rooms",
+            "local_uuid" to "tombstone-ordering",
+            "deleted_at" to 900L,
+            "updated_at" to 901L,
+            "last_modified" to 901L,
+            "version" to 2
+        )))
+
+        assertEquals(1, report.skipped)
+        val room = db.roomsDao().getByLocalUuid("tombstone-ordering")!!
+        assertNull(room.deletedAt)
+        assertEquals(250.0, room.price, 0.0)
+    }
+
     @Test
     fun wrongEmployeeMirrorBlocksBothExpenseEditAndDeleteAtomically() = runBlocking {
         val employeeA = db.employeesDao().insert(EmployeeEntity(name = "A", basicSalary = 1000.0, status = "active", localUuid = "owner-a"))
