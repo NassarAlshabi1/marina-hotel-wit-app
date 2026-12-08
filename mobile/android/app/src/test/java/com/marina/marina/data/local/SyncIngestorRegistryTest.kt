@@ -1424,7 +1424,9 @@ class SyncIngestorRegistryTest {
     private suspend fun assertEditOutbox(entity: String, uuid: String, updates: Int) {
         val operations = db.outboxDao().getPendingPrimary().first().filter { it.entity == entity && it.localUuid == uuid }
         assertEquals(1, operations.count { it.op == "insert" })
-        assertEquals(updates, operations.count { it.op == "update" })
+        // Employee-expense writes may also enqueue a partial withdrawal_uuid
+        // backfill. Count only business updates carrying the amount field.
+        assertEquals(updates, operations.count { it.op == "update" && it.payload.contains("\"amount\"") })
         assertEquals(operations.size, operations.map { it.idempotencyKey }.toSet().size)
     }
 
@@ -1716,7 +1718,11 @@ class SyncIngestorRegistryTest {
         assertEquals(1, db.salaryWithdrawalsDao().getByExpenseUuid(after.localUuid).size)
         val rows = db.outboxDao().getPendingPrimary().first().filter { it.entity == "expenses" }
         assertTrue(rows.isNotEmpty())
-        rows.forEach { assertEquals("salary_installment", PushWireContract.buildOperation(it, "device-A").data["expense_kind"]) }
+        val fullExpenseWrites = rows.filter { it.payload.contains("\"expense_type\"") }
+        assertTrue(fullExpenseWrites.isNotEmpty())
+        fullExpenseWrites.forEach {
+            assertEquals("salary_installment", PushWireContract.buildOperation(it, "device-A").data["expense_kind"])
+        }
     }
 
     @Test
@@ -1843,8 +1849,10 @@ class SyncIngestorRegistryTest {
         val expense = db.expensesDao().getById(id)!!.toDomain()
         val mirror = db.salaryWithdrawalsDao().getByExpenseUuid(expense.localUuid).single()
         assertEquals("employee-a", mirror.employeeUuid)
-        assertEquals(2, db.outboxDao().getPendingPrimary().first().size)
-        val wire = db.outboxDao().getPendingPrimary().first().map { PushWireContract.buildOperation(it, "device") }
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertEquals(3, pending.size) // expense + withdrawal + reverse-link cache backfill
+        assertEquals(1, pending.count { it.entity == "expenses" && it.op == "update" && it.payload.contains("\"withdrawal_uuid\"") })
+        val wire = pending.map { PushWireContract.buildOperation(it, "device") }
         assertEquals(expense.localUuid, wire.single { it.entity == "salary_withdrawals" }.data["expense_uuid"])
 
         repository.update(expense.copy(relatedId = employeeB, employeeUuid = "employee-b", amount = 150.0))

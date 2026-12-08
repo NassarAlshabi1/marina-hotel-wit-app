@@ -531,11 +531,15 @@ class SyncIngestorRegistry @Inject constructor(
         entityClass(entity)?.let { shieldMissingBooleans(mapped, it, entity) }
         applyBaseDefaults(mapped)
         // A server tombstone does not need its parent to exist locally. Apply it
-        // before resolving required references so delete-wins cannot get stuck.
+        // before resolving required references, but never let an older tombstone
+        // overwrite a newer local version.
         val deletionStamp = asLong(mapped["deleted_at"])
         val deletionUuid = asString(mapped["local_uuid"])
         if (deletionStamp != null && deletionUuid != null) {
             fetchExisting(entity, deletionUuid)?.let { existing ->
+                if (isStaleRemoteTombstone(existing, deletionStamp, asLong(mapped["version"]))) {
+                    return ApplyOutcome.Skipped
+                }
                 applyRemoteTombstone(entity, existing.id, deletionStamp,
                     asLong(mapped["updated_at"]) ?: deletionStamp)
                 return ApplyOutcome.Applied
@@ -799,19 +803,7 @@ class SyncIngestorRegistry @Inject constructor(
                     // the local row. Pull pages can be replayed or arrive out
                     // of order; applying an old tombstone unconditionally
                     // would delete a newer edit with the same local_uuid.
-                    val remoteDeletedAt = com.marina.marina.data.sync.SyncEpochs
-                        .toSeconds(remote.deletedAt) ?: 0L
-                    val localDeletedAt = com.marina.marina.data.sync.SyncEpochs
-                        .toSeconds(existing.deletedAt)
-                    val localLastModified = com.marina.marina.data.sync.SyncEpochs
-                        .toSeconds(existing.lastModified) ?: 0L
-                    val remoteVersionIsNewer = remote.version > existing.version
-                    val staleTombstone =
-                        (localDeletedAt != null && localDeletedAt >= remoteDeletedAt) ||
-                            (localDeletedAt == null &&
-                                remoteDeletedAt < localLastModified &&
-                                !remoteVersionIsNewer)
-                    if (staleTombstone) {
+                    if (isStaleRemoteTombstone(existing, remote.deletedAt, remote.version.toLong())) {
                         ApplyOutcome.Skipped
                     } else {
                         // requireNotNull يُرفع إلى متغير — الخاصية بـ getter
@@ -879,6 +871,19 @@ class SyncIngestorRegistry @Inject constructor(
         mapped.putIfAbsent("vector_clock", "{}")
         mapped.putIfAbsent("device_id", "")
         mapped.putIfAbsent("sync_timestamp", 0L)
+    }
+
+    private fun isStaleRemoteTombstone(
+        existing: BaseSyncEntity,
+        deletedAt: Long?,
+        remoteVersion: Long?
+    ): Boolean {
+        val remoteDeletedAt = com.marina.marina.data.sync.SyncEpochs.toSeconds(deletedAt) ?: 0L
+        val localDeletedAt = com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.deletedAt)
+        val localLastModified = com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L
+        val remoteVersionIsNewer = (remoteVersion ?: 0L) > existing.version.toLong()
+        return (localDeletedAt != null && localDeletedAt >= remoteDeletedAt) ||
+            (localDeletedAt == null && remoteDeletedAt < localLastModified && !remoteVersionIsNewer)
     }
 
     /** Apply only deletion metadata, preserving newer local business fields. */
