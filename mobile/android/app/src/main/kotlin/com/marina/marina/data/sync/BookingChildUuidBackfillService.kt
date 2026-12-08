@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BookingNightsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
+import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,20 +17,19 @@ import javax.inject.Singleton
  * (`mobile/lib/services/booking_child_uuid_backfill_service.dart` على
  * `feat/cloudflare-sync-execution`).
  *
- * الأجهزة الأخرى تحلّ الليالي والملاحظات المسحوبة بـ UUID الحجز أولاً.
- * الصفوف المدفوعة قبل تلك القاعدة ارتفعت بلا `booking_uuid_cache` فكانت
- * تُهمل عند السحب. هذه الخدمة تختم الـ UUID على الصفوف المحلية وتدرجها
- * مرة واحدة لإعادة الرفع.
+ * الأجهزة الأخرى تحلّ الصفوف التابعة عبر UUID الحجز، لا عبر رقم Room
+ * المحلي. الدفعات الأقدم رُفعت بلا `booking_uuid_cache`، لذلك لا يمكن نقل
+ * رابطها بين الأجهزة. هذه الخدمة تستعيد UUID من FK المحلي الموثوق وتعيد رفعه.
  *
- * الفرق عن Dart: Kotlin يملك عمود `booking_uuid_cache` على `booking_notes`
- * نفسها (مواءمة `nights`/`payments`/`debts`)، فتُعبّأ الملاحظات محلياً
- * أيضاً لا على السلك فقط.
+ * Kotlin يملك عمود `booking_uuid_cache` على الجداول التابعة، لذلك تُصلح
+ * الدفعات محلياً ثم تُرسل قيمة UUID نفسها إلى الخادم.
  */
 @Singleton
 class BookingChildUuidBackfillService @Inject constructor(
     private val db: AppDatabase,
     private val nightsDao: BookingNightsDao,
     private val notesDao: BookingNotesDao,
+    private val paymentsDao: PaymentsDao,
     private val outboxRepository: OutboxRepository,
     private val preferences: EncryptedSharedPreferencesManager
 ) {
@@ -41,11 +41,12 @@ class BookingChildUuidBackfillService @Inject constructor(
         if (!applied.compareAndSet(false, true)) return
         try {
             val nights = backfillNights()
+            val payments = backfillPayments()
             val notes = repushNotesOnce()
-            if (nights > 0 || notes > 0) {
+            if (nights > 0 || payments > 0 || notes > 0) {
                 Log.d(
                     TAG,
-                    "BookingChildUuidBackfill: ليالي=$nights، ملاحظات=$notes " +
+                    "BookingChildUuidBackfill: ليالي=$nights، دفعات=$payments، ملاحظات=$notes " +
                         "أُضيفت إلى طابور الرفع"
                 )
             }
@@ -74,6 +75,29 @@ class BookingChildUuidBackfillService @Inject constructor(
             }
         }
         return rows.size
+    }
+
+    /** Repair legacy payments from their still-valid local Room booking FK. */
+    suspend fun backfillPayments(): Int {
+        val rows = paymentsDao.listMissingBookingUuid()
+        if (rows.isEmpty()) return 0
+        var queued = 0
+        db.withTransaction {
+            for (row in rows) {
+                if (paymentsDao.setBookingUuidCache(row.id, row.bookingUuid) == 0) continue
+                outboxRepository.enqueue(
+                    entity = "payments",
+                    op = "update",
+                    localUuid = row.localUuid,
+                    payload = mapOf(
+                        "local_uuid" to row.localUuid,
+                        "booking_uuid_cache" to row.bookingUuid
+                    )
+                )
+                queued++
+            }
+        }
+        return queued
     }
 
     /**

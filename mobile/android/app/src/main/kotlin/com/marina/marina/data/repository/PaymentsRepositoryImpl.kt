@@ -66,9 +66,18 @@ class PaymentsRepositoryImpl @Inject constructor(
             createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
             updatedAt = now
         )
-        val id = paymentsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("payments", "insert", prepared.localUuid, prepared)
-        return id
+        return db.withTransaction {
+            val booking = prepared.bookingLocalId?.let { db.bookingsDao().getById(it) }
+            val entity = prepared.toEntity().copy(
+                lastModified = now,
+                lastModifiedEpoch = now,
+                bookingUuidCache = booking?.localUuid,
+                serverBookingId = booking?.serverBookingId
+            )
+            val id = paymentsDao.insert(entity)
+            outboxRepository.enqueueObject("payments", "insert", entity.localUuid, entity)
+            id
+        }
     }
 
     override suspend fun update(payment: Payment) {
@@ -78,16 +87,21 @@ class PaymentsRepositoryImpl @Inject constructor(
             val newBooking = if (moved && payment.bookingLocalId != null) {
                 requireNotNull(db.bookingsDao().getById(payment.bookingLocalId)) { "الحجز غير موجود" }
             } else null
+            val linkedBooking = if (moved) newBooking else payment.bookingLocalId?.let {
+                db.bookingsDao().getById(it)
+            }
             val nowSeconds = SyncEpochs.nowSeconds()
             val prepared = payment.copy(localUuid = old.localUuid, serverId = old.serverId,
                 createdAt = old.createdAt, updatedAt = nowSeconds)
             // Keep fields absent from the domain model (UUID caches, audit and sync metadata).
-            paymentsDao.update(old.copy(
+            val updated = old.copy(
                 lastModified = nowSeconds,
                 lastModifiedEpoch = nowSeconds,
                 bookingLocalId = prepared.bookingLocalId, roomNumber = prepared.roomNumber,
-                bookingUuidCache = if (moved) newBooking?.localUuid else old.bookingUuidCache,
-                serverBookingId = if (moved) newBooking?.serverBookingId else old.serverBookingId,
+                bookingUuidCache = if (moved) newBooking?.localUuid
+                    else old.bookingUuidCache?.takeIf { it.isNotBlank() } ?: linkedBooking?.localUuid,
+                serverBookingId = if (moved) newBooking?.serverBookingId
+                    else old.serverBookingId ?: linkedBooking?.serverBookingId,
                 amount = prepared.amount, paymentDate = prepared.paymentDate,
                 paymentMethod = prepared.paymentMethod, revenueType = prepared.revenueType,
                 notes = prepared.notes, referenceNumber = prepared.referenceNumber,
@@ -97,8 +111,9 @@ class PaymentsRepositoryImpl @Inject constructor(
                 receivedByName = prepared.receivedByName, receivedByUserId = prepared.receivedByUserId,
                 receivedSessionUuid = prepared.receivedSessionUuid, receivedByCloudId = prepared.receivedByCloudId,
                 updatedAt = prepared.updatedAt, deletedAt = prepared.deletedAt, version = old.version + 1
-            ))
-            outboxRepository.enqueueObject("payments", "update", prepared.localUuid, prepared)
+            )
+            paymentsDao.update(updated)
+            outboxRepository.enqueueObject("payments", "update", updated.localUuid, updated)
             // Refresh both sides if the payment was moved; never add a second payment.
             setOfNotNull(old.bookingLocalId, prepared.bookingLocalId).forEach {
                 bookingsRepository.refreshFinancialCache(it)
@@ -113,7 +128,9 @@ class PaymentsRepositoryImpl @Inject constructor(
         // the void propagates to the cloud and other devices.
         val nowMillis = System.currentTimeMillis()
         val now = SyncEpochs.nowSeconds()
-        val entity = paymentsDao.getById(id) ?: return
+        val originalEntity = paymentsDao.getById(id) ?: return
+        val entity = withBookingUuid(originalEntity)
+        if (entity != originalEntity) paymentsDao.update(entity)
         val domain = entity.toDomain()
         val voidRecord = PaymentVoid(
             originalPaymentUuid = domain.localUuid,
@@ -140,15 +157,10 @@ class PaymentsRepositoryImpl @Inject constructor(
         )
         outboxRepository.enqueueObject("payment_voids", "insert", voidRecord.localUuid, voidRecord)
         paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now)
-        val voidedDomain = domain.copy(
-            isVoided = true,
-            voidedAt = now,
-            voidedBy = voidedBy,
-            voidReason = voidReason,
-            version = domain.version + 1,
-            updatedAt = now
-        )
-        outboxRepository.enqueueObject("payments", "update", voidedDomain.localUuid, voidedDomain)
+        val voidedEntity = requireNotNull(paymentsDao.getById(id))
+        val linkedEntity = withBookingUuid(voidedEntity)
+        if (linkedEntity != voidedEntity) paymentsDao.update(linkedEntity)
+        outboxRepository.enqueueObject("payments", "update", linkedEntity.localUuid, linkedEntity)
     }
 
     override suspend fun getByBookingOnce(bookingId: Long): List<Payment> =
@@ -232,4 +244,15 @@ class PaymentsRepositoryImpl @Inject constructor(
                     )
                 }
             }
+
+    private suspend fun withBookingUuid(
+        entity: com.marina.marina.data.local.entity.PaymentEntity
+    ): com.marina.marina.data.local.entity.PaymentEntity {
+        if (!entity.bookingUuidCache.isNullOrBlank() || entity.bookingLocalId == null) return entity
+        val booking = db.bookingsDao().getById(entity.bookingLocalId) ?: return entity
+        return entity.copy(
+            bookingUuidCache = booking.localUuid,
+            serverBookingId = entity.serverBookingId ?: booking.serverBookingId
+        )
+    }
 }

@@ -67,7 +67,8 @@ import org.robolectric.annotation.Config
  * 3. **الدمج بالمفتاح الطبيعي** لليالي (booking_local_id, hotel_day_key):
  *    نسخة بـ local_uuid جديد لنفس الليلة تُدمج LWW — لا صف ثانٍ.
  * 4. **التأجيل**: ابن بلا أب محلي يذهب للمؤجلين (لا فشل، لا إدراج خام).
- * 5. **nullable**: دفعة بحجز غير محلول تُطبَّق بمؤشر NULL (عقد _fkRules).
+ * 5. **payments**: مرجع الحجز UUID؛ الدفعة المستقلة تبقى اختيارية، والمرجع
+ *    الثابت الذي لم يصل حجزه بعد يُؤجَّل حتى تُستعاد العلاقة.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -1164,10 +1165,10 @@ class SyncIngestorRegistryTest {
         assertEquals(0, db.bookingNightsDao().getByBooking(424242).size)
     }
 
-    // ─── 5) دفعة بحجز غير محلول تُطبَّق بمؤشر NULL (nullable=true) ───
+    // ─── 5) payment بمرجع حجز ثابت تنتظر وصول الأب بدلاً من فقد الرابط ───
 
     @Test
-    fun paymentWithUnresolvableBookingAppliesWithNullPointer() = runBlocking {
+    fun paymentWithUnresolvedBookingUuidWaitsUntilBookingArrives() = runBlocking {
         val report = registry.ingestPage(
             listOf(
                 mapOf(
@@ -1184,9 +1185,103 @@ class SyncIngestorRegistryTest {
                 )
             )
         )
+        assertEquals(0, report.applied)
+        assertEquals(1, report.deferred.size)
+        assertNull(db.paymentsDao().getByLocalUuid("payment-remote-1"))
+
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "PAYMENT-REMOTE-1",
+                guestName = "Guest",
+                guestPhone = "",
+                guestNationality = "",
+                checkinDate = "2026-09-25",
+                status = "مؤكد",
+                localUuid = "no-such-booking"
+            )
+        )
+        val retried = registry.retryPendingLinks()
+        assertEquals(1, retried.applied)
+        assertEquals(bookingId, db.paymentsDao().getByLocalUuid("payment-remote-1")!!.bookingLocalId)
+    }
+
+    @Test
+    fun standalonePaymentWithoutBookingReferenceStillApplies() = runBlocking {
+        val report = registry.ingestPage(
+            listOf(
+                mapOf(
+                    "_entity" to "payments",
+                    "id" to 905,
+                    "local_uuid" to "standalone-payment",
+                    "amount" to 50.0,
+                    "payment_date" to "2026-09-25",
+                    "payment_method" to "cash",
+                    "revenue_type" to "other",
+                    "last_modified" to 601L
+                )
+            )
+        )
         assertEquals(1, report.applied)
-        val payment = db.paymentsDao().getByLocalUuid("payment-remote-1")!!
-        assertNull(payment.bookingLocalId)
+        assertNull(db.paymentsDao().getByLocalUuid("standalone-payment")!!.bookingLocalId)
+    }
+
+    @Test
+    fun paymentInsertPersistsAndUploadsBookingUuidCache() = runBlocking {
+        val bookingId = editTestBooking("PAYMENT-INSERT-1")
+        val booking = db.bookingsDao().getById(bookingId)!!
+        val payments = editTestPaymentsRepository()
+        val paymentId = payments.insert(
+            com.marina.marina.domain.model.Payment(
+                bookingLocalId = bookingId,
+                roomNumber = "PAYMENT-INSERT-1",
+                amount = 75.0,
+                paymentMethod = "cash",
+                revenueType = "room"
+            )
+        )
+        val payment = db.paymentsDao().getById(paymentId)!!
+        assertEquals(booking.localUuid, payment.bookingUuidCache)
+        val pushed = db.outboxDao().getPendingPrimary().first()
+            .map { PushWireContract.buildOperation(it, "test-device") }
+            .single { it.entity == "payments" && it.data["local_uuid"] == payment.localUuid }
+        assertEquals("create", pushed.operation)
+        assertEquals(booking.localUuid, pushed.data["booking_uuid_cache"])
+    }
+
+    @Test
+    fun legacyPaymentBackfillUsesLocalBookingFkAndQueuesUuidPatch() = runBlocking {
+        val bookingId = editTestBooking("PAYMENT-BACKFILL-1")
+        val booking = db.bookingsDao().getById(bookingId)!!
+        val localUuid = "legacy-payment-without-booking-uuid"
+        val paymentId = db.paymentsDao().insert(
+            com.marina.marina.data.local.entity.PaymentEntity(
+                bookingLocalId = bookingId,
+                amount = 120.0,
+                paymentDate = "2026-10-03",
+                paymentMethod = "cash",
+                revenueType = "room",
+                localUuid = localUuid
+            )
+        )
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val service = com.marina.marina.data.sync.BookingChildUuidBackfillService(
+            db,
+            db.bookingNightsDao(),
+            db.bookingNotesDao(),
+            db.paymentsDao(),
+            outboxRepository(),
+            EncryptedSharedPreferencesManager(context)
+        )
+
+        assertEquals(1, service.backfillPayments())
+        assertEquals(booking.localUuid, db.paymentsDao().getById(paymentId)!!.bookingUuidCache)
+        val pushed = db.outboxDao().getPendingPrimary().first()
+            .map { PushWireContract.buildOperation(it, "test-device") }
+            .single { it.entity == "payments" && it.data["local_uuid"] == localUuid }
+        assertEquals("update", pushed.operation)
+        assertEquals(booking.localUuid, pushed.data["booking_uuid_cache"])
+        assertTrue("booking_local_id" !in pushed.data)
+        assertEquals(0, service.backfillPayments())
     }
 
     // ─── 6) الحذف البعيد يفوز على تعديل محلي أحدث ويحفظ بيانات الصف ───
@@ -1549,6 +1644,10 @@ class SyncIngestorRegistryTest {
         assertEquals(before.origin, after.origin)
         assertEquals(before.linkedDebtUuid, after.linkedDebtUuid)
         assertEquals(before.syncTimestamp, after.syncTimestamp)
+        val paymentPush = db.outboxDao().getPendingPrimary().first()
+            .map { PushWireContract.buildOperation(it, "test-device") }
+            .single { it.entity == "payments" && it.data["local_uuid"] == before.localUuid && it.operation == "update" }
+        assertEquals(beforeSecond.localUuid, paymentPush.data["booking_uuid_cache"])
         assertEquals(2, db.paymentsDao().getAllOnce().size)
         assertEquals(beforeFirst.copy(totalPaidCached = 0.0, remainingBalanceCached = 1000.0), db.bookingsDao().getById(firstBooking))
         assertEquals(beforeSecond.copy(totalPaidCached = 350.0, remainingBalanceCached = 650.0), db.bookingsDao().getById(secondBooking))

@@ -37,6 +37,7 @@ import com.marina.marina.data.local.dao.ShiftNotesDao
 import com.marina.marina.data.local.entity.BaseSyncEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
 import com.marina.marina.data.local.entity.ExpenseEntity
+import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
 import com.marina.marina.data.local.entity.SalaryPaymentEntity
@@ -535,7 +536,7 @@ class SyncIngestorRegistry @Inject constructor(
             }
         }
         val existingForLink = if (
-            entity in setOf("expenses", "salary_cycles", "salary_payments", "salary_withdrawals", "salary_carry_over_logs")
+            entity in setOf("payments", "expenses", "salary_cycles", "salary_payments", "salary_withdrawals", "salary_carry_over_logs")
         ) {
             asString(mapped["local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }?.let { fetchExisting(entity, it) }
         } else {
@@ -555,15 +556,35 @@ class SyncIngestorRegistry @Inject constructor(
                 mapped["booking_local_id"] = resolved
             }
             "payments" -> {
-                // nullable=true — لا حلّ يُطبَّق بـ NULL (عقد _fkRules).
+                val existingPayment = existingForLink as? PaymentEntity
+                val incomingUuid = asString(mapped["booking_uuid_cache"])
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                val incomingServerId = asLong(mapped["server_booking_id"])
+                val lookupUuid = incomingUuid
+                    ?: existingPayment?.bookingUuidCache?.takeIf { it.isNotBlank() }
+                val lookupServerId = incomingServerId ?: existingPayment?.serverBookingId?.toLong()
                 val resolved = resolveBookingId(
-                    uuid = asString(mapped["booking_uuid_cache"]),
-                    legacyServerId = asLong(mapped["server_booking_id"])
+                    uuid = lookupUuid,
+                    legacyServerId = lookupServerId
                 )
-                if (resolved != null) mapped["booking_local_id"] = resolved
-                else mapped.remove("booking_local_id")
-                // nullWhenUnresolvable=true — مؤشر صندوق ثانوي بلا مفتاح
-                // عالمي على السلك: «تعذّرت الترجمة → NULL ولا يُعطَّل السحب».
+                when {
+                    resolved != null -> {
+                        mapped["booking_local_id"] = resolved
+                        val canonicalUuid = incomingUuid ?: lookupUuid
+                            ?: bookingsDao.getById(resolved)?.localUuid
+                        canonicalUuid?.let { mapped["booking_uuid_cache"] = it }
+                    }
+                    incomingUuid != null || incomingServerId != null -> return ApplyOutcome.Deferred
+                    existingPayment?.bookingLocalId != null -> {
+                        // The existing FK was created in this Room database;
+                        // unlike the incoming numeric id, it is safe to retain.
+                        mapped["booking_local_id"] = existingPayment.bookingLocalId
+                        existingPayment.bookingUuidCache?.takeIf { it.isNotBlank() }
+                            ?.let { mapped["booking_uuid_cache"] = it }
+                    }
+                    else -> mapped.remove("booking_local_id")
+                }
+                // The optional cash-transaction FK has no portable key.
                 mapped.remove("cash_transaction_local_id")
             }
             "booking_notes" -> {

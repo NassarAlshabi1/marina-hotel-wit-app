@@ -90,6 +90,22 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE local_uuid = :localUuid LIMIT 1")
     suspend fun getByLocalUuid(localUuid: String): PaymentEntity?
 
+    /** Linked local payments missing the portable booking identity. */
+    @Query(
+        "SELECT p.id AS id, p.local_uuid AS localUuid, b.local_uuid AS bookingUuid " +
+            "FROM payments p JOIN bookings b ON b.id = p.booking_local_id " +
+            "WHERE (p.booking_uuid_cache IS NULL OR p.booking_uuid_cache = '') " +
+            "AND b.local_uuid IS NOT NULL AND b.local_uuid <> ''"
+    )
+    suspend fun listMissingBookingUuid(): List<UuidBackfillRow>
+
+    /** Patch only the relationship cache; leave payment timestamps untouched. */
+    @Query(
+        "UPDATE payments SET booking_uuid_cache = :uuid " +
+            "WHERE id = :id AND (booking_uuid_cache IS NULL OR booking_uuid_cache = '')"
+    )
+    suspend fun setBookingUuidCache(id: Long, uuid: String): Int
+
     // ---------------------------------------------------------------------------
     // Financial aggregates — ported 1:1 from the Flutter app's payments repo.
     // ---------------------------------------------------------------------------
