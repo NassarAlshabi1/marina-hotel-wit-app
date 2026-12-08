@@ -513,6 +513,14 @@ class PaymentsRepository {
     String? roomNumber,
     String? notes,
     bool isPendingBalance = false,
+    // ✅ رابط دفعة بدين مسدّد من شاشة الديون (Debts.localUuid) — يجعل
+    // تسديد الدين دفعة حقيقية في جدول payments فتظهر في مدفوعات اليوم
+    // الفندقي وفي الداشبورد تلقائياً (نفس الاستعلام الموحد SUM(amount)
+    // WHERE hotel_day_key = ...)، بدل أن تبقى تحديثاً معزولاً داخل جدول
+    // debts فقط. العمود موجود أصلاً في الجدول والمزامنة (migration قديم)
+    // لكنه لم يكن يُملأ من أي مسار إنشاء دفعة قبل هذا الإصلاح
+    // (منطق refactor/performance-fixes-v2).
+    String? linkedDebtUuid,
   }) async {
     try {
       if (!PaymentSessionContext.isActive) {
@@ -551,6 +559,7 @@ class PaymentsRepository {
             revenueType: d.Value(revenueType),
             hotelDayKey: d.Value(hotelDayKey),
             bookingUuidCache: d.Value(bookingUuidCache),
+            linkedDebtUuid: d.Value(linkedDebtUuid),
             isPendingBalance: d.Value(isPendingBalance),
             receivedByUserId: d.Value(PaymentSessionContext.userId),
             receivedByName: d.Value(PaymentSessionContext.userName),

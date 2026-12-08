@@ -30,6 +30,17 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   bool get wantKeepAlive => true;
   @override
   String get screenId => 'debts_list';
+
+  /// طرق الدفع المقبولة لتسجيل سداد الدين كدفعة حقيقية
+  /// (منطق refactor/performance-fixes-v2).
+  static const List<String> _kDebtPaymentMethods = [
+    'نقدي',
+    'بطاقة',
+    'تحويل',
+    'شيك',
+    'تقسيط',
+  ];
+
   String _searchQuery = '';
   String _filterStatus = 'all'; // all, pending, settled, overdue
   Timer? _debounceTimer;
@@ -795,35 +806,112 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   Future<void> _markAsSettled(Debt debt) async {
+    // ✅ المبلغ الذي يُسدّد الآن فعلياً هو المتبقي فقط (وليس الإجمالي) —
+    // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
+    // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
+    // (منطق refactor/performance-fixes-v2).
+    final amountNow = (debt.totalAmount - debt.paidAmount)
+        .clamp(0.0, double.infinity)
+        .toDouble();
+    var selectedMethod = _kDebtPaymentMethods.first;
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد السداد'),
-        content: Text('هل تريد تسجيل دين "${debt.guestName}" كمسدد؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop<bool>(context, false),
-            child: const Text('إلغاء'),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('تأكيد السداد'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('هل تريد تسجيل دين "${debt.guestName}" كمسدد؟'),
+              if (amountNow > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'المبلغ المسدّد الآن: '
+                  '${NumberFormat('#,##0', 'en_US').format(amountNow)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                const Text('طريقة الدفع:', style: TextStyle(fontSize: 12)),
+                const SizedBox(height: 4),
+                DropdownButtonFormField<String>(
+                  initialValue: selectedMethod,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: _kDebtPaymentMethods
+                      .map(
+                        (m) =>
+                            DropdownMenuItem<String>(value: m, child: Text(m)),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => selectedMethod = value);
+                    }
+                  },
+                ),
+              ],
+            ],
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop<bool>(context, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-            child: const Text('تأكيد السداد'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop<bool>(context, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop<bool>(context, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+              child: const Text('تأكيد السداد'),
+            ),
+          ],
+        ),
       ),
     );
 
     if (confirmed ?? false) {
       try {
         final repo = ref.read(debtsRepoProvider);
-        await repo.update(
-          id: debt.id,
-          isSettled: 1,
-          paidAmount: debt.totalAmount,
-          remainingAmount: 0,
-          paymentDate: Time.nowDateString(),
-        );
+        final paymentsRepo = ref.read(paymentsRepoProvider);
+
+        // ✅ إصلاح: تسجيل المبلغ المسدّد كدفعة حقيقية في جدول payments
+        // حتى يظهر في مدفوعات اليوم الفندقي وفي الداشبورد (نفس الاستعلام
+        // الموحد الذي تستخدمه كل الدفعات الأخرى) — بدل أن يبقى تحديثاً
+        // معزولاً داخل جدول debts فقط لا يراه أي تقرير أو شاشة أخرى.
+        // تحديث الدين وإنشاء الدفعة داخل transaction واحدة حتى لا يبقى الدين
+        // مسدداً إذا تعذّر إنشاء الإيصال الذي تعتمد عليه لوحة اليوم والنوبات
+        // (منطق refactor/performance-fixes-v2).
+        await repo.db.transaction(() async {
+          final updatedRows = await repo.update(
+            id: debt.id,
+            isSettled: 1,
+            paidAmount: debt.totalAmount,
+            remainingAmount: 0,
+            paymentDate: Time.nowDateString(),
+          );
+          if (updatedRows != 1) {
+            throw StateError('تعذر تحديث سجل الدين');
+          }
+
+          if (amountNow > 0) {
+            await paymentsRepo.create(
+              amount: amountNow,
+              paymentDate: Time.nowPaymentIso(),
+              paymentMethod: selectedMethod,
+              revenueType: 'other',
+              bookingLocalId: debt.bookingLocalId,
+              notes: 'تسديد دين — ${debt.guestName}',
+              linkedDebtUuid: debt.localUuid,
+            );
+          }
+        });
+
         markDataChanged();
 
         if (mounted) {

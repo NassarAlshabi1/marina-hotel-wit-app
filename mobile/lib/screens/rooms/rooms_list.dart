@@ -62,10 +62,12 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     // استخدام البروفايدر المدمج
     final roomsStream = ref.watch(roomsWithPaymentStatusProvider);
     final auth = ref.watch(authProvider);
+    // ✅ صلاحيات على مستوى الفعل (منطق refactor/performance-fixes-v2 —
+    // canPerform) بدل فحص تقريبي على مستوى الوحدة: الإنشاء يفحص create
+    // والتعديل يفحص update — نفس عقد RBAC الموحد عبر الشاشات.
     final canRooms =
-        (auth.currentUser?.permissions.contains('all') ?? false) ||
-        auth.currentUser?.userType == 'admin' ||
-        (auth.currentUser?.permissions.contains('rooms') ?? false);
+        (auth.currentUser?.canPerform('rooms', 'create') ?? false) ||
+        (auth.currentUser?.canPerform('rooms', 'update') ?? false);
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -428,6 +430,17 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
   }
 
   Future<void> _quickStatusChange(Room room, String newStatus) async {
+    // ✅ حارس صلاحية على مستوى الفعل (منطق refactor/performance-fixes-v2):
+    // تغيير حالة الغرفة = فعل تعديل (update) — يُرفض بلا صلاحية.
+    if (!(ref.read(authProvider).currentUser?.canPerform('rooms', 'update') ??
+        false)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ليست لديك صلاحية تعديل الغرف')),
+        );
+      }
+      return;
+    }
     final repo = ref.read(roomsRepoProvider);
     // ✅ منع تحويل غرفة لشاغرة إذا كان عليها حجز نشط
     if (newStatus == 'شاغرة') {

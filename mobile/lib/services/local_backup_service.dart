@@ -20,6 +20,7 @@ import 'adapters/source.dart';
 import 'backup_data_service.dart';
 import 'backup_serializers.dart';
 import 'local_db.dart';
+import 'sync_core/financial_link_relink_service.dart';
 import 'sqlite_backup_restore.dart';
 import 'sync_locks.dart';
 
@@ -882,6 +883,20 @@ class LocalBackupService {
           );
         }
       } catch (_) {}
+    }
+
+    // ✅ (منطق refactor/performance-fixes-v2) إعادة اشتقاق الأرقام
+    // المحلية من UUID بعد الاستعادة — بلا outbox/version bump.
+    // الاستعادة من جهاز آخر تحمل روابط *Uuid ناقصة أو أرقاماً محلية
+    // لا تطابق هذا الجهاز؛ relink يكمل الروابط (employeeUuid /
+    // withdrawalUuid / expenseUuid) عبر اشتقاق UUID→UUID بلا تخمين.
+    try {
+      final report = await FinancialLinkRelinkService(db).relinkAll();
+      dlog(() => '🔗 relink مالي بعد الاستعادة: $report');
+    } catch (e) {
+      // فشل relink لا يُفشل الاستعادة نفسها — الأرقام تُشتق أيضاً في
+      // مسارات السحب/التشغيل، والخلل يظهر في تقرير السلامة.
+      dlog(() => '⚠️ فشل relink مالي بعد الاستعادة: $e');
     }
   }
 

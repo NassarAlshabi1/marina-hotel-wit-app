@@ -29,6 +29,7 @@ import '../services/repositories/salary_withdrawals_repository.dart';
 import '../services/repositories/shift_notes_repository.dart';
 import '../services/repositories/simple_notes_repository.dart';
 import '../services/salary_advance_installments_service.dart';
+import '../services/salary_expense_service.dart';
 import '../services/sync_guardian.dart';
 import '../services/whatsapp_service.dart';
 import '../utils/env.dart';
@@ -145,6 +146,17 @@ final notesRepoProvider = Provider<NotesRepository>(
 );
 final salaryWithdrawalsRepoProvider = Provider<SalaryWithdrawalsRepository>(
   (ref) => SalaryWithdrawalsRepository(ref.watch(databaseProvider)),
+);
+
+/// ✅ الخدمة الذرية لمصروفات عائلة الرواتب (§6.1) — المسار الوحيد
+/// لعمليات مصروف + مرآة في transaction واحدة
+/// (منطق refactor/performance-fixes-v2).
+final salaryExpenseServiceProvider = Provider<SalaryExpenseService>(
+  (ref) => SalaryExpenseService(
+    ref.watch(databaseProvider),
+    expensesRepo: ref.watch(expensesRepoProvider),
+    salaryRepo: ref.watch(salaryWithdrawalsRepoProvider),
+  ),
 );
 final salaryAdvanceInstallmentsServiceProvider =
     Provider<SalaryAdvanceInstallmentsService>(

@@ -14,6 +14,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_entitlement_service.dart';
+import '../../services/salary_expense_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
@@ -77,10 +78,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   static const String _salaryWithdrawAction = 'سحب من الراتب';
   static const String _salaryDeductionAction = 'خصم من الراتب';
   static const String _salaryAdvanceAction = 'سلفة';
+  // ✅ (2026-11-04 — منطق refactor/performance-fixes-v2) تسديد السلفة:
+  // نقدي (مرآة سالبة بلا مصروف) أو من استحقاق الراتب (مصروف + مرآة سالبة).
+  static const String _salaryRepayAction = 'تسديد سلفة';
+  static const String _repayModeCash = 'نقدي';
+  static const String _repayModeFromSalary = 'من الراتب';
   static const List<String> _salaryActions = [
     _salaryAdvanceAction,
     _salaryWithdrawAction,
     _salaryDeductionAction,
+    _salaryRepayAction,
   ];
   @override
   void initState() {
@@ -927,6 +934,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
     try {
       String dialogSalaryAction = _salaryWithdrawAction;
+      // ✅ (منطق refactor/performance-fixes-v2) وضع التسديد — يسأل فقط
+      // لنوع «تسديد سلفة»: نقدي (مرآة سالبة بلا مصروف) أو من استحقاق
+      // الراتب (مصروف + مرآة سالبة). افتراضياً نقدي: الموظف يعيد المبلغ
+      // للصندوق دون مسّ الاستحقاق.
+      String repayMode = _repayModeCash;
       String selectedType = existing?.expenseType ?? 'اخرى';
 
       if (existing != null && _isSalaryAction(existing.expenseType)) {
@@ -1097,6 +1109,38 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                             setState(() => dialogSalaryAction = value);
                           },
                         ),
+                        // ✅ (2026-11-04 — منطق refactor/performance-fixes-v2)
+                        // وضع التسديد — يسأل فقط لنوع «تسديد سلفة»:
+                        // نقدي (مرآة سالبة بلا مصروف) أو من استحقاق الراتب
+                        // (مصروف + مرآة سالبة).
+                        if (dialogSalaryAction == _salaryRepayAction) ...[
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: repayMode,
+                            decoration: const InputDecoration(
+                              labelText: 'طريقة التسديد',
+                            ),
+                            items: [
+                              DropdownMenuItem<String>(
+                                value: _repayModeCash,
+                                child: Text('نقدي', style: dropdownTextStyle),
+                              ),
+                              DropdownMenuItem<String>(
+                                value: _repayModeFromSalary,
+                                child: Text(
+                                  'من استحقاق الراتب',
+                                  style: dropdownTextStyle,
+                                ),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              if (value == null) {
+                                return;
+                              }
+                              setState(() => repayMode = value);
+                            },
+                          ),
+                        ],
                       ],
                     ],
                     const SizedBox(height: 12),
@@ -1191,10 +1235,20 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
       final repo = ref.read(expensesRepoProvider);
       final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
+      // ✅ الخدمة الذرية (§6.1) — المسار الوحيد للتسديد النقدي
+      // (منطق refactor/performance-fixes-v2).
+      final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
       final parsedAmount = CurrencyFormatter.parseAmount(amount.text) ?? 0;
       final trimmedDescription = description.text.trim();
       final trimmedDate = DateFormat('yyyy-MM-dd').format(selectedDate);
       final isSalaryExpense = selectedType == _salaryType;
+      final isLoanRepaymentAction = dialogSalaryAction == _salaryRepayAction;
+      // ✅ (2026-11-04) التسديد النقدي لا ينشئ مصروفاً — مرآة سالبة فقط
+      // (نقد دخل الصندوق لا خرج) — §6.2 سحب مباشر.
+      final isCashRepayment =
+          isSalaryExpense &&
+          isLoanRepaymentAction &&
+          repayMode == _repayModeCash;
       final savedType = isSalaryExpense
           ? _deriveSalaryExpenseType(dialogSalaryAction)
           : selectedType;
@@ -1226,6 +1280,45 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             resolvedEmployee ??= archivedEmployee;
           }
 
+          // ✅ تسديد سلفة نقدياً (منطق refactor/performance-fixes-v2 — §6.2):
+          // بلا مصروف — مرآة سالبة مباشرة عبر الخدمة الذرية؛ تخفّض رصيد
+          // السلف فقط ولا تمس المتبقي من الراتب ولا خرج الصندوق.
+          if (isCashRepayment) {
+            if (resolvedEmployee == null) {
+              throw StateError(
+                'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
+              );
+            }
+            await salaryExpenseService.saveSalaryExpense(
+              SalaryExpenseDraft(
+                expenseType: _salaryRepayAction,
+                amount: parsedAmount,
+                date: trimmedDate,
+                hotelDayKey: newHotelDayKey,
+                description: trimmedDescription,
+                isSalaryFamily: true,
+                employeeUuid: resolvedEmployee.localUuid,
+                cashRepaymentOnly: true,
+              ),
+            );
+            markDataChanged();
+            unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+            if (mounted) {
+              _refreshExpensesStream();
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _refreshExpensesStream();
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('تم تسجيل تسديد السلفة نقدياً'),
+                  backgroundColor: Colors.green,
+                  duration: Duration(seconds: 2),
+                ),
+              );
+            }
+            return;
+          }
+
           final newId = await repo.create(
             expenseType: savedType,
             relatedId: isSalaryExpense ? selectedEmployeeId : null,
@@ -1240,7 +1333,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           );
 
           if (isSalaryExpense && resolvedEmployee != null) {
-            final signedAmount = savedType == _salaryDeductionAction
+            // ✅ الإشارة الموقّعة: خصم/تسديد → سالب، سحب/سلفة → موجب
+            // (عقد الإشارة الموحد من refactor/performance-fixes-v2).
+            final signedAmount =
+                savedType == _salaryDeductionAction ||
+                    savedType == _salaryRepayAction
                 ? -parsedAmount
                 : parsedAmount;
 
@@ -1306,7 +1403,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           );
 
           if (isSalaryExpense && resolvedEmployee != null) {
-            final signedAmount = savedType == _salaryDeductionAction
+            // ✅ الإشارة الموقّعة: خصم/تسديد → سالب، سحب/سلفة → موجب
+            // (عقد الإشارة الموحد من refactor/performance-fixes-v2).
+            final signedAmount =
+                savedType == _salaryDeductionAction ||
+                    savedType == _salaryRepayAction
                 ? -parsedAmount
                 : parsedAmount;
 
@@ -1513,6 +1614,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         // مصروف «سلفة» (تولّده خدمة أقساط السلف) كان يفتح بحقل نوع فارغ
         // لأن القيمة مستبعدة من _expenseTypes وغير معترف بها كإجراء راتب.
         normalized == _salaryAdvanceAction ||
+        // ✅ تسديد السلفة (نقدي/من الراتب) — يفتح المصروف السابق بالوضع
+        // الصحيح بدل حقل نوع فارغ (منطق refactor/performance-fixes-v2).
+        normalized == _salaryRepayAction ||
         normalized == 'خصم راتب';
   }
 
@@ -1524,6 +1628,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (normalized == _salaryAdvanceAction) {
       return _salaryAdvanceAction;
     }
+    if (normalized == _salaryRepayAction ||
+        normalized == 'تسديد سلفة نقدي' ||
+        normalized == 'تسديد سلفة من الراتب') {
+      return _salaryRepayAction;
+    }
     return _salaryWithdrawAction;
   }
 
@@ -1533,6 +1642,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     }
     if (action == _salaryAdvanceAction) {
       return _salaryAdvanceAction;
+    }
+    if (action == _salaryRepayAction) {
+      return _salaryRepayAction;
     }
     return 'سحب راتب';
   }

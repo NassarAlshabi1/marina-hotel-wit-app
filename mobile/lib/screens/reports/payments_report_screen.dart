@@ -45,6 +45,11 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
   double _totalRemaining = 0;
   double _totalDue = 0;
 
+  // دفعات غير منسوبة لحجز معروف — تقرير استثناءات (المرحلة 2.3 —
+  // منطق refactor/performance-fixes-v2).
+  int _unattributedCount = 0;
+  double _unattributedTotal = 0;
+
   String _formatBookingCode(int bookingId) =>
       bookingId.toString().padLeft(6, '0');
 
@@ -118,6 +123,8 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
           _totalOtherPaid = result.totalOtherPaid;
           _totalRemaining = result.totalRemaining;
           _totalDue = result.totalDue;
+          _unattributedCount = result.unattributedCount;
+          _unattributedTotal = result.unattributedTotal;
         });
       }
     } finally {
@@ -173,21 +180,55 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
         .map((p) => p.bookingLocalId)
         .whereType<int>()
         .toSet();
-    final bookings = bookingIds.isEmpty
+    final bookingsByIds = bookingIds.isEmpty
         ? <Booking>[]
         : await (db.select(
             db.bookings,
           )..where((tbl) => tbl.id.isIn(bookingIds))).get();
+    // ✅ الحل بالهوية العابرة (منطق refactor/performance-fixes-v2):
+    // دفعات مزامنة من جهاز آخر قد تحمل bookingUuidCache بلا معرف محلي
+    // صالح على هذا الجهاز — تُحل بالـ UUID بصيغتيه (بشرطات + مطبّع).
+    final uuidVariants = <String>{};
+    for (final p in filteredPayments) {
+      final uuid = (p.bookingUuidCache ?? '').trim();
+      if (uuid.isEmpty) {
+        continue;
+      }
+      uuidVariants..add(uuid)..add(uuid.replaceAll('-', ''));
+    }
+    final bookingsByUuids = uuidVariants.isEmpty
+        ? <Booking>[]
+        : await (db.select(
+            db.bookings,
+          )..where((tbl) => tbl.localUuid.isIn(uuidVariants))).get();
+    final bookings = [...bookingsByIds, ...bookingsByUuids];
     final bookingMap = {for (final b in bookings) b.id: b};
+    // فهرس UUID بصيغتيه (بشرطات + مطبّع بلا شرطات)
+    final bookingByUuid = <String, Booking>{};
+    for (final b in bookings) {
+      bookingByUuid[b.localUuid] = b;
+      final compact = b.localUuid.replaceAll('-', '');
+      if (compact != b.localUuid) {
+        bookingByUuid[compact] = b;
+      }
+    }
 
     final rows = <_PaymentReportRow>[];
     double totalRoomPaid = 0;
     double totalOtherPaid = 0;
+    int unattributedCount = 0;
+    double unattributedTotal = 0;
     final relevantBookingIds = <int>{};
 
     for (final payment in filteredPayments) {
-      // ✅ تحسين تحليل التاريخ: إرجاع null عند الخطأ، وتجاهل الدفعة
-      final paymentDate = _parseDateTime(payment.paymentDate);
+      // تاريخ الصف والتصدير يعتمدان اليوم الفندقي، والساعة تبقى ساعة القبض
+      // (منطق refactor/performance-fixes-v2).
+      final paymentDate =
+          HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: payment.hotelDayKey,
+            paymentDate: payment.paymentDate,
+          ) ??
+          _parseDateTime(payment.paymentDate);
       if (paymentDate == null) {
         // لا يمكن تحديد تاريخ الدفعة، نهملها مع إمكانية تسجيل خطأ
         dlog(() => 'تجاهل دفعة ذات تاريخ غير صالح: ${payment.paymentDate}');
@@ -196,7 +237,20 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
 
       // ✅ إزالة الفلترة المكررة: نثق أن قاعدة البيانات أرجعَت دفعات ضمن النطاق
 
-      final booking = bookingMap[payment.bookingLocalId];
+      // ✅ الحل بالهوية العابرة: المحلي أولاً ثم UUID (بصيغتيه) — لا تذويب.
+      final booking =
+          bookingMap[payment.bookingLocalId] ??
+          (payment.bookingUuidCache != null &&
+                  payment.bookingUuidCache!.trim().isNotEmpty
+              ? bookingByUuid[payment.bookingUuidCache] ??
+                    bookingByUuid[payment.bookingUuidCache!.replaceAll('-', '')]
+              : null);
+      if (booking == null) {
+        // دفعة غير منسوبة لأي حجز معروف — تُحصى في تقرير الاستثناءات
+        // بدل أن تذوب بلا نزيل/غرفة (قاعدة المرحلة 2.3).
+        unattributedCount++;
+        unattributedTotal += payment.amount;
+      }
       final roomNumber =
           booking?.roomNumber ?? payment.roomNumber ?? 'غير محدد';
       final payerName = booking?.guestName ?? payment.revenueType;
@@ -250,6 +304,8 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       totalOtherPaid: totalOtherPaid,
       totalRemaining: totalRemaining,
       totalDue: totalDue,
+      unattributedCount: unattributedCount,
+      unattributedTotal: unattributedTotal,
     );
   }
 
@@ -381,13 +437,58 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
             )
           : ListView.separated(
               padding: const EdgeInsets.only(bottom: 8),
-              itemCount: _rows.length,
+              // +1 لصف بانر الاستثناءات إن وُجدت دفعات غير منسوبة
+              itemCount: _rows.length + (_unattributedCount > 0 ? 1 : 0),
               separatorBuilder: (_, _) => const SizedBox(height: 5),
               itemBuilder: (context, index) {
-                final row = _rows[index];
+                if (_unattributedCount > 0 && index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(
+                      left: 8,
+                      right: 8,
+                      top: 4,
+                      bottom: 4,
+                    ),
+                    child: _buildUnattributedBanner(),
+                  );
+                }
+                final row =
+                    _rows[_unattributedCount > 0 ? index - 1 : index];
                 return RepaintBoundary(child: _buildPaymentCard(row));
               },
             ),
+    );
+  }
+
+  /// بانر تقرير الاستثناءات: دفعات دخلت الإجماليات لكنها غير منسوبة
+  /// لأي حجز معروف (لا معرف محلي ولا UUID قابل للحل) — تُعلن ولا تذوب
+  /// (منطق refactor/performance-fixes-v2 — المرحلة 2.3).
+  Widget _buildUnattributedBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 18,
+            color: Colors.orange,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'تنبيه استثناءات: $_unattributedCount دفعة '
+              '(${_currencyFmt.format(_unattributedTotal)} ريال) غير منسوبة لحجز معروف '
+              '— دخلت الإجماليات دون نزيل أو غرفة وتحتاج مراجعة ربط.',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -624,6 +725,8 @@ class _PaymentsReportResult {
     required this.totalOtherPaid,
     required this.totalRemaining,
     required this.totalDue,
+    this.unattributedCount = 0,
+    this.unattributedTotal = 0,
   });
 
   final List<_PaymentReportRow> rows;
@@ -631,4 +734,9 @@ class _PaymentsReportResult {
   final double totalOtherPaid;
   final double totalRemaining;
   final double totalDue;
+
+  /// دفعات لم تُنسب لأي حجز معروف (لا معرف محلي ولا UUID قابل للحل)
+  /// — تُعرض في تقرير الاستثناءات بدل أن تذوب في الإجماليات بلا نزيل.
+  final int unattributedCount;
+  final double unattributedTotal;
 }
