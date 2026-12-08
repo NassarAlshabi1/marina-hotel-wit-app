@@ -1206,6 +1206,47 @@ class SyncIngestorRegistryTest {
     }
 
     @Test
+    fun pulledPaymentWithBookingUuidIsVisibleThroughBookingPaymentsQuery() = runBlocking {
+        val bookingUuid = "payment-visible-booking"
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "PAYMENT-VISIBLE-1",
+                guestName = "Guest",
+                guestPhone = "",
+                guestNationality = "",
+                checkinDate = "2026-09-25",
+                status = "مؤكد",
+                localUuid = bookingUuid
+            )
+        )
+
+        val report = registry.ingestPage(
+            listOf(
+                mapOf(
+                    "_entity" to "payments",
+                    "id" to 906,
+                    "local_uuid" to "payment-visible-1",
+                    "booking_uuid_cache" to bookingUuid,
+                    "amount" to 275.0,
+                    "payment_date" to "2026-09-25",
+                    "payment_method" to "cash",
+                    "revenue_type" to "room",
+                    "is_voided" to 0,
+                    // Legacy server rows may encode a live row as deleted_at=0.
+                    "deleted_at" to 0L,
+                    "last_modified" to 602L
+                )
+            )
+        )
+
+        assertEquals(1, report.applied)
+        val payment = db.paymentsDao().getByLocalUuid("payment-visible-1")!!
+        assertEquals(bookingId, payment.bookingLocalId)
+        assertEquals(bookingUuid, payment.bookingUuidCache)
+        assertEquals(listOf(payment), db.paymentsDao().getByBookingOnce(bookingId))
+    }
+
+    @Test
     fun standalonePaymentWithoutBookingReferenceStillApplies() = runBlocking {
         val report = registry.ingestPage(
             listOf(

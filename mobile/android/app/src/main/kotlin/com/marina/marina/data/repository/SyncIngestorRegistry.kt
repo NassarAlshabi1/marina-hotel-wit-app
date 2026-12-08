@@ -521,6 +521,11 @@ class SyncIngestorRegistry @Inject constructor(
         // لثوانٍ قبل قرار «آخر كتابة تفوز» وقبل الخزن — وإلا بقي الصف يرفض
         // تحديثات الخادم إلى الأبد (1.77e12 > 1.76e9 دائماً).
         com.marina.marina.data.sync.SyncEpochs.normalizeWireEpochFields(mapped)
+        // بعض الصفوف القديمة (خصوصاً المدفوعات المنشأة خارج عقد المزامنة)
+        // تحمل `deleted_at = 0` بدلاً من NULL. الصفر ليس tombstone؛ تركه
+        // هنا يجعل Room يخزن 0 ثم تخفيه PaymentsDao بشرط `IS NULL`، فتبدو
+        // الدفعة وكأنها لم تُسحب. نحوله إلى الغياب قبل فحص الحذف وGson.
+        if (asLong(mapped["deleted_at"]) == 0L) mapped.remove("deleted_at")
         // الحارس نفسه أعلى الدالة يمنع null هنا، لكن نُبقيه صريحاً بلا تعقيد.
         entityClass(entity)?.let { shieldMissingBooleans(mapped, it, entity) }
         applyBaseDefaults(mapped)
