@@ -15,6 +15,7 @@ import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.BookingPriceAdjustmentService
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
@@ -47,6 +48,36 @@ data class ExtensionProposal(
 /** Dart `_PaymentTotals` (l.4171-4175). */
 data class PaymentTotals(val total: Double, val remaining: Double)
 
+/**
+ * المبلغ يتجاوز المتبقي — حوار اختيار المعالجة (Dart `_chooseSurplusAction`،
+ * l.1832-1847 و`_SurplusAction`): تفاوض على سعر الغرفة أو تمديد الإقامة.
+ * يحمل كل ما يلزم لإعادة تشغيل الدفعة بعد القرار.
+ */
+data class SurplusChoice(
+    val amount: Double,
+    val remaining: Double,
+    val surplus: Double,
+    val method: String,
+    val notes: String
+)
+
+/**
+ * بيانات معاينة «التفاوض على سعر الغرفة» — نظير مدخلات حوار Dart
+ * `_promptNegotiatedRateIncrease` (l.2259-2396) قبل أن يكتب المستخدم قيمة
+ * الزيادة. المعاينة الحسابية اللحظية (newNightlyRate/newStayTotal/
+ * remainingAfter) تُحسب في الواجهة مباشرة من هذه القيم الثابتة — بلا
+ * استدعاء ViewModel عند كل حرف، تماماً كما في StatefulBuilder في Dart.
+ */
+data class NegotiatedRatePrompt(
+    val amount: Double,
+    val method: String,
+    val notes: String,
+    val remaining: Double,
+    val stayTotal: Double,
+    val nightsCount: Int,
+    val baseRoomRate: Double
+)
+
 /** إيصال نجاح الدفعة — Dart `_showReceiptDialog` (l.1832-1864). */
 data class PaymentReceiptUi(
     val amount: Double,
@@ -73,6 +104,10 @@ data class BookingPaymentUiState(
     val receipt: PaymentReceiptUi? = null,
     /** Pending auto-extension proposal awaiting user confirmation. */
     val extensionProposal: ExtensionProposal? = null,
+    /** المبلغ تجاوز المتبقي — بانتظار قرار المستخدم (تفاوض/تمديد). */
+    val surplusChoice: SurplusChoice? = null,
+    /** حوار معاينة التفاوض على سعر الغرفة مفتوح حالياً بهذه القيم. */
+    val negotiatedRatePrompt: NegotiatedRatePrompt? = null,
     /** رسالة واتساب تُعرض كإجراء سناك-بار بعد نجاح العملية. */
     val whatsappMessage: String? = null
 ) {
@@ -94,7 +129,8 @@ class BookingPaymentViewModel @Inject constructor(
     private val nightsRepository: BookingNightsRepository,
     private val debtsRepository: DebtsRepository,
     private val syncRepository: SyncRepository,
-    private val userSessionManager: UserSessionManager
+    private val userSessionManager: UserSessionManager,
+    private val priceAdjustmentService: BookingPriceAdjustmentService
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -169,6 +205,14 @@ class BookingPaymentViewModel @Inject constructor(
         _state.value = _state.value.copy(extensionProposal = null)
     }
 
+    fun dismissSurplusChoice() {
+        _state.value = _state.value.copy(surplusChoice = null)
+    }
+
+    fun dismissNegotiatedRatePrompt() {
+        _state.value = _state.value.copy(negotiatedRatePrompt = null)
+    }
+
     fun setAdmin(isAdmin: Boolean) {
         _state.value = _state.value.copy(isAdmin = isAdmin)
     }
@@ -198,27 +242,12 @@ class BookingPaymentViewModel @Inject constructor(
             try {
                 val totals = calculateCurrentTotals()
                 if (!isPendingBalance && amount > totals.remaining) {
+                    // المبلغ يتجاوز المتبقي — لا يُعتمد أي مسار تلقائياً، المستخدم
+                    // المخوّل يختار: تفاوض على سعر الغرفة أم تمديد الإقامة
+                    // (Dart `_chooseSurplusAction`, l.1832-1847).
                     val surplus = amount - totals.remaining
-                    val rate = _state.value.roomPrice
-                    if (rate <= 0) {
-                        _state.value = _state.value.copy(
-                            message = "لا يمكن حساب الليالي الإضافية — سعر الغرفة غير محدد",
-                            tone = MsgTone.ERROR
-                        )
-                        return@launch
-                    }
-                    val extraNights = kotlin.math.ceil(surplus / rate).toInt()
-                    if (extraNights <= 0) {
-                        _state.value = _state.value.copy(
-                            message = "لا يمكن حساب الليالي الإضافية",
-                            tone = MsgTone.INFO
-                        )
-                        return@launch
-                    }
                     _state.value = _state.value.copy(
-                        extensionProposal = ExtensionProposal(
-                            amount, totals.remaining, surplus, extraNights, notes ?: ""
-                        )
+                        surplusChoice = SurplusChoice(amount, totals.remaining, surplus, method, notes ?: "")
                     )
                 } else {
                     savePayment(booking, amount, method, notes, revenueType, isPendingBalance)
@@ -226,6 +255,109 @@ class BookingPaymentViewModel @Inject constructor(
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     error = "تعذّر تسجيل الدفعة: ${e.message}",
+                    tone = MsgTone.ERROR
+                )
+            }
+        }
+    }
+
+    /**
+     * اختيار «تمديد الإقامة» من حوار معالجة الفائض — نفس حساب الليالي
+     * الإضافية الذي كان يُنفّذ تلقائياً سابقاً (Dart `_SurplusAction.extend`,
+     * l.1854-1871، مبسّط بسعر الغرفة الأساسي بدل السعر الفعلي للّيلة).
+     */
+    fun chooseExtendStay() {
+        val choice = _state.value.surplusChoice ?: return
+        val rate = _state.value.roomPrice
+        if (rate <= 0) {
+            _state.value = _state.value.copy(
+                surplusChoice = null,
+                message = "لا يمكن حساب الليالي الإضافية — سعر الغرفة غير محدد",
+                tone = MsgTone.ERROR
+            )
+            return
+        }
+        val extraNights = kotlin.math.ceil(choice.surplus / rate).toInt()
+        if (extraNights <= 0) {
+            _state.value = _state.value.copy(
+                surplusChoice = null,
+                message = "لا يمكن حساب الليالي الإضافية",
+                tone = MsgTone.INFO
+            )
+            return
+        }
+        _state.value = _state.value.copy(
+            surplusChoice = null,
+            extensionProposal = ExtensionProposal(
+                choice.amount, choice.remaining, choice.surplus, extraNights, choice.notes
+            )
+        )
+    }
+
+    /**
+     * اختيار «التفاوض على سعر الغرفة» — يفتح حوار إدخال الزيادة لكل ليلة
+     * مع معاينة لحظية (Dart `_promptNegotiatedRateIncrease`, l.2259-2396).
+     */
+    fun chooseNegotiateRate() {
+        val choice = _state.value.surplusChoice ?: return
+        val booking = _state.value.booking ?: return
+        val rate = _state.value.roomPrice
+        val nightsCount = _state.value.summary?.nightsCount ?: 0
+        if (nightsCount <= 0 || rate <= 0) {
+            _state.value = _state.value.copy(
+                surplusChoice = null,
+                message = "لا يمكن التفاوض — سعر الليلة أو الليالي غير محسوبة",
+                tone = MsgTone.WARN
+            )
+            return
+        }
+        viewModelScope.launch {
+            // ✅ حرس الحالة: التفاوض للحجوزات النشطة غير المسجَّل مغادرتها فقط
+            // (Dart l.2273-2283).
+            if (!booking.actualCheckout.isNullOrBlank() || !StatusUtils.isBookingActive(booking.status)) {
+                _state.value = _state.value.copy(
+                    surplusChoice = null,
+                    message = "لا يمكن التفاوض على سعر الغرفة — الحجز غير نشط أو مسجّل مغادرته",
+                    tone = MsgTone.WARN
+                )
+                return@launch
+            }
+            _state.value = _state.value.copy(
+                surplusChoice = null,
+                negotiatedRatePrompt = NegotiatedRatePrompt(
+                    amount = choice.amount,
+                    method = choice.method,
+                    notes = choice.notes,
+                    remaining = choice.remaining,
+                    stayTotal = _state.value.summary?.totalAmount ?: 0.0,
+                    nightsCount = nightsCount,
+                    baseRoomRate = rate
+                )
+            )
+        }
+    }
+
+    /**
+     * تأكيد «اعتماد السعر الجديد والدفع» — يطبّق الزيادة التفاوضية ثم يسجّل
+     * الدفعة بالمبلغ الأصلي (Dart l.1832-1847 → `applyNegotiatedRateIncrease`
+     * قبل إنشاء الدفعة، كلاهما في معاملة واحدة منطقياً هنا أيضاً).
+     */
+    fun confirmNegotiatedRateAndPay(increasePerNight: Int) {
+        val prompt = _state.value.negotiatedRatePrompt ?: return
+        val booking = _state.value.booking ?: return
+        _state.value = _state.value.copy(isSaving = true, negotiatedRatePrompt = null)
+        viewModelScope.launch {
+            try {
+                priceAdjustmentService.applyNegotiatedRateIncrease(
+                    bookingId = booking.id,
+                    amount = increasePerNight,
+                    appliedBy = userSessionManager.currentUser.value?.name ?: "admin"
+                )
+                savePayment(booking, prompt.amount, prompt.method, prompt.notes.ifBlank { null }, "room", false)
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isSaving = false,
+                    error = "تعذّر اعتماد السعر الجديد: ${e.message}",
                     tone = MsgTone.ERROR
                 )
             }
