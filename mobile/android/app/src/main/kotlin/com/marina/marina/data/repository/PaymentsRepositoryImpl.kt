@@ -137,6 +137,11 @@ class PaymentsRepositoryImpl @Inject constructor(
             originalPaymentId = domain.id,
             bookingUuid = entity.bookingUuidCache ?: "",
             voidedAmount = kotlin.math.round(domain.amount).toLong(),
+            // أعمدة العقد على السلك (D1 payment_voids): payment_uuid مفتاح
+            // الدفعة الأصلية العابر للأجهزة، وoriginal_amount قيمتها لحظة
+            // الإلغاء — بلا هما يفقد تدقيق الإلغاء مرجعيه المستقرين.
+            paymentUuid = domain.localUuid,
+            originalAmount = domain.amount,
             voidReason = voidReason,
             voidedBy = voidedBy,
             voidedAt = now,

@@ -134,6 +134,23 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
                 )
                 outboxRepository.enqueueObject("salary_withdrawals", "update", prepared.localUuid, prepared)
             }
+            // الرابط العكسي expenses.withdrawal_uuid (هجرة 0011): يُختم على
+            // المصروف المرآة ويُرفع بنمط backfill الدفعات — طوابع المصروف
+            // لا تُمس والحمولة جزئية بأعمدة الرابط فقط.
+            if (expense.withdrawalUuid?.trim() != prepared.localUuid &&
+                expensesDao.setWithdrawalUuid(expense.id, prepared.localUuid) > 0 &&
+                expense.localUuid.isNotBlank()
+            ) {
+                outboxRepository.enqueue(
+                    entity = "expenses",
+                    op = "update",
+                    localUuid = expense.localUuid,
+                    payload = mapOf(
+                        "local_uuid" to expense.localUuid,
+                        "withdrawal_uuid" to prepared.localUuid
+                    )
+                )
+            }
         }
     }
 
@@ -158,6 +175,22 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
                     requireSameEmployee(selectedEmployee.localUuid, owner)
                 }
                 softDelete(mirror.id)
+                // مسح الرابط العكسي على المصروف بعد حذف السحب (هجرة 0011)
+                // حتى لا يبأس expenses.withdrawal_uuid مشيراً إلى صف محذوف.
+                if (expense.withdrawalUuid?.takeIf { it.isNotBlank() } != null &&
+                    expensesDao.setWithdrawalUuid(expense.id, "") > 0 &&
+                    expense.localUuid.isNotBlank()
+                ) {
+                    outboxRepository.enqueue(
+                        entity = "expenses",
+                        op = "update",
+                        localUuid = expense.localUuid,
+                        payload = mapOf(
+                            "local_uuid" to expense.localUuid,
+                            "withdrawal_uuid" to ""
+                        )
+                    )
+                }
             }
         }
     }

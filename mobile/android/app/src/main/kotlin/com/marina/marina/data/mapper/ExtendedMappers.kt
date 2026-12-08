@@ -103,14 +103,16 @@ fun PaymentVoidEntity.toDomain(): PaymentVoid = PaymentVoid(
     id = id, originalPaymentUuid = originalPaymentUuid, originalPaymentId = originalPaymentId,
     bookingUuid = bookingUuid, voidedAmount = voidedAmount, voidReason = voidReason,
     voidedBy = voidedBy, voidedAt = voidedAt, voidedAtIso = voidedAtIso, hotelDayKey = hotelDayKey,
-    reversalPaymentUuid = reversalPaymentUuid, approvedBy = approvedBy, note = note, localUuid = localUuid
+    reversalPaymentUuid = reversalPaymentUuid, paymentUuid = paymentUuid, originalAmount = originalAmount,
+    approvedBy = approvedBy, note = note, localUuid = localUuid
 )
 
 fun PaymentVoid.toEntity(): PaymentVoidEntity = PaymentVoidEntity(
     originalPaymentUuid = originalPaymentUuid, originalPaymentId = originalPaymentId,
     bookingUuid = bookingUuid, voidedAmount = voidedAmount, voidReason = voidReason,
     voidedBy = voidedBy, voidedAt = voidedAt, voidedAtIso = voidedAtIso, hotelDayKey = hotelDayKey,
-    reversalPaymentUuid = reversalPaymentUuid, approvedBy = approvedBy, note = note
+    reversalPaymentUuid = reversalPaymentUuid, paymentUuid = paymentUuid, originalAmount = originalAmount,
+    approvedBy = approvedBy, note = note
 ).copy(id = id, localUuid = localUuid)
 
 fun BookingNightEntity.toDomain(): BookingNight = BookingNight(
@@ -151,12 +153,14 @@ fun BookingNight.toEntity(): BookingNightEntity = BookingNightEntity(
 
 fun BookingPriceAdjustmentEntity.toDomain(): BookingPriceAdjustment = BookingPriceAdjustment(
     id = id, bookingLocalUuid = bookingLocalUuid, bookingLocalId = bookingLocalId,
+    bookingUuid = bookingUuid,
     roomNumber = roomNumber, amount = amount, effectiveHotelDay = effectiveHotelDay,
     endHotelDay = endHotelDay, isActive = isActive, reason = reason, localUuid = localUuid
 )
 
 fun BookingPriceAdjustment.toEntity(): BookingPriceAdjustmentEntity = BookingPriceAdjustmentEntity(
-    bookingLocalUuid = bookingLocalUuid, bookingLocalId = bookingLocalId, roomNumber = roomNumber,
+    bookingLocalUuid = bookingLocalUuid, bookingLocalId = bookingLocalId, bookingUuid = bookingUuid,
+    roomNumber = roomNumber,
     amount = amount, effectiveHotelDay = effectiveHotelDay, endHotelDay = endHotelDay,
     isActive = isActive, reason = reason
 ).copy(id = id, localUuid = localUuid)

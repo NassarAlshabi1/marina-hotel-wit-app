@@ -28,6 +28,8 @@ data class BookingPriceAdjustment(
     val id: Long = 0,
     val bookingLocalUuid: String = "",
     val bookingLocalId: Long? = null,
+    /** UUID الحجز الأب العالمي (D1 booking_price_adjustments.booking_uuid من هجرة 0005). */
+    val bookingUuid: String? = null,
     val roomNumber: String? = null,
     val amount: Double = 0.0,
     val effectiveHotelDay: String = "",

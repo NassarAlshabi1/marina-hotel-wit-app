@@ -155,7 +155,20 @@ class BookingNightsRepositoryImpl @Inject constructor(
         // نظير Dart `applyTemporaryAdjustment` (booking_price_adjustment_service.dart
         // l.258-280): create/updated/lastModified = now (ثوانٍ) على الصف الجديد.
         val now = SyncEpochs.nowSeconds()
+        // عمود booking_uuid على السلك (هجرة 0005) مفتاح الربط العابر للأجهزة —
+        // يُحلّ من الحجز الأب قبل الكتابة، وbooking_local_uuid يبقى المفتاح
+        // الطبيعي المحلي كما في replaceNights أعلاه.
+        val parent = adjustment.bookingLocalId?.let { bookingsDao.getById(it) }
+            ?: bookingsDao.getByLocalUuid(adjustment.bookingLocalUuid.trim())
+            ?: throw IllegalArgumentException("لا يمكن تطبيق تعديل السعر قبل تثبيت الحجز الأب محلياً")
+        val parentUuid = parent.localUuid.trim()
+        require(parentUuid.isNotEmpty()) {
+            "لا يمكن مزامنة تعديل السعر قبل تثبيت local_uuid للحجز"
+        }
         val prepared = adjustment.copy(
+            bookingLocalUuid = parentUuid,
+            bookingLocalId = adjustment.bookingLocalId ?: parent.id,
+            bookingUuid = parentUuid,
             localUuid = adjustment.localUuid.ifBlank { UUID.randomUUID().toString() }
         )
         // نموذج المجال لا يحمل createdAt/updatedAt (لا مقابل لهما فيه) فتُختم

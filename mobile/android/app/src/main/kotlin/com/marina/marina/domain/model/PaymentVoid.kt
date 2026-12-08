@@ -16,6 +16,10 @@ data class PaymentVoid(
     val voidedAtIso: String = "",
     val hotelDayKey: String = "",
     val reversalPaymentUuid: String? = null,
+    /** UUID الدفعة الأصلية (D1 payment_voids.payment_uuid) — يُملأ عند الإنشاء. */
+    val paymentUuid: String? = null,
+    /** قيمة الدفعة الأصلية لحظة الإلغاء (D1 payment_voids.original_amount). */
+    val originalAmount: Double? = null,
     val approvedBy: String? = null,
     val note: String? = null,
     val localUuid: String = ""

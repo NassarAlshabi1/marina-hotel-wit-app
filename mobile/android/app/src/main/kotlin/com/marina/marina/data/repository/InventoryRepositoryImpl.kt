@@ -85,6 +85,9 @@ class InventoryRepositoryImpl @Inject constructor(
             val txUuid = UUID.randomUUID().toString()
             val tx = InventoryTransactionEntity(
                 itemId = itemId,
+                // مرجع الأب المستقر عابر الأجهزة — عمود D1 item_local_uuid.
+                // بلا هذا يستقبل الـWorker حركة بلا مفتاح عالمي لصنفها.
+                itemLocalUuid = item.localUuid.trim().takeIf { it.isNotEmpty() },
                 transactionType = type,
                 quantity = if (type == "adjustment") newQuantity else quantity,
                 balanceAfter = newQuantity,

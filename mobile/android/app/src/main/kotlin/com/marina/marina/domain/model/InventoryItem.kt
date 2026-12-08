@@ -27,6 +27,8 @@ data class InventoryItem(
 data class InventoryTransaction(
     val id: Long = 0,
     val itemId: Long = 0,
+    /** مرجع الصنف الأب المستقر عابر الأجهزة (D1 item_local_uuid) — يُملأ عند الكتابة. */
+    val itemLocalUuid: String? = null,
     val transactionType: String = "", // "in" | "out" | "adjustment"
     val quantity: Double = 0.0,
     val balanceAfter: Double = 0.0,

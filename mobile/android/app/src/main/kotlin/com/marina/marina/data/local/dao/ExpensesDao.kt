@@ -88,4 +88,11 @@ interface ExpensesDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM expenses")
     suspend fun listAllIncludingDeleted(): List<ExpenseEntity>
+
+    /** ترقيع الرابط العكسي للسحب (هجرة 0011) — لا يُمس أي طابع زمني للمصروف. */
+    @Query(
+        "UPDATE expenses SET withdrawal_uuid = :uuid " +
+            "WHERE id = :id AND (withdrawal_uuid IS NULL OR withdrawal_uuid <> :uuid)"
+    )
+    suspend fun setWithdrawalUuid(id: Long, uuid: String): Int
 }
