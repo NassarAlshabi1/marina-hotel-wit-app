@@ -117,7 +117,7 @@ class BookingDerivedRefreshParityTest {
         )
         return try {
             SyncManager(
-                OutboxRepository(db.outboxDao(), service, prefs, registry),
+                OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
                 service, prefs, registry,
                 SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh()
             ).pullOnly()
