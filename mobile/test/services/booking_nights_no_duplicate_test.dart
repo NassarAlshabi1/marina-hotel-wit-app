@@ -194,7 +194,10 @@ void main() {
       )..where((b) => b.id.equals(bookingId))).getSingle();
 
       final payload = <String, dynamic>{
-        'localUuid': IdGen.bookingNightUuid(booking.localUuid, '2026-05-01'),
+        'localUuid': IdGen.bookingNightUuid(
+          bookingUuid: booking.localUuid,
+          hotelDayKey: '2026-05-01',
+        ),
         'bookingUuidCache': booking.localUuid,
         'bookingLocalId': bookingId,
         'hotelDayKey': '2026-05-01',

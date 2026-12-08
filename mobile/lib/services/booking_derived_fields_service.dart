@@ -126,6 +126,7 @@ class BookingDerivedFieldsService {
       );
 
       final plannedCheckout = _parseDateTime(booking.checkoutDate);
+      final actualCheckout = _parseDateTime(booking.actualCheckout);
 
       // For active bookings (no actual checkout), expectedNights should dynamically
       // grow with the current time (totalNights from calculation which uses moment).

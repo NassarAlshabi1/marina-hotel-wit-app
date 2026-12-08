@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
+// intl يُعرّف TextDirection (بـ LTR/RTL بحروف كبيرة) ويتعارض مع
+// TextDirection الخاص بـ Flutter (rtl/ltr بحروف صغيرة) — نُخفي نسخة intl.
+import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
