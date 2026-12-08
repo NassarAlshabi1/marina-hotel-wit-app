@@ -180,6 +180,13 @@ interface CloudflareWorkerApi {
     @POST("/api/sync/push")
     fun push(@Body request: WorkerPushRequest): Call<WorkerPushResponse>
 
+    /**
+     * تسجيل الجهاز وتوكن FCM — `worker/src/index.ts` l.567.
+     * `deviceId` إلزامي (هو مرساة هوية المزامنة)، وبقية الحقول اختيارية.
+     */
+    @POST("/api/devices/register")
+    fun registerDevice(@Body request: WorkerDeviceRegisterRequest): Call<WorkerDeviceRegisterResponse>
+
     @GET("/api/health/d1")
     fun d1Health(): Call<WorkerD1HealthResponse>
 
@@ -199,4 +206,17 @@ data class WorkerD1HealthResponse(
     @SerializedName("status") val status: String? = null,
     @SerializedName("d1") val d1: String? = null,
     @SerializedName("expense_kind") val expenseKindSupported: Boolean? = null
+)
+
+data class WorkerDeviceRegisterRequest(
+    @SerializedName("deviceId") val deviceId: String,
+    @SerializedName("fcmToken") val fcmToken: String? = null,
+    @SerializedName("deviceName") val deviceName: String? = null,
+    @SerializedName("platform") val platform: String? = null,
+    @SerializedName("localUuid") val localUuid: String? = null
+)
+
+data class WorkerDeviceRegisterResponse(
+    @SerializedName("registered") val registered: Boolean? = null,
+    @SerializedName("deviceId") val deviceId: String? = null
 )

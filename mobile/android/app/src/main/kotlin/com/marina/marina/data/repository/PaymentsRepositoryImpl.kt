@@ -115,16 +115,29 @@ class PaymentsRepositoryImpl @Inject constructor(
         val now = SyncEpochs.nowSeconds()
         val entity = paymentsDao.getById(id) ?: return
         val domain = entity.toDomain()
+        
+        // ✅ Duplicate void check (Flutter l.80-84)
+        if (domain.isVoided) return
+        
+        // ✅ Integer amount validation (Flutter l.86-93)
+        if (!domain.amount.isFinite() || domain.amount != kotlin.math.round(domain.amount)) {
+            throw IllegalArgumentException("PaymentVoid refused: amount requires rounding")
+        }
+        
         val voidRecord = PaymentVoid(
             originalPaymentUuid = domain.localUuid,
             originalPaymentId = domain.id,
-            bookingUuid = entity.bookingUuidCache ?: "",
+            bookingUuid = entity.bookingUuidCache?.takeIf { it.isNotEmpty() }
+                ?: entity.bookingLocalId?.let { bookingsRepository.getById(it)?.localUuid }
+                ?: "",
             voidedAmount = kotlin.math.round(domain.amount).toLong(),
             voidReason = voidReason,
             voidedBy = voidedBy,
             voidedAt = now,
             voidedAtIso = HotelTimeEngine.formatIso(nowMillis),
-            hotelDayKey = domain.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+            hotelDayKey = domain.hotelDayKey
+                ?: HotelTimeEngine.resolvePaymentHotelDayKey(domain.hotelDayKey, domain.paymentDate)
+                ?: HotelTimeEngine.currentHotelDayKey(),
             localUuid = UUID.randomUUID().toString()
         )
         // نظير Dart (`payment_void_service.dart` l.132-152): سجل الإلغاء نفسه
@@ -139,7 +152,26 @@ class PaymentsRepositoryImpl @Inject constructor(
             )
         )
         outboxRepository.enqueueObject("payment_voids", "insert", voidRecord.localUuid, voidRecord)
-        paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now)
+        
+        // ✅ Set isImmutable = true on voided payment (Flutter l.177-181)
+        paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now, isImmutable = true)
+        
+        // Add audit log entry
+        val auditLog = AuditLogEntity(
+            operationType = "void_payment",
+            entityType = "payments",
+            entityUuid = domain.localUuid,
+            details = "Payment voided: $voidReason by $voidedBy",
+            timestampIso = HotelTimeEngine.formatIso(nowMillis),
+            localUuid = UUID.randomUUID().toString(),
+            createdAt = now,
+            updatedAt = now,
+            lastModified = now,
+            lastModifiedEpoch = now
+        )
+        db.auditLogsDao().insert(auditLog)
+        outboxRepository.enqueueObject("audit_logs", "insert", auditLog.localUuid, auditLog)
+        
         val voidedDomain = domain.copy(
             isVoided = true,
             voidedAt = now,
@@ -149,6 +181,9 @@ class PaymentsRepositoryImpl @Inject constructor(
             updatedAt = now
         )
         outboxRepository.enqueueObject("payments", "update", voidedDomain.localUuid, voidedDomain)
+        
+        // ✅ Refresh booking derived fields immediately (Flutter l.195-200)
+        entity.bookingLocalId?.let { bookingsRepository.refreshFinancialCache(it) }
     }
 
     override suspend fun getByBookingOnce(bookingId: Long): List<Payment> =

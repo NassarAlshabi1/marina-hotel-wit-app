@@ -61,7 +61,15 @@ class SyncManager @Inject constructor(
         onFailure = { _syncState.value }
     ) { performSyncNow() }
 
-    override suspend fun pullOnly(): Int = runOwned(onBusy = { -1 }) { performPullOnly() }
+    override suspend fun pullOnly(): Int = runOwned(onBusy = { -1 }) {
+        // ✅ P0-17: Outbox pull gate for manual pull too
+        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
+        if (pending > 0) {
+            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${pending} عملية محلية تنتظر الرفع") }
+            return@runOwned 0
+        }
+        performPullOnly()
+    }
 
     /** Recheck under the shared operation lock, including after a concurrent manual pull. */
     suspend fun pullAutomaticallyIfDue(): Int = runOwned(onBusy = { -1 }) {
@@ -69,7 +77,16 @@ class SyncManager @Inject constructor(
             !com.marina.marina.data.sync.automaticPullDue(System.currentTimeMillis(), preferences.getLastPullTs())) {
             _syncState.update { it.copy(lastMessage = "لا حاجة إلى سحب تلقائي الآن") }
             0
-        } else performPullOnly()
+        } else {
+            // ✅ P0-17: Outbox pull gate - don't pull if local edits waiting to push
+            // Mirrors Flutter OutboxPullPolicy (sync/outbox_pull_policy.dart:6)
+            val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
+            if (pending > 0) {
+                _syncState.update { it.copy(lastMessage = "سحب معلق: ${pending} عملية محلية تنتظر الرفع") }
+                return@runOwned 0
+            }
+            performPullOnly()
+        }
     }
 
     override suspend fun pushOnly(): Int = runOwned(onBusy = { -1 }) { performPushOnly() }
@@ -86,12 +103,19 @@ class SyncManager @Inject constructor(
      *    (المستدعي يجدول متابعة بعد التهدئة بدل تكديس دورات).
      *  • **يتجاوز بوابة الساعة عمداً**: الحدث دليل تغيير فعلي — نفس
      *    `forcePull:true` في Dart — فلا معنى لتأجيله ساعة كاملة.
+     *  • **✅ P0-17: Outbox pull gate** — لا يسحب إذا هناك عمليات محلية معلقة.
      *
      * @return true إذا اكتملت دورة السحب فعلاً (>= 0 سجل)، وfalse عند
      *   الانشغال أو الفشل — عقد `RemoteChangePull` نفسه في Dart.
      */
     suspend fun pullOnRealtimeEvent(): Boolean {
         if (_syncState.value.isSyncing) return false
+        // ✅ P0-17: Outbox pull gate for realtime pulls too
+        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
+        if (pending > 0) {
+            _syncState.update { it.copy(lastMessage = "Realtime سحب معلق: ${pending} عملية محلية") }
+            return false
+        }
         val pulled = runCatching { pullOnly() }.getOrNull() ?: -1
         return pulled >= 0
     }
@@ -211,6 +235,12 @@ class SyncManager @Inject constructor(
      * @return the number of records pulled, or -1 when the cycle failed.
      */
     private suspend fun performPullOnly(): Int {
+        // ✅ P0-17: Outbox pull gate - final safety net
+        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
+        if (pending > 0) {
+            _syncState.update { it.copy(lastMessage = "سحب معلق: ${pending} عملية محلية") }
+            return 0
+        }
         _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب...")
         if (!syncService.ensureLoggedIn()) {
             finishWithError("فشل تسجيل الدخول إلى الخادم", operation = "login")

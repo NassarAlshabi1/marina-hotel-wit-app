@@ -37,7 +37,10 @@ class MarinaMessagingService : FirebaseMessagingService() {
     }
 
     override fun onNewToken(token: String) {
-        // تسجيل توكن الأجهزة ليس جزءاً من عقد سحب التغييرات — لا تغيير هنا.
+        // ✅ P1: التوكن يُحفظ فقط هنا (بلا شبكة من خدمة غير مرئية)؛
+        // [AutoSyncEngine] يسجّل الجهاز في الدورة التالية عبر
+        // `CloudflareSyncService.registerDeviceIfNeeded()`.
+        preferences.saveFcmToken(token)
     }
 
     companion object {

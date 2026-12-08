@@ -126,7 +126,8 @@ class SyncEpochParityTest {
             outboxDao = db.outboxDao(),
             syncService = syncService,
             preferences = syncPreferences,
-            syncIngestorRegistry = registry
+            syncIngestorRegistry = registry,
+            syncConflictsDao = db.syncConflictsDao()
         )
     }
 

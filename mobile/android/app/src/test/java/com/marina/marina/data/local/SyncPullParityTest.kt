@@ -158,7 +158,7 @@ class SyncPullParityTest {
     ): SyncManager {
         val service = CloudflareSyncService(api, CloudflareConfig(ApplicationProvider.getApplicationContext()), prefs)
         return SyncManager(
-            OutboxRepository(db.outboxDao(), service, prefs, registry),
+            OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined),
             BookingDerivedRefreshService(db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao())
         )

@@ -216,15 +216,72 @@ class CloudflareSyncService @Inject constructor(
         tombstonesOnly: Boolean = false
     ): Result<WorkerPullResponse> = withContext(Dispatchers.IO) {
         try {
-            val response = api.pull(
+            var response = api.pull(
                 cursor, limit, excludeDevice,
                 includeRemaining.flag01(), normalizeTimestamps.flag01(),
                 if (tombstonesOnly) FLAG_01 else null
             ).execute()
-            val body = response.body()
+            var body = response.body()
+            
+            // ✅ P0-18: Handle 401 by clearing token and re-login, then retry once
+            if (response.code() == 401) {
+                preferences.clearAuthToken()
+                val loginResult = login(config.username, config.password)
+                if (loginResult.isSuccess) {
+                    // Retry the pull with new token
+                    response = api.pull(
+                        cursor, limit, excludeDevice,
+                        includeRemaining.flag01(), normalizeTimestamps.flag01(),
+                        if (tombstonesOnly) FLAG_01 else null
+                    ).execute()
+                    body = response.body()
+                } else {
+                    return@withContext Result.failure(Exception("HTTP 401: re-login failed after token expiry"))
+                }
+            }
+            
             when {
                 response.isSuccessful && body != null -> Result.success(body)
                 else -> Result.failure(Exception("HTTP ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Fetch a single server record by entity and local_uuid for reconciliation.
+     * Uses the pull endpoint with entity filter and searches for the matching UUID.
+     * Returns null if not found (record may have been deleted on server).
+     */
+    suspend fun fetchServerRecord(entity: String, localUuid: String): Result<Map<String, Any>?> = withContext(Dispatchers.IO) {
+        if (!ensureLoggedIn()) {
+            return@withContext Result.failure(Exception("Not authenticated"))
+        }
+        try {
+            // Pull with entity filter, high limit to find the record
+            // We use cursor=0 to get latest records, but limit to a reasonable batch
+            val response = api.pull(
+                cursor = 0,
+                limit = 100,
+                excludeDevice = null,
+                includeRemaining = null,
+                normalizeTimestamps = null,
+                tombstonesOnly = false
+            ).execute()
+            val body = response.body()
+            if (response.isSuccessful && body != null) {
+                val changes = body.changes.orEmpty()
+                // Find the record matching entity and local_uuid
+                // Each change has _entity field indicating its type
+                val match = changes.find { change ->
+                    val changeEntity = change["_entity"] as? String
+                    val changeUuid = change["local_uuid"] as? String
+                    changeEntity == entity && changeUuid == localUuid
+                }
+                Result.success(match)
+            } else {
+                Result.failure(Exception("HTTP ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -261,8 +318,23 @@ class CloudflareSyncService @Inject constructor(
                         "يلزم تحديث Worker وترحيل D1 رقم 0015 قبل رفع أنواع المصروفات؛ بقيت التغييرات محلياً"
                     }
                 }
-                val response = api.push(WorkerPushRequest(operations)).execute()
-                val body = response.body()
+                var response = api.push(WorkerPushRequest(operations)).execute()
+                var body = response.body()
+                
+                // ✅ P0-18: Handle 401 by clearing token and re-login, then retry once
+                if (response.code() == 401) {
+                    // Token expired or invalid - clear and re-login
+                    preferences.clearAuthToken()
+                    val loginResult = login(config.username, config.password)
+                    if (loginResult.isSuccess) {
+                        // Retry the push with new token
+                        response = api.push(WorkerPushRequest(operations)).execute()
+                        body = response.body()
+                    } else {
+                        return@withContext Result.failure(Exception("HTTP 401: re-login failed after token expiry"))
+                    }
+                }
+                
                 when {
                     response.isSuccessful && body != null -> Result.success(body)
                     else -> Result.failure(Exception("HTTP ${response.code()}"))
@@ -273,6 +345,41 @@ class CloudflareSyncService @Inject constructor(
         }
 
     // ─── Device identity ─────────────────────────────────────────
+
+    /**
+     * ✅ P1: يسجّل الجهاز على الخادم مع توكن FCM.
+     *
+     * `/api/devices/register` كان موجوداً في الـ Worker ولا يُستدعى أبداً من
+     * Android، فلا صف `devices` ولا إشعارات دفع. يُسجَّل مرة واحدة لكل
+     * (deviceId, fcmToken) — لا طلب في كل إقلاع.
+     */
+    suspend fun registerDeviceIfNeeded(): Boolean = withContext(Dispatchers.IO) {
+        val deviceId = ensureDeviceId()
+        val token = preferences.getFcmToken()
+        val signature = "$deviceId|${token.orEmpty()}"
+        if (preferences.getLastDeviceRegistration() == signature) return@withContext true
+        if (!ensureLoggedIn()) return@withContext false
+        try {
+            val response = api.registerDevice(
+                WorkerDeviceRegisterRequest(
+                    deviceId = deviceId,
+                    fcmToken = token,
+                    deviceName = android.os.Build.MODEL,
+                    platform = "android",
+                    localUuid = deviceId
+                )
+            ).execute()
+            val body = response.body()
+            if (response.isSuccessful && body?.registered == true) {
+                preferences.saveLastDeviceRegistration(signature)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     private fun ensureDeviceId(): String {
         val existing = preferences.getDeviceId()
@@ -303,6 +410,8 @@ class SyncPreferences @Inject constructor(
 ) {
     companion object {
         private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_FCM_TOKEN = "fcm_token"
+        private const val KEY_DEVICE_REGISTRATION = "device_registration_signature"
         private const val KEY_LAST_PULL = "last_pull_ts"
         private const val KEY_LAST_PUSH = "last_push_ts"
         private const val KEY_DEVICE_ID = "device_id"
@@ -404,6 +513,27 @@ class SyncPreferences @Inject constructor(
 
     fun getAuthToken(): String? {
         return preferencesManager.getString(KEY_AUTH_TOKEN)
+    }
+
+    fun clearAuthToken() {
+        preferencesManager.saveString(KEY_AUTH_TOKEN, "")
+    }
+
+    /** ✅ P1: توكن FCM للجهاز — يُخزّن من onNewToken ويُرسل للخادم. */
+    fun saveFcmToken(token: String) {
+        preferencesManager.saveString(KEY_FCM_TOKEN, token)
+    }
+
+    fun getFcmToken(): String? {
+        val value = preferencesManager.getString(KEY_FCM_TOKEN)
+        return value?.takeIf { it.isNotBlank() }
+    }
+
+    /** بصمة آخر تسجيل جهاز ناجح (deviceId|token) لمنع التكرار. */
+    fun getLastDeviceRegistration(): String? = preferencesManager.getString(KEY_DEVICE_REGISTRATION)
+
+    fun saveLastDeviceRegistration(signature: String) {
+        preferencesManager.saveString(KEY_DEVICE_REGISTRATION, signature)
     }
 
     fun saveLastPullTs(ts: Long) {

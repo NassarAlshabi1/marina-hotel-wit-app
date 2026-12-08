@@ -112,6 +112,9 @@ class BlacklistRepositoryImpl @Inject constructor(
 
     override suspend fun softDelete(id: Long) {
         val now = SyncEpochs.nowSeconds()
+        val entity = dao.getById(id) ?: return
         dao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+        outboxRepository.enqueueObject("blacklist", "delete", deleted.localUuid, deleted)
     }
 }

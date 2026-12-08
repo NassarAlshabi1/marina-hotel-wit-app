@@ -140,7 +140,8 @@ class SyncIngestorRegistryTest {
             outboxDao = db.outboxDao(),
             syncService = syncService,
             preferences = syncPreferences,
-            syncIngestorRegistry = registry
+            syncIngestorRegistry = registry,
+            syncConflictsDao = db.syncConflictsDao()
         )
     }
 
@@ -466,7 +467,7 @@ class SyncIngestorRegistryTest {
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry),
+            val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
                 service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh())
             assertEquals(if (success) 0 else -1, manager.pullOnly())
             assertEquals(expectedCalls, calls)
@@ -552,7 +553,7 @@ class SyncIngestorRegistryTest {
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry),
+            val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
                 service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh())
             val first = com.marina.marina.presentation.dashboard.runDashboardDirectionalSync(manager, false)
             assertEquals(com.marina.marina.presentation.dashboard.DashboardEvent.SyncCompleted(0, 2), first)
@@ -609,7 +610,7 @@ class SyncIngestorRegistryTest {
             } as Call<*>
         } as CloudflareWorkerApi
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
-        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry),
+        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry,
             SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
         // لا فشل دورة: الصف عُزل وحده، والمؤشر تقدّم إلى نهاية النافذة.
@@ -1812,7 +1813,7 @@ class SyncIngestorRegistryTest {
         val runner = SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined) {
             throw IllegalStateException("Synthetic Android background restriction")
         }
-        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry),
+        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry, runner, derivedRefresh())
         assertEquals(-1, manager.pullOnly())
         assertEquals(-1, manager.pushOnly())
@@ -1848,7 +1849,7 @@ class SyncIngestorRegistryTest {
             } as Call<*>
         } as CloudflareWorkerApi
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
-        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry),
+        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
         val screen = launch(start = CoroutineStart.UNDISPATCHED) { manager.pullOnly() }
         try {
@@ -1897,7 +1898,7 @@ class SyncIngestorRegistryTest {
             } as Call<*>
         } as CloudflareWorkerApi
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
-        val outbox = OutboxRepository(db.outboxDao(), service, prefs, registry)
+        val outbox = OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao())
         assertEquals(0, SyncManager(outbox, service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh()).pullOnly())
         assertTrue(prefs.isFullReplayPending())
         assertEquals(100L, prefs.getLastPullCursor())

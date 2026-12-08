@@ -56,7 +56,10 @@ class InventoryRepositoryImpl @Inject constructor(
 
     override suspend fun softDeleteItem(id: Long) {
         val now = SyncEpochs.nowSeconds()
+        val entity = inventoryDao.getItemById(id) ?: return
         inventoryDao.softDeleteItem(id, deletedAt = now, updatedAt = now, lastModified = now)
+        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+        outboxRepository.enqueueObject("inventory_items", "delete", deleted.localUuid, deleted)
     }
 
     override suspend fun recordMovement(itemId: Long, type: String, quantity: Double, note: String?): Result<InventoryItem> {

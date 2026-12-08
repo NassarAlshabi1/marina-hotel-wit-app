@@ -55,4 +55,21 @@ interface OutboxDao {
      */
     @Query("UPDATE outbox SET processing_status = 'pending' WHERE processing_status = 'processing'")
     suspend fun recoverStaleProcessing(): Int
+
+    /**
+     * Dead-letter rows: locally-originated rows that exhausted retries or got
+     * permanent rejections (validation_error/conflict). Marked as
+     * delivered_to_primary=1 (so they don't block the queue) but kept with
+     * primary_processing_status='failed' and primary_last_error set.
+     * Used for manual review/retry from the sync diagnostics screen.
+     */
+    @Query("SELECT * FROM outbox WHERE delivered_to_primary = 1 AND primary_processing_status = 'failed' AND source = 'local' ORDER BY client_ts DESC")
+    fun getDeadLetterPrimary(): Flow<List<OutboxEntity>>
+
+    /**
+     * Retry a dead-letter row by resetting its primary status to pending.
+     * The row will be re-pushed on the next sync cycle.
+     */
+    @Query("UPDATE outbox SET delivered_to_primary = 0, primary_processing_status = 'pending', primary_attempts = 0, primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'")
+    suspend fun retryDeadLetter(id: Long): Int
 }

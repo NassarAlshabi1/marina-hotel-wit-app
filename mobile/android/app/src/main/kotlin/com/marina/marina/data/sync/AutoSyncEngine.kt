@@ -73,6 +73,9 @@ class AutoSyncEngine @Inject constructor(
     @Volatile private var started = false
     @Volatile private var foreground = false
 
+    /** عدد دورات الرفع الفاشلة المتتالية — يقود backoff التصاعدي. */
+    private var pushFailureStreak = 0
+
     /** إشارة تغيير بعيد وصلت والتطبيق في الخلفية — تُستهلك عند العودة. */
     @Volatile private var remoteSignalWhileBackgrounded = false
 
@@ -97,6 +100,10 @@ class AutoSyncEngine @Inject constructor(
             recover { uuidBackfillProvider.get().runIfNeeded() }
             val recovered = recover { outboxRepository.recoverStaleProcessing() } ?: 0
             if (recovered > 0) schedulePush(3_000L)
+            // ✅ P1: تسجيل الجهاز وتوكن FCM بعد توفر توكن الخادم —
+            // `/api/devices/register` لم يكن يُستدعى إطلاقاً من Android،
+            // فلا إشعارات دفع ولا صف `devices` للجهاز على D1.
+            recover { serviceProvider.get().registerDeviceIfNeeded() }
         }
         appScope.launch {
             outboxRepository.pendingCount().collect { count ->
@@ -203,9 +210,25 @@ class AutoSyncEngine @Inject constructor(
             pushDeferredWhileBackgrounded = true
             return
         }
-        recover { syncManager.pushOnly() }
+        val pushed = recover { syncManager.pushOnly() }
         val stillPending = recover { outboxRepository.pendingCount().first() } ?: 0
-        if (stillPending > 0) schedulePush(30_000L)
+        if (stillPending > 0) {
+            // ✅ P1: backoff + jitter بدل 30s ثابتة أبدية — نفس retry_strategy
+            // في Flutter. الشبكة المحجوبة كانت تُنتج دورات فاشلة متتالية
+            // سريعة تُحرق حصة rate-limit والبطارية.
+            //
+            // دورة ناجحة أبقت صفوفاً (دفعة أكبر من السقف) ليست فشلاً:
+            // تُعاد بعد 30s ثابتة، والفشل الحقيقي (pushed < 0) يصعد أسّياً.
+            if (pushed != null && pushed >= 0) {
+                pushFailureStreak = 0
+                schedulePush(PushBackoff.PENDING_AFTER_SUCCESS_MS)
+            } else {
+                pushFailureStreak = (pushFailureStreak + 1).coerceAtMost(8)
+                schedulePush(PushBackoff.nextDelayMs(pushFailureStreak))
+            }
+        } else {
+            pushFailureStreak = 0
+        }
     }
 
     /** The preference controls check cadence, never bypasses the one-hour pull floor. */

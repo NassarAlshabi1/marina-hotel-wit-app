@@ -166,7 +166,8 @@ fun PaymentEntity.toDomain(): Payment = Payment(
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
-    version = version
+    version = version,
+    linkedDebtUuid = linkedDebtUuid
 )
 
 fun Payment.toEntity(): PaymentEntity = PaymentEntity(
@@ -194,7 +195,8 @@ fun Payment.toEntity(): PaymentEntity = PaymentEntity(
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
-    version = version
+    version = version,
+    linkedDebtUuid = linkedDebtUuid
 )
 
 fun EmployeeEntity.toDomain(): Employee = Employee(

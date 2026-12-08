@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * Unit tests for the payments-processing calculation contract, ported from
@@ -13,12 +13,9 @@ import java.util.Calendar
  */
 class PaymentsCalculationTest {
 
-    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long {
-        val cal = Calendar.getInstance()
-        cal.set(year, month - 1, day, hour, minute, second)
-        cal.set(Calendar.MILLISECOND, 0)
-        return cal.timeInMillis
-    }
+    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long =
+        // Built in the hotel zone so the suite never depends on the test JVM zone.
+        HotelTimeEngine.atHotelTime(year, month, day, hour, minute, second)
 
     // -------------------------------------------------------------------------
     // nightsWithCutoff — Dart `Time.nightsWithCutoff` contract
@@ -180,7 +177,7 @@ class PaymentsCalculationTest {
     }
 
     @Test
-    fun `paid amount excludes voided payments and remaining clamps at zero`() {
+    fun `paid amount excludes voided payments and keeps the overpayment credit`() {
         val payments = listOf(
             com.marina.marina.domain.model.Payment(amount = 6000.0, isVoided = false),
             com.marina.marina.domain.model.Payment(amount = 2000.0, isVoided = true),
@@ -188,7 +185,9 @@ class PaymentsCalculationTest {
         )
         val summary = BookingFinancials.calculate(booking(), roomRate = 5000.0, payments = payments)
         assertEquals(11000.0, summary.paidAmount, 0.001)
-        assertEquals(0.0, summary.remainingAmount, 0.001)
+        // 10000 due - 11000 paid = -1000 credit for the guest (Flutter parity).
+        assertEquals(-1000.0, summary.remainingAmount, 0.001)
+        assertEquals(1000.0, summary.creditAmount, 0.001)
         assertTrue(summary.isFullyPaid)
     }
 

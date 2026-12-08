@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Calendar
+import java.util.TimeZone
 
 /**
  * HotelTimeEngine unit tests — the financial day-boundary contract
@@ -14,12 +14,9 @@ import java.util.Calendar
  */
 class HotelTimeEngineTest {
 
-    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long {
-        val cal = Calendar.getInstance()
-        cal.set(year, month - 1, day, hour, minute, second)
-        cal.set(Calendar.MILLISECOND, 0)
-        return cal.timeInMillis
-    }
+    private fun millis(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int = 0): Long =
+        // Built in the hotel zone so the suite never depends on the test JVM zone.
+        HotelTimeEngine.atHotelTime(year, month, day, hour, minute, second)
 
     // -------------------------------------------------------------------------
     // Hotel day key resolution
@@ -146,12 +143,8 @@ class HotelTimeEngineTest {
         val start = HotelTimeEngine.hotelDayStart(ref)
         val end = HotelTimeEngine.hotelDayEnd(ref)
 
-        val startCal = Calendar.getInstance().apply { timeInMillis = start }
-        assertEquals(14, startCal.get(Calendar.HOUR_OF_DAY))
-        assertEquals(1, startCal.get(Calendar.MINUTE))
-        assertEquals(18, startCal.get(Calendar.DAY_OF_MONTH))
-
-        assertEquals(24 * 60 * 60 * 1000L, end - start)
+        assertEquals(HotelTimeEngine.atHotelTime(2026, 9, 18, 14, 1), start)
+        assertEquals(86_400_000L, end - start)
     }
 
     // -------------------------------------------------------------------------
@@ -165,5 +158,71 @@ class HotelTimeEngineTest {
         assertTrue(HotelTimeEngine.parseDate("18/09/2026 20:15") != null)
         assertNull(HotelTimeEngine.parseDate(null))
         assertNull(HotelTimeEngine.parseDate(""))
+    }
+
+    // -------------------------------------------------------------------------
+    // Hotel timezone pinning (parity with Flutter HotelTimezone)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `hotel day key ignores the device timezone`() {
+        val previous = TimeZone.getDefault()
+        try {
+            val instant = HotelTimeEngine.atHotelTime(2026, 5, 19, 14, 0, 59)
+            for (zone in listOf("UTC", "America/Los_Angeles", "Pacific/Kiritimati")) {
+                TimeZone.setDefault(TimeZone.getTimeZone(zone))
+                assertEquals("zone $zone", "2026-05-18", HotelTimeEngine.hotelDayKey(instant))
+            }
+        } finally {
+            TimeZone.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun `date without time keeps its own hotel day`() {
+        assertEquals("2026-05-19", HotelTimeEngine.computeHotelDayKey("2026-05-19"))
+        assertEquals("2026-05-19", HotelTimeEngine.computeHotelDayKey("2026-05-19 22:00:00"))
+        assertEquals("2026-05-18", HotelTimeEngine.computeHotelDayKey("2026-05-19 08:00:00"))
+        assertNull(HotelTimeEngine.computeHotelDayKey("nope"))
+    }
+
+    @Test
+    fun `explicit offset is an instant not wall clock`() {
+        val utc = HotelTimeEngine.parseHotelDateTime("2026-05-19T10:00:00Z")
+        val offset = HotelTimeEngine.parseHotelDateTime("2026-05-19T13:00:00+03:00")
+        assertEquals(HotelTimeEngine.atHotelTime(2026, 5, 19, 13, 0), utc)
+        assertEquals(utc, offset)
+    }
+
+    @Test
+    fun `stored payment hotel day key wins over the timestamp`() {
+        assertEquals(
+            "2026-05-01",
+            HotelTimeEngine.resolvePaymentHotelDayKey("2026-05-01", "2026-05-19 08:00:00"),
+        )
+        assertEquals(
+            "2026-05-19",
+            HotelTimeEngine.resolvePaymentHotelDayKey(null, "2026-05-19"),
+        )
+        assertNull(HotelTimeEngine.resolvePaymentHotelDayKey(null, ""))
+    }
+
+    // -------------------------------------------------------------------------
+    // Expense hotelDayKey (parity with Flutter HotelDayKeyFixService)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `expense hotelDayKey derived from expense date not current time`() {
+        // A past expense date (before 14:01) belongs to the previous hotel day.
+        val pastBeforeCutoff = "2026-05-19 10:00:00"
+        assertEquals("2026-05-18", HotelTimeEngine.computeHotelDayKey(pastBeforeCutoff))
+        // A past expense date (after 14:01) belongs to that hotel day.
+        val pastAfterCutoff = "2026-05-19 22:00:00"
+        assertEquals("2026-05-19", HotelTimeEngine.computeHotelDayKey(pastAfterCutoff))
+        // Date-only (no time) keeps its own hotel day.
+        assertEquals("2026-05-19", HotelTimeEngine.computeHotelDayKey("2026-05-19"))
+        // Future date works the same way.
+        val future = "2026-12-25 08:00:00"
+        assertEquals("2026-12-24", HotelTimeEngine.computeHotelDayKey(future))
     }
 }

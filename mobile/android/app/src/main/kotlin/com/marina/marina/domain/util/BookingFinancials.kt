@@ -40,6 +40,8 @@ object BookingFinancials {
         val debtAmount: Double
     ) {
         val isFullyPaid: Boolean get() = remainingAmount <= 0
+        /** Positive when the guest overpaid (credit in the guest's favour). */
+        val creditAmount: Double get() = if (remainingAmount < 0) -remainingAmount else 0.0
         val paidPercentage: Double get() = if (totalAmount > 0) (paidAmount / totalAmount) * 100 else 0.0
     }
 
@@ -135,7 +137,11 @@ object BookingFinancials {
         }.sumOf { it.amount }
         val lastPayment = validPayments.maxByOrNull { it.paymentDate }
 
-        val remainingAmount = (totalAmount - paidAmount).coerceAtLeast(0.0)
+        // Negative balances are kept: they are money owed back to the guest
+        // (credit). Clamping to zero silently dropped overpayments from reports
+        // and cached balances — parity with Flutter
+        // `enhanced_booking_calculation_service.dart:586`.
+        val remainingAmount = totalAmount - paidAmount
 
         val nightsCount = if (nights.isNotEmpty()) nights.size else actualNights
 

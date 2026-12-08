@@ -48,3 +48,28 @@ data class HotelDayLedger(
     val status: String = "draft",
     val localUuid: String = ""
 ) : Parcelable
+
+/**
+ * Per-night rate breakdown with adjustments applied.
+ * Mirrors Flutter `NightlyBreakdown` (lib/services/enhanced_booking_calculation_service.dart).
+ */
+@Parcelize
+data class NightlyBreakdown(
+    val hotelDayKey: String = "",
+    val nightStart: String = "",
+    val nightEnd: String = "",
+    val baseRate: Double = 0.0,
+    val adjustmentAmount: Double = 0.0,
+    val finalRate: Double = 0.0,
+    val appliedAdjustments: List<AppliedAdjustment> = emptyList()
+) : Parcelable
+
+@Parcelize
+data class AppliedAdjustment(
+    val uuid: String = "",
+    val type: String = "",
+    val amount: Double = 0.0,
+    val reason: String? = null,
+    val appliedBy: String? = null
+) : Parcelable
+

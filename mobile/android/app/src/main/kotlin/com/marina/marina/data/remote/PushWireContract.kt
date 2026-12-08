@@ -45,7 +45,10 @@ object PushWireContract {
             data["clear_employee_link"] = 1
         }
 
-        val vectorClock = (data["vector_clock"] as? String)?.takeIf { it.isNotBlank() } ?: "{}"
+        val vectorClock = com.marina.marina.data.sync.VectorClock.bump(
+            data["vector_clock"] as? String,
+            deviceId
+        )
         data["vector_clock"] = vectorClock
         return WorkerPushOperation(
             idempotencyKey = row.idempotencyKey
@@ -123,7 +126,7 @@ object PushWireContract {
         return builder.toString()
     }
 
-    private fun decodePayload(json: String): Map<String, Any> {
+    internal fun decodePayload(json: String): Map<String, Any> {
         if (json.isBlank()) return emptyMap()
         return try {
             val mapType = object : TypeToken<Map<String, Any>>() {}.type

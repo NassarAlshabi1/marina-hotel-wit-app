@@ -13,5 +13,6 @@ interface DebtsRepository {
     suspend fun insert(debt: Debt): Long
     suspend fun update(debt: Debt)
     suspend fun markSettled(id: Long, paidAmount: Double)
+    suspend fun addPayment(id: Long, paymentAmount: Double, paymentDate: String? = null, linkedPaymentUuid: String? = null): Long
     suspend fun softDelete(id: Long)
 }

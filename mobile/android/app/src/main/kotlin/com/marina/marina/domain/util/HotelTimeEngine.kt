@@ -2,9 +2,15 @@ package com.marina.marina.domain.util
 
 import java.text.ParseException
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Single source of truth for all hotel day calculations.
@@ -31,9 +37,43 @@ object HotelTimeEngine {
     /** The minute at which the hotel day boundary occurs (01). The hotel day starts at 14:01, not 14:00. */
     const val BOUNDARY_MINUTE = 1
 
+    /**
+     * Hotel business timezone, independent of the device's configured zone.
+     * Mirrors Flutter `HotelTimezone.locationId` (lib/utils/hotel_timezone.dart:9).
+     */
+    const val HOTEL_TIME_ZONE_ID = "Asia/Aden"
+
+    /** Zone used by every calendar and formatter in this object. */
+    val zone: ZoneId = ZoneId.of(HOTEL_TIME_ZONE_ID)
+
+    private val hotelZone: TimeZone = TimeZone.getTimeZone(zone)
+
+    /** Calendar pinned to the hotel zone (never the device zone). */
+    private fun newCalendar(): Calendar = Calendar.getInstance(hotelZone, Locale.US)
+
+    private fun formatter(pattern: String): SimpleDateFormat =
+        SimpleDateFormat(pattern, Locale.US).apply { timeZone = hotelZone }
+
+    /**
+     * Epoch millis for a hotel wall-clock value, independent of the device zone.
+     * Mirrors Flutter `HotelTimezone.atHotelTime`.
+     */
+    fun atHotelTime(
+        year: Int,
+        month: Int,
+        day: Int,
+        hour: Int = 0,
+        minute: Int = 0,
+        second: Int = 0,
+        millisecond: Int = 0,
+    ): Long = LocalDateTime.of(year, month, day, hour, minute, second, millisecond * 1_000_000)
+        .atZone(zone)
+        .toInstant()
+        .toEpochMilli()
+
     // SimpleDateFormat is mutable: shared instances must be protected when
     // background row preparation and UI formatting run concurrently.
-    private val hotelDayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private val hotelDayFormat = formatter("yyyy-MM-dd")
 
     // ---------------------------------------------------------------------------
     // Core day resolution
@@ -46,7 +86,7 @@ object HotelTimeEngine {
      * - **At or after** 14:01:00 -> current hotel day
      */
     fun hotelDayKey(time: Long): String {
-        val cal = Calendar.getInstance()
+        val cal = newCalendar()
         cal.timeInMillis = time
         if (!isAfterCutoff(cal)) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
@@ -77,7 +117,7 @@ object HotelTimeEngine {
 
     /** Convenience overload for a raw epoch-millis instant. */
     fun isAfterCutoff(time: Long): Boolean {
-        val cal = Calendar.getInstance()
+        val cal = newCalendar()
         cal.timeInMillis = time
         return isAfterCutoff(cal)
     }
@@ -105,14 +145,14 @@ object HotelTimeEngine {
     fun calculateDays(checkIn: Long, checkOut: Long? = null): Int {
         val end = checkOut ?: System.currentTimeMillis()
 
-        val checkInCal = Calendar.getInstance().apply { timeInMillis = checkIn }
-        val checkOutCal = Calendar.getInstance().apply { timeInMillis = end }
+        val checkInCal = newCalendar().apply { timeInMillis = checkIn }
+        val checkOutCal = newCalendar().apply { timeInMillis = end }
 
-        val checkInDay = Calendar.getInstance().apply {
+        val checkInDay = newCalendar().apply {
             set(checkInCal.get(Calendar.YEAR), checkInCal.get(Calendar.MONTH), checkInCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val checkOutDay = Calendar.getInstance().apply {
+        val checkOutDay = newCalendar().apply {
             set(checkOutCal.get(Calendar.YEAR), checkOutCal.get(Calendar.MONTH), checkOutCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
             set(Calendar.MILLISECOND, 0)
         }
@@ -157,9 +197,9 @@ object HotelTimeEngine {
     fun nightsWithCutoff(checkIn: Long, checkOut: Long? = null): Int {
         val end = checkOut ?: System.currentTimeMillis()
 
-        val checkInCal = Calendar.getInstance().apply { timeInMillis = checkIn }
+        val checkInCal = newCalendar().apply { timeInMillis = checkIn }
         // Start of the check-in hotel day at 14:01 on the same calendar date.
-        val startCal = Calendar.getInstance().apply {
+        val startCal = newCalendar().apply {
             set(
                 checkInCal.get(Calendar.YEAR), checkInCal.get(Calendar.MONTH),
                 checkInCal.get(Calendar.DAY_OF_MONTH), BOUNDARY_HOUR, BOUNDARY_MINUTE, 0
@@ -193,8 +233,8 @@ object HotelTimeEngine {
             // Unparseable start falls back to the same all-nights rule.
             ?: return nightsWithCutoff(checkIn, checkOut)
         // Normalize the discount day to its 14:01 hotel-day start.
-        val dayStart = Calendar.getInstance().apply { timeInMillis = discountStart }
-        val normalized = Calendar.getInstance().apply {
+        val dayStart = newCalendar().apply { timeInMillis = discountStart }
+        val normalized = newCalendar().apply {
             set(
                 dayStart.get(Calendar.YEAR), dayStart.get(Calendar.MONTH),
                 dayStart.get(Calendar.DAY_OF_MONTH), BOUNDARY_HOUR, BOUNDARY_MINUTE, 0
@@ -212,7 +252,7 @@ object HotelTimeEngine {
 
     /** Returns the start instant (14:01:00) of the hotel day that [time] falls within. */
     fun hotelDayStart(time: Long): Long {
-        val cal = Calendar.getInstance().apply { timeInMillis = time }
+        val cal = newCalendar().apply { timeInMillis = time }
         if (!isAfterCutoff(cal)) cal.add(Calendar.DAY_OF_YEAR, -1)
         cal.set(Calendar.HOUR_OF_DAY, BOUNDARY_HOUR)
         cal.set(Calendar.MINUTE, BOUNDARY_MINUTE)
@@ -223,7 +263,7 @@ object HotelTimeEngine {
 
     /** Returns the end instant (14:01:00 of the following day) of the hotel day that [time] falls within. */
     fun hotelDayEnd(time: Long): Long {
-        val cal = Calendar.getInstance().apply { timeInMillis = hotelDayStart(time) }
+        val cal = newCalendar().apply { timeInMillis = hotelDayStart(time) }
         cal.add(Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis
     }
@@ -249,9 +289,9 @@ object HotelTimeEngine {
     // Formatting / parsing
     // ---------------------------------------------------------------------------
 
-    private val displayFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
-    private val displayDateOnlyFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
-    private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+    private val displayFormat = formatter("dd/MM/yyyy HH:mm")
+    private val displayDateOnlyFormat = formatter("dd/MM/yyyy")
+    private val isoFormat = formatter("yyyy-MM-dd'T'HH:mm:ss")
 
     /** Formats an epoch instant as `dd/MM/yyyy HH:mm`. */
     fun formatDisplay(time: Long): String =
@@ -265,24 +305,92 @@ object HotelTimeEngine {
     fun formatIso(time: Long): String =
         synchronized(isoFormat) { isoFormat.format(Date(time)) }
 
-    /** Best-effort parse of the app's stored date strings (ISO or `yyyy-MM-dd HH:mm`). */
+    /** Best-effort parse of the app's stored date strings (ISO or `yyyy-MM-dd HH:mm`).
+     *
+     * Zone-less values are hotel wall-clock time (Asia/Aden), never device time.
+     * Values carrying `Z` or an explicit `+hh:mm` offset are absolute instants.
+     */
     fun parseDate(raw: String?): Long? {
-        if (raw.isNullOrBlank()) return null
-        val trimmed = raw.trim().replace("Z", "").replace("T", " ")
-        val patterns = listOf(
-            "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
-            "dd/MM/yyyy HH:mm", "dd/MM/yyyy"
-        )
-        for (pattern in patterns) {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        parseHotelDateTime(trimmed)?.let { return it }
+        for (pattern in LEGACY_DATE_PATTERNS) {
             try {
-                val fmt = SimpleDateFormat(pattern, Locale.US)
-                fmt.isLenient = true
-                val parsed = fmt.parse(trimmed)
-                if (parsed != null) return parsed.time
+                val fmt = formatter(pattern)
+                fmt.isLenient = false
+                val parsed = fmt.parse(trimmed) ?: continue
+                return parsed.time
             } catch (_: ParseException) {
                 // try next pattern
             }
         }
         return null
     }
+
+    /**
+     * Parses an ISO value without losing an explicit UTC offset.
+     *
+     * Zone-less legacy values are interpreted as hotel wall-clock time, while
+     * values ending in `Z` or a numeric offset are treated as absolute instants.
+     * Mirrors Flutter `HotelTimezone.parseHotelDateTime`.
+     */
+    fun parseHotelDateTime(raw: String?): Long? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val normalized = if (trimmed.contains('T')) trimmed else trimmed.replaceFirst(' ', 'T')
+        return try {
+            if (EXPLICIT_ZONE_REGEX.containsMatchIn(normalized)) {
+                OffsetDateTime.parse(normalized).toInstant().toEpochMilli()
+            } else {
+                LocalDateTime.parse(normalized).atZone(zone).toInstant().toEpochMilli()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Hotel day key for a stored date string.
+     *
+     * A date-only value denotes that calendar day and is pinned to the 14:01
+     * boundary, so `2026-05-19` resolves to `2026-05-19` and never to the
+     * previous day. Mirrors Flutter `HotelDayKeyFixService.computeCorrectHotelDayKey`.
+     */
+    fun computeHotelDayKey(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (DATE_ONLY_REGEX.matches(trimmed)) {
+            val date = try {
+                LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE)
+            } catch (_: Exception) {
+                return null
+            }
+            return hotelDayKey(
+                atHotelTime(date.year, date.monthValue, date.dayOfMonth, BOUNDARY_HOUR, BOUNDARY_MINUTE)
+            )
+        }
+        val instant = parseHotelDateTime(trimmed) ?: return null
+        return hotelDayKey(instant)
+    }
+
+    /**
+     * Stored `hotelDayKey` wins; otherwise the payment date decides.
+     * Mirrors Flutter `HotelTimeEngine.resolvePaymentHotelDayKey`.
+     */
+    fun resolvePaymentHotelDayKey(storedHotelDayKey: String?, paymentDate: String?): String? {
+        storedHotelDayKey?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return computeHotelDayKey(paymentDate)
+    }
+
+    /** Hotel-day calendar date plus the hotel-local time at which [time] happened. */
+    fun paymentHotelDateTime(storedHotelDayKey: String?, paymentDate: String?, time: Long): String? {
+        val key = resolvePaymentHotelDayKey(storedHotelDayKey, paymentDate) ?: return null
+        return "$key ${formatDisplay(time).substringAfter(' ')}"
+    }
+
+    private val LEGACY_DATE_PATTERNS = listOf(
+        "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
+        "dd/MM/yyyy HH:mm", "dd/MM/yyyy"
+    )
+
+    private val DATE_ONLY_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    private val EXPLICIT_ZONE_REGEX = Regex("(?:[zZ]|[+-]\\d{2}:?\\d{2})$")
 }

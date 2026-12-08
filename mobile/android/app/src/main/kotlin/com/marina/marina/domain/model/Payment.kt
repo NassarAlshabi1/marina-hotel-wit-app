@@ -55,5 +55,6 @@ data class Payment(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val deletedAt: Long? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    val linkedDebtUuid: String? = null
 ) : Parcelable

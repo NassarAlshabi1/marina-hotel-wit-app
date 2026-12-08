@@ -46,7 +46,15 @@ class DebtsRepositoryImpl @Inject constructor(
     override suspend fun update(debt: Debt) {
         val now = SyncEpochs.nowSeconds()
         val existing = debtsDao.getById(debt.id)
-        val prepared = debt.copy(updatedAt = now)
+        // Remaining is always derived: total - paid (Flutter parity)
+        val remaining = (debt.totalAmount - debt.paidAmount).coerceAtLeast(0.0)
+        val isSettled = remaining <= 0.0
+        val prepared = debt.copy(
+            updatedAt = now,
+            remainingAmount = remaining,
+            isSettled = isSettled,
+            paymentDate = if (isSettled && debt.paymentDate.isNullOrBlank()) HotelTimeEngine.currentHotelDayKey() else debt.paymentDate
+        )
         debtsDao.update(
             prepared.toEntity().copy(
                 localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
@@ -57,6 +65,51 @@ class DebtsRepositoryImpl @Inject constructor(
             )
         )
         outboxRepository.enqueueObject("debts", "update", prepared.localUuid, prepared)
+    }
+
+    /**
+     * Adds a partial payment to the debt and recalculates remaining.
+     * Mirrors Flutter's incremental paid amount with auto remaining.
+     */
+    override suspend fun addPayment(id: Long, paymentAmount: Double, paymentDate: String? = null, linkedPaymentUuid: String? = null): Long {
+        val now = SyncEpochs.nowSeconds()
+        val entity = debtsDao.getById(id) ?: throw IllegalArgumentException("Debt $id not found")
+        val domain = entity.toDomain()
+        val newPaid = domain.paidAmount + paymentAmount
+        val remaining = (domain.totalAmount - newPaid).coerceAtLeast(0.0)
+        val isSettled = remaining <= 0.0
+        val today = HotelTimeEngine.currentHotelDayKey()
+        
+        val updated = domain.copy(
+            paidAmount = newPaid,
+            remainingAmount = remaining,
+            isSettled = isSettled,
+            paymentDate = paymentDate ?: (if (isSettled) today else domain.paymentDate),
+            updatedAt = now
+        )
+        
+        debtsDao.updateSettlement(
+            id,
+            paidAmount = newPaid,
+            remainingAmount = remaining,
+            isSettled = if (isSettled) 1 else 0,
+            paymentDate = paymentDate ?: (if (isSettled) today else domain.paymentDate),
+            updatedAt = now,
+            lastModified = now
+        )
+        
+        val updatedEntity = updated.toEntity().copy(
+            localUuid = domain.localUuid,
+            lastModified = now,
+            lastModifiedEpoch = now,
+            version = domain.version + 1
+        )
+        debtsDao.update(updatedEntity)
+        
+        outboxRepository.enqueueObject("debts", "update", updated.localUuid, updated)
+        
+        // Return the debt ID for linking with the payment
+        return id
     }
 
     /**

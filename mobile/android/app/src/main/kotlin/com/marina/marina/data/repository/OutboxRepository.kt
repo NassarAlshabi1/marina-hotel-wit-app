@@ -4,12 +4,15 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.dao.OutboxDao
+import com.marina.marina.data.local.dao.SyncConflictsDao
 import com.marina.marina.data.local.entity.OutboxEntity
+import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPushResult
+import com.marina.marina.data.sync.VectorClock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,7 +38,8 @@ class OutboxRepository @Inject constructor(
     private val outboxDao: OutboxDao,
     private val syncService: CloudflareSyncService,
     private val preferences: SyncPreferences,
-    private val syncIngestorRegistry: SyncIngestorRegistry
+    private val syncIngestorRegistry: SyncIngestorRegistry,
+    private val syncConflictsDao: SyncConflictsDao
 ) {
     companion object {
         private const val WORKER_NAME = "outbox-processor"
@@ -104,7 +108,11 @@ class OutboxRepository @Inject constructor(
         // بصمت هنا — لا تُعاد للمحاولة ولا تُدفن، فتبقى pending للأبد (لأن
         // getPendingPrimary يعيدها) وتضخم عدّاد المعلّقات وتجمّد الدفع. الآن
         // تُدفن dead-letter (failed + completed) مثل الرفض الدائم تماماً.
-        allPending.filter { retryLimitReached(it.entity, it.attempts) }.forEach { row ->
+        for (row in allPending) {
+            if (!retryLimitReached(row.entity, row.attempts)) continue
+            // ✅ P0-15: استنفاد المحاولات = تباعد صامت أيضاً؛ يُسجَّل تعارضاً
+            // قابلاً للمراجعة قبل الدفن في dead-letter.
+            recordConflict(row, "max_attempts", "max retry attempts reached (${row.attempts})")
             outboxDao.markFailedPrimary(row.id, "max retry attempts reached (${row.attempts})")
             outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
         }
@@ -171,13 +179,13 @@ class OutboxRepository @Inject constructor(
                                 delivered++
                             }
                             isPermanentRejection(opResult) -> {
-                                // fix M4: validation_error/conflict = رفض دائم
-                                // (dead-letter) — إعادة الدفع بلا فائدة.
-                                outboxDao.markFailedPrimary(
-                                    row.id,
-                                    "${opResult.status}: ${opResult.error ?: "rejected"}"
-                                )
-                                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                                // ✅ P0-15: Reconciliation عند الرفض الدائم.
+                                // بدلاً من دفن الصف صامتاً، نجلب نسخة الخادم ونقرر:
+                                // - LOCAL_ADOPT: المحلي أحدث → تحديث VC وإعادة الإرسال
+                                // - SERVER_ADOPT: الخادم أحدث → اعتماد نسخة الخادم محلياً
+                                // - MANUAL: تعارض متزامن → تسجيل في sync_conflicts للمراجعة
+                                val action = reconcileOnRejection(row, opResult)
+                                applyReconciliation(row, opResult, action)
                             }
                             else -> {
                                 // خطأ مؤقت (internal_error) — عوّدها pending.
@@ -231,9 +239,154 @@ class OutboxRepository @Inject constructor(
      */
     suspend fun recoverStaleProcessing(): Int = outboxDao.recoverStaleProcessing()
 
+    /**
+     * Dead-letter rows for manual review/retry.
+     * These are local-origin rows that exhausted retries or got permanent rejections.
+     */
+    fun getDeadLetter(): Flow<List<OutboxEntity>> = outboxDao.getDeadLetterPrimary()
+
+    /** Retry a dead-letter row by resetting it to pending for re-push. */
+    suspend fun retryDeadLetter(id: Long): Int = outboxDao.retryDeadLetter(id)
+
     /** الرفض الدائم (dead-letter) — fix M4: يُعاد للمحاولة بلا فائدة. */
     private fun isPermanentRejection(result: WorkerPushResult): Boolean {
         return result.success != true &&
             (result.status == "validation_error" || result.status == "conflict")
+    }
+
+    /**
+     * ✅ P0-15: Reconciliation عند رفض الخادم (validation_error/conflict).
+     *
+     * يجلب صف الخادم الحالي، يقارنه مع الحمولة المحلية، ويقرر:
+     * - LOCAL_ADOPT: المحلي أحدث → يُحدث vector_clock ويُعاد إرساله
+     * - SERVER_ADOPT: الخادم أحدث → يُحدث الصف المحلي ليوافق الخادم
+     * - MANUAL: تعارض متزامن حقيقي → يبقى في sync_conflicts للمراجعة اليدوية
+     */
+    private suspend fun reconcileOnRejection(
+        row: OutboxEntity,
+        opResult: WorkerPushResult
+    ): ReconciliationAction {
+        // 1) جلب صف الخادم الحالي
+        val serverResult = syncService.fetchServerRecord(row.entity, row.localUuid)
+        if (serverResult.isFailure) {
+            Log.w("OutboxRepository", "Reconciliation: failed to fetch server record for ${row.entity}/${row.localUuid}", serverResult.exceptionOrNull())
+            return ReconciliationAction.MANUAL
+        }
+        val serverRecord = serverResult.getOrNull() ?: return ReconciliationAction.MANUAL // محذوف على الخادم
+
+        // 2) تحليل الساعات المتجهة
+        val localPayload = PushWireContract.decodePayload(row.payload)
+        val localVc = (localPayload["vector_clock"] as? String) ?: VectorClock.EMPTY
+        val serverVc = (serverRecord["vector_clock"] as? String) ?: VectorClock.EMPTY
+
+        // 3) قرار التسوية
+        if (VectorClock.dominates(localVc, serverVc)) {
+            // المحلي يهيمن → تحديث vector_clock وإعادة الدفع
+            return ReconciliationAction.LOCAL_ADOPT
+        } else if (VectorClock.dominates(serverVc, localVc)) {
+            // الخادم يهيمن → اعتماد نسخة الخادم محلياً
+            return ReconciliationAction.SERVER_ADOPT
+        } else if (VectorClock.isConcurrent(localVc, serverVc)) {
+            // تعارض متزامن حقيقي → مراجعة يدوية
+            return ReconciliationAction.MANUAL
+        } else {
+            // ساعات متساوية أو غير قابلة للمقارنة → خيار آمن: يدوي
+            return ReconciliationAction.MANUAL
+        }
+    }
+
+    /**
+     * يطبق قرار التسوية.
+     */
+    private suspend fun applyReconciliation(
+        row: OutboxEntity,
+        opResult: WorkerPushResult,
+        action: ReconciliationAction
+    ) {
+        when (action) {
+            ReconciliationAction.LOCAL_ADOPT -> {
+                // تحديث vector_clock في صف outbox وإعادته pending
+                val updatedPayload = PushWireContract.decodePayload(row.payload).toMutableMap()
+                val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
+                val newVc = VectorClock.bump(updatedPayload["vector_clock"] as? String, deviceId)
+                updatedPayload["vector_clock"] = newVc
+                val newRow = row.copy(
+                    payload = Gson().toJson(updatedPayload),
+                    primaryAttempts = 0, // إعادة تعيين المحاولات
+                    primaryLastError = null
+                )
+                outboxDao.update(newRow)
+                outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                Log.i("OutboxRepository", "Reconciliation: LOCAL_ADOPT for ${row.entity}/${row.localUuid}, bumped VC, re-queued")
+            }
+            ReconciliationAction.SERVER_ADOPT -> {
+                // تطبيق نسخة الخادم على الصف المحلي (عبر المستوعب المناسب)
+                // ثم تمييز outbox كـ delivered (لأن الخادم يملك الحقيقة)
+                val serverResult = syncService.fetchServerRecord(row.entity, row.localUuid)
+                if (serverResult.isSuccess) {
+                    val serverRecord = serverResult.getOrNull()
+                    if (serverRecord != null) {
+                        // إضافة _entity للمستوعب
+                        val ingestRecord = serverRecord.toMutableMap()
+                        ingestRecord["_entity"] = row.entity
+                        try {
+                            syncIngestorRegistry.ingestPage(listOf(ingestRecord))
+                            outboxDao.markDeliveredPrimary(row.id)
+                            outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                            Log.i("OutboxRepository", "Reconciliation: SERVER_ADOPT for ${row.entity}/${row.localUuid}, local updated from server")
+                        } catch (e: Exception) {
+                            Log.w("OutboxRepository", "Reconciliation: failed to ingest server record", e)
+                            // فشل التطبيق → يدوي
+                            recordConflict(row, opResult.status ?: "conflict", "SERVER_ADOPT ingest failed: ${e.message}")
+                            outboxDao.markFailedPrimary(row.id, "SERVER_ADOPT ingest failed: ${e.message}")
+                            outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                        }
+                    }
+                }
+            }
+            ReconciliationAction.MANUAL -> {
+                // تسجيل في sync_conflicts للمراجعة اليدوية (السلوك الحالي المحسّن)
+                val errorText = "${opResult.status}: ${opResult.error ?: "rejected"}"
+                recordConflict(row, opResult.status ?: "rejected", errorText)
+                outboxDao.markFailedPrimary(row.id, errorText)
+                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                Log.i("OutboxRepository", "Reconciliation: MANUAL for ${row.entity}/${row.localUuid}, logged to sync_conflicts")
+            }
+        }
+    }
+
+    /** إجراءات التسوية الممكنة. */
+    private enum class ReconciliationAction {
+        LOCAL_ADOPT,   // المحلي أحدث → إعادة إرسال
+        SERVER_ADOPT,  // الخادم أحدث → تحديث المحلي
+        MANUAL         // تعارض حقيقي → مراجعة يدوية
+    }
+
+    /**
+     * ✅ P0-15: يسجّل رفضاً خادمياً دائماً كتعارض قابل للمراجعة.
+     *
+     * قبل الإصلاح كان الرفض يذهب إلى dead-letter فقط: يبقى الصف المحلي
+     * بقيمه القديمة، ولا يعرف المستخدم أن السحابة رفضت التعديل، ويستمر
+     * التطبيق في عرض بيانات لا وجود لها على D1 (تباعد صامت). الآن يُكتب
+     * صف في `sync_conflicts` (حمولة محلية + خطأ الخادم) فيظهر في شاشة
+     * تعارضات/تشخيص المزامنة.
+     */
+    private suspend fun recordConflict(row: OutboxEntity, status: String, errorText: String) {
+        runCatching {
+            syncConflictsDao.insert(
+                SyncConflictEntity(
+                    logId = row.id,
+                    targetTable = row.entity,
+                    uuid = row.localUuid,
+                    resolution = "dead_letter:$status",
+                    localPayload = row.payload,
+                    remotePayload = errorText.take(2_000),
+                    createdAt = com.marina.marina.domain.util.HotelTimeEngine
+                        .formatIso(System.currentTimeMillis())
+                )
+            )
+        }.onFailure {
+            Log.w("OutboxRepository", "Could not record sync conflict", it)
+        }
     }
 }

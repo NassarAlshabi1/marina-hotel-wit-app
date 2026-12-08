@@ -137,7 +137,10 @@ class BookingsRepositoryImpl @Inject constructor(
 
     override suspend fun softDelete(id: Long) {
         val now = SyncEpochs.nowSeconds()
+        val entity = bookingsDao.getById(id) ?: return
         bookingsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+        outboxRepository.enqueueObject("bookings", "delete", deleted.localUuid, deleted)
     }
 
     override suspend fun getActiveBookingForRoom(roomNumber: String): Booking? =
