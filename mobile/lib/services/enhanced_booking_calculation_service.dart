@@ -613,10 +613,10 @@ class EnhancedBookingCalculationService {
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
               ..where((p) => p.isPendingBalance.equals(false))
-              // ✅ (فرع الأداء B1+B2+B3) الرصيد الفعلي يضم كل أنواع
-              // الإيراد — العرابون (deposit) والخدمة (service) والرصيد
-              // التراكمي (room) كلها تُخصم من المتبقي.
-              )
+            // ✅ (فرع الأداء B1+B2+B3) الرصيد الفعلي يضم كل أنواع
+            // الإيراد — العرابون (deposit) والخدمة (service) والرصيد
+            // التراكمي (room) كلها تُخصم من المتبقي.
+            )
             .get();
 
     final payments = rawPayments.where(
@@ -751,15 +751,15 @@ class EnhancedBookingCalculationService {
       //   ② ليلة جديدة في الناتج → إدراج بمعرف حتمي (origin: derived).
       //   ③ ليلة زائدة لم تعد في الناتج → حذف ناعم (deletedAt) + قبر
       //      مُزامَن عبر outbox بنفس نمط اقتطاع المغادرة المبكرة أعلاه.
-      final allExisting = await (db.select(db.bookingNights)
-            ..where(
-              (n) =>
-                  n.bookingLocalId.equals(booking.id) |
-                  n.bookingUuidCache.isIn(
-                    BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                  ),
-            ))
-          .get();
+      final allExisting =
+          await (db.select(db.bookingNights)..where(
+                (n) =>
+                    n.bookingLocalId.equals(booking.id) |
+                    n.bookingUuidCache.isIn(
+                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
+                    ),
+              ))
+              .get();
       final existing = allExisting
           .where((n) => n.deletedAt == null)
           .toList(growable: false);
@@ -788,7 +788,9 @@ class EnhancedBookingCalculationService {
             updatedAt: d.Value(stamp),
             updatedAtIso: d.Value(stampIso),
             // lastModified يُحدَّث فقط عند التعديل المحلي (enqueueOutbox)
-            lastModified: enqueueOutbox ? d.Value(stamp) : const d.Value.absent(),
+            lastModified: enqueueOutbox
+                ? d.Value(stamp)
+                : const d.Value.absent(),
             lastModifiedEpoch: enqueueOutbox
                 ? d.Value(stamp)
                 : const d.Value.absent(),
@@ -1226,5 +1228,4 @@ class _NightSegment {
   final String hotelDayKey;
   final DateTime start;
   final DateTime end;
-
 }

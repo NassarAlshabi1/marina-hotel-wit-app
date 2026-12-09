@@ -296,7 +296,8 @@ void main() {
         expect(
           rows.first.hotelDayKey,
           expectedKey,
-          reason: 'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
+          reason:
+              'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
         );
         final dayKeys = rows.map((n) => n.hotelDayKey).toList();
         expect(dayKeys.toSet().length, dayKeys.length);

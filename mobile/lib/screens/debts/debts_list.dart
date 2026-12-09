@@ -24,7 +24,8 @@ class DebtsListScreen extends ConsumerStatefulWidget {
   ConsumerState<DebtsListScreen> createState() => _DebtsListScreenState();
 }
 
-class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnExitMixin, AutomaticKeepAliveClientMixin {
+class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
+    with SyncOnExitMixin, AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
   @override
@@ -281,7 +282,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
     // تطبيق البحث والتصفية
     final filteredDebts = allDebts.where((debt) {
       // البحث
-      final matchesSearch = _searchQuery.isEmpty || debt.guestName.toLowerCase().contains(_searchQuery.toLowerCase());
+      final matchesSearch =
+          _searchQuery.isEmpty ||
+          debt.guestName.toLowerCase().contains(_searchQuery.toLowerCase());
 
       // التصفية حسب الحالة
       bool matchesFilter = true;
@@ -292,11 +295,16 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
           matchesFilter = debt.isSettled == 1 || debt.remainingAmount <= 0;
         case 'overdue':
           // الديون المتأخرة (أكثر من 30 يوم)
-          final debtDateStr = debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate;
+          final debtDateStr = debt.dateRecorded.isNotEmpty
+              ? debt.dateRecorded
+              : debt.checkoutDate;
           final debtDate = DateTime.tryParse(debtDateStr);
           if (debtDate != null) {
             final daysPassed = DateTime.now().difference(debtDate).inDays;
-            matchesFilter = daysPassed > 30 && debt.isSettled == 0 && debt.remainingAmount > 0;
+            matchesFilter =
+                daysPassed > 30 &&
+                debt.isSettled == 0 &&
+                debt.remainingAmount > 0;
           } else {
             matchesFilter = false;
           }
@@ -371,7 +379,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
     final debtDate = DateTime.tryParse(
       debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
     );
-    final daysPassed = debtDate != null ? DateTime.now().difference(debtDate).inDays : 0;
+    final daysPassed = debtDate != null
+        ? DateTime.now().difference(debtDate).inDays
+        : 0;
     final isOverdue = daysPassed > 30 && !isSettled;
 
     Color cardColor = Colors.white;
@@ -618,7 +628,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
                 ],
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _isSendingWhatsApp ? null : () => _sendDebtWhatsApp(debt),
+                    onPressed: _isSendingWhatsApp
+                        ? null
+                        : () => _sendDebtWhatsApp(debt),
                     icon: const Icon(Icons.chat, size: 12, color: Colors.green),
                     label: const Text(
                       'واتساب',
@@ -665,9 +677,13 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
 
   Widget _buildStatusBadge(Debt debt) {
     final isSettled = debt.isSettled == 1 || debt.remainingAmount <= 0;
-    final debtDateStr = debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate;
+    final debtDateStr = debt.dateRecorded.isNotEmpty
+        ? debt.dateRecorded
+        : debt.checkoutDate;
     final debtDate = DateTime.tryParse(debtDateStr);
-    final daysPassed = debtDate != null ? DateTime.now().difference(debtDate).inDays : 0;
+    final daysPassed = debtDate != null
+        ? DateTime.now().difference(debtDate).inDays
+        : 0;
     final isOverdue = daysPassed > 30 && !isSettled && debt.remainingAmount > 0;
 
     String text;
@@ -794,7 +810,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
     // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
     // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
     // (منطق refactor/performance-fixes-v2).
-    final amountNow = (debt.totalAmount - debt.paidAmount).clamp(0.0, double.infinity);
+    final amountNow = (debt.totalAmount - debt.paidAmount).clamp(
+      0.0,
+      double.infinity,
+    );
     var selectedMethod = _kDebtPaymentMethods.first;
 
     final confirmed = await showDialog<bool>(
@@ -829,7 +848,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
                   ),
                   items: _kDebtPaymentMethods
                       .map(
-                        (m) => DropdownMenuItem<String>(value: m, child: Text(m)),
+                        (m) =>
+                            DropdownMenuItem<String>(value: m, child: Text(m)),
                       )
                       .toList(),
                   onChanged: (value) {
@@ -931,7 +951,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
       final decoded = jsonDecode(note) as Map<String, dynamic>;
       final payments = decoded['payments'] as List<dynamic>?;
       if (payments == null) return [];
-      return payments.map((p) => p as Map<String, dynamic>).where((p) => p['amount'] != null).toList();
+      return payments
+          .map((p) => p as Map<String, dynamic>)
+          .where((p) => p['amount'] != null)
+          .toList();
     } catch (_) {
       return [];
     }
@@ -951,14 +974,17 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
         final decoded = jsonDecode(debt.note ?? '{}') as Map<String, dynamic>;
         originalNote = decoded['original_note'] as String?;
       } catch (_) {}
-    } else if (debt.note != null && debt.note!.isNotEmpty && !debt.note!.startsWith('{')) {
+    } else if (debt.note != null &&
+        debt.note!.isNotEmpty &&
+        !debt.note!.startsWith('{')) {
       // النص القديم wasn't JSON → احفظه كـ original_note
       originalNote = debt.note;
     }
 
     final data = <String, dynamic>{
       'payments': payments,
-      if (originalNote != null && originalNote.isNotEmpty) 'original_note': originalNote,
+      if (originalNote != null && originalNote.isNotEmpty)
+        'original_note': originalNote,
     };
     return jsonEncode(data);
   }
@@ -1220,7 +1246,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
     try {
       final repo = ref.read(debtsRepoProvider);
       final newPaidAmount = debt.paidAmount + amount;
-      final newRemaining = (debt.totalAmount - newPaidAmount).clamp(0, double.infinity).toDouble();
+      final newRemaining = (debt.totalAmount - newPaidAmount)
+          .clamp(0, double.infinity)
+          .toDouble();
       final isSettled = newRemaining <= 0 ? 1 : 0;
 
       // ✅ تحديث سجل الدفعات في note
@@ -1275,13 +1303,19 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
       text: Time.safeIsoToDateString(existing?.checkoutDate),
     );
     final totalCtrl = TextEditingController(
-      text: existing != null ? CurrencyFormatter.formatAmount(existing.totalAmount) : '0',
+      text: existing != null
+          ? CurrencyFormatter.formatAmount(existing.totalAmount)
+          : '0',
     );
     final paidCtrl = TextEditingController(
-      text: existing != null ? CurrencyFormatter.formatAmount(existing.paidAmount) : '0',
+      text: existing != null
+          ? CurrencyFormatter.formatAmount(existing.paidAmount)
+          : '0',
     );
     final remainingCtrl = TextEditingController(
-      text: existing != null ? CurrencyFormatter.formatAmount(existing.remainingAmount) : '0',
+      text: existing != null
+          ? CurrencyFormatter.formatAmount(existing.remainingAmount)
+          : '0',
     );
     final debtReasonCtrl = TextEditingController(
       text: existing?.debtReason ?? 'عدم سداد قيمة أيام إضافية',
@@ -1375,7 +1409,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
                             child: TextField(
                               controller: checkoutCtrl,
                               readOnly: true,
-                              onTap: () => pickDate(dialogContext, checkoutCtrl),
+                              onTap: () =>
+                                  pickDate(dialogContext, checkoutCtrl),
                               style: fieldStyle,
                               decoration: const InputDecoration(
                                 labelText: 'تاريخ الخروج',
@@ -1517,7 +1552,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
                       );
                       return;
                     }
-                    final totalAmount = CurrencyFormatter.parseAmount(totalCtrl.text) ?? 0;
+                    final totalAmount =
+                        CurrencyFormatter.parseAmount(totalCtrl.text) ?? 0;
                     if (totalAmount <= 0) {
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
                         const SnackBar(
@@ -1529,7 +1565,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
                       return;
                     }
                     // ✅ إصلاح: التحقق من أن المدفوع لا يتجاوز الإجمالي
-                    final paidAmount = CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0;
+                    final paidAmount =
+                        CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0;
                     if (paidAmount > totalAmount) {
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
                         const SnackBar(
@@ -1559,13 +1596,21 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
       // لا حاجة لإعادة التحقق هنا
       final guestName = guestNameCtrl.text.trim();
 
-      final checkinDate = checkinCtrl.text.trim().isEmpty ? Time.nowDateString() : checkinCtrl.text.trim();
-      final checkoutDate = checkoutCtrl.text.trim().isEmpty ? Time.nowDateString() : checkoutCtrl.text.trim();
+      final checkinDate = checkinCtrl.text.trim().isEmpty
+          ? Time.nowDateString()
+          : checkinCtrl.text.trim();
+      final checkoutDate = checkoutCtrl.text.trim().isEmpty
+          ? Time.nowDateString()
+          : checkoutCtrl.text.trim();
       final totalAmount = CurrencyFormatter.parseAmount(totalCtrl.text) ?? 0;
       final paidAmount = CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0;
       final debtReason = debtReasonCtrl.text.trim();
-      final pledge = pledgeCtrl.text.trim().isEmpty ? null : pledgeCtrl.text.trim();
-      final pledgeType = pledgeTypeCtrl.text.trim().isEmpty ? null : pledgeTypeCtrl.text.trim();
+      final pledge = pledgeCtrl.text.trim().isEmpty
+          ? null
+          : pledgeCtrl.text.trim();
+      final pledgeType = pledgeTypeCtrl.text.trim().isEmpty
+          ? null
+          : pledgeTypeCtrl.text.trim();
       final note = noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim();
 
       final repo = ref.read(debtsRepoProvider);
@@ -1606,7 +1651,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              existing == null ? 'تم إضافة الدين بنجاح' : 'تم تحديث الدين بنجاح',
+              existing == null
+                  ? 'تم إضافة الدين بنجاح'
+                  : 'تم تحديث الدين بنجاح',
             ),
           ),
         );
@@ -1676,7 +1723,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen> with SyncOnEx
       final debtDate = DateTime.tryParse(
         debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
       );
-      final daysPassed = debtDate != null ? DateTime.now().difference(debtDate).inDays : 0;
+      final daysPassed = debtDate != null
+          ? DateTime.now().difference(debtDate).inDays
+          : 0;
 
       final message = StringBuffer()
         ..writeln('عزيزي ${debt.guestName}')

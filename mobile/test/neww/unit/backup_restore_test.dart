@@ -1670,13 +1670,16 @@ void main() {
   //  من frع الأداء الذي افترض sqlite قبل منع الاستعادة الخام.)
   // ═════════════════════════════════════════════════════════════════════════
   group('Local backup safe default format (.json)', () {
-    test('getPreferredBackupFormat defaults to restorable BackupFormat.json', () async {
-      SharedPreferences.setMockInitialValues({});
-      final service = LocalBackupService();
-      final format = await service.getPreferredBackupFormat();
-      expect(format, bds.BackupFormat.json);
-      expect(format.name, 'json');
-    });
+    test(
+      'getPreferredBackupFormat defaults to restorable BackupFormat.json',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final service = LocalBackupService();
+        final format = await service.getPreferredBackupFormat();
+        expect(format, bds.BackupFormat.json);
+        expect(format.name, 'json');
+      },
+    );
 
     test('setPreferredBackupFormat round-trips the chosen format', () async {
       SharedPreferences.setMockInitialValues({});

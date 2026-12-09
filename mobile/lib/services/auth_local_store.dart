@@ -503,7 +503,8 @@ class AuthLocalStore {
         // ✅ من بيانات الحساب أولاً: النسخة الآمنة (offline cache) تحمل
         // نفس عدّاد مرآة D1، فالدخول دون شبكة/قاعدة يثبّت النسخة الصحيحة
         // بدل تركها null حتى أول دخول بقاعدة مهيأة.
-        final accountVersion = (account['credentials_version'] as num?)?.toInt();
+        final accountVersion = (account['credentials_version'] as num?)
+            ?.toInt();
         if (accountVersion != null) {
           await saveCredentialsVersion(accountVersion);
         }

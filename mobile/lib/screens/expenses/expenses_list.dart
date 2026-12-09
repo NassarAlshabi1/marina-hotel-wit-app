@@ -27,7 +27,8 @@ class ExpensesListScreen extends ConsumerStatefulWidget {
   ConsumerState<ExpensesListScreen> createState() => _ExpensesListScreenState();
 }
 
-class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with SyncOnExitMixin {
+class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
+    with SyncOnExitMixin {
   /// تنظيف وتنسيق رقم الهاتف — البادئة الافتراضية 967 (اليمن)
   String _cleanAndFormatPhone(String phone) {
     var digitsOnly = phone.replaceAll(RegExp(r'\D'), '');
@@ -125,7 +126,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
             icon: const Icon(Icons.sync),
           ),
           IconButton(
-            onPressed: canCreate ? () => _edit(employees: employeesAsync.value) : null,
+            onPressed: canCreate
+                ? () => _edit(employees: employeesAsync.value)
+                : null,
             icon: const Icon(Icons.add),
           ),
         ],
@@ -217,7 +220,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
             );
           },
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => Center(child: Text('تعذر تحميل الموظفين: $error')),
+          error: (error, _) =>
+              Center(child: Text('تعذر تحميل الموظفين: $error')),
         ),
       ),
     );
@@ -275,7 +279,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
         ),
       );
     }
-    final fromHotelDay = _fromDate != null ? _hotelDayKeyFromDate(_fromDate!) : null;
+    final fromHotelDay = _fromDate != null
+        ? _hotelDayKeyFromDate(_fromDate!)
+        : null;
     final toHotelDay = _toDate != null ? _hotelDayKeyFromDate(_toDate!) : null;
     return Stream.fromFuture(
       repo.listFilteredByHotelDay(
@@ -294,12 +300,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
   }
 
   DateTime _parseExpenseDate(String value) {
-    final normalized = value.contains('T') ? value : value.replaceFirst(' ', 'T');
+    final normalized = value.contains('T')
+        ? value
+        : value.replaceFirst(' ', 'T');
     return DateTime.tryParse(normalized) ?? DateTime.now();
   }
 
   Future<void> _pickDate({required bool isFrom}) async {
-    final initial = isFrom ? (_fromDate ?? DateTime.now()) : (_toDate ?? DateTime.now());
+    final initial = isFrom
+        ? (_fromDate ?? DateTime.now())
+        : (_toDate ?? DateTime.now());
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -536,8 +546,12 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
   Widget _buildCompactFiltersCard() {
     // ✅ عرض التاريخ حسب اليوم الفندقي — اتساقاً مع _buildExpensesStream
     final hotelDay = HotelTimeEngine.getHotelDayKey();
-    final fromDisplay = (_filterActive && _fromDate != null) ? _dateFormat.format(_fromDate!) : hotelDay;
-    final toDisplay = (_filterActive && _toDate != null) ? _dateFormat.format(_toDate!) : hotelDay;
+    final fromDisplay = (_filterActive && _fromDate != null)
+        ? _dateFormat.format(_fromDate!)
+        : hotelDay;
+    final toDisplay = (_filterActive && _toDate != null)
+        ? _dateFormat.format(_toDate!)
+        : hotelDay;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
@@ -690,7 +704,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
       elevation: 0.5,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: InkWell(
-        onTap: canUpdate ? () => _edit(existing: expense, employees: employees) : null,
+        onTap: canUpdate
+            ? () => _edit(existing: expense, employees: employees)
+            : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           child: Column(
@@ -700,7 +716,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                 children: [
                   Expanded(
                     child: Text(
-                      expense.description.isNotEmpty ? expense.description : 'مصروف بدون وصف',
+                      expense.description.isNotEmpty
+                          ? expense.description
+                          : 'مصروف بدون وصف',
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 13,
@@ -721,7 +739,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                   const SizedBox(width: 4),
                   if (canUpdate)
                     InkWell(
-                      onTap: () => _edit(existing: expense, employees: employees),
+                      onTap: () =>
+                          _edit(existing: expense, employees: employees),
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         padding: const EdgeInsets.all(4),
@@ -800,7 +819,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
 
   /// حذف مصروف مع تأكيد
   Future<void> _deleteExpense(Expense expense) async {
-    if (!(ref.read(authProvider).currentUser?.canPerform('expenses', 'delete') ?? false)) {
+    if (!(ref
+            .read(authProvider)
+            .currentUser
+            ?.canPerform('expenses', 'delete') ??
+        false)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('ليست لديك صلاحية حذف المصروفات')),
@@ -866,12 +889,15 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
 
   Future<void> _edit({Expense? existing, List<Employee>? employees}) async {
     final action = existing == null ? 'create' : 'update';
-    if (!(ref.read(authProvider).currentUser?.canPerform('expenses', action) ?? false)) {
+    if (!(ref.read(authProvider).currentUser?.canPerform('expenses', action) ??
+        false)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              existing == null ? 'ليست لديك صلاحية إضافة المصروفات' : 'ليست لديك صلاحية تعديل المصروفات',
+              existing == null
+                  ? 'ليست لديك صلاحية إضافة المصروفات'
+                  : 'ليست لديك صلاحية تعديل المصروفات',
             ),
           ),
         );
@@ -882,7 +908,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
       text: existing?.description ?? '',
     );
     final amount = TextEditingController(
-      text: existing != null ? CurrencyFormatter.formatAmount(existing.amount) : '',
+      text: existing != null
+          ? CurrencyFormatter.formatAmount(existing.amount)
+          : '',
     );
     final installments = TextEditingController();
     DateTime selectedDate;
@@ -916,7 +944,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
         );
       }
 
-      final List<Employee> allEmployees = employees ?? await ref.read(employeesRepoProvider).watchAll().first;
+      final List<Employee> allEmployees =
+          employees ?? await ref.read(employeesRepoProvider).watchAll().first;
       // ✅ إزالة التكرار: عند المزامنة بين أجهزة متعددة، قد يصل نفس الموظف
       // (نفس localUuid) بـ id محلي مختلف (autoIncrement). كذلك قد يوجد
       // نفس الاسم بـ localUuid مختلف (سجل مكرر فعلاً).
@@ -951,7 +980,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
       // ليُعرض بعلامة (مؤرشف) وتنجو عملية الحفظ من StateError.
       Employee? archivedEmployee;
       final missingEmployeeId = selectedEmployeeId;
-      if (missingEmployeeId != null && !availableEmployees.any((e) => e.id == missingEmployeeId)) {
+      if (missingEmployeeId != null &&
+          !availableEmployees.any((e) => e.id == missingEmployeeId)) {
         final db = ref.read(databaseProvider);
         archivedEmployee = await (db.select(
           db.employees,
@@ -963,11 +993,12 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setState) {
             final dropdownTextColor = Theme.of(ctx).textTheme.bodyMedium?.color;
-            final dropdownTextStyle = Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: dropdownTextColor,
-            );
+            final dropdownTextStyle = Theme.of(ctx).textTheme.bodyMedium
+                ?.copyWith(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: dropdownTextColor,
+                );
             return AlertDialog(
               alignment: const Alignment(0, -0.4),
               title: Text(existing == null ? 'إضافة مصروف' : 'تعديل مصروف'),
@@ -988,7 +1019,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                                 // (عائلة خطأ حالة الموظف) — نضيفه ديناميكياً حفظاً
                                 // للبيانات بدل إسكات نوع المستخدم.
                                 ..._expenseTypes,
-                                if (!_isSalaryAction(selectedType) && !_expenseTypes.contains(selectedType))
+                                if (!_isSalaryAction(selectedType) &&
+                                    !_expenseTypes.contains(selectedType))
                                   selectedType,
                               ]
                               .map(
@@ -1006,7 +1038,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                           selectedType = value;
                           if (selectedType == _salaryType) {
                             if (availableEmployees.isNotEmpty) {
-                              selectedEmployeeId ??= availableEmployees.first.id;
+                              selectedEmployeeId ??=
+                                  availableEmployees.first.id;
                             }
                           } else {
                             selectedEmployeeId = null;
@@ -1017,7 +1050,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                     ),
                     if (selectedType == _salaryType) ...[
                       const SizedBox(height: 12),
-                      if (availableEmployees.isEmpty) const Text('لا يوجد موظفين مسجلين حالياً.'),
+                      if (availableEmployees.isEmpty)
+                        const Text('لا يوجد موظفين مسجلين حالياً.'),
                       if (availableEmployees.isNotEmpty) ...[
                         DropdownButtonFormField<int>(
                           initialValue: selectedEmployeeId,
@@ -1047,7 +1081,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                               ),
                             ),
                           ],
-                          onChanged: (value) => setState(() => selectedEmployeeId = value),
+                          onChanged: (value) =>
+                              setState(() => selectedEmployeeId = value),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
@@ -1154,7 +1189,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                 ),
                 FilledButton(
                   onPressed: () {
-                    if (selectedType == _salaryType && selectedEmployeeId == null) {
+                    if (selectedType == _salaryType &&
+                        selectedEmployeeId == null) {
                       ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(
                           content: const Text(
@@ -1168,7 +1204,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
                     }
                     // ✅ إصلاح: التحقق من المبلغ قبل إغلاق الحوار
                     // سابقاً كان التحقق بعد الإغلاق مما يسبب إغلاق صامت بدون تغذية راجعة
-                    final parsedAmount = CurrencyFormatter.parseAmount(amount.text) ?? 0;
+                    final parsedAmount =
+                        CurrencyFormatter.parseAmount(amount.text) ?? 0;
                     if (parsedAmount <= 0) {
                       ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(
@@ -1204,8 +1241,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
       final isLoanRepaymentAction = dialogSalaryAction == _salaryRepayAction;
       // ✅ (2026-11-04) التسديد النقدي لا ينشئ مصروفاً — مرآة سالبة فقط
       // (نقد دخل الصندوق لا خرج) — §6.2 سحب مباشر.
-      final isCashRepayment = isSalaryExpense && isLoanRepaymentAction && repayMode == _repayModeCash;
-      final savedType = isSalaryExpense ? _deriveSalaryExpenseType(dialogSalaryAction) : selectedType;
+      final isCashRepayment =
+          isSalaryExpense &&
+          isLoanRepaymentAction &&
+          repayMode == _repayModeCash;
+      final savedType = isSalaryExpense
+          ? _deriveSalaryExpenseType(dialogSalaryAction)
+          : selectedType;
 
       if (parsedAmount <= 0) {
         return;
@@ -1345,7 +1387,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
               hotelDayKey: updatedHotelDayKey,
               description: trimmedDescription,
               isSalaryFamily: isSalaryExpense,
-              employeeUuid: isSalaryExpense ? resolvedEmployee!.localUuid : null,
+              employeeUuid: isSalaryExpense
+                  ? resolvedEmployee!.localUuid
+                  : null,
             ),
           );
         }
@@ -1364,11 +1408,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
         final currentToKey = _filterActive && _toDate != null
             ? _hotelDayKeyFromDate(_toDate!)
             : HotelTimeEngine.getHotelDayKey();
-        if (savedHotelDayKey.compareTo(currentFromKey) < 0 || savedHotelDayKey.compareTo(currentToKey) > 0) {
+        if (savedHotelDayKey.compareTo(currentFromKey) < 0 ||
+            savedHotelDayKey.compareTo(currentToKey) > 0) {
           // المصروف خارج نطاق الفلتر — توسيع النطاق ليشمله
           _filterActive = true;
-          final minKey = savedHotelDayKey.compareTo(currentFromKey) < 0 ? savedHotelDayKey : currentFromKey;
-          final maxKey = savedHotelDayKey.compareTo(currentToKey) > 0 ? savedHotelDayKey : currentToKey;
+          final minKey = savedHotelDayKey.compareTo(currentFromKey) < 0
+              ? savedHotelDayKey
+              : currentFromKey;
+          final maxKey = savedHotelDayKey.compareTo(currentToKey) > 0
+              ? savedHotelDayKey
+              : currentToKey;
           _fromDate = DateTime.parse('${minKey}T14:00:00');
           _toDate = DateTime.parse(
             '${maxKey}T13:59:59',
@@ -1385,7 +1434,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
 
         // إرسال رسالة واتساب للموظف عند تسجيل مصروف راتب
         if (isSalaryExpense && selectedEmployeeId != null && mounted) {
-          final waAction = dialogSalaryAction == _salaryAdvanceAction ? _salaryAdvanceAction : savedType;
+          final waAction = dialogSalaryAction == _salaryAdvanceAction
+              ? _salaryAdvanceAction
+              : savedType;
           unawaited(
             _sendSalaryExpenseWhatsApp(
               employeeId: selectedEmployeeId!,
@@ -1451,8 +1502,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
         final entitlementService = SalaryEntitlementService(
           ref.read(databaseProvider),
         );
-        final entitlement = await entitlementService.calculateEmployeeEntitlement(employee);
-        remainingText = 'الراتب المتبقي: ${CurrencyFormatter.formatAmount(entitlement.netEntitlement)}';
+        final entitlement = await entitlementService
+            .calculateEmployeeEntitlement(employee);
+        remainingText =
+            'الراتب المتبقي: ${CurrencyFormatter.formatAmount(entitlement.netEntitlement)}';
       } catch (e) {
         dlog(() => 'Error calculating remaining salary: $e');
       }
@@ -1542,7 +1595,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen> with Sy
     if (normalized == _salaryAdvanceAction) {
       return _salaryAdvanceAction;
     }
-    if (normalized == _salaryRepayAction || normalized == 'تسديد سلفة نقدي' || normalized == 'تسديد سلفة من الراتب') {
+    if (normalized == _salaryRepayAction ||
+        normalized == 'تسديد سلفة نقدي' ||
+        normalized == 'تسديد سلفة من الراتب') {
       return _salaryRepayAction;
     }
     return _salaryWithdrawAction;

@@ -112,7 +112,11 @@ void main() {
     'قبل أي طلب HTTP',
     () async {
       final service = CloudflareD1Service(
-        const CloudflareD1Config(accountId: 'a', databaseId: 'b', apiToken: 't'),
+        const CloudflareD1Config(
+          accountId: 'a',
+          databaseId: 'b',
+          apiToken: 't',
+        ),
       );
       // العقد: لا قراءة جداول ولا توليد SQL ولا طلبات شبكة — فشل فوري
       // (رفع متزامن قبل إرجاع Future، لذا نلتقطه عبر closure).
@@ -312,7 +316,9 @@ void main() {
       final localAll = await db.select(db.shiftNotes).get();
       expect(localAll, hasLength(2));
       expect(
-        localAll.where((r) => r.createdBy == 'blacklist').map((r) => r.localUuid),
+        localAll
+            .where((r) => r.createdBy == 'blacklist')
+            .map((r) => r.localUuid),
         ['bl-uuid-1'],
       );
     },
