@@ -918,6 +918,84 @@ void main() {
       expect(await outboxDao.count(), 1);
     });
 
+    test(
+      'mergeBatch يحافظ على delivery والمحاولات عند الحمولة غير المتغيرة',
+      () async {
+        final item = <String, dynamic>{
+          'entity': 'rooms',
+          'op': 'create',
+          'localUuid': 'batch-unchanged',
+          'payload': <String, dynamic>{'roomNumber': '101'},
+          'clientTs': 100,
+          'source': 'restore',
+        };
+        final id = (await outboxDao.mergeBatch([item])).single;
+        await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
+          const OutboxCompanion(
+            deliveredToPrimary: drift.Value(true),
+            attempts: drift.Value(4),
+            lastError: drift.Value('old failure'),
+            payloadVersion: drift.Value(7),
+          ),
+        );
+
+        final repeatedIds = await outboxDao.mergeBatch([item]);
+        final row = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(id))).getSingle();
+
+        expect(repeatedIds, [id]);
+        expect(row.deliveredToPrimary, isTrue);
+        expect(row.attempts, 4);
+        expect(row.lastError, 'old failure');
+        expect(row.payloadVersion, 7);
+      },
+    );
+
+    test(
+      'mergeBatch يعيد ضبط delivery والمحاولات ويزيد version عند تغير الحمولة',
+      () async {
+        final id = (await outboxDao.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'create',
+            'localUuid': 'batch-changed',
+            'payload': <String, dynamic>{'roomNumber': '101'},
+            'clientTs': 100,
+            'source': 'restore',
+          },
+        ])).single;
+        await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
+          const OutboxCompanion(
+            deliveredToPrimary: drift.Value(true),
+            attempts: drift.Value(4),
+            lastError: drift.Value('old failure'),
+            payloadVersion: drift.Value(7),
+          ),
+        );
+
+        final repeatedIds = await outboxDao.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'create',
+            'localUuid': 'batch-changed',
+            'payload': <String, dynamic>{'roomNumber': '102'},
+            'clientTs': 200,
+            'source': 'restore',
+          },
+        ]);
+        final row = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(id))).getSingle();
+
+        expect(repeatedIds, [id]);
+        expect(row.deliveredToPrimary, isFalse);
+        expect(row.attempts, 0);
+        expect(row.lastError, isNull);
+        expect(row.payloadVersion, 8);
+      },
+    );
+
     test('mergeBatch يقبل قائمة فارغة', () async {
       final ids = await outboxDao.mergeBatch([]);
       expect(ids, isEmpty);

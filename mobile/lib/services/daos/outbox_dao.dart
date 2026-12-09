@@ -275,119 +275,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     int? serverId,
     String source = 'local',
   }) async {
-    final payloadJson = jsonEncode(payload);
-    final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
-
-    // ✅ إصلاح P0-1 (2026-06-28): احسب delivered_to_secondary ديناميكياً
-    // القيمة الافتراضية في schema هي true (لمنع الحجب عند تعطيل Secondary).
-    // لكن عندما Secondary + Push مُفعّلان، يجب أن تكون false ليتمكن Secondary
-    // من معالجة السجل قبل حذفه. بدون هذا، Primary يحذف السجل (كلاهما true)
-    // قبل أن يراه Secondary → فقدان بيانات.
-    // ✅ Sync Simplification (2026-08-10): Secondary sync مُعطّل بالكامل.
-    // delivered_to_secondary=true دائماً لأن لا وجهة ثانوية بعد الآن.
-    // هذا يضمن أن السجل يُحذف فور تسليمه للرئيسي فقط.
-    const deliveredToSecondary = true;
-
-    return transaction(() async {
-      // ✅ P0-VC fix: زيادة Vector Clock عند كل كتابة محلية (لا عند الدفع فقط)
-      // هذا يضمن كشف كل التعديلات المتزامنة حتى لو حدثت عدة تعديلات بين مزامنتين
-      if (source == 'local' && op != 'delete') {
-        await _bumpVectorClockForLocalWrite(entity, localUuid);
-      }
-
-      // ✅ البحث عن أي سجل موجود لنفس الكيان والـ UUID بغض النظر عن حالته
-      // ('pending' أو 'processing') — هذا يمنع إنشاء سجل مكرر
-      final existing =
-          await (select(outbox)
-                ..where(
-                  (t) =>
-                      t.entity.equals(entity) &
-                      t.localUuid.equals(localUuid) &
-                      t.processingStatus.isIn(const ['pending', 'processing']),
-                )
-                ..limit(1))
-              .getSingleOrNull();
-
-      if (existing != null) {
-        // ✅ P0-D (دمج فرع perf مع تنقيح 2026-08): نكشف هل الحمولة/العملية
-        // تغيّرت فعلاً — إعادة الضبط غير الشرطية كانت تُلغي ضغط الدفعات
-        // (coalescing) وترفع نفس المحتوى مرتين؛ الشرطية تعيد الضبط فقط
-        // عند تغيّر المحتوى = أمان perf + كفاءة P0-D معاً.
-        //
-        // ✅ إصلاح فقدان بيانات (اكتشاف cloudflare_full_chain_contract_test
-        // 2026-09-14): الحمولات الجزئية فوق عنصر create معلّق كانت
-        // تستبدل حمولة الإنشاء الكاملة — فيُرفع update بلا amount أصلاً
-        // ويهبط على D1 بقيم NOT NULL الافتراضية (amount=0).
-        // ⚠️ العقد هنا يبقى استبدالاً مقصوداً: بعض الصانعات تعتمد حذف
-        // مفتاح بالحذف لتصغير الحمولة عمداً (app_users: تعديل الصلاحيات
-        // لا يعيد رفع حقول credentials — auth_users_management_test).
-        // لذلك لا دمج عميق في merge؛ الصانع الجزئي يجب أن يرسل لقطة
-        // صف كاملة — أُصلح PaymentVoidService على هذا الأساس.
-        final payloadChanged = existing.payload != payloadJson;
-        final opChanged = existing.op != op && existing.op != 'delete';
-        final contentChanged = payloadChanged || opChanged;
-
-        await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
-          OutboxCompanion(
-            // ✅ P0-3 fix: لا نستبدل 'delete' بـ 'update'
-            op: existing.op == 'delete' ? const Value.absent() : Value(op),
-            payload: Value(payloadJson),
-            clientTs: Value(clientTs),
-            idempotencyKey: Value(idempKey),
-            serverId: Value(serverId),
-            source: Value(source),
-            // ✅ إصلاح P0-1 + Sync Safety (2026-08-10): إعادة ضبط delivery
-            // عند تغيّر المحتوى فقط — النسخة الجديدة غير مُسلّمة بعد؛
-            // والحمولة غير المتغيرة تبقى مُسلّمة (لا إعادة رفع بلا داعٍ).
-            deliveredToSecondary: const Value(deliveredToSecondary),
-            deliveredToPrimary: contentChanged
-                ? const Value(false)
-                : const Value.absent(),
-            // ✅ إذا كان السجل في حالة 'processing'، نعيده لـ 'pending'
-            processingStatus: existing.processingStatus == 'processing'
-                ? const Value('pending')
-                : const Value.absent(),
-            processingStartedAt: existing.processingStatus == 'processing'
-                ? const Value(null)
-                : const Value.absent(),
-            processingWorker: existing.processingStatus == 'processing'
-                ? const Value(null)
-                : const Value.absent(),
-            // ✅ إعادة ضبط attempts عند تغيّر المحتوى فقط (الأخطاء كانت
-            // للنسخة القديمة؛ وغير المتغيرة تحتفظ بتاريخها)
-            attempts: contentChanged ? const Value(0) : const Value.absent(),
-            lastError: contentChanged
-                ? const Value(null)
-                : const Value.absent(),
-            // ✅ Wave 5 (2026-08-12): زيادة payload_version عند تغيّر
-            // المحتوى لمنع stale ack — worker قديم التقط النسخة N لا
-            // يستطيع تأكيد تسليم N+1. حمولة غير متغيرة → لا bump
-            // (تأكيد نفس المحتوى صالح).
-            payloadVersion: contentChanged
-                ? Value(existing.payloadVersion + 1)
-                : const Value.absent(),
-            // مسح processing_payload_version لأن السجل لم يعد قيد المعالجة
-            processingPayloadVersion: existing.processingStatus == 'processing'
-                ? const Value(null)
-                : const Value.absent(),
-          ),
-        );
-        return existing.id;
-      }
-
-      return into(outbox).insert(
-        OutboxCompanion.insert(
-          entity: entity,
-          op: op,
-          localUuid: localUuid,
-          serverId: Value(serverId),
-          payload: payloadJson,
-          clientTs: clientTs,
-          idempotencyKey: Value(idempKey),
-          source: Value(source),
-          // ✅ إصلاح P0-1: ضبط delivered_to_secondary ديناميكياً
-          deliveredToSecondary: const Value(deliveredToSecondary),
-        ),
+    return transaction(() {
+      return _mergeSingle(
+        entity: entity,
+        op: op,
+        localUuid: localUuid,
+        serverId: serverId,
+        payload: payload,
+        clientTs: clientTs,
+        source: source,
       );
     });
   }
@@ -1249,14 +1145,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           clientTs: item['clientTs'] as int,
           source: item['source'] as String? ?? 'local',
         );
-        if (id != null) ids.add(id);
+        ids.add(id);
       }
       return ids;
     });
   }
 
-  /// ✅ P0: إدراج/تحديث عنصر outbox واحد (للاستخدام الداخلي في mergeBatch)
-  Future<int?> _mergeSingle({
+  /// ✅ P0: إدراج/تحديث عنصر outbox واحد (للاستخدام الداخلي في merge/mergeBatch)
+  ///
+  /// يبقى المنطق في مكان واحد حتى لا يختلف mergeBatch عن merge في عقد
+  /// delivery/attempts/payloadVersion، وهو فرق حرج عند استعادة دفعات كاملة.
+  Future<int> _mergeSingle({
     required String entity,
     required String op,
     required String localUuid,
@@ -1287,18 +1186,31 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             .getSingleOrNull();
 
     if (existing != null) {
+      // ✅ P0-D: نكشف هل الحمولة/العملية تغيّرت فعلاً — إعادة الضبط غير
+      // الشرطية كانت تُلغي ضغط الدفعات (coalescing) وترفع نفس المحتوى
+      // مرتين؛ الشرطية تعيد الضبط فقط عند تغيّر المحتوى.
+      //
+      // ✅ إصلاح فقدان البيانات: الحمولات الجزئية فوق عنصر create معلّق
+      // كانت تستبدل حمولة الإنشاء الكاملة. العقد هنا يبقى استبدالاً
+      // مقصوداً؛ الصانع الجزئي يجب أن يرسل لقطة صف كاملة.
+      final payloadChanged = existing.payload != payloadJson;
+      final opChanged = existing.op != op && existing.op != 'delete';
+      final contentChanged = payloadChanged || opChanged;
+
       await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
         OutboxCompanion(
+          // ✅ P0-3 fix: لا نستبدل 'delete' بـ 'update'
           op: existing.op == 'delete' ? const Value.absent() : Value(op),
           payload: Value(payloadJson),
-          // ✅ Wave 5: زيادة payload_version عند كل تحديث — أي عامل قديم
-          // التقط النسخة السابقة لن يستطيع تأكيد التسليم بعدها.
-          payloadVersion: Value((existing.payloadVersion) + 1),
           clientTs: Value(clientTs),
           idempotencyKey: Value(idempKey),
           serverId: Value(serverId),
           source: Value(source),
           deliveredToSecondary: const Value(deliveredToSecondary),
+          // النسخة الجديدة غير مُسلّمة بعد فقط عند تغيّر المحتوى.
+          deliveredToPrimary: contentChanged
+              ? const Value(false)
+              : const Value.absent(),
           processingStatus: existing.processingStatus == 'processing'
               ? const Value('pending')
               : const Value.absent(),
@@ -1306,6 +1218,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
               ? const Value(null)
               : const Value.absent(),
           processingWorker: existing.processingStatus == 'processing'
+              ? const Value(null)
+              : const Value.absent(),
+          // الأخطاء كانت للنسخة القديمة؛ وغير المتغيرة تحتفظ بتاريخها.
+          attempts: contentChanged ? const Value(0) : const Value.absent(),
+          lastError: contentChanged ? const Value(null) : const Value.absent(),
+          // منع stale ack عند تغيّر المحتوى فقط.
+          payloadVersion: contentChanged
+              ? Value(existing.payloadVersion + 1)
+              : const Value.absent(),
+          processingPayloadVersion: existing.processingStatus == 'processing'
               ? const Value(null)
               : const Value.absent(),
         ),

@@ -714,6 +714,9 @@ class RestoreFixService {
   }
 
   Future<_BookingStructuresResult> _handleEmptyBookings() async {
+    // ✅ (2026-11-26) حذف محلي فقط — بقرار المالك «لا حذف من السحابة»:
+    // لا يُدفع أي tombstone/outbox لهذا المسار؛ السحابة لا تُحذف أبداً من
+    // هنا. مسار إعادة البناء أدناه يحمل نفس السياسة.
     await db.delete(db.bookingNights).go();
     await db.delete(db.hotelDayLedger).go();
     return const _BookingStructuresResult(
