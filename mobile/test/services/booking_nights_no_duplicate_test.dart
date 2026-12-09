@@ -18,8 +18,6 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_service.dart';
@@ -29,6 +27,7 @@ import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart'
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -297,8 +296,7 @@ void main() {
         expect(
           rows.first.hotelDayKey,
           expectedKey,
-          reason:
-              'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
+          reason: 'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
         );
         final dayKeys = rows.map((n) => n.hotelDayKey).toList();
         expect(dayKeys.toSet().length, dayKeys.length);

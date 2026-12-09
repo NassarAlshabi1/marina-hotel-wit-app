@@ -22,7 +22,11 @@ void main() {
 
     setUp(() {
       realtime = AppwriteRealtimeSync();
-      unawaited(realtime.stop());
+      // ✅ عزل كامل لحالة الـ singleton (cooldown/in-flight/trailing) —
+      // تنفيذ Cloudflare يفرض cooldown 15s بين السحوبات، وبلا هذا
+      // التصفير يرث الاختبار تبريد اختبار سابق فلا يُستدعى الـ
+      // trigger إطلاقاً خلال مهلة الاختبار.
+      realtime.resetForTest();
       realtime.remoteChangeQueue.clear();
       realtime.resetRemoteChangesFlag();
     });

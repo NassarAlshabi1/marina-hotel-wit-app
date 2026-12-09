@@ -138,9 +138,7 @@ class StayBalanceResult {
     if (isAutoExtended || manualNightsRemaining <= 0) {
       return 0;
     }
-    final coveredBeyondActual = totalPaidNights > actualNightsSpent
-        ? totalPaidNights - actualNightsSpent
-        : 0;
+    final coveredBeyondActual = totalPaidNights > actualNightsSpent ? totalPaidNights - actualNightsSpent : 0;
     return (manualNightsRemaining - coveredBeyondActual).clamp(
       0,
       manualNightsRemaining,
@@ -199,9 +197,7 @@ class StayBalanceCalculator {
 
       // ③ حماية: إذا لم يكن هناك تخفيض على الحجز (discount = 0)
       //    فتجنب تطبيق أي تعديل بـ amount سلبي بدون سبب واضح
-      if (bookingDiscount <= 0 &&
-          adj.adjustmentType == 0 &&
-          adj.reason == null) {
+      if (bookingDiscount <= 0 && adj.adjustmentType == 0 && adj.reason == null) {
         return false;
       }
 
@@ -225,8 +221,7 @@ class StayBalanceCalculator {
     final moment = now ?? HotelTimeEngine.calculationMoment();
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final checkinDateOnly = DateTime(checkin.year, checkin.month, checkin.day);
-    final recordedCheckout =
-        (booking.actualCheckout != null && booking.actualCheckout!.isNotEmpty)
+    final recordedCheckout = (booking.actualCheckout != null && booking.actualCheckout!.isNotEmpty)
         ? DateTime.tryParse(booking.actualCheckout!)
         : null;
 
@@ -237,8 +232,7 @@ class StayBalanceCalculator {
     }
 
     // تاريخ المغادرة اليدوي
-    final DateTime? manualCheckout =
-        (booking.checkoutDate != null && booking.checkoutDate!.isNotEmpty)
+    final DateTime? manualCheckout = (booking.checkoutDate != null && booking.checkoutDate!.isNotEmpty)
         ? DateTime.tryParse(booking.checkoutDate!)
         : null;
 
@@ -290,8 +284,7 @@ class StayBalanceCalculator {
     DateTime hotelDayDate(DateTime instant) => DateTime.parse(
       HotelTimeEngine.getHotelDayKey(dateTime: instant),
     );
-    final distributionEnd =
-        recordedCheckout != null && !recordedCheckout.isAfter(moment)
+    final distributionEnd = recordedCheckout != null && !recordedCheckout.isAfter(moment)
         ? hotelDayDate(recordedCheckout)
         : hotelDayDate(moment);
     // ✅ منع الاشتقاق المزدوج: إذا اشتُق baseRate من متوسط المستحق المخبأ
@@ -330,9 +323,7 @@ class StayBalanceCalculator {
     for (int i = 0; i < 3650; i++) {
       final key = Time.dateToString(currentNight);
       final adjustment = adjMap[key] ?? 0.0;
-      final effectiveRate = (baseRate + adjustment)
-          .clamp(0.0, baseRate > 0 ? baseRate * 3 : 0)
-          .toDouble();
+      final effectiveRate = (baseRate + adjustment).clamp(0.0, baseRate > 0 ? baseRate * 3 : 0).toDouble();
       final effectiveRateMinor = toMinor(effectiveRate);
 
       if (effectiveRateMinor <= 0) {
@@ -362,10 +353,7 @@ class StayBalanceCalculator {
     // ─── حساب تكلفة الأيام المقضية فعلياً ───
     // موعد المغادرة المخطط لا يوقف التراكم؛ وحده actualCheckout المسجل
     // يحدد نهاية الإقامة. وإذا كان وقت الخروج مسجلاً في المستقبل نستخدم الآن.
-    final effectiveStayEnd =
-        recordedCheckout != null && !recordedCheckout.isAfter(moment)
-        ? recordedCheckout
-        : moment;
+    final effectiveStayEnd = recordedCheckout != null && !recordedCheckout.isAfter(moment) ? recordedCheckout : moment;
     final actualNightsSpent = Time.nightsWithCutoff(
       checkin,
       checkout: effectiveStayEnd,
@@ -376,17 +364,12 @@ class StayBalanceCalculator {
     for (int i = 0; i < actualNightsSpent && i < 3650; i++) {
       final key = Time.dateToString(consumedNight);
       final adjustment = adjMap[key] ?? 0.0;
-      final nightRate = (baseRate + adjustment)
-          .clamp(0.0, baseRate > 0 ? baseRate * 3 : 0)
-          .toDouble();
+      final nightRate = (baseRate + adjustment).clamp(0.0, baseRate > 0 ? baseRate * 3 : 0).toDouble();
       // ✅ قاعدة «لا ليالٍ مجانية»: ليلة مقضية فعلياً بسعر صفري تُضاف
       // بتكلفة صادقة (مجموع الأسعار = 0) لكنها تُعلن كشذوذ ولا تمر بصمت.
       if (toMinor(nightRate) <= 0) {
         final alreadyFlagged = anomalyNights.any(
-          (n) =>
-              n.year == consumedNight.year &&
-              n.month == consumedNight.month &&
-              n.day == consumedNight.day,
+          (n) => n.year == consumedNight.year && n.month == consumedNight.month && n.day == consumedNight.day,
         );
         if (!alreadyFlagged) {
           anomalyNights.add(consumedNight);
@@ -410,23 +393,19 @@ class StayBalanceCalculator {
     final autoCheckout = currentNight;
 
     // ─── الأيام المتبقية حتى تاريخ المغادرة اليدوي ───
-    final int manualNightsRemaining =
-        (manualCheckout != null && manualCheckout.isAfter(moment))
+    final int manualNightsRemaining = (manualCheckout != null && manualCheckout.isAfter(moment))
         ? Time.nightsWithCutoff(moment, checkout: manualCheckout)
         : 0;
 
     // قارن عدد الليالي على نفس مرجع اليوم الفندقي من الدخول. مقارنة حدّ
     // التغطية (14:01) بوقت المغادرة الخام قد تحتسب جزءاً من اليوم كليلة
     // إضافية؛ والاحتساب من المغادرة إلى الحدّ يضيف ليلة شاملة زائفة.
-    final plannedNights =
-        manualCheckout != null && manualCheckout.isAfter(checkin)
+    final plannedNights = manualCheckout != null && manualCheckout.isAfter(checkin)
         ? Time.nightsWithCutoff(checkin, checkout: manualCheckout)
         : 0;
     final int extraNightsBeyondManual = manualCheckout == null
         ? 0
-        : (totalCoveredNights - plannedNights)
-              .clamp(0, totalCoveredNights)
-              .toInt();
+        : (totalCoveredNights - plannedNights).clamp(0, totalCoveredNights);
     final bool isAutoExtended = extraNightsBeyondManual > 0;
 
     // ─── الفائض المالي بعد تغطية جميع الليالي ───
@@ -437,13 +416,10 @@ class StayBalanceCalculator {
 
     // ─── متوسط السعر الفعلي بعد التعديلات ───
     double effectiveNightlyRate = baseRate;
-    if (totalCoveredNights > 0 &&
-        priceAdjustments != null &&
-        priceAdjustments.isNotEmpty) {
+    if (totalCoveredNights > 0 && priceAdjustments != null && priceAdjustments.isNotEmpty) {
       final totalCoveredCostMinor = totalPaidMinor - surplusMinor;
       if (totalCoveredCostMinor > 0) {
-        effectiveNightlyRate =
-            fromMinor(totalCoveredCostMinor) / totalCoveredNights;
+        effectiveNightlyRate = fromMinor(totalCoveredCostMinor) / totalCoveredNights;
       }
     }
 
@@ -537,24 +513,16 @@ class StayBalanceCalculator {
         effectiveDate.day,
       );
 
-      final endDate = adj.endHotelDay != null
-          ? DateTime.tryParse(adj.endHotelDay!)
-          : null;
-      final adjEnd = endDate != null
-          ? DateTime(endDate.year, endDate.month, endDate.day)
-          : null;
+      final endDate = adj.endHotelDay != null ? DateTime.tryParse(adj.endHotelDay!) : null;
+      final adjEnd = endDate != null ? DateTime(endDate.year, endDate.month, endDate.day) : null;
 
       final isDiscount = adj.adjustmentType == 0;
       final rawAmount = adj.amount;
 
       if (adj.adjustmentMode == 'total') {
         // ✅ توزيع بمنطق المحرك: ليالي الإقامة الفعلية داخل النطاق فقط.
-        final rangeStart = effDateOnly.isBefore(checkinDateOnly)
-            ? checkinDateOnly
-            : effDateOnly;
-        final rangeEnd = (adjEnd != null && adjEnd.isBefore(distributionEnd))
-            ? adjEnd
-            : distributionEnd;
+        final rangeStart = effDateOnly.isBefore(checkinDateOnly) ? checkinDateOnly : effDateOnly;
+        final rangeEnd = (adjEnd != null && adjEnd.isBefore(distributionEnd)) ? adjEnd : distributionEnd;
         int nightsInRange = rangeEnd.difference(rangeStart).inDays + 1;
         if (nightsInRange <= 0) {
           // التعديل خارج نطاق الإقامة — لا ليلة واحدة من الإقامة يتأثر به
@@ -581,10 +549,7 @@ class StayBalanceCalculator {
       } else {
         // per_night: يُطبّق المبلغ كاملاً على كل ليلة في نطاق التقويم
         // (يشمل المستقبلي) — بحد أمان سنة واحدة.
-        final perNightEnd =
-            adjEnd ??
-            manualCheckout ??
-            checkinDateOnly.add(const Duration(days: 365));
+        final perNightEnd = adjEnd ?? manualCheckout ?? checkinDateOnly.add(const Duration(days: 365));
         DateTime night = effDateOnly;
         int safetyCounter = 0;
         while (!night.isAfter(perNightEnd) && safetyCounter < 365) {
@@ -609,8 +574,7 @@ class StayBalanceCalculator {
     String? anomalyReason,
   }) {
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
-    final checkout =
-        (booking.checkoutDate != null && booking.checkoutDate!.isNotEmpty)
+    final checkout = (booking.checkoutDate != null && booking.checkoutDate!.isNotEmpty)
         ? DateTime.tryParse(booking.checkoutDate!)
         : null;
     return StayBalanceResult(

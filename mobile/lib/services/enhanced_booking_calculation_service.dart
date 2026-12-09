@@ -773,7 +773,6 @@ class EnhancedBookingCalculationService {
       final breakdownDays = breakdown.map((n) => n.hotelDayKey).toSet();
 
       // ③ الليالي الزائدة → حذف ناعم + قبر مُزامَن
-      final tombstones = <Map<String, dynamic>>[];
       for (final night in existing) {
         final chosenForDay = existingByDay[night.hotelDayKey];
         final isChosenForKeptDay = chosenForDay?.localUuid == night.localUuid;
@@ -796,23 +795,19 @@ class EnhancedBookingCalculationService {
           ),
         );
         if (enqueueOutbox) {
-          tombstones.add(<String, dynamic>{
-            'entity': 'booking_nights',
-            'op': 'update',
-            'localUuid': night.localUuid,
-            'payload': <String, dynamic>{
-              'localUuid': night.localUuid,
-              'deletedAt': stamp,
-              'deletedAtIso': stampIso,
-              'lastModified': stamp,
-              'lastModifiedEpoch': stamp,
-            },
-            'clientTs': stamp,
-          });
+          // ✅ قبر مُزامَن (op=delete — عقد فرع الأداء، آلية tombstone
+          // القائمة): الـ Worker يطبّق delete كتابةً ناعمة لـ deleted_at
+          // (لا حذف جذري في السحابة). الحمولة صف الليلة كما هو — لا نضع
+          // deletedAt يدوياً؛ الختم من الخادم (نفس عقد updated_at).
+          await _outboxDao.merge(
+            entity: 'booking_nights',
+            op: 'delete',
+            localUuid: night.localUuid,
+            serverId: night.serverId,
+            payload: <String, dynamic>{...night.toJson()},
+            clientTs: stamp,
+          );
         }
-      }
-      if (tombstones.isNotEmpty) {
-        await _outboxDao.mergeBatch(tombstones);
       }
 
       int sequence = 0;

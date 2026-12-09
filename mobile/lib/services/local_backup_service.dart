@@ -20,8 +20,8 @@ import 'adapters/source.dart';
 import 'backup_data_service.dart';
 import 'backup_serializers.dart';
 import 'local_db.dart';
-import 'sync_core/financial_link_relink_service.dart';
 import 'sqlite_backup_restore.dart';
+import 'sync_core/financial_link_relink_service.dart';
 import 'sync_locks.dart';
 
 export 'backup_data_service.dart' show BackupFormat;
@@ -64,8 +64,7 @@ class LocalBackupService {
   static const String _backupFilePrefix = 'marina_hotel_backup_';
   static const String _prefsLastLocalBackupKey = 'last_local_backup_timestamp';
   static const String _prefsAutoLocalBackupKey = 'auto_local_backup_enabled';
-  static const String _prefsAutoLocalBackupFrequencyKey =
-      'auto_local_backup_frequency';
+  static const String _prefsAutoLocalBackupFrequencyKey = 'auto_local_backup_frequency';
   static const String _prefsLocalBackupPathKey = 'local_backup_path';
   static const String _prefsBackupFormatKey = 'local_backup_format';
   static const String _backupFilePrefixImported = 'imported_backup_';
@@ -84,9 +83,7 @@ class LocalBackupService {
 
         // Android 11+ يحتاج MANAGE_EXTERNAL_STORAGE للوصول الكامل
         if (androidInfo.version.sdkInt >= 30) {
-          final granted = await Permission.manageExternalStorage
-              .request()
-              .isGranted;
+          final granted = await Permission.manageExternalStorage.request().isGranted;
           if (granted) {
             dlog('✅ MANAGE_EXTERNAL_STORAGE granted');
             return true;
@@ -203,22 +200,14 @@ class LocalBackupService {
         final salaryCyclesData = await db.select(db.salaryCycles).get();
         final salaryPaymentsData = await db.select(db.salaryPayments).get();
         final priceAdjustmentsData = await db.select(db.priceAdjustments).get();
-        final bookingPriceAdjData = await db
-            .select(db.bookingPriceAdjustments)
-            .get();
+        final bookingPriceAdjData = await db.select(db.bookingPriceAdjustments).get();
         final auditLogsData = await db.select(db.auditLogs).get();
         final paymentVoidsData = await db.select(db.paymentVoids).get();
         final guestInfosData = await db.select(db.guestInfos).get();
-        final salaryWithdrawalsData = await db
-            .select(db.salaryWithdrawals)
-            .get();
-        final salaryCarryOverLogsData = await db
-            .select(db.salaryCarryOverLogs)
-            .get();
+        final salaryWithdrawalsData = await db.select(db.salaryWithdrawals).get();
+        final salaryCarryOverLogsData = await db.select(db.salaryCarryOverLogs).get();
         final inventoryItemsData = await db.select(db.inventoryItems).get();
-        final inventoryTransactionsData = await db
-            .select(db.inventoryTransactions)
-            .get();
+        final inventoryTransactionsData = await db.select(db.inventoryTransactions).get();
 
         final tableData = BackupTableData(
           roomsData: roomsData,
@@ -257,9 +246,7 @@ class LocalBackupService {
 
         final backupData = tableData.toBackupDataMap(
           metadata: metadata.toJson(),
-          syncStateData: syncStateData.isNotEmpty
-              ? syncStateData.first.toJson()
-              : <String, dynamic>{},
+          syncStateData: syncStateData.isNotEmpty ? syncStateData.first.toJson() : <String, dynamic>{},
         );
         final backupMetadata = Map<String, dynamic>.from(
           backupData['metadata'] as Map,
@@ -319,9 +306,7 @@ class LocalBackupService {
 
         // يجب أن تكون النسخة متسقة قبل نسخ ملف .db. لا نستمر عند
         // فشل checkpoint لأن ذلك قد ينتج نسخة تخلو من معاملات موجودة في WAL.
-        final checkpoint = await db
-            .customSelect('PRAGMA wal_checkpoint(TRUNCATE)')
-            .getSingle();
+        final checkpoint = await db.customSelect('PRAGMA wal_checkpoint(TRUNCATE)').getSingle();
         final checkpointBusy = checkpoint.data['busy'];
         if (checkpointBusy is num && checkpointBusy != 0) {
           throw StateError(
@@ -361,8 +346,7 @@ class LocalBackupService {
         );
 
         dlog(
-          () =>
-              '✅ تم إنشاء النسخة الاحتياطية المحلية (SQLite): $destinationPath',
+          () => '✅ تم إنشاء النسخة الاحتياطية المحلية (SQLite): $destinationPath',
         );
         return destinationPath;
       }
@@ -390,9 +374,7 @@ class LocalBackupService {
     final counts = <String, int>{};
     for (final table in tables) {
       final name = table.data['name'] as String;
-      final row = await db
-          .customSelect('SELECT COUNT(*) AS count FROM "$name"')
-          .getSingle();
+      final row = await db.customSelect('SELECT COUNT(*) AS count FROM "$name"').getSingle();
       final value = row.data['count'];
       counts[name] = value is int ? value : (value is num ? value.toInt() : 0);
     }
@@ -452,9 +434,7 @@ class LocalBackupService {
 
       for (final file in files) {
         final extension = p.extension(file.path).toLowerCase();
-        final format = (extension == '.sqlite' || extension == '.db')
-            ? BackupFormat.sqlite
-            : BackupFormat.json;
+        final format = (extension == '.sqlite' || extension == '.db') ? BackupFormat.sqlite : BackupFormat.json;
         // ignore: unused_local_variable
         final isGz = extension == '.gz';
 
@@ -465,9 +445,7 @@ class LocalBackupService {
             // قراءة مع دعم فك ضغط gzip
             final List<int> rawBytes = await file.readAsBytes();
             String content;
-            if (rawBytes.length >= 2 &&
-                rawBytes[0] == 0x1f &&
-                rawBytes[1] == 0x8b) {
+            if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
               content = utf8.decode(gzip.decode(rawBytes));
             } else {
               content = utf8.decode(rawBytes);
@@ -511,8 +489,7 @@ class LocalBackupService {
     }
   }
 
-  String _metadataFilePath(String sqliteFilePath) =>
-      p.setExtension(sqliteFilePath, '.metadata.json');
+  String _metadataFilePath(String sqliteFilePath) => p.setExtension(sqliteFilePath, '.metadata.json');
 
   /// استعادة من نسخة احتياطية محلية
   Future<void> restoreFromLocalBackup(String filePath) async {
@@ -670,8 +647,7 @@ class LocalBackupService {
         ) async {
           if (!backupData.containsKey(key)) {
             dlog(
-              () =>
-                  '⚠️ النسخة الاحتياطية لا تحتوي على الجدول "$key" — تم التخطي',
+              () => '⚠️ النسخة الاحتياطية لا تحتوي على الجدول "$key" — تم التخطي',
             );
             return;
           }
@@ -806,9 +782,7 @@ class LocalBackupService {
             map,
             serializer: lenientValueSerializer,
           );
-          await db
-              .into(db.bookingPriceAdjustments)
-              .insertOnConflictUpdate(data);
+          await db.into(db.bookingPriceAdjustments).insertOnConflictUpdate(data);
         });
         await insertList<dynamic>('payments', (json) async {
           final map = Map<String, dynamic>.from(json as Map);
@@ -1004,8 +978,7 @@ class LocalBackupService {
       await Share.shareXFiles(
         [XFile(filePath)],
         subject: 'نسخة احتياطية - تطبيق مارينا هوتيل',
-        text:
-            'نسخة احتياطية من بيانات تطبيق مارينا هوتيل\nاسم الملف: $fileName',
+        text: 'نسخة احتياطية من بيانات تطبيق مارينا هوتيل\nاسم الملف: $fileName',
       );
 
       dlog(() => '✅ تم مشاركة النسخة الاحتياطية: $fileName');
@@ -1046,9 +1019,7 @@ class LocalBackupService {
         final rawBytes = await sourceFile.readAsBytes();
         String content;
         List<int> copyBytes;
-        if (rawBytes.length >= 2 &&
-            rawBytes[0] == 0x1f &&
-            rawBytes[1] == 0x8b) {
+        if (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b) {
           copyBytes = rawBytes;
           content = utf8.decode(gzip.decode(rawBytes));
         } else {
@@ -1201,8 +1172,7 @@ class LocalBackupService {
       }
       final timestamp = DateTime.now();
       final sourceExtension = p.extension(sourceFile.path).toLowerCase();
-      final exportFileName =
-          'marina_hotel_export_${timestamp.toIso8601String().split('T')[0]}$sourceExtension';
+      final exportFileName = 'marina_hotel_export_${timestamp.toIso8601String().split('T')[0]}$sourceExtension';
       final exportPath = p.join(downloadsDir.path, exportFileName);
 
       await sourceFile.copy(exportPath);
@@ -1238,11 +1208,11 @@ class LocalBackupService {
   Future<BackupFormat> getPreferredBackupFormat() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsBackupFormatKey);
-    // ✅ الافتراضي: SQLite (.db) — النسخ التلقائي (المنبه/Workmanager)
-    // ينتج نسخ .db خام بدلاً من JSON المضغوط.
+    // ✅ الافتراضي: JSON — الصيغة الوحيدة القابلة للاستعادة والتحقق.
+    // (استعادة .db الخام مرفوضة — راجع cloudflare_d1_hardening_test.)
     return BackupFormat.values.firstWhere(
       (format) => format.name == raw,
-      orElse: () => BackupFormat.sqlite,
+      orElse: () => BackupFormat.json,
     );
   }
 

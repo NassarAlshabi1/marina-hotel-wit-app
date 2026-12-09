@@ -500,6 +500,13 @@ class AuthLocalStore {
       // Cloudflare-only: القراءة من صف app_users المحلي (مرآة D1) —
       // كان يقرأ مجموعة app_users من Appwrite مباشرة.
       try {
+        // ✅ من بيانات الحساب أولاً: النسخة الآمنة (offline cache) تحمل
+        // نفس عدّاد مرآة D1، فالدخول دون شبكة/قاعدة يثبّت النسخة الصحيحة
+        // بدل تركها null حتى أول دخول بقاعدة مهيأة.
+        final accountVersion = (account['credentials_version'] as num?)?.toInt();
+        if (accountVersion != null) {
+          await saveCredentialsVersion(accountVersion);
+        }
         if (DatabaseManager.isInitialized) {
           final db = DatabaseManager.instance;
           final rows = await db

@@ -22,6 +22,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
+import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../services/payment_session_context.dart';
 import '../../services/stay_balance_calculator.dart';
@@ -58,8 +59,7 @@ class BookingPaymentScreen extends ConsumerStatefulWidget {
   final bool listenToHotelDayTicker;
 
   @override
-  ConsumerState<BookingPaymentScreen> createState() =>
-      _BookingPaymentScreenState();
+  ConsumerState<BookingPaymentScreen> createState() => _BookingPaymentScreenState();
 }
 
 class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
@@ -236,8 +236,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   DateTime? _parseDateTime(String? value) => DateParser.parse(value);
 
-  bool _isAlreadyCheckedOut(db.Booking b) =>
-      b.actualCheckout?.trim().isNotEmpty == true;
+  bool _isAlreadyCheckedOut(db.Booking b) => b.actualCheckout?.trim().isNotEmpty == true;
 
   int _countNightsWithDiscount(
     DateTime checkin,
@@ -254,9 +253,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       HotelTimeEngine.boundaryHour,
       HotelTimeEngine.boundaryMinute,
     );
-    final effectiveStart = discountDayStart.isAfter(checkin)
-        ? discountDayStart
-        : checkin;
+    final effectiveStart = discountDayStart.isAfter(checkin) ? discountDayStart : checkin;
     if (!checkout.isAfter(effectiveStart)) {
       return 0;
     }
@@ -280,10 +277,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // التاريخ المخطط لا يوقف تراكم الليالي. نستخدم actualCheckout إذا
     // سُجّل وكان في الماضي، وإلا نواصل الحساب حتى اللحظة الحالية.
     final now = asOf ?? DateTime.now();
-    final DateTime effectiveCheckout =
-        actualCheckout != null && !actualCheckout.isAfter(now)
-        ? actualCheckout
-        : now;
+    final DateTime effectiveCheckout = actualCheckout != null && !actualCheckout.isAfter(now) ? actualCheckout : now;
 
     final int actualNights = Time.nightsWithCutoff(
       checkin,
@@ -294,9 +288,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // لا نعتمد على nights.length عميّاً — نتأكد أن السجلات نظيفة:
     // لا تكرار، لا فجوات في التسلسل، لا ليالٍ مستقبلية زائدة، finalRate صحيح.
     final bool nightsAreClean = _validateNightsIntegrity(nights, actualNights);
-    final int nightsCount = (nightsAreClean && nights.isNotEmpty)
-        ? nights.length
-        : actualNights;
+    final int nightsCount = (nightsAreClean && nights.isNotEmpty) ? nights.length : actualNights;
 
     // ── تكلفة الليالي: نستخدم finalRate > 0 ? finalRate : nightlyRate ─────
     // هذا هو السعر الفعلي لليالٍ، وهو ما يجب أن نعتمد عليه للتمديد.
@@ -307,9 +299,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         0,
         (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
       );
-      effectiveNightlyRate = nightsCount > 0
-          ? nightTotal / nightsCount
-          : roomRate;
+      effectiveNightlyRate = nightsCount > 0 ? nightTotal / nightsCount : roomRate;
     } else {
       // Fallback: حساب من السعر الأساسي مع الخصم إذا وجد
       final checkout = effectiveCheckout;
@@ -321,14 +311,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         );
         final fullNightsRaw = actualNights - discountedNights;
         final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-        final discountedRate = (roomRate - discount)
-            .clamp(0, roomRate)
-            .toDouble();
-        nightTotal =
-            (fullNights * roomRate) + (discountedNights * discountedRate);
-        effectiveNightlyRate = actualNights > 0
-            ? nightTotal / actualNights
-            : roomRate;
+        final discountedRate = (roomRate - discount).clamp(0, roomRate).toDouble();
+        nightTotal = (fullNights * roomRate) + (discountedNights * discountedRate);
+        effectiveNightlyRate = actualNights > 0 ? nightTotal / actualNights : roomRate;
       } else {
         nightTotal = actualNights * roomRate;
         effectiveNightlyRate = roomRate;
@@ -428,8 +413,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     for (int i = 0; i < sequences.length; i++) {
       if (sequences[i] != i + 1) {
         dwarn(
-          () =>
-              '⚠️ [NightsIntegrity] فجوة في sequence عند الفهرس $i: ${sequences[i]}',
+          () => '⚠️ [NightsIntegrity] فجوة في sequence عند الفهرس $i: ${sequences[i]}',
         );
         return false;
       }
@@ -438,8 +422,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // 3) عدد السجلات لا يتجاوز الليالي المتوقعة (منع ليالٍ مستقبلية زائدة)
     if (nights.length > expectedNights) {
       dwarn(
-        () =>
-            '⚠️ [NightsIntegrity] سجلات الليالي (${nights.length}) > الليالي المتوقعة ($expectedNights)',
+        () => '⚠️ [NightsIntegrity] سجلات الليالي (${nights.length}) > الليالي المتوقعة ($expectedNights)',
       );
       return false;
     }
@@ -510,12 +493,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ),
       );
     }
-    final plannedCheckout = booking.checkoutDate != null
-        ? DateTime.tryParse(booking.checkoutDate!)
-        : null;
-    final actualCheckout = booking.actualCheckout != null
-        ? DateTime.tryParse(booking.actualCheckout!)
-        : null;
+    final plannedCheckout = booking.checkoutDate != null ? DateTime.tryParse(booking.checkoutDate!) : null;
+    final actualCheckout = booking.actualCheckout != null ? DateTime.tryParse(booking.actualCheckout!) : null;
     final expectedNights = booking.expectedNights;
     final now = DateTime.now();
     final effectiveCheckout = Time.effectiveStayEnd(
@@ -526,16 +505,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       checkin,
       checkout: effectiveCheckout,
     );
-    final hasNotCheckedOut =
-        actualCheckout == null || actualCheckout.isAfter(now);
+    final hasNotCheckedOut = actualCheckout == null || actualCheckout.isAfter(now);
     final nowIsAfterCutoff = HotelDateHelper.isNowAfterCutoff();
     final discount = booking.discount;
     final discountType = booking.discountType;
     final discountStartDate = _parseDateTime(booking.discountStartDate);
 
     // تعديلات الأسعار (providers تم تعريفها في الأعلى)
-    final rawAdjustments =
-        adjustmentsAsync.valueOrNull ?? const <db.BookingPriceAdjustment>[];
+    final rawAdjustments = adjustmentsAsync.valueOrNull ?? const <db.BookingPriceAdjustment>[];
     final filteredAdjustments = StayBalanceCalculator.filterActiveAdjustments(
       booking,
       rawAdjustments,
@@ -586,9 +563,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // بتاريخ الدفع، ومع ذلك نتحقق صراحةً بمقارنة التواريخ لضمان الصحيح
     // حتى لو تغيّر الترتيب مستقبلاً أو وُجد تاريخ بتنسيق غير قابل للتحليل.
     db.Payment? lastPayment;
-    final activeDbPayments = dbPayments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .toList();
+    final activeDbPayments = dbPayments.where((p) => !p.isVoided && !p.isPendingBalance).toList();
     if (activeDbPayments.isNotEmpty) {
       activeDbPayments.sort((a, b) {
         final dateA = DateTime.tryParse(a.paymentDate);
@@ -626,9 +601,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       paidAmount: paidAmount,
       remainingAmount: remainingAmount,
       payments: uiPayments,
-      overallStatus: remainingAmount <= 0
-          ? PaymentStatus.completed
-          : PaymentStatus.pending,
+      overallStatus: remainingAmount <= 0 ? PaymentStatus.completed : PaymentStatus.pending,
     );
 
     return PopScope(
@@ -666,8 +639,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             onPressed: () => Navigator.push<void>(
               context,
               MaterialPageRoute<void>(
-                builder: (context) =>
-                    PaymentHistoryScreen(bookingId: widget.booking.localUuid),
+                builder: (context) => PaymentHistoryScreen(bookingId: widget.booking.localUuid),
               ),
             ),
             icon: const Icon(Icons.history),
@@ -710,10 +682,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 ),
               ),
               // ✅ بطاقة صغيرة: آخر مبلغ مدفوع — المبلغ فقط بدون زيادات
-              if (lastPayment != null)
-                RepaintBoundary(child: _buildLastPaymentCard(lastPayment)),
-              if (booking.actualCheckout?.trim().isNotEmpty != true &&
-                  StatusUtils.isBookingActive(booking))
+              if (lastPayment != null) RepaintBoundary(child: _buildLastPaymentCard(lastPayment)),
+              if (booking.actualCheckout?.trim().isNotEmpty != true && StatusUtils.isBookingActive(booking))
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: SizedBox(
@@ -784,13 +754,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             ),
                           ),
                         ),
-                        onShowCheckoutConfirmation: (s, b, n) =>
-                            _showCheckoutConfirmation(s, booking: b, nights: n),
+                        onShowCheckoutConfirmation: (s, b, n) => _showCheckoutConfirmation(s, booking: b, nights: n),
                         onShowEarlyCheckout: _showEarlyCheckoutDialog,
                         onShowCancelTodayPayment: _showCancelTodayPaymentDialog,
                         onSendAccountStatement: _sendAccountStatement,
-                        onCreateDebtFromRemaining:
-                            _createDebtFromRemainingBalance,
+                        onCreateDebtFromRemaining: _createDebtFromRemainingBalance,
                         onShowDiscountDialog: _showDiscountAmountDialog,
                       ),
                     ),
@@ -1105,9 +1073,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     BookingPaymentSummary summary,
   ) {
     return ElevatedButton(
-      onPressed: amount > 0
-          ? () => _showPaymentDialog(PaymentMethod.cash, amount)
-          : null,
+      onPressed: amount > 0 ? () => _showPaymentDialog(PaymentMethod.cash, amount) : null,
       style: ElevatedButton.styleFrom(
         backgroundColor: Colors.blue,
         foregroundColor: Colors.white,
@@ -1278,8 +1244,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                       const SizedBox(height: 12),
                     ],
 
-                    if (method == PaymentMethod.transfer ||
-                        method == PaymentMethod.check) ...[
+                    if (method == PaymentMethod.transfer || method == PaymentMethod.check) ...[
                       TextField(
                         controller: referenceController,
                         decoration: const InputDecoration(
@@ -1386,8 +1351,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// التحقق من وجود ليالي إضافية
   bool _shouldShowExtendedStayOptions(BookingPaymentSummary summary) {
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+    final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final now = DateTime.now();
     final currentStay = Time.nightsWithCutoff(checkin, checkout: now);
     final expectedNights = widget.booking.expectedNights;
@@ -1398,16 +1362,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final plannedCheckout = widget.booking.checkoutDate != null
         ? DateTime.tryParse(widget.booking.checkoutDate!)
         : null;
-    final isPastCheckoutDate =
-        plannedCheckout != null && now.isAfter(plannedCheckout);
+    final isPastCheckoutDate = plannedCheckout != null && now.isAfter(plannedCheckout);
 
     return currentStay > expectedNights || isPastCheckoutDate;
   }
 
   /// عرض خيارات دفع الليالي الإضافية
   Widget _buildExtendedStayPaymentOptions(BookingPaymentSummary summary) {
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+    final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final now = DateTime.now();
     final currentStay = Time.nightsWithCutoff(checkin, checkout: now);
     final expectedNights = widget.booking.expectedNights;
@@ -1501,9 +1463,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final amount = nights * roomRate;
 
     return ElevatedButton(
-      onPressed: amount > 0
-          ? () => _showDailyPaymentDialog(nights, amount)
-          : null,
+      onPressed: amount > 0 ? () => _showDailyPaymentDialog(nights, amount) : null,
       style: ElevatedButton.styleFrom(
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
@@ -1576,8 +1536,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               child: const Text('إلغاء'),
             ),
             ElevatedButton(
-              onPressed: () =>
-                  _processDailyPayment(amount, notesController.text, nights),
+              onPressed: () => _processDailyPayment(amount, notesController.text, nights),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
               child: const Text('تسجيل الدفعة'),
             ),
@@ -1604,9 +1563,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       roomNumber: widget.booking.roomNumber,
       amount: amount,
       paymentDate: Time.nowPaymentIso(),
-      notes: notes.isEmpty
-          ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية'
-          : notes,
+      notes: notes.isEmpty ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية' : notes,
       paymentMethod: 'نقدي', // افتراضي، يمكن تحسينه لاحقاً
       revenueType: 'room', // رسوم غرفة للليالي الإضافية
     );
@@ -1622,8 +1579,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final roomsRepo = ref.read(roomsRepoProvider);
     final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
     final double roomRate = room?.price ?? 0;
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+    final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final actualCheckout = widget.booking.actualCheckout == null
         ? null
         : DateTime.tryParse(widget.booking.actualCheckout!);
@@ -1663,9 +1619,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       asOf: calculationMoment,
     );
     final currentTotal = stayCalculation.totalAmount;
-    final allPayments = await paymentsRepo
-        .paymentsByBooking(widget.booking.id)
-        .first;
+    final allPayments = await paymentsRepo.paymentsByBooking(widget.booking.id).first;
     final totalPaid = allPayments
         .where((p) => !p.isVoided && !p.isPendingBalance)
         .fold<double>(0, (s, p) => s + p.amount);
@@ -1714,8 +1668,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     String message =
         'عزيزي ${widget.booking.guestName}، تم استلام دفعة بقيمة: ${_formatAmountForMessage(amountPaidNow)} ريال\n';
     message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
-    message +=
-        'دفع $nightsPaid ${nightsPaid == 1 ? 'ليلة إضافية' : 'ليالي إضافية'}\n';
+    message += 'دفع $nightsPaid ${nightsPaid == 1 ? 'ليلة إضافية' : 'ليالي إضافية'}\n';
     message += 'المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال\n';
     message += 'شكراً لاختيارك فندق مارينا\n';
     message += 'للاستفسار: 9677734587456';
@@ -1764,8 +1717,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
     final double roomRate = room?.price ?? 0;
 
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? calculationMoment;
+    final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? calculationMoment;
     final actualCheckout = widget.booking.actualCheckout != null
         ? DateTime.tryParse(widget.booking.actualCheckout!)
         : null;
@@ -1807,9 +1759,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       asOf: calculationMoment,
     );
     final double totalAmount = stayCalculation.totalAmount;
-    final payments = await paymentsRepo
-        .paymentsByBooking(widget.booking.id)
-        .first;
+    final payments = await paymentsRepo.paymentsByBooking(widget.booking.id).first;
     // الرصيد الفعلي المتّسق مع المحرك الموحد (منطق
     // refactor/performance-fixes-v2): الدفعات الفعلية فقط — غير الملغاة
     // وغير المعلّقة. قبل الإصلاح كان هذا المسار يجمع كل الدفعات بما فيها
@@ -1914,13 +1864,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           // نجلب الليالي والخصومات لحساب السعر الفعلي
           final roomsRepo = ref.read(roomsRepoProvider);
           final dbInstance = ref.read(databaseProvider);
-          final room = await roomsRepo
-              .watchByNumber(widget.booking.roomNumber)
-              .first;
+          final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
           final double baseRoomRate = room?.price ?? 0;
 
-          final checkin =
-              DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+          final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
           final actualCheckout = widget.booking.actualCheckout != null
               ? DateTime.tryParse(widget.booking.actualCheckout!)
               : null;
@@ -2069,14 +2016,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         //    تُحسب الإجماليات على السعر الجديد. التعديل مالي فقط: لا يمسّ
         //    تاريخ المغادرة ولا عدد الليالي ولا ينشئ دفعة وهمية.
         if (needsNegotiatedRate) {
-          final result = await BookingPriceAdjustmentService(database)
-              .applyNegotiatedRateAdjustment(
-                bookingLocalUuid: widget.booking.localUuid,
-                amount: negotiatedPreview!.increase,
-                type: AdjustmentType.surcharge,
-                appliedBy: PaymentSessionContext.userName ?? 'admin',
-                now: paymentMoment,
-              );
+          final result = await BookingPriceAdjustmentService(database).applyNegotiatedRateAdjustment(
+            bookingLocalUuid: widget.booking.localUuid,
+            amount: negotiatedPreview!.increase,
+            type: AdjustmentType.surcharge,
+            appliedBy: PaymentSessionContext.userName ?? 'admin',
+            now: paymentMoment,
+          );
           if (result.isDuplicate) {
             duplicateNegotiation = true;
             return;
@@ -2298,8 +2244,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     if (current == null) {
       throw StateError('الحجز غير موجود — ربما حُذف');
     }
-    if (_isAlreadyCheckedOut(current) ||
-        !StatusUtils.isBookingActive(current)) {
+    if (_isAlreadyCheckedOut(current) || !StatusUtils.isBookingActive(current)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -2384,8 +2329,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               adjustment.adjustmentMode == AdjustmentMode.perNight.value,
         )
         .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
-    const maxIncrease =
-        BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease;
+    const maxIncrease = BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease;
     final availableIncrease = (maxIncrease - existingSurcharges).clamp(
       0,
       maxIncrease,
@@ -2403,8 +2347,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       }
       return null;
     }
-    final currentNegotiatedNightlyRate =
-        baseRoomRate + existingSurcharges - existingDiscounts;
+    final currentNegotiatedNightlyRate = baseRoomRate + existingSurcharges - existingDiscounts;
     final controller = TextEditingController();
     try {
       return await showDialog<_NegotiatedRatePreview>(
@@ -2439,16 +2382,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               final newNightlyRate = inputValid
                   ? currentNegotiatedNightlyRate + increase
                   : currentNegotiatedNightlyRate;
-              final newStayTotal = inputValid
-                  ? totals.total + increase * nightsCount
-                  : totals.total;
+              final newStayTotal = inputValid ? totals.total + increase * nightsCount : totals.total;
               final rawRemainingAfter = inputValid
                   ? totals.remaining + increase * nightsCount - amount
                   : totals.remaining - amount;
               final canConfirm = inputValid && rawRemainingAfter >= 0;
-              final remainingAfter = rawRemainingAfter < 0
-                  ? 0.0
-                  : rawRemainingAfter;
+              final remainingAfter = rawRemainingAfter < 0 ? 0.0 : rawRemainingAfter;
 
               return AlertDialog(
                 title: const Row(
@@ -2564,13 +2503,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required db.Booking booking,
     required double baseRoomRate,
   }) async {
-    final current = await ref
-        .read(bookingsRepoProvider)
-        .watchOne(booking.id)
-        .first;
-    if (current == null ||
-        current.actualCheckout?.trim().isNotEmpty == true ||
-        !StatusUtils.isBookingActive(current)) {
+    final current = await ref.read(bookingsRepoProvider).watchOne(booking.id).first;
+    if (current == null || current.actualCheckout?.trim().isNotEmpty == true || !StatusUtils.isBookingActive(current)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -2609,9 +2543,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ..where((night) => night.deletedAt.isNull()))
             .get();
     final checkin = DateTime.tryParse(current.checkinDate) ?? now;
-    final currentCheckout = current.actualCheckout != null
-        ? DateTime.tryParse(current.actualCheckout!)
-        : null;
+    final currentCheckout = current.actualCheckout != null ? DateTime.tryParse(current.actualCheckout!) : null;
     final expectedNights = Time.nightsWithCutoff(
       checkin,
       checkout: _effectiveCheckoutDate(actualCheckout: currentCheckout, now: now),
@@ -2634,10 +2566,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       return;
     }
 
-    final payments = await ref
-        .read(paymentsRepoProvider)
-        .paymentsByBooking(current.id)
-        .first;
+    final payments = await ref.read(paymentsRepoProvider).paymentsByBooking(current.id).first;
     // الدفعات الفعلية فقط (غير الملغاة وغير المعلّقة) — منطق
     // refactor/performance-fixes-v2، حتى لا يبدو الحجز مدفوعاً أكثر من
     // الواقع فتُرفض تعديلات السعر الخافضة بلا سبب أو تُحسب بقايا خاطئة.
@@ -2667,19 +2596,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             final cap = isIncrease
                 ? BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease
                 : BookingPriceAdjustmentService.maxNegotiatedPerNightDecrease;
-            final activeAmount = isIncrease
-                ? existingSurcharges
-                : existingDiscounts;
+            final activeAmount = isIncrease ? existingSurcharges : existingDiscounts;
             final available = (cap - activeAmount).clamp(0, cap);
             if (value <= 0) {
               errorText = 'أدخل قيمة أكبر من صفر';
             } else if (value > available) {
-              errorText =
-                  'المتاح لهذا النوع من التعديل ${_currencyFmt.format(available)} ريال لليلة';
-            } else if (!isIncrease &&
-                totals.total - value * nights.length < paidAmount) {
-              errorText =
-                  'سيصبح إجمالي السعر أقل من المدفوع؛ عالج الاسترداد أولًا';
+              errorText = 'المتاح لهذا النوع من التعديل ${_currencyFmt.format(available)} ريال لليلة';
+            } else if (!isIncrease && totals.total - value * nights.length < paidAmount) {
+              errorText = 'سيصبح إجمالي السعر أقل من المدفوع؛ عالج الاسترداد أولًا';
             }
           }
 
@@ -2689,10 +2613,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               final valid = value != null && errorText == null;
               final isIncrease = selectedType == AdjustmentType.surcharge;
               final sign = isIncrease ? 1 : -1;
-              final newAverageRate =
-                  currentAverageRate + (valid ? sign * value : 0);
-              final adjustedTotal =
-                  totals.total + (valid ? sign * value * nights.length : 0);
+              final newAverageRate = currentAverageRate + (valid ? sign * value : 0);
+              final adjustedTotal = totals.total + (valid ? sign * value * nights.length : 0);
               final adjustedRemaining = adjustedTotal - paidAmount;
 
               return AlertDialog(
@@ -2736,9 +2658,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                           FilteringTextInputFormatter.digitsOnly,
                         ],
                         decoration: InputDecoration(
-                          labelText: isIncrease
-                              ? 'الزيادة لكل ليلة (ريال)'
-                              : 'التخفيض لكل ليلة (ريال)',
+                          labelText: isIncrease ? 'الزيادة لكل ليلة (ريال)' : 'التخفيض لكل ليلة (ريال)',
                           errorText: errorText,
                           border: const OutlineInputBorder(),
                         ),
@@ -2917,8 +2837,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final checkin =
-          DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+      final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final actualCheckout = widget.booking.actualCheckout != null
           ? DateTime.tryParse(widget.booking.actualCheckout!)
           : null;
@@ -2927,9 +2846,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         now: DateTime.now(),
       );
       final roomsRepo = ref.read(roomsRepoProvider);
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
+      final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
       final invoice = Invoice(
         invoiceNumber: 'INV${DateTime.now().millisecondsSinceEpoch}',
         bookingId: widget.booking.localUuid,
@@ -2966,8 +2883,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // ✅ P1 (منطق refactor/performance-fixes-v2): لا تُفتح نافذة مغادرة
     // لحجز مكتمل مسبقاً (الدعوة قد تصل من نسخة قديمة قبل إعادة بناء
     // ActionsTab الذي يخفي الزر).
-    if (_isAlreadyCheckedOut(booking) ||
-        !StatusUtils.isBookingActive(booking)) {
+    if (_isAlreadyCheckedOut(booking) || !StatusUtils.isBookingActive(booking)) {
       dlog(
         () =>
             '🛡️ [CheckoutDialog] رفض فتح نافذة المغادرة — الحجز '
@@ -3099,8 +3015,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// نافذة المغادرة المبكرة مع حساب المردود
   Future<void> _showEarlyCheckoutDialog(BookingPaymentSummary summary) async {
     final dbInstance = ref.read(databaseProvider);
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+    final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
     final now = DateTime.now();
     final plannedCheckout = widget.booking.checkoutDate != null
         ? DateTime.tryParse(widget.booking.checkoutDate!)
@@ -3154,16 +3069,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     if (nights.isNotEmpty) {
       final effectiveCount = actualNights.clamp(0, nights.length);
       for (int i = 0; i < effectiveCount; i++) {
-        actualNightsCost += nights[i].finalRate > 0
-            ? nights[i].finalRate
-            : nights[i].nightlyRate;
+        actualNightsCost += nights[i].finalRate > 0 ? nights[i].finalRate : nights[i].nightlyRate;
       }
     } else {
       // بديل: سعر الغرفة × الليالي الفعلية
       final roomsRepo = ref.read(roomsRepoProvider);
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
+      final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
       actualNightsCost = actualNights * (room?.price ?? 0);
     }
 
@@ -3352,8 +3263,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         }
         return;
       }
-      if (_isAlreadyCheckedOut(current) ||
-          !StatusUtils.isBookingActive(current)) {
+      if (_isAlreadyCheckedOut(current) || !StatusUtils.isBookingActive(current)) {
         dlog(
           () =>
               '🛡️ [EarlyCheckout] الحجز ${widget.booking.id} مسجل مغادرته '
@@ -3377,12 +3287,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // ✅ تسجيل المغادرة وتحديث إشغال الغرف في معاملة واحدة. لا نفرض
       // «شاغرة» هنا (منطق refactor/performance-fixes-v2)؛ فقد يكون هناك
       // حجز نشط آخر للغرفة نفسها فتبقى محجوزة، وإلا تصبح شاغرة.
-      final updated = await bookingsRepo
-          .completeCheckoutAndRefreshRoomOccupancy(
-            id: widget.booking.id,
-            actualCheckout: nowIso,
-            calculatedNights: actualNights,
-          );
+      final updated = await bookingsRepo.completeCheckoutAndRefreshRoomOccupancy(
+        id: widget.booking.id,
+        actualCheckout: nowIso,
+        calculatedNights: actualNights,
+      );
       if (updated == 0) {
         throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
@@ -3394,8 +3303,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         roomNumber: widget.booking.roomNumber,
         amount: refundAmount.toDouble() * -1,
         paymentDate: Time.nowPaymentIso(),
-        notes:
-            'مردود مغادرة مبكرة - $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'} غير مستخدمة',
+        notes: 'مردود مغادرة مبكرة - $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'} غير مستخدمة',
         paymentMethod: 'نقدي',
         revenueType: 'room',
       );
@@ -3480,12 +3388,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
     final whatsappService = ref.read(whatsappServiceProvider);
 
-    String message =
-        'عزيزي ${widget.booking.guestName}، تم تسجيل مغادرتكم المبكرة\n';
+    String message = 'عزيزي ${widget.booking.guestName}، تم تسجيل مغادرتكم المبكرة\n';
     message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
     message += 'مبلغ المردود: ${_formatAmountForMessage(refundAmount)} ريال\n';
-    message +=
-        'عدد الليالي غير المستخدمة: $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'}\n';
+    message += 'عدد الليالي غير المستخدمة: $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'}\n';
     message += 'شكراً لاختيارك فندق مارينا\n';
     message += 'للاستفسار: 9677734587456';
 
@@ -3680,8 +3586,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                   'المتبقي',
                   _currencyFmt.format(summary.remainingAmount),
                 ),
-                if (booking.discount > 0)
-                  _infoRow('خصم حالي', _currencyFmt.format(booking.discount)),
+                if (booking.discount > 0) _infoRow('خصم حالي', _currencyFmt.format(booking.discount)),
                 const Divider(),
                 const Text(
                   'مبلغ الخصم الجديد:',
@@ -3850,8 +3755,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         }
         return;
       }
-      if (_isAlreadyCheckedOut(current) ||
-          !StatusUtils.isBookingActive(current)) {
+      if (_isAlreadyCheckedOut(current) || !StatusUtils.isBookingActive(current)) {
         dlog(
           () =>
               '🛡️ [Checkout] الحجز ${widget.booking.id} مسجل مغادرته '
@@ -3871,19 +3775,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       }
 
       final nowIso = Time.nowIso();
-      final checkin =
-          DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+      final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final nowDate = DateTime.parse(nowIso);
       final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
       // ✅ تسجيل المغادرة وتحديث إشغال الغرف في معاملة واحدة. لا نفرض
       // «شاغرة» هنا (منطق refactor/performance-fixes-v2)؛ فقد يكون هناك
       // حجز نشط آخر للغرفة نفسها فتبقى محجوزة، وإلا تصبح شاغرة.
-      final updated = await bookingsRepo
-          .completeCheckoutAndRefreshRoomOccupancy(
-            id: widget.booking.id,
-            actualCheckout: nowIso,
-            calculatedNights: actualNights,
-          );
+      final updated = await bookingsRepo.completeCheckoutAndRefreshRoomOccupancy(
+        id: widget.booking.id,
+        actualCheckout: nowIso,
+        calculatedNights: actualNights,
+      );
       if (updated == 0) {
         throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
@@ -4254,9 +4156,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                           _buildStatementPreviewRow(
                             'المتبقي',
                             '${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال',
-                            valueColor: summary.remainingAmount > 0
-                                ? Colors.red
-                                : Colors.green,
+                            valueColor: summary.remainingAmount > 0 ? Colors.red : Colors.green,
                           ),
                         ],
                       ),
@@ -4280,15 +4180,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                         });
                       },
                       icon: Icon(
-                        _showFullPreview
-                            ? Icons.visibility_off
-                            : Icons.visibility,
+                        _showFullPreview ? Icons.visibility_off : Icons.visibility,
                         size: 16,
                       ),
                       label: Text(
-                        _showFullPreview
-                            ? 'إخفاء المعاينة'
-                            : 'معاينة رسالة WhatsApp',
+                        _showFullPreview ? 'إخفاء المعاينة' : 'معاينة رسالة WhatsApp',
                         style: const TextStyle(fontSize: 13),
                       ),
                       style: OutlinedButton.styleFrom(
@@ -4430,8 +4326,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     // ترتيب الدفعات حسب التاريخ تصاعدياً (الأقدم أولاً)
-    final sortedPayments = List<Payment>.from(summary.payments)
-      ..sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
+    final sortedPayments = List<Payment>.from(summary.payments)..sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
 
     return Column(
       key: const ValueKey('payments_section'),
@@ -4519,9 +4414,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 final i = entry.key + 1;
                 final p = entry.value;
                 final isLast = entry.key == sortedPayments.length - 1;
-                final rowColor = entry.key.isEven
-                    ? Colors.white
-                    : Colors.grey.shade50;
+                final rowColor = entry.key.isEven ? Colors.white : Colors.grey.shade50;
                 final dateStr = DateFormat('yyyy/MM/dd').format(p.paymentDate);
                 final timeStr = DateFormat('HH:mm').format(p.paymentDate);
                 return Container(
@@ -4717,8 +4610,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     try {
       // 1. توليد PDF
-      final checkin =
-          DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+      final checkin = DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final actualCheckout = widget.booking.actualCheckout != null
           ? DateTime.tryParse(widget.booking.actualCheckout!)
           : null;
@@ -4728,9 +4620,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       final roomsRepo = ref.read(roomsRepoProvider);
-      final room = await roomsRepo
-          .watchByNumber(widget.booking.roomNumber)
-          .first;
+      final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
 
       final invoice = Invoice(
         invoiceNumber: 'STMT${DateTime.now().millisecondsSinceEpoch}',
@@ -4751,8 +4641,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // 2. حفظ PDF في ملف مؤقت
       final pdfBytes = await invoice.generatePdfBytes();
       final tempDir = await getTemporaryDirectory();
-      final fileName =
-          'كشف_حساب_${widget.booking.guestName}_${widget.booking.roomNumber}.pdf';
+      final fileName = 'كشف_حساب_${widget.booking.guestName}_${widget.booking.roomNumber}.pdf';
       final file = File('${tempDir.path}/$fileName');
       await file.writeAsBytes(pdfBytes);
 
@@ -4763,8 +4652,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       if (!mounted) return;
       await Share.shareXFiles(
         [XFile(file.path)],
-        text:
-            'كشف حساب - ${widget.booking.guestName} - غرفة ${widget.booking.roomNumber}',
+        text: 'كشف حساب - ${widget.booking.guestName} - غرفة ${widget.booking.roomNumber}',
         subject: 'كشف حساب - MARINA HOTEL',
       );
     } catch (e) {
@@ -5030,11 +4918,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     String reminder = 'عزيزي ${widget.booking.guestName}\n';
     reminder += 'تذكير بالمبلغ المتبقي\n';
     reminder += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
-    reminder +=
-        'المبلغ الإجمالي: ${_currencyFmt.format(summary.totalAmount)}\n';
+    reminder += 'المبلغ الإجمالي: ${_currencyFmt.format(summary.totalAmount)}\n';
     reminder += 'المبلغ المدفوع: ${_currencyFmt.format(summary.paidAmount)}\n';
-    reminder +=
-        'المبلغ المتبقي: ${_currencyFmt.format(summary.remainingAmount)}\n\n';
+    reminder += 'المبلغ المتبقي: ${_currencyFmt.format(summary.remainingAmount)}\n\n';
     reminder += 'نرجو منكم تسديد المبلغ المتبقي في أقرب وقت ممكن\n\n';
     reminder += 'شكراً لتعاونكم معنا\n';
     reminder += 'للاستفسار: 9677734587456';
@@ -5088,9 +4974,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final notesController = TextEditingController();
 
     // ✅ استبدال StreamBuilder بـ ref.read (قيمة واحدة، لا stream)
-    final room = ref
-        .read(liveRoomByNumberProvider(widget.booking.roomNumber))
-        .valueOrNull;
+    final room = ref.read(liveRoomByNumberProvider(widget.booking.roomNumber)).valueOrNull;
     final double roomRate = room?.price ?? 0;
 
     unawaited(
@@ -5212,12 +5096,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       final currentCheckout = widget.booking.checkoutDate?.trim().isNotEmpty == true
           ? DateTime.tryParse(widget.booking.checkoutDate!)
           : null;
-      final extensionStart =
-          currentCheckout ?? DateTime.now().add(const Duration(days: 1));
+      final extensionStart = currentCheckout ?? DateTime.now().add(const Duration(days: 1));
       final newCheckout = extensionStart.add(Duration(days: additionalNights));
 
-      final newExpectedNights =
-          widget.booking.expectedNights + additionalNights;
+      final newExpectedNights = widget.booking.expectedNights + additionalNights;
       final database = ref.read(databaseProvider);
       final room =
           await (database.select(database.rooms)
@@ -5238,9 +5120,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // تحديث الحجز
       await bookingsRepo.update(
         widget.booking.id,
-        checkoutDate: widget.booking.checkoutDate?.trim().isNotEmpty == true
-            ? _formatDateTime(newCheckout)
-            : null,
+        checkoutDate: widget.booking.checkoutDate?.trim().isNotEmpty == true ? _formatDateTime(newCheckout) : null,
         expectedNights: newExpectedNights,
         notes: widget.booking.notes != null
             ? '${widget.booking.notes}\nتمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}'
@@ -5314,11 +5194,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     String message = 'عزيزي ${widget.booking.guestName}، تم تمديد إقامتكم\n';
     message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
-    message +=
-        'ليالي إضافية: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}\n';
+    message += 'ليالي إضافية: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}\n';
     message += 'المبلغ المدفوع: ${_formatAmountForMessage(amount)} ريال\n';
-    message +=
-        'تاريخ المغادرة الجديد: ${newCheckout.day}/${newCheckout.month}/${newCheckout.year}\n';
+    message += 'تاريخ المغادرة الجديد: ${newCheckout.day}/${newCheckout.month}/${newCheckout.year}\n';
     message += 'شكراً لاختيارك فندق مارينا\n';
     message += 'للاستفسار: 9677734587456';
 
