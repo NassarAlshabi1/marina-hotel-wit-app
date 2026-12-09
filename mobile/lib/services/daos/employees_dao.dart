@@ -312,9 +312,13 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
 
   // دوال النسخ الاحتياطي
 
-  /// تصدير جميع الموظفين إلى JSON
+  /// تصدير جميع الموظفين إلى JSON، بما فيها المحذوفون ناعماً.
+  ///
+  /// صف الموظف المحذوف ناعماً جزء من التاريخ المالي ويحمل localUuid/serverId
+  /// اللازمين لربط السحوبات والدورات والمصروفات بعد الاستعادة، لذلك لا يجوز
+  /// استبعاده من النسخة الاحتياطية.
   Future<List<Map<String, dynamic>>> exportToJson() async {
-    final employeesList = await list();
+    final employeesList = await list(includeDeleted: true);
     return employeesList.map((employee) => employee.toJson()).toList();
   }
 
@@ -343,11 +347,21 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
             localUuid: Value(employee.localUuid),
             serverId: Value(employee.serverId),
             createdAt: Value(employee.createdAt),
+            createdAtIso: Value(employee.createdAtIso),
+            createdAtEpoch: Value(employee.createdAtEpoch),
             updatedAt: Value(employee.updatedAt),
+            updatedAtIso: Value(employee.updatedAtIso),
             deletedAt: Value(employee.deletedAt),
+            deletedAtIso: Value(employee.deletedAtIso),
             lastModified: Value(employee.lastModified),
+            lastModifiedEpoch: Value(employee.lastModifiedEpoch),
             version: Value(employee.version),
             origin: Value(employee.origin),
+            vectorClock: Value(employee.vectorClock),
+            deviceId: Value(employee.deviceId),
+            syncTimestamp: Value(employee.syncTimestamp),
+            idempotencyKey: Value(employee.idempotencyKey),
+            employeeID: Value(employee.employeeID),
           ),
         );
       }

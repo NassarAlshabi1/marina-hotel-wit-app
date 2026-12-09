@@ -172,6 +172,44 @@ void main() {
       );
     });
 
+    test(
+      'النسخة الاحتياطية تستعيد UUID وserverId للموظف المحذوف ناعماً',
+      () async {
+        final id = await empRepo.create(
+          name: 'موظف تاريخي',
+          basicSalary: 25000,
+          position: 'محاسب',
+          status: 'active',
+        );
+        final employee = await (db.select(
+          db.employees,
+        )..where((row) => row.id.equals(id))).getSingle();
+        await (db.update(db.employees)..where((row) => row.id.equals(id)))
+            .write(const EmployeesCompanion(serverId: d.Value(55)));
+        await empRepo.delete(id);
+
+        final backup = await empRepo.exportData();
+        expect(backup['count'], 1);
+        final exported = (backup['data'] as List<Map<String, dynamic>>).single;
+        expect(exported['localUuid'], employee.localUuid);
+        expect(exported['serverId'], 55);
+        expect(exported['deletedAt'], isNotNull);
+
+        final restoredDb = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(restoredDb.close);
+        await EmployeesRepository(restoredDb).importData(backup);
+        final restored =
+            await (restoredDb.select(restoredDb.employees)
+                  ..where((row) => row.localUuid.equals(employee.localUuid)))
+                .getSingle();
+        expect(restored.localUuid, employee.localUuid);
+        expect(restored.serverId, 55);
+        expect(restored.deletedAt, isNotNull);
+        expect(restored.deletedAtIso, isNotNull);
+        expect(restored.version, employee.version + 1);
+      },
+    );
+
     test('إنهاء خدمة موظف (terminate)', () async {
       final id = await empRepo.create(
         name: 'عبدالله أحمد',
