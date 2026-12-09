@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../components/widgets/empty_state.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
@@ -52,6 +53,20 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   }
 
   Future<void> _navigateToAddBooking() async {
+    // ✅ (D3 — ملحق مراجعة النطاق الموسع 2026-12-10) حارس صلاحية إنشاء
+    // الحجز (نقل من refactor/performance-fixes-v2): نفس نمط بقية القوائم
+    // (المصروفات/الغرف/الموظفين) — الرفض برسالة واضحة قبل فتح نموذج
+    // الحجز الجديد.
+    if (!(ref
+            .read(authProvider)
+            .currentUser
+            ?.canPerform('bookings', 'create') ??
+        false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ليست لديك صلاحية إضافة الحجوزات')),
+      );
+      return;
+    }
     // ✅ Analytics: تتبّع محاولة إنشاء حجز جديد
     unawaited(
       AnalyticsService().logCustomEvent(name: 'booking_create_started'),
@@ -67,6 +82,10 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     super.build(context); // ✅ AutomaticKeepAlive
     final bookingsAsync = ref.watch(bookingsListProvider);
     final roomsAsync = ref.watch(roomsListProvider);
+    // ✅ (D3): إظهار أزرار الإنشاء لذوي الصلاحية فقط — مثل بقية القوائم.
+    final canCreate =
+        ref.watch(authProvider).currentUser?.canPerform('bookings', 'create') ??
+        false;
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -86,16 +105,19 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
             icon: const Icon(Icons.payments),
             tooltip: 'إدارة المدفوعات',
           ),
-          IconButton(
-            onPressed: _navigateToAddBooking,
-            icon: const Icon(Icons.add),
-            tooltip: 'حجز جديد',
-          ),
+          if (canCreate)
+            IconButton(
+              onPressed: _navigateToAddBooking,
+              icon: const Icon(Icons.add),
+              tooltip: 'حجز جديد',
+            ),
         ],
-        fab: FloatingActionButton(
-          onPressed: _navigateToAddBooking,
-          child: const Icon(Icons.add),
-        ),
+        fab: canCreate
+            ? FloatingActionButton(
+                onPressed: _navigateToAddBooking,
+                child: const Icon(Icons.add),
+              )
+            : null,
         body: bookingsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(

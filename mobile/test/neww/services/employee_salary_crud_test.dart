@@ -494,4 +494,73 @@ void main() {
       expect(names, isNot(contains('موظف مفصول')));
     });
   });
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // ✅ (D4 — ملحق مراجعة النطاق الموسع 2026-12-10) حقن الساعة — اختبارات
+  // حتمية بلا اعتماد على تاريخ التشغيل (نمط refactor/performance-fixes-v2)
+  // ═══════════════════════════════════════════════════════════════════════
+  group('حقن الساعة (D4) — اختبارات حتمية', () {
+    test('الساعة المحقونة تثبّت شهور العمل بلا تاريخ تشغيل', () async {
+      final fixedNow = DateTime(2026, 12, 10);
+      final svc = SalaryEntitlementService(db, clock: () => fixedNow);
+
+      final id = await empRepo.create(
+        name: 'موظف الساعة المحقونة',
+        basicSalary: 10000,
+        hireDate: '2025-06-10',
+        status: 'active',
+      );
+      final emp = await (db.select(
+        db.employees,
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      // بلا معامل now — الساعة المحقونة هي التي تحكم الحساب.
+      final ent = await svc.calculateEmployeeEntitlement(emp);
+
+      expect(
+        ent.totalMonthsWorked,
+        18,
+        reason: 'من 2025-06-10 إلى 2026-12-10 = 18 شهراً كاملة — '
+            'محسوبة على الساعة المحقونة لا على تاريخ تشغيل الاختبار',
+      );
+      expect(ent.hireDate, DateTime(2025, 6, 10));
+    });
+
+    test('معامل now الصريح يتقدم على الساعة المحقونة', () async {
+      final fixedNow = DateTime(2026, 12, 10);
+      final svc = SalaryEntitlementService(db, clock: () => fixedNow);
+
+      final id = await empRepo.create(
+        name: 'موظف تقدم المعامل',
+        basicSalary: 10000,
+        hireDate: '2025-06-10',
+        status: 'active',
+      );
+      final emp = await (db.select(
+        db.employees,
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      final ent = await svc.calculateEmployeeEntitlement(
+        emp,
+        now: DateTime(2027, 6, 10),
+      );
+
+      expect(ent.totalMonthsWorked, 24);
+    });
+
+    test('بلا حقن ولا معامل: السلوك الافتراضي (الآن) يبقى سليماً', () async {
+      final id = await empRepo.create(
+        name: 'موظف السلوك الافتراضي',
+        basicSalary: 10000,
+        hireDate: '2026-12-10',
+        status: 'active',
+      );
+      final emp = await (db.select(
+        db.employees,
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      final ent = await entService.calculateEmployeeEntitlement(emp);
+      expect(ent.totalMonthsWorked, greaterThanOrEqualTo(0));
+    });
+  });
 }

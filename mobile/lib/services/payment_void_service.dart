@@ -12,6 +12,7 @@ import 'appwrite_sync_manager.dart';
 import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
+import 'repositories/debts_repository.dart';
 
 /// خدمة إلغاء الدفعات (Payment Void)
 ///
@@ -263,6 +264,22 @@ class PaymentVoidService {
           ).refreshForBookingId(payment.bookingLocalId!);
         }
 
+        // 7) ✅ (D1 — ملحق مراجعة النطاق الموسع 2026-12-10): عكس أثر
+        // الإلغاء على الدين المرتبط. إيصال سداد الدين (linkedDebtUuid)
+        // كان يُلغى دون أن تُمَس حالة الدين — فيبقى الدين مسدداً بالكامل
+        // بينما الإيصال الملغى مستثنى من كل الإجماليات: يظهر الدين
+        // مسدداً في تقرير الديون والصندوق بلا مقابل. الآن يُخصم مبلغ
+        // الإيصال الملغى من المبلغ المسدد وتُشتق حالة التسديد من جديد
+        // — كل ذلك داخل المعاملة نفسها، ثم يمر الدين عبر مستودع الديون
+        // فيُسجّل في قائمة المزامنة بنفس مسار تحديث الديون المعتمد.
+        final linkedDebtUuid = payment.linkedDebtUuid?.trim() ?? '';
+        if (linkedDebtUuid.isNotEmpty) {
+          await _recomputeDebtAfterVoid(
+            debtUuid: linkedDebtUuid,
+            voidedAmount: payment.amount,
+          );
+        }
+
         dlog(() => '✅ PaymentVoid: تم إلغاء الدفعة $paymentUuid بنجاح');
         return true;
       });
@@ -271,6 +288,59 @@ class PaymentVoidService {
       dlog(() => 'Stack: $st');
       return false;
     }
+  }
+
+  /// ✅ (D1) عكس أثر إلغاء إيصال سداد الدين على صف الدين نفسه.
+  ///
+  /// الطرح لا الجمع: الدفعات الجزئية للدين تُسجَّل على صف الدين وحده
+  /// (سجل الدفعات في note كـ JSON بلا سجل مدفوعات مرتبط)، والمسدَّد
+  /// المبدئي عند إنشاء الدين كذلك — لذا مصدر الحقيقة للمبلغ المسدد هو
+  /// صف الدين: الجديد = الحالي − مبلغ الإيصال الملغى (مقيداً بـ
+  /// [0, totalAmount])، والمتبقي وحالة التسديد تُشتقان منه.
+  ///
+  /// الكتابة تمر عبر [DebtsRepository.update] — نفس مسار تحديث الديون
+  /// المعتمد (bump version + outbox للمزامنة + نسخ احتياطي) — فترى بقية
+  /// الأجهزة عودة الدين إلى قيد السداد عبر المزامنة العادية.
+  Future<void> _recomputeDebtAfterVoid({
+    required String debtUuid,
+    required double voidedAmount,
+  }) async {
+    final debt = await (_db.select(_db.debts)
+          ..where((t) => t.localUuid.equals(debtUuid))
+          ..limit(1))
+        .getSingleOrNull();
+    if (debt == null) {
+      // الدين محذوف حذفاً نهائياً — لا صف لعكسه؛ السجل المالي يبقى
+      // صحيحاً لأن الدفعة الملغاة مستثناة من التقارير أصلاً.
+      dlog(() => '⚠️ PaymentVoid: الدين المرتبط $debtUuid غير موجود — تخطي العكس');
+      return;
+    }
+
+    final newPaid = (debt.paidAmount - voidedAmount).clamp(
+      0.0,
+      debt.totalAmount,
+    );
+    final remaining = (debt.totalAmount - newPaid).clamp(
+      0.0,
+      double.infinity,
+    );
+    final settled = remaining <= 0 ? 1 : 0;
+
+    final updatedRows = await DebtsRepository(_db).update(
+      id: debt.id,
+      paidAmount: newPaid,
+      remainingAmount: remaining,
+      isSettled: settled,
+    );
+    if (updatedRows != 1) {
+      // داخل معاملة الإلغاء: الفشل هنا يُرجع كل شيء (الدفع، سجل الإلغاء،
+      // السجل التدقيقي) — لا يبقى الدين مسدداً بينما الإيصال ملغى.
+      throw StateError('تعذر عكس أثر الإلغاء على سجل الدين');
+    }
+    dlog(
+      () => '✅ PaymentVoid: عُكس أثر الإلغاء على الدين $debtUuid '
+          '(المسدد $newPaid، المتبقي $remaining، التسديد $settled)',
+    );
   }
 
   /// التحقق هل الدفعة مُلغاة
