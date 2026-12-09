@@ -160,8 +160,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
         // ✅ (D2 — ملحق مراجعة النطاق الموسع 2026-12-10): كانت المعلّقة
         // تدخل هنا فقط بينما تستثنيها القائمة المالية — فتتخالف الإجماليات
         // بين الشاشتين كلما وُجدت دفعة رصيد معلقة.
-        var payments = snapshot
-            .data!
+        var payments = snapshot.data!
             .where((p) => !p.isVoided && !p.isPendingBalance)
             .toList();
         payments = _applyFilters(payments);

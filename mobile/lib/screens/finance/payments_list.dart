@@ -159,8 +159,10 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                   }
 
                   final payments = (snapshot.data ?? <Payment>[])
-                      .where((payment) =>
-                          !payment.isVoided && !payment.isPendingBalance)
+                      .where(
+                        (payment) =>
+                            !payment.isVoided && !payment.isPendingBalance,
+                      )
                       .toList(growable: false);
 
                   // تُعرض الدفعات الفعلية فقط؛ سجلات الإلغاء تبقى محفوظة
@@ -361,8 +363,9 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   // ═══════════════════════════════════════════
 
   Widget _buildStatsBar(List<Payment> payments) {
-    final activePayments = payments
-        .where((payment) => !payment.isVoided && !payment.isPendingBalance);
+    final activePayments = payments.where(
+      (payment) => !payment.isVoided && !payment.isPendingBalance,
+    );
     final total = activePayments.fold<double>(0, (s, p) => s + p.amount);
     final hotelDayKey = HotelTimeEngine.getHotelDayKey();
     final today = activePayments.where((payment) {

@@ -163,7 +163,6 @@ class PaymentVoidService {
               ),
             );
 
-
         // Durable audit entry, in the same transaction as the void.
         await _db
             .into(_db.auditLogs)
@@ -305,14 +304,17 @@ class PaymentVoidService {
     required String debtUuid,
     required double voidedAmount,
   }) async {
-    final debt = await (_db.select(_db.debts)
-          ..where((t) => t.localUuid.equals(debtUuid))
-          ..limit(1))
-        .getSingleOrNull();
+    final debt =
+        await (_db.select(_db.debts)
+              ..where((t) => t.localUuid.equals(debtUuid))
+              ..limit(1))
+            .getSingleOrNull();
     if (debt == null) {
       // الدين محذوف حذفاً نهائياً — لا صف لعكسه؛ السجل المالي يبقى
       // صحيحاً لأن الدفعة الملغاة مستثناة من التقارير أصلاً.
-      dlog(() => '⚠️ PaymentVoid: الدين المرتبط $debtUuid غير موجود — تخطي العكس');
+      dlog(
+        () => '⚠️ PaymentVoid: الدين المرتبط $debtUuid غير موجود — تخطي العكس',
+      );
       return;
     }
 
@@ -338,7 +340,8 @@ class PaymentVoidService {
       throw StateError('تعذر عكس أثر الإلغاء على سجل الدين');
     }
     dlog(
-      () => '✅ PaymentVoid: عُكس أثر الإلغاء على الدين $debtUuid '
+      () =>
+          '✅ PaymentVoid: عُكس أثر الإلغاء على الدين $debtUuid '
           '(المسدد $newPaid، المتبقي $remaining، التسديد $settled)',
     );
   }

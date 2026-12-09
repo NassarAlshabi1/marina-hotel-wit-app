@@ -38,9 +38,9 @@ void main() {
       paidAmount: priorPaid,
       paymentDate: '2026-12-01',
     );
-    final debt = await (database.select(database.debts)
-          ..where((t) => t.id.equals(debtId)))
-        .getSingle();
+    final debt = await (database.select(
+      database.debts,
+    )..where((t) => t.id.equals(debtId))).getSingle();
     final debtUuid = debt.localUuid;
 
     // نفس معاملة السداد الكامل في الشاشة: الدين مسدد + إيصال مرتبط.
@@ -73,9 +73,9 @@ void main() {
     return debtUuid;
   }
 
-  Future<Debt> debtByUuid(String uuid) => (database.select(database.debts)
-        ..where((t) => t.localUuid.equals(uuid)))
-      .getSingle();
+  Future<Debt> debtByUuid(String uuid) => (database.select(
+    database.debts,
+  )..where((t) => t.localUuid.equals(uuid))).getSingle();
 
   test(
     'D1: إلغاء إيصال سداد دين كامل يعيد الدين قيد السداد ويسجله في المزامنة',
@@ -103,19 +103,19 @@ void main() {
       expect(debt.remainingAmount, 20000);
       expect(debt.isSettled, 0);
       // والدفع نفسه ملغى وغير قابل للتعديل.
-      final payment = await (database.select(database.payments)
-            ..where((row) => row.localUuid.equals('payment-d1-full')))
-          .getSingle();
+      final payment = await (database.select(
+        database.payments,
+      )..where((row) => row.localUuid.equals('payment-d1-full'))).getSingle();
       expect(payment.isVoided, isTrue);
 
       // ✅ الدين يُسجَّل في قائمة المزامنة كي يرى الجهاز الثاني عودته
       // قيد السداد (نفس مسار تحديث الديون — payload snake_case).
-      final debtOutbox = await (database.select(database.outbox)
-            ..where(
-              (row) =>
-                  row.entity.equals('debts') & row.localUuid.equals(debtUuid),
-            ))
-          .get();
+      final debtOutbox =
+          await (database.select(database.outbox)..where(
+                (row) =>
+                    row.entity.equals('debts') & row.localUuid.equals(debtUuid),
+              ))
+              .get();
       expect(debtOutbox, isNotEmpty, reason: 'لا تحديث للدين في outbox');
       final payload = debtOutbox.last.payload;
       expect(payload, contains('paid_amount'));
@@ -179,9 +179,9 @@ void main() {
 
       expect(completed, isTrue);
       expect(await database.select(database.debts).get(), isEmpty);
-      final debtOutbox = await (database.select(database.outbox)
-            ..where((row) => row.entity.equals('debts')))
-          .get();
+      final debtOutbox = await (database.select(
+        database.outbox,
+      )..where((row) => row.entity.equals('debts'))).get();
       expect(debtOutbox, isEmpty, reason: 'لا يُلمس الدين عند دفعة غير مرتبطة');
     },
   );
