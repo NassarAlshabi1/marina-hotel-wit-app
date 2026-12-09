@@ -1,8 +1,10 @@
 package com.marina.marina.presentation.payments
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Payment
+import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -10,6 +12,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -31,7 +35,6 @@ data class PaymentHistoryUiState(
     val visible: List<Payment>
         get() {
             var list = payments
-            bookingFilter?.let { id -> list = list.filter { it.bookingLocalId == id } }
             selectedRevenueType?.let { type -> list = list.filter { it.revenueType == type } }
             selectedPaymentMethod?.let { method -> list = list.filter { it.paymentMethod == method } }
             fromDate?.let { from ->
@@ -59,21 +62,52 @@ data class PaymentHistoryUiState(
 
 @HiltViewModel
 class PaymentHistoryViewModel @Inject constructor(
-    private val paymentsRepository: PaymentsRepository
+    private val paymentsRepository: PaymentsRepository,
+    private val bookingsRepository: BookingsRepository,
+    savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(PaymentHistoryUiState())
+    private val initialBookingId = savedStateHandle.get<Long>("bookingId")?.takeIf { it > 0L }
+    private val bookingFilter = MutableStateFlow(initialBookingId)
+    private val _state = MutableStateFlow(PaymentHistoryUiState(bookingFilter = initialBookingId))
     val state: StateFlow<PaymentHistoryUiState> = _state.asStateFlow()
 
     init {
-        // Dart watchAll() — voided payments stay visible in the history.
-        paymentsRepository.getAllIncludingVoided().onEach { payments ->
-            _state.value = _state.value.copy(isLoading = false, payments = payments)
-        }.launchIn(viewModelScope)
+        bookingFilter
+            .distinctUntilChanged()
+            .flatMapLatest { bookingId ->
+                if (bookingId == null) {
+                    // Global history includes voided payments, matching the original screen.
+                    paymentsRepository.getAllIncludingVoided()
+                } else {
+                    bookingsRepository.watchById(bookingId).flatMapLatest { booking ->
+                        paymentsRepository.getByBookingOrUuid(
+                            bookingId = bookingId,
+                            bookingUuid = booking?.localUuid?.takeIf { it.isNotBlank() }
+                        )
+                    }
+                }
+            }
+            .onEach { payments ->
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    payments = payments,
+                    bookingFilter = bookingFilter.value,
+                    error = null
+                )
+            }
+            .launchIn(viewModelScope)
     }
 
     fun filterBooking(id: Long?) {
-        _state.value = _state.value.copy(bookingFilter = id)
+        val normalizedId = id?.takeIf { it > 0L }
+        if (bookingFilter.value == normalizedId) return
+        _state.value = _state.value.copy(
+            bookingFilter = normalizedId,
+            isLoading = true,
+            payments = emptyList()
+        )
+        bookingFilter.value = normalizedId
     }
 
     fun setRevenueType(type: String?) {

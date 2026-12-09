@@ -40,6 +40,10 @@ class PaymentsRepositoryImpl @Inject constructor(
     override fun getByBooking(bookingId: Long): Flow<List<Payment>> =
         paymentsDao.getByBooking(bookingId).map { entities -> entities.map { it.toDomain() } }
 
+    override fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): Flow<List<Payment>> =
+        paymentsDao.getByBookingOrUuid(bookingId, bookingUuid)
+            .map { entities -> entities.map { it.toDomain() } }
+
     override suspend fun insert(payment: Payment): Long {
         val nowMillis = System.currentTimeMillis()
         val now = SyncEpochs.nowSeconds()

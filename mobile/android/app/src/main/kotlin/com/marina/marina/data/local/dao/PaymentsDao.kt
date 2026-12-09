@@ -69,6 +69,14 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY payment_date DESC")
     fun getByBooking(bookingId: Long): Flow<List<PaymentEntity>>
 
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid != '' AND booking_uuid_cache = :bookingUuid)) " +
+            "ORDER BY payment_date DESC"
+    )
+    fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): Flow<List<PaymentEntity>>
+
     /** نفس [getByBooking] بلا تدفق: تُقرأ داخل معاملة إعادة بناء الحقول المشتقة. */
     @Query("SELECT * FROM payments WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY payment_date DESC")
     suspend fun getByBookingOnce(bookingId: Long): List<PaymentEntity>
