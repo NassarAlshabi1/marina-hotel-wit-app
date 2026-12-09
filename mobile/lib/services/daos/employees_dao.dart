@@ -176,19 +176,26 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
+  /// حذف ناعم للموظف فقط: يبقى الصف وكل سجلاته المالية المرتبطة كما هي
+  /// لأجل التقارير التاريخية. لا نحذف ولا نعدّل أي جدول مالي هنا.
   Future<int> softDelete(int id, {bool originIsServer = false}) async {
     return db.transaction(() async {
       final now = Time.nowEpoch();
       final existing = await getById(id);
-      if (existing == null) {
+      if (existing == null || existing.deletedAt != null) {
         return 0;
       }
+      final isoNow = DateTime.now().toUtc().toIso8601String();
       final rows = await (update(employees)..where((t) => t.id.equals(id)))
           .write(
             EmployeesCompanion(
               deletedAt: Value(now),
+              deletedAtIso: Value(isoNow),
               updatedAt: Value(now),
+              updatedAtIso: Value(isoNow),
               lastModified: Value(now),
+              lastModifiedEpoch: Value(now),
+              version: Value(existing.version + 1),
             ),
           );
       if (rows > 0 && !originIsServer) {

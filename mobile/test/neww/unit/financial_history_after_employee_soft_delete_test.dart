@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/employee_financial_report_repository.dart';
+import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ void main() {
               status: d.Value('terminated'),
               hireDate: d.Value('2025-01-01'),
               localUuid: d.Value(employeeUuid),
+              serverId: d.Value(77),
               createdAt: d.Value(1000),
               updatedAt: d.Value(1000),
               lastModified: d.Value(1000),
@@ -179,9 +181,70 @@ void main() {
             ),
           );
 
-      await (database.update(database.employees)
-            ..where((employee) => employee.id.equals(employeeId)))
-          .write(const EmployeesCompanion(deletedAt: d.Value(2000)));
+      final deletedRows = await EmployeesRepository(
+        database,
+      ).delete(employeeId);
+      expect(deletedRows, 1);
+
+      final deletedEmployee = await (database.select(
+        database.employees,
+      )..where((employee) => employee.id.equals(employeeId))).getSingle();
+      expect(deletedEmployee.deletedAt, isNotNull);
+      expect(deletedEmployee.deletedAtIso, isNotNull);
+      expect(deletedEmployee.version, 2);
+      expect(deletedEmployee.localUuid, employeeUuid);
+      expect(deletedEmployee.serverId, 77);
+
+      final expensesAfterDelete = await database
+          .select(database.expenses)
+          .get();
+      final withdrawalsAfterDelete = await database
+          .select(database.salaryWithdrawals)
+          .get();
+      final cyclesAfterDelete = await database
+          .select(database.salaryCycles)
+          .get();
+      final paymentsAfterDelete = await database
+          .select(database.salaryPayments)
+          .get();
+      expect(expensesAfterDelete, hasLength(2));
+      expect(
+        expensesAfterDelete.map((row) => row.localUuid),
+        unorderedEquals([
+          'historical-salary-expense',
+          'individually-deleted-expense',
+        ]),
+      );
+      expect(
+        withdrawalsAfterDelete.map((row) => row.localUuid),
+        unorderedEquals([
+          'historical-direct-withdrawal',
+          'individually-deleted-withdrawal',
+        ]),
+      );
+      expect(
+        cyclesAfterDelete.map((row) => row.localUuid),
+        unorderedEquals([
+          'historical-salary-cycle',
+          'individually-deleted-salary-cycle',
+        ]),
+      );
+      expect(
+        paymentsAfterDelete.map((row) => row.localUuid),
+        unorderedEquals([
+          'historical-salary-payment',
+          'individually-deleted-salary-payment',
+        ]),
+      );
+
+      final outboxRows = await (database.select(
+        database.outbox,
+      )..where((row) => row.entity.equals('employees'))).get();
+      expect(outboxRows, hasLength(1));
+      expect(outboxRows.single.op, 'update');
+      expect(outboxRows.single.localUuid, employeeUuid);
+      expect(outboxRows.single.serverId, 77);
+      expect(outboxRows.single.payload, contains('deletedAt'));
 
       final from = DateTime(2026);
       final to = DateTime(2026, 2);

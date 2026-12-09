@@ -85,9 +85,7 @@ class EmployeesRepository {
 
       // 1) uuid = موظفنا لكن related_id لا يطابق → إعادة ربط بالهوية المحمولة
       final byUuidRows =
-          await (db.select(
-                  db.expenses,
-                )
+          await (db.select(db.expenses)
                 ..where((e) => e.employeeUuid.equals(localUuid))
                 ..where((e) => e.deletedAt.isNull()))
               .get();
@@ -109,9 +107,7 @@ class EmployeesRepository {
 
       // 2) تابع عبر id لكن بلا uuid → ترحيل الهوية المحمولة
       final byIdRows =
-          await (db.select(
-                  db.expenses,
-                )
+          await (db.select(db.expenses)
                 ..where((e) => e.relatedId.equals(id))
                 ..where((e) => e.deletedAt.isNull()))
               .get();
@@ -390,6 +386,11 @@ class EmployeesRepository {
     }
   }
 
+  /// حذف ناعم للموظف من القوائم النشطة فقط.
+  ///
+  /// يبقى صف الموظف وكل سجلاته المالية (السحوبات، الدورات، المدفوعات،
+  /// المصروفات والترحيلات) محفوظة لتظهر في التقارير التاريخية. المزامنة
+  /// ترسل تحديث deletedAt وليست حذفاً نهائياً.
   Future<int> delete(int id) async {
     try {
       final result = await dao.softDelete(id);
@@ -415,25 +416,17 @@ class EmployeesRepository {
     }
   }
 
-  /// ✅ (2026-09-21) عدّاد التاريخ المالي للموظف — «لفصل موظف استخدم
-  /// «إنهاء الخدمة» من التطبيق (تغيّر الحالة فقط)؛ أما الحذف فيتيّم
-  /// تاريخه المالي على بقية الأجهزة».
+  /// ✅ عدّاد التاريخ المالي للموظف قبل تأكيد الحذف الناعم.
   ///
-  /// الجذر: حذف ستة موظفين خادمياً في 2026-09 علّق 299 سحباً حياً على
-  /// الأجهزة الجديدة (tombstone الأب يُسلَّم no-op فلا يُبنى ظل
-  /// server_id فتؤجَّل أبناؤه للأبد — انظر حارس الرفض الدائم في
-  /// worker/src/sync.ts لعقد التطابق).
-  ///
-  /// هذا هو خط الدفاع الأول في التطبيق: قبل أي حذف موظف تُفحص الجداول
-  /// الخمسة الحاملة لتاريخه. عقد الربط مطابق للخادم (employee_uuid
-  /// أولاً — dash-insensitive لأن الإنتاج يحوي الشكلين — ثم المسك الرقمي
-  /// employee_id/related_id = e.id سقوطاً للصفوف عديمة uuid، ومسك
-  /// expenses الرقمي يُعتمد فقط مع أنواع المصروفات المرتبطة
-  /// بالموظف — دونها يحجب حجزُ غرفةٍ عابرٌ الحذفَ بمجرد تطابق رقمي).
-  /// الـ tombstones تُحتسب: التاريخ المحذوف ناعماً قابل للإحياء.
+  /// الحذف الناعم لا يحذف الموظف ولا أي سجل مالي؛ لذلك نعرض العدد فقط
+  /// لطمأنة المستخدم إلى أن تقاريره التاريخية ستبقى كما هي. عقد الربط
+  /// مطابق للخادم (employee_uuid أولاً — dash-insensitive لأن الإنتاج
+  /// يحوي الشكلين — ثم employee_id/related_id = e.id سقوطاً للصفوف
+  /// عديمة uuid، ومسك expenses الرقمي يُعتمد فقط مع أنواع المصروفات
+  /// المرتبطة بالموظف).
   ///
   /// أبداً لا ترمي — الفشل يُعاد كـ [EmployeeFinancialHistory.unknown]
-  /// فيُمنع الحذف احتياطاً (الاتجاه الآمن؛ الرفض النهائي مسؤولية الخادم).
+  /// وتظهر رسالة عامة تؤكد حفظ السجلات دون عدد غير موثوق.
   Future<EmployeeFinancialHistory> financialHistoryCount({
     required int id,
     required String localUuid,
@@ -518,10 +511,9 @@ class EmployeesRepository {
     return reactivate(id: employee.id);
   }
 
-  /// ✅ حارس حذف الموظفين: عدد السجلات المالية المرتبطة بالموظف
-  /// (مصروفات رواتب/سلف + سحوبات غير مكررة). يُستخدم في حوار الحذف
-  /// لتحذير صاحب الفندق قبل يتم التاريخ المالي لموظف على بقية الأجهزة.
-  /// تُعدّ السجلات حتى لو كان الموظف محذوفاً منطقياً (يتيم أصلاً).
+  /// ✅ عدد السجلات المالية المرتبطة بالموظف (مصروفات رواتب/سلف + سحوبات
+  /// غير مكررة). يُستخدم في حوار الحذف الناعم لإظهار ما سيبقى محفوظاً
+  /// في التقارير التاريخية، ولا يُستخدم لمنع الحذف.
   Future<int> financialRecordsCount(int id) async {
     final employee = await dao.getById(id);
     if (employee == null) {
@@ -560,13 +552,12 @@ class EmployeesRepository {
   }
 }
 
-/// ✅ (2026-09-21) نتيجة فحص التاريخ المالي للموظف قبل الحذف —
-/// عدّادات لكل جدول مرتبط + [total]. انظر التوثيق الكامل على
+/// ✅ نتيجة فحص التاريخ المالي للموظف قبل الحذف الناعم — عدّادات لكل
+/// جدول مرتبط + [total]. انظر التوثيق الكامل على
 /// [EmployeesRepository.financialHistoryCount].
 ///
-/// عند تعذر الفحص تُعاد النسخة المصنع عليها [EmployeeFinancialHistory.unknown] (isKnown=false)
-/// ويمنع [blocksDeletion] الحذف احتياطاً — الاتجاه الآمن دائماً:
-/// تعذّر التحقق لا يبرر تيتم التاريخ المالي على بقية الأجهزة.
+/// عند تعذر الفحص تُعاد النسخة المصنع عليها [EmployeeFinancialHistory.unknown]
+/// (isKnown=false)؛ الحذف الناعم يبقى مسموحاً وتظهر رسالة عامة دون عدد.
 class EmployeeFinancialHistory {
   const EmployeeFinancialHistory({
     required this.withdrawals,
@@ -605,6 +596,13 @@ class EmployeeFinancialHistory {
 
   int get total => withdrawals + cycles + payments + carryOvers + expenses;
 
-  /// هل يُمنع الحذف؟ — يوجد تاريخ مرتبط، أو تعذّر التحقق أصلاً.
-  bool get blocksDeletion => !isKnown || total > 0;
+  /// هل يوجد تاريخ مالي مرتبط؟ — يُستخدم لرسالة تأكيد الحذف الناعم فقط.
+  bool get hasFinancialHistory => total > 0;
+
+  /// محفوظ للتوافق مع الشاشات القديمة. الحذف الناعم مسموح دائماً؛ هذا
+  /// المؤشر كان يُستخدم سابقاً لمنع الحذف النهائي عند وجود تاريخ مالي.
+  @Deprecated(
+    'Soft deletion is allowed; use hasFinancialHistory for UI messaging.',
+  )
+  bool get blocksDeletion => !isKnown || hasFinancialHistory;
 }

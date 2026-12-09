@@ -138,6 +138,9 @@ void main() {
         status: 'active',
       );
 
+      final beforeDelete = await (db.select(
+        db.employees,
+      )..where((row) => row.id.equals(id))).getSingle();
       final rows = await empRepo.delete(id);
       expect(rows, 1, reason: 'يجب حذف سجل واحد');
 
@@ -146,6 +149,18 @@ void main() {
       )..where((t) => t.id.equals(id))).getSingle();
       expect(emp.deletedAt, isNotNull, reason: 'deletedAt يجب أن يُضبط');
       expect(emp.deletedAt! > 0, true);
+      expect(emp.deletedAtIso, isNotNull);
+      expect(emp.version, 2);
+      expect(emp.localUuid, beforeDelete.localUuid);
+      expect(await empRepo.delete(id), 0, reason: 'الحذف الناعم idempotent');
+
+      final outboxRows = await (db.select(
+        db.outbox,
+      )..where((row) => row.entity.equals('employees'))).get();
+      expect(outboxRows, hasLength(1));
+      expect(outboxRows.single.op, 'update');
+      expect(outboxRows.single.localUuid, beforeDelete.localUuid);
+      expect(outboxRows.single.payload, contains('deletedAt'));
 
       // تحقق أن watchAll (الذي يفلتر deletedAt) لا يُرجعه
       final all = await db.select(db.employees).get();
