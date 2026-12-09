@@ -80,9 +80,8 @@ List<Override> _baseOverrides(AppDatabase db, {List<Employee>? employees}) {
     authProvider.overrideWith((ref) => _ExpenseCreateAuthNotifier()),
     databaseProvider.overrideWithValue(db),
     employeesListProvider.overrideWith((ref) => Stream.value(employees ?? [])),
-    customListNamesProvider(
-      kListKeyExpenseType,
-    ).overrideWith((ref) async => ['اخرى', 'صيانة', 'رواتب']),
+    customListNamesProvider(kListKeyExpenseType)
+        .overrideWith((ref) async => ['اخرى', 'صيانة', 'رواتب']),
     // ✅ إصلاح Timer معلّق: استبدال debounceStream بـ Stream.value ثابت
     simpleNotesUnreadCountProvider.overrideWith((ref) => Stream.value(0)),
     // ✅ إصلاح Timer معلّق: استبدال SyncService الكامل بـ Stream.value ثابت
@@ -159,9 +158,8 @@ void main() {
           overrides: [
             databaseProvider.overrideWithValue(db),
             employeesListProvider.overrideWith((ref) => const Stream.empty()),
-            customListNamesProvider(
-              kListKeyExpenseType,
-            ).overrideWith((ref) async => ['اخرى']),
+            customListNamesProvider(kListKeyExpenseType)
+                .overrideWith((ref) async => ['اخرى']),
             // ✅ إصلاح Timer معلّق (انظر _baseOverrides للتوثيق الكامل)
             simpleNotesUnreadCountProvider.overrideWith(
               (ref) => Stream.value(0),
@@ -184,9 +182,8 @@ void main() {
             employeesListProvider.overrideWith(
               (ref) => Stream.error('خطأ في الاتصال'),
             ),
-            customListNamesProvider(
-              kListKeyExpenseType,
-            ).overrideWith((ref) async => ['اخرى']),
+            customListNamesProvider(kListKeyExpenseType)
+                .overrideWith((ref) async => ['اخرى']),
             // ✅ إصلاح Timer معلّق (انظر _baseOverrides للتوثيق الكامل)
             simpleNotesUnreadCountProvider.overrideWith(
               (ref) => Stream.value(0),
@@ -209,9 +206,8 @@ void main() {
             employeesListProvider.overrideWith(
               (ref) => Stream.value([_testEmployee()]),
             ),
-            customListNamesProvider(
-              kListKeyExpenseType,
-            ).overrideWith((ref) async => ['اخرى']),
+            customListNamesProvider(kListKeyExpenseType)
+                .overrideWith((ref) async => ['اخرى']),
             // ✅ إصلاح Timer معلّق (انظر _baseOverrides للتوثيق الكامل)
             simpleNotesUnreadCountProvider.overrideWith(
               (ref) => Stream.value(0),

@@ -150,36 +150,33 @@ void main() {
         },
       );
 
-      test(
-        'concurrentSameFields with critical field resolves via LWW (not manual)',
-        () {
-          final result = SmartConflictResolver.resolve(
-            entity: 'expenses',
-            localData: {
-              'vectorClock': '{"d1": 1, "d2": 0}',
-              'amount': 100.0, // critical field, both changed
-              'lastModified': 1000,
-            },
-            remoteData: {
-              'vectorClock': '{"d1": 0, "d2": 1}',
-              'amount': 200.0,
-              'lastModified': 2000,
-            },
-            commonAncestor: {
-              'vectorClock': '{}',
-              'amount': 50.0,
-              'lastModified': 500,
-            },
-          );
-          expect(result.strategy, equals(ResolutionStrategy.fieldLevelMerge));
-          // After commit fffa6a37 ("fully automatic conflict resolution"),
-          // critical fields no longer escalate to manual. Instead they resolve
-          // via LWW (Last Write Wins) inside fieldLevelMerge.
-          // The remote has lastModified=2000 > local=1000, so remote value wins.
-          expect(result.mergedData['amount'], equals(200.0));
-          expect(result.warnings, isNotEmpty);
-        },
-      );
+      test('concurrentSameFields with critical field resolves via LWW (not manual)', () {
+        final result = SmartConflictResolver.resolve(
+          entity: 'expenses',
+          localData: {
+            'vectorClock': '{"d1": 1, "d2": 0}',
+            'amount': 100.0, // critical field, both changed
+            'lastModified': 1000,
+          },
+          remoteData: {
+            'vectorClock': '{"d1": 0, "d2": 1}',
+            'amount': 200.0,
+            'lastModified': 2000,
+          },
+          commonAncestor: {
+            'vectorClock': '{}',
+            'amount': 50.0,
+            'lastModified': 500,
+          },
+        );
+        expect(result.strategy, equals(ResolutionStrategy.fieldLevelMerge));
+        // After commit fffa6a37 ("fully automatic conflict resolution"),
+        // critical fields no longer escalate to manual. Instead they resolve
+        // via LWW (Last Write Wins) inside fieldLevelMerge.
+        // The remote has lastModified=2000 > local=1000, so remote value wins.
+        expect(result.mergedData['amount'], equals(200.0));
+        expect(result.warnings, isNotEmpty);
+      });
     });
 
     group('_autoMerge — P1-7 fix: max(localTs, remoteTs)', () {

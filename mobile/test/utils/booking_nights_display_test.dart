@@ -59,9 +59,8 @@ void main() {
   setUp(() async {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     bookingsRepo = BookingsRepository(db);
-    await RoomsRepository(
-      db,
-    ).create(roomNumber: '101', type: 'عادية', price: 100, status: 'شاغرة');
+    await RoomsRepository(db)
+        .create(roomNumber: '101', type: 'عادية', price: 100, status: 'شاغرة');
   });
 
   tearDown(() async {

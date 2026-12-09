@@ -55,22 +55,19 @@ void main() {
   }
 
   group('DeltaSyncService.compute', () {
-    test(
-      '1. Empty DB → no changes, mirror snapshot has empty per-entity maps',
-      () async {
-        final result = await deltaSync.compute();
-        expect(result.changes, isEmpty);
-        // The mirror snapshot contains an entry per entity (even when empty).
-        // It's not literally an empty Map, but each entity's table map is empty.
-        for (final entry in result.mirrorSnapshot.entries) {
-          expect(
-            entry.value,
-            isEmpty,
-            reason: 'entity ${entry.key} should have an empty mirror map',
-          );
-        }
-      },
-    );
+    test('1. Empty DB → no changes, mirror snapshot has empty per-entity maps', () async {
+      final result = await deltaSync.compute();
+      expect(result.changes, isEmpty);
+      // The mirror snapshot contains an entry per entity (even when empty).
+      // It's not literally an empty Map, but each entity's table map is empty.
+      for (final entry in result.mirrorSnapshot.entries) {
+        expect(
+          entry.value,
+          isEmpty,
+          reason: 'entity ${entry.key} should have an empty mirror map',
+        );
+      }
+    });
 
     test(
       '2. First sync — all rows emitted as insert (no prior mirror)',

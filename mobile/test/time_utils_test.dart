@@ -14,24 +14,27 @@ void main() {
     expect(Time.hotelDayKey(now: late, cutoffHour: 14), '2024-01-10');
   });
 
-  test('hotelDayKeyFromIso trims/normalizes and falls back on parse errors', () {
-    // '2024-01-15 10:00:00' → parsed as 2024-01-15T10:00:00 → before 12:00 cutoff
-    // → subtract 12h → 2024-01-14 22:00 → '2024-01-14'
-    expect(
-      Time.hotelDayKeyFromIso('2024-01-15 10:00:00', cutoffHour: 12),
-      '2024-01-14',
-    );
+  test(
+    'hotelDayKeyFromIso trims/normalizes and falls back on parse errors',
+    () {
+      // '2024-01-15 10:00:00' → parsed as 2024-01-15T10:00:00 → before 12:00 cutoff
+      // → subtract 12h → 2024-01-14 22:00 → '2024-01-14'
+      expect(
+        Time.hotelDayKeyFromIso('2024-01-15 10:00:00', cutoffHour: 12),
+        '2024-01-14',
+      );
 
-    // '2024-01-15T15:00:00' → after 12:00 cutoff → subtract 12h → 2024-01-15 03:00 → '2024-01-15'
-    expect(
-      Time.hotelDayKeyFromIso('2024-01-15T15:00:00', cutoffHour: 12),
-      '2024-01-15',
-    );
+      // '2024-01-15T15:00:00' → after 12:00 cutoff → subtract 12h → 2024-01-15 03:00 → '2024-01-15'
+      expect(
+        Time.hotelDayKeyFromIso('2024-01-15T15:00:00', cutoffHour: 12),
+        '2024-01-15',
+      );
 
-    // Invalid string → falls back to hotelDayKey() (uses DateTime.now())
-    final fallback = Time.hotelDayKeyFromIso('not-a-date', cutoffHour: 10);
-    expect(fallback.length, 10); // yyyy-mm-dd format
-  });
+      // Invalid string → falls back to hotelDayKey() (uses DateTime.now())
+      final fallback = Time.hotelDayKeyFromIso('not-a-date', cutoffHour: 10);
+      expect(fallback.length, 10); // yyyy-mm-dd format
+    },
+  );
 
   test('hotelDayStart and end iso helpers', () {
     final t = DateTime(2024, 5, 1, 8); // before 09:01 cutoff
@@ -89,26 +92,28 @@ void main() {
   // Boundary tests for 14:01 cutoff — exact minute precision
   // ════════════════════════════════════════════════════════════════════
 
-  test('nightsWithCutoff 14:00:59 does NOT add extra night (before cutoff)', () {
-    // Checkin at 15:00 on day 1 (after 14:01 cutoff)
-    // Checkout at 14:00:59 on day 2 — still within same hotel day
-    // Hotel day started at day 1 14:01, ends at day 2 14:00:59
-    // Duration = 23h 00m 59s = 82859s
-    // nights = (82859 ~/ 86400) + 1 = 0 + 1 = 1
-    final checkin = DateTime(2024, 3, 1, 15);
-    final checkout = DateTime(2024, 3, 2, 14, 0, 59);
-    expect(
-      Time.nightsWithCutoff(
-        checkin,
-        checkout: checkout,
-        cutoffHour: 14,
-        cutoffMinute: 1,
-      ),
-      1,
-      reason:
-          '14:00:59 is still within the hotel day that started at 14:01 previous day',
-    );
-  });
+  test(
+    'nightsWithCutoff 14:00:59 does NOT add extra night (before cutoff)',
+    () {
+      // Checkin at 15:00 on day 1 (after 14:01 cutoff)
+      // Checkout at 14:00:59 on day 2 — still within same hotel day
+      // Hotel day started at day 1 14:01, ends at day 2 14:00:59
+      // Duration = 23h 00m 59s = 82859s
+      // nights = (82859 ~/ 86400) + 1 = 0 + 1 = 1
+      final checkin = DateTime(2024, 3, 1, 15);
+      final checkout = DateTime(2024, 3, 2, 14, 0, 59);
+      expect(
+        Time.nightsWithCutoff(
+          checkin,
+          checkout: checkout,
+          cutoffHour: 14,
+          cutoffMinute: 1,
+        ),
+        1,
+        reason: '14:00:59 is still within the hotel day that started at 14:01 previous day',
+      );
+    },
+  );
 
   test('nightsWithCutoff 14:01:00 ADDS extra night (at cutoff)', () {
     // Checkin at 15:00 on day 1 (after 14:01 cutoff)

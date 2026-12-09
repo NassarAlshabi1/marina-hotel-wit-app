@@ -97,34 +97,31 @@ void main() {
       );
     });
 
-    test(
-      '2a. سجل نشط محلياً + remote deletedAt → تطبيق tombstone (لا resurrection)',
-      () async {
-        // ✅ السيناريو: جهاز-A حذف softly ورفع tombstone.
-        // جهاز-B لديه السجل نشطاً محلياً. عند سحب tombstone، يجب تطبيقه
-        // (تجاوز VC وtimestamp) — لا resurrection.
+    test('2a. سجل نشط محلياً + remote deletedAt → تطبيق tombstone (لا resurrection)', () async {
+      // ✅ السيناريو: جهاز-A حذف softly ورفع tombstone.
+      // جهاز-B لديه السجل نشطاً محلياً. عند سحب tombstone، يجب تطبيقه
+      // (تجاوز VC وtimestamp) — لا resurrection.
 
-        final result = await pullService.checkAndResolveConflict(
-          {
-            'localUuid': 'room-tomb-1',
-            'deletedAt': 2000, // remote has tombstone
-            'lastModified': 2000,
-          },
-          1000, // localLastModified (نشط محلياً)
-          localDeletedAt: null, // غير محذوف محلياً
-          remoteUpdatedAtSec: 2000,
-          localVectorClock: '{"A": 1}',
-          entityName: 'rooms',
-          localUuid: 'room-tomb-1',
-        );
+      final result = await pullService.checkAndResolveConflict(
+        {
+          'localUuid': 'room-tomb-1',
+          'deletedAt': 2000, // remote has tombstone
+          'lastModified': 2000,
+        },
+        1000, // localLastModified (نشط محلياً)
+        localDeletedAt: null, // غير محذوف محلياً
+        remoteUpdatedAtSec: 2000,
+        localVectorClock: '{"A": 1}',
+        entityName: 'rooms',
+        localUuid: 'room-tomb-1',
+      );
 
-        expect(
-          result.shouldApplyRemote,
-          isTrue,
-          reason: 'تطبيق tombstone من remote على السجل النشط محلياً',
-        );
-      },
-    );
+      expect(
+        result.shouldApplyRemote,
+        isTrue,
+        reason: 'تطبيق tombstone من remote على السجل النشط محلياً',
+      );
+    });
 
     test(
       '2b. soft delete محلي محمي ضد resurrection من remote بدون deletedAt',
@@ -334,8 +331,7 @@ void main() {
       expect(
         batch.first.processingPayloadVersion,
         batch.first.payloadVersion,
-        reason:
-            'processing_payload_version يجب أن يساوي payload_version عند الالتقاط',
+        reason: 'processing_payload_version يجب أن يساوي payload_version عند الالتقاط',
       );
       expect(batch.first.processingPayloadVersion, 1);
     });

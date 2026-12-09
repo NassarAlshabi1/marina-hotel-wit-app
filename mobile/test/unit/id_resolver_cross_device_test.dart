@@ -89,28 +89,25 @@ void main() {
       expect(got, e.id);
     });
 
-    test(
-      'لا يطابق employeeId البعيد مع e.id المحلي (منع الربط الخاطئ عبر الأجهزة)',
-      () async {
-        // موظف محلي id=1 لكن serverId=5 — مرجع بعيد employeeId=1 يشير
-        // (دلالياً) إلى موظف آخر على جهاز المصدر وليس لهذا الموظف.
-        await insertEmployee(
-          localUuid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeffff0004',
-          name: 'موظف محلي مختلف',
-          serverId: 5,
-        );
-        final got = await resolver.resolveEmployee(
-          localId: 1,
-          employeeId: 1,
-          fromRemote: true,
-        );
-        expect(
-          got,
-          isNull,
-          reason: 'المطابقة بالـ id المحلي محظورة للمصادر البعيدة',
-        );
-      },
-    );
+    test('لا يطابق employeeId البعيد مع e.id المحلي (منع الربط الخاطئ عبر الأجهزة)', () async {
+      // موظف محلي id=1 لكن serverId=5 — مرجع بعيد employeeId=1 يشير
+      // (دلالياً) إلى موظف آخر على جهاز المصدر وليس لهذا الموظف.
+      await insertEmployee(
+        localUuid: 'aaaaaaaa-bbbb-cccc-dddd-eeeeffff0004',
+        name: 'موظف محلي مختلف',
+        serverId: 5,
+      );
+      final got = await resolver.resolveEmployee(
+        localId: 1,
+        employeeId: 1,
+        fromRemote: true,
+      );
+      expect(
+        got,
+        isNull,
+        reason: 'المطابقة بالـ id المحلي محظورة للمصادر البعيدة',
+      );
+    });
 
     test('serverId مكرر (خطأ بيانات): يختار النشط أولاً بشكل حتمي', () async {
       final active = await insertEmployee(

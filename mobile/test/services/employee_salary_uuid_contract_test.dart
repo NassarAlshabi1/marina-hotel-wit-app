@@ -148,67 +148,62 @@ void main() {
     return jsonDecode(rows.single.payload) as Map<String, dynamic>;
   }
 
-  test(
-    'الاستحقاق والدورة يقرآن عبر employee_uuid لا relatedId أو employeeId المحلي',
-    () async {
-      final employeeA = await seedEmployee(uuid: 'employee-A', name: 'أ');
-      final employeeB = await seedEmployee(uuid: 'employee-B', name: 'ب');
-      final currentCycleStart =
-          '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}-01';
-      const expenseUuid = 'salary-expense-A';
+  test('الاستحقاق والدورة يقرآن عبر employee_uuid لا relatedId أو employeeId المحلي', () async {
+    final employeeA = await seedEmployee(uuid: 'employee-A', name: 'أ');
+    final employeeB = await seedEmployee(uuid: 'employee-B', name: 'ب');
+    final currentCycleStart =
+        '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}-01';
+    const expenseUuid = 'salary-expense-A';
 
-      // الرقم المحلي يعود إلى الموظف ب، لكن UUID هوية المصروف يثبت أنه للموظف أ.
-      await seedExpense(
-        uuid: expenseUuid,
-        relatedId: employeeB.id,
-        employeeUuid: employeeA.localUuid,
-        type: 'سحب راتب',
-        amount: 250,
-        date: currentCycleStart,
-      );
-      // مرآة المصروف ذاتها: employeeId المحلي متعارض، لكن employeeUuid وexpenseUuid صحيحان.
-      await seedWithdrawal(
-        uuid: 'mirror-withdrawal-A',
-        employeeId: employeeB.id,
-        employeeUuid: employeeA.localUuid,
-        expenseUuid: expenseUuid,
-        amount: 250,
-        date: currentCycleStart,
-        type: 'سحب راتب',
-        reason: 'exp_999999',
-      );
-      // سلفة مباشرة للموظف أ لا ترتبط بمصروف، وemployeeId المحلي متعارض.
-      await seedWithdrawal(
-        uuid: 'direct-advance-A',
-        employeeId: employeeB.id,
-        employeeUuid: employeeA.localUuid,
-        amount: 75,
-        date: currentCycleStart,
-        type: 'سلفة',
-        reason: 'direct_withdrawal_employee-A',
-      );
+    // الرقم المحلي يعود إلى الموظف ب، لكن UUID هوية المصروف يثبت أنه للموظف أ.
+    await seedExpense(
+      uuid: expenseUuid,
+      relatedId: employeeB.id,
+      employeeUuid: employeeA.localUuid,
+      type: 'سحب راتب',
+      amount: 250,
+      date: currentCycleStart,
+    );
+    // مرآة المصروف ذاتها: employeeId المحلي متعارض، لكن employeeUuid وexpenseUuid صحيحان.
+    await seedWithdrawal(
+      uuid: 'mirror-withdrawal-A',
+      employeeId: employeeB.id,
+      employeeUuid: employeeA.localUuid,
+      expenseUuid: expenseUuid,
+      amount: 250,
+      date: currentCycleStart,
+      type: 'سحب راتب',
+      reason: 'exp_999999',
+    );
+    // سلفة مباشرة للموظف أ لا ترتبط بمصروف، وemployeeId المحلي متعارض.
+    await seedWithdrawal(
+      uuid: 'direct-advance-A',
+      employeeId: employeeB.id,
+      employeeUuid: employeeA.localUuid,
+      amount: 75,
+      date: currentCycleStart,
+      type: 'سلفة',
+      reason: 'direct_withdrawal_employee-A',
+    );
 
-      final entitlementA = await entitlementService
-          .calculateEmployeeEntitlement(employeeA);
-      final entitlementB = await entitlementService
-          .calculateEmployeeEntitlement(employeeB);
-      expect(entitlementA.totalWithdrawals, 250);
-      expect(entitlementA.totalAdvances, 75);
-      expect(entitlementB.totalWithdrawals, 0);
-      expect(entitlementB.totalAdvances, 0);
+    final entitlementA = await entitlementService.calculateEmployeeEntitlement(
+      employeeA,
+    );
+    final entitlementB = await entitlementService.calculateEmployeeEntitlement(
+      employeeB,
+    );
+    expect(entitlementA.totalWithdrawals, 250);
+    expect(entitlementA.totalAdvances, 75);
+    expect(entitlementB.totalWithdrawals, 0);
+    expect(entitlementB.totalAdvances, 0);
 
-      final cycleA = await entitlementService.calculateCurrentCycle(employeeA);
-      final cycleB = await entitlementService.calculateCurrentCycle(employeeB);
-      expect(
-        cycleA.totalWithdrawals,
-        250,
-        reason: 'مصروف المرآة لا يُعَد مرتين',
-      );
-      expect(cycleA.totalAdvances, 75);
-      expect(cycleB.totalWithdrawals, 0);
-      expect(cycleB.totalAdvances, 0);
-    },
-  );
+    final cycleA = await entitlementService.calculateCurrentCycle(employeeA);
+    final cycleB = await entitlementService.calculateCurrentCycle(employeeB);
+    expect(cycleA.totalWithdrawals, 250, reason: 'مصروف المرآة لا يُعَد مرتين');
+    expect(cycleA.totalAdvances, 75);
+    expect(cycleB.totalWithdrawals, 0);
+    expect(cycleB.totalAdvances, 0);
+  });
 
   test('سجلات الترحيل تُقرأ وتُمنع ازدواجيتها عبر employee_uuid', () async {
     final employeeA = await seedEmployee(

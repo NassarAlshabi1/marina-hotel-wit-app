@@ -55,56 +55,49 @@ void main() {
 
   tearDown(() async => db.close());
 
-  group(
-    'الإصلاح A — توصيل entityNeedsTombstoneParents في UnifiedPullEngine',
-    () {
-      test(
-        'employees: خطة Full pull بلا فلتر tombstones (استثناء الآباء موصول)',
-        () async {
-          final plan = await engine.plan('employees');
-          expect(
-            plan.isFullSync,
-            isTrue,
-            reason: 'checkpoint غير موجود → Full',
-          );
-          expect(
-            plan.queries,
-            isEmpty,
-            reason:
-                'يجب ألا يوجد فلتر deletedAt — tombstones الموظفين (الآباء '
-                'المرجعيين لسحوبات الرواتب القديمة) تُسحب حتى في Full pull',
-          );
-        },
-      );
+  group('الإصلاح A — توصيل entityNeedsTombstoneParents في UnifiedPullEngine', () {
+    test(
+      'employees: خطة Full pull بلا فلتر tombstones (استثناء الآباء موصول)',
+      () async {
+        final plan = await engine.plan('employees');
+        expect(plan.isFullSync, isTrue, reason: 'checkpoint غير موجود → Full');
+        expect(
+          plan.queries,
+          isEmpty,
+          reason:
+              'يجب ألا يوجد فلتر deletedAt — tombstones الموظفين (الآباء '
+              'المرجعيين لسحوبات الرواتب القديمة) تُسحب حتى في Full pull',
+        );
+      },
+    );
 
-      test(
-        'salary_withdrawals: خطة Full pull مع فلتر استبعاد tombstones (كما كان)',
-        () async {
-          final plan = await engine.plan('salary_withdrawals');
-          expect(plan.isFullSync, isTrue);
-          expect(plan.queries, hasLength(1));
-          expect(plan.queries.single, contains('deletedAt'));
-        },
-      );
-
-      test('bookings: تبقى مستبعدة tombstones (ليست أباً مرجعياً)', () async {
-        final plan = await engine.plan('bookings');
+    test(
+      'salary_withdrawals: خطة Full pull مع فلتر استبعاد tombstones (كما كان)',
+      () async {
+        final plan = await engine.plan('salary_withdrawals');
         expect(plan.isFullSync, isTrue);
+        expect(plan.queries, hasLength(1));
         expect(plan.queries.single, contains('deletedAt'));
-      });
+      },
+    );
 
-      test(
-        'بعد اكتمال checkpoint: employees تتحول إلى Delta كأي مجموعة',
-        () async {
-          await checkpoints.setLastPullTs('employees', 1785000000);
-          final plan = await engine.plan('employees');
-          expect(plan.isFullSync, isFalse);
-          expect(plan.sinceTs, 1785000000);
-          expect(plan.queries.single, contains(r'$updatedAt'));
-        },
-      );
-    },
-  );
+    test('bookings: تبقى مستبعدة tombstones (ليست أباً مرجعياً)', () async {
+      final plan = await engine.plan('bookings');
+      expect(plan.isFullSync, isTrue);
+      expect(plan.queries.single, contains('deletedAt'));
+    });
+
+    test(
+      'بعد اكتمال checkpoint: employees تتحول إلى Delta كأي مجموعة',
+      () async {
+        await checkpoints.setLastPullTs('employees', 1785000000);
+        final plan = await engine.plan('employees');
+        expect(plan.isFullSync, isFalse);
+        expect(plan.sinceTs, 1785000000);
+        expect(plan.queries.single, contains(r'$updatedAt'));
+      },
+    );
+  });
 
   group('الإصلاح B — TombstoneParentsRepull (إعادة سحب لمرة واحدة)', () {
     test('أول استدعاء: يعيد ضبط checkpoint الموظفين ويعيد true', () async {

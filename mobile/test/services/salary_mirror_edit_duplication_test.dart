@@ -539,97 +539,91 @@ void main() {
       )..where((t) => t.entity.equals('expenses'))).get();
     }
 
-    test(
-      'مسار الإنشاء: المصروف يختم بـ uuid السحبة الجديدة (لا رابط ذاتي) + outbox',
-      () async {
-        final empId = await createEmployee(db);
-        final expenseId = await createPulledSalaryExpense(
-          db,
-          empId,
-          300,
-          localUuid: 'exp-create-stamp',
-        );
+    test('مسار الإنشاء: المصروف يختم بـ uuid السحبة الجديدة (لا رابط ذاتي) + outbox', () async {
+      final empId = await createEmployee(db);
+      final expenseId = await createPulledSalaryExpense(
+        db,
+        empId,
+        300,
+        localUuid: 'exp-create-stamp',
+      );
 
-        await withdrawalsRepo.saveFromExpense(
-          expenseId: expenseId,
-          employeeId: empId,
-          action: 'سحب راتب',
-          amount: 300,
-          date: day,
-          hotelDayKey: day,
-        );
+      await withdrawalsRepo.saveFromExpense(
+        expenseId: expenseId,
+        employeeId: empId,
+        action: 'سحب راتب',
+        amount: 300,
+        date: day,
+        hotelDayKey: day,
+      );
 
-        final mirror = await (db.select(
-          db.salaryWithdrawals,
-        )..where((t) => t.deletedAt.isNull())).getSingle();
-        final exp = await expenseById(expenseId);
+      final mirror = await (db.select(
+        db.salaryWithdrawals,
+      )..where((t) => t.deletedAt.isNull())).getSingle();
+      final exp = await expenseById(expenseId);
 
-        // الختم العكسي = uuid السحبة — وليس uuid المصروف ذاته (رابط ذاتي).
-        expect(
-          exp.withdrawalUuid,
-          mirror.localUuid,
-          reason: 'المصروف يشير إلى مرآته بالهوية الدائمة',
-        );
-        expect(
-          exp.withdrawalUuid,
-          isNot('exp-create-stamp'),
-          reason: 'رابط ذاتي مرجعي = عطل kilo السابق',
-        );
-        expect(mirror.expenseUuid, 'exp-create-stamp');
+      // الختم العكسي = uuid السحبة — وليس uuid المصروف ذاته (رابط ذاتي).
+      expect(
+        exp.withdrawalUuid,
+        mirror.localUuid,
+        reason: 'المصروف يشير إلى مرآته بالهوية الدائمة',
+      );
+      expect(
+        exp.withdrawalUuid,
+        isNot('exp-create-stamp'),
+        reason: 'رابط ذاتي مرجعي = عطل kilo السابق',
+      );
+      expect(mirror.expenseUuid, 'exp-create-stamp');
 
-        // الختم ينتشر للسحابة: عنصر outbox للمصروف exists.
-        final entries = await expensesOutboxEntries();
-        expect(
-          entries.where((e) => e.localUuid == 'exp-create-stamp'),
-          isNotEmpty,
-          reason: 'بلا outbox لا يصل الختم للسحابة أبداً',
-        );
-      },
-    );
+      // الختم ينتشر للسحابة: عنصر outbox للمصروف exists.
+      final entries = await expensesOutboxEntries();
+      expect(
+        entries.where((e) => e.localUuid == 'exp-create-stamp'),
+        isNotEmpty,
+        reason: 'بلا outbox لا يصل الختم للسحابة أبداً',
+      );
+    });
 
-    test(
-      'مسار التحديث (تبنّي أجنبي): المصروف يختم بـ uuid المرآة المتبنّاة + outbox',
-      () async {
-        final empId = await createEmployee(db);
-        final expenseId = await createPulledSalaryExpense(
-          db,
-          empId,
-          100,
-          localUuid: 'exp-update-stamp',
-        );
-        await createForeignMirrorWithdrawal(
-          db,
-          empId,
-          100,
-          localUuid: 'sw-stamp-target',
-        );
+    test('مسار التحديث (تبنّي أجنبي): المصروف يختم بـ uuid المرآة المتبنّاة + outbox', () async {
+      final empId = await createEmployee(db);
+      final expenseId = await createPulledSalaryExpense(
+        db,
+        empId,
+        100,
+        localUuid: 'exp-update-stamp',
+      );
+      await createForeignMirrorWithdrawal(
+        db,
+        empId,
+        100,
+        localUuid: 'sw-stamp-target',
+      );
 
-        await expensesRepo.update(expenseId, amount: 150);
-        await withdrawalsRepo.saveFromExpense(
-          expenseId: expenseId,
-          employeeId: empId,
-          action: 'سحب راتب',
-          amount: 150,
-          date: day,
-          hotelDayKey: day,
-          previousAmount: 100,
-        );
+      await expensesRepo.update(expenseId, amount: 150);
+      await withdrawalsRepo.saveFromExpense(
+        expenseId: expenseId,
+        employeeId: empId,
+        action: 'سحب راتب',
+        amount: 150,
+        date: day,
+        hotelDayKey: day,
+        previousAmount: 100,
+      );
 
-        final mirror = await mirrorByLocalUuid('sw-stamp-target');
-        final exp = await expenseById(expenseId);
-        expect(mirror.amount, 150, reason: 'التبنّي يحدث المرآة في مكانها');
-        expect(
-          exp.withdrawalUuid,
-          'sw-stamp-target',
-          reason: 'uuid السحبة المتبنّاة — لا رابط ذاتي',
-        );
-        final entries = await expensesOutboxEntries();
-        expect(
-          entries.where((e) => e.localUuid == 'exp-update-stamp'),
-          isNotEmpty,
-        );
-      },
-    );
+      final mirror = await mirrorByLocalUuid('sw-stamp-target');
+      final exp = await expenseById(expenseId);
+      expect(mirror.amount, 150, reason: 'التبنّي يحدث المرآة في مكانها');
+      expect(
+        exp.withdrawalUuid,
+        'sw-stamp-target',
+        reason: 'uuid السحبة المتبنّاة — لا رابط ذاتي',
+      );
+      final entries = await expensesOutboxEntries();
+      expect(
+        entries.where((e) => e.localUuid == 'exp-update-stamp'),
+        isNotEmpty,
+      );
+    });
 
     test(
       'عقد المستخدم 100+100+200: الهوية تحسم المتساويات — لا تقاطع هويات',

@@ -247,72 +247,69 @@ void main() {
   });
 
   group('C3 — حرس المغادرة المزدوجة (تحقق الإصلاح P1)', () {
-    test(
-      'محاولة مغادرة ثانية بوقت أحدث تُرفض بStateError والحالة لا تتغير',
-      () async {
-        final bookingId = await seedBooking();
+    test('محاولة مغادرة ثانية بوقت أحدث تُرفض بStateError والحالة لا تتغير', () async {
+      final bookingId = await seedBooking();
 
-        // الضيف سدد قيمة 3 ليالٍ بالضبط (الفاتورة بعد المغادرة الأولى = صفر).
-        await paymentsRepo.create(
-          bookingLocalId: bookingId,
-          roomNumber: '101',
-          amount: rate * 3,
-          paymentDate: checkin.toIso8601String(),
-          paymentMethod: 'نقدي',
-          revenueType: 'room',
-        );
+      // الضيف سدد قيمة 3 ليالٍ بالضبط (الفاتورة بعد المغادرة الأولى = صفر).
+      await paymentsRepo.create(
+        bookingLocalId: bookingId,
+        roomNumber: '101',
+        amount: rate * 3,
+        paymentDate: checkin.toIso8601String(),
+        paymentMethod: 'نقدي',
+        revenueType: 'room',
+      );
 
-        // مغادرة أولى (3 ليالٍ فعلية) — كاستدعاء _processCheckout الإنتاجي.
-        await bookingsRepo.update(
+      // مغادرة أولى (3 ليالٍ فعلية) — كاستدعاء _processCheckout الإنتاجي.
+      await bookingsRepo.update(
+        bookingId,
+        status: 'مكتمل',
+        actualCheckout: firstCheckout.toIso8601String(),
+        calculatedNights: 3,
+      );
+
+      final afterFirst = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingId))).getSingle();
+      expect(afterFirst.remainingBalanceCached, 0.0);
+      expect(afterFirst.isFullyPaid, true);
+
+      // ⬇️ مغادرة ثانية بوقت أحدث — كانت تمدد الليالي وتضخّم الفاتورة؛
+      // الآن يرفضها حرس BookingsRepository.update (إصلاح P1).
+      await expectLater(
+        bookingsRepo.update(
           bookingId,
           status: 'مكتمل',
-          actualCheckout: firstCheckout.toIso8601String(),
-          calculatedNights: 3,
-        );
-
-        final afterFirst = await (db.select(
-          db.bookings,
-        )..where((b) => b.id.equals(bookingId))).getSingle();
-        expect(afterFirst.remainingBalanceCached, 0.0);
-        expect(afterFirst.isFullyPaid, true);
-
-        // ⬇️ مغادرة ثانية بوقت أحدث — كانت تمدد الليالي وتضخّم الفاتورة؛
-        // الآن يرفضها حرس BookingsRepository.update (إصلاح P1).
-        await expectLater(
-          bookingsRepo.update(
-            bookingId,
-            status: 'مكتمل',
-            actualCheckout: secondCheckout.toIso8601String(),
-            calculatedNights: 4,
+          actualCheckout: secondCheckout.toIso8601String(),
+          calculatedNights: 4,
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('لا يمكن تسجيل المغادرة مرتين'),
           ),
-          throwsA(
-            isA<StateError>().having(
-              (e) => e.message,
-              'message',
-              contains('لا يمكن تسجيل المغادرة مرتين'),
-            ),
-          ),
-        );
+        ),
+      );
 
-        // ⭐ الحالة لم تتغير قط: الليالي 3، الفاتورة مغلقة، actualCheckout الأصلي.
-        final afterRejected = await (db.select(
-          db.bookings,
-        )..where((b) => b.id.equals(bookingId))).getSingle();
-        expect(DateTime.parse(afterRejected.actualCheckout!), firstCheckout);
-        expect(
-          (await liveNights(bookingId)).length,
-          3,
-          reason: 'الرفض يحمي الليالي المقصوصة من التمدد',
-        );
-        expect(afterRejected.totalDueCached, rate * 3);
-        expect(
-          afterRejected.remainingBalanceCached,
-          0.0,
-          reason: 'الفاتورة المغلقة لا تعود «متبقية» بعد الرفض',
-        );
-        expect(afterRejected.isFullyPaid, true);
-      },
-    );
+      // ⭐ الحالة لم تتغير قط: الليالي 3، الفاتورة مغلقة، actualCheckout الأصلي.
+      final afterRejected = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingId))).getSingle();
+      expect(DateTime.parse(afterRejected.actualCheckout!), firstCheckout);
+      expect(
+        (await liveNights(bookingId)).length,
+        3,
+        reason: 'الرفض يحمي الليالي المقصوصة من التمدد',
+      );
+      expect(afterRejected.totalDueCached, rate * 3);
+      expect(
+        afterRejected.remainingBalanceCached,
+        0.0,
+        reason: 'الفاتورة المغلقة لا تعود «متبقية» بعد الرفض',
+      );
+      expect(afterRejected.isFullyPaid, true);
+    });
 
     test(
       'المسارات الشرعية لا تتأثر بالحرس (booking_edit وidempotent)',

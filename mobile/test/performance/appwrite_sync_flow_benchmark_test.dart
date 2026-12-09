@@ -84,62 +84,57 @@ void main() {
   //  1. Push Flow — محاكاة رفع 100 سجل
   // ═══════════════════════════════════════════════════════════════════════════
   group('📤 Push Flow (100 records)', () {
-    test(
-      'push 100 records (takeBatch + network + markCompleted) خلال < 200ms',
-      () async {
-        // إعداد: 100 outbox entries
-        await db.transaction(() async {
-          for (var i = 0; i < 100; i++) {
-            await outboxDao.merge(
-              entity: 'bookings',
-              op: 'create',
-              localUuid: 'push-uuid-$i',
-              payload: {'id': i, 'name': 'Push $i'},
-              clientTs: i,
-              source: 'local',
-            );
-          }
-        });
+    test('push 100 records (takeBatch + network + markCompleted) خلال < 200ms', () async {
+      // إعداد: 100 outbox entries
+      await db.transaction(() async {
+        for (var i = 0; i < 100; i++) {
+          await outboxDao.merge(
+            entity: 'bookings',
+            op: 'create',
+            localUuid: 'push-uuid-$i',
+            payload: {'id': i, 'name': 'Push $i'},
+            clientTs: i,
+            source: 'local',
+          );
+        }
+      });
 
-        final stopwatch = Stopwatch()..start();
+      final stopwatch = Stopwatch()..start();
 
-        // Phase 1: takeBatch
-        final phase1 = Stopwatch()..start();
-        final batch = await outboxDao.takeBatch(100);
-        phase1.stop();
+      // Phase 1: takeBatch
+      final phase1 = Stopwatch()..start();
+      final batch = await outboxDao.takeBatch(100);
+      phase1.stop();
 
-        // Phase 2: محاكاة إرسال شبكة
-        final phase2 = Stopwatch()..start();
-        await _simulateNetworkLatency(ms: 50);
-        phase2.stop();
+      // Phase 2: محاكاة إرسال شبكة
+      final phase2 = Stopwatch()..start();
+      await _simulateNetworkLatency(ms: 50);
+      phase2.stop();
 
-        // Phase 3: markCompleted
-        final phase3 = Stopwatch()..start();
-        final ids = batch.map((e) => e.id).toList();
-        await outboxDao.markCompleted(ids);
-        phase3.stop();
+      // Phase 3: markCompleted
+      final phase3 = Stopwatch()..start();
+      final ids = batch.map((e) => e.id).toList();
+      await outboxDao.markCompleted(ids);
+      phase3.stop();
 
-        stopwatch.stop();
+      stopwatch.stop();
 
-        debugPrint('✓ Push flow (100 records):');
-        debugPrint('  Total: ${stopwatch.elapsedMilliseconds}ms');
-        debugPrint('  Phase 1 (takeBatch): ${phase1.elapsedMilliseconds}ms');
-        debugPrint('  Phase 2 (network sim): ${phase2.elapsedMilliseconds}ms');
-        debugPrint(
-          '  Phase 3 (markCompleted): ${phase3.elapsedMilliseconds}ms',
-        );
-        debugPrint(
-          '  Drift overhead: ${stopwatch.elapsedMilliseconds - phase2.elapsedMilliseconds}ms',
-        );
+      debugPrint('✓ Push flow (100 records):');
+      debugPrint('  Total: ${stopwatch.elapsedMilliseconds}ms');
+      debugPrint('  Phase 1 (takeBatch): ${phase1.elapsedMilliseconds}ms');
+      debugPrint('  Phase 2 (network sim): ${phase2.elapsedMilliseconds}ms');
+      debugPrint('  Phase 3 (markCompleted): ${phase3.elapsedMilliseconds}ms');
+      debugPrint(
+        '  Drift overhead: ${stopwatch.elapsedMilliseconds - phase2.elapsedMilliseconds}ms',
+      );
 
-        expect(batch.length, 100);
-        expect(
-          stopwatch.elapsedMilliseconds,
-          lessThan(200),
-          reason: 'push 100 records يجب أن يكون < 200ms (شبكة 50ms + drift)',
-        );
-      },
-    );
+      expect(batch.length, 100);
+      expect(
+        stopwatch.elapsedMilliseconds,
+        lessThan(200),
+        reason: 'push 100 records يجب أن يكون < 200ms (شبكة 50ms + drift)',
+      );
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════════════

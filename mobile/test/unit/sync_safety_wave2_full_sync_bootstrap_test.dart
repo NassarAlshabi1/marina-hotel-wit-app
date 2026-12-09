@@ -210,41 +210,38 @@ void main() {
       },
     );
 
-    test(
-      '10. full sync فاشل جزئياً: لا يُضبط full_sync_complete و لا يُحدَّث lastPullTs',
-      () async {
-        // ✅ السيناريو: جهاز جديد يقوم بأول full sync لكن 3 كولكشنات تفشل
-        // هذا يُحاكي failedCollections.isNotEmpty في AppwriteSyncManager
+    test('10. full sync فاشل جزئياً: لا يُضبط full_sync_complete و لا يُحدَّث lastPullTs', () async {
+      // ✅ السيناريو: جهاز جديد يقوم بأول full sync لكن 3 كولكشنات تفشل
+      // هذا يُحاكي failedCollections.isNotEmpty في AppwriteSyncManager
 
-        // 1. الحالة الأولية
-        expect(await pullService.isFullSyncComplete(), isFalse);
-        expect(await pullService.getLastPullTs(), 0);
+      // 1. الحالة الأولية
+      expect(await pullService.isFullSyncComplete(), isFalse);
+      expect(await pullService.getLastPullTs(), 0);
 
-        // 2. محاكاة فشل جزئي: لا نحدّث lastPullTs ولا نضبط full_sync_complete
-        //    (محاكاة سلوك `if (failedCollections.isEmpty)` في appwrite_sync_manager)
-        final failedCollections = ['bookings', 'payments', 'booking_notes'];
-        if (failedCollections.isEmpty) {
-          // لن يُنفَّذ لأن هناك failures
-          await pullService.updateLastPullTs(1700000000);
-          await pullService.markFullSyncComplete();
-        }
+      // 2. محاكاة فشل جزئي: لا نحدّث lastPullTs ولا نضبط full_sync_complete
+      //    (محاكاة سلوك `if (failedCollections.isEmpty)` في appwrite_sync_manager)
+      final failedCollections = ['bookings', 'payments', 'booking_notes'];
+      if (failedCollections.isEmpty) {
+        // لن يُنفَّذ لأن هناك failures
+        await pullService.updateLastPullTs(1700000000);
+        await pullService.markFullSyncComplete();
+      }
 
-        // 3. التحقق: الحالة لم تتغير
-        expect(
-          await pullService.isFullSyncComplete(),
-          isFalse,
-          reason: 'عند فشل بعض الكولكشنات، يجب ألا يُضبط full_sync_complete',
-        );
-        expect(
-          await pullService.getLastPullTs(),
-          0,
-          reason: 'عند فشل بعض الكولكشنات، يجب ألا يُحدَّث lastPullTs',
-        );
+      // 3. التحقق: الحالة لم تتغير
+      expect(
+        await pullService.isFullSyncComplete(),
+        isFalse,
+        reason: 'عند فشل بعض الكولكشنات، يجب ألا يُضبط full_sync_complete',
+      );
+      expect(
+        await pullService.getLastPullTs(),
+        0,
+        reason: 'عند فشل بعض الكولكشنات، يجب ألا يُحدَّث lastPullTs',
+      );
 
-        // 4. الدورة التالية يجب أن تستمر في وضع full sync (وليست delta)
-        expect(await pullService.buildDeltaQueries(0), isEmpty);
-      },
-    );
+      // 4. الدورة التالية يجب أن تستمر في وضع full sync (وليست delta)
+      expect(await pullService.buildDeltaQueries(0), isEmpty);
+    });
 
     test(
       '11. full sync فاشل جزئياً ثم نجح في الدورة التالية: transition يعمل',

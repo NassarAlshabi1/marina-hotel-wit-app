@@ -372,17 +372,15 @@ void main() {
         expect(sqlPaid, expectedPaid.toDouble());
 
         // ③ BookingComputedStreamService (شبكة الغرف/اللوحة).
-        final computed = await BookingComputedStreamService(
-          db,
-        ).buildBookingWithPayments(bookingId);
+        final computed = await BookingComputedStreamService(db)
+            .buildBookingWithPayments(bookingId);
         expect(computed, isNotNull);
         expect(computed!.totalPaid, expectedPaid);
         expect(computed.remainingBalance, 400 - expectedPaid);
 
         // ④ GuestPaymentCalculationService (كشف حساب النزيل).
-        final guestCalc = await GuestPaymentCalculationService(
-          db,
-        ).calculateForBooking(booking);
+        final guestCalc = await GuestPaymentCalculationService(db)
+            .calculateForBooking(booking);
         expect(guestCalc.totalPaid, expectedPaid.toDouble());
         expect(guestCalc.remainingBalance, (400 - expectedPaid).toDouble());
 

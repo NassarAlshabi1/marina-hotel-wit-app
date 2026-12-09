@@ -134,34 +134,37 @@ void main() {
     });
   });
 
-  group('3-way merge يحافظ على الحقول غير المتعارضة محلياً (ancestor=null)', () {
-    test('حقل محلي فقط متغيّر → يبقى محلياً بعد الدمج', () {
-      final localData = {
-        'room': '101',
-        'price': 500, // محلي تغيّر
-        'guest': 'ahmed', // محلي لم يتغيّر
-        'lastModified': 5000,
-        'deviceId': 'device-A',
-        'vectorClock': '{"device-A":1}',
-      };
-      final remoteData = {
-        'room': '101',
-        'price': 600, // بعيد تغيّر
-        'guest': 'ahmed', // بعيد لم يتغيّر
-        'lastModified': 5000,
-        'deviceId': 'device-B',
-        'vectorClock': '{"device-B":1}',
-      };
-      final result = SmartConflictResolver.resolve(
-        entity: 'bookings',
-        localData: localData,
-        remoteData: remoteData,
-        commonAncestor: null,
-      );
-      // guest غير متعارض → يبقى قيمته (متطابقة في النسختين).
-      expect(result.mergedData['guest'], equals('ahmed'));
-      // price متعارض → يُحسم عبر tie-break deviceId (device-A < device-B) → محلي.
-      expect(result.mergedData['price'], equals(500));
-    });
-  });
+  group(
+    '3-way merge يحافظ على الحقول غير المتعارضة محلياً (ancestor=null)',
+    () {
+      test('حقل محلي فقط متغيّر → يبقى محلياً بعد الدمج', () {
+        final localData = {
+          'room': '101',
+          'price': 500, // محلي تغيّر
+          'guest': 'ahmed', // محلي لم يتغيّر
+          'lastModified': 5000,
+          'deviceId': 'device-A',
+          'vectorClock': '{"device-A":1}',
+        };
+        final remoteData = {
+          'room': '101',
+          'price': 600, // بعيد تغيّر
+          'guest': 'ahmed', // بعيد لم يتغيّر
+          'lastModified': 5000,
+          'deviceId': 'device-B',
+          'vectorClock': '{"device-B":1}',
+        };
+        final result = SmartConflictResolver.resolve(
+          entity: 'bookings',
+          localData: localData,
+          remoteData: remoteData,
+          commonAncestor: null,
+        );
+        // guest غير متعارض → يبقى قيمته (متطابقة في النسختين).
+        expect(result.mergedData['guest'], equals('ahmed'));
+        // price متعارض → يُحسم عبر tie-break deviceId (device-A < device-B) → محلي.
+        expect(result.mergedData['price'], equals(500));
+      });
+    },
+  );
 }

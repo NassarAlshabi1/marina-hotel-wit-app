@@ -153,84 +153,78 @@ void main() {
     expect(total, 300);
   });
 
-  test(
-    'حالة غامضة: مُرسّاتان + يتيمة لنفس المفتاح → لا حذف (تفادي إخفاء سحبة حقيقية)',
-    () {
-      final anchoredA = sw(
-        id: 1,
-        employeeId: 5,
-        amount: 100,
-        reason: 'exp_10',
-        expenseId: 10,
-      );
-      final anchoredB = sw(
-        id: 2,
-        employeeId: 5,
-        amount: 200,
-        reason: 'exp_11',
-        expenseId: 11,
-      );
-      final orphan = sw(
-        id: 3,
-        employeeId: 5,
-        amount: 50,
-        reason: 'exp_962',
-        expenseId: 962,
-      );
-      final expenses = [
-        expense(id: 10, relatedId: 5, amount: 100),
-        expense(id: 11, relatedId: 5, amount: 200),
-      ];
+  test('حالة غامضة: مُرسّاتان + يتيمة لنفس المفتاح → لا حذف (تفادي إخفاء سحبة حقيقية)', () {
+    final anchoredA = sw(
+      id: 1,
+      employeeId: 5,
+      amount: 100,
+      reason: 'exp_10',
+      expenseId: 10,
+    );
+    final anchoredB = sw(
+      id: 2,
+      employeeId: 5,
+      amount: 200,
+      reason: 'exp_11',
+      expenseId: 11,
+    );
+    final orphan = sw(
+      id: 3,
+      employeeId: 5,
+      amount: 50,
+      reason: 'exp_962',
+      expenseId: 962,
+    );
+    final expenses = [
+      expense(id: 10, relatedId: 5, amount: 100),
+      expense(id: 11, relatedId: 5, amount: 200),
+    ];
 
-      final result = dedupeMirrorDuplicates([
-        anchoredA,
-        anchoredB,
-        orphan,
-      ], expenses);
+    final result = dedupeMirrorDuplicates([
+      anchoredA,
+      anchoredB,
+      orphan,
+    ], expenses);
 
-      // لا نحذف في حالة الغموض — نُبقي الثلاثة جميعاً.
-      expect(result, hasLength(3));
-    },
-  );
+    // لا نحذف في حالة الغموض — نُبقي الثلاثة جميعاً.
+    expect(result, hasLength(3));
+  });
 
-  test(
-    'اختلاف employeeUuid يمنع دمج سحبتين من موظفين مختلفين حتى لو تطابق employeeId المحلي',
-    () {
-      final first = sw(
-        id: 1,
-        employeeId: 5,
-        amount: 100,
-        reason: 'exp_1001',
-        expenseId: 1001,
-      );
-      final second = SalaryWithdrawal(
-        localUuid: 'uuid-2',
-        createdAt: 1000,
-        updatedAt: 1000,
-        lastModified: 1000,
-        createdAtEpoch: 1000,
-        lastModifiedEpoch: 1000,
-        version: 1,
-        origin: 'local',
-        vectorClock: '{}',
-        deviceId: '',
-        syncTimestamp: 0,
-        id: 2,
-        employeeId: 5,
-        employeeUuid: 'employee-other',
-        amount: 100,
-        withdrawDate: day,
-        hotelDayKey: day,
-        reason: 'exp_1002',
-        withdrawalType: 'سحب راتب',
-        expenseId: 1002,
-      );
+  test('اختلاف employeeUuid يمنع دمج سحبتين من موظفين مختلفين حتى لو تطابق employeeId المحلي', () {
+    final first = sw(
+      id: 1,
+      employeeId: 5,
+      amount: 100,
+      reason: 'exp_1001',
+      expenseId: 1001,
+    );
+    final second = SalaryWithdrawal(
+      localUuid: 'uuid-2',
+      createdAt: 1000,
+      updatedAt: 1000,
+      lastModified: 1000,
+      createdAtEpoch: 1000,
+      lastModifiedEpoch: 1000,
+      version: 1,
+      origin: 'local',
+      vectorClock: '{}',
+      deviceId: '',
+      syncTimestamp: 0,
+      id: 2,
+      employeeId: 5,
+      employeeUuid: 'employee-other',
+      amount: 100,
+      withdrawDate: day,
+      hotelDayKey: day,
+      reason: 'exp_1002',
+      withdrawalType: 'سحب راتب',
+      expenseId: 1002,
+    );
 
-      // لا توجد مرآة محلية؛ الاختبار يعزل مفتاح التجميع الاحتياطي.
-      final result = dedupeMirrorDuplicates([first, second], const []);
-      expect(result, hasLength(2));
-    },
-  );
+    // لا توجد مرآة محلية؛ الاختبار يعزل مفتاح التجميع الاحتياطي.
+    final result = dedupeMirrorDuplicates([first, second], const []);
+    expect(result, hasLength(2));
+  });
 
   test('سحبة مباشرة (direct_withdrawal_) لا تُدمَج أبداً حتى لو تشابهت', () {
     final direct1 = sw(

@@ -282,27 +282,21 @@ void main() {
     });
 
     group('ConflictDetectionResult', () {
-      test(
-        'needsManualResolution is true for concurrentSameFields with critical field',
-        () {
-          const result = ConflictDetectionResult(
-            type: ConflictType.concurrentSameFields,
-            conflictingFields: {'amount'},
-          );
-          expect(result.needsManualResolution, isTrue);
-        },
-      );
+      test('needsManualResolution is true for concurrentSameFields with critical field', () {
+        const result = ConflictDetectionResult(
+          type: ConflictType.concurrentSameFields,
+          conflictingFields: {'amount'},
+        );
+        expect(result.needsManualResolution, isTrue);
+      });
 
-      test(
-        'needsManualResolution is false for concurrentSameFields without critical field',
-        () {
-          const result = ConflictDetectionResult(
-            type: ConflictType.concurrentSameFields,
-            conflictingFields: {'notes'},
-          );
-          expect(result.needsManualResolution, isFalse);
-        },
-      );
+      test('needsManualResolution is false for concurrentSameFields without critical field', () {
+        const result = ConflictDetectionResult(
+          type: ConflictType.concurrentSameFields,
+          conflictingFields: {'notes'},
+        );
+        expect(result.needsManualResolution, isFalse);
+      });
 
       test('canAutoResolve is true for concurrentDifferentFields', () {
         const result = ConflictDetectionResult(

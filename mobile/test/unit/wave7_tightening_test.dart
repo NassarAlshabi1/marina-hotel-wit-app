@@ -211,38 +211,35 @@ void main() {
   // 4. Partial failure — some collections fail, others succeed
   // ═══════════════════════════════════════════════════════════════════════
   group('4. Partial failure simulation', () {
-    test(
-      '4a. Some records applied before failure → flush shows applied ones',
-      () async {
-        // Simulate: rooms sync succeeds (2 records applied)
-        await service.onRemoteRecordApplied(
-          entity: 'rooms',
-          localUuid: 'room-partial-1',
-          remoteDeviceId: 'device-A',
-          currentDeviceId: 'device-B',
-          lastModified: 1700000000,
-        );
-        await service.onRemoteRecordApplied(
-          entity: 'rooms',
-          localUuid: 'room-partial-2',
-          remoteDeviceId: 'device-A',
-          currentDeviceId: 'device-B',
-          lastModified: 1700000001,
-        );
+    test('4a. Some records applied before failure → flush shows applied ones', () async {
+      // Simulate: rooms sync succeeds (2 records applied)
+      await service.onRemoteRecordApplied(
+        entity: 'rooms',
+        localUuid: 'room-partial-1',
+        remoteDeviceId: 'device-A',
+        currentDeviceId: 'device-B',
+        lastModified: 1700000000,
+      );
+      await service.onRemoteRecordApplied(
+        entity: 'rooms',
+        localUuid: 'room-partial-2',
+        remoteDeviceId: 'device-A',
+        currentDeviceId: 'device-B',
+        lastModified: 1700000001,
+      );
 
-        // Simulate: bookings sync fails (no hooks called)
-        // (In real code, the exception is caught per-collection, failedCollections.add('bookings'))
+      // Simulate: bookings sync fails (no hooks called)
+      // (In real code, the exception is caught per-collection, failedCollections.add('bookings'))
 
-        // Flush should still show notification for the 2 rooms that were applied
-        expect(service.pendingCount, 2);
-        await service.flushPendingNotifications();
-        expect(
-          service.pendingCount,
-          0,
-          reason: 'Flush should clear pending after showing notification',
-        );
-      },
-    );
+      // Flush should still show notification for the 2 rooms that were applied
+      expect(service.pendingCount, 2);
+      await service.flushPendingNotifications();
+      expect(
+        service.pendingCount,
+        0,
+        reason: 'Flush should clear pending after showing notification',
+      );
+    });
 
     test('4b. All collections fail → no pending, no notification', () async {
       // Simulate: all sync methods fail before any upsertFromJson

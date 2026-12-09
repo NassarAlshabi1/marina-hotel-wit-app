@@ -236,8 +236,7 @@ void main() {
       expect(
         service.pendingCount,
         0,
-        reason:
-            'Same change after restart should NOT be collected (persistent dedup)',
+        reason: 'Same change after restart should NOT be collected (persistent dedup)',
       );
     });
   });

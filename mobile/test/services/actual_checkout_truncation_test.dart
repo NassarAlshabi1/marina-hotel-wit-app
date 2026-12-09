@@ -59,9 +59,8 @@ void main() {
 
     PaymentSessionContext.start(userId: 1, userName: 'اختبار');
 
-    await RoomsRepository(
-      db,
-    ).create(roomNumber: '101', type: 'عادية', price: rate, status: 'شاغرة');
+    await RoomsRepository(db)
+        .create(roomNumber: '101', type: 'عادية', price: rate, status: 'شاغرة');
   });
 
   tearDown(() async {

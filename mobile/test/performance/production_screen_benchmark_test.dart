@@ -145,9 +145,8 @@ void main() {
     testWidgets('البناء الأول + pumpAndSettle خلال < 2 ثانية', (tester) async {
       final overrides = <Override>[
         employeesListProvider.overrideWith((ref) => Stream.value([])),
-        customListNamesProvider(
-          kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة', 'رواتب']),
+        customListNamesProvider(kListKeyExpenseType)
+            .overrideWith((ref) async => ['اخرى', 'صيانة', 'رواتب']),
       ];
 
       final buildStopwatch = Stopwatch()..start();
@@ -185,9 +184,8 @@ void main() {
 
       final overrides = <Override>[
         employeesListProvider.overrideWith((ref) => Stream.value([])),
-        customListNamesProvider(
-          kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى']),
+        customListNamesProvider(kListKeyExpenseType)
+            .overrideWith((ref) async => ['اخرى']),
       ];
 
       final stopwatch = Stopwatch()..start();
@@ -221,9 +219,8 @@ void main() {
     testWidgets('إعادة البناء بعد pump 10 مرات خلال < 500ms', (tester) async {
       final overrides = <Override>[
         employeesListProvider.overrideWith((ref) => Stream.value([])),
-        customListNamesProvider(
-          kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة']),
+        customListNamesProvider(kListKeyExpenseType)
+            .overrideWith((ref) async => ['اخرى', 'صيانة']),
       ];
 
       await tester.pumpWidget(
@@ -369,9 +366,8 @@ void main() {
     ) async {
       final overrides = <Override>[
         employeesListProvider.overrideWith((ref) => Stream.value([])),
-        customListNamesProvider(
-          kListKeyExpenseType,
-        ).overrideWith((ref) async => ['اخرى', 'صيانة']),
+        customListNamesProvider(kListKeyExpenseType)
+            .overrideWith((ref) async => ['اخرى', 'صيانة']),
       ];
 
       // ProcessInfo يحسب RSS bytes للعملية

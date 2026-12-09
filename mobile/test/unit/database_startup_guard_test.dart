@@ -70,35 +70,38 @@ void main() {
     );
   });
 
-  test('ملف تالف (ليس SQLite) → recovered + عزل حكمي + ملف جديد سليم', () async {
-    // garbage bytes — ليس ترويسة SQLite صالحة (SQLite يبدأ بـ "SQLite format 3")
-    final garbage = List<int>.generate(8192, (i) => (i * 37 + 11) % 251);
-    File(dbPath()).writeAsBytesSync(garbage);
+  test(
+    'ملف تالف (ليس SQLite) → recovered + عزل حكمي + ملف جديد سليم',
+    () async {
+      // garbage bytes — ليس ترويسة SQLite صالحة (SQLite يبدأ بـ "SQLite format 3")
+      final garbage = List<int>.generate(8192, (i) => (i * 37 + 11) % 251);
+      File(dbPath()).writeAsBytesSync(garbage);
 
-    final result = await DatabaseStartupGuard.verifyAndRecoverIn(tempDir);
+      final result = await DatabaseStartupGuard.verifyAndRecoverIn(tempDir);
 
-    expect(result.status, StartupGuardStatus.recovered);
-    expect(result.recovered, isTrue);
+      expect(result.status, StartupGuardStatus.recovered);
+      expect(result.recovered, isTrue);
 
-    // 1) الملف الأصلي حُذف (القاعدة الجديدة ستُنشأ بفتح Drift التالي)
-    expect(
-      File(dbPath()).existsSync(),
-      isFalse,
-      reason: 'ملف garbage يحذف — فتحه سيفشل مرة أخرى',
-    );
+      // 1) الملف الأصلي حُذف (القاعدة الجديدة ستُنشأ بفتح Drift التالي)
+      expect(
+        File(dbPath()).existsSync(),
+        isFalse,
+        reason: 'ملف garbage يحذف — فتحه سيفشل مرة أخرى',
+      );
 
-    // 2) نسخة forensics موجودة في db_quarantine بنفس حجم garbage
-    final quarantineDir = Directory(p.join(tempDir.path, 'db_quarantine'));
-    expect(quarantineDir.existsSync(), isTrue);
-    final quarantined = quarantineDir
-        .listSync()
-        .whereType<File>()
-        .where((f) => !f.path.endsWith('-wal') && !f.path.endsWith('-shm'))
-        .toList();
-    expect(quarantined, hasLength(1));
-    expect(quarantined.first.lengthSync(), garbage.length);
-    expect(result.quarantinePath, isNotNull);
-  });
+      // 2) نسخة forensics موجودة في db_quarantine بنفس حجم garbage
+      final quarantineDir = Directory(p.join(tempDir.path, 'db_quarantine'));
+      expect(quarantineDir.existsSync(), isTrue);
+      final quarantined = quarantineDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => !f.path.endsWith('-wal') && !f.path.endsWith('-shm'))
+          .toList();
+      expect(quarantined, hasLength(1));
+      expect(quarantined.first.lengthSync(), garbage.length);
+      expect(result.quarantinePath, isNotNull);
+    },
+  );
 
   test('ملفات -wal و -shm الجانبية تُنسخ للعزل وتُحذف مع الاسترداد', () async {
     File(dbPath()).writeAsBytesSync(List<int>.filled(4096, 0xAB));

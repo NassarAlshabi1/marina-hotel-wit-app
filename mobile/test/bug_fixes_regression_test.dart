@@ -34,15 +34,12 @@ void main() {
       expect(result, '2026-01-15');
     });
 
-    test(
-      'nightsWithCutoff counts 1 night for same-day checkout before next cutoff',
-      () {
-        final checkin = DateTime(2026, 1, 15, 16, 0, 0);
-        final checkout = DateTime(2026, 1, 16, 14, 0, 0);
-        final nights = Time.nightsWithCutoff(checkin, checkout: checkout);
-        expect(nights, 1);
-      },
-    );
+    test('nightsWithCutoff counts 1 night for same-day checkout before next cutoff', () {
+      final checkin = DateTime(2026, 1, 15, 16, 0, 0);
+      final checkout = DateTime(2026, 1, 16, 14, 0, 0);
+      final nights = Time.nightsWithCutoff(checkin, checkout: checkout);
+      expect(nights, 1);
+    });
 
     test('nightsWithCutoff counts 2 nights spanning two hotel days', () {
       final checkin = DateTime(2026, 1, 15, 16, 0, 0);
@@ -105,27 +102,24 @@ void main() {
       expect(hotelDay, DateTime(2026, 1, 15, 14, 1, 0));
     });
 
-    test(
-      'discount applies correctly when segment is on or after discount start hotel day',
-      () {
-        final segmentStart = DateTime(2026, 1, 16, 16, 0, 0);
-        final discountStartDate = DateTime(2026, 1, 16, 0, 0, 0);
+    test('discount applies correctly when segment is on or after discount start hotel day', () {
+      final segmentStart = DateTime(2026, 1, 16, 16, 0, 0);
+      final discountStartDate = DateTime(2026, 1, 16, 0, 0, 0);
 
-        final hotelDay = Time.hotelDayStart(segmentStart);
-        final hotelDayDate = DateTime(
-          hotelDay.year,
-          hotelDay.month,
-          hotelDay.day,
-        );
-        final discountDay = DateTime(
-          discountStartDate.year,
-          discountStartDate.month,
-          discountStartDate.day,
-        );
+      final hotelDay = Time.hotelDayStart(segmentStart);
+      final hotelDayDate = DateTime(
+        hotelDay.year,
+        hotelDay.month,
+        hotelDay.day,
+      );
+      final discountDay = DateTime(
+        discountStartDate.year,
+        discountStartDate.month,
+        discountStartDate.day,
+      );
 
-        expect(hotelDayDate.isBefore(discountDay), false);
-      },
-    );
+      expect(hotelDayDate.isBefore(discountDay), false);
+    });
 
     test(
       'discount does not apply when segment hotel day is before discount start',

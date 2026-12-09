@@ -215,30 +215,27 @@ void main() {
   });
 
   group('OutboxDao — dual-delivery lifecycle', () {
-    test(
-      'markDeliveredToPrimary يحذف السجل إذا كان مُسلّماً للثانوي أيضاً',
-      () async {
-        final id = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        // delivered_to_secondary افتراضياً true (لأن SecondaryAppwriteConfig غير مُهيّأ)
-        // delivered_to_primary = false (افتراضي)
-        // ✅ Sync Safety Fix: set to processing before markDelivered
-        await (db.customStatement(
-          'UPDATE outbox SET processing_status = ? WHERE id = ?',
-          ['processing', id],
-        ));
-        await outboxDao.markDeliveredToPrimary(id);
-        // منذ delivered_to_secondary = true و delivered_to_primary = true → يحذف
-        final after = await (db.select(db.outbox)).get();
-        expect(after, isEmpty, reason: 'السجل يُحذف بعد تسليمه لكلا الوجهتين');
-      },
-    );
+    test('markDeliveredToPrimary يحذف السجل إذا كان مُسلّماً للثانوي أيضاً', () async {
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      // delivered_to_secondary افتراضياً true (لأن SecondaryAppwriteConfig غير مُهيّأ)
+      // delivered_to_primary = false (افتراضي)
+      // ✅ Sync Safety Fix: set to processing before markDelivered
+      await (db.customStatement(
+        'UPDATE outbox SET processing_status = ? WHERE id = ?',
+        ['processing', id],
+      ));
+      await outboxDao.markDeliveredToPrimary(id);
+      // منذ delivered_to_secondary = true و delivered_to_primary = true → يحذف
+      final after = await (db.select(db.outbox)).get();
+      expect(after, isEmpty, reason: 'السجل يُحذف بعد تسليمه لكلا الوجهتين');
+    });
 
     test(
       'markDeliveredToPrimary يحذف السجل فقط إذا كان مُسلّماً للثانوي أيضاً',
@@ -276,75 +273,69 @@ void main() {
       },
     );
 
-    test(
-      '✅ Wave3: markDeliveredToSecondary no-op — السجل يُحذف فقط عبر markDeliveredToPrimary',
-      () async {
-        // ✅ Sync Simplification (2026-08-10): Secondary sync معطّل بالكامل.
-        // markDeliveredToSecondary أصبحت no-op. السجل يُحذف تلقائياً عند
-        // تسليمه للرئيسي فقط (لأن delivered_to_secondary=true دائماً في schema).
-        final id = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        // تعيين حالة processing (مطلوبة قبل markDelivered)
-        await db.customStatement(
-          'UPDATE outbox SET processing_status = ? WHERE id = ?',
-          ['processing', id],
-        );
-        // markDeliveredToPrimary يحذف السجل فوراً (لأن secondary=true دائماً)
-        await outboxDao.markDeliveredToPrimary(id);
-        expect(
-          await (db.select(db.outbox)).get(),
-          isEmpty,
-          reason: 'السجل يُحذف فور تسليمه للرئيسي — لا حاجة لـ secondary',
-        );
+    test('✅ Wave3: markDeliveredToSecondary no-op — السجل يُحذف فقط عبر markDeliveredToPrimary', () async {
+      // ✅ Sync Simplification (2026-08-10): Secondary sync معطّل بالكامل.
+      // markDeliveredToSecondary أصبحت no-op. السجل يُحذف تلقائياً عند
+      // تسليمه للرئيسي فقط (لأن delivered_to_secondary=true دائماً في schema).
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      // تعيين حالة processing (مطلوبة قبل markDelivered)
+      await db.customStatement(
+        'UPDATE outbox SET processing_status = ? WHERE id = ?',
+        ['processing', id],
+      );
+      // markDeliveredToPrimary يحذف السجل فوراً (لأن secondary=true دائماً)
+      await outboxDao.markDeliveredToPrimary(id);
+      expect(
+        await (db.select(db.outbox)).get(),
+        isEmpty,
+        reason: 'السجل يُحذف فور تسليمه للرئيسي — لا حاجة لـ secondary',
+      );
 
-        // markDeliveredToSecondary على id محذوف يجب أن تكون no-op آمنة
-        // (لا رمي استثناء)
-        await outboxDao.markDeliveredToSecondary(id);
-      },
-    );
+      // markDeliveredToSecondary على id محذوف يجب أن تكون no-op آمنة
+      // (لا رمي استثناء)
+      await outboxDao.markDeliveredToSecondary(id);
+    });
 
-    test(
-      '✅ Wave3: دورة حياة مبسطة — pending → processing → markDeliveredToPrimary → حذف',
-      () async {
-        // ✅ Sync Simplification (2026-08-10): دورة حياة أبسط — لا حاجة
-        // لـ markDeliveredToSecondary منفصلة.
-        // 1) إنشاء سجل
-        final id = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        expect(await outboxDao.countPendingPushable(), 1);
+    test('✅ Wave3: دورة حياة مبسطة — pending → processing → markDeliveredToPrimary → حذف', () async {
+      // ✅ Sync Simplification (2026-08-10): دورة حياة أبسط — لا حاجة
+      // لـ markDeliveredToSecondary منفصلة.
+      // 1) إنشاء سجل
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      expect(await outboxDao.countPendingPushable(), 1);
 
-        // 2) takeBatch = processing
-        final batch = await outboxDao.takeBatch(10, sources: const ['local']);
-        expect(batch.length, 1);
-        expect(batch.first.processingStatus, 'processing');
+      // 2) takeBatch = processing
+      final batch = await outboxDao.takeBatch(10, sources: const ['local']);
+      expect(batch.length, 1);
+      expect(batch.first.processingStatus, 'processing');
 
-        // 3) markCompleted + markDeliveredToPrimary → حذف فوري
-        await outboxDao.markCompleted([id]);
-        // ✅ Sync Safety Fix: set to processing before markDelivered
-        await db.customStatement(
-          'UPDATE outbox SET processing_status = ? WHERE id = ?',
-          ['processing', id],
-        );
-        await outboxDao.markDeliveredToPrimary(id);
-        expect(
-          await (db.select(db.outbox)).get(),
-          isEmpty,
-          reason: 'حُذف فور تسليمه للرئيسي — secondary=true دائماً',
-        );
-      },
-    );
+      // 3) markCompleted + markDeliveredToPrimary → حذف فوري
+      await outboxDao.markCompleted([id]);
+      // ✅ Sync Safety Fix: set to processing before markDelivered
+      await db.customStatement(
+        'UPDATE outbox SET processing_status = ? WHERE id = ?',
+        ['processing', id],
+      );
+      await outboxDao.markDeliveredToPrimary(id);
+      expect(
+        await (db.select(db.outbox)).get(),
+        isEmpty,
+        reason: 'حُذف فور تسليمه للرئيسي — secondary=true دائماً',
+      );
+    });
   });
 
   group('OutboxDao — reclaimForPush', () {
@@ -664,96 +655,89 @@ void main() {
       },
     );
 
-    test(
-      'cleanupForSoftDeletedEntities يحذف سجلات outbox المُكتملة للكيانات المحذوفة',
-      () async {
-        final id = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'deleted-room',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        await outboxDao.markCompleted([id]);
-        final cleaned = await outboxDao.cleanupForSoftDeletedEntities({
-          'deleted-room': 2000,
-        });
-        expect(cleaned, 1);
-      },
-    );
+    test('cleanupForSoftDeletedEntities يحذف سجلات outbox المُكتملة للكيانات المحذوفة', () async {
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'deleted-room',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      await outboxDao.markCompleted([id]);
+      final cleaned = await outboxDao.cleanupForSoftDeletedEntities({
+        'deleted-room': 2000,
+      });
+      expect(cleaned, 1);
+    });
 
-    test(
-      '✅ Wave4: cleanupForMissingEntities يحذف فقط سجلات completed (لا pending/failed)',
-      () async {
-        // ✅ Sync Safety Wave 4 (2026-08-12): cleanupForMissingEntities الآن
-        // تحذف فقط السجلات 'completed' — تحمي التغييرات المعلقة من الفقدان.
-        // السيناريو الخطير: المستخدم يعدّل غرفة → outbox `create` pending
-        // → المستخدم يحذف الغرفة فعلياً → الكيان غير موجود.
-        // قبل الإصلاح: الكود يحذف العنصر → فقدان صامت.
-        // بعد الإصلاح: العنصر يُترك ليُعاد في دورة push القادمة.
+    test('✅ Wave4: cleanupForMissingEntities يحذف فقط سجلات completed (لا pending/failed)', () async {
+      // ✅ Sync Safety Wave 4 (2026-08-12): cleanupForMissingEntities الآن
+      // تحذف فقط السجلات 'completed' — تحمي التغييرات المعلقة من الفقدان.
+      // السيناريو الخطير: المستخدم يعدّل غرفة → outbox `create` pending
+      // → المستخدم يحذف الغرفة فعلياً → الكيان غير موجود.
+      // قبل الإصلاح: الكود يحذف العنصر → فقدان صامت.
+      // بعد الإصلاح: العنصر يُترك ليُعاد في دورة push القادمة.
 
-        // 1. سجل pending — يجب أن يُترك (لا حذف)
-        final idPending = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'missing-pending',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        // 2. سجل failed — يجب أن يُترك
-        final idFailed = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'update',
-          localUuid: 'missing-failed',
-          payload: {},
-          clientTs: 200,
-          source: 'local',
-        );
-        // تحويل لـ 'failed'
-        await (db.update(db.outbox)..where((t) => t.id.equals(idFailed))).write(
-          const OutboxCompanion(processingStatus: drift.Value('failed')),
-        );
-        // 3. سجل completed — يجب أن يُحذف
-        final idCompleted = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'delete',
-          localUuid: 'missing-completed',
-          payload: {},
-          clientTs: 300,
-          source: 'local',
-        );
-        // تحويل لـ 'completed'
-        await (db.update(
-          db.outbox,
-        )..where((t) => t.id.equals(idCompleted))).write(
-          const OutboxCompanion(processingStatus: drift.Value('completed')),
-        );
+      // 1. سجل pending — يجب أن يُترك (لا حذف)
+      final idPending = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'missing-pending',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      // 2. سجل failed — يجب أن يُترك
+      final idFailed = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'missing-failed',
+        payload: {},
+        clientTs: 200,
+        source: 'local',
+      );
+      // تحويل لـ 'failed'
+      await (db.update(db.outbox)..where((t) => t.id.equals(idFailed))).write(
+        const OutboxCompanion(processingStatus: drift.Value('failed')),
+      );
+      // 3. سجل completed — يجب أن يُحذف
+      final idCompleted = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'delete',
+        localUuid: 'missing-completed',
+        payload: {},
+        clientTs: 300,
+        source: 'local',
+      );
+      // تحويل لـ 'completed'
+      await (db.update(
+        db.outbox,
+      )..where((t) => t.id.equals(idCompleted))).write(
+        const OutboxCompanion(processingStatus: drift.Value('completed')),
+      );
 
-        // تنفيذ cleanup
-        final cleaned = await outboxDao.cleanupForMissingEntities([
-          'missing-pending',
-          'missing-failed',
-          'missing-completed',
-        ]);
+      // تنفيذ cleanup
+      final cleaned = await outboxDao.cleanupForMissingEntities([
+        'missing-pending',
+        'missing-failed',
+        'missing-completed',
+      ]);
 
-        // فقط 1 يجب أن يُحذف (الـ completed)
-        expect(
-          cleaned,
-          1,
-          reason:
-              'فقط سجل completed يجب أن يُحذف — pending/failed تُترك للأمان',
-        );
-        // تحقق أن pending و failed ما زالا موجودين
-        final remaining = await (db.select(db.outbox)).get();
-        expect(remaining.length, 2);
-        final remainingUuids = remaining.map((r) => r.localUuid).toSet();
-        expect(remainingUuids.contains('missing-pending'), isTrue);
-        expect(remainingUuids.contains('missing-failed'), isTrue);
-        expect(remainingUuids.contains('missing-completed'), isFalse);
-      },
-    );
+      // فقط 1 يجب أن يُحذف (الـ completed)
+      expect(
+        cleaned,
+        1,
+        reason: 'فقط سجل completed يجب أن يُحذف — pending/failed تُترك للأمان',
+      );
+      // تحقق أن pending و failed ما زالا موجودين
+      final remaining = await (db.select(db.outbox)).get();
+      expect(remaining.length, 2);
+      final remainingUuids = remaining.map((r) => r.localUuid).toSet();
+      expect(remainingUuids.contains('missing-pending'), isTrue);
+      expect(remainingUuids.contains('missing-failed'), isTrue);
+      expect(remainingUuids.contains('missing-completed'), isFalse);
+    });
 
     test(
       'removePulledEntities يحذف سجلات outbox للبيانات المسحوبة من السحابة',
@@ -880,22 +864,19 @@ void main() {
       },
     );
 
-    test(
-      'markAllLocalAsDeliveredToSecondary يجعل كل السجلات المحلية مُسلّمة للثانوي',
-      () async {
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        final changed = await outboxDao.markAllLocalAsDeliveredToSecondary();
-        expect(changed, 1);
-        expect(await outboxDao.countPendingForSecondary(), 0);
-      },
-    );
+    test('markAllLocalAsDeliveredToSecondary يجعل كل السجلات المحلية مُسلّمة للثانوي', () async {
+      await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      final changed = await outboxDao.markAllLocalAsDeliveredToSecondary();
+      expect(changed, 1);
+      expect(await outboxDao.countPendingForSecondary(), 0);
+    });
   });
 
   group('OutboxDao — edge cases', () {
@@ -907,42 +888,39 @@ void main() {
       await outboxDao.removeByIds([]);
     });
 
-    test(
-      'merge يُحدّث delivered_to_secondary لكل استدعاء بناءً على SecondaryAppwriteConfig',
-      () async {
-        final id = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 100,
-          serverId: 42,
-          source: 'local',
-        );
-        await db.customStatement(
-          'UPDATE outbox SET delivered_to_secondary = 0 WHERE id = ?',
-          [id],
-        );
-        // merge مجدداً — SecondaryAppwriteConfig.isEnabled يرمي خطأ (SharedPreferences غير مُهيّأ)
-        // لذا delivered_to_secondary يعود لـ true (fallback)
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'update',
-          localUuid: 'r1',
-          payload: {},
-          clientTs: 200,
-          source: 'local',
-        );
-        final record = await (db.select(
-          db.outbox,
-        )..where((t) => t.id.equals(id))).getSingleOrNull();
-        expect(record, isNotNull);
-        expect(
-          record!.deliveredToSecondary,
-          true,
-          reason: 'fallback إلى true عند عدم توفر SharedPreferences',
-        );
-      },
-    );
+    test('merge يُحدّث delivered_to_secondary لكل استدعاء بناءً على SecondaryAppwriteConfig', () async {
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 100,
+        serverId: 42,
+        source: 'local',
+      );
+      await db.customStatement(
+        'UPDATE outbox SET delivered_to_secondary = 0 WHERE id = ?',
+        [id],
+      );
+      // merge مجدداً — SecondaryAppwriteConfig.isEnabled يرمي خطأ (SharedPreferences غير مُهيّأ)
+      // لذا delivered_to_secondary يعود لـ true (fallback)
+      await outboxDao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'r1',
+        payload: {},
+        clientTs: 200,
+        source: 'local',
+      );
+      final record = await (db.select(
+        db.outbox,
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
+      expect(record, isNotNull);
+      expect(
+        record!.deliveredToSecondary,
+        true,
+        reason: 'fallback إلى true عند عدم توفر SharedPreferences',
+      );
+    });
   });
 }

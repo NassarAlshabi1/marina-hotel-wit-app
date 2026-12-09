@@ -340,9 +340,8 @@ void main() {
       insertNight: false,
     );
 
-    await BookingDerivedFieldsService(
-      db,
-    ).refreshForBookingId(bookingId, enqueueOutbox: false);
+    await BookingDerivedFieldsService(db)
+        .refreshForBookingId(bookingId, enqueueOutbox: false);
 
     final booking = await reloadBooking();
     final nights = await (db.select(
@@ -376,9 +375,8 @@ void main() {
           ),
         );
 
-    await BookingsRepository(
-      db,
-    ).syncLegacyDiscountToAdjustments(bookingId, enqueueOutbox: false);
+    await BookingsRepository(db)
+        .syncLegacyDiscountToAdjustments(bookingId, enqueueOutbox: false);
 
     final adjustment =
         await (db.select(db.bookingPriceAdjustments)..where(

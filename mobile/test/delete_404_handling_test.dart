@@ -50,41 +50,29 @@ void main() {
         timeout: const Timeout(Duration(seconds: 60)),
       );
 
-      test(
-        'deleteRoom يجب أن ينجح عند حذف غرفة غير موجودة',
-        () async {
-          const fakeRoomId = 'fake_room_uuid_999';
+      test('deleteRoom يجب أن ينجح عند حذف غرفة غير موجودة', () async {
+        const fakeRoomId = 'fake_room_uuid_999';
 
-          await expectLater(appwriteService.deleteRoom(fakeRoomId), completes);
-        },
-        timeout: const Timeout(Duration(seconds: 60)),
-      );
+        await expectLater(appwriteService.deleteRoom(fakeRoomId), completes);
+      }, timeout: const Timeout(Duration(seconds: 60)));
 
-      test(
-        'deleteBooking يجب أن ينجح عند حذف حجز غير موجود',
-        () async {
-          const fakeBookingId = 'fake_booking_uuid_999';
+      test('deleteBooking يجب أن ينجح عند حذف حجز غير موجود', () async {
+        const fakeBookingId = 'fake_booking_uuid_999';
 
-          await expectLater(
-            appwriteService.deleteBooking(fakeBookingId),
-            completes,
-          );
-        },
-        timeout: const Timeout(Duration(seconds: 60)),
-      );
+        await expectLater(
+          appwriteService.deleteBooking(fakeBookingId),
+          completes,
+        );
+      }, timeout: const Timeout(Duration(seconds: 60)));
 
-      test(
-        'deleteExpense يجب أن ينجح عند حذف مصروف غير موجود',
-        () async {
-          const fakeExpenseId = 'fake_expense_uuid_999';
+      test('deleteExpense يجب أن ينجح عند حذف مصروف غير موجود', () async {
+        const fakeExpenseId = 'fake_expense_uuid_999';
 
-          await expectLater(
-            appwriteService.deleteExpense(fakeExpenseId),
-            completes,
-          );
-        },
-        timeout: const Timeout(Duration(seconds: 60)),
-      );
+        await expectLater(
+          appwriteService.deleteExpense(fakeExpenseId),
+          completes,
+        );
+      }, timeout: const Timeout(Duration(seconds: 60)));
 
       test(
         'deleteDocument يجب أن يرمي استثناء للأخطاء الأخرى (غير 404)',
