@@ -9,6 +9,7 @@ import 'local_db.dart';
 import 'salary_cycle_calculator.dart';
 import 'salary_expense_classifier.dart';
 import 'salary_mirror_matcher.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class SalaryEntitlement {

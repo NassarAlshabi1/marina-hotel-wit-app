@@ -1,7 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +14,7 @@ import '../services/daos/sync_log_dao.dart';
 // أُزيلا بالكامل — Appwrite primary هو authority الوحيد.
 import '../services/sync/sync_gate.dart';
 import '../utils/loading_snackbar.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class DashboardSyncButton extends ConsumerStatefulWidget {
@@ -1110,9 +1111,8 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
                       ),
                       if (!_isPulling && !_isPushing && !externalBusy)
                         FutureBuilder<SyncLogEntry?>(
-                          future: SyncLogDao(
-                            ref.read(databaseProvider),
-                          ).getLastSync(),
+                          future: SyncLogDao(ref.read(databaseProvider))
+                              .getLastSync(),
                           builder: (context, snapshot) {
                             final lastSync =
                                 snapshot.data?.createdAt ?? _lastSyncTime;

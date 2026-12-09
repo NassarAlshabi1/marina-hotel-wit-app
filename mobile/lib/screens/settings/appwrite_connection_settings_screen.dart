@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -344,8 +344,7 @@ class _AppwriteConnectionSettingsScreenState
               decoration: InputDecoration(
                 labelText: 'API Key',
                 hintText: 'مفتاح API من Appwrite (افتراضي مُدمج)',
-                helperText:
-                    'يُستخدم المفتاح الافتراضي تلقائياً. يمكنك استبداله بأي وقت.',
+                helperText: 'يُستخدم المفتاح الافتراضي تلقائياً. يمكنك استبداله بأي وقت.',
                 prefixIcon: const Icon(Icons.key),
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(

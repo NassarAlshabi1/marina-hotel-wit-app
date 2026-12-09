@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../../services/database_fixer.dart';
 import '../../services/local_db.dart';
 import '../../utils/performance_monitor.dart';
@@ -38,9 +39,8 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('خطأ في التحقق: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ في التحقق: $e')));
       }
     } finally {
       setState(() {
@@ -107,9 +107,8 @@ class _DatabaseFixerScreenState extends State<DatabaseFixerScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('خطأ في الإصلاح: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ في الإصلاح: $e')));
       }
     } finally {
       setState(() {

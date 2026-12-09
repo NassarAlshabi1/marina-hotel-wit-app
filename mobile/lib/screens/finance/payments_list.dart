@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -199,7 +199,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                               bottom: 80,
                             ),
                             itemCount: filtered.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: 6),
                             itemBuilder: (context, index) {
                               return RepaintBoundary(
@@ -528,9 +528,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(
-                              0xFFFFCC80,
-                            ).withValues(alpha: 0.3),
+                            color: const Color(0xFFFFCC80)
+                                .withValues(alpha: 0.3),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(

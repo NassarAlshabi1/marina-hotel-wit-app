@@ -6,6 +6,7 @@
 // ============================================================
 
 import 'package:drift/drift.dart';
+
 import '../local_db.dart' as local_db;
 
 class OptimizedQueries {

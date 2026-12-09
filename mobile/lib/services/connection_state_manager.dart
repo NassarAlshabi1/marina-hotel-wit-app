@@ -17,10 +17,9 @@ class ConnectionStateManager extends ChangeNotifier {
   factory ConnectionStateManager() => _instance;
 
   ConnectionStateManager._internal({
-    required Connectivity connectivity,
-    required Future<void> Function() appwriteProbe,
-  }) : _connectivity = connectivity,
-       _appwriteProbe = appwriteProbe;
+    required this._connectivity,
+    required this._appwriteProbe,
+  });
 
   /// Constructor محدود للاختبارات: يسمح بمحاكاة offline/online وعدّ الطلبات.
   ConnectionStateManager.forTesting({

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -446,9 +446,8 @@ class _WhatsAppSettingsScreenState extends ConsumerState<WhatsAppSettingsScreen>
                 Container(
                   margin: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.08),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: TabBar(
@@ -823,8 +822,7 @@ class _WhatsAppSettingsScreenState extends ConsumerState<WhatsAppSettingsScreen>
           ),
           maxLines: 3,
           decoration: InputDecoration(
-            hintText:
-                'https://example.com/api/send?to=[number]&msg=[message]&key=xxx',
+            hintText: 'https://example.com/api/send?to=[number]&msg=[message]&key=xxx',
             border: const OutlineInputBorder(),
             prefixIcon: const Padding(
               padding: EdgeInsets.only(bottom: 48),

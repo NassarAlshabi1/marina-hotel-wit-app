@@ -3,7 +3,7 @@ import '../appwrite_config.dart';
 import '../appwrite_sync_utils.dart';
 import '../local_db.dart';
 
-/// PayloadMapper — يحوّل كيانات Drift المحلية إلى Map<String, dynamic>
+/// PayloadMapper — يحوّل كيانات Drift المحلية إلى `Map<String, dynamic>`
 /// جاهزة للإرسال إلى Appwrite Cloud.
 ///
 /// تم تحديث هذا الصنف ليتطابق بالكامل مع Appwrite Schema v2
@@ -599,9 +599,8 @@ class PayloadMapper {
     final createdAtIso = note.createdAtIso ?? createdDate.toIso8601String();
     final updatedAtIso =
         note.updatedAtIso ??
-        DateTime.fromMillisecondsSinceEpoch(
-          note.updatedAt * 1000,
-        ).toIso8601String();
+        DateTime.fromMillisecondsSinceEpoch(note.updatedAt * 1000)
+            .toIso8601String();
     final data = <String, dynamic>{
       'localUuid': note.localUuid,
       'title': note.title,
@@ -676,19 +675,16 @@ class PayloadMapper {
     final now = Time.nowEpoch();
     final createdAtIso =
         item.createdAtIso ??
-        DateTime.fromMillisecondsSinceEpoch(
-          item.createdAt * 1000,
-        ).toIso8601String();
+        DateTime.fromMillisecondsSinceEpoch(item.createdAt * 1000)
+            .toIso8601String();
     final updatedAtIso =
         item.updatedAtIso ??
-        DateTime.fromMillisecondsSinceEpoch(
-          item.updatedAt * 1000,
-        ).toIso8601String();
+        DateTime.fromMillisecondsSinceEpoch(item.updatedAt * 1000)
+            .toIso8601String();
     final deletedAtIso = item.deletedAt != null
         ? (item.deletedAtIso ??
-              DateTime.fromMillisecondsSinceEpoch(
-                item.deletedAt! * 1000,
-              ).toIso8601String())
+              DateTime.fromMillisecondsSinceEpoch(item.deletedAt! * 1000)
+                  .toIso8601String())
         : null;
 
     final data = <String, dynamic>{

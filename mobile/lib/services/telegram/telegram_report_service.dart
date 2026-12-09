@@ -4,6 +4,7 @@ import '../../utils/hotel_time_engine.dart';
 import '../local_db.dart';
 import 'telegram_config.dart';
 import 'telegram_service.dart';
+
 import 'package:marina_hotel_mobile/utils/currency_formatter.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
@@ -103,7 +104,8 @@ class TelegramReportService {
       if (!await TelegramConfig.isEnabled()) return false;
       final data = await _gatherReportData();
       if (data == null) return false;
-      return _api.sendToDefaultChat(text: _buildReportMessage(data));
+      // await صريح ليُلتقط أي فشل بواسطة catch أعلاه ويعيد false بأمان.
+      return await _api.sendToDefaultChat(text: _buildReportMessage(data));
     } catch (e) {
       dlog(() => '❌ Telegram: خطأ في إرسال التقرير التجريبي: $e');
       return false;

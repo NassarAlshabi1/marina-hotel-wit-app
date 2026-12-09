@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../utils/performance_monitor.dart';
 import '../utils/theme.dart';
 import 'admin_sidebar.dart';
@@ -118,7 +119,7 @@ class AdminLayout extends StatelessWidget {
                     )
                   : const SizedBox.shrink(),
             ),
-            if (actions != null) ...actions!,
+            ...?actions,
           ],
         ),
       ),
@@ -140,7 +141,7 @@ class AdminLayout extends StatelessWidget {
         fontFamily: 'Tajawal',
       ),
       iconTheme: const IconThemeData(color: Colors.white),
-      actions: [if (actions != null) ...actions!],
+      actions: [...?actions],
     );
   }
 }
@@ -195,7 +196,7 @@ class AdminCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (trailing != null) trailing!,
+                  ?trailing,
                 ],
               ),
             ),

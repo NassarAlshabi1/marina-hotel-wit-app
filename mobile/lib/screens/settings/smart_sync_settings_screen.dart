@@ -1,5 +1,5 @@
 // ignore_for_file: use_build_context_synchronously
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/repository_providers.dart';
@@ -233,7 +233,7 @@ class _SmartSyncSettingsScreenState
           data: (status) => healthAsync.when(
             data: (health) => _buildSettingsUI(status, health),
             loading: () => _buildSettingsUI(status, null),
-            error: (_, __) => _buildSettingsUI(status, null),
+            error: (_, _) => _buildSettingsUI(status, null),
           ),
         ),
       ),
@@ -623,8 +623,7 @@ class _SmartSyncSettingsScreenState
 
     switch (resolution) {
       case ConflictResolution.newerWins:
-        explanation =
-            '💡 البيانات الأحدث تاريخياً ستحل محل الأقدم. هذا الخيار آمن ومُوصى به.';
+        explanation = '💡 البيانات الأحدث تاريخياً ستحل محل الأقدم. هذا الخيار آمن ومُوصى به.';
         color = Colors.green;
       case ConflictResolution.manualResolve:
         explanation =

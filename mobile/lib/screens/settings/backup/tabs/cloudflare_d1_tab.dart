@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart' show Variable;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../providers/repository_providers.dart';
@@ -197,9 +197,8 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     } on CloudflareD1Exception catch (e) {
       if (!mounted) return;
       setState(() => _probeResult = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('فشل الفحص: ${e.message}')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('فشل الفحص: ${e.message}')));
     } finally {
       if (mounted) setState(() => _probing = false);
     }
@@ -465,9 +464,8 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                 Expanded(
                   child: Text(
                     'رفع البيانات إلى Cloudflare D1',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
               ],

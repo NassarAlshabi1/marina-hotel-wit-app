@@ -1,8 +1,9 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
@@ -270,35 +271,33 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                                           if (!mounted) {
                                             return;
                                           }
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                e.active
-                                                    ? 'تم تعطيل: ${e.name}'
-                                                    : 'تم تفعيل: ${e.name}',
-                                              ),
-                                              backgroundColor: e.active
-                                                  ? Colors.orange
-                                                  : Colors.green,
-                                            ),
-                                          );
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    e.active
+                                                        ? 'تم تعطيل: ${e.name}'
+                                                        : 'تم تفعيل: ${e.name}',
+                                                  ),
+                                                  backgroundColor: e.active
+                                                      ? Colors.orange
+                                                      : Colors.green,
+                                                ),
+                                              );
                                         } catch (err) {
                                           if (!mounted) {
                                             return;
                                           }
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                'فشل تحديث الحالة: $err',
-                                              ),
-                                              backgroundColor:
-                                                  Colors.red.shade900,
-                                            ),
-                                          );
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                                SnackBar(
+                                                  content: Text(
+                                                    'فشل تحديث الحالة: $err',
+                                                  ),
+                                                  backgroundColor:
+                                                      Colors.red.shade900,
+                                                ),
+                                              );
                                         }
                                       case 'delete':
                                         final confirmed =
@@ -320,31 +319,29 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                                             if (!mounted) {
                                               return;
                                             }
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'تم حذف: ${e.name}',
-                                                ),
-                                                backgroundColor: Colors.red,
-                                              ),
-                                            );
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'تم حذف: ${e.name}',
+                                                    ),
+                                                    backgroundColor: Colors.red,
+                                                  ),
+                                                );
                                           } catch (err) {
                                             if (!mounted) {
                                               return;
                                             }
-                                            ScaffoldMessenger.of(
-                                              context,
-                                            ).showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  'فشل الحذف: $err',
-                                                ),
-                                                backgroundColor:
-                                                    Colors.red.shade900,
-                                              ),
-                                            );
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      'فشل الحذف: $err',
+                                                    ),
+                                                    backgroundColor:
+                                                        Colors.red.shade900,
+                                                  ),
+                                                );
                                           }
                                         }
                                     }

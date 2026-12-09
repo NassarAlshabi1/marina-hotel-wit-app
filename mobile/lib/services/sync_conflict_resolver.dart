@@ -188,8 +188,7 @@ class SyncConflictResolver {
         return const ConflictCheckResult(
           isConflict: true,
           usedLocal: true,
-          reason:
-              'manualReview: تم تسجيل التعارض للمراجعة اليدوية — الاحتفاظ بالمحلي مؤقتاً',
+          reason: 'manualReview: تم تسجيل التعارض للمراجعة اليدوية — الاحتفاظ بالمحلي مؤقتاً',
         );
       }
 
@@ -500,7 +499,7 @@ class SyncConflictResolver {
     return value?.toString();
   }
 
-  /// تحويل صف ناتج عن customSelect إلى Map<String, dynamic>
+  /// تحويل صف ناتج عن customSelect إلى `Map<String, dynamic>`
   // ignore: unused_element
   Map<String, dynamic> _rowToMap(Map<String, dynamic> row) {
     return Map<String, dynamic>.from(row);

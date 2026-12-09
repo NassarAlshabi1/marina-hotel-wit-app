@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart' as sqflite;
 
 import 'local_db.dart';
 import 'sync_constants.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class SyncSafetySnapshot {

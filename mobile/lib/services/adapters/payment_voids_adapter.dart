@@ -7,6 +7,7 @@ import 'entity_adapter.dart';
 import 'id_resolver.dart';
 import 'resolve_result.dart';
 import 'source.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class PaymentVoidsAdapter
@@ -102,9 +103,8 @@ class PaymentVoidsAdapter
         'voidedAtIso',
         src,
         altKey: 'voided_at_iso',
-        fallback: DateTime.fromMillisecondsSinceEpoch(
-          voidedAt * 1000,
-        ).toIso8601String(),
+        fallback: DateTime.fromMillisecondsSinceEpoch(voidedAt * 1000)
+            .toIso8601String(),
       ),
       hotelDayKey: _vStr(
         json,

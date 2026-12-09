@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../services/gemini_service.dart';
 import '../../utils/performance_monitor.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// مزود AI النشط

@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../appwrite_error_handler.dart';
 import '../appwrite_logger.dart';
 import '../crashlytics_service.dart';

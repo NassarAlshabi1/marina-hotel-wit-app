@@ -15,7 +15,7 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// شاشة إعدادات الوجهة الثانوية لـ Appwrite
@@ -49,9 +49,8 @@ class _SecondaryAppwriteSettingsScreenState
                 Expanded(
                   child: Text(
                     'المزامنة الثانوية معطّلة',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
               ],

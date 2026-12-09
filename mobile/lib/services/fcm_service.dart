@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import 'appwrite_sync_manager.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// معالج رسائل FCM في الخلفية.
@@ -186,7 +187,7 @@ class FcmService {
         android: androidSettings,
         iOS: iosSettings,
       );
-      await _localNotifications.initialize(settings);
+      await _localNotifications.initialize(settings: settings);
 
       // إنشاء قناة الإشعارات لأندرويد
       if (Platform.isAndroid) {
@@ -226,10 +227,10 @@ class FcmService {
       );
 
       await _localNotifications.show(
-        DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        title,
-        body,
-        details,
+        id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        title: title,
+        body: body,
+        notificationDetails: details,
         payload: jsonEncode(message.data),
       );
       dlog(() => '🔔 Local notification shown: $title');

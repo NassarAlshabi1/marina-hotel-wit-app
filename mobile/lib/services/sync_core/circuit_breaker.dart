@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 enum CircuitState { closed, open, halfOpen }

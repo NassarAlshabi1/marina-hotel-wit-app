@@ -17,8 +17,10 @@
 // Ingestion endpoint: https://us.i.posthog.com
 
 import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart';
 import 'package:posthog_flutter/posthog_flutter.dart';
+
 import '../utils/env.dart';
 
 /// خدمة PostHog — تحليلات + Session Replay + Feature Flags
@@ -322,7 +324,7 @@ class PostHogService {
           r'$exception_type': error.runtimeType.toString(),
           r'$exception_message': error.toString(),
           r'$exception_stack_trace': stackTrace?.toString() ?? '',
-          if (context != null) 'context': context,
+          'context': ?context,
           ...?properties,
         },
       );
@@ -364,7 +366,7 @@ class PostHogService {
       properties: {
         'method': method,
         'amount': amount,
-        if (bookingUuid != null) 'bookingUuid': bookingUuid,
+        'bookingUuid': ?bookingUuid,
       },
     );
   }

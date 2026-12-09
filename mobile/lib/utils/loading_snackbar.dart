@@ -2,7 +2,7 @@
 //
 // ✅ Helper موحّد لإشعارات "جاري..." التي تختفي فور انتهاء العملية.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// إشعار تحميل قابل للإغلاق برمجياً.
 class LoadingSnackBar {

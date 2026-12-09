@@ -1,6 +1,9 @@
 import 'dart:async';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import 'smart_sync_manager.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// مُعلِم المزامنة الفورية - يتلقى إشعارات من الأجهزة الأخرى

@@ -24,7 +24,7 @@ import 'dart:convert';
 import 'dart:io' show File, Platform, ProcessInfo;
 
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
@@ -315,8 +315,7 @@ class PerformanceMonitor {
             PerfWarningType.memoryGrowth,
             'نمو الذاكرة: +${growthMB.toStringAsFixed(1)}MB خلال 30 ثانية',
             PerfSeverity.warning,
-            suggestion:
-                'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
+            suggestion: 'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
             metadata: {
               'growthMB': growthMB,
               'currentRssMB': currentRss / (1024 * 1024),
@@ -401,8 +400,7 @@ class PerformanceMonitor {
         PerfWarningType.highRebuildCount,
         'الـ widget "$widgetName" أُعيد بناؤه $count مرة',
         PerfSeverity.warning,
-        suggestion:
-            'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
+        suggestion: 'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
         metadata: {'widgetName': widgetName, 'count': count},
       );
     }

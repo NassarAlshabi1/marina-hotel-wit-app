@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../services/smart_sync_manager.dart' show SmartSyncManager;
 import 'backup_provider.dart';
 

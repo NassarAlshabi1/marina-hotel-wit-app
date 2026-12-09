@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'google_drive_backup_service.dart';
 import 'local_backup_service.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class FileManagementService {
@@ -487,9 +488,8 @@ class FileManagementService {
       final mergedPath = '${exportDir.path}/$mergedFileName';
       final mergedFile = File(mergedPath);
 
-      final jsonString = const JsonEncoder.withIndent(
-        '  ',
-      ).convert(mergedBackup);
+      final jsonString = const JsonEncoder.withIndent('  ')
+          .convert(mergedBackup);
       await mergedFile.writeAsString(jsonString);
 
       dlog(() => '✅ تم دمج النسخ بنجاح: $mergedPath');

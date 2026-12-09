@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -6,6 +6,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_entitlement_service.dart';
 import '../../utils/currency_formatter.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class SalaryEntitlementsScreen extends ConsumerStatefulWidget {
@@ -54,9 +55,8 @@ class _SalaryEntitlementsScreenState
     } catch (e) {
       dlog(() => 'Error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('فشل تحميل البيانات: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('فشل تحميل البيانات: $e')));
       }
     } finally {
       if (mounted) {

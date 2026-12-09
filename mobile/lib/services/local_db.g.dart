@@ -45541,66 +45541,64 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   ];
 }
 
-typedef $$RoomsTableCreateCompanionBuilder =
-    RoomsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String roomNumber,
-      required String type,
-      required double price,
-      required String status,
-      Value<String?> imageUrl,
-      Value<String> cleaningStatus,
-      Value<String?> lastCleanedHotelDay,
-      Value<String?> lastOccupiedHotelDay,
-      Value<bool> requiresMaintenance,
-    });
-typedef $$RoomsTableUpdateCompanionBuilder =
-    RoomsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> roomNumber,
-      Value<String> type,
-      Value<double> price,
-      Value<String> status,
-      Value<String?> imageUrl,
-      Value<String> cleaningStatus,
-      Value<String?> lastCleanedHotelDay,
-      Value<String?> lastOccupiedHotelDay,
-      Value<bool> requiresMaintenance,
-    });
+typedef $$RoomsTableCreateCompanionBuilder = RoomsCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String roomNumber,
+  required String type,
+  required double price,
+  required String status,
+  Value<String?> imageUrl,
+  Value<String> cleaningStatus,
+  Value<String?> lastCleanedHotelDay,
+  Value<String?> lastOccupiedHotelDay,
+  Value<bool> requiresMaintenance,
+});
+typedef $$RoomsTableUpdateCompanionBuilder = RoomsCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> roomNumber,
+  Value<String> type,
+  Value<double> price,
+  Value<String> status,
+  Value<String?> imageUrl,
+  Value<String> cleaningStatus,
+  Value<String?> lastCleanedHotelDay,
+  Value<String?> lastOccupiedHotelDay,
+  Value<bool> requiresMaintenance,
+});
 
 final class $$RoomsTableReferences
     extends BaseReferences<_$AppDatabase, $RoomsTable, Room> {
@@ -46275,116 +46273,114 @@ typedef $$RoomsTableProcessedTableManager =
       Room,
       PrefetchHooks Function({bool bookingsRefs})
     >;
-typedef $$BookingsTableCreateCompanionBuilder =
-    BookingsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> serverBookingId,
-      required String roomNumber,
-      required String guestName,
-      required String guestPhone,
-      Value<String> guestIdType,
-      Value<String> guestIdNumber,
-      Value<String?> guestIdIssueDate,
-      Value<String?> guestIdIssuePlace,
-      required String guestNationality,
-      Value<String?> guestEmail,
-      Value<String?> guestAddress,
-      required String checkinDate,
-      Value<String?> checkoutDate,
-      Value<String?> actualCheckout,
-      required String status,
-      Value<String?> notes,
-      Value<double> discount,
-      Value<String> discountType,
-      Value<String?> discountStartDate,
-      Value<int> expectedNights,
-      Value<int> calculatedNights,
-      Value<int> totalNightsCached,
-      Value<String?> stayDurationIso,
-      Value<int?> lastNightEpoch,
-      Value<bool> isOverdue,
-      Value<bool> needsCheckoutReview,
-      Value<double> totalDueCached,
-      Value<double> totalPaidCached,
-      Value<double> remainingBalanceCached,
-      Value<bool> isFullyPaid,
-      Value<String?> hotelDayCheckin,
-      Value<String?> hotelDayCheckout,
-      Value<int?> financialFrozenAt,
-      Value<String?> financialHash,
-    });
-typedef $$BookingsTableUpdateCompanionBuilder =
-    BookingsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> serverBookingId,
-      Value<String> roomNumber,
-      Value<String> guestName,
-      Value<String> guestPhone,
-      Value<String> guestIdType,
-      Value<String> guestIdNumber,
-      Value<String?> guestIdIssueDate,
-      Value<String?> guestIdIssuePlace,
-      Value<String> guestNationality,
-      Value<String?> guestEmail,
-      Value<String?> guestAddress,
-      Value<String> checkinDate,
-      Value<String?> checkoutDate,
-      Value<String?> actualCheckout,
-      Value<String> status,
-      Value<String?> notes,
-      Value<double> discount,
-      Value<String> discountType,
-      Value<String?> discountStartDate,
-      Value<int> expectedNights,
-      Value<int> calculatedNights,
-      Value<int> totalNightsCached,
-      Value<String?> stayDurationIso,
-      Value<int?> lastNightEpoch,
-      Value<bool> isOverdue,
-      Value<bool> needsCheckoutReview,
-      Value<double> totalDueCached,
-      Value<double> totalPaidCached,
-      Value<double> remainingBalanceCached,
-      Value<bool> isFullyPaid,
-      Value<String?> hotelDayCheckin,
-      Value<String?> hotelDayCheckout,
-      Value<int?> financialFrozenAt,
-      Value<String?> financialHash,
-    });
+typedef $$BookingsTableCreateCompanionBuilder = BookingsCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> serverBookingId,
+  required String roomNumber,
+  required String guestName,
+  required String guestPhone,
+  Value<String> guestIdType,
+  Value<String> guestIdNumber,
+  Value<String?> guestIdIssueDate,
+  Value<String?> guestIdIssuePlace,
+  required String guestNationality,
+  Value<String?> guestEmail,
+  Value<String?> guestAddress,
+  required String checkinDate,
+  Value<String?> checkoutDate,
+  Value<String?> actualCheckout,
+  required String status,
+  Value<String?> notes,
+  Value<double> discount,
+  Value<String> discountType,
+  Value<String?> discountStartDate,
+  Value<int> expectedNights,
+  Value<int> calculatedNights,
+  Value<int> totalNightsCached,
+  Value<String?> stayDurationIso,
+  Value<int?> lastNightEpoch,
+  Value<bool> isOverdue,
+  Value<bool> needsCheckoutReview,
+  Value<double> totalDueCached,
+  Value<double> totalPaidCached,
+  Value<double> remainingBalanceCached,
+  Value<bool> isFullyPaid,
+  Value<String?> hotelDayCheckin,
+  Value<String?> hotelDayCheckout,
+  Value<int?> financialFrozenAt,
+  Value<String?> financialHash,
+});
+typedef $$BookingsTableUpdateCompanionBuilder = BookingsCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> serverBookingId,
+  Value<String> roomNumber,
+  Value<String> guestName,
+  Value<String> guestPhone,
+  Value<String> guestIdType,
+  Value<String> guestIdNumber,
+  Value<String?> guestIdIssueDate,
+  Value<String?> guestIdIssuePlace,
+  Value<String> guestNationality,
+  Value<String?> guestEmail,
+  Value<String?> guestAddress,
+  Value<String> checkinDate,
+  Value<String?> checkoutDate,
+  Value<String?> actualCheckout,
+  Value<String> status,
+  Value<String?> notes,
+  Value<double> discount,
+  Value<String> discountType,
+  Value<String?> discountStartDate,
+  Value<int> expectedNights,
+  Value<int> calculatedNights,
+  Value<int> totalNightsCached,
+  Value<String?> stayDurationIso,
+  Value<int?> lastNightEpoch,
+  Value<bool> isOverdue,
+  Value<bool> needsCheckoutReview,
+  Value<double> totalDueCached,
+  Value<double> totalPaidCached,
+  Value<double> remainingBalanceCached,
+  Value<bool> isFullyPaid,
+  Value<String?> hotelDayCheckin,
+  Value<String?> hotelDayCheckout,
+  Value<int?> financialFrozenAt,
+  Value<String?> financialHash,
+});
 
 final class $$BookingsTableReferences
     extends BaseReferences<_$AppDatabase, $BookingsTable, Booking> {
@@ -47977,17 +47973,15 @@ class $$BookingsTableTableManager
                         >
                       >(state) {
                         if (roomNumber) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.roomNumber,
-                                    referencedTable: $$BookingsTableReferences
-                                        ._roomNumberTable(db),
-                                    referencedColumn: $$BookingsTableReferences
-                                        ._roomNumberTable(db)
-                                        .roomNumber,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.roomNumber,
+                            referencedTable: $$BookingsTableReferences
+                                ._roomNumberTable(db),
+                            referencedColumn: $$BookingsTableReferences
+                                ._roomNumberTable(db)
+                                .roomNumber,
+                          ) as T;
                         }
 
                         return state;
@@ -48785,17 +48779,15 @@ class $$BookingNotesTableTableManager
                     >
                   >(state) {
                     if (bookingId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.bookingId,
-                                referencedTable: $$BookingNotesTableReferences
-                                    ._bookingIdTable(db),
-                                referencedColumn: $$BookingNotesTableReferences
-                                    ._bookingIdTable(db)
-                                    .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.bookingId,
+                        referencedTable: $$BookingNotesTableReferences
+                            ._bookingIdTable(db),
+                        referencedColumn: $$BookingNotesTableReferences
+                            ._bookingIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -48823,62 +48815,60 @@ typedef $$BookingNotesTableProcessedTableManager =
       BookingNote,
       PrefetchHooks Function({bool bookingId})
     >;
-typedef $$ShiftNotesTableCreateCompanionBuilder =
-    ShiftNotesCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String title,
-      required String content,
-      Value<String> priority,
-      Value<String> shiftType,
-      Value<int> isRead,
-      Value<String?> expiresAt,
-      Value<String> createdBy,
-    });
-typedef $$ShiftNotesTableUpdateCompanionBuilder =
-    ShiftNotesCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> title,
-      Value<String> content,
-      Value<String> priority,
-      Value<String> shiftType,
-      Value<int> isRead,
-      Value<String?> expiresAt,
-      Value<String> createdBy,
-    });
+typedef $$ShiftNotesTableCreateCompanionBuilder = ShiftNotesCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String title,
+  required String content,
+  Value<String> priority,
+  Value<String> shiftType,
+  Value<int> isRead,
+  Value<String?> expiresAt,
+  Value<String> createdBy,
+});
+typedef $$ShiftNotesTableUpdateCompanionBuilder = ShiftNotesCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> title,
+  Value<String> content,
+  Value<String> priority,
+  Value<String> shiftType,
+  Value<int> isRead,
+  Value<String?> expiresAt,
+  Value<String> createdBy,
+});
 
 class $$ShiftNotesTableFilterComposer
     extends Composer<_$AppDatabase, $ShiftNotesTable> {
@@ -49412,64 +49402,62 @@ typedef $$ShiftNotesTableProcessedTableManager =
       ShiftNote,
       PrefetchHooks Function()
     >;
-typedef $$BlacklistTableCreateCompanionBuilder =
-    BlacklistCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String name,
-      Value<String?> nationality,
-      Value<String?> nationalId,
-      Value<String?> phone,
-      Value<String?> reason,
-      Value<String?> notes,
-      Value<String> reportedBy,
-      Value<bool> active,
-    });
-typedef $$BlacklistTableUpdateCompanionBuilder =
-    BlacklistCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> name,
-      Value<String?> nationality,
-      Value<String?> nationalId,
-      Value<String?> phone,
-      Value<String?> reason,
-      Value<String?> notes,
-      Value<String> reportedBy,
-      Value<bool> active,
-    });
+typedef $$BlacklistTableCreateCompanionBuilder = BlacklistCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String name,
+  Value<String?> nationality,
+  Value<String?> nationalId,
+  Value<String?> phone,
+  Value<String?> reason,
+  Value<String?> notes,
+  Value<String> reportedBy,
+  Value<bool> active,
+});
+typedef $$BlacklistTableUpdateCompanionBuilder = BlacklistCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> name,
+  Value<String?> nationality,
+  Value<String?> nationalId,
+  Value<String?> phone,
+  Value<String?> reason,
+  Value<String?> notes,
+  Value<String> reportedBy,
+  Value<bool> active,
+});
 
 class $$BlacklistTableFilterComposer
     extends Composer<_$AppDatabase, $BlacklistTable> {
@@ -50029,66 +50017,64 @@ typedef $$BlacklistTableProcessedTableManager =
       BlacklistData,
       PrefetchHooks Function()
     >;
-typedef $$EmployeesTableCreateCompanionBuilder =
-    EmployeesCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String name,
-      required double basicSalary,
-      Value<String> position,
-      Value<String> phone,
-      Value<String> hireDate,
-      required String status,
-      Value<String?> terminationDate,
-      Value<String?> terminationReason,
-      Value<String?> employeeID,
-    });
-typedef $$EmployeesTableUpdateCompanionBuilder =
-    EmployeesCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> name,
-      Value<double> basicSalary,
-      Value<String> position,
-      Value<String> phone,
-      Value<String> hireDate,
-      Value<String> status,
-      Value<String?> terminationDate,
-      Value<String?> terminationReason,
-      Value<String?> employeeID,
-    });
+typedef $$EmployeesTableCreateCompanionBuilder = EmployeesCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String name,
+  required double basicSalary,
+  Value<String> position,
+  Value<String> phone,
+  Value<String> hireDate,
+  required String status,
+  Value<String?> terminationDate,
+  Value<String?> terminationReason,
+  Value<String?> employeeID,
+});
+typedef $$EmployeesTableUpdateCompanionBuilder = EmployeesCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> name,
+  Value<double> basicSalary,
+  Value<String> position,
+  Value<String> phone,
+  Value<String> hireDate,
+  Value<String> status,
+  Value<String?> terminationDate,
+  Value<String?> terminationReason,
+  Value<String?> employeeID,
+});
 
 final class $$EmployeesTableReferences
     extends BaseReferences<_$AppDatabase, $EmployeesTable, Employee> {
@@ -50976,72 +50962,70 @@ typedef $$EmployeesTableProcessedTableManager =
         bool salaryCarryOverLogsRefs,
       })
     >;
-typedef $$ExpensesTableCreateCompanionBuilder =
-    ExpensesCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String expenseType,
-      Value<int?> relatedId,
-      required String description,
-      required double amount,
-      required String date,
-      Value<int?> cashTransactionId,
-      Value<String?> hotelDayKey,
-      Value<String?> categoryUuid,
-      Value<String?> cashFlowUuid,
-      Value<bool> isAutoGenerated,
-      Value<String?> employeeUuid,
-      Value<String?> withdrawalUuid,
-    });
-typedef $$ExpensesTableUpdateCompanionBuilder =
-    ExpensesCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> expenseType,
-      Value<int?> relatedId,
-      Value<String> description,
-      Value<double> amount,
-      Value<String> date,
-      Value<int?> cashTransactionId,
-      Value<String?> hotelDayKey,
-      Value<String?> categoryUuid,
-      Value<String?> cashFlowUuid,
-      Value<bool> isAutoGenerated,
-      Value<String?> employeeUuid,
-      Value<String?> withdrawalUuid,
-    });
+typedef $$ExpensesTableCreateCompanionBuilder = ExpensesCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String expenseType,
+  Value<int?> relatedId,
+  required String description,
+  required double amount,
+  required String date,
+  Value<int?> cashTransactionId,
+  Value<String?> hotelDayKey,
+  Value<String?> categoryUuid,
+  Value<String?> cashFlowUuid,
+  Value<bool> isAutoGenerated,
+  Value<String?> employeeUuid,
+  Value<String?> withdrawalUuid,
+});
+typedef $$ExpensesTableUpdateCompanionBuilder = ExpensesCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> expenseType,
+  Value<int?> relatedId,
+  Value<String> description,
+  Value<double> amount,
+  Value<String> date,
+  Value<int?> cashTransactionId,
+  Value<String?> hotelDayKey,
+  Value<String?> categoryUuid,
+  Value<String?> cashFlowUuid,
+  Value<bool> isAutoGenerated,
+  Value<String?> employeeUuid,
+  Value<String?> withdrawalUuid,
+});
 
 class $$ExpensesTableFilterComposer
     extends Composer<_$AppDatabase, $ExpensesTable> {
@@ -52408,106 +52392,104 @@ typedef $$CashTransactionsTableProcessedTableManager =
       CashTransaction,
       PrefetchHooks Function({bool paymentsRefs})
     >;
-typedef $$PaymentsTableCreateCompanionBuilder =
-    PaymentsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> serverPaymentId,
-      Value<int?> bookingLocalId,
-      Value<int?> serverBookingId,
-      Value<String?> roomNumber,
-      required double amount,
-      required String paymentDate,
-      Value<String?> notes,
-      required String paymentMethod,
-      required String revenueType,
-      Value<int?> cashTransactionLocalId,
-      Value<int?> cashTransactionServerId,
-      Value<String?> referenceNumber,
-      Value<String?> hotelDayKey,
-      Value<bool> isPendingBalance,
-      Value<String?> linkedDebtUuid,
-      Value<String?> bookingUuidCache,
-      Value<double?> discountAmount,
-      Value<String?> discountStartDate,
-      Value<bool> isVoided,
-      Value<int?> voidedAt,
-      Value<String?> voidedBy,
-      Value<String?> voidReason,
-      Value<bool> isImmutable,
-      Value<int?> receivedByUserId,
-      Value<String?> receivedByName,
-      Value<String?> receivedSessionUuid,
-      Value<String?> receivedByCloudId,
-      Value<String?> deletedByDevice,
-      Value<String?> deletedByName,
-    });
-typedef $$PaymentsTableUpdateCompanionBuilder =
-    PaymentsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> serverPaymentId,
-      Value<int?> bookingLocalId,
-      Value<int?> serverBookingId,
-      Value<String?> roomNumber,
-      Value<double> amount,
-      Value<String> paymentDate,
-      Value<String?> notes,
-      Value<String> paymentMethod,
-      Value<String> revenueType,
-      Value<int?> cashTransactionLocalId,
-      Value<int?> cashTransactionServerId,
-      Value<String?> referenceNumber,
-      Value<String?> hotelDayKey,
-      Value<bool> isPendingBalance,
-      Value<String?> linkedDebtUuid,
-      Value<String?> bookingUuidCache,
-      Value<double?> discountAmount,
-      Value<String?> discountStartDate,
-      Value<bool> isVoided,
-      Value<int?> voidedAt,
-      Value<String?> voidedBy,
-      Value<String?> voidReason,
-      Value<bool> isImmutable,
-      Value<int?> receivedByUserId,
-      Value<String?> receivedByName,
-      Value<String?> receivedSessionUuid,
-      Value<String?> receivedByCloudId,
-      Value<String?> deletedByDevice,
-      Value<String?> deletedByName,
-    });
+typedef $$PaymentsTableCreateCompanionBuilder = PaymentsCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> serverPaymentId,
+  Value<int?> bookingLocalId,
+  Value<int?> serverBookingId,
+  Value<String?> roomNumber,
+  required double amount,
+  required String paymentDate,
+  Value<String?> notes,
+  required String paymentMethod,
+  required String revenueType,
+  Value<int?> cashTransactionLocalId,
+  Value<int?> cashTransactionServerId,
+  Value<String?> referenceNumber,
+  Value<String?> hotelDayKey,
+  Value<bool> isPendingBalance,
+  Value<String?> linkedDebtUuid,
+  Value<String?> bookingUuidCache,
+  Value<double?> discountAmount,
+  Value<String?> discountStartDate,
+  Value<bool> isVoided,
+  Value<int?> voidedAt,
+  Value<String?> voidedBy,
+  Value<String?> voidReason,
+  Value<bool> isImmutable,
+  Value<int?> receivedByUserId,
+  Value<String?> receivedByName,
+  Value<String?> receivedSessionUuid,
+  Value<String?> receivedByCloudId,
+  Value<String?> deletedByDevice,
+  Value<String?> deletedByName,
+});
+typedef $$PaymentsTableUpdateCompanionBuilder = PaymentsCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> serverPaymentId,
+  Value<int?> bookingLocalId,
+  Value<int?> serverBookingId,
+  Value<String?> roomNumber,
+  Value<double> amount,
+  Value<String> paymentDate,
+  Value<String?> notes,
+  Value<String> paymentMethod,
+  Value<String> revenueType,
+  Value<int?> cashTransactionLocalId,
+  Value<int?> cashTransactionServerId,
+  Value<String?> referenceNumber,
+  Value<String?> hotelDayKey,
+  Value<bool> isPendingBalance,
+  Value<String?> linkedDebtUuid,
+  Value<String?> bookingUuidCache,
+  Value<double?> discountAmount,
+  Value<String?> discountStartDate,
+  Value<bool> isVoided,
+  Value<int?> voidedAt,
+  Value<String?> voidedBy,
+  Value<String?> voidReason,
+  Value<bool> isImmutable,
+  Value<int?> receivedByUserId,
+  Value<String?> receivedByName,
+  Value<String?> receivedSessionUuid,
+  Value<String?> receivedByCloudId,
+  Value<String?> deletedByDevice,
+  Value<String?> deletedByName,
+});
 
 final class $$PaymentsTableReferences
     extends BaseReferences<_$AppDatabase, $PaymentsTable, Payment> {
@@ -53623,30 +53605,26 @@ class $$PaymentsTableTableManager
                         >
                       >(state) {
                         if (bookingLocalId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.bookingLocalId,
-                                    referencedTable: $$PaymentsTableReferences
-                                        ._bookingLocalIdTable(db),
-                                    referencedColumn: $$PaymentsTableReferences
-                                        ._bookingLocalIdTable(db)
-                                        .id,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.bookingLocalId,
+                            referencedTable: $$PaymentsTableReferences
+                                ._bookingLocalIdTable(db),
+                            referencedColumn: $$PaymentsTableReferences
+                                ._bookingLocalIdTable(db)
+                                .id,
+                          ) as T;
                         }
                         if (cashTransactionLocalId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.cashTransactionLocalId,
-                                    referencedTable: $$PaymentsTableReferences
-                                        ._cashTransactionLocalIdTable(db),
-                                    referencedColumn: $$PaymentsTableReferences
-                                        ._cashTransactionLocalIdTable(db)
-                                        .id,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.cashTransactionLocalId,
+                            referencedTable: $$PaymentsTableReferences
+                                ._cashTransactionLocalIdTable(db),
+                            referencedColumn: $$PaymentsTableReferences
+                                ._cashTransactionLocalIdTable(db)
+                                .id,
+                          ) as T;
                         }
 
                         return state;
@@ -53674,102 +53652,100 @@ typedef $$PaymentsTableProcessedTableManager =
       Payment,
       PrefetchHooks Function({bool bookingLocalId, bool cashTransactionLocalId})
     >;
-typedef $$DebtsTableCreateCompanionBuilder =
-    DebtsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> bookingLocalId,
-      required String guestName,
-      required String checkinDate,
-      required String checkoutDate,
-      Value<String> dateRecorded,
-      Value<String> debtReason,
-      required double totalAmount,
-      required double paidAmount,
-      required double remainingAmount,
-      required String paymentDate,
-      Value<int> isSettled,
-      Value<String?> pledge,
-      Value<String?> pledgeType,
-      Value<String?> note,
-      Value<String?> debtUuid,
-      Value<String?> hotelDayOpened,
-      Value<String?> hotelDayClosed,
-      Value<bool> isFromAutoFix,
-      Value<bool> settlementConfirmed,
-      Value<String?> guestPhone,
-      Value<String?> description,
-      Value<String?> status,
-      Value<String?> dueDate,
-      Value<String?> bookingUuidCache,
-      Value<String?> debtorName,
-      Value<double?> amount,
-      Value<String?> date,
-    });
-typedef $$DebtsTableUpdateCompanionBuilder =
-    DebtsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<int?> bookingLocalId,
-      Value<String> guestName,
-      Value<String> checkinDate,
-      Value<String> checkoutDate,
-      Value<String> dateRecorded,
-      Value<String> debtReason,
-      Value<double> totalAmount,
-      Value<double> paidAmount,
-      Value<double> remainingAmount,
-      Value<String> paymentDate,
-      Value<int> isSettled,
-      Value<String?> pledge,
-      Value<String?> pledgeType,
-      Value<String?> note,
-      Value<String?> debtUuid,
-      Value<String?> hotelDayOpened,
-      Value<String?> hotelDayClosed,
-      Value<bool> isFromAutoFix,
-      Value<bool> settlementConfirmed,
-      Value<String?> guestPhone,
-      Value<String?> description,
-      Value<String?> status,
-      Value<String?> dueDate,
-      Value<String?> bookingUuidCache,
-      Value<String?> debtorName,
-      Value<double?> amount,
-      Value<String?> date,
-    });
+typedef $$DebtsTableCreateCompanionBuilder = DebtsCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> bookingLocalId,
+  required String guestName,
+  required String checkinDate,
+  required String checkoutDate,
+  Value<String> dateRecorded,
+  Value<String> debtReason,
+  required double totalAmount,
+  required double paidAmount,
+  required double remainingAmount,
+  required String paymentDate,
+  Value<int> isSettled,
+  Value<String?> pledge,
+  Value<String?> pledgeType,
+  Value<String?> note,
+  Value<String?> debtUuid,
+  Value<String?> hotelDayOpened,
+  Value<String?> hotelDayClosed,
+  Value<bool> isFromAutoFix,
+  Value<bool> settlementConfirmed,
+  Value<String?> guestPhone,
+  Value<String?> description,
+  Value<String?> status,
+  Value<String?> dueDate,
+  Value<String?> bookingUuidCache,
+  Value<String?> debtorName,
+  Value<double?> amount,
+  Value<String?> date,
+});
+typedef $$DebtsTableUpdateCompanionBuilder = DebtsCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<int?> bookingLocalId,
+  Value<String> guestName,
+  Value<String> checkinDate,
+  Value<String> checkoutDate,
+  Value<String> dateRecorded,
+  Value<String> debtReason,
+  Value<double> totalAmount,
+  Value<double> paidAmount,
+  Value<double> remainingAmount,
+  Value<String> paymentDate,
+  Value<int> isSettled,
+  Value<String?> pledge,
+  Value<String?> pledgeType,
+  Value<String?> note,
+  Value<String?> debtUuid,
+  Value<String?> hotelDayOpened,
+  Value<String?> hotelDayClosed,
+  Value<bool> isFromAutoFix,
+  Value<bool> settlementConfirmed,
+  Value<String?> guestPhone,
+  Value<String?> description,
+  Value<String?> status,
+  Value<String?> dueDate,
+  Value<String?> bookingUuidCache,
+  Value<String?> debtorName,
+  Value<double?> amount,
+  Value<String?> date,
+});
 
 final class $$DebtsTableReferences
     extends BaseReferences<_$AppDatabase, $DebtsTable, Debt> {
@@ -54756,17 +54732,15 @@ class $$DebtsTableTableManager
                     >
                   >(state) {
                     if (bookingLocalId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.bookingLocalId,
-                                referencedTable: $$DebtsTableReferences
-                                    ._bookingLocalIdTable(db),
-                                referencedColumn: $$DebtsTableReferences
-                                    ._bookingLocalIdTable(db)
-                                    .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.bookingLocalId,
+                        referencedTable: $$DebtsTableReferences
+                            ._bookingLocalIdTable(db),
+                        referencedColumn: $$DebtsTableReferences
+                            ._bookingLocalIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -55620,17 +55594,15 @@ class $$BookingNightsTableTableManager
                     >
                   >(state) {
                     if (bookingLocalId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.bookingLocalId,
-                                referencedTable: $$BookingNightsTableReferences
-                                    ._bookingLocalIdTable(db),
-                                referencedColumn: $$BookingNightsTableReferences
-                                    ._bookingLocalIdTable(db)
-                                    .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.bookingLocalId,
+                        referencedTable: $$BookingNightsTableReferences
+                            ._bookingLocalIdTable(db),
+                        referencedColumn: $$BookingNightsTableReferences
+                            ._bookingLocalIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -57143,19 +57115,15 @@ class $$IntegrityViolationsTableTableManager
                     >
                   >(state) {
                     if (runId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.runId,
-                                referencedTable:
-                                    $$IntegrityViolationsTableReferences
-                                        ._runIdTable(db),
-                                referencedColumn:
-                                    $$IntegrityViolationsTableReferences
-                                        ._runIdTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.runId,
+                        referencedTable: $$IntegrityViolationsTableReferences
+                            ._runIdTable(db),
+                        referencedColumn: $$IntegrityViolationsTableReferences
+                            ._runIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -58236,19 +58204,15 @@ class $$SalaryCyclesTableTableManager
                         >
                       >(state) {
                         if (employeeId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.employeeId,
-                                    referencedTable:
-                                        $$SalaryCyclesTableReferences
-                                            ._employeeIdTable(db),
-                                    referencedColumn:
-                                        $$SalaryCyclesTableReferences
-                                            ._employeeIdTable(db)
-                                            .id,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.employeeId,
+                            referencedTable: $$SalaryCyclesTableReferences
+                                ._employeeIdTable(db),
+                            referencedColumn: $$SalaryCyclesTableReferences
+                                ._employeeIdTable(db)
+                                .id,
+                          ) as T;
                         }
 
                         return state;
@@ -59002,18 +58966,15 @@ class $$SalaryPaymentsTableTableManager
                     >
                   >(state) {
                     if (cycleId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.cycleId,
-                                referencedTable: $$SalaryPaymentsTableReferences
-                                    ._cycleIdTable(db),
-                                referencedColumn:
-                                    $$SalaryPaymentsTableReferences
-                                        ._cycleIdTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.cycleId,
+                        referencedTable: $$SalaryPaymentsTableReferences
+                            ._cycleIdTable(db),
+                        referencedColumn: $$SalaryPaymentsTableReferences
+                            ._cycleIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -59041,60 +59002,58 @@ typedef $$SalaryPaymentsTableProcessedTableManager =
       SalaryPayment,
       PrefetchHooks Function({bool cycleId})
     >;
-typedef $$OutboxTableCreateCompanionBuilder =
-    OutboxCompanion Function({
-      Value<int> id,
-      required String entity,
-      required String op,
-      required String localUuid,
-      Value<int?> serverId,
-      required String payload,
-      required int clientTs,
-      Value<int> attempts,
-      Value<String?> lastError,
-      Value<String?> idempotencyKey,
-      Value<String> processingStatus,
-      Value<int?> processingStartedAt,
-      Value<String?> processingWorker,
-      Value<String> source,
-      Value<bool> deliveredToPrimary,
-      Value<bool> deliveredToSecondary,
-      Value<String> primaryProcessingStatus,
-      Value<int> primaryAttempts,
-      Value<String?> primaryLastError,
-      Value<String> secondaryProcessingStatus,
-      Value<int> secondaryAttempts,
-      Value<String?> secondaryLastError,
-      Value<int> payloadVersion,
-      Value<int?> processingPayloadVersion,
-    });
-typedef $$OutboxTableUpdateCompanionBuilder =
-    OutboxCompanion Function({
-      Value<int> id,
-      Value<String> entity,
-      Value<String> op,
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<String> payload,
-      Value<int> clientTs,
-      Value<int> attempts,
-      Value<String?> lastError,
-      Value<String?> idempotencyKey,
-      Value<String> processingStatus,
-      Value<int?> processingStartedAt,
-      Value<String?> processingWorker,
-      Value<String> source,
-      Value<bool> deliveredToPrimary,
-      Value<bool> deliveredToSecondary,
-      Value<String> primaryProcessingStatus,
-      Value<int> primaryAttempts,
-      Value<String?> primaryLastError,
-      Value<String> secondaryProcessingStatus,
-      Value<int> secondaryAttempts,
-      Value<String?> secondaryLastError,
-      Value<int> payloadVersion,
-      Value<int?> processingPayloadVersion,
-    });
+typedef $$OutboxTableCreateCompanionBuilder = OutboxCompanion Function({
+  Value<int> id,
+  required String entity,
+  required String op,
+  required String localUuid,
+  Value<int?> serverId,
+  required String payload,
+  required int clientTs,
+  Value<int> attempts,
+  Value<String?> lastError,
+  Value<String?> idempotencyKey,
+  Value<String> processingStatus,
+  Value<int?> processingStartedAt,
+  Value<String?> processingWorker,
+  Value<String> source,
+  Value<bool> deliveredToPrimary,
+  Value<bool> deliveredToSecondary,
+  Value<String> primaryProcessingStatus,
+  Value<int> primaryAttempts,
+  Value<String?> primaryLastError,
+  Value<String> secondaryProcessingStatus,
+  Value<int> secondaryAttempts,
+  Value<String?> secondaryLastError,
+  Value<int> payloadVersion,
+  Value<int?> processingPayloadVersion,
+});
+typedef $$OutboxTableUpdateCompanionBuilder = OutboxCompanion Function({
+  Value<int> id,
+  Value<String> entity,
+  Value<String> op,
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<String> payload,
+  Value<int> clientTs,
+  Value<int> attempts,
+  Value<String?> lastError,
+  Value<String?> idempotencyKey,
+  Value<String> processingStatus,
+  Value<int?> processingStartedAt,
+  Value<String?> processingWorker,
+  Value<String> source,
+  Value<bool> deliveredToPrimary,
+  Value<bool> deliveredToSecondary,
+  Value<String> primaryProcessingStatus,
+  Value<int> primaryAttempts,
+  Value<String?> primaryLastError,
+  Value<String> secondaryProcessingStatus,
+  Value<int> secondaryAttempts,
+  Value<String?> secondaryLastError,
+  Value<int> payloadVersion,
+  Value<int?> processingPayloadVersion,
+});
 
 class $$OutboxTableFilterComposer
     extends Composer<_$AppDatabase, $OutboxTable> {
@@ -59618,26 +59577,24 @@ typedef $$OutboxTableProcessedTableManager =
       OutboxData,
       PrefetchHooks Function()
     >;
-typedef $$SyncStateTableCreateCompanionBuilder =
-    SyncStateCompanion Function({
-      Value<int> id,
-      Value<int> lastServerTs,
-      Value<int> lastPullTs,
-      Value<int> lastPushTs,
-      Value<int> isSyncing,
-      Value<int> version,
-      Value<int> fullSyncComplete,
-    });
-typedef $$SyncStateTableUpdateCompanionBuilder =
-    SyncStateCompanion Function({
-      Value<int> id,
-      Value<int> lastServerTs,
-      Value<int> lastPullTs,
-      Value<int> lastPushTs,
-      Value<int> isSyncing,
-      Value<int> version,
-      Value<int> fullSyncComplete,
-    });
+typedef $$SyncStateTableCreateCompanionBuilder = SyncStateCompanion Function({
+  Value<int> id,
+  Value<int> lastServerTs,
+  Value<int> lastPullTs,
+  Value<int> lastPushTs,
+  Value<int> isSyncing,
+  Value<int> version,
+  Value<int> fullSyncComplete,
+});
+typedef $$SyncStateTableUpdateCompanionBuilder = SyncStateCompanion Function({
+  Value<int> id,
+  Value<int> lastServerTs,
+  Value<int> lastPullTs,
+  Value<int> lastPushTs,
+  Value<int> isSyncing,
+  Value<int> version,
+  Value<int> fullSyncComplete,
+});
 
 class $$SyncStateTableFilterComposer
     extends Composer<_$AppDatabase, $SyncStateTable> {
@@ -60157,30 +60114,28 @@ typedef $$RestoreFixLogTableProcessedTableManager =
       RestoreFixLogData,
       PrefetchHooks Function()
     >;
-typedef $$SyncQueueTableCreateCompanionBuilder =
-    SyncQueueCompanion Function({
-      Value<int> id,
-      required String uuid,
-      required String targetTable,
-      required String operation,
-      required String payload,
-      required String updatedAt,
-      required String deviceId,
-      Value<String> status,
-      required String createdAt,
-    });
-typedef $$SyncQueueTableUpdateCompanionBuilder =
-    SyncQueueCompanion Function({
-      Value<int> id,
-      Value<String> uuid,
-      Value<String> targetTable,
-      Value<String> operation,
-      Value<String> payload,
-      Value<String> updatedAt,
-      Value<String> deviceId,
-      Value<String> status,
-      Value<String> createdAt,
-    });
+typedef $$SyncQueueTableCreateCompanionBuilder = SyncQueueCompanion Function({
+  Value<int> id,
+  required String uuid,
+  required String targetTable,
+  required String operation,
+  required String payload,
+  required String updatedAt,
+  required String deviceId,
+  Value<String> status,
+  required String createdAt,
+});
+typedef $$SyncQueueTableUpdateCompanionBuilder = SyncQueueCompanion Function({
+  Value<int> id,
+  Value<String> uuid,
+  Value<String> targetTable,
+  Value<String> operation,
+  Value<String> payload,
+  Value<String> updatedAt,
+  Value<String> deviceId,
+  Value<String> status,
+  Value<String> createdAt,
+});
 
 class $$SyncQueueTableFilterComposer
     extends Composer<_$AppDatabase, $SyncQueueTable> {
@@ -60429,32 +60384,30 @@ typedef $$SyncQueueTableProcessedTableManager =
       SyncQueueData,
       PrefetchHooks Function()
     >;
-typedef $$SyncLogTableCreateCompanionBuilder =
-    SyncLogCompanion Function({
-      Value<int> id,
-      required String syncId,
-      required String direction,
-      required String deviceId,
-      required String metadata,
-      Value<String?> operations,
-      Value<int> checksumMatched,
-      Value<String> status,
-      required String createdAt,
-      Value<String?> completedAt,
-    });
-typedef $$SyncLogTableUpdateCompanionBuilder =
-    SyncLogCompanion Function({
-      Value<int> id,
-      Value<String> syncId,
-      Value<String> direction,
-      Value<String> deviceId,
-      Value<String> metadata,
-      Value<String?> operations,
-      Value<int> checksumMatched,
-      Value<String> status,
-      Value<String> createdAt,
-      Value<String?> completedAt,
-    });
+typedef $$SyncLogTableCreateCompanionBuilder = SyncLogCompanion Function({
+  Value<int> id,
+  required String syncId,
+  required String direction,
+  required String deviceId,
+  required String metadata,
+  Value<String?> operations,
+  Value<int> checksumMatched,
+  Value<String> status,
+  required String createdAt,
+  Value<String?> completedAt,
+});
+typedef $$SyncLogTableUpdateCompanionBuilder = SyncLogCompanion Function({
+  Value<int> id,
+  Value<String> syncId,
+  Value<String> direction,
+  Value<String> deviceId,
+  Value<String> metadata,
+  Value<String?> operations,
+  Value<int> checksumMatched,
+  Value<String> status,
+  Value<String> createdAt,
+  Value<String?> completedAt,
+});
 
 final class $$SyncLogTableReferences
     extends BaseReferences<_$AppDatabase, $SyncLogTable, SyncLogData> {
@@ -61169,17 +61122,15 @@ class $$SyncConflictsTableTableManager
                     >
                   >(state) {
                     if (logId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.logId,
-                                referencedTable: $$SyncConflictsTableReferences
-                                    ._logIdTable(db),
-                                referencedColumn: $$SyncConflictsTableReferences
-                                    ._logIdTable(db)
-                                    .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.logId,
+                        referencedTable: $$SyncConflictsTableReferences
+                            ._logIdTable(db),
+                        referencedColumn: $$SyncConflictsTableReferences
+                            ._logIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -62914,34 +62865,30 @@ class $$BookingPriceAdjustmentsTableTableManager
                         >
                       >(state) {
                         if (bookingLocalUuid) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.bookingLocalUuid,
-                                    referencedTable:
-                                        $$BookingPriceAdjustmentsTableReferences
-                                            ._bookingLocalUuidTable(db),
-                                    referencedColumn:
-                                        $$BookingPriceAdjustmentsTableReferences
-                                            ._bookingLocalUuidTable(db)
-                                            .localUuid,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.bookingLocalUuid,
+                            referencedTable:
+                                $$BookingPriceAdjustmentsTableReferences
+                                    ._bookingLocalUuidTable(db),
+                            referencedColumn:
+                                $$BookingPriceAdjustmentsTableReferences
+                                    ._bookingLocalUuidTable(db)
+                                    .localUuid,
+                          ) as T;
                         }
                         if (bookingLocalId) {
-                          state =
-                              state.withJoin(
-                                    currentTable: table,
-                                    currentColumn: table.bookingLocalId,
-                                    referencedTable:
-                                        $$BookingPriceAdjustmentsTableReferences
-                                            ._bookingLocalIdTable(db),
-                                    referencedColumn:
-                                        $$BookingPriceAdjustmentsTableReferences
-                                            ._bookingLocalIdTable(db)
-                                            .id,
-                                  )
-                                  as T;
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.bookingLocalId,
+                            referencedTable:
+                                $$BookingPriceAdjustmentsTableReferences
+                                    ._bookingLocalIdTable(db),
+                            referencedColumn:
+                                $$BookingPriceAdjustmentsTableReferences
+                                    ._bookingLocalIdTable(db)
+                                    .id,
+                          ) as T;
                         }
 
                         return state;
@@ -62969,76 +62916,74 @@ typedef $$BookingPriceAdjustmentsTableProcessedTableManager =
       BookingPriceAdjustment,
       PrefetchHooks Function({bool bookingLocalUuid, bool bookingLocalId})
     >;
-typedef $$AuditLogsTableCreateCompanionBuilder =
-    AuditLogsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String operationType,
-      required String entityType,
-      required String entityUuid,
-      Value<int?> entityId,
-      Value<String?> previousState,
-      Value<String?> newState,
-      Value<String?> changedFields,
-      required String performedBy,
-      Value<String?> ipAddress,
-      required String hotelDayKey,
-      required int timestamp,
-      required String timestampIso,
-      Value<bool> isFinancial,
-      Value<int?> amountImpact,
-    });
-typedef $$AuditLogsTableUpdateCompanionBuilder =
-    AuditLogsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> operationType,
-      Value<String> entityType,
-      Value<String> entityUuid,
-      Value<int?> entityId,
-      Value<String?> previousState,
-      Value<String?> newState,
-      Value<String?> changedFields,
-      Value<String> performedBy,
-      Value<String?> ipAddress,
-      Value<String> hotelDayKey,
-      Value<int> timestamp,
-      Value<String> timestampIso,
-      Value<bool> isFinancial,
-      Value<int?> amountImpact,
-    });
+typedef $$AuditLogsTableCreateCompanionBuilder = AuditLogsCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String operationType,
+  required String entityType,
+  required String entityUuid,
+  Value<int?> entityId,
+  Value<String?> previousState,
+  Value<String?> newState,
+  Value<String?> changedFields,
+  required String performedBy,
+  Value<String?> ipAddress,
+  required String hotelDayKey,
+  required int timestamp,
+  required String timestampIso,
+  Value<bool> isFinancial,
+  Value<int?> amountImpact,
+});
+typedef $$AuditLogsTableUpdateCompanionBuilder = AuditLogsCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> operationType,
+  Value<String> entityType,
+  Value<String> entityUuid,
+  Value<int?> entityId,
+  Value<String?> previousState,
+  Value<String?> newState,
+  Value<String?> changedFields,
+  Value<String> performedBy,
+  Value<String?> ipAddress,
+  Value<String> hotelDayKey,
+  Value<int> timestamp,
+  Value<String> timestampIso,
+  Value<bool> isFinancial,
+  Value<int?> amountImpact,
+});
 
 class $$AuditLogsTableFilterComposer
     extends Composer<_$AppDatabase, $AuditLogsTable> {
@@ -64455,68 +64400,66 @@ typedef $$PaymentVoidsTableProcessedTableManager =
       PaymentVoid,
       PrefetchHooks Function()
     >;
-typedef $$GuestInfosTableCreateCompanionBuilder =
-    GuestInfosCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String roomNumber,
-      required String guestName,
-      required String nationality,
-      required String idNumber,
-      Value<String> idType,
-      Value<String?> issueDate,
-      Value<String?> issuePlace,
-      Value<String?> governorate,
-      Value<String?> notes,
-      Value<String?> guestPhone,
-    });
-typedef $$GuestInfosTableUpdateCompanionBuilder =
-    GuestInfosCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> roomNumber,
-      Value<String> guestName,
-      Value<String> nationality,
-      Value<String> idNumber,
-      Value<String> idType,
-      Value<String?> issueDate,
-      Value<String?> issuePlace,
-      Value<String?> governorate,
-      Value<String?> notes,
-      Value<String?> guestPhone,
-    });
+typedef $$GuestInfosTableCreateCompanionBuilder = GuestInfosCompanion Function({
+  required String localUuid,
+  Value<int?> serverId,
+  required int createdAt,
+  required int updatedAt,
+  Value<int?> deletedAt,
+  required int lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  required String roomNumber,
+  required String guestName,
+  required String nationality,
+  required String idNumber,
+  Value<String> idType,
+  Value<String?> issueDate,
+  Value<String?> issuePlace,
+  Value<String?> governorate,
+  Value<String?> notes,
+  Value<String?> guestPhone,
+});
+typedef $$GuestInfosTableUpdateCompanionBuilder = GuestInfosCompanion Function({
+  Value<String> localUuid,
+  Value<int?> serverId,
+  Value<int> createdAt,
+  Value<int> updatedAt,
+  Value<int?> deletedAt,
+  Value<int> lastModified,
+  Value<String?> createdAtIso,
+  Value<String?> updatedAtIso,
+  Value<String?> deletedAtIso,
+  Value<int> createdAtEpoch,
+  Value<int> lastModifiedEpoch,
+  Value<int> version,
+  Value<String> origin,
+  Value<String> vectorClock,
+  Value<String> deviceId,
+  Value<int> syncTimestamp,
+  Value<String?> idempotencyKey,
+  Value<int> id,
+  Value<String> roomNumber,
+  Value<String> guestName,
+  Value<String> nationality,
+  Value<String> idNumber,
+  Value<String> idType,
+  Value<String?> issueDate,
+  Value<String?> issuePlace,
+  Value<String?> governorate,
+  Value<String?> notes,
+  Value<String?> guestPhone,
+});
 
 class $$GuestInfosTableFilterComposer
     extends Composer<_$AppDatabase, $GuestInfosTable> {
@@ -65886,19 +65829,15 @@ class $$SalaryWithdrawalsTableTableManager
                     >
                   >(state) {
                     if (employeeId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.employeeId,
-                                referencedTable:
-                                    $$SalaryWithdrawalsTableReferences
-                                        ._employeeIdTable(db),
-                                referencedColumn:
-                                    $$SalaryWithdrawalsTableReferences
-                                        ._employeeIdTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.employeeId,
+                        referencedTable: $$SalaryWithdrawalsTableReferences
+                            ._employeeIdTable(db),
+                        referencedColumn: $$SalaryWithdrawalsTableReferences
+                            ._employeeIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -66763,19 +66702,15 @@ class $$SalaryCarryOverLogsTableTableManager
                     >
                   >(state) {
                     if (employeeId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.employeeId,
-                                referencedTable:
-                                    $$SalaryCarryOverLogsTableReferences
-                                        ._employeeIdTable(db),
-                                referencedColumn:
-                                    $$SalaryCarryOverLogsTableReferences
-                                        ._employeeIdTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.employeeId,
+                        referencedTable: $$SalaryCarryOverLogsTableReferences
+                            ._employeeIdTable(db),
+                        referencedColumn: $$SalaryCarryOverLogsTableReferences
+                            ._employeeIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;
@@ -68213,19 +68148,15 @@ class $$InventoryTransactionsTableTableManager
                     >
                   >(state) {
                     if (itemId) {
-                      state =
-                          state.withJoin(
-                                currentTable: table,
-                                currentColumn: table.itemId,
-                                referencedTable:
-                                    $$InventoryTransactionsTableReferences
-                                        ._itemIdTable(db),
-                                referencedColumn:
-                                    $$InventoryTransactionsTableReferences
-                                        ._itemIdTable(db)
-                                        .id,
-                              )
-                              as T;
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.itemId,
+                        referencedTable: $$InventoryTransactionsTableReferences
+                            ._itemIdTable(db),
+                        referencedColumn: $$InventoryTransactionsTableReferences
+                            ._itemIdTable(db)
+                            .id,
+                      ) as T;
                     }
 
                     return state;

@@ -40,13 +40,13 @@ class JsonIsolate {
     return Isolate.run(() => jsonEncode(value));
   }
 
-  /// Decodes a JSON string as Map<String, dynamic>.
+  /// Decodes a JSON string as `Map<String, dynamic>`.
   static Future<Map<String, dynamic>> decodeAsMap(String jsonString) async {
     final result = await decode(jsonString);
     return Map<String, dynamic>.from(result as Map);
   }
 
-  /// Decodes a JSON string as List<dynamic>.
+  /// Decodes a JSON string as `List<dynamic>`.
   static Future<List<dynamic>> decodeAsList(String jsonString) async {
     final result = await decode(jsonString);
     return List<dynamic>.from(result as List);

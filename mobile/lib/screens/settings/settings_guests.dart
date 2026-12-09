@@ -1,7 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -697,9 +697,8 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
     if ((result ?? false) && mounted) {
       ref.invalidate(activeBookingsForGuestsProvider);
       ref.invalidate(bookingsListProvider);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الحجز')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الحجز')));
     }
   }
 
@@ -1217,9 +1216,8 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
       MaterialPageRoute<bool>(builder: (_) => GuestEditScreen(guest: guest)),
     );
     if ((result ?? false) && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الضيف')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تم تحديث بيانات الضيف')));
     }
   }
 

@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'appwrite_config.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// مُحسِّن أداء المزامنة
@@ -79,7 +81,7 @@ class SyncPerformanceOptimizer {
     }
   }
 
-  /// إصلاح المشكلة الثالثة: تحديث دالة _updateConnectivityStatus للتعامل مع List<ConnectivityResult>
+  /// إصلاح المشكلة الثالثة: تحديث دالة _updateConnectivityStatus للتعامل مع `List<ConnectivityResult>`
   void _updateConnectivityStatus(List<ConnectivityResult> results) {
     final wasOnWiFi = _isOnWiFi;
 

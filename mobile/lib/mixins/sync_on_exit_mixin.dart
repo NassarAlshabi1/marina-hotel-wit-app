@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import '../services/screen_sync_controller.dart';
 
 mixin SyncOnExitMixin<T extends StatefulWidget> on State<T> {

@@ -1,8 +1,9 @@
 // lib/screens/settings/remote_config_settings_screen.dart
 // شاشة عرض وإدارة Firebase Remote Config
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../components/app_scaffold.dart';
 import '../../providers/remote_config_provider.dart';
 

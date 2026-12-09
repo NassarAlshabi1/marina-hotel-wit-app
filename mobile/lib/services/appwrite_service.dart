@@ -13,6 +13,7 @@ import 'appwrite_logger.dart';
 import 'appwrite_network_helper.dart';
 import 'appwrite_sync_utils.dart';
 import 'secondary_appwrite_config.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// خدمة Appwrite الأساسية - CRUD Operations
@@ -1119,8 +1120,7 @@ class AppwriteService {
         SecondaryAppwriteConfig.isEnabled &&
         SecondaryAppwriteConfig.isConfigured) {
       dlog(
-        () =>
-            '🔄 [Failover] Manual failover active — reading page from Secondary',
+        () => '🔄 [Failover] Manual failover active — reading page from Secondary',
       );
       return _listPageFromSecondary(collectionId, queries);
     }

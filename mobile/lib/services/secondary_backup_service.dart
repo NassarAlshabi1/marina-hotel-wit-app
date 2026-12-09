@@ -116,7 +116,7 @@ class BackupProgress {
 /// خدمة النسخة الشاملة في الخلفية
 ///
 /// تعمل بشكل مستقل عن دورة حياة الـ Widget.
-/// تستخدم Stream<BackupProgress> لإرسال التحديثات.
+/// تستخدم `Stream<BackupProgress>` لإرسال التحديثات.
 /// يمكن الاشتراك من أي شاشة والغاء الاشتراك عند التنقل.
 class SecondaryBackupService {
   factory SecondaryBackupService() => _instance ??= SecondaryBackupService._();

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -37,9 +37,8 @@ class ErrorCenterScreen extends ConsumerWidget {
             DebugLogs.clear();
             ref.read(appwriteLoggerProvider).clearLogs();
             ref.read(googleDriveLoggerProvider).clearLogs();
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('تم مسح السجلات.')));
+            ScaffoldMessenger.of(context)
+                .showSnackBar(const SnackBar(content: Text('تم مسح السجلات.')));
           },
         ),
       ],

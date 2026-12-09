@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../screens/bookings/bookings_list.dart';
 import '../screens/dashboard_screen.dart';

@@ -1403,14 +1403,12 @@ class AppwriteSyncManager {
               context: {
                 'recordsPushed': '$recordsPushed',
                 'recordsPulled': '$recordsPulled',
-                // ignore: dead_null_aware_expression
-                'errorMessage': errorMessage ?? '',
+                'errorMessage': errorMessage,
               },
             );
             await WhatsAppNotificationService.instance.notifySyncError(
               operation: 'sync',
-              // ignore: dead_null_aware_expression
-              error: errorMessage ?? e.toString(),
+              error: errorMessage,
               recordsPushed: recordsPushed,
               recordsPulled: recordsPulled,
             );
@@ -2967,9 +2965,8 @@ class AppwriteSyncManager {
           break;
         }
         try {
-          final success = await _processOutboxEntry(
-            entry,
-          ).timeout(entryTimeout);
+          final success = await _processOutboxEntry(entry)
+              .timeout(entryTimeout);
           if (success) {
             // ✅ Dual-delivery: نضع علامة "مُسلّم للرئيسي" بدلاً من الحذف.
             // السجل يُحذف تلقائياً فقط إذا كان مُسلّماً للثانوي أيضاً.
@@ -5198,7 +5195,8 @@ class AppwriteSyncManager {
           return d?.deletedAt;
         case 'inventory_items':
         case 'inventory_transactions':
-          return _getLocalInventoryDeletedAt(entity, localUuid);
+          // ننتظر صراحةً ليُلتقط أي فشل بواسطة catch ويُعاد null بأمان.
+          return await _getLocalInventoryDeletedAt(entity, localUuid);
         default:
           return null;
       }

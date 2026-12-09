@@ -7,6 +7,7 @@ import 'auto_backup_manager.dart';
 import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class PriceAdjustmentService {
@@ -140,9 +141,8 @@ class PriceAdjustmentService {
       // التخفيضات (legacy + booking_price_adjustments) بشكل صحيح
       // وتُحدّث جميع حقول booking_nights (baseRate, adjustment, finalRate, ...)
       try {
-        await BookingDerivedFieldsService(
-          db,
-        ).refreshForBookingId(booking.id, forceRebuild: true);
+        await BookingDerivedFieldsService(db)
+            .refreshForBookingId(booking.id, forceRebuild: true);
       } catch (e) {
         dlog(() => '⚠️ خطأ في إعادة حساب حجز ${booking.id}: $e');
       }

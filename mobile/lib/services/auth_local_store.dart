@@ -190,7 +190,7 @@ class AuthLocalStore {
   }
 
   /// سحب المستخدمين من Appwrite Cloud (app_users collection)
-  /// يعيد Map<username, account_data> أو فارغ عند الفشل
+  /// يعيد `Map<username, account_data>` أو فارغ عند الفشل
   Future<Map<String, Map<String, dynamic>>> loadCloudAccounts({
     bool includeInactive = false,
   }) async {

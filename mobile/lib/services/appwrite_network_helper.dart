@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math';
+
 import 'package:appwrite/appwrite.dart';
 import 'package:flutter/foundation.dart';
+
 import 'appwrite_config.dart';
 import 'appwrite_logger.dart';
 

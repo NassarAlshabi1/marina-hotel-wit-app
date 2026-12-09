@@ -1,7 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -711,9 +711,8 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                     ),
                   );
                 } catch (e) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('خطأ: $e')));
                 }
               },
               child: Text(employee == null ? 'إضافة' : 'تحديث'),
@@ -868,9 +867,8 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                               terminationDate ??
                               HotelTimeEngine.getHotelDay(DateTime.now()),
                           firstDate: DateTime(2000),
-                          lastDate: HotelTimeEngine.getHotelDay(
-                            DateTime.now(),
-                          ).add(const Duration(days: 365)),
+                          lastDate: HotelTimeEngine.getHotelDay(DateTime.now())
+                              .add(const Duration(days: 365)),
                         );
                         if (picked != null) {
                           setDialogState(() => terminationDate = picked);
@@ -1181,9 +1179,8 @@ class SettingsEmployeesScreen extends ConsumerWidget {
         Navigator.pop(context);
       }
       if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('خطأ: $e')));
       }
     }
   }
@@ -1745,9 +1742,8 @@ class SettingsEmployeesScreen extends ConsumerWidget {
       );
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('خطأ: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('خطأ: $e')));
     }
   }
 }

@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -890,8 +890,7 @@ class _AppwriteSettingsScreenState
               icon: Icons.cloud_upload,
               color: Colors.blue,
               title: 'رفع البيانات إلى Appwrite',
-              subtitle:
-                  'يرفع جميع سجلات الأعمال المحلية المتزامنة إلى Appwrite Cloud',
+              subtitle: 'يرفع جميع سجلات الأعمال المحلية المتزامنة إلى Appwrite Cloud',
               details: const [
                 'يشمل الحجوزات والضيوف والمخزون والرواتب والسجلات المرتبطة',
                 'يستخدم معرّف السجل المحلي لتحديثه أو إنشائه دون تكرار',
@@ -1262,9 +1261,8 @@ class _AppwriteSettingsScreenState
       ref.read(ap.appwriteLoggerProvider).clearLogs();
       ref.invalidate(ap.logStatsProvider);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('تم مسح السجلات')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تم مسح السجلات')));
       }
     }
   }
@@ -1734,9 +1732,7 @@ class _AppwriteSettingsScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              pulledChanges
-                  ? 'تم سحب التغييرات من السحابة بنجاح'
-                  : 'اكتمل الفحص دون تغييرات مطبقة؛ قد لا توجد تغييرات جديدة أو توجد تغييرات محلية غير مرفوعة',
+              pulledChanges ? 'تم سحب التغييرات من السحابة بنجاح' : 'اكتمل الفحص دون تغييرات مطبقة؛ قد لا توجد تغييرات جديدة أو توجد تغييرات محلية غير مرفوعة',
             ),
             backgroundColor: pulledChanges ? Colors.green : Colors.orange,
           ),
@@ -1828,9 +1824,8 @@ class _AppwriteSettingsScreenState
 
   Future<void> _testSync() async {
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('اختبار المزامنة...')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('اختبار المزامنة...')));
     }
     await _syncNow();
   }

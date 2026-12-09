@@ -56,8 +56,9 @@ const Map<String, String> kExportableCollections = {
 };
 
 /// دالة سحب كل مستندات مجموعة واحدة — نقطة الحقن للاختبارات.
-typedef CollectionFetcher =
-    Future<List<models.Document>> Function(String collectionId);
+typedef CollectionFetcher = Future<List<models.Document>> Function(
+  String collectionId,
+);
 
 /// حالة تقدم التصدير: كم جدولاً اكتمل من الإجمالي، وما اسم الجدول الجاري.
 class XlsxExportProgress {
@@ -108,8 +109,7 @@ class ExportTable {
 /// خدمة تصدير قاعدة بيانات Appwrite إلى XLSX — قراءة فقط من السحابة.
 class AppwriteXlsxExportService {
   /// إنشاء الخدمة بدالة سحب مخصصة (يسمح بحقن بديل في الاختبارات).
-  AppwriteXlsxExportService({required CollectionFetcher fetcher})
-    : _fetcher = fetcher;
+  AppwriteXlsxExportService({required this._fetcher});
 
   final CollectionFetcher _fetcher;
 

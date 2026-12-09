@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:drift/drift.dart';
+
 import '../local_db.dart';
 
 part 'sync_log_dao.g.dart';

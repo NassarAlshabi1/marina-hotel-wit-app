@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -330,9 +330,8 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     // ترتيب تنازلي حسب التاريخ
     todayPayments.sort((a, b) {
       try {
-        return DateTime.parse(
-          b.paymentDate,
-        ).compareTo(DateTime.parse(a.paymentDate));
+        return DateTime.parse(b.paymentDate)
+            .compareTo(DateTime.parse(a.paymentDate));
       } catch (_) {
         return 0;
       }

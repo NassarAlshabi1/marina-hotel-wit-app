@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -220,7 +220,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                       vertical: 12,
                     ),
                     itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
                     itemBuilder: (context, index) {
                       final booking = filtered[index];
                       final room = roomsMap[booking.roomNumber];
@@ -439,9 +439,8 @@ class _CompactBookingCard extends StatelessWidget {
 Widget _buildHeaderRow(BuildContext context) {
   return Container(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-    color: Theme.of(
-      context,
-    ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+    color: Theme.of(context).colorScheme.surfaceContainerHighest
+        .withValues(alpha: 0.5),
     child: const Row(
       children: [
         SizedBox(width: 40, child: Text('#', textAlign: TextAlign.center)),

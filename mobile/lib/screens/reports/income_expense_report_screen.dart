@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -27,6 +27,7 @@ import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
 import '../../widgets/report_date_filter.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class IncomeExpenseReportScreen extends ConsumerStatefulWidget {
@@ -594,9 +595,9 @@ class _IncomeExpenseReportScreenState
         });
       }
       allEntries.sort(
-        (a, b) => DateTime.parse(
-          a['date'] as String,
-        ).compareTo(DateTime.parse(b['date'] as String)),
+        (a, b) =>
+            DateTime.parse(a['date'] as String)
+                .compareTo(DateTime.parse(b['date'] as String)),
       );
 
       for (final entry in allEntries) {
@@ -677,14 +678,12 @@ class _IncomeExpenseReportScreenState
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.primary.withValues(alpha: 0.06),
+                  color: Theme.of(context).colorScheme.primary
+                      .withValues(alpha: 0.06),
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.primary.withValues(alpha: 0.2),
+                    color: Theme.of(context).colorScheme.primary
+                        .withValues(alpha: 0.2),
                   ),
                 ),
                 child: Column(
@@ -857,9 +856,8 @@ class _IncomeExpenseReportScreenState
                       Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.12),
+                          color: Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.12),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Icon(

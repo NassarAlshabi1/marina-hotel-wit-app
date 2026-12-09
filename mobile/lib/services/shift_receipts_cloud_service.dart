@@ -19,17 +19,15 @@ import 'appwrite_service.dart';
 import 'repositories/payments_repository.dart';
 
 /// دالة سحب مستندات من مجموعة Appwrite — نقطة الحقن للاختبارات.
-typedef PaymentDocsFetcher =
-    Future<List<models.Document>> Function(
-      String collectionId,
-      List<String> queries,
-    );
+typedef PaymentDocsFetcher = Future<List<models.Document>> Function(
+  String collectionId,
+  List<String> queries,
+);
 
 /// خدمة تجميع استلامات النوبات من السحابة — قراءة فقط.
 class ShiftReceiptsCloudService {
   /// إنشاء الخدمة بدالة سحب مخصصة (يسمح بحقن بديل في الاختبارات).
-  ShiftReceiptsCloudService({required PaymentDocsFetcher fetcher})
-    : _fetcher = fetcher;
+  ShiftReceiptsCloudService({required this._fetcher});
 
   final PaymentDocsFetcher _fetcher;
 
@@ -117,9 +115,8 @@ class ShiftReceiptsCloudService {
       }
 
       final userId =
-          _asNum(
-            _value(data, 'receivedByUserId', 'received_by_user_id'),
-          )?.toInt() ??
+          _asNum(_value(data, 'receivedByUserId', 'received_by_user_id'))
+              ?.toInt() ??
           0;
       final amount = _asNum(_value(data, 'amount', 'amount'))?.toDouble() ?? 0;
 

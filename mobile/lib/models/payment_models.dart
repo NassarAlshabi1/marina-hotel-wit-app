@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart' hide PdfColors;
 import 'package:pdf/widgets.dart' as pw;
@@ -693,7 +693,7 @@ class Invoice {
   static const _cRed = PdfColor(0.78, 0.20, 0.20); // أحمر
   static const _cGold = PdfColor(0.75, 0.58, 0.10); // ذهبي
 
-  /// ✅ يُرجع قائمة Widget بدلاً من Column واحد — لأن MultiPage.build يتطلب List<Widget>
+  /// ✅ يُرجع قائمة Widget بدلاً من Column واحد — لأن MultiPage.build يتطلب `List<Widget>`
   /// هذا يسمح للمحتوى بالتدفق عبر الصفحات بذكاء (جدول الدفعات الطويل يلتف لصفحة جديدة)
   List<pw.Widget> _buildInvoiceContent(
     ArabicPdfFonts fonts,

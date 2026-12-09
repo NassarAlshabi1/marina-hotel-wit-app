@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -456,9 +456,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
     } catch (e) {
       if (!mounted) {
         return;

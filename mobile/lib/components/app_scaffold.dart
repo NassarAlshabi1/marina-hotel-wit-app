@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/repository_providers.dart';
@@ -148,7 +148,7 @@ class AppScaffold extends ConsumerWidget {
               ),
             ),
             const SyncActionButton(),
-            if (actions != null) ...actions!,
+            ...?actions,
           ],
         ),
         body: SafeArea(

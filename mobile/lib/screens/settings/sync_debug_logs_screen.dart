@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -67,16 +67,14 @@ class _SyncDebugLogsScreenState extends ConsumerState<SyncDebugLogsScreen> {
       return;
     }
     Clipboard.setData(ClipboardData(text: text));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('تم نسخ جميع السجلات.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم نسخ جميع السجلات.')));
   }
 
   void _copyEntry(String entry) {
     Clipboard.setData(ClipboardData(text: entry));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('تم نسخ السطر.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم نسخ السطر.')));
   }
 
   @override

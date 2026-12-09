@@ -1,5 +1,6 @@
 import 'package:appwrite/appwrite.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+
 import 'appwrite_logger.dart';
 
 class AppwriteError {

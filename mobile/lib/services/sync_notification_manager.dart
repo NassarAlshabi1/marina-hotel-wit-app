@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -49,7 +50,7 @@ class SyncNotificationManager {
       const initSettings = InitializationSettings(android: androidSettings);
 
       await _localNotifications.initialize(
-        initSettings,
+        settings: initSettings,
         onDidReceiveNotificationResponse: (details) {
           // يمكن إضافة توجيه عند الضغط على الإشعار هنا.
         },
@@ -100,7 +101,13 @@ class SyncNotificationManager {
     // نستخدم رقم عشوائي أو ثابت للـ ID
     final id = DateTime.now().millisecondsSinceEpoch % 100000;
 
-    await _localNotifications.show(id, title, body, details, payload: payload);
+    await _localNotifications.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: details,
+      payload: payload,
+    );
   }
 
   /// إشعار نجاح المزامنة

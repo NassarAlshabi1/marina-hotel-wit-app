@@ -1,7 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -19,7 +19,9 @@ import '../../services/salary_expense_classifier.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/status_utils.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
 import '../../utils/english_digits_input_formatter.dart';
 
 class ExpensesListScreen extends ConsumerStatefulWidget {
@@ -1412,9 +1414,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
               ? savedHotelDayKey
               : currentToKey;
           _fromDate = DateTime.parse('${minKey}T14:00:00');
-          _toDate = DateTime.parse(
-            '${maxKey}T13:59:59',
-          ).add(const Duration(days: 1));
+          _toDate = DateTime.parse('${maxKey}T13:59:59')
+              .add(const Duration(days: 1));
         }
 
         if (mounted) {

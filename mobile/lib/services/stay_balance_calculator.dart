@@ -405,7 +405,7 @@ class StayBalanceCalculator {
   }
 
   /// ─── بناء خريطة التعديلات لكل ليلة ───
-  /// يحوّل قائمة التعديلات إلى Map<dateString, adjustmentAmount>
+  /// يحوّل قائمة التعديلات إلى `Map<dateString, adjustmentAmount>`
   /// بحيث يمكن البlookup بسرعة أثناء المحاكاة اليومية
   ///
   /// يدعم وضعين:

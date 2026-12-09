@@ -11,6 +11,7 @@ import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 part 'outbox_dao.g.dart';

@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../components/app_scaffold.dart';
 import '../../providers/backup_provider.dart';
 import '../../services/google_drive_backup_service.dart';
@@ -161,9 +162,8 @@ class _GoogleDriveBackupContentState
                 const SizedBox(width: 12),
                 Text(
                   'Google Drive',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -257,9 +257,8 @@ class _GoogleDriveBackupContentState
                 const SizedBox(width: 12),
                 Text(
                   'معلومات النظام',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -311,9 +310,8 @@ class _GoogleDriveBackupContentState
                 const SizedBox(width: 12),
                 Text(
                   'إنشاء نسخة احتياطية',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -455,9 +453,8 @@ class _GoogleDriveBackupContentState
                 const SizedBox(width: 12),
                 Text(
                   'استعادة النسخ الاحتياطية',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -645,9 +642,8 @@ class _GoogleDriveBackupContentState
       // مسار SQLite يستبدل ملف القاعدة مباشرة، لذلك يحتاج إلى نفس
       // post-restore fix الموجود في مسار JSON لإعادة ربط العلاقات وتحديث
       // القيم المشتقة بعد إعادة فتح DatabaseManager.
-      final fixReport = await RestoreFixService(
-        DatabaseManager.instance,
-      ).runAutoFixAfterRestore();
+      final fixReport = await RestoreFixService(DatabaseManager.instance)
+          .runAutoFixAfterRestore();
       if (!fixReport.success) {
         dlog(
           () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',
@@ -693,9 +689,8 @@ class _GoogleDriveBackupContentState
                 Expanded(
                   child: Text(
                     'النسخ الاحتياطي التلقائي',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                 ),
                 Container(
@@ -797,9 +792,8 @@ class _GoogleDriveBackupContentState
                 const SizedBox(width: 12),
                 Text(
                   'النسخ التلقائي',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),

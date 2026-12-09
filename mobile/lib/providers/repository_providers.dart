@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -625,7 +626,7 @@ AppDatabase getDatabase() => DatabaseManager.instance;
 // بعد الإصلاح: كل stream يُدار عبر Riverpod provider مستقل. الشاشة تستخدم
 // ref.watch لقراءة AsyncValue لكل provider بشكل مسطح (flat) — لا تداخل.
 
-/// بيانات الحجز المباشرة (بديل StreamBuilder<Booking?>).
+/// بيانات الحجز المباشرة (بديل `StreamBuilder<Booking?>`).
 final liveBookingProvider = StreamProvider.autoDispose.family<Booking?, int>((
   ref,
   bookingId,
@@ -634,14 +635,14 @@ final liveBookingProvider = StreamProvider.autoDispose.family<Booking?, int>((
   return repo.watchOne(bookingId);
 });
 
-/// بيانات الغرفة بالرقم (بديل StreamBuilder<Room?>).
+/// بيانات الغرفة بالرقم (بديل `StreamBuilder<Room?>`).
 final liveRoomByNumberProvider = StreamProvider.autoDispose
     .family<Room?, String>((ref, roomNumber) {
       final repo = ref.watch(roomsRepoProvider);
       return repo.watchByNumber(roomNumber);
     });
 
-/// تعديلات الأسعار النشطة لحجز محدد (بديل StreamBuilder<List<BookingPriceAdjustment>>).
+/// تعديلات الأسعار النشطة لحجز محدد (بديل `StreamBuilder<List<BookingPriceAdjustment>>`).
 final bookingPriceAdjustmentsProvider = StreamProvider.autoDispose
     .family<List<BookingPriceAdjustment>, int>((ref, bookingId) {
       final db = ref.watch(databaseProvider);
@@ -652,7 +653,7 @@ final bookingPriceAdjustmentsProvider = StreamProvider.autoDispose
           .watch();
     });
 
-/// ليالي الحجز (بديل StreamBuilder<List<BookingNight>>).
+/// ليالي الحجز (بديل `StreamBuilder<List<BookingNight>>`).
 final bookingNightsProvider = StreamProvider.autoDispose
     .family<List<BookingNight>, int>((ref, bookingId) {
       final db = ref.watch(databaseProvider);
@@ -662,7 +663,7 @@ final bookingNightsProvider = StreamProvider.autoDispose
           .watch();
     });
 
-/// مدفوعات الحجز (بديل StreamBuilder<List<Payment>>).
+/// مدفوعات الحجز (بديل `StreamBuilder<List<Payment>>`).
 /// ملاحظة: bookingPaymentsProvider موجود بالفعل (line 220) لكنه يستخدم
 /// debounceStream. هذا الـ provider بديل مباشر بدون debounce.
 final bookingPaymentsDirectProvider = StreamProvider.autoDispose

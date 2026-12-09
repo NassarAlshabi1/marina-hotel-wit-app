@@ -8,6 +8,7 @@ import 'appwrite_sync_manager.dart';
 import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// خدمة إلغاء الدفعات (Payment Void)
@@ -185,7 +186,7 @@ class PaymentVoidService {
             'voidedAt': nowEpoch,
             'voidedAtIso': nowIso,
             'hotelDayKey': hotelDayKey,
-            if (approvedBy != null) 'approvedBy': approvedBy,
+            'approvedBy': ?approvedBy,
           },
         );
 
@@ -208,9 +209,8 @@ class PaymentVoidService {
         // تبقى totalPaidCached/remainingBalanceCached تحسب الدفعة الملغاة
         // إلى أن يُTrigger تحديث لاحق. معاملة متداخلة (savepoint) آمنة.
         if (payment.bookingLocalId != null) {
-          await BookingDerivedFieldsService(
-            _db,
-          ).refreshForBookingId(payment.bookingLocalId!);
+          await BookingDerivedFieldsService(_db)
+              .refreshForBookingId(payment.bookingLocalId!);
         }
 
         dlog(() => '✅ PaymentVoid: تم إلغاء الدفعة $paymentUuid بنجاح');

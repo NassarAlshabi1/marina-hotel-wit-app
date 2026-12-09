@@ -106,9 +106,8 @@ class AuditLogsAdapter extends EntityAdapter<AuditLog, AuditLogsCompanion> {
         'timestampIso',
         src,
         altKey: 'timestamp_iso',
-        fallback: DateTime.fromMillisecondsSinceEpoch(
-          timestamp * 1000,
-        ).toIso8601String(),
+        fallback: DateTime.fromMillisecondsSinceEpoch(timestamp * 1000)
+            .toIso8601String(),
       ),
       isFinancial: _vBool(
         json,

@@ -2137,9 +2137,8 @@ class AppDatabase extends _$AppDatabase {
             createdTimestamp = now.millisecondsSinceEpoch;
           }
 
-          final isoDate = DateTime.fromMillisecondsSinceEpoch(
-            createdTimestamp,
-          ).toIso8601String();
+          final isoDate = DateTime.fromMillisecondsSinceEpoch(createdTimestamp)
+              .toIso8601String();
 
           await m.database.customInsert(
             'INSERT INTO shift_notes ('
@@ -3959,7 +3958,7 @@ class AppDatabase extends _$AppDatabase {
     };
   }
 
-  /// مساعد داخلي: تنفيذ SELECT على جدول وإرجاع صفوفه كـ List<Map<String, dynamic>>.
+  /// مساعد داخلي: تنفيذ SELECT على جدول وإرجاع صفوفه كـ `List<Map<String, dynamic>>`.
   /// يعزل منطق JSON serialization عن الاستعلام لتسهيل الصيانة والتحسين المستقبلي.
   Future<List<Map<String, dynamic>>> _tableToJson<T extends Table>(
     TableInfo<T, dynamic> table,

@@ -5,12 +5,11 @@ import '../utils/time.dart';
 import 'appwrite_logger.dart';
 import 'local_db.dart';
 
-typedef DocumentMapper<T extends d.Insertable> =
-    T? Function(
-      Map<String, dynamic> data,
-      String localUuid,
-      SyncFieldsHelper helper,
-    );
+typedef DocumentMapper<T extends d.Insertable> = T? Function(
+  Map<String, dynamic> data,
+  String localUuid,
+  SyncFieldsHelper helper,
+);
 
 typedef DocumentValidator = bool Function(Map<String, dynamic> data);
 

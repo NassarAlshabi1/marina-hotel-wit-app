@@ -30,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/app_logger.dart';
 import 'appwrite_config.dart';
 import 'appwrite_service.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// Topics المتاحة في Appwrite Messaging
@@ -155,7 +156,7 @@ class AppwriteMessagingService {
             'fcmToken': fcmToken,
             'status': 'active',
             'lastSeen': DateTime.now().toIso8601String(),
-            if (userId != null) 'userId': userId,
+            'userId': ?userId,
           },
         );
         dlog(() => '✅ Messaging device updated: $deviceId');
@@ -172,7 +173,7 @@ class AppwriteMessagingService {
               'status': 'active',
               'createdAt': DateTime.now().toIso8601String(),
               'lastSeen': DateTime.now().toIso8601String(),
-              if (userId != null) 'userId': userId,
+              'userId': ?userId,
             },
           );
           dlog(() => '✅ Messaging device created: $deviceId');
@@ -373,10 +374,10 @@ class AppwriteMessagingService {
       );
 
       await _localNotifications.show(
-        DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        title,
-        body,
-        details,
+        id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        title: title,
+        body: body,
+        notificationDetails: details,
         payload: jsonEncode(data),
       );
       dlog(() => '🔔 Messaging: local notification shown: $title');
@@ -420,7 +421,7 @@ class AppwriteMessagingService {
         android: androidSettings,
         iOS: iosSettings,
       );
-      await _localNotifications.initialize(settings);
+      await _localNotifications.initialize(settings: settings);
 
       if (Platform.isAndroid) {
         await _localNotifications

@@ -142,8 +142,7 @@ class GoogleDriveUnifiedSyncCoordinator {
   static const String _prefsLastPullKey = 'gd_unified_last_pull';
   static const String _prefsLastFullBackupKey = 'gd_unified_last_full_backup';
 
-  static const int _defaultDebounceSeconds =
-      1; // انتظار قصير جداً بعد الحفظ (ثانية واحدة فقط لتجميع العمليات المتعددة)
+  static const int _defaultDebounceSeconds = 1; // انتظار قصير جداً بعد الحفظ (ثانية واحدة فقط لتجميع العمليات المتعددة)
   static const int _maxDebounceSeconds =
       3; // الحد الأقصى للانتظار (غير مستخدم حالياً)
   static const int _defaultPullIntervalMinutes = 2;

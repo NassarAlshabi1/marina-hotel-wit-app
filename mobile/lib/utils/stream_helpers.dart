@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 // ✅ استخدمنا alias لتجنّب تعارض اسم الدالة signal<T>() مع الـ field/getter signal
 // في الـ class StreamToSignal. بدون alias، يُفسّر Dart `signal<T>(...)` كمرجع

@@ -18,10 +18,9 @@ import '../utils/status_utils.dart';
 @Deprecated('استخدم roomsListProvider (Riverpod) بدلاً من ذلك')
 class RealTimeRoomsProvider extends ChangeNotifier {
   RealTimeRoomsProvider({
-    required RoomRepository repository,
-    required AppwriteRealtimeService realtimeService,
-  }) : _repository = repository,
-       _realtimeService = realtimeService;
+    required this._repository,
+    required this._realtimeService,
+  });
   final RoomRepository _repository;
   // ignore: unused_field
   final AppwriteRealtimeService _realtimeService;

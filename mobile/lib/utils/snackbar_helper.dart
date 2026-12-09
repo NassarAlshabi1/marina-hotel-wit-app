@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// عرض رسائل قصيرة للمستخدم بطريقة موحّدة وآمنة.
 ///

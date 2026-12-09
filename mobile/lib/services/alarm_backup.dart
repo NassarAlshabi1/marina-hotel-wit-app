@@ -1,4 +1,5 @@
 import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
+
 import 'dart:io' show Platform;
 
 import 'package:flutter/widgets.dart';
@@ -9,6 +10,7 @@ import 'google_drive_backup_service.dart';
 import 'local_backup_service.dart';
 import 'telegram/telegram_config.dart';
 import 'telegram/telegram_report_service.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class AlarmBackup {
@@ -30,7 +32,7 @@ class AlarmBackup {
       '@mipmap/ic_launcher',
     );
     const initSettings = InitializationSettings(android: androidSettings);
-    await _notif.initialize(initSettings);
+    await _notif.initialize(settings: initSettings);
     dlog('✅ Alarm system initialized');
 
     // تفعيل النسخ المجدول تلقائياً عند التثبيت لأول مرة
@@ -151,10 +153,10 @@ class AlarmBackup {
     );
     const details = NotificationDetails(android: androidDetails);
     await _notif.show(
-      0,
-      '🔐 تسجيل الدخول لمزامنة Google Drive',
-      'يرجى فتح التطبيق لتسجيل الدخول وإكمال النسخة الاحتياطية',
-      details,
+      id: 0,
+      title: '🔐 تسجيل الدخول لمزامنة Google Drive',
+      body: 'يرجى فتح التطبيق لتسجيل الدخول وإكمال النسخة الاحتياطية',
+      notificationDetails: details,
     );
   }
 

@@ -363,7 +363,7 @@ class HotelDayKeyFixService {
               'withdrawalType': sw.withdrawalType,
               'description': sw.description,
               'lastModified': now,
-              if (empUuid != null) 'employeeUuid': empUuid,
+              'employeeUuid': ?empUuid,
             },
             'clientTs': now,
           });

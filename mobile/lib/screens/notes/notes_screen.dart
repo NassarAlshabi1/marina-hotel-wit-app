@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -8,6 +8,7 @@ import '../../mixins/sync_on_exit_mixin.dart';
 import '../../models/shift_note_adapter.dart';
 import '../../providers/repository_providers.dart';
 import '../../utils/performance_config.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// شاشة الملاحظات البسيطة

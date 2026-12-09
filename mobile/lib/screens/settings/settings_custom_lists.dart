@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -55,9 +55,9 @@ class _SettingsCustomListsScreenState
             child: TabBar(
               controller: _tabController,
               labelColor: Theme.of(context).colorScheme.primary,
-              unselectedLabelColor: Theme.of(
-                context,
-              ).colorScheme.onSurfaceVariant,
+              unselectedLabelColor: Theme.of(context)
+                  .colorScheme
+                  .onSurfaceVariant,
               indicatorColor: Theme.of(context).colorScheme.primary,
               tabs: _tabs
                   .map((t) => Tab(icon: Icon(t.icon, size: 20), text: t.label))

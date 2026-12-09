@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import '../data/sync_models.dart';
 import 'google_drive_sign_in_manager.dart';
 import 'sync_constants.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 const _kPrimarySnapshotName = 'sync_data.json.gz';
@@ -71,9 +72,9 @@ _SnapshotProcessOutput _processSnapshotInIsolate(_SnapshotProcessInput input) {
 
   final normalizedSnapshot = SyncSnapshot(
     metadata: normalizedMetadata,
-    tables:
-        SyncChecksum.normalize(input.tablesJson)
-            as Map<String, List<Map<String, dynamic>>>,
+    tables: SyncChecksum.normalize(
+      input.tablesJson,
+    ) as Map<String, List<Map<String, dynamic>>>,
   );
 
   final encoded = utf8.encode(jsonEncode(normalizedSnapshot.toJson()));
@@ -230,11 +231,9 @@ class _GoogleAuthClient extends http.BaseClient {
 /// خدمة التعامل مع Google Drive (appDataFolder) ورفع اللقطات المجزأة
 class GoogleDriveSyncService {
   GoogleDriveSyncService({
-    drive.DriveApi? driveApi,
-    int shardSizeBytes = _kDefaultShardBytes,
-  }) : _signInManager = GoogleDriveSignInManager.instance,
-       _driveApi = driveApi,
-       _shardSizeBytes = shardSizeBytes;
+    this._driveApi,
+    this._shardSizeBytes = _kDefaultShardBytes,
+  }) : _signInManager = GoogleDriveSignInManager.instance;
 
   final GoogleDriveSignInManager _signInManager;
   drive.DriveApi? _driveApi;
@@ -684,12 +683,10 @@ class GoogleDriveSyncService {
     drive.DriveApi api,
     String fileId,
   ) async {
-    final media =
-        await api.files.get(
-              fileId,
-              downloadOptions: drive.DownloadOptions.fullMedia,
-            )
-            as drive.Media;
+    final media = await api.files.get(
+      fileId,
+      downloadOptions: drive.DownloadOptions.fullMedia,
+    ) as drive.Media;
     final builder = BytesBuilder(copy: false);
     // ignore: prefer_foreach
     await for (final chunk in media.stream) {

@@ -16,6 +16,7 @@ import 'local_db.dart';
 import 'repositories/rooms_repository.dart';
 import 'sync_constants.dart';
 import 'sync_locks.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 enum SyncFileType { fullBackup, deltaSync }
@@ -267,9 +268,8 @@ class GoogleDriveDeltaSync {
       // إعادة حساب حالات الغرف بناءً على الحجوزات الفعلية
       if (appliedChanges > 0) {
         try {
-          await RoomsRepository(
-            _database!,
-          ).refreshAllRoomOccupancy(originIsServer: true);
+          await RoomsRepository(_database!)
+              .refreshAllRoomOccupancy(originIsServer: true);
           dlog('🔄 تم تحديث حالة إشغال الغرف بعد مزامنة Google Drive');
         } catch (e) {
           dlog(() => '⚠️ فشل تحديث حالة الإشغال: $e');
@@ -974,20 +974,17 @@ class GoogleDriveDeltaSync {
       'last_push_epoch': lastPush,
       'last_pull_epoch': lastPull,
       'last_push_time': lastPush > 0
-          ? DateTime.fromMillisecondsSinceEpoch(
-              lastPush * 1000,
-            ).toIso8601String()
+          ? DateTime.fromMillisecondsSinceEpoch(lastPush * 1000)
+                .toIso8601String()
           : null,
       'last_pull_time': lastPull > 0
-          ? DateTime.fromMillisecondsSinceEpoch(
-              lastPull * 1000,
-            ).toIso8601String()
+          ? DateTime.fromMillisecondsSinceEpoch(lastPull * 1000)
+                .toIso8601String()
           : null,
       'last_sync_epoch': lastActivity,
       'last_sync_time': lastActivity > 0
-          ? DateTime.fromMillisecondsSinceEpoch(
-              lastActivity * 1000,
-            ).toIso8601String()
+          ? DateTime.fromMillisecondsSinceEpoch(lastActivity * 1000)
+                .toIso8601String()
           : null,
       'signed_in': _driveService?.isSignedIn ?? false,
     };

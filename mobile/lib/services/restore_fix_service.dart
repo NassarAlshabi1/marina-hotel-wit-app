@@ -15,6 +15,7 @@ import 'daos/payments_dao.dart';
 import 'daos/rooms_dao.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// استثناء يُرمى عند فشل التحقق من صحة بيانات النسخة الاحتياطية
@@ -374,8 +375,7 @@ class RestoreFixService {
           fieldName: 'calculatedNights',
           oldValue: booking.calculatedNights.toString(),
           newValue: calculatedNights.toString(),
-          reason:
-              'إعادة حساب الليالي بناءً على تاريخ الدخول والخروج مع قاعدة 14:00',
+          reason: 'إعادة حساب الليالي بناءً على تاريخ الدخول والخروج مع قاعدة 14:00',
           fixType: 'nights_recalc',
         );
 

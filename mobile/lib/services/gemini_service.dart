@@ -11,6 +11,7 @@ import 'booking_derived_fields_service.dart';
 import 'local_db.dart';
 import 'repositories/payments_repository.dart';
 import 'price_adjustment_service.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 // ═══════════════════════════════════════════════════════════════
@@ -52,8 +53,7 @@ class AiBulkPriceAdjustCommand extends AiCommand {
     this.reason,
   });
   final String? roomType;
-  final String
-  mode; // 'percent_increase', 'percent_decrease', 'fixed_increase', 'fixed_decrease'
+  final String mode; // 'percent_increase', 'percent_decrease', 'fixed_increase', 'fixed_decrease'
   final double value;
   final String? reason;
 }
@@ -1546,8 +1546,7 @@ class GeminiService {
   Future<GeminiResponse> chat(String userMessage) async {
     if (!isAvailable) {
       return const GeminiResponse(
-        text:
-            'المساعد الذكي غير متاح. تأكد من تفعيل AI Logic في Firebase Console.',
+        text: 'المساعد الذكي غير متاح. تأكد من تفعيل AI Logic في Firebase Console.',
       );
     }
 
@@ -1881,9 +1880,8 @@ class GeminiService {
 
           // إعادة حساب الليالي عبر BookingDerivedFieldsService
           try {
-            await BookingDerivedFieldsService(
-              db,
-            ).refreshForBookingId(booking.id, forceRebuild: true);
+            await BookingDerivedFieldsService(db)
+                .refreshForBookingId(booking.id, forceRebuild: true);
           } catch (e) {
             dlog(() => '⚠️ خطأ في إعادة حساب الحجز: $e');
           }
@@ -2045,9 +2043,8 @@ class GeminiService {
 
           // إعادة حساب كاملة عبر BookingDerivedFieldsService
           try {
-            await BookingDerivedFieldsService(
-              db,
-            ).refreshForBookingId(activeBooking.id, forceRebuild: true);
+            await BookingDerivedFieldsService(db)
+                .refreshForBookingId(activeBooking.id, forceRebuild: true);
           } catch (e) {
             dlog(() => '⚠️ خطأ في إعادة حساب الحجز: $e');
             result = 'فشل إعادة حساب الحجز $roomNumber: $e';

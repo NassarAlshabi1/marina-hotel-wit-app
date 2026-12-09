@@ -4,11 +4,13 @@ import 'package:drift/drift.dart';
 
 import 'auto_backup_manager.dart';
 import 'local_db.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// مدد لتتبع التغييرات في قاعدة البيانات للنسخ التلقائي
-typedef TablePredicate<TTable extends Table> =
-    Expression<bool> Function(TTable table);
+typedef TablePredicate<TTable extends Table> = Expression<bool> Function(
+  TTable table,
+);
 
 extension DatabaseAutoBackupExtension on AppDatabase {
   /// تهيئة تتبع التغييرات للنسخ التلقائي
@@ -27,9 +29,8 @@ extension DatabaseAutoBackupExtension on AppDatabase {
     InsertMode? mode,
     UpsertClause<TTable, TData>? onConflict,
   }) async {
-    final result = await into(
-      table,
-    ).insert(entity, mode: mode, onConflict: onConflict);
+    final result = await into(table)
+        .insert(entity, mode: mode, onConflict: onConflict);
 
     // تسجيل التغيير للنسخ التلقائي
     unawaited(

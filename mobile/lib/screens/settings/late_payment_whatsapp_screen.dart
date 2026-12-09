@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -310,7 +310,7 @@ class _LatePaymentWhatsAppScreenState
     final debtsAsync = ref.watch(debtsListProvider);
     return debtsAsync.when(
       loading: () => const SizedBox(),
-      error: (_, __) => const SizedBox(),
+      error: (_, _) => const SizedBox(),
       data: (debts) {
         final pendingDebts = debts.where((d) => d.isSettled == 0).toList();
         final overdueDebts = pendingDebts.where(_isOverdue).toList();

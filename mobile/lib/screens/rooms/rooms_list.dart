@@ -1,7 +1,7 @@
 // ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../utils/responsive.dart';
 
@@ -247,7 +247,7 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
         addAutomaticKeepAlives: false,
         addRepaintBoundaries: false,
         itemCount: rooms.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 8),
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
         itemBuilder: (context, index) {
           final roomData = rooms[index];
           return RepaintBoundary(

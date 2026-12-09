@@ -122,7 +122,7 @@ final hasPendingChangesProvider = Provider<bool>((ref) {
   return engineState.when(
     data: (state) => state.pendingChangesCount > 0,
     loading: () => false,
-    error: (_, __) => false,
+    error: (_, _) => false,
   );
 });
 
@@ -131,7 +131,7 @@ final pendingChangesCountProvider = Provider<int>((ref) {
   return engineState.when(
     data: (state) => state.pendingChangesCount,
     loading: () => 0,
-    error: (_, __) => 0,
+    error: (_, _) => 0,
   );
 });
 
@@ -140,12 +140,12 @@ final lastSyncTimeProvider = Provider<DateTime?>((ref) {
   return engineState.when(
     data: (state) => state.lastSuccessfulSync,
     loading: () => null,
-    error: (_, __) => null,
+    error: (_, _) => null,
   );
 });
 
 /// ✅ إصلاح: إعادة تسمية من syncHealthProvider لتجنب التعارض مع
-/// StreamProvider<SyncHealthSnapshot> في repository_providers.dart
+/// `StreamProvider<SyncHealthSnapshot>` في repository_providers.dart
 final autoSyncHealthSummaryProvider = Provider<String>((ref) {
   final engineState = ref.watch(autoSyncEngineStateProvider);
   return engineState.when(
@@ -168,6 +168,6 @@ final autoSyncHealthSummaryProvider = Provider<String>((ref) {
       return '🟢 جاهز';
     },
     loading: () => '⏳ جارٍ التحميل',
-    error: (_, __) => '❌ خطأ',
+    error: (_, _) => '❌ خطأ',
   );
 });

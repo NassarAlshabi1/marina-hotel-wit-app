@@ -75,12 +75,18 @@ class PullRunResult {
 }
 
 /// مراقب اختياري لكل مهمة (للمقاييس والتسجيل).
-typedef UnifiedPullTaskObserver =
-    void Function(String name, int elapsedMs, bool success);
+typedef UnifiedPullTaskObserver = void Function(
+  String name,
+  int elapsedMs,
+  bool success,
+);
 
 /// مراقب أخطاء اختياري لكل مهمة.
-typedef UnifiedPullTaskErrorHandler =
-    Future<void> Function(String name, Object error, StackTrace stackTrace);
+typedef UnifiedPullTaskErrorHandler = Future<void> Function(
+  String name,
+  Object error,
+  StackTrace stackTrace,
+);
 
 /// ✅ Unified Pull Engine (2026-08-31) — مسار السحب الوحيد في التطبيق.
 ///

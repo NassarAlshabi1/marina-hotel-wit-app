@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -744,9 +744,8 @@ class _AutoSyncEngineMonitorScreenState
         );
       },
       loading: () {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('جارٍ التحميل...')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('جارٍ التحميل...')));
       },
       error: (error, _) {
         ScaffoldMessenger.of(context).showSnackBar(

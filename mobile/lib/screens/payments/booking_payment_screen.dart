@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' hide Column;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -33,7 +33,9 @@ import '../../utils/time.dart';
 import 'payment_history_screen.dart';
 import 'widgets/actions_tab.dart';
 import 'widgets/payment_summary_card.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
 import '../../utils/english_digits_input_formatter.dart';
 
 class BookingPaymentScreen extends ConsumerStatefulWidget {
@@ -695,9 +697,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                   ),
                   indicatorSize: TabBarIndicatorSize.tab,
                   labelColor: Theme.of(context).colorScheme.onPrimary,
-                  unselectedLabelColor: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant,
+                  unselectedLabelColor: Theme.of(context)
+                      .colorScheme
+                      .onSurfaceVariant,
                   labelStyle: const TextStyle(fontSize: 13),
                   unselectedLabelStyle: const TextStyle(fontSize: 13),
                   dividerColor: Colors.transparent,
@@ -896,25 +898,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             ),
             const SizedBox(height: 8),
 
-            // نموذج إضافة الدفعة
-            _buildPaymentForm(
-              summary,
-              nights: nights,
-              remainingAmount: remainingAmount,
-              roomRate: roomRate,
-            ),
+            // نموذج إضافة الدفعة — summary يحمل كل القيم المحسوبة
+            _buildPaymentForm(summary),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildPaymentForm(
-    BookingPaymentSummary summary, {
-    List<db.BookingNight> nights = const [],
-    double remainingAmount = 0,
-    double roomRate = 0,
-  }) {
+  Widget _buildPaymentForm(BookingPaymentSummary summary) {
     final remaining = summary.remainingAmount.round().abs();
     return Column(
       children: [
@@ -1714,9 +1706,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     final parsedAmount = CurrencyFormatter.parseAmount(amountText);
     if (parsedAmount == null || parsedAmount <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('يرجى إدخال مبلغ صحيح')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('يرجى إدخال مبلغ صحيح')));
       return;
     }
     if (parsedAmount % 1 != 0) {

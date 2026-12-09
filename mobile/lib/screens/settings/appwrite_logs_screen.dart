@@ -1,13 +1,15 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../services/appwrite_logger.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class AppwriteLogsScreen extends ConsumerStatefulWidget {
@@ -578,9 +580,8 @@ class _AppwriteLogsScreenState extends ConsumerState<AppwriteLogsScreen> {
   /// نسخ جميع السجلات
   Future<void> _copyAllLogs() async {
     if (_currentLogs.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('لا توجد سجلات لنسخها')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('لا توجد سجلات لنسخها')));
       return;
     }
 
@@ -678,9 +679,8 @@ class _AppwriteLogsScreenState extends ConsumerState<AppwriteLogsScreen> {
       _startAutoRefresh();
 
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('تم مسح السجلات')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('تم مسح السجلات')));
       }
     }
   }

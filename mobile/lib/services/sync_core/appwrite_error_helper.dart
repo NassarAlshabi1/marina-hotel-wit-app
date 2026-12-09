@@ -1,4 +1,5 @@
 import 'package:appwrite/appwrite.dart';
+
 import '../appwrite_logger.dart';
 
 /// Helper class for logging Appwrite errors with table and field information

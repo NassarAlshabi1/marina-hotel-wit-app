@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -130,7 +131,7 @@ class ApiService {
     final qp = {
       'page': page,
       'page_size': pageSize,
-      if (since != null) 'since': since,
+      'since': ?since,
       if (filter != null && filter.isNotEmpty) 'filter': filter,
     };
     final res = await _dio.get<dynamic>('/$entity.php', queryParameters: qp);

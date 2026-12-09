@@ -61,7 +61,7 @@ class AppUsersBackupInputs {
   /// is_locked, credentials_version, role, version, doc_id, cloud_user_id)
   final Map<String, dynamic> cloudAccounts;
 
-  /// user_permissions الخام: username → List<String>
+  /// user_permissions الخام: username → `List<String>`
   final Map<String, dynamic> permissionsByUser;
 
   /// الحسابات الثابتة في الكود: username → {password, user_type, full_name, id}

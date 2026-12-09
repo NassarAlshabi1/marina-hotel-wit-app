@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -213,12 +213,20 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       return;
     }
 
-    final contact = await FlutterContacts.openExternalPick();
-    if (contact == null || !mounted) {
+    // flutter_contacts 2.x: showPicker يستبدل openExternalPick،
+    // وget يستبدل getContact — مع طلب خاصية الهواتف صراحةً لأن
+    // الإعدادات الافتراضية تعيد المعرّف والاسم فقط.
+    // ملاحظة: contact.id وPhone.number وdisplayName كلها String? في v2.
+    final contact = await FlutterContacts.native.showPicker();
+    final String? contactId = contact?.id;
+    if (contactId == null || contactId.isEmpty || !mounted) {
       return;
     }
 
-    final fullContact = await FlutterContacts.getContact(contact.id);
+    final fullContact = await FlutterContacts.get(
+      contactId,
+      properties: const {ContactProperty.phone},
+    );
     if (!mounted) {
       return;
     }
@@ -228,7 +236,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       final normalizedPhone = _normalizePhoneForWhatsApp(rawPhone);
       _guestPhone.text = normalizedPhone;
       if (_guestName.text.isEmpty) {
-        _guestName.text = fullContact.displayName;
+        _guestName.text = fullContact.displayName ?? '';
       }
       markDataChanged();
     }
@@ -740,9 +748,8 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                               ),
                             );
                             ScaffoldMessenger.of(context).clearSnackBars();
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(snackBar);
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(snackBar);
                             // لا نوقف الحجز — نعرض التحذير فقط
                           }
 

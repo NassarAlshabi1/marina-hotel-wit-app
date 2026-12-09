@@ -2,7 +2,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
@@ -11,7 +11,9 @@ import '../../services/booking_derived_fields_service.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/status_utils.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
 // ✅ whatsapp_template_manager ملغي — البناء مباشر
 
 /// شاشة إرسال تذكير واتساب بالمبلغ المتبقي للحجوزات النشطة
@@ -382,7 +384,7 @@ class _ActiveBookingsReminderScreenState
   Widget _buildQuickStats(AsyncValue<List<Booking>> bookingsAsync) {
     return bookingsAsync.when(
       loading: () => const SizedBox(),
-      error: (_, __) => const SizedBox(),
+      error: (_, _) => const SizedBox(),
       data: (bookings) {
         // فلترة: حجوزات نشطة فقط مع متبقي > 0
         final activeWithRemaining = bookings

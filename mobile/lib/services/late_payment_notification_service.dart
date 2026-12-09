@@ -16,10 +16,11 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Color;
+import 'package:material_ui/material_ui.dart' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'local_db.dart';
+
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class LatePaymentNotificationService {
@@ -185,7 +186,7 @@ class LatePaymentNotificationService {
         '@mipmap/ic_launcher',
       );
       const initSettings = InitializationSettings(android: androidSettings);
-      await plugin.initialize(initSettings);
+      await plugin.initialize(settings: initSettings);
 
       // ✅ إنشاء القناة المخصصة (Android 8+).
       final androidDetails = AndroidNotificationDetails(
@@ -216,7 +217,12 @@ class LatePaymentNotificationService {
         iOS: iosDetails,
       );
 
-      await plugin.show(id, title, body, details);
+      await plugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: details,
+      );
     } catch (e, st) {
       dlog(() => '❌ Failed to show late-payment notification: $e\n$st');
     }
@@ -226,8 +232,8 @@ class LatePaymentNotificationService {
   Future<void> cancelAll() async {
     try {
       final plugin = FlutterLocalNotificationsPlugin();
-      await plugin.cancel(_lateNotificationId);
-      await plugin.cancel(_overdueNotificationId);
+      await plugin.cancel(id: _lateNotificationId);
+      await plugin.cancel(id: _overdueNotificationId);
     } catch (_) {
       // silent
     }

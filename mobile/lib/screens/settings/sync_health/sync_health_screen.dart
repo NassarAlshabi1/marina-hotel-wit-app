@@ -1,7 +1,7 @@
 // lib/screens/settings/sync_health/sync_health_screen.dart
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../components/app_scaffold.dart';
@@ -161,9 +161,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                 const SizedBox(width: 8),
                 Text(
                   'صندوق الصادر (Outbox)',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -227,9 +226,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                 const SizedBox(width: 8),
                 Text(
                   'العناصر المعلقة/الفاشلة حسب النوع',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -286,9 +284,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                 const SizedBox(width: 8),
                 Text(
                   'حجم الجداول',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.bold),
                 ),
               ],
             ),
@@ -336,9 +333,8 @@ class _SyncHealthScreenState extends ConsumerState<SyncHealthScreen> {
                 children: [
                   Text(
                     'سلامة المفاتيح الأجنبية',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   Text(
                     violations == 0

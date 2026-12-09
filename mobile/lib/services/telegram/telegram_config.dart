@@ -1,4 +1,5 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import 'dart:async';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -48,9 +49,10 @@ class TelegramConfig {
   static const String defaultChatId = Env.telegramChatId;
 
   /// ✅ P0-7: FlutterSecureStorage instance مع إعدادات أمان قوية
+  // encryptedSharedPreferences أُزيل: المعامل مُهمل في flutter_secure_storage 10+
+  // (Jetpack Security أهلكه Google) وسيُتجاهل، والبيانات تُرحَّل تلقائياً.
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
     aOptions: AndroidOptions(
-      encryptedSharedPreferences: true,
       // استخدام KeyStore مع resetOnError لمنع corruption
       resetOnError: true,
     ),

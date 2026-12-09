@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:workmanager/workmanager.dart';
 
@@ -799,12 +800,10 @@ class GoogleDriveBackupService {
     int expectedSize,
   ) async {
     try {
-      final file =
-          await _driveApi!.files.get(
-                fileId,
-                $fields: 'id,name,size,appProperties',
-              )
-              as drive.File;
+      final file = await _driveApi!.files.get(
+        fileId,
+        $fields: 'id,name,size,appProperties',
+      ) as drive.File;
 
       final actualSize = file.size != null ? int.tryParse(file.size!) ?? 0 : 0;
 
@@ -912,12 +911,10 @@ class GoogleDriveBackupService {
 
   Future<Map<String, dynamic>> downloadBackup(String fileId) async {
     return _runWithAuth<Map<String, dynamic>>(() async {
-      final media =
-          await _driveApi!.files.get(
-                fileId,
-                downloadOptions: drive.DownloadOptions.fullMedia,
-              )
-              as drive.Media;
+      final media = await _driveApi!.files.get(
+        fileId,
+        downloadOptions: drive.DownloadOptions.fullMedia,
+      ) as drive.Media;
 
       final List<int> dataStore = [];
       await media.stream.forEach(dataStore.addAll);
@@ -1058,12 +1055,10 @@ class GoogleDriveBackupService {
       try {
         // ✅ إصلاح (2026-06-28): جلب appProperties للتحقق من الـ checksum
         // قبل تنزيل المحتوى الكامل (تحسين الأداء + كشف التلف مبكراً)
-        final metaResult =
-            await _driveApi!.files.get(
-                  fileId,
-                  $fields: 'id,name,size,appProperties',
-                )
-                as drive.File;
+        final metaResult = await _driveApi!.files.get(
+          fileId,
+          $fields: 'id,name,size,appProperties',
+        ) as drive.File;
         final appProps = metaResult.appProperties ?? <String, String?>{};
         final expectedHash = appProps['data_hash'];
         final expectedSizeStr = appProps['file_size'];
@@ -1071,12 +1066,10 @@ class GoogleDriveBackupService {
             ? int.tryParse(expectedSizeStr)
             : null;
 
-        final media =
-            await _driveApi!.files.get(
-                  fileId,
-                  downloadOptions: drive.DownloadOptions.fullMedia,
-                )
-                as drive.Media;
+        final media = await _driveApi!.files.get(
+          fileId,
+          downloadOptions: drive.DownloadOptions.fullMedia,
+        ) as drive.Media;
 
         // إنشاء مجلد مؤقت
         final tempDir = await getTemporaryDirectory();

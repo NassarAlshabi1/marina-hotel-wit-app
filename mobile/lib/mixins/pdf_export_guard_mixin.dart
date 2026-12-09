@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// حماية موحّدة لعمليات تصدير/طباعة/مشاركة PDF في شاشات التقارير.
 ///

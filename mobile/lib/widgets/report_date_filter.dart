@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 import '../components/widgets/neu_card.dart';
@@ -438,9 +438,8 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
             const SizedBox(height: 6),
             Text(
               selectedRangeLabel,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.outline,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.outline),
             ),
           ]
         : [
@@ -450,9 +449,8 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
             const SizedBox(height: 6),
             Text(
               selectedRangeLabel,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.outline,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.outline),
             ),
           ];
 

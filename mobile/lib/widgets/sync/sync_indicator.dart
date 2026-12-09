@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/sync/core/sync_orchestrator.dart';
@@ -15,7 +15,7 @@ class SyncIndicator extends ConsumerWidget {
     return syncStateAsync.when(
       data: (state) => _buildIndicator(context, state),
       loading: () => const SizedBox.shrink(),
-      error: (_, __) => const Icon(Icons.error_outline, color: Colors.red),
+      error: (_, _) => const Icon(Icons.error_outline, color: Colors.red),
     );
   }
 
@@ -88,7 +88,7 @@ class EnhancedSyncButton extends ConsumerWidget {
         );
       },
       loading: () => const _SyncButtonContent(),
-      error: (_, __) => _SyncButtonContent(
+      error: (_, _) => _SyncButtonContent(
         onPressed: () => _showSyncOptions(context, orchestrator),
         isError: true,
       ),

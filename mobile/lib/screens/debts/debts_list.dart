@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -206,7 +206,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
         return debtsAsync.when(
           loading: () => const SizedBox(),
-          error: (_, __) => const SizedBox(),
+          error: (_, _) => const SizedBox(),
           data: (debts) {
             final totalDebts = debts.length;
             final pendingDebts = debts.where((d) => d.isSettled == 0).length;
@@ -1201,9 +1201,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                         if (picked != null) {
                           setDialogState(() {
                             selectedDate = picked;
-                            dateController.text = DateFormat(
-                              'yyyy-MM-dd',
-                            ).format(picked);
+                            dateController.text = DateFormat('yyyy-MM-dd')
+                                .format(picked);
                           });
                         }
                       },
