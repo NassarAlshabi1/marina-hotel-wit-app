@@ -1,28 +1,27 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-// intl يُعرّف TextDirection (بـ LTR/RTL بحروف كبيرة) ويتعارض مع
-// TextDirection الخاص بـ Flutter (rtl/ltr بحروف صغيرة) — نُخفي نسخة intl.
-import 'package:intl/intl.dart' hide TextDirection;
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../models/payment_models.dart';
-import '../../providers/appwrite_providers.dart' hide ConnectionState;
+import '../../utils/performance_config.dart';
+import '../../providers/cloudflare_providers.dart' hide ConnectionState;
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/crashlytics_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../utils/currency_formatter.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import 'booking_checkout_screen.dart';
 import 'payment_history_screen.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class PaymentsMainScreen extends ConsumerStatefulWidget {
   const PaymentsMainScreen({super.key});
@@ -44,9 +43,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    unawaited(
-      CrashlyticsService.instance.setCurrentScreen('PaymentsMainScreen'),
-    );
+    CrashlyticsService.instance.setCurrentScreen('PaymentsMainScreen');
     // ✅ Analytics: تتبّع مشاهدة شاشة المدفوعات
     unawaited(
       AnalyticsService().logScreenView(
@@ -155,33 +152,19 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     );
   }
 
-  /// تاريخ العرض: اليوم الفندقي + الوقت الفعلي بتوقيت الفندق.
-  String _formatPaymentDate(db.Payment payment) {
-    final date = HotelTimeEngine.paymentHotelDateTime(
-      storedHotelDayKey: payment.hotelDayKey,
-      paymentDate: payment.paymentDate,
-    );
-    return date == null
-        ? payment.paymentDate
-        : DateFormat('yyyy/MM/dd HH:mm').format(date);
-  }
-
   Widget _buildQuickStats(List<db.Payment> payments) {
     final today = DateTime.now();
     final hotelDay = HotelTimeEngine.getHotelDayKey();
-    // ✅ (محاذاة refactor) الشهر الفندقي: يُشتق من مفتاح اليوم الفندقي لا
-    // من توقيت جهاز القارئ — وتُستبعد الملغاة والمعلّقة من كل الإجماليات.
     final hotelDayDate = DateTime.tryParse(hotelDay) ?? today;
     final hotelMonthPrefix =
         '${hotelDayDate.year.toString().padLeft(4, '0')}-'
         '${hotelDayDate.month.toString().padLeft(2, '0')}';
 
-    // الرصيد الفعلي: الدفعات غير الملغاة وغير المعلّقة فقط
+    // حساب المبالغ — الرصيد الفعلي: تُستثنى الدفعات الملغاة والمعلّقة
+    // من كل الإحصاءات (نفس قاعدة المحرك الموحد والتقارير).
     final activePayments = payments
         .where((p) => !p.isVoided && !p.isPendingBalance)
         .toList();
-
-    // حساب المبالغ
     final totalAmount = activePayments.fold<double>(
       0,
       (sum, p) => sum + p.amount,
@@ -200,7 +183,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
       (sum, p) => sum + p.amount,
     );
 
-    // مدفوعات الشهر الفندقي الحالي — بمفتاح اليوم الفندقي لا بساعة الجهاز
+    // مدفوعات هذا الشهر — على الدفعات الفعلية فقط
     final monthlyPayments = activePayments.where((p) {
       final paymentHotelDay = HotelTimeEngine.resolvePaymentHotelDayKey(
         storedHotelDayKey: p.hotelDayKey,
@@ -330,19 +313,29 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     );
   }
 
+  String _formatPaymentDate(db.Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
+  }
+
   Widget _buildRecentPayments(List<db.Payment> payments) {
-    // عرض مدفوعات اليوم الفندقي الحالي — من الدفعات الفعلية فقط
+    // عرض مدفوعات اليوم الفندقي الحالي — الفعلية فقط (غير الملغاة/المعلّقة)
     final hotelDay = HotelTimeEngine.getHotelDayKey();
-    final todayPayments = payments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .where((p) {
-          return HotelTimeEngine.paymentBelongsToHotelDay(
-            storedHotelDayKey: p.hotelDayKey,
-            paymentDate: p.paymentDate,
-            hotelDayKey: hotelDay,
-          );
-        })
-        .toList();
+    final todayPayments = payments.where((p) {
+      if (p.isVoided || p.isPendingBalance) {
+        return false;
+      }
+      return HotelTimeEngine.paymentBelongsToHotelDay(
+        storedHotelDayKey: p.hotelDayKey,
+        paymentDate: p.paymentDate,
+        hotelDayKey: hotelDay,
+      );
+    }).toList();
 
     // ترتيب تنازلي حسب التاريخ
     todayPayments.sort((a, b) {
@@ -386,8 +379,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                   ),
                   title: Text(CurrencyFormatter.formatAmount(payment.amount)),
                   subtitle: Text(
-                    '${payment.paymentMethod} • '
-                    '${_formatPaymentDate(payment)}',
+                    '${payment.paymentMethod} • ${_formatPaymentDate(payment)}',
                   ),
                   trailing: payment.roomNumber != null
                       ? Chip(
@@ -462,6 +454,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         final isOverdueWindow = hour >= 23 || hour < 5;
 
         return ListView.builder(
+          // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة.
           scrollCacheExtent: optimizedScrollCacheExtent,
           padding: const EdgeInsets.all(12),
           itemCount: activeBookings.length,
@@ -627,13 +620,11 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                   ),
                   trailing: ElevatedButton.icon(
                     onPressed: () {
-                      unawaited(
-                        Navigator.push<void>(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (context) =>
-                                BookingCheckoutScreen(booking: booking),
-                          ),
+                      Navigator.push<void>(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (context) =>
+                              BookingCheckoutScreen(booking: booking),
                         ),
                       );
                     },
@@ -709,7 +700,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (context, setDialogState) => Directionality(
-            textDirection: TextDirection.rtl,
+            textDirection: ui.TextDirection.rtl,
             child: AlertDialog(
               title: const Row(
                 children: [

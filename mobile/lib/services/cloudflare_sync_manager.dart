@@ -16,7 +16,7 @@ import '../screens/settings/error_tracker_screen.dart'
     show logHttpError, logError, ErrorCategory;
 import '../utils/env.dart';
 import '../utils/weak_device_optimizer.dart';
-import 'appwrite_models.dart' show AppwriteDevice;
+import 'cloudflare_models.dart' show AppwriteDevice;
 import 'booking_derived_fields_service.dart';
 import 'cloudflare_config.dart';
 import 'cloudflare_dual_run_service.dart';
@@ -43,6 +43,7 @@ import 'worker_endpoints.dart';
 // (WebSocket على SyncLockDO) — الاستيراد أعلاه + هذا الـ export يحفظان
 // كل imports القائمة دون تغيير في بقية الملفات.
 export 'cloudflare_realtime_sync.dart';
+export 'sync_enums.dart' show SyncStatus;
 
 // ─── SyncPullProgress (2026-09-10 مؤشر تقدم السحب) ─────────────
 
@@ -1018,6 +1019,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     try {
       final db = _db;
       if (db == null) return;
+      // target branch keeps device registration in its Appwrite-compatible
+      // service and has no local devices landing table.
+      if (!(await _localColumns('devices')).contains('local_uuid')) return;
       final localUuid = syncPayload['local_uuid'] as String?;
       if (localUuid == null || localUuid.isEmpty) return;
 
@@ -3110,7 +3114,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
 
     // ✅ (مواءمة 2026-10-11 مع فرع Android): القائمة السوداء لها جدول
-    // محلي مستقل blacklist_entries (entityToTable) فلا تحويل خاص —
+    // محلي مستقل blacklist (entityToTable) فلا تحويل خاص —
     // كان يُحوَّل إلى shift_notes الموسومة created_by='blacklist' قبل
     // أن يُنشأ الجدول المستقل، فلا تصل القائمة السوداء المسحبة لواجهتها.
 
@@ -3639,7 +3643,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// الجهاز قطّ. P0-E: tombstone يفوز حتى على تعديل محلي أحدث معلّق
   /// في outbox — قرار الحذف نهائي من الجهاز المصدر (نفس دلالات
   /// المسار الميت القديم في المسار update). blacklist يهبط في
-  /// blacklist_entries مباشرة (entityToTable — مواءمة Android).
+  /// blacklist مباشرة (entityToTable — مواءمة Android).
   Future<bool> _applyTombstone(
     String entity,
     Map<String, dynamic> record,
@@ -4080,7 +4084,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
 
     // blacklist — reported_by لا يوجد إلا في صفوف القائمة السوداء
-    // (جدول blacklist في D1 — يهبط في blacklist_entries محلياً).
+    // (جدول blacklist في D1 — يهبط في blacklist محلياً).
     if (record.containsKey('reported_by')) {
       return 'blacklist';
     }
@@ -4247,6 +4251,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final db = _db;
     if (db == null) return const <AppwriteDevice>[];
     try {
+      if (!(await _localColumns('devices')).contains('local_uuid')) {
+        return const <AppwriteDevice>[];
+      }
       final rows = await db
           .customSelect(
             'SELECT * FROM devices WHERE deleted_at IS NULL '

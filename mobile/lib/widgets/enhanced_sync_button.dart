@@ -4,12 +4,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/appwrite_providers.dart';
-import '../screens/settings/error_tracker_screen.dart'
-    show logError, ErrorCategory;
+import '../providers/cloudflare_providers.dart';
+import '../providers/repository_providers.dart';
 import '../services/connectivity_service.dart';
+import '../services/sync_error_recovery.dart';
 import '../services/sync_orchestrator.dart';
-import '../utils/debug_log.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class EnhancedSyncButton extends ConsumerStatefulWidget {
   const EnhancedSyncButton({
@@ -56,7 +56,7 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
         });
 
         if (_isSyncing) {
-          unawaited(_animationController.repeat());
+          _animationController.repeat();
         } else {
           _animationController.stop();
           _animationController.reset();
@@ -85,9 +85,9 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
   @override
   void dispose() {
     _animationController.dispose();
-    unawaited(_stateSubscription?.cancel());
-    unawaited(_healthSubscription?.cancel());
-    unawaited(_connectivitySubscription?.cancel());
+    _stateSubscription?.cancel();
+    _healthSubscription?.cancel();
+    _connectivitySubscription?.cancel();
     super.dispose();
   }
 
@@ -100,13 +100,23 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
     unawaited(_animationController.repeat());
 
     try {
+      await SyncErrorRecovery.instance.createRollbackPoint(
+        id: 'manual_sync_${DateTime.now().millisecondsSinceEpoch}',
+        description: 'قبل المزامنة اليدوية',
+        database: ref.read(databaseProvider),
+      );
+
+      final smartSyncManager = ref.read(smartSyncManagerProvider);
       final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
 
-      // ✅ P0-1 (تدقيق معماري 2026-09-07): أُزيل SmartSyncManager (Google
-      // Drive) من الزر — كان يُطلق رفعة Drive كاملة قبل مزامنة Cloudflare
-      // (المسار الوحيد المعمول به) فكان مساراً مزدوجاً يتنافس على نفس
-      // البيانات ويبطئ الزر. مزامنة يدوية = مسار Cloudflare وحيد.
-      await appwriteSyncManager.sync(forcePull: true);
+      final smartEnabled = await smartSyncManager.isEnabled();
+
+      if (smartEnabled) {
+        await smartSyncManager.forceSyncNow();
+      }
+
+      // تفاعل يدوي صريح — دفع وسحب عبر المحرك الموحد (دلتا checkpoints)
+      await appwriteSyncManager.sync();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -124,12 +134,12 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
         );
       }
     } catch (e) {
-      logError(
-        title: 'فشل المزامنة اليدوية',
-        message: e.toString(),
-        category: ErrorCategory.sync,
-        source: 'sync:manual',
+      final error = SyncErrorRecovery.instance.createError(
+        operation: 'manual_sync',
+        table: 'all',
+        exception: e,
       );
+      SyncErrorRecovery.instance.logError(error);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -146,7 +156,7 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
             action: SnackBarAction(
               label: 'تفاصيل',
               textColor: Colors.white,
-              onPressed: () => _showErrorDetails(e.toString()),
+              onPressed: () => _showErrorDetails(error),
             ),
           ),
         );
@@ -160,50 +170,59 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
     }
   }
 
-  void _showErrorDetails(String message) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.error, color: Colors.red),
-              SizedBox(width: 8),
-              Text('تفاصيل الخطأ'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildDetailRow('العملية', 'manual_sync'),
-                _buildDetailRow('الجدول', 'all'),
-                _buildDetailRow('الخطورة', 'خطأ'),
-
-                const SizedBox(height: 8),
-                const Text(
-                  'الرسالة:',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade100,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(message, style: const TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
+  void _showErrorDetails(SyncError error) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.error, color: Colors.red),
+            SizedBox(width: 8),
+            Text('تفاصيل الخطأ'),
           ],
         ),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildDetailRow('العملية', error.operation),
+              _buildDetailRow('الجدول', error.table),
+              _buildDetailRow('الخطورة', error.severity.name),
+              _buildDetailRow('قابل للإعادة', error.isRetriable ? 'نعم' : 'لا'),
+              const SizedBox(height: 8),
+              const Text(
+                'الرسالة:',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  error.message,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          if (error.isRetriable)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _triggerSync();
+              },
+              child: const Text('إعادة المحاولة'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }
@@ -221,79 +240,83 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
   }
 
   void _showSyncOptions() {
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
-        builder: (context) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.sync, color: Theme.of(context).primaryColor),
-                    const SizedBox(width: 8),
-                    const Text(
-                      'خيارات المزامنة',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                _buildHealthStatus(),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(Icons.cloud_upload, color: Colors.blue),
-                  title: const Text('رفع التغييرات'),
-                  subtitle: const Text('رفع التغييرات المحلية إلى السحابة'),
-                  onTap: () async {
-                    Navigator.pop(context);
-                    await _pushOnly();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.cloud_download,
-                    color: Colors.green,
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.sync, color: Theme.of(context).primaryColor),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'خيارات المزامنة',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   ),
-                  title: const Text('سحب التحديثات'),
-                  subtitle: const Text('تحميل آخر التحديثات من السحابة'),
-                  onTap: () async {
-                    Navigator.pop(context);
-                    await _pullOnly();
-                  },
+                ],
+              ),
+              const Divider(),
+              _buildHealthStatus(),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.cloud_upload, color: Colors.blue),
+                title: const Text('رفع التغييرات'),
+                subtitle: const Text('رفع التغييرات المحلية إلى السحابة'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _pushOnly();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.cloud_download, color: Colors.green),
+                title: const Text('سحب التحديثات'),
+                subtitle: const Text('تحميل آخر التحديثات من السحابة'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _pullOnly();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.sync, color: Colors.orange),
+                title: const Text('مزامنة كاملة'),
+                subtitle: const Text('رفع وسحب جميع البيانات'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _triggerSync();
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.health_and_safety,
+                  color: Colors.purple,
                 ),
+                title: const Text('فحص سلامة البيانات'),
+                subtitle: const Text('التحقق من تكامل قاعدة البيانات'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await _verifyIntegrity();
+                },
+              ),
+              if (SyncErrorRecovery.instance.recentErrors.isNotEmpty)
                 ListTile(
-                  leading: const Icon(Icons.sync, color: Colors.orange),
-                  title: const Text('مزامنة كاملة'),
-                  subtitle: const Text('رفع وسحب جميع البيانات'),
-                  onTap: () async {
-                    Navigator.pop(context);
-                    await _triggerSync();
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.health_and_safety,
-                    color: Colors.purple,
+                  leading: const Icon(Icons.history, color: Colors.red),
+                  title: const Text('سجل الأخطاء'),
+                  subtitle: Text(
+                    '${SyncErrorRecovery.instance.recentErrors.length} خطأ',
                   ),
-                  title: const Text('فحص سلامة البيانات'),
-                  subtitle: const Text('التحقق من تكامل قاعدة البيانات'),
-                  onTap: () async {
+                  onTap: () {
                     Navigator.pop(context);
-                    await _verifyIntegrity();
+                    _showErrorLog();
                   },
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -385,10 +408,10 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
     unawaited(_animationController.repeat());
 
     try {
+      final smartSyncManager = ref.read(smartSyncManagerProvider);
       final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
 
-      // ✅ P0-1 (تدقيق معماري 2026-09-07): رفع = Cloudflare فقط
-      // (أُزيل smartSyncManager.pushLocalChanges — مسار Drive ميت).
+      await smartSyncManager.pushLocalChanges();
       await appwriteSyncManager.pushLocalChanges();
 
       if (mounted) {
@@ -430,12 +453,12 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
     unawaited(_animationController.repeat());
 
     try {
+      final smartSyncManager = ref.read(smartSyncManagerProvider);
       final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
 
-      // ✅ P0-1 (تدقيق معماري 2026-09-07): سحب = Cloudflare فقط
-      // (أُزيل smartSyncManager.pullRemoteChanges — مسار Drive ميت).
-      // ✅ (2026-08-31) تفاعل يدوي صريح — forcePull يتجاوز حارس الدقيقتين فقط
-      await appwriteSyncManager.sync(push: false, forcePull: true);
+      await smartSyncManager.pullRemoteChanges();
+      // تفاعل يدوي صريح — سحب عبر المحرك الموحد (دلتا checkpoints)
+      await appwriteSyncManager.sync(push: false);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -548,6 +571,71 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
         ),
       );
     }
+  }
+
+  void _showErrorLog() {
+    final errors = SyncErrorRecovery.instance.recentErrors;
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.error_outline, color: Colors.red),
+            SizedBox(width: 8),
+            Text('سجل الأخطاء'),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 300,
+          child: ListView.builder(
+            itemCount: errors.length,
+            itemBuilder: (context, index) {
+              final error = errors[index];
+              return ListTile(
+                leading: Icon(
+                  error.severity == ErrorSeverity.critical
+                      ? Icons.error
+                      : error.severity == ErrorSeverity.high
+                      ? Icons.warning
+                      : Icons.info,
+                  color: error.severity == ErrorSeverity.critical
+                      ? Colors.red
+                      : error.severity == ErrorSeverity.high
+                      ? Colors.orange
+                      : Colors.blue,
+                ),
+                title: Text(error.operation),
+                subtitle: Text(
+                  error.message.length > 50
+                      ? '${error.message.substring(0, 50)}...'
+                      : error.message,
+                  style: const TextStyle(fontSize: 11),
+                ),
+                trailing: Text(
+                  '${error.timestamp.hour}:${error.timestamp.minute.toString().padLeft(2, '0')}',
+                  style: const TextStyle(fontSize: 10),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              SyncErrorRecovery.instance.clearErrors();
+              Navigator.pop(context);
+            },
+            child: const Text('مسح السجل'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override

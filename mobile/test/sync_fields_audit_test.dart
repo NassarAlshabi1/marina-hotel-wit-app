@@ -15,7 +15,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sync_utils.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
 void main() {

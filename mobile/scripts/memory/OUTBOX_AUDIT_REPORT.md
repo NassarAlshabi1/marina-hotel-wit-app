@@ -26,9 +26,9 @@
 ## 📋 كيانات outbox (18 كيان)
 
 كل كيان له:
-- ✅ `_processXxxEntry` function في `appwrite_sync_manager.dart`
-- ✅ mapping في `_entityToCollection` في `appwrite_config.dart`
-- ✅ حقول في `validFieldsPerCollection` في `appwrite_sync_utils.dart`
+- ✅ `_processXxxEntry` function في `cloudflare_sync_manager.dart`
+- ✅ mapping في `_entityToCollection` في `cloudflare_legacy_config.dart`
+- ✅ حقول في `validFieldsPerCollection` في `cloudflare_sync_utils.dart`
 
 | # | الكيان | Processor | Mapping | validFields |
 |---|--------|-----------|---------|-------------|

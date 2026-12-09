@@ -40,9 +40,9 @@ class PendingLinksService {
     required String entity,
     required String localUuid,
     required String parentEntity,
+    String? parentUuid,
     required Map<String, dynamic> payload,
     required String reason,
-    String? parentUuid,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final payloadJson = jsonEncode(payload);
@@ -127,6 +127,7 @@ class PendingLinksService {
       ..orderBy([
         (r) => d.OrderingTerm(
           expression: r.lastAttemptAt,
+          mode: d.OrderingMode.asc,
         ),
       ])
       ..limit(limit);

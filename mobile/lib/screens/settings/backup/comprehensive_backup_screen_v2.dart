@@ -1,9 +1,9 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../components/app_scaffold.dart';
 import '../../../core/core.dart';
+import 'tabs/cloudflare_backup_tab.dart';
 import 'tabs/cloudflare_d1_tab.dart';
 import 'tabs/local_backups_tab.dart';
 
@@ -12,10 +12,8 @@ import 'tabs/local_backups_tab.dart';
 /// ✅ تحسين (audit agent-9):
 /// تم إزالة تبويب "نظرة عامة" (كان mock ببيانات hardcoded من 2024-01-29)
 /// وتبويب "إدارة الملفات" (كان mock بأزرار لا تعمل).
-/// الآن الشاشة تحتوي فقط على التبويبات الوظيفية (3 تبويبات):
+/// الآن الشاشة تحتوي فقط على التبويبات الوظيفية:
 /// - Appwrite: إنشاء ورفع نسخة إدارية إلى الخادم المعتمد
-/// - Cloudflare D1: رفع جداول النطاق الافتراضي للمزامنة (24 كياناً
-///   + تجسيد blacklist الافتراضي) إلى D1 — لا يرفع قاعدة البيانات كاملة
 /// - النسخ المحلية: للنسخ على الجهاز
 ///
 /// كما تم:
@@ -38,7 +36,7 @@ class _ComprehensiveBackupScreenState
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -69,6 +67,7 @@ class _ComprehensiveBackupScreenState
               unselectedLabelColor: Colors.grey,
               indicatorColor: UIConstants.backupColor,
               tabs: const [
+                Tab(icon: Icon(Icons.cloud_upload), text: 'Appwrite'),
                 Tab(icon: Icon(Icons.dns), text: 'Cloudflare D1'),
                 Tab(icon: Icon(Icons.phone_android), text: 'النسخ المحلية'),
               ],
@@ -79,7 +78,11 @@ class _ComprehensiveBackupScreenState
           Expanded(
             child: TabBarView(
               controller: _tabController,
-              children: const [CloudflareD1Tab(), LocalBackupsTab()],
+              children: const [
+                AppwriteBackupTab(),
+                CloudflareD1Tab(),
+                LocalBackupsTab(),
+              ],
             ),
           ),
         ],
@@ -88,37 +91,33 @@ class _ComprehensiveBackupScreenState
   }
 
   void _showHelpDialog() {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('مساعدة'),
-          content: const SingleChildScrollView(
-            child: Text(
-              'نظام النسخ الاحتياطي:\n\n'
-              '• Cloudflare D1 (رفع إداري): رفع نسخة إدارية يدوياً\n'
-              '  - ينشئ ملف JSON من البيانات المحلية\n'
-              '  - يرفعه إلى Cloudflare بعد تأكيد صريح\n'
-              '  - لا يُسمح به ما دام Outbox يحتوي تغييرات غير مُسلّمة\n\n'
-              '• Cloudflare D1: رفع بيانات جداول المزامنة المطابقة '
-              'لعقد المزامنة السحابي فقط\n'
-              '  - المزامنة الآمنة عبر Worker باستخدام local_uuid\n'
-              '  - اختيار الجداول وعرض التقدم والإيقاف\n\n'
-              '• النسخ المحلية: نسخ على ذاكرة الجهاز\n'
-              '  - إنشاء نسخة احتياطية محلية\n'
-              '  - استعادة من نسخة محلية\n'
-              '  - مشاركة أو حذف النسخ القديمة\n'
-              '  - استيراد نسخة من ملف خارجي\n'
-              '  - تصدير قاعدة البيانات كاملة إلى ملف Excel',
-            ),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('مساعدة'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'نظام النسخ الاحتياطي:\n\n'
+            '• Appwrite: رفع نسخة إدارية يدوياً\n'
+            '  - ينشئ ملف JSON من البيانات المحلية\n'
+            '  - يرفعه إلى Appwrite بعد تأكيد صريح\n'
+            '  - لا يُسمح به ما دام Outbox يحتوي تغييرات غير مُسلّمة\n\n'
+            '• Cloudflare D1: رفع جميع البيانات المحلية إلى قاعدة D1\n'
+            '  - كتابة آمنة بأسلوب INSERT OR REPLACE\n'
+            '  - اختيار الجداول وعرض التقدم والإيقاف\n\n'
+            '• النسخ المحلية: نسخ على ذاكرة الجهاز\n'
+            '  - إنشاء نسخة احتياطية محلية\n'
+            '  - استعادة من نسخة محلية\n'
+            '  - مشاركة أو حذف النسخ القديمة\n'
+            '  - استيراد نسخة من ملف خارجي',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('حسناً'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('حسناً'),
+          ),
+        ],
       ),
     );
   }

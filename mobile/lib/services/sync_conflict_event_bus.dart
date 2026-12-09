@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../utils/debug_log.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// حدث تضارب في المزامنة
 class SyncConflictEvent {
@@ -95,6 +95,6 @@ class SyncConflictEventBus {
 
   /// تنظيف الموارد
   void dispose() {
-    unawaited(_controller.close());
+    _controller.close();
   }
 }

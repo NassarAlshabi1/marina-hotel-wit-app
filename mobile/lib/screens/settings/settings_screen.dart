@@ -1,23 +1,22 @@
 // ignore_for_file: use_build_context_synchronously
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/service_providers.dart';
 import '../../providers/theme_provider.dart';
+import '../../services/local_db.dart';
 import '../../utils/responsive.dart';
-import '../../widgets/settings/settings_section_header.dart';
+import '../../utils/status_utils.dart';
 import '../ai/ai_chat_screen.dart';
-import '../inventory/inventory_screen.dart';
 import '../security/blacklist_screen.dart';
+import '../inventory/inventory_screen.dart';
 import 'active_bookings_reminder_screen.dart';
+import 'cloudflare_settings_screen.dart';
 import 'backup/comprehensive_backup_screen_v2.dart' as backup_v2;
-import 'error_center_screen.dart';
-import 'error_tracker_screen.dart';
+import 'google_drive_backup_screen.dart';
 import 'late_payment_whatsapp_screen.dart';
 import 'remote_config_settings_screen.dart';
 import 'settings_custom_lists.dart';
@@ -25,11 +24,11 @@ import 'settings_employees.dart';
 import 'settings_guests.dart';
 import 'settings_maintenance.dart';
 import 'settings_users.dart';
+import 'sync_conflicts_screen.dart';
 import 'sync/unified_sync_settings_screen.dart';
 import 'sync_health/sync_health_screen.dart';
 import 'telegram_settings_screen.dart';
 import 'whatsapp_daily_report_screen.dart';
-import 'whatsapp_settings_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -51,25 +50,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // ✅ (2026-09-17) عدّادات SQL تفاعلية — كانت القوائم المحدودة بحد
-    // الترقيم (15..100 صف) تُبتَر أرقام «إحصائيات سريعة» على الأجهزة
-    // الضعيفة. انظر roomsCountProvider وأخواتها للتفاصيل.
-    final roomsCountAsync = ref.watch(roomsCountProvider);
-    final activeBookingsCountAsync = ref.watch(activeBookingsCountProvider);
-    final employeesCountAsync = ref.watch(employeesCountProvider);
+    final roomsAsync = ref.watch(roomsListProvider);
+    final bookingsAsync = ref.watch(bookingsListProvider);
+    final employeesAsync = ref.watch(employeesListProvider);
     final usersCountAsync = ref.watch(usersCountProvider);
 
     return AppScaffold(
       title: 'الإعدادات',
-      // ✅ (2026-09-11) P0: لا يوجد actions هنا — SyncActionButton موجود في AppScaffold
+      // ✅ P0 fix: إزالة زر المزامنة المكرر — AppScaffold يضيف SyncActionButton تلقائياً
+      actions: const [],
       body: Column(
         children: [
           // ✅ بطاقة الإحصائيات السريعة
           _buildQuickStatsCard(
             context,
-            roomsCountAsync,
-            activeBookingsCountAsync,
-            employeesCountAsync,
+            roomsAsync,
+            bookingsAsync,
+            employeesAsync,
             usersCountAsync,
           ),
 
@@ -95,45 +92,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _buildSettingsContent(BuildContext context) {
-    // ✅ (2026-09-17) طلب المستخدم: إلغاء «الأقسام المخفية» — كل الأقسام
-    // ظاهرة دائماً بعناوين ثابتة (SettingsSectionHeader) بلا أي طيّ.
-    // نفس _getSectionItems ونفس _buildSettingsGrid حرفياً — لا تغيير
-    // في الوظائف، فقط لا يُخفى شيء خلف نقرة.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SettingsSectionHeader(
-          title: 'إدارة البيانات',
-          icon: Icons.manage_accounts,
-          count: _getSectionItems(context, 'data').length,
-        ),
+        _buildSectionTitle('إدارة البيانات', Icons.manage_accounts),
         _buildSettingsGrid(context, _getSectionItems(context, 'data')),
         const SizedBox(height: 20),
-        SettingsSectionHeader(
-          title: 'المزامنة والنسخ الاحتياطي',
-          icon: Icons.sync,
-          count: _getSectionItems(context, 'sync').length,
-          subtitle: 'Cloudflare · حالة المزامنة · النسخ المحلي',
-        ),
+        _buildSectionTitle('المزامنة والنسخ الاحتياطي', Icons.sync),
         _buildSettingsGrid(context, _getSectionItems(context, 'sync')),
         const SizedBox(height: 20),
-        SettingsSectionHeader(
-          title: 'الإشعارات والتقارير',
-          icon: Icons.notifications,
-          count: _getSectionItems(context, 'whatsapp').length,
-          subtitle: 'إقفال اليوم · WhatsApp · Telegram',
-        ),
-        _buildSettingsGrid(
-          context,
-          _getSectionItems(context, 'whatsapp'),
-        ),
+        _buildSectionTitle('الإشعارات والتقارير', Icons.notifications),
+        _buildSettingsGrid(context, _getSectionItems(context, 'whatsapp')),
         const SizedBox(height: 20),
-        SettingsSectionHeader(
-          title: 'التطبيق والخدمات',
-          icon: Icons.apps,
-          count: _getSectionItems(context, 'app').length,
-          subtitle: 'المظهر · المساعد الذكي · الأخطاء · Remote Config',
-        ),
+        _buildSectionTitle('التطبيق والخدمات', Icons.apps),
         _buildSettingsGrid(context, _getSectionItems(context, 'app')),
       ],
     );
@@ -152,9 +123,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   List<_SettingsItem> _getSectionItems(BuildContext context, String section) {
-    final canManageMaintenance =
-        ref.watch(authProvider).currentUser?.isAdmin ?? false;
-
     switch (section) {
       case 'data':
         return [
@@ -206,19 +174,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          if (canManageMaintenance)
-            _SettingsItem(
-              title: 'صيانة النظام',
-              subtitle: 'أدوات الصيانة والفحص',
-              icon: Icons.build,
-              color: Colors.orange,
-              onTap: () => Navigator.push<void>(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (context) => const SettingsMaintenanceScreen(),
-                ),
+          _SettingsItem(
+            title: 'صيانة النظام',
+            subtitle: 'أدوات الصيانة والفحص',
+            icon: Icons.build,
+            color: Colors.orange,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (context) => const SettingsMaintenanceScreen(),
               ),
             ),
+          ),
           _SettingsItem(
             title: 'القائمة السوداء',
             subtitle: 'إضافة/إدارة الأشخاص المطلوبين',
@@ -248,10 +215,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       case 'sync':
         return [
           _SettingsItem(
-            title: 'المزامنة السحابية بين الأجهزة',
-            subtitle:
-                'رفع وسحب البيانات عبر Cloudflare D1 — الإعدادات والأداء والشبكة',
-            icon: Icons.cloud_sync,
+            title: 'معالجة تعارضات المزامنة',
+            subtitle: 'مراجعة النسختين المحلية والسحابية واعتماد إحداهما',
+            icon: Icons.compare_arrows,
+            color: Colors.deepOrange,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (context) => const SyncConflictsScreen(),
+              ),
+            ),
+          ),
+          _SettingsItem(
+            title: 'المزامنة بين الأجهزة',
+            subtitle: 'التحكم في مزامنة Appwrite والأداء والشبكة',
+            icon: Icons.sync,
             color: Colors.blue,
             onTap: () => Navigator.push<void>(
               context,
@@ -262,7 +240,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           _SettingsItem(
             title: 'النسخ الاحتياطي والاستعادة',
-            subtitle: 'نسخ محلية آمنة ومزامنة Cloudflare D1',
+            subtitle: 'نسخ محلية آمنة ومزامنة Appwrite',
             icon: Icons.backup,
             color: Colors.deepOrange,
             onTap: () => Navigator.push<void>(
@@ -270,6 +248,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               MaterialPageRoute<void>(
                 builder: (context) =>
                     const backup_v2.ComprehensiveBackupScreen(),
+              ),
+            ),
+          ),
+          _SettingsItem(
+            title: 'Appwrite',
+            subtitle: 'الاتصال السحابي والأجهزة والسجلات والتخزين المؤقت',
+            icon: Icons.cloud_sync,
+            color: Colors.pink,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (context) => const AppwriteSettingsScreen(),
               ),
             ),
           ),
@@ -282,6 +272,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               context,
               MaterialPageRoute<void>(
                 builder: (context) => const SyncHealthScreen(),
+              ),
+            ),
+          ),
+          _SettingsItem(
+            title: 'النسخ الاحتياطي - Google Drive',
+            subtitle: 'نسخ احتياطي واستعادة من Google Drive',
+            icon: Icons.cloud_upload,
+            color: Colors.teal,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute<void>(
+                builder: (context) => const GoogleDriveBackupScreen(),
               ),
             ),
           ),
@@ -317,20 +319,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               context,
               MaterialPageRoute<void>(
                 builder: (context) => const LatePaymentWhatsAppScreen(),
-              ),
-            ),
-          ),
-          _SettingsItem(
-            // ✅ (2026-09-17) طلب المستخدم: إزالة «قوالب رسائل الواتساب» —
-            // الشاشة الآن للربط/الاتصال فقط (بلا تبويب القالب).
-            title: 'ربط WhatsApp',
-            subtitle: 'إعداد اتصال WhatsApp لإرسال الرسائل',
-            icon: Icons.message,
-            color: Colors.green,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const WhatsAppSettingsScreen(),
               ),
             ),
           ),
@@ -382,33 +370,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
           ),
           _SettingsItem(
-            // ✅ (2026-09-05) كانت تفتح حواراً مختصراً بينما شاشة تتبع
-            // الأخطاء الكاملة (ErrorTrackerScreen — فلترة/نسخ/سجل) كانت
-            // شاشة يتيمة غير قابلة للوصول. الآن الإدخال يفتح الشاشة
-            // الكاملة (تستخدم CrashlyticsService داخلياً) — تجهيزاً
-            // للإنتاج الحقيقي، مع إدخال ثانٍ لمركز أخطاء المزامنة.
-            title: 'تتبع الأخطاء والأعطال',
-            subtitle: 'سجل الأخطاء الكامل مع النسخ والفلترة',
+            title: 'Crashlytics',
+            subtitle: 'مراقبة الأخطاء والأعطال',
             icon: Icons.bug_report,
             color: Colors.red.shade700,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const ErrorTrackerScreen(),
-              ),
-            ),
-          ),
-          _SettingsItem(
-            title: 'مركز أخطاء المزامنة',
-            subtitle: 'أخطاء السحابة والنسخ الاحتياطي وسجلات المزامنة',
-            icon: Icons.report,
-            color: Colors.deepOrange.shade700,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const ErrorCenterScreen(),
-              ),
-            ),
+            onTap: () => _showCrashlyticsDialog(context),
           ),
           _SettingsItem(
             title: 'Remote Config',
@@ -440,9 +406,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Widget _buildQuickStatsCard(
     BuildContext context,
-    AsyncValue<int> roomsCountAsync,
-    AsyncValue<int> activeBookingsCountAsync,
-    AsyncValue<int> employeesCountAsync,
+    AsyncValue<List<Room>> roomsAsync,
+    AsyncValue<List<Booking>> bookingsAsync,
+    AsyncValue<List<Employee>> employeesAsync,
     AsyncValue<int> usersCountAsync,
   ) {
     // ✅ بطاقة مُصغّرة: padding/margin/icon/font sizes كلها مُقلّصة
@@ -474,7 +440,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Expanded(
                   child: _buildStatItem(
                     'الغرف',
-                    roomsCountAsync.value?.toString() ?? '---',
+                    roomsAsync.value?.length.toString() ?? '---',
                     Icons.hotel,
                     Colors.blue,
                   ),
@@ -482,7 +448,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Expanded(
                   child: _buildStatItem(
                     'النشطة',
-                    activeBookingsCountAsync.value?.toString() ?? '---',
+                    bookingsAsync.value
+                            ?.where(
+                              (b) => StatusUtils.isActiveBooking(b.status),
+                            )
+                            .length
+                            .toString() ??
+                        '---',
                     Icons.assignment,
                     Colors.green,
                   ),
@@ -490,7 +462,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 Expanded(
                   child: _buildStatItem(
                     'الموظفين',
-                    employeesCountAsync.value?.toString() ?? '---',
+                    employeesAsync.value?.length.toString() ?? '---',
                     Icons.people,
                     Colors.orange,
                   ),
@@ -535,6 +507,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           textAlign: TextAlign.center,
         ),
       ],
+    );
+  }
+
+  // ─── عناوين الأقسام ───
+
+  Widget _buildSectionTitle(String title, IconData icon) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(icon, color: Colors.blue, size: 24),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Colors.blue,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -711,36 +709,246 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   void _showAppSettingsDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => Consumer(
-          builder: (context, ref, _) {
-            final isDark = ref.watch(themeSettingsProvider);
-            return AlertDialog(
-              title: const Text('إعدادات التطبيق'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SwitchListTile(
-                    secondary: const Icon(Icons.dark_mode),
-                    title: const Text('المظهر الداكن'),
-                    value: isDark,
-                    onChanged: (v) =>
-                        ref.read(themeSettingsProvider.notifier).setDarkMode(v),
-                  ),
-                  // ✅ تم إزالة عنصر "اللغة" الجامد — لم يكن функциaly
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('إغلاق'),
+    showDialog<void>(
+      context: context,
+      builder: (context) => Consumer(
+        builder: (context, ref, _) {
+          final isDark = ref.watch(themeSettingsProvider);
+          return AlertDialog(
+            title: const Text('إعدادات التطبيق'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.dark_mode),
+                  title: const Text('المظهر الداكن'),
+                  value: isDark,
+                  onChanged: (v) =>
+                      ref.read(themeSettingsProvider.notifier).setDarkMode(v),
                 ),
+                // ✅ تم إزالة عنصر "اللغة" الجامد — لم يكن функциaly
               ],
-            );
-          },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _showCrashlyticsDialog(BuildContext context) {
+    final crashlytics = ref.read(crashlyticsServiceProvider);
+    final isInitialized = crashlytics.isInitialized;
+    final isFirebaseConnected = crashlytics.isFirebaseConnected;
+    final errorCount = crashlytics.errorCount;
+    final history = crashlytics.getErrorHistory();
+
+    final String statusText;
+    final IconData statusIcon;
+    final Color statusColor;
+    final Color bgColor;
+
+    if (!isInitialized) {
+      statusText = 'الخدمة غير مهيأة';
+      statusIcon = Icons.error;
+      statusColor = Colors.red;
+      bgColor = Colors.red.shade50;
+    } else if (isFirebaseConnected) {
+      statusText = 'الخدمة مفعلة وتعمل';
+      statusIcon = Icons.check_circle;
+      statusColor = Colors.green;
+      bgColor = Colors.green.shade50;
+    } else {
+      statusText = 'الخدمة تعمل بالتسجيل المحلي';
+      statusIcon = Icons.cloud_queue;
+      statusColor = Colors.orange;
+      bgColor = Colors.orange.shade50;
+    }
+
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.bug_report, color: Colors.red),
+            SizedBox(width: 8),
+            Text('Firebase Crashlytics'),
+          ],
         ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(statusIcon, color: statusColor),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          statusText,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: statusColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (isInitialized && !isFirebaseConnected) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'الاتصال بـ Firebase غير متوفر. الأخطاء تُسجل محلياً فقط.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.orange.shade700,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Text(
+                  'الأخطاء المسجلة: $errorCount',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                if (history.isEmpty)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'لا توجد أخطاء مسجلة',
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  )
+                else
+                  ...history.reversed.take(10).map((entry) {
+                    final severity = entry['severity'] as String;
+                    final color = severity == 'fatal'
+                        ? Colors.red
+                        : severity == 'error'
+                        ? Colors.orange
+                        : Colors.amber;
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: color.withValues(alpha: 0.3)),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: color.withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  severity.toUpperCase(),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: color,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${entry['source']} — ${entry['action']}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${entry['error']}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.grey.shade700,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            entry['timestamp']?.toString() ?? '',
+                            style: TextStyle(
+                              fontSize: 9,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await crashlytics.sendUnsentReports();
+              if (context.mounted) {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('تم إرسال التقارير المعلقة'),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              }
+            },
+            child: const Text('إرسال التقارير'),
+          ),
+          if (history.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                crashlytics.clearErrorHistory();
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم مسح سجل الأخطاء')),
+                );
+              },
+              child: const Text(
+                'مسح السجل',
+                style: TextStyle(color: Colors.red),
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }

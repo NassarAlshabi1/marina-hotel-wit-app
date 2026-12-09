@@ -5,15 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../providers/appwrite_providers.dart';
+import '../providers/cloudflare_providers.dart';
 import '../providers/repository_providers.dart';
+import '../services/cloudflare_legacy_health_checker.dart';
+import '../services/cloudflare_sync_manager.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/daos/sync_log_dao.dart';
+import '../services/auto_outbox_sync_watcher.dart';
 // ✅ Wave 5 (2026-08-12): secondary_sync_provider.dart و secondary_sync_manager.dart
 // أُزيلا بالكامل — Appwrite primary هو authority الوحيد.
 import '../services/sync/sync_gate.dart';
-import '../utils/debug_log.dart';
+import '../services/sync_guard.dart';
 import '../utils/loading_snackbar.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class DashboardSyncButton extends ConsumerStatefulWidget {
   const DashboardSyncButton({super.key});
@@ -27,12 +31,16 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     with TickerProviderStateMixin {
   bool _isPulling = false;
   bool _isPushing = false;
+  bool _waitingToPush = false;
   bool _appwriteEnabled = true;
   Timer? _pendingChangesTimer;
+  Timer? _autoPushTimer;
+  StreamSubscription<int>? _pendingChangesSubscription;
   late AnimationController _pullAnimationController;
   late AnimationController _pushAnimationController;
   int _pendingChangesCount = 0;
   DateTime? _lastSyncTime;
+  bool _autoPushAttempted = false;
 
   @override
   void initState() {
@@ -46,16 +54,14 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       duration: const Duration(milliseconds: 1200),
     );
 
-    unawaited(_loadPendingChangesCount());
-    unawaited(_loadAppwriteEnabled());
+    _loadAppwriteEnabled();
+    _watchPendingChangesCount();
 
-    // ✅ خفض تردد التحديث من 5 ثوان إلى 15 ثانية
-    // 5 ثوان = 12 استعلام DB في الدقيقة = ضغط على الأجهزة الضعيفة
-    // 15 ثانية = 4 استعلام DB في الدقيقة = كافي لمؤشر pending changes
+    // إعدادات التفعيل محلية؛ يُعاد فحصها دوريًا. عداد Outbox نفسه يعتمد
+    // على Stream تفاعلي كي تتغير حالة الزر فور تسليم آخر سجل.
     _pendingChangesTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted && !_isPulling && !_isPushing) {
-        unawaited(_loadPendingChangesCount());
-        unawaited(_loadAppwriteEnabled());
+        _loadAppwriteEnabled();
       }
     });
   }
@@ -63,6 +69,8 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
   @override
   void dispose() {
     _pendingChangesTimer?.cancel();
+    _autoPushTimer?.cancel();
+    _pendingChangesSubscription?.cancel();
     _pullAnimationController.dispose();
     _pushAnimationController.dispose();
     super.dispose();
@@ -91,24 +99,91 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     }
   }
 
-  /// ✅ (2026-09-17) تسمية صادقة: المفتاح التاريخي sync_enabled
-  /// يبوّب مزامنة Cloudflare (لا وجود لخدمة Appwrite) — القراءة كما هي
-  /// حفاظاً على إعدادات التركيبات القائمة.
+  void _watchPendingChangesCount() {
+    try {
+      final outboxDao = OutboxDao(ref.read(databaseProvider));
+      _pendingChangesSubscription = outboxDao
+          .watchUndeliveredToPrimaryCount(sources: const ['local'])
+          .listen(
+            (count) {
+              if (!mounted || count == _pendingChangesCount) return;
+              setState(() => _pendingChangesCount = count);
+              if (count == 0) {
+                _autoPushTimer?.cancel();
+                _autoPushTimer = null;
+                _autoPushAttempted = false;
+              } else {
+                _scheduleAutoPush();
+              }
+            },
+            onError: (Object error, StackTrace stackTrace) {
+              dlog(() => '❌ خطأ في مراقبة سجلات Outbox: $error');
+            },
+          );
+    } catch (e) {
+      dlog(() => '❌ تعذر بدء مراقبة سجلات Outbox: $e');
+    }
+  }
+
+  void _scheduleAutoPush() {
+    if (_pendingChangesCount == 0 ||
+        _autoPushAttempted ||
+        _autoPushTimer != null) {
+      return;
+    }
+    _autoPushTimer = Timer(const Duration(seconds: 2), () {
+      _autoPushTimer = null;
+      unawaited(_autoPushPendingChanges());
+    });
+  }
+
+  Future<void> _autoPushPendingChanges() async {
+    if (!mounted || _pendingChangesCount == 0 || _isPushing || _waitingToPush) {
+      return;
+    }
+
+    final enabled = await _isAppwriteSyncEnabled();
+    if (!mounted || !enabled) return;
+
+    _autoPushAttempted = true;
+    setState(() => _isPushing = true);
+    unawaited(_pushAnimationController.repeat());
+    try {
+      // نفس مسار الرفع المركزي، مع الإبقاء على زر الرفع اليدوي لإعادة
+      // المحاولة أو الرفع عند الطلب.
+      await AutoOutboxSyncWatcher.instance.pushNow();
+      await _loadPendingChangesCount();
+    } catch (e) {
+      dlog(() => '⚠️ فشل الرفع التلقائي من Dashboard: $e');
+    } finally {
+      _safeStopAnimation(_pushAnimationController);
+      if (mounted) {
+        setState(() => _isPushing = false);
+      }
+    }
+  }
+
   Future<bool> _isAppwriteSyncEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('sync_enabled') ?? true;
+    return prefs.getBool('sync_enabled') ??
+        prefs.getBool('appwrite_sync_enabled') ??
+        true;
   }
 
   Future<void> _loadAppwriteEnabled() async {
     try {
       final enabled = await _isAppwriteSyncEnabled();
+      final wasEnabled = _appwriteEnabled;
       if (mounted) {
         setState(() => _appwriteEnabled = enabled);
       } else {
         _appwriteEnabled = enabled;
       }
+      if (enabled && !wasEnabled && _pendingChangesCount > 0) {
+        _scheduleAutoPush();
+      }
     } catch (e) {
-      dlog(() => '❌ خطأ في تحميل حالة مزامنة Cloudflare: $e');
+      dlog(() => '❌ خطأ في تحميل حالة Appwrite: $e');
       // في حالة الخطأ — نفترض مفعّل (احتياطي)
       if (mounted) {
         setState(() => _appwriteEnabled = true);
@@ -167,12 +242,6 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       return;
     }
 
-    // ✅ إصلاح (2026-09-07): قراءة العدّاد مباشرة من قاعدة البيانات قبل
-    // القرار — كانت الحالة المحلية تُحدّث كل 15 ثانية فقط (مؤقّت initState)
-    // فيُحتمل حجب سحبة مطلوبة بسبب عدّاد قديم، أو العكس: عدّاد صفر بينما
-    // توجد سجلات جديدة لم تُسلّم بعد.
-    await _loadPendingChangesCount();
-
     // سياسة Offline-first: السحب اليدوي غير متاح ما دامت تغييرات محلية
     // غير مُسلّمة موجودة في Outbox. يُرفع المستخدم التغييرات أولاً ثم يعيد
     // طلب السحب بعد تأكيد تفريغ الصف؛ لا يوجد خيار «سحب فقط» لتجنب دهسها.
@@ -212,7 +281,7 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'مزامنة Cloudflare معطلة - يرجى تفعيلها من الإعدادات',
+                'مزامنة Appwrite معطلة - يرجى تفعيلها من الإعدادات',
               ),
               backgroundColor: Colors.orange,
             ),
@@ -229,7 +298,7 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('لا يوجد اتصال بـ Cloudflare'),
+              content: Text('لا يوجد اتصال بـ Appwrite'),
               backgroundColor: Colors.red,
             ),
           );
@@ -240,12 +309,11 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       // ✅ الآن بعد اجتياز كل الفحوص — نكتب سجل in_progress
       final db = ref.read(databaseProvider);
       final syncLogDao = SyncLogDao(db);
-      await _logSyncSafely(
-        syncLogDao,
+      await syncLogDao.logSync(
         syncId: syncId,
         direction: 'pull',
         deviceId: deviceId,
-        target: 'Cloudflare',
+        target: 'Appwrite',
         status: 'in_progress',
       );
 
@@ -255,49 +323,116 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       if (mounted) {
         loading = LoadingSnackBar.show(
           context,
-          message: '⬇️ جاري سحب التغييرات من Cloudflare...',
+          message: '⬇️ جاري سحب التغييرات من السيرفر...',
         );
       }
 
       final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
-      // زر «سحب التغييرات» هو Delta فقط دائماً. Bootstrap عملية صريحة من
-      // شاشة/إجراء Full Sync منفصل، ولا يجوز أن يبدأ هنا بشكل صامت.
-      const deltaOnly = true;
+      // زر التحديث اليدوي يسحب فوراً — المحرك الموحد يضبط اتساع السحب عبر
+      // checkpoints لكل مجموعة؛ منع التوازي عبر SyncGate أعلاه وبقية
+      // الحمايات داخل sync() سارية (Outbox / SyncLocks / الاتصال).
       final pullResult = await appwriteSyncManager.sync(
         push: false,
-        forcePull: true,
-        deltaOnly: deltaOnly,
+        pull: true,
       );
       final pulledCount = pullResult.recordsPulled;
 
       // ✅ إغلاق إشعار التحميل فور انتهاء المزامنة
       loading?.close();
+
+      // ✅ (2026-11-02) إصلاح «النجاح الكاذب» في زر السحب: كان الزر يعرض
+      // «تم سحب التغييرات بنجاح» دائماً حتى لو حُجب السحب كلياً (Outbox
+      // غير مُسلَّم والعداد المحلي متأخر) أو فشلت مجموعات بعينها مثل
+      // bookings — فيظن المستخدم أن الحجوزات وصلت وهي لم تُسحب أصلاً.
+      // الآن كل حالة تُعرض بصدق وتُسجَّل في sync_logs بمستوى مطابق.
+      final wasBlocked =
+          pullResult.status == SyncStatus.idle &&
+          pullResult.errorMessage != null;
+      final wasPartial = pullResult.hasPullFailures;
+
+      // ✅ تسجيل العملية بمستوى يعكس النتيجة الفعلية (لا «success» أعمى)
       stopwatch.stop();
+      await syncLogDao.logSync(
+        syncId: syncId,
+        direction: 'pull',
+        deviceId: deviceId,
+        target: 'Appwrite',
+        status: wasBlocked ? 'blocked' : (wasPartial ? 'partial' : 'success'),
+        recordsPulled: pulledCount,
+        errorMessage: wasBlocked
+            ? pullResult.errorMessage
+            : (wasPartial
+                  ? 'failed collections: ${pullResult.failedCollections.join(", ")}'
+                  : null),
+        durationMs: stopwatch.elapsedMilliseconds,
+      );
 
-      // ✅✅ إصلاح جوهري (2026-09-07): sync() لا يرمي استثناءات لمسارات
-      // الخروج المبكر (kill switch / معطّلة محلياً / Not initialized /
-      // مزامنة قائمة / فشل جزئي) — بل تُعيد SyncResult بحالة failed/idle.
-      // الكود القديم كان يقرأ recordsPulled فقط فيعرض «✅ تم بنجاح!»
-      // حتى عند فشل السحب كلياً بصفر سجلات — كذب واجهة يقود المستخدم
-      // للاعتقاد أن الزر «لا يسحب بيانات» دون سبب ظاهر.
-      // الآن: نُصدّق الحالة الفعلية ونُظهر الخطأ الحقيقي.
-      if (pullResult.isSuccess) {
-        // ✅ تسجيل نجاح العملية
-        await _logSyncSafely(
-          syncLogDao,
-          syncId: syncId,
-          direction: 'pull',
-          deviceId: deviceId,
-          target: 'Cloudflare',
-          status: 'success',
-          recordsPulled: pulledCount,
-          durationMs: stopwatch.elapsedMilliseconds,
-        );
+      if (mounted) {
+        setState(() {
+          _lastSyncTime = DateTime.now();
+        });
+        // ✅ إغلاق إشعار "جاري" فوراً قبل إظهار النتيجة
+        loading?.close();
 
-        if (mounted) {
-          setState(() {
-            _lastSyncTime = DateTime.now();
-          });
+        if (wasBlocked) {
+          // سياسة Offline-first: السحب مرفوض فوق تغييرات محلية لم تُسلّم —
+          // نفس رسالة الإجراء الوقائي أعلاه مع خيار الرفع المباشر.
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Row(
+                children: [
+                  const Icon(Icons.cloud_upload, color: Colors.white),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      pullResult.errorMessage ??
+                          '⏸️ حُجب السحب — توجد تغييرات محلية لم تُرفع بعد',
+                    ),
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.orange,
+              action: SnackBarAction(
+                label: 'رفع الآن',
+                textColor: Colors.white,
+                onPressed: () => _pushChanges(context),
+              ),
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        } else if (wasPartial) {
+          // سحب جزئي: مجموعات فشلت (مثل bookings) وستُعاد محاولتها
+          // تلقائياً في الدورة التالية — مؤشراتها لم تتقدم.
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded, color: Colors.white),
+                      SizedBox(width: 8),
+                      Text(
+                        '⚠️ سحب جزئي — بعض البيانات لم تصل',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'فشل سحب: ${pullResult.failedCollections.join("، ")}\n'
+                    '⬇️ استُلِم: $pulledCount سجل — '
+                    'ستُعاد المجموعات الفاشلة تلقائياً',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.orange,
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Column(
@@ -316,53 +451,13 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    pulledCount == 0
-                        ? 'لا توجد تغييرات جديدة على السيرفر'
-                        : '⬇️ استُلِم: $pulledCount سجل',
+                    '⬇️ استُلِم: $pulledCount سجل',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ],
               ),
               backgroundColor: Colors.green,
               duration: const Duration(seconds: 3),
-            ),
-          );
-        }
-      } else {
-        // ❌ فشل حقيقي (أو تخطّي) — نُسجل ونُظهر السبب الفعلي
-        await _logSyncSafely(
-          syncLogDao,
-          syncId: syncId,
-          direction: 'pull',
-          deviceId: deviceId,
-          target: 'Cloudflare',
-          status: 'failed',
-          errorMessage: pullResult.errorMessage,
-          durationMs: stopwatch.elapsedMilliseconds,
-        );
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const Icon(Icons.error_outline, color: Colors.white),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'تعذر سحب التغييرات: '
-                      '${_friendlyPullError(pullResult.errorMessage)}',
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 5),
-              action: SnackBarAction(
-                label: 'إعادة',
-                textColor: Colors.white,
-                onPressed: () => _pullChanges(context),
-              ),
             ),
           );
         }
@@ -378,12 +473,11 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       try {
         final db = ref.read(databaseProvider);
         final syncLogDao = SyncLogDao(db);
-        await _logSyncSafely(
-          syncLogDao,
+        await syncLogDao.logSync(
           syncId: syncId,
           direction: 'pull',
           deviceId: deviceId,
-          target: 'Cloudflare',
+          target: 'Appwrite',
           status: 'failed',
           errorMessage: e.toString(),
           durationMs: stopwatch.elapsedMilliseconds,
@@ -416,36 +510,6 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     }
   }
 
-  /// ✅ إصلاح (2026-09-07): ترجمة أخطاء sync() الداخلية إلى رسائل مفهومة.
-  /// sync() يُعيد رسائل إنجليزية تقنية في errorMessage — كانت ستُعرض
-  /// للمستخدم كما هي (أو لا تُعرض إطلاقاً قبل الإصلاح).
-  String _friendlyPullError(String? raw) {
-    if (raw == null || raw.isEmpty) {
-      return 'سبب غير معروف — جرّب مجدداً';
-    }
-    if (raw.contains('Not initialized')) {
-      return 'لم يتم تسجيل الدخول إلى سيرفر المزامنة. تحقق من بطاقة '
-          'الاتصال في الإعدادات ثم أعد المحاولة — التطبيق يجرّب تسجيل '
-          'الدخول تلقائياً مع كل سحب';
-    }
-    if (raw.contains('disabled remotely')) {
-      return 'مزامنة Cloudflare معطّلة مؤقتاً من الإعدادات البعيدة';
-    }
-    if (raw.contains('disabled locally')) {
-      return 'مزامنة Cloudflare معطّلة — فعّلها من إعدادات المزامنة';
-    }
-    if (raw.contains('already in progress')) {
-      return 'توجد مزامنة جارية حالياً — انتظر انتهاءها ثم أعد المحاولة';
-    }
-    if (raw.contains('Partial sync failure')) {
-      return raw.replaceFirst(
-        'Partial sync failure — failed collections: ',
-        'فشل جزئي أثناء السحب في: ',
-      );
-    }
-    return raw;
-  }
-
   /// ✅ إيقاف وإعادة ضبط AnimationController بشكل آمن ضد Dispose.
   ///
   /// بعد dispose()، الـ controller الداخلي _ticker يصبح null، واستدعاء
@@ -461,70 +525,78 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     }
   }
 
-  /// sync_log is diagnostic only: exhausted SQLite lock retries must never
-  /// block a real pull/push or strand its button state.
-  Future<void> _logSyncSafely(
-    SyncLogDao? dao, {
-    required String syncId,
-    required String direction,
-    required String status,
-    required String? deviceId,
-    required String target,
-    int? recordsPushed,
-    int? recordsPulled,
-    String? errorMessage,
-    int? durationMs,
-  }) async {
-    if (dao == null) return;
-    try {
-      await dao.logSync(
-        syncId: syncId,
-        direction: direction,
-        deviceId: deviceId ?? 'unknown_device',
-        target: target,
-        status: status,
-        recordsPushed: recordsPushed,
-        recordsPulled: recordsPulled,
-        errorMessage: errorMessage,
-        durationMs: durationMs,
-      );
-    } catch (e) {
-      dlog(() => '⚠️ تعذر كتابة سجل المزامنة (غير حرج): $e');
-    }
-  }
-
   /// رفع التغييرات المحلية (Push فقط)
   ///
   /// ✅ P3-5 (Global SyncGate): العملية بالكامل محاطة بـ runGuarded.
   Future<void> _pushChanges(BuildContext context) async {
-    final executed = await SyncGate.instance.runGuardedVoid(
-      operation: 'push',
-      source: 'dashboard_button',
-      task: () => _pushChangesInner(context),
-    );
-    if (!executed && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.lock_clock, color: Colors.white),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '⏳ المزامنة مشغولة حالياً بعملية أخرى '
-                  '(${SyncGate.instance.state.operation ?? "?"})',
-                ),
-              ),
-            ],
+    if (_isPushing || _waitingToPush) return;
+
+    _autoPushTimer?.cancel();
+    _autoPushTimer = null;
+    _autoPushAttempted = true;
+    _waitingToPush = true;
+    if (mounted) setState(() {});
+
+    try {
+      while (mounted) {
+        // الرفع التلقائي يستخدم SyncGuard، والسحب/المزامنة اليدوية تستخدم
+        // SyncGate. لا نسقط طلب المستخدم بمهلة ثابتة؛ كما أن canStart يفحص
+        // القفل المنتهي ويحرره، بخلاف isActive الذي قد يبقي الزر منتظراً إلى
+        // أن تنتهي مهلة الانتظار قبل أن تبدأ المحاولة الفعلية. نحجز القفل
+        // ذرياً قبل دخول SyncGate لتفادي بدء الرفع التلقائي بالتوازي.
+        if (SyncGate.instance.isBusy) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          continue;
+        }
+
+        final syncToken = SyncGuard.tryAcquire(label: 'dashboard_manual_push');
+        if (syncToken == null) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+          continue;
+        }
+
+        try {
+          final executed = await SyncGate.instance.runGuardedVoid(
+            operation: 'push',
+            source: 'dashboard_button',
+            task: () => _pushChangesInner(context),
+          );
+          if (executed) return;
+        } finally {
+          SyncGuard.release(syncToken);
+        }
+
+        // قد يدخل مسار مزامنة آخر بين فحص الحالة واكتساب البوابة.
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    } catch (e, stackTrace) {
+      dlog(() => '❌ تعذر بدء الرفع اليدوي من Dashboard: $e\n$stackTrace');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تعذر بدء الرفع اليدوي. حاول مرة أخرى.'),
+            backgroundColor: Colors.red,
           ),
-          backgroundColor: Colors.blueGrey,
-          duration: const Duration(seconds: 2),
-        ),
-      );
+        );
+      }
+    } finally {
+      _waitingToPush = false;
+      if (mounted) {
+        setState(() {
+          _isPushing = false;
+        });
+      }
     }
   }
 
   Future<void> _pushChangesInner(BuildContext context) async {
+    if (_isPushing) return;
+    _isPushing = true;
+    _waitingToPush = false;
+    if (mounted) {
+      setState(() {});
+    }
+
     final stopwatch = Stopwatch()..start();
     final syncId = 'push_${DateTime.now().millisecondsSinceEpoch}';
     String? deviceId;
@@ -534,134 +606,135 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       deviceId = 'unknown';
     }
 
-    // ✅ P1-2 fix: ضبط العلم متزامناً فوراً قبل أي await
-    if (_isPushing) {
-      return;
-    }
-    _isPushing = true;
+    // ✅ P1-1 fix: كل الفحوص قبل كتابة سجل in_progress
+    // لا نعتمد على العداد الدوري (يُحدَّث كل 15 ثانية) عند الضغط اليدوي؛
+    // قد يكون قديمًا بينما التغيير دخل للتو إلى Outbox أو رفعه التلقائي للتو.
+    final freshPendingCount = await OutboxDao(
+      ref.read(databaseProvider),
+    ).countUndeliveredToPrimary(sources: const ['local']);
     if (mounted) {
-      setState(() {});
+      setState(() => _pendingChangesCount = freshPendingCount);
     }
-
-    SyncLogDao? syncLogDao;
-    LoadingSnackBar? pushLoading;
-    try {
-      // Read the live outbox count before creating an audit row. Keep this
-      // preflight under finally so any database error releases the button.
-      await _loadPendingChangesCount();
-      if (_pendingChangesCount == 0) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Row(
-                children: [
-                  Icon(Icons.check_circle_outline, color: Colors.white),
-                  SizedBox(width: 8),
-                  Text('✅ لا توجد تغييرات جديدة للرفع'),
-                ],
-              ),
-              backgroundColor: Colors.green,
-              duration: Duration(seconds: 2),
-            ),
-          );
-        }
-        return;
-      }
-
-      final db = ref.read(databaseProvider);
-      syncLogDao = SyncLogDao(db);
-      await _logSyncSafely(
-        syncLogDao,
-        syncId: syncId,
-        direction: 'push',
-        deviceId: deviceId,
-        target: 'Cloudflare',
-        status: 'in_progress',
-      );
-
-      unawaited(_pushAnimationController.repeat());
-
-      // ✅ (2026-09-17) وجهة وحيدة حقيقية: Cloudflare D1 — أُزيل مسار
-      // Google Drive/SmartSync كاملاً (طلب المستخدم). الإشعارات تعرض
-      // النتيجة الفعلية للرفع الواحد الحقيقي فقط.
-      final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
-      final appwriteEnabled = await _isAppwriteSyncEnabled();
-
-      if (!appwriteEnabled) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Row(
-                children: [
-                  Icon(Icons.info_outline, color: Colors.white),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'ℹ️ المزامنة معطلة - يرجى تفعيلها من الإعدادات',
-                    ),
-                  ),
-                ],
-              ),
-              backgroundColor: Colors.orange,
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
-        return;
-      }
-
-      await ref.read(connectionStatusProvider.notifier).checkConnection();
-      final cloudflareConnected = ref
-          .read(connectionStatusProvider)
-          .isConnected;
-
-      if (!cloudflareConnected) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('لا يوجد اتصال بـ Cloudflare'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-        return;
-      }
-
-      // ✅ إشعار تحميل قابل للإغلاق برمجياً
+    if (freshPendingCount == 0) {
       if (mounted) {
-        pushLoading = LoadingSnackBar.show(
-          context,
-          message: '⬆️ جاري رفع التغييرات إلى Cloudflare...',
+        setState(() => _isPushing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.check_circle_outline, color: Colors.white),
+                SizedBox(width: 8),
+                Text('✅ لا توجد تغييرات جديدة للرفع'),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            duration: Duration(seconds: 2),
+          ),
         );
       }
+      return;
+    }
 
-      int totalPushed = 0;
-      var pushSucceeded = false;
-      String? pushError;
-      try {
-        // ✅ pushLocalChanges ترمي عند أي فشل — الوصول بعد هذا السطر
-        // يعني نجاحاً فعلياً (pushedCount من الدورة الحقيقية).
-        totalPushed = await appwriteSyncManager.pushLocalChanges();
-        pushSucceeded = true;
-      } catch (e) {
-        pushError = e.toString();
-        dlog(() => '❌ خطأ في رفع التغييرات إلى Cloudflare: $e');
+    // ✅ P1-1 fix موسّع (طابق مسار السحب): كل الفحوص قبل كتابة سجل
+    // in_progress — لتفادي سجلات عالقة في in_progress عند المرتجعات المبكرة.
+    final appwriteEnabled = await _isAppwriteSyncEnabled();
+    if (!appwriteEnabled) {
+      if (mounted) {
+        setState(() => _isPushing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.info_outline, color: Colors.white),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'ℹ️ مزامنة Appwrite معطلة - يرجى تفعيلها من الإعدادات',
+                  ),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.orange,
+            duration: Duration(seconds: 3),
+          ),
+        );
       }
+      return;
+    }
 
+    await ref.read(connectionStatusProvider.notifier).checkConnection();
+    final appwriteConnected = ref.read(connectionStatusProvider).isConnected;
+    if (!appwriteConnected) {
+      if (mounted) {
+        setState(() => _isPushing = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(Icons.cloud_off, color: Colors.white),
+                SizedBox(width: 8),
+                Expanded(child: Text('لا يوجد اتصال بـ Appwrite')),
+              ],
+            ),
+            backgroundColor: Colors.red,
+            duration: Duration(seconds: 3),
+          ),
+        );
+      }
+      return;
+    }
+
+    // ✅ الآن بعد اجتياز كل الفحوص — نكتب سجل in_progress
+    final db = ref.read(databaseProvider);
+    final syncLogDao = SyncLogDao(db);
+    await syncLogDao.logSync(
+      syncId: syncId,
+      direction: 'push',
+      deviceId: deviceId,
+      target: 'Appwrite',
+      status: 'in_progress',
+    );
+
+    unawaited(_pushAnimationController.repeat());
+    // _isPushing ضُبط بالفعل في الأعلى (P1-2 fix)
+
+    // ✅ إشعار تحميل قابل للإغلاق برمجياً
+    LoadingSnackBar? pushLoading;
+    if (mounted) {
+      pushLoading = LoadingSnackBar.show(
+        context,
+        message: '⬆️ جاري رفع التغييرات إلى Appwrite...',
+      );
+    }
+
+    try {
+      // ✅ Sync Simplification: Appwrite هو الوجهة الوحيدة (secondary sync
+      // مُعطّل بالكامل) — حُذف رفع Google Drive من زر «رفع التغييرات».
+      final appwriteSyncManager = ref.read(appwriteSyncManagerProvider);
+
+      // ✅ P1-3 موسّع: pushLocalChanges تُرجع -1 عند الفشل الحقيقي
+      // (فشل sync() أو استثناء) — لا نعرض «نجاح» كاذماً عند بقاء Outbox ممتلئاً.
+      final pushedCount = await appwriteSyncManager.pushLocalChanges(
+        retryProcessingImmediately: true,
+      );
       await _loadPendingChangesCount();
 
-      // ✅ تسجيل نتيجة العملية الحقيقية الوحيدة
+      final remaining = _pendingChangesCount;
+      final bool failed = pushedCount < 0;
+      final bool partial = !failed && remaining > 0;
+
       stopwatch.stop();
-      await _logSyncSafely(
-        syncLogDao,
+      await syncLogDao.logSync(
         syncId: syncId,
         direction: 'push',
         deviceId: deviceId,
-        target: 'Cloudflare',
-        status: pushSucceeded ? 'success' : 'failed',
-        recordsPushed: totalPushed,
-        errorMessage: pushError,
+        target: 'Appwrite',
+        status: failed ? 'failed' : (partial ? 'partial' : 'success'),
+        recordsPushed: pushedCount > 0 ? pushedCount : 0,
         durationMs: stopwatch.elapsedMilliseconds,
+        errorMessage: failed
+            ? 'تعذر إتمام sync() — راجع الاتصال وحالة المزامنة'
+            : null,
       );
 
       if (mounted) {
@@ -669,9 +742,60 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
           _lastSyncTime = DateTime.now();
         });
 
-        if (pushSucceeded) {
-          // ✅ إغلاق إشعار "جاري الرفع" فوراً قبل إظهار النتيجة
-          pushLoading?.close();
+        // ✅ إغلاق إشعار "جاري الرفع" فوراً قبل إظهار النتيجة
+        pushLoading?.close();
+        if (failed) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Row(
+                children: [
+                  Icon(Icons.error_outline, color: Colors.white),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('❌ فشل رفع التغييرات')),
+                ],
+              ),
+              backgroundColor: Colors.red,
+              action: SnackBarAction(
+                label: 'إعادة',
+                textColor: Colors.white,
+                onPressed: () => _pushChanges(context),
+              ),
+            ),
+          );
+        } else if (partial) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.warning, color: Colors.white),
+                      SizedBox(width: 8),
+                      Text('⚠️ رُفع جزء من التغييرات'),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '⬆️ أُرسل: ${pushedCount > 0 ? pushedCount : 0}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  Text(
+                    '⏳ بقي معلقاً في Outbox: $remaining',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+              backgroundColor: Colors.orange,
+              action: SnackBarAction(
+                label: 'إعادة',
+                textColor: Colors.white,
+                onPressed: () => _pushChanges(context),
+              ),
+            ),
+          );
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Column(
@@ -692,45 +816,12 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '⬆️ أُرسل: $totalPushed',
+                    '⬆️ أُرسل: ${pushedCount > 0 ? pushedCount : 0} عبر Appwrite',
                     style: const TextStyle(fontSize: 12),
-                  ),
-                  // صفوف dead-letter أو المرفوضة خادمياً تبقى في
-                  // العدّاد بعد دورة ناجحة — لا يُقال «نجاح» بصمت.
-                  if (_pendingChangesCount > 0)
-                    Text(
-                      '⚠️ تبقّى $_pendingChangesCount غير مسلَّمة '
-                      '(مرفوضة أو متعذرة)',
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  const Text(
-                    '☁️ عبر: Cloudflare D1',
-                    style: TextStyle(fontSize: 11),
                   ),
                 ],
               ),
               backgroundColor: Colors.green,
-            ),
-          );
-        } else {
-          // ✅ إغلاق إشعار "جاري الرفع" فوراً عند الفشل
-          pushLoading?.close();
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: const Row(
-                children: [
-                  Icon(Icons.error_outline, color: Colors.white),
-                  SizedBox(width: 8),
-                  Expanded(child: Text('❌ فشل رفع التغييرات')),
-                ],
-              ),
-              backgroundColor: Colors.red,
-              duration: const Duration(seconds: 5),
-              action: SnackBarAction(
-                label: 'إعادة',
-                textColor: Colors.white,
-                onPressed: () => _pushChanges(context),
-              ),
             ),
           );
         }
@@ -738,14 +829,18 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     } catch (e) {
       dlog(() => '❌ فشل رفع التغييرات: $e');
 
+      // ✅ P2 fix: إغلاق إشعار "جاري الرفع" عند الفشل العام أيضاً —
+      // وإلا يبقى معروضاً 10 دقائق (LoadingSnackBar غير قابل للسحب)
+      // ويطاب طابور snackbar الخطأ.
+      pushLoading?.close();
+
       // ✅ تسجيل فشل العملية
       stopwatch.stop();
-      await _logSyncSafely(
-        syncLogDao,
+      await syncLogDao.logSync(
         syncId: syncId,
         direction: 'push',
         deviceId: deviceId,
-        target: 'Cloudflare',
+        target: 'Appwrite',
         status: 'failed',
         errorMessage: e.toString(),
         durationMs: stopwatch.elapsedMilliseconds,
@@ -847,14 +942,14 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     int pendingCount,
     bool gateBusy,
   ) {
-    // ✅ إصلاح (2026-09-07): pendingCount (عدّاد outbox المحلي) يُستخدم
-    // للتلميح فقط — كان يدخل في شرط التعطيل pullEnabled بينما النداء
-    // الفعلي يمرّر 0 دائماً (pendingRemoteCount ثابت)، فكان التلميح
-    // «السحب معطّل» يظهر والزر فعلياً مفعّلاً أو العكس.
-    // السياسة الفعلية تُفرض داخل _pullChangesInner (رسالة «رفع أولاً»
-    // مع زر إجراء) — نُبقي الزر قابلاً للضغط ليصل المستخدم إلى الرسالة.
+    // سياسة Offline-first: لا نسمح بالسحب اليدوي قبل تسليم كل تغييرات
+    // Outbox المحلية إلى Appwrite. يبقى زر الرفع متاحاً لتفريغ الصف أولاً.
     final bool pullEnabled =
-        _appwriteEnabled && !_isPulling && !_isPushing && !gateBusy;
+        _appwriteEnabled &&
+        pendingCount == 0 &&
+        !_isPulling &&
+        !_isPushing &&
+        !gateBusy;
 
     Color buttonColor;
     IconData buttonIcon;
@@ -975,14 +1070,13 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     );
   }
 
-  Widget _buildPushButton(
-    bool hasChanges,
-    bool gateBusy,
-  ) {
-    // زر الدفع متاح فقط إذا كان يوجد تغييرات محلية، والبوّابة العامة
-    // ليست مشغولة بعملية من أي مصدر آخر.
+  Widget _buildPushButton(bool hasChanges) {
     final bool pushEnabled =
-        hasChanges && !_isPulling && !_isPushing && !gateBusy;
+        _appwriteEnabled &&
+        hasChanges &&
+        !_isPulling &&
+        !_isPushing &&
+        !_waitingToPush;
 
     Color buttonColor;
     IconData buttonIcon;
@@ -992,20 +1086,26 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
       buttonColor = Colors.purple;
       buttonIcon = Icons.cloud_upload;
       buttonText = 'جاري الرفع...';
+    } else if (_waitingToPush) {
+      buttonColor = Colors.blueGrey;
+      buttonIcon = Icons.sync;
+      buttonText = 'بانتظار المزامنة...';
     } else if (hasChanges) {
       buttonColor = Colors.purple;
       buttonIcon = Icons.cloud_upload;
       buttonText = 'رفع التغييرات';
     } else {
-      buttonColor = Colors.grey.shade400;
+      buttonColor = Colors.grey;
       buttonIcon = Icons.cloud_done;
       buttonText = 'محدّث';
     }
 
     return Tooltip(
-      message: hasChanges
+      message: _waitingToPush
+          ? 'سيبدأ الرفع بعد انتهاء المزامنة الجارية'
+          : hasChanges
           ? 'اضغط لرفع $_pendingChangesCount تغيير إلى السحابة'
-          : 'جميع التغييرات مرفوعة',
+          : 'لا توجد سجلات معلقة في Outbox',
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -1103,6 +1203,9 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
 
   @override
   Widget build(BuildContext context) {
+    // ✅ Sync Simplification: حُذفت مراقبة Google Drive من هذا الودجت —
+    // زر «رفع التغييرات» يستهدف Appwrite فقط (secondary sync مُعطّل).
+
     // ✅ Appwrite Realtime معطّل في dashboard — استخدم قيمًا ثابتة بدلاً من
     // ValueListenableBuilder على hasRemoteChanges/pendingRemoteChangesCount.
     // قبل الإصلاح: كانت الـ widget تُعاد بناؤها كلما غيّر Realtime قيمة
@@ -1110,9 +1213,6 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
     // Realtime إطلاقاً — السحب يتم فقط عبر زر المستخدم أو السحب التلقائي
     // عند فتح التطبيق.
     const hasRemoteChanges = false;
-    // ✅ (2026-09-07) أُزيل pendingRemoteCount الثابت = 0 — كان يُمرَّر
-    // لزر السحب كعدّاد «معطّل السحب» بينما العدّاد الحقيقي هو
-    // _pendingChangesCount المُحدَّث من outbox (يُمرَّر الآن مباشرة).
 
     // ✅ P3-5 (Global SyncGate): مراقبة البوّابة العامة. إذا كانت مشغولة
     // بعملية من أي مصدر (زر آخر، سحب تلقائي، مؤقّت)، تُعطَّل الأزرار تلقائياً.
@@ -1135,21 +1235,16 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // زر السحب من السيرفر - ✅ تحديث: تمرير عداد التغييرات + حالة البوّابة
-                // ✅ إصلاح (2026-09-07): مرّرنا _pendingChangesCount (العدّاد
-                // المحلي الحقيقي) بدل pendingRemoteCount الثابت = 0 حتى
-                // يكون التلميح صادقاً مع وجود تغييرات معلّقة.
+                // زر السحب من السيرفر - ✅ تمرير عداد التغييرات المحلية
+                // (يُفعّل حارس pendingCount==0 و tooltip السحب المعطّل)
                 _buildPullButton(
                   hasRemoteChanges,
                   _pendingChangesCount,
                   gateBusy,
                 ),
                 const SizedBox(width: 8),
-                // زر الدفع إلى السيرفر
-                _buildPushButton(
-                  hasLocalChanges,
-                  gateBusy,
-                ),
+                // زر الدفع إلى السيرفر (Appwrite فقط — حُذف Google Drive)
+                _buildPushButton(hasLocalChanges),
               ],
             ),
             const SizedBox(height: 6),
@@ -1236,6 +1331,49 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
                             );
                           },
                         ),
+                      // ✅ مؤشر حالة Failover (Primary معطّل → قراءة من Secondary)
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final health = ref.watch(appwriteHealthProvider);
+                          if (!health.shouldFailover) {
+                            return const SizedBox.shrink();
+                          }
+                          return Container(
+                            margin: const EdgeInsets.only(top: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.orange.shade100,
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(
+                                color: Colors.orange.shade400,
+                                width: 0.5,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.warning_amber,
+                                  size: 10,
+                                  color: Colors.orange.shade800,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  'وضع طوارئ: قراءة من الثانوي',
+                                  style: TextStyle(
+                                    fontSize: 8,
+                                    color: Colors.orange.shade900,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ],

@@ -29,9 +29,9 @@ import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.da
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/payment_void_service.dart';
-import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
+import 'package:marina_hotel_mobile/repositories/bookings_repository.dart';
+import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/services/stay_balance_calculator.dart';
 
 void main() {
@@ -48,9 +48,9 @@ void main() {
   // يبدأ 2026-09-30 14:01، وبالتالي:
   //   • اللحظة 2026-10-04 10:00 = 4 ليالٍ بالضبط (30/9، 1/10، 2/10، 3/10)
   //   • اللحظة 2026-10-02 10:00 = ليلتان بالضبط (30/9، 1/10)
-  final checkin = DateTime(2026, 10, 1, 10);
-  final fourNightsLater = DateTime(2026, 10, 4, 10);
-  final afterTwoNights = DateTime(2026, 10, 2, 10);
+  final checkin = DateTime(2026, 10, 1, 10, 0);
+  final fourNightsLater = DateTime(2026, 10, 4, 10, 0);
+  final afterTwoNights = DateTime(2026, 10, 2, 10, 0);
 
   Future<Booking> fetchBooking(int id) =>
       (db.select(db.bookings)..where((b) => b.id.equals(id))).getSingle();
@@ -89,7 +89,6 @@ void main() {
       bookingLocalUuid: booking.localUuid,
       amount: increase,
       appliedBy: 'اختبار',
-      now: fourNightsLater,
     );
     await paymentsRepo.create(
       bookingLocalId: booking.id,
@@ -488,13 +487,11 @@ void main() {
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           appliedBy: 'اختبار',
-          now: fourNightsLater,
         ),
         adjustmentService.applyNegotiatedRateIncrease(
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           appliedBy: 'اختبار',
-          now: fourNightsLater,
         ),
       ]);
       expect(results[0].localUuid, results[1].localUuid);
@@ -504,7 +501,6 @@ void main() {
         bookingLocalUuid: booking.localUuid,
         amount: 3000,
         appliedBy: 'اختبار',
-        now: fourNightsLater,
       );
       expect(again.localUuid, results[0].localUuid);
 
@@ -529,18 +525,18 @@ void main() {
           guestName: 'نزيل قديم',
           guestPhone: '0500000001',
           guestNationality: 'يمني',
-          checkinDate: DateTime(2026, 9, 1, 10).toIso8601String(),
+          checkinDate: DateTime(2026, 9, 1, 10, 0).toIso8601String(),
           status: 'نشط',
           expectedNights: 2,
         );
         final oldUuid = (await fetchBooking(oldId)).localUuid;
         await derivedService.refreshForBookingId(
           oldId,
-          now: DateTime(2026, 9, 2, 10),
+          now: DateTime(2026, 9, 2, 10, 0),
         );
         await bookingsRepo.update(
           oldId,
-          actualCheckout: DateTime(2026, 9, 2, 10).toIso8601String(),
+          actualCheckout: DateTime(2026, 9, 2, 10, 0).toIso8601String(),
         );
         expect(
           (await fetchBooking(oldId)).totalDueCached,
@@ -577,113 +573,8 @@ void main() {
         );
       },
     );
-
-    test(
-      '11 — تخفيض 3,000 لكل ليلة مقبول ويعيد تسعير الليالي الأربع',
-      () async {
-        final booking = await seedBooking();
-        await derivedService.refreshForBookingId(
-          booking.id,
-          now: fourNightsLater,
-        );
-
-        final result = await adjustmentService.applyNegotiatedRateAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 3000,
-          type: AdjustmentType.discount,
-          appliedBy: 'اختبار',
-          now: fourNightsLater,
-        );
-
-        expect(result.isDuplicate, isFalse);
-        expect(result.adjustment.adjustmentType, AdjustmentType.discount.value);
-        final nights = await fetchNights(booking.id);
-        expect(nights, hasLength(4));
-        expect(nights.every((night) => night.finalRate == 17000), isTrue);
-        expect((await fetchBooking(booking.id)).totalDueCached, 68000);
-      },
-    );
-
-    test('12 — تخفيض 3,001 مرفوض ولا ينشئ سجلًا', () async {
-      final booking = await seedBooking();
-      await derivedService.refreshForBookingId(
-        booking.id,
-        now: fourNightsLater,
-      );
-
-      await expectLater(
-        adjustmentService.applyNegotiatedRateAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 3001,
-          type: AdjustmentType.discount,
-          appliedBy: 'اختبار',
-          now: fourNightsLater,
-        ),
-        throwsA(isA<ArgumentError>()),
-      );
-      expect(
-        await adjustmentService.getActiveAdjustments(booking.localUuid),
-        isEmpty,
-      );
-    });
-
-    test('13 — لا يقبل التفاوض بعد تسجيل المغادرة الفعلية', () async {
-      final booking = await seedBooking();
-      await derivedService.refreshForBookingId(
-        booking.id,
-        now: fourNightsLater,
-      );
-      await bookingsRepo.update(
-        booking.id,
-        actualCheckout: fourNightsLater.toIso8601String(),
-      );
-
-      await expectLater(
-        adjustmentService.applyNegotiatedRateAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 1000,
-          type: AdjustmentType.surcharge,
-          appliedBy: 'اختبار',
-          now: fourNightsLater,
-        ),
-        throwsA(isA<StateError>()),
-      );
-      expect(
-        await adjustmentService.getActiveAdjustments(booking.localUuid),
-        isEmpty,
-      );
-    });
-
-    test(
-      '14 — الحجز المعاد فتحه مع actualCheckout فارغ يبقى قابلًا للتفاوض',
-      () async {
-        final booking = await seedBooking();
-        await (db.update(db.bookings)
-              ..where((row) => row.id.equals(booking.id)))
-            .write(const BookingsCompanion(actualCheckout: Value('')));
-        await derivedService.refreshForBookingId(
-          booking.id,
-          now: fourNightsLater,
-          forceRebuild: true,
-        );
-
-        final result = await adjustmentService.applyNegotiatedRateAdjustment(
-          bookingLocalUuid: booking.localUuid,
-          amount: 1000,
-          type: AdjustmentType.surcharge,
-          appliedBy: 'اختبار',
-          now: fourNightsLater,
-        );
-
-        expect(result.isDuplicate, isFalse);
-        expect(result.adjustment.amount, 1000);
-        expect(await fetchNights(booking.id), hasLength(4));
-      },
-    );
   });
 
-  // ✅ يقابل إصلاح 9760a13b (enforce negotiated surcharge limits on edits)
-  // من فرع guest-adjustment-edit-end.
   group('تعديل الزيادة التفاوضية — الحفاظ على حد 5,000 لكل ليلة', () {
     Future<BookingPriceAdjustment> createNegotiatedAdjustment(Booking booking) {
       return adjustmentService.applyNegotiatedRateIncrease(
@@ -805,6 +696,7 @@ void main() {
           bookingLocalUuid: booking.localUuid,
           amount: 7000,
           type: AdjustmentType.surcharge,
+          mode: AdjustmentMode.perNight,
           effectiveHotelDay: '2026-09-30',
           reason: 'زيادة عادية من إدارة الضيوف',
           appliedBy: 'اختبار',

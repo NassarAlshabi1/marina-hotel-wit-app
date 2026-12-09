@@ -1,40 +1,90 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:uuid/uuid.dart';
 
 import '../data/sync_models.dart' as sync_models;
 import '../utils/weak_device_optimizer.dart';
-import 'app_db_connection_web.dart'
-    if (dart.library.io) 'app_db_connection_io.dart';
 
 part 'local_db.g.dart';
 
-/// ✅ (migration 75) «وثيقة الربط والمزامنة الموحدة» §4.1 — فهارس روابط
-/// UUID المرجعية بصيغها الفعلية المطابقة لمخطط Drift الحالي.
+const String _dbFileName = 'marina_hotel.db';
+
+/// ✅ (migration 75) «وثيقة الربط والمزامنة الموحدة» §4.1 — فهارس روابط UUID
+/// المرجعية بصيغها الفعلية المطابقة لمخطط Drift الحالي:
+///
+/// - idx_exp_employee_uuid ↔ idx_expenses_employee_uuid (منذ migration 69)
+/// - idx_sw_employee_uuid ↔ idx_salary_withdrawals_employee_uuid (67)
+/// - idx_sw_employee_id ↔ idx_salary_withdrawals_employee (معلن بالجدول)
+/// - idx_sc_employee_uuid ↔ idx_salary_cycles_employee_uuid (67)
+/// - idx_emp_local_uuid: local_uuid عليه قيد UNIQUE ضمني في كل جدول
+///   SyncFields (Drift يبني فهرساً فريداً ضمنياً) — إعادة إنشائه فهرساً
+///   صريحاً بنفس الاسم تكرار ضار بلا فائدة.
+///
+/// ⚠️ فهرس idx_exp_kind_day على expenses(expense_kind) أُزيل بقرار
+/// المالك (2026-11-04): **لا يُضاف عمود expense_kind** — التصنيف يتم من
+/// عمود `expense_type` الموجود عبر SalaryExpenseClassifier. جهاز سبق له
+/// تشغيل الترحيل 75 القديم يُنظَّف عموده وفهرسه في الترحيل 76.
+///
+/// فهرس المرآة الفريد الجزئي (ux_salary_withdrawals_expense_uuid_active)
+/// مستثنى عمداً من هذه القائمة: يُدار في onUpgrade بحارس التكرارات —
+/// «الفهرس الفريد لا يُنشأ قبل معالجة التكرارات وتقريرها، ولا تُحذف
+/// التكرارات تلقائياً» (§4.1).
+///
+/// تُنشأ فعلياً بـ IF NOT EXISTS في onUpgrade وفي beforeOpen — لا يُعتمد
+/// على `List<Index> get indexes` وحدها لأنها تُطبق على قواعد الجديدة فقط.
 const List<String> kUuidLinkIndexStatements = [
-  'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid ON expenses (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid ON salary_withdrawals (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee ON salary_withdrawals (employee_id)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid ON salary_cycles (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid ON salary_payments (employee_uuid)',
-  'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid ON salary_carry_over_logs (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid '
+      'ON expenses (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
+      'ON salary_withdrawals (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee '
+      'ON salary_withdrawals (employee_id)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
+      'ON salary_cycles (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
+      'ON salary_payments (employee_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid '
+      'ON salary_carry_over_logs (employee_uuid)',
 ];
 
-// ✅ (تصحيح نقل 2026-11-29) أُزيلت قائمة kExpenseKindCleanupStatements
-// (حذف عمود expense_kind) — كانت جاءت بالخطأ من فرع الأداء بينما فرع
-// Cloudflare يعتمد العمود معماريّاً (worker/migrations/0015 + مدقق
-// الهوية + مخطط Drift). see beforeOpen أعلاه لضمان وجود العمود.
+/// ✅ (migration 76) قرار المالك (2026-11-04): **لا عمود expense_kind**.
+///
+/// الترحيل 75 القديم (قبل هذا القرار) كان يضيف `expenses.expense_kind`
+/// ويفهرسه — الجهاز الذي سبق له تشغيله يحمل العمود والفهرس زائدين.
+/// هذه الصيغ تنظّفهما بلا أي مسّ لبيانات مالية: DROP INDEX ثم
+/// DROP COLUMN، وكلاهما مغلّف بفحص وجود لتجاوز الأجهزة التي لا تحملهما
+/// (أجهزة سبق لها تشغيل 75 الجديد أو أجهزة أنشأت القاعدة عند v76).
+///
+/// التصنيف الراتبي يظل يعمل من نص `expense_type` عبر
+/// `SalaryExpenseClassifier` (نفس المصدر الذي بُني عليه backfill 75)،
+/// فلا يُفقد أي تصنيف بحذف العمود المكرر.
+const List<String> kExpenseKindCleanupStatements = [
+  'DROP INDEX IF EXISTS idx_exp_kind_day',
+  "ALTER TABLE expenses DROP COLUMN expense_kind",
+];
 
 /// ✅ (migration 75) فهارس جدولي pending_links / orphan_quarantine.
+///
+/// ⚠️ درس §4.1: قوائم `List<Index> get indexes` لا ينفذها drift الحالي
+/// عند الإنشاء (المُولّد لا يضعها في allSchemaEntities) — لذا تُنشأ فعلياً
+/// بـ IF NOT EXISTS هنا + في beforeOpen على كل فتح.
 const List<String> kPendingLinksIndexStatements = [
-  'CREATE INDEX IF NOT EXISTS idx_pending_links_parent ON pending_links (parent_entity, parent_uuid) WHERE resolved_at IS NULL',
-  'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved ON pending_links (entity, local_uuid) WHERE resolved_at IS NULL',
-  'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time ON orphan_quarantine (quarantined_at)',
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_parent '
+      'ON pending_links (parent_entity, parent_uuid) '
+      'WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved '
+      'ON pending_links (entity, local_uuid) '
+      'WHERE resolved_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time '
+      'ON orphan_quarantine (quarantined_at)',
 ];
-
-const String _dbFileName = 'marina_hotel.db';
 
 mixin SyncFields on Table {
   TextColumn get localUuid => text().unique()();
@@ -198,12 +248,6 @@ class Employees extends Table with SyncFields {
 class Expenses extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get expenseType => text()();
-  // Parity unification with branch3 (Android/Kotlin + Cloudflare Worker):
-  // stable discriminator replacing the legacy Arabic-string matching in
-  // PayloadMapper.isSalaryExpenseType. NULL is a pre-contract row; the
-  // next accepted edit materialises the kind atomically with updated_at.
-  // Mirrors worker/migrations/0015_expense_kind.sql CHECK constraint.
-  TextColumn get expenseKind => text().nullable()();
   IntColumn get relatedId => integer().nullable()();
   TextColumn get description => text()();
   RealColumn get amount => real()();
@@ -216,19 +260,25 @@ class Expenses extends Table with SyncFields {
       boolean().withDefault(const Constant(false))();
   // ✅ v2: UUID الموظف المرتبط (لمصروفات الرواتب والسلف)
   TextColumn get employeeUuid => text().nullable()();
-  // Stable reverse link to the mirrored salary withdrawal.
+
+  // ✅ (migration 68) UUID سحبة الراتب المرآة لهذا المصروف — نفس عائلة
+  // إصلاح employee_uuid (PR #601) و cycle_uuid (PR #609): الربط الرقمي
+  // عبر expense_id في salary_withdrawals يحمل معرّف جهاز المصدر المحلي
+  // الذي لا يقابل أي صف على الأجهزة الأخرى (حالة «الاورمو محمد»
+  // 2026-09-14) → تخزين local_uuid المرآة يجعل الرابط ينجو من إعادة
+  // ترقيم المعرفات عبر الأجهزة. Nullable — السجلات القديمة تُعبأ عبر
+  // backfill الترحيل ما أمكن، وما لا يُحسم حتمياً يبقى بلا رابط (أأمن).
   TextColumn get withdrawalUuid => text().nullable()();
-  // Parity unification: persisted flag so a pull of a server row that
-  // previously lost its employee_uuid does NOT silently re-link to a
-  // stale snapshot. Server-owned metadata; the client never sets it
-  // directly — the worker (worker/src/database.ts normalizeExpenseFields)
-  // translates the legacy `clear_employee_link=1` wire synonym into
-  // `employee_uuid=NULL` + `employee_link_cleared=1`.
-  // Mirrors worker/migrations/0012_expense_employee_link_clear_flag.sql.
-  IntColumn get employeeLinkCleared =>
-      integer().withDefault(const Constant(0))();
+
+  // ⚠️ قرار المالك (2026-11-04): **لا عمود expense_kind** — التصنيف
+  // الراتبي يتم من نص `expenseType` الموجود عبر SalaryExpenseClassifier.
+  // العمود الذي أضافه الترحيل 75 القديم يُحذف في الترحيل 76.
 
   List<Index> get indexes => [
+    Index(
+      'idx_expenses_employee_uuid',
+      'CREATE INDEX idx_expenses_employee_uuid ON expenses (employee_uuid)',
+    ),
     Index(
       'idx_expenses_hotel_day',
       'CREATE INDEX idx_expenses_hotel_day ON expenses (hotel_day_key)',
@@ -236,10 +286,6 @@ class Expenses extends Table with SyncFields {
     Index(
       'idx_expenses_category',
       'CREATE INDEX idx_expenses_category ON expenses (category_uuid)',
-    ),
-    Index(
-      'idx_expenses_withdrawal_uuid',
-      'CREATE INDEX idx_expenses_withdrawal_uuid ON expenses (withdrawal_uuid)',
     ),
     Index(
       'idx_expenses_date',
@@ -257,27 +303,10 @@ class Expenses extends Table with SyncFields {
       'idx_expenses_active_date',
       'CREATE INDEX idx_expenses_active_date ON expenses (date DESC) WHERE deleted_at IS NULL',
     ),
-  ];
-}
-
-// جدول القوائم المخصصة — أنواع المصروفات، أنواع الهوية، طرق الدفع
-// مع حقول المزامنة الكاملة (SyncFields) مطابقة لـ Android (Native Kotlin)
-class CustomListItems extends Table with SyncFields {
-  IntColumn get id => integer().autoIncrement()();
-  TextColumn get listKey => text()();
-  TextColumn get name => text()();
-  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
-  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
-  BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
-
-  List<Index> get indexes => [
+    // ✅ (migration 68) فهرسة رابط المرآة العكسي (مصروف → سحبة)
     Index(
-      'idx_custom_list_key_order',
-      'CREATE INDEX idx_custom_list_key_order ON custom_list_items (list_key, sort_order)',
-    ),
-    Index(
-      'idx_custom_list_key_name',
-      'CREATE UNIQUE INDEX idx_custom_list_key_name ON custom_list_items (list_key, name) WHERE deleted_at IS NULL',
+      'idx_expenses_withdrawal_uuid',
+      'CREATE INDEX idx_expenses_withdrawal_uuid ON expenses (withdrawal_uuid)',
     ),
   ];
 }
@@ -341,6 +370,11 @@ class Payments extends Table with SyncFields {
   TextColumn get receivedSessionUuid => text().nullable()();
   // معرّف مستخدم Appwrite Cloud الثابت بين الأجهزة.
   TextColumn get receivedByCloudId => text().nullable()();
+  // تتبّع الحذف: جهاز واسم المستخدم الذي نفّذ الحذف الناعم.
+  // التمييز بين الإلغاء والحذف: isVoided=true ⇒ إلغاء (voidedBy مسجّل)،
+  // deletedAt بدون isVoided ⇒ حذف وهذان العمودان يسجّلان الحاذف.
+  TextColumn get deletedByDevice => text().nullable()();
+  TextColumn get deletedByName => text().nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -419,8 +453,8 @@ class Debts extends Table with SyncFields {
   /// ✅ Wave 6 (2026-08-12): حقول إضافية مطلوبة من Appwrite Cloud.
   /// موجودة في schemaAttributeTypes و filterPayload لـ debts لكنها
   /// كانت مفقودة من الـ Drift table — مما يمنع الـ push و pull.
-  /// انظر appwrite_sync_utils.dart:362-411 (whitelist) و
-  /// appwrite_schema_verifier.dart:301-304 (Cloud schema).
+  /// انظر cloudflare_sync_utils.dart:362-411 (whitelist) و
+  /// cloudflare_schema_verifier.dart:301-304 (Cloud schema).
   TextColumn get bookingUuidCache => text().nullable()();
   TextColumn get debtorName => text().nullable()();
   RealColumn get amount => real().nullable()();
@@ -488,12 +522,11 @@ class ShiftNotes extends Table with SyncFields {
   ];
 }
 
-// جدول القائمة السوداء — مستقل عن shift_notes
-// مطابق لجدول blacklist_entries في Android (Native Kotlin)
-// DataClassName 'BlacklistEntryRow' لتجنب تعارض الاسم مع كلاس النطاق
-// BlacklistEntry المعريف في blacklist_repository.dart
-@DataClassName('BlacklistEntryRow')
-class BlacklistEntries extends Table with SyncFields {
+// ✅ إصلاح (2026-10-11): بلا @DataClassName — الاسم الافتراضي المولّد
+// `BlacklistData` هو ما يستخدمه كل المستهلكون (sync manager, repository,
+// payload mapper, خدمات النسخ). لا نستخدم 'BlacklistEntry' لأنه يتعارض
+// مع نموذج واجهة المستخدم BlacklistEntry في blacklist_repository.dart.
+class Blacklist extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get name => text()();
   TextColumn get nationality => text().nullable()();
@@ -503,25 +536,21 @@ class BlacklistEntries extends Table with SyncFields {
   TextColumn get notes => text().nullable()();
   TextColumn get reportedBy => text().withDefault(const Constant('police'))();
   BoolColumn get active => boolean().withDefault(const Constant(true))();
+  // ✅ override لـ SyncFields.createdAt (نفس النوع) — يبطل تحذير annotate_overrides.
+  @override
+  IntColumn get createdAt => integer()();
 
-  // فهارس لتسريع البحث
   List<Index> get indexes => [
     Index(
-      'idx_blacklist_entries_active',
-      'CREATE INDEX idx_blacklist_entries_active ON blacklist_entries (active) WHERE deleted_at IS NULL',
+      'idx_blacklist_name',
+      'CREATE INDEX idx_blacklist_name ON blacklist (name)',
     ),
     Index(
-      'idx_blacklist_entries_search',
-      'CREATE INDEX idx_blacklist_entries_search ON blacklist_entries (name, phone, national_id, nationality) WHERE deleted_at IS NULL AND active = 1',
+      'idx_blacklist_active',
+      'CREATE INDEX idx_blacklist_active ON blacklist (active)',
     ),
   ];
 }
-
-// ✅ (تصحيح نقل 2026-11-29) أُزيل كلاس Blacklist المكرر (جدول blacklist)
-// — جاء بالخطأ من فرع الأداء مع النقل. عقد فرع Cloudflare: الجدول المحلي
-// للقائمة السوداء هو blacklist_entries وحده (migration 73، مواءمة Android)
-// بينما اسم blacklist محجوز لجدول D1 فقط (عقد ENTITY_TABLES في الـ Worker،
-// وcloudflare_full_chain_contract يفحص حرفيّاً غيابه محلياً).
 
 @DataClassName('BookingNight')
 class BookingNights extends Table with SyncFields {
@@ -583,7 +612,7 @@ class PriceAdjustments extends Table with SyncFields {
   TextColumn get targetUuid => text()();
   TextColumn get adjustmentType => text()();
   // ✅ Wave 6b (2026-08-12): changed from IntColumn → RealColumn
-  // Cloud schema defines these as 'double' (انظر appwrite_schema_verifier.dart).
+  // Cloud schema defines these as 'double' (انظر cloudflare_schema_verifier.dart).
   // سابقاً كانت IntColumn مما يسبب truncation للقيم الكسرية مثل 1500.75 → 1500.
   RealColumn get previousValue => real()();
   RealColumn get newValue => real()();
@@ -790,9 +819,8 @@ class AppSessions extends Table {
 class SalaryCycles extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get employeeId => integer().references(Employees, #id)();
-  // ✅ (2026-09-19) مرجع الموظف المستقر عبر الأجهزة — المفتاح الذي
-  // يُرسل في حمولات المزامنة ويحل الرابط عبر الأجهزة بعكس employee_id
-  // المحلي. مُردَّم تاريخياً في migration 68 (بلا فقدان بيانات).
+  // ✅ (migration 67) UUID الموظف — الربط عبر الأجهزة. الرقمي المحلي
+  // (employeeId) يختلف بين الأجهزة ولا يصلح للإسناد عبر السحابة.
   TextColumn get employeeUuid => text().nullable()();
   TextColumn get cycleKey => text()();
   TextColumn get hotelDayStart => text().nullable()();
@@ -802,16 +830,16 @@ class SalaryCycles extends Table with SyncFields {
   IntColumn get remainingAmount => integer().withDefault(const Constant(0))();
   TextColumn get status => text().withDefault(const Constant('draft'))();
 
+  @override
+  List<Set<Column>>? get uniqueKeys => [
+    {employeeId, cycleKey},
+  ];
+
   List<Index> get indexes => [
     Index(
       'idx_salary_cycles_employee_uuid',
       'CREATE INDEX idx_salary_cycles_employee_uuid ON salary_cycles (employee_uuid)',
     ),
-  ];
-
-  @override
-  List<Set<Column>>? get uniqueKeys => [
-    {employeeId, cycleKey},
   ];
 }
 
@@ -819,10 +847,11 @@ class SalaryCycles extends Table with SyncFields {
 class SalaryPayments extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get cycleId => integer().references(SalaryCycles, #id)();
-  // ✅ (2026-09-19) مرجع الموظف المستقر عبر الأجهزة — مُستنبط من
-  // دورة الدفع (salary_cycles.employee_uuid) ومُردَّم في migration 68.
+  // ✅ (migration 67) UUID الموظف المالك للدفعة (مُشتق من الدورة) —
+  // يُخزّن مباشرة ليُستعلم بدل الانحدار عبر cycleId الرقمي المحلي.
   TextColumn get employeeUuid => text().nullable()();
-  // Portable cycle identity; cycle_id remains a device-local FK.
+  // ✅ (migration 71) UUID دورة الراتب — الهوية الثابتة عبر الأجهزة
+  // للربط مع salary_cycles.local_uuid بدلاً من cycleId الرقمي المحلي.
   TextColumn get cycleUuid => text().nullable()();
   IntColumn get amount => integer().withDefault(const Constant(0))();
   TextColumn get hotelDayKey => text().nullable()();
@@ -847,14 +876,20 @@ class SalaryPayments extends Table with SyncFields {
   ];
 }
 
+@TableIndex.sql(
+  'CREATE UNIQUE INDEX ux_salary_withdrawals_expense_uuid_active '
+  'ON salary_withdrawals (expense_uuid) '
+  "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+  'AND deleted_at IS NULL',
+)
 @DataClassName('SalaryWithdrawal')
 class SalaryWithdrawals extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   // ✅ إصلاح: إضافة FK constraint إلى جدول الموظفين
   IntColumn get employeeId => integer().references(Employees, #id)();
-  // ✅ (2026-09-19) مرجع الموظف المستقر عبر الأجهزة — نفس عقد
-  // expenses.employee_uuid (migration 0007 على D1 + migration 68
-  // محلياً). يُرسل في حمولات الدفع/السحب ويُردَّم تاريخياً بلا فقدان.
+  // ✅ (migration 67) UUID الموظف — السحابة تملكه لكن المحلي لم يكن يخزّنه؛
+  // تخزينه محلياً يجعل التقارير والاستعلامات تعمل عبر الأجهزة ويعيد الربط
+  // الموثوق بعد تغيّر المعرفات الرقمية.
   TextColumn get employeeUuid => text().nullable()();
   RealColumn get amount => real()();
   TextColumn get withdrawDate => text()();
@@ -868,11 +903,15 @@ class SalaryWithdrawals extends Table with SyncFields {
   // → أخطاء صامتة وعدم استفادة من type safety.
   // الآن مُعلن ومتاح عبر ORM. (migration 42 يضمن وجوده في DBs القديمة)
   IntColumn get expenseId => integer().nullable()();
-  // Portable expense identity; expense_id remains a device-local link.
+
+  // ✅ (migration 68) UUID المصروف المرتبط بهذه السحبة — يحسم رابط
+  // المرآة عبر الأجهزة: expense_id رقمي محلي من جهاز المصدر ولا يعاد
+  // ترقيمه عبر المزامنة (نفس عائلة employee_uuid / cycle_uuid). يُقرأ
+  // من السحابة (expense_uuid) ويُحل إلى معرّف المصروف المحلي عند السحب.
   TextColumn get expenseUuid => text().nullable()();
 
-  // ✅ (migration 76 — من فرع الأداء) اسم المستخدم الذي سجّل السحبة —
-  // للإسناد في التقارير. Nullable لأن السجلات القديمة بلا إسناد.
+  // ✅ (migration 66) اسم المستخدم الذي سجّل السحبة — للإسناد في التقارير.
+  // Nullable لأن السجلات القديمة بلا إسناد ولا نجتهي عليها.
   TextColumn get recorderName => text().nullable()();
 
   List<Index> get indexes => [
@@ -888,9 +927,12 @@ class SalaryWithdrawals extends Table with SyncFields {
       'idx_salary_withdrawals_expense',
       'CREATE INDEX idx_salary_withdrawals_expense ON salary_withdrawals (expense_id)',
     ),
+    // ✅ (migration 68) فهرسة رابط المرآة الدائم — السحب يحل عبره
     Index(
-      'idx_salary_withdrawals_expense_uuid',
-      'CREATE INDEX idx_salary_withdrawals_expense_uuid ON salary_withdrawals (expense_uuid)',
+      'ux_salary_withdrawals_expense_uuid_active',
+      'CREATE UNIQUE INDEX ux_salary_withdrawals_expense_uuid_active '
+          'ON salary_withdrawals (expense_uuid) '
+          'WHERE expense_uuid IS NOT NULL AND deleted_at IS NULL',
     ),
   ];
 }
@@ -901,7 +943,7 @@ class SalaryWithdrawals extends Table with SyncFields {
 class SalaryCarryOverLogs extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get employeeId => integer().references(Employees, #id)();
-  // Portable employee identity; employee_id remains a device-local FK.
+  // ✅ (migration 67) UUID الموظف — لربط سجل الترحيل عبر الأجهزة.
   TextColumn get employeeUuid => text().nullable()();
   RealColumn get amount => real()();
   TextColumn get previousCycleStart => text()();
@@ -1045,10 +1087,6 @@ class Outbox extends Table {
     Index(
       'idx_outbox_pending_primary_source_ts',
       "CREATE INDEX idx_outbox_pending_primary_source_ts ON outbox (source, client_ts) WHERE processing_status = 'pending' AND delivered_to_primary = 0",
-    ),
-    Index(
-      'idx_outbox_push_status_delivery_ts',
-      'CREATE INDEX idx_outbox_push_status_delivery_ts ON outbox (processing_status, delivered_to_primary, client_ts)',
     ),
   ];
 }
@@ -1210,109 +1248,6 @@ class InventoryTransactions extends Table with SyncFields {
   ];
 }
 
-/// ✅ (2026-09-05) جدول app_users — حسابات مستخدمي التطبيق ككيان متزامن.
-///
-/// تعليمات المستخدم («النطاق الافتراضي المزامنة … user_app … أيضاً
-/// pull/push و outbox delta sync»): كيان app_users كان يُزامَن عبر
-/// Appwrite Cloud (appwrite_config.dart:116، outbox_dao.dart
-/// _entityTableMap، auth_local_store._enqueuePermissionSync) لكن طبقة
-/// Cloudflare أسقطته كلياً — لا جدول Drift ولا جدول D1 ولا إدخال في
-/// ENTITY_TABLES، فأي تغيير حسابات لا يصل D1 وأي سحب له يتقدم cursor
-/// فوق صفوف مفقودة.
-///
-/// يخدم ثلاث أدوار:
-/// 1. Landing zone للسحب (delta pull) — بدونه _applyChange يَطيّر
-///    الكيان بلا جدول محلي ويُفقَد صمتاً.
-/// 2. مصدر رفع D1 (تبويب النسخ الاحتياطي + مسار الترحيل).
-/// 3. هدف الكتابة المحلية لتغيّرات الحسابات (auth_local_store) التي
-///    تُغذّي outbox بحمولات snake_case مطابقة لأعمدة D1.
-///
-/// الأعمدة مرآة مجموعة app_users الحية في Appwrite
-/// (schema_extract.json validFieldsPerCollection['app_users'])
-/// بصيغة snake_case؛ الحقلان المكرران userType/user_type في المجموعة
-/// الحية يُمثَّلان بعمود user_type واحد (الكود المُنشئ يكتبهما
-/// بنفس القيمة دائماً — auth_local_store).
-class AppUsers extends Table with SyncFields {
-  IntColumn get id => integer().autoIncrement()();
-  TextColumn get username => text()();
-  TextColumn get password => text().nullable()();
-  TextColumn get fullName => text().withDefault(const Constant(''))();
-  TextColumn get userType => text().withDefault(const Constant(''))();
-  TextColumn get permissions => text().nullable()();
-  BoolColumn get active => boolean().withDefault(const Constant(true))();
-  IntColumn get lastLogin => integer().nullable()();
-  IntColumn get credentialsVersion =>
-      integer().withDefault(const Constant(0))();
-  TextColumn get role => text().nullable()();
-
-  List<Index> get indexes => [
-    Index(
-      'idx_app_users_updated',
-      'CREATE INDEX idx_app_users_updated ON app_users (updated_at)',
-    ),
-    Index(
-      'idx_app_users_deleted',
-      'CREATE INDEX idx_app_users_deleted ON app_users (deleted_at)',
-    ),
-    Index(
-      'idx_app_users_username',
-      'CREATE INDEX idx_app_users_username ON app_users (username)',
-    ),
-  ];
-}
-
-/// ✅ (2026-09-05) جدول devices — سجل الأجهزة ككيان متزامن (تعليمات
-/// المستخدم: «… و devices — أيضاً pull/push و outbox و delta sync»).
-///
-/// سابقاً كان تسجيل الجهاز مساراً REST فقط (/api/devices/register يكتب
-/// جدول FCM الضيق بلا local_uuid/SyncFields) بينما سجل Appwrite
-/// (DeviceRegistrar → مجموعة devices) سقط من طبقة Cloudflare. الآن:
-/// 1. Landing zone للسحب — سجل كل جهاز يُسحب محلياً (شاشات الأجهزة
-///    تقرأ من هنا — getRegisteredDevices).
-/// 2. مصدر رفع D1 (تبويب النسخ + الترحيل).
-/// 3. هدف كتابة تسجيل الجهاز (registerDevice/setFcmToken) مع outbox.
-///
-/// الأعمدة مرآة مجموعة devices الحية في Appwrite
-/// (appwrite_sync_utils.dart whitelist) بصيغة snake_case.
-/// ملاحظة معمارية: SyncFields.deviceId (جهاز الكاتب) يُعاد تعريفه هنا
-/// ليهو هوية الجهاز نفسها الفريدة — لصف الجهاز، الكاتب هو الجهاز.
-@DataClassName('DeviceRow')
-class Devices extends Table with SyncFields {
-  IntColumn get id => integer().autoIncrement()();
-
-  /// ✅ إعادة تعريف عمود SyncFields.device_id: هوية الجهاز الفريدة
-  /// (cf_dev_*) — نفس القيمة المرسلة في /api/devices/register وفي
-  /// عمليات outbox، فتتقارب مسارات REST والمزامنة على صف واحد.
-  @override
-  TextColumn get deviceId => text().unique()();
-  TextColumn get deviceName => text().withDefault(const Constant(''))();
-  TextColumn get deviceModel => text().nullable()();
-  TextColumn get deviceType => text().nullable()();
-  TextColumn get osVersion => text().nullable()();
-  TextColumn get platform => text().nullable()();
-  TextColumn get appVersion => text().nullable()();
-  TextColumn get fcmToken => text().nullable()();
-  TextColumn get status => text().withDefault(const Constant('active'))();
-  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
-  TextColumn get lastSeen => text().nullable()();
-  IntColumn get lastActive => integer().nullable()();
-
-  List<Index> get indexes => [
-    Index(
-      'idx_devices_updated',
-      'CREATE INDEX idx_devices_updated ON devices (updated_at)',
-    ),
-    Index(
-      'idx_devices_deleted',
-      'CREATE INDEX idx_devices_deleted ON devices (deleted_at)',
-    ),
-    Index(
-      'idx_devices_status',
-      'CREATE INDEX idx_devices_status ON devices (status)',
-    ),
-  ];
-}
-
 /// ✅ جدول AncestorCache — يخزّن آخر نسخة معروفة مشتركة (common ancestor)
 /// لكل سجل، ويُستخدم في الدمج ثلاثي الأطراف (3-way merge) لحل التعارضات.
 ///
@@ -1352,39 +1287,44 @@ class SyncRemoteMeta extends Table {
   Set<Column> get primaryKey => {collection, docId};
 }
 
-/// ✅ (من فرع الأداء — جدول الروابط المعلقة) سجلات واردة تعذّر تطبيقها
-/// لغياب الأب (موظف/مصروف) — تُطبَّق تلقائياً عند وصول الأب.
-/// القواعد غير القابلة للتجاوز:
-/// - لا حذف نهائي لسجل مالي لأن أباه لم يصل بعد.
-/// - لا يُستعمل الرقم البعيد fallback لحل الهوية.
-/// - عند وصول الأب تُعاد المحاولة، ثم يُطبَّق السجل ويُحسم القيد.
-/// - سبب التعذر يُعرض في شاشة المزامنة/الصيانة.
+/// ✅ (migration 75) سجل الروابط المعلّقة — «وثيقة الربط والمزامنة الموحدة»
+/// §4.1 (جدول pending_links) + §5.2 (عدم حل الأب) + §8.1 (Pull).
+///
+/// يحفظ — بشكل دائم وقابل لإعادة المحاولة — الـ payloads الواردة من السحابة
+/// التي لم يُحل رابطها الأبوي محلياً (موظف/مصروف لم يصل بعد عبر المزامنة).
+/// القواعد غير القابلة للتجاوز (§1.3):
+/// - لا حذف نهائي لسجل مالي لأن أبوه لم يصل بعد (§1.3-1).
+/// - لا يُستعمل الرقم البعيد fallback لحل الهوية (§5.2).
+/// - عند وصول الأب تُعاد المحاولة، ثم يُطبّق السجل ويُحسم القيد (§8.1).
+/// - سبب التعذر يُعرض في شاشة المزامنة/الصيانة (§5.2/§11).
 @DataClassName('PendingLinkRow')
 class PendingLinks extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// الجدول/الجدول السحابي الذي ينتمي إليه السجل غير المحلول
+  /// الجدول/الكولكشن الذي ينتمي إليه السجل غير المحلول
   /// (expenses | salary_withdrawals | salary_cycles | salary_payments |
   /// salary_carry_over_logs)
   TextColumn get entity => text()();
 
-  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة
+  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة (§1.1)
   TextColumn get localUuid => text()();
 
   /// نوع الأب الغائب (employees | expenses)
   TextColumn get parentEntity => text()();
 
   /// UUID الأب المنتظر (employeeUuid / expenseUuid) — nullable لأن سبب
-  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب.
+  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب (§7.4-4).
   TextColumn get parentUuid => text().nullable()();
 
-  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب
+  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب،
+  /// مع حل الأرقام المحلية عبر LocalLinkResolver فقط (§5.1)
   TextColumn get payloadJson => text()();
 
-  /// سبب التعذر — يُعرض في تقرير pending links
+  /// سبب التعذر — يُعرض في تقرير pending links (§11)
   TextColumn get reason => text()();
 
-  /// عدد محاولات الحل وآخر محاولة
+  /// عدد محاولات الحل وآخر محاولة — لتقرير «pending links وعدد محاولاتها
+  /// وأسبابها» (§11)
   IntColumn get attempts => integer().withDefault(const Constant(0))();
   IntColumn get lastAttemptAt => integer().nullable()();
 
@@ -1409,7 +1349,7 @@ class PendingLinks extends Table {
       'CREATE INDEX idx_pending_links_parent ON pending_links '
           '(parent_entity, parent_uuid) WHERE resolved_at IS NULL',
     ),
-    // تقرير الروابط المعلقة النشطة
+    // تقرير الروابط المعلقة النشطة (§11)
     Index(
       'idx_pending_links_unresolved',
       'CREATE INDEX idx_pending_links_unresolved ON pending_links '
@@ -1418,6 +1358,13 @@ class PendingLinks extends Table {
   ];
 }
 
+/// ✅ (migration 75) حجر السجلات اليتيمة — «وثيقة الربط والمزامنة الموحدة»
+/// §4.1 (جدول orphan_quarantine اختياري) + §10.8.
+///
+/// عزل payloads غير القابلة للحل (بلا هوية موظف أصلاً ولا يمكن إسنادها
+/// تخمينياً) بدل حذفها — «البيانات المفسدة سابقاً لا تُصلح تلقائياً؛ تبقى
+/// كما هي حتى reconciliation موثق» (§10.8)، والتقرير يعرض الأدلة (§11).
+@DataClassName('OrphanQuarantineRow')
 class OrphanQuarantine extends Table {
   IntColumn get id => integer().autoIncrement()();
 
@@ -1455,8 +1402,7 @@ class OrphanQuarantine extends Table {
     Bookings,
     BookingNotes,
     ShiftNotes,
-    BlacklistEntries,
-    CustomListItems,
+    Blacklist,
     Employees,
     Expenses,
     CashTransactions,
@@ -1484,8 +1430,6 @@ class OrphanQuarantine extends Table {
     SalaryCarryOverLogs,
     InventoryItems,
     InventoryTransactions,
-    AppUsers,
-    Devices,
     AncestorCache,
     SyncRemoteMeta,
     PendingLinks,
@@ -1505,29 +1449,6 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
-      // ✅ (migration 75) فهارس روابط UUID — IF NOT EXISTS على كل فتح.
-      for (final ddl in kUuidLinkIndexStatements) {
-        await customStatement(ddl);
-      }
-      for (final ddl in kPendingLinksIndexStatements) {
-        await customStatement(ddl);
-      }
-      // ✅ (تصحيح نقل 2026-11-29) حذف عمود expense_kind هنا جاء بالخطأ من
-      // فرع الأداء (قرار مالكه 2026-11-04: لا عمود expense_kind هناك
-      // لأن التصنيف لديه من نص السبب). فرع Cloudflare مختلف معماريّاً:
-      // الـ Worker يحسب expense_kind (worker/src/expense-kind.ts) ويرافقه
-      // worker/migrations/0015_expense_kind.sql، ومخطط Drift أعلاه يعرّف
-      // العمود، ومدقق الهوية قبل الرفع يعتمد عليه في تصنيف المصروفات
-      // الراتبية. الحذف على كل فتح كان يفكك هذا العقد ويُسقط استعلامات
-      // المدقق بـ «no such column: expense_kind». عوض الحذف: ضمان وجود
-      // العمود (idempotent) لتغطية جهاز سبق أن نفّذ حذف النقل السابق.
-      try {
-        await customStatement(
-          'ALTER TABLE expenses ADD COLUMN expense_kind TEXT',
-        );
-      } catch (_) {
-        // العمود موجود أصلاً — لا شيء لإضافته.
-      }
       // تحسينات الأداء: WAL mode للقراءة والكتابة المتوازية
       await customStatement('PRAGMA journal_mode = WAL');
       await customStatement('PRAGMA synchronous = NORMAL');
@@ -1549,369 +1470,584 @@ class AppDatabase extends _$AppDatabase {
       // page_size يجب تعيينه فقط عند إنشاء قاعدة بيانات جديدة، وبما أن
       // قاعدة البيانات موجودة مسبقاً بقيمة مختلفة (غالباً 1024) فهذا إهدار I/O
       await customStatement('PRAGMA wal_autocheckpoint = 1000');
-
-      // Drift لا ينشئ فهارس Table.indexes المخصصة في مسار الإنشاء الحالي؛
-      // نضمن وجودها أيضاً للقواعد الجديدة؛ onUpgrade يغطي الإصدارات السابقة.
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
-        'ON salary_withdrawals (employee_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_outbox_push_status_delivery_ts '
-        'ON outbox (processing_status, delivered_to_primary, client_ts)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
-        'ON salary_cycles (employee_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
-        'ON salary_payments (employee_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
-        'ON salary_withdrawals (expense_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_expenses_withdrawal_uuid '
-        'ON expenses (withdrawal_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_payments_cycle_uuid '
-        'ON salary_payments (cycle_uuid)',
-      );
-      await customStatement(
-        'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid '
-        'ON salary_carry_over_logs (employee_uuid)',
-      );
-      // Apply the same partial uniqueness contract to fresh databases. The
-      // migration-only creation below does not run during Drift onCreate.
-      // ✅ (مطابقة عقد فرع الأداء) المسند يشمل TRIM(expense_uuid) != '' —
-      // السلسلة الفارغة لا تشارك في التفرّد (سجلات إرث بلا رابط فعلي).
-      try {
-        await customStatement(
-          'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
-          'ON salary_withdrawals(expense_uuid) '
-          "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
-          'AND deleted_at IS NULL',
-        );
-      } catch (e) {
-        // Existing duplicate links remain intact and are reported by the
-        // Cloudflare preflight; never make opening the local DB destructive.
-        developer.log(
-          'beforeOpen: ux_salary_withdrawals_expense_uuid_active skipped: $e',
-          name: 'db.migration',
-        );
+      // ✅ (migration 75) وثيقة الربط §4.1: «الفهارس (تُنشأ فعلياً في
+      // beforeOpen أو onCreate باستخدام IF NOT EXISTS، ولا يُعتمد على
+      // List<Index> get indexes وحدها)» — شبكة أمان idempotent تضمن وجود
+      // فهارس UUID المرجعية على كل قواعد الأجهزة المرقّة قبل 67-69.
+      // (فهرس المرآة الفريد الجزئي يُدار في onUpgrade بحارس التكرارات —
+      // لا يُنشأ هنا فهرس غير فريد مكرر فوق الفريد القائم.)
+      for (final ddl in kUuidLinkIndexStatements) {
+        await customStatement(ddl);
+      }
+      for (final ddl in kPendingLinksIndexStatements) {
+        await customStatement(ddl);
       }
     },
     onUpgrade: (m, from, to) async {
-      // ✅ Migration 76 (من فرع الأداء): عمود إسناد المسجّل في سحوبات
-      // الرواتب + جدول الروابط المعلقة (pending_links). إضافات آمنة
-      // للتكرار — try/catch لكل عبارة.
-      if (from < 76) {
-        try {
-          await m.database.customStatement(
-            'ALTER TABLE salary_withdrawals ADD COLUMN recorder_name TEXT',
-          );
-        } catch (e) {
-          developer.log(
-            'Migration 76: recorder_name already exists: $e',
-            name: 'db.migration',
-          );
-        }
-        try {
-          await m.database.customStatement('''
-            CREATE TABLE IF NOT EXISTS pending_links (
-              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-              entity TEXT NOT NULL,
-              local_uuid TEXT NOT NULL,
-              parent_entity TEXT NOT NULL,
-              parent_uuid TEXT,
-              payload_json TEXT NOT NULL,
-              reason TEXT NOT NULL,
-              attempts INTEGER NOT NULL DEFAULT 0,
-              last_attempt_at INTEGER,
-              resolved_at INTEGER,
-              resolved_how TEXT,
-              created_at INTEGER NOT NULL,
-              updated_at INTEGER NOT NULL
-            )
-          ''');
-        } catch (e) {
-          developer.log(
-            'Migration 76: pending_links creation skipped: $e',
-            name: 'db.migration',
-          );
-        }
-        try {
-          await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_links_identity '
-            'ON pending_links (entity, local_uuid)',
-          );
-          await m.database.customStatement('''
-            CREATE TABLE IF NOT EXISTS orphan_quarantine (
-              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-              entity TEXT NOT NULL,
-              local_uuid TEXT,
-              payload_json TEXT NOT NULL,
-              reason TEXT NOT NULL,
-              quarantined_at INTEGER NOT NULL
-            )
-          ''');
+      // تعريف الترحيلين 75/76 هنا، لكن تنفيذهما يكون بعد كل migrations
+      // التاريخية أدناه. لا تُحرّك الاستدعاء للأعلى: ففهارس UUID في 75
+      // تعتمد على employee_uuid (67) وexpense_uuid (68).
+      Future<void> migrate75And76() async {
+        // ✅ (2026-11-04) الإصدار 75: «وثيقة الربط والمزامنة الموحدة» — PR-1
+        // (متطلبات قاعدة البيانات المحلية §4.1).
+        //
+        // المطلوب ناقصاً بعد الترحيلات 66-74:
+        // - pending_links: حفظ دائم للسجلات التي وصل رابطها الأبوي متأخراً
+        //   (§4.1/§5.2/§8.1) — لا حذف ولا إسقاط من outbox أبداً.
+        // - orphan_quarantine: عزل payloads غير القابلة للحل بلا حذف (§4.1).
+        // - الفهارس المرجعية §4.1 تُنشأ فعلياً بـ IF NOT EXISTS (هنا +
+        //   beforeOpen) ولا يُعتمد على List<Index> get indexes وحدها.
+        //
+        // ⚠️ قرار المالك (2026-11-04): عمود `expenses.expense_kind` الذي
+        // كان يُضاف هنا أُزيل من هذا الترحيل — التصنيف يتم من عمود
+        // `expense_type` الموجود عبر SalaryExpenseClassifier، والجهاز الذي
+        // سبق له تشغيل النسخة القديمة من 75 يُنظّف في الترحيل 76.
+        //
+        // كل العمليات إضافية (CREATE TABLE + فهارس) — لا حذف ولا إعادة بناء
+        // ولا فقدان بيانات بأي شكل، وبلا outbox وبلا version/lastModified.
+        if (from < 75) {
+          // 1) جدولا الروابط المعلقة والحجر (§4.1) + فهارسهما الفعلية
+          await m.createTable(pendingLinks);
+          await m.createTable(orphanQuarantine);
           for (final ddl in kPendingLinksIndexStatements) {
             await m.database.customStatement(ddl);
           }
-        } catch (e) {
-          developer.log(
-            'Migration 76: idx_pending_links_identity skipped: $e',
-            name: 'db.migration',
-          );
-        }
-      }
-      // Migration 75: تاريخ الدخول للسجلات الجديدة فقط. لا تتم تعبئة
-      // السجلات الموجودة حتى تبقى مستثناة من التاريخ في تقرير PDF.
-      if (from < 75) {
-        await m.addColumn(guestInfos, guestInfos.entryDate);
-      }
-      // ✅ Parity unification (الإصدار 71): إضافة expense_kind +
-      // employee_link_cleared + sync_write_times ليتطابق مخطط Drift
-      // مع branch3 (Android/Kotlin). كل الإضافات آمنة للتكرار (try/catch
-      // لـ ALTER TABLE لا يدعم IF NOT EXISTS في SQLite/D1)، ولا ردم
-      // لتخمين UUID أو نوع المصروف — السجلات التاريخية تبقى NULL
-      // حتى يقوم العميل بتعديلها فيحسب الـ server expense_kind من
-      // legacy classifier (worker/src/expense-kind.ts).
-      if (from < 71) {
-        for (final stmt in [
-          'ALTER TABLE expenses ADD COLUMN expense_kind TEXT',
-          'ALTER TABLE expenses ADD COLUMN employee_link_cleared INTEGER NOT NULL DEFAULT 0',
-        ]) {
-          try {
-            await m.database.customStatement(stmt);
-          } catch (e) {
-            // العمود موجود مسبقاً في بعض قواعد البيانات المتقادمة
-            developer.log(
-              'Migration 71: column already exists: $e',
-              name: 'db.migration',
-            );
-          }
-        }
-        try {
-          await m.database.customStatement('''
-            CREATE TABLE IF NOT EXISTS sync_write_times (
-              entity TEXT NOT NULL,
-              local_uuid TEXT NOT NULL,
-              edited_at INTEGER NOT NULL,
-              PRIMARY KEY (entity, local_uuid)
-            )
-          ''');
-        } catch (e) {
-          developer.log(
-            'Migration 71: sync_write_times table creation skipped: $e',
-            name: 'db.migration',
-          );
-        }
-        try {
-          await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
-            'ON salary_withdrawals(expense_uuid) '
-            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
-            'AND deleted_at IS NULL',
-          );
-        } catch (e) {
-          developer.log(
-            'Migration 71: ux_salary_withdrawals_expense_uuid_active skipped: $e',
-            name: 'db.migration',
-          );
-        }
-      }
-      if (from < 72) {
-        try {
-          await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
-            'ON salary_withdrawals(expense_uuid) '
-            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
-            'AND deleted_at IS NULL',
-          );
-        } catch (e) {
-          developer.log(
-            'Migration 72: ux_salary_withdrawals_expense_uuid_active skipped: $e',
-            name: 'db.migration',
-          );
-        }
-      }
-      // ✅ (2026-10-11) الإصدار 73: جدول blacklist_entries مستقل عن shift_notes
-      // (تعليمات: «blacklist هنا يتم اضافة اسماء اشخاص مطلوبين امنيا لدى الشرطة
-      // ويتم تسجيلهم في جدول blacklist وفي حالة احد المطلوبين المسجلين في blacklist
-      // تم تسجيلة في جدول الحجوزات يتم ارسال اشعار على الشاشة الرئيسية»)
-      // مطابقة لجدول blacklist_entries في Android (Native Kotlin branch).
-      if (from < 73) {
-        try {
-          await m.database.customStatement('''
-            CREATE TABLE IF NOT EXISTS blacklist_entries (
-              id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-              name TEXT NOT NULL,
-              nationality TEXT,
-              national_id TEXT,
-              phone TEXT,
-              reason TEXT,
-              notes TEXT,
-              reported_by TEXT NOT NULL DEFAULT 'police',
-              active INTEGER NOT NULL DEFAULT 1,
-              local_uuid TEXT NOT NULL DEFAULT '',
-              server_id INTEGER,
-              created_at INTEGER NOT NULL DEFAULT 0,
-              updated_at INTEGER NOT NULL DEFAULT 0,
-              deleted_at INTEGER,
-              last_modified INTEGER NOT NULL DEFAULT 0,
-              created_at_iso TEXT,
-              updated_at_iso TEXT,
-              deleted_at_iso TEXT,
-              created_at_epoch INTEGER NOT NULL DEFAULT 0,
-              last_modified_epoch INTEGER NOT NULL DEFAULT 0,
-              version INTEGER NOT NULL DEFAULT 1,
-              origin TEXT NOT NULL DEFAULT 'local',
-              vector_clock TEXT NOT NULL DEFAULT '{}',
-              device_id TEXT NOT NULL DEFAULT '',
-              sync_timestamp INTEGER NOT NULL DEFAULT 0,
-              idempotency_key TEXT
-            )
-            ''');
-          await m.database.customStatement(
-            'CREATE INDEX IF NOT EXISTS idx_blacklist_entries_active '
-            'ON blacklist_entries (active) WHERE deleted_at IS NULL',
-          );
-          await m.database.customStatement(
-            'CREATE INDEX IF NOT EXISTS idx_blacklist_entries_search '
-            'ON blacklist_entries (name, phone, national_id, nationality) WHERE deleted_at IS NULL AND active = 1',
-          );
-          developer.log(
-            'Migration 73: blacklist_entries table created',
-            name: 'db.migration',
-          );
-        } catch (e) {
-          developer.log(
-            'Migration 73: blacklist_entries creation skipped: $e',
-            name: 'db.migration',
-          );
-        }
-      }
 
-      // ✅ (2026-10-11) الإصدار 74: إضافة حقول المزامنة إلى custom_list_items
-      // مطابقة لجدول CustomListItemEntity في Android (Migration 77→78)
-      // الحقول: local_uuid, server_id, version, origin, vector_clock, device_id,
-      // sync_timestamp, idempotency_key, created_at_iso, updated_at_iso,
-      // deleted_at_iso, created_at_epoch, last_modified_epoch
-      if (from < 74) {
-        try {
-          final syncColumns = [
-            'ALTER TABLE custom_list_items ADD COLUMN local_uuid TEXT NOT NULL DEFAULT \'\'',
-            'ALTER TABLE custom_list_items ADD COLUMN server_id INTEGER',
-            'ALTER TABLE custom_list_items ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN deleted_at INTEGER',
-            'ALTER TABLE custom_list_items ADD COLUMN last_modified INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN created_at_iso TEXT',
-            'ALTER TABLE custom_list_items ADD COLUMN updated_at_iso TEXT',
-            'ALTER TABLE custom_list_items ADD COLUMN deleted_at_iso TEXT',
-            'ALTER TABLE custom_list_items ADD COLUMN created_at_epoch INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN last_modified_epoch INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN version INTEGER NOT NULL DEFAULT 1',
-            'ALTER TABLE custom_list_items ADD COLUMN origin TEXT NOT NULL DEFAULT \'local\'',
-            'ALTER TABLE custom_list_items ADD COLUMN vector_clock TEXT NOT NULL DEFAULT \'{}\'',
-            'ALTER TABLE custom_list_items ADD COLUMN device_id TEXT NOT NULL DEFAULT \'\'',
-            'ALTER TABLE custom_list_items ADD COLUMN sync_timestamp INTEGER NOT NULL DEFAULT 0',
-            'ALTER TABLE custom_list_items ADD COLUMN idempotency_key TEXT',
-          ];
-          for (final stmt in syncColumns) {
-            try {
-              await m.database.customStatement(stmt);
-            } catch (e) {
-              // العمود موجود مسبقاً
+          // 2) الفهارس المرجعية (§4.1) — IF NOT EXISTS idempotent
+          for (final ddl in kUuidLinkIndexStatements) {
+            await m.database.customStatement(ddl);
+          }
+
+          // 3) فهرس بحث expense_uuid على السحبات: الفريد الجزئي فقط عند
+          //    خلوّ البيانات من التكرارات النشطة — «الفهرس الفريد لا يُنشأ
+          //    قبل معالجة التكرارات وتقريرها، ولا تُحذف التكرارات تلقائياً»
+          //    (§4.1) — نفس حارس الترحيلات 68-70.
+          final uxRow = await m.database
+              .customSelect(
+                "SELECT COUNT(*) AS c FROM sqlite_master "
+                "WHERE type = 'index' "
+                "AND name = 'ux_salary_withdrawals_expense_uuid_active'",
+              )
+              .getSingle();
+          final uniqueMirrorIndexExists = (uxRow.data['c'] as int? ?? 0) > 0;
+          if (!uniqueMirrorIndexExists) {
+            final activeMirrorDuplicates = await m.database
+                .customSelect(
+                  'SELECT expense_uuid, COUNT(*) AS c '
+                  'FROM salary_withdrawals '
+                  "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+                  'AND deleted_at IS NULL '
+                  'GROUP BY expense_uuid HAVING COUNT(*) > 1',
+                )
+                .get();
+            if (activeMirrorDuplicates.isEmpty) {
+              await m.database.customStatement(
+                'CREATE UNIQUE INDEX IF NOT EXISTS '
+                'ux_salary_withdrawals_expense_uuid_active '
+                'ON salary_withdrawals (expense_uuid) '
+                "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+                'AND deleted_at IS NULL',
+              );
+            } else {
+              // تكرارات تاريخية: فهرس بحث عادي فقط + تقرير — الحسم لأداة
+              // المعالجة التاريخية المدققة، لا لترحيل صامت (§1.3-2/§14).
+              await m.database.customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
+                'ON salary_withdrawals (expense_uuid)',
+              );
+              developer.log(
+                'Migration 75: preserved ${activeMirrorDuplicates.length} active '
+                'expense_uuid collision group(s); unique enforcement withheld '
+                '(no guessing, no auto-deletion)',
+                name: 'db.migration',
+              );
             }
           }
-          // الفهرس الفريد المطابق للأندرويد
-          await m.database.customStatement(
-            'CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_list_key_name '
-            'ON custom_list_items (list_key, name) WHERE deleted_at IS NULL',
-          );
+
           developer.log(
-            'Migration 74: custom_list_items sync fields added',
-            name: 'db.migration',
-          );
-        } catch (e) {
-          developer.log(
-            'Migration 74: custom_list_items sync fields skipped: $e',
+            'Migration 75: pending_links + orphan_quarantine + UUID link '
+            'indexes (وثيقة الربط والمزامنة الموحدة PR-1)',
             name: 'db.migration',
           );
         }
-      }
 
-      // ✅ (2026-09-19) الإصدار 68: employee_uuid في جداول الرواتب الثلاثة
-      // (توجيه المستخدم: «اضف الحقل المفقود employee_uuid الى الجداول لا
-      // اريد فقدان البيانات نهائياً»). الحقل هو المفتاح المستقر عبر
-      // الأجهزة — employee_id/cycle_id أرقام محلية لا تحل على الأجهزة
-      // الأخرى (فجوة الإنتاج: 620/620 سحوبة بلا uuid على D1).
-      // الردم هنا محلي وموثوق: FK المحلي صالح دائماً على جهازه، بعكس
-      // ردم D1 (migration 0007) الذي يحتاج حراسة server_id/id.
-      if (from < 68) {
-        for (final stmt in [
-          'ALTER TABLE salary_withdrawals ADD COLUMN employee_uuid TEXT',
-          'ALTER TABLE salary_cycles ADD COLUMN employee_uuid TEXT',
-          'ALTER TABLE salary_payments ADD COLUMN employee_uuid TEXT',
-        ]) {
-          try {
-            await m.database.customStatement(stmt);
-          } catch (e) {
-            // العمود موجود مسبقاً في بعض قواعد البيانات المتقادمة
+        // ✅ (2026-11-04) الإصدار 76: إزالة عمود expense_kind — قرار المالك
+        // «لا تقوم باضافة عامود expenseKind هناك عامود باسم expensetype».
+        //
+        // الجهاز الذي سبق له تشغيل الترحيل 75 القديم يحمل `expense_kind`
+        // وفهرس `idx_exp_kind_day` زائدين؛ تنظيفهما هنا بلا أي مسّ لبيانات
+        // مالية (DROP INDEX/DROP COLUMN فقط). كل صيغة مغلّفة بفحص وجود —
+        // أجهزة لم تشغّل 75 القديم تتجاوز التنظيف بأمان.
+        if (from < 76) {
+          final kindCol = await m.database
+              .customSelect(
+                "SELECT COUNT(*) AS c FROM pragma_table_info('expenses') "
+                "WHERE name = 'expense_kind'",
+              )
+              .getSingle();
+          if ((kindCol.data['c'] as int? ?? 0) > 0) {
+            for (final ddl in kExpenseKindCleanupStatements) {
+              try {
+                await m.database.customStatement(ddl);
+              } catch (e) {
+                // DROP COLUMN قد يفشل على SQLite < 3.35 — الفهرس أُسقط
+                // دائماً والعمود الزائد بلا فهرس غير ضار بالاستعلامات.
+                developer.log(
+                  'Migration 76: cleanup step skipped: $e',
+                  name: 'db.migration',
+                );
+              }
+            }
             developer.log(
-              'Migration 68: column already exists: $e',
+              'Migration 76: expense_kind column + idx_exp_kind_day removed '
+              '(التصنيف من expense_type عبر SalaryExpenseClassifier)',
               name: 'db.migration',
             );
           }
         }
-        // ردم تاريخي محلي — UPDATE فقط، لا حذف ولا تعديل مبالغ/تواريخ.
-        // السحوبات والدورات: FK الموظف المحلي → employees.local_uuid.
-        try {
-          await m.database.customStatement('''
-            UPDATE salary_withdrawals SET employee_uuid = (
-              SELECT e.local_uuid FROM employees e
-              WHERE e.id = salary_withdrawals.employee_id)
-            WHERE employee_uuid IS NULL AND employee_id IS NOT NULL
-            ''');
-          await m.database.customStatement('''
-            UPDATE salary_cycles SET employee_uuid = (
-              SELECT e.local_uuid FROM employees e
-              WHERE e.id = salary_cycles.employee_id)
-            WHERE employee_uuid IS NULL AND employee_id IS NOT NULL
-            ''');
-          // الدفعات: عبر دورتها (بعد ردم الدورات أعلاه — الترتيب مقصود)
-          await m.database.customStatement('''
-            UPDATE salary_payments SET employee_uuid = (
-              SELECT sc.employee_uuid FROM salary_cycles sc
-              WHERE sc.id = salary_payments.cycle_id)
-            WHERE employee_uuid IS NULL AND cycle_id IS NOT NULL
-            ''');
-        } catch (e) {
+      }
+
+      // Migration 74: تاريخ الدخول للسجلات الجديدة فقط. لا تتم تعبئة
+      // السجلات الموجودة حتى تبقى مستثناة من التاريخ في تقرير PDF.
+      if (from < 74) {
+        await m.addColumn(guestInfos, guestInfos.entryDate);
+      }
+      // ✅ (2026-09-19) الإصدار 67: سد فجوة employee_uuid في جداول الرواتب.
+      //
+      // المشكلة: جداول الرواتب كانت تربط الموظف بمعرّف رقمي محلي
+      // (employeeId / relatedId / cycleId) يختلف بين الأجهزة → عند التنزيل
+      // من السحابة تُنسب الدورة/الدفعة/السحبة لموظف خاطئ أو تُهمل →
+      // استحقاق ومصروفات رواتب غير صحيحة.
+      //
+      // الحل: عمود employee_uuid في (salary_cycles / salary_payments /
+      // salary_withdrawals / salary_carry_over_logs) + backfill من الروابط
+      // الرقمية المحلية الحالية. كل العمليات إضافية (ALTER TABLE ADD COLUMN
+      // على أعمدة nullable + UPDATE تعبئة) — لا حذف ولا إعادة بناء ولا فقدان
+      // بيانات بأي شكل.
+      if (from < 67) {
+        await m.addColumn(salaryCycles, salaryCycles.employeeUuid);
+        await m.addColumn(salaryPayments, salaryPayments.employeeUuid);
+        await m.addColumn(salaryWithdrawals, salaryWithdrawals.employeeUuid);
+        await m.addColumn(
+          salaryCarryOverLogs,
+          salaryCarryOverLogs.employeeUuid,
+        );
+
+        // ── Backfill: تعبئة uuid من الروابط الرقمية المحلية الصحيحة ──
+        // 1) الدورات: من employees.id (نفس الجهاز — الربط المحلي موثوق)
+        await m.database.customStatement(
+          'UPDATE salary_cycles SET employee_uuid = '
+          '(SELECT e.local_uuid FROM employees e WHERE e.id = salary_cycles.employee_id) '
+          'WHERE employee_uuid IS NULL '
+          'AND employee_id IS NOT NULL '
+          "AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = salary_cycles.employee_id)",
+        );
+        // 2) المدفوعات: عبر الدورة → الموظف
+        await m.database.customStatement(
+          'UPDATE salary_payments SET employee_uuid = '
+          '(SELECT sc.employee_uuid FROM salary_cycles sc WHERE sc.id = salary_payments.cycle_id) '
+          'WHERE employee_uuid IS NULL '
+          'AND cycle_id IS NOT NULL '
+          'AND EXISTS (SELECT 1 FROM salary_cycles sc2 '
+          '  WHERE sc2.id = salary_payments.cycle_id AND sc2.employee_uuid IS NOT NULL)',
+        );
+        // 3) السحوبات: من employees.id
+        await m.database.customStatement(
+          'UPDATE salary_withdrawals SET employee_uuid = '
+          '(SELECT e.local_uuid FROM employees e WHERE e.id = salary_withdrawals.employee_id) '
+          'WHERE employee_uuid IS NULL '
+          'AND employee_id IS NOT NULL '
+          "AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = salary_withdrawals.employee_id)",
+        );
+        // 3-ب) السحوبات المباشرة: reason يضمّن UUID الموظف بصيغة
+        //    direct_withdrawal_<uuid> (أنشئه settings_employees.dart — مصدر
+        //    موثق قطعياً لا يعتمد على المعرفات الرقمية إطلاقاً).
+        //    'direct_withdrawal_' طولها 18 حرفاً → UUID يبدأ من الموضع 19
+        //    والطول الكلي 18 + 36 = 54.
+        //    (نستخدم substr بدل LIKE لأن '_' حرف بدل في نمط LIKE).
+        await m.database.customStatement(
+          "UPDATE salary_withdrawals SET employee_uuid = SUBSTR(reason, 19) "
+          'WHERE employee_uuid IS NULL '
+          "AND SUBSTR(reason, 1, 18) = 'direct_withdrawal_' "
+          'AND LENGTH(reason) = 54 '
+          'AND EXISTS (SELECT 1 FROM employees e '
+          '  WHERE e.local_uuid = SUBSTR(reason, 19))',
+        );
+        // 4) سجلات الترحيل: من employees.id
+        await m.database.customStatement(
+          'UPDATE salary_carry_over_logs SET employee_uuid = '
+          '(SELECT e.local_uuid FROM employees e WHERE e.id = salary_carry_over_logs.employee_id) '
+          'WHERE employee_uuid IS NULL '
+          'AND employee_id IS NOT NULL '
+          "AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = salary_carry_over_logs.employee_id)",
+        );
+        // 5) مصروفات الرواتب القديمة (related_id = معرف الموظف على جهاز الإنشاء):
+        //    تعبئة ما أمكن — الأنواع الرواتب فقط، حفاظاً على دلالة related_id
+        //    للمصروفات العادية.
+        await m.database.customStatement(
+          "UPDATE expenses SET employee_uuid = "
+          '(SELECT e.local_uuid FROM employees e WHERE e.id = expenses.related_id) '
+          'WHERE employee_uuid IS NULL '
+          'AND related_id IS NOT NULL '
+          "AND TRIM(expense_type) IN "
+          "('سحب راتب','خصم راتب','سحب من الراتب','خصم من الراتب','سلفة','رواتب') "
+          'AND EXISTS (SELECT 1 FROM employees e2 WHERE e2.id = expenses.related_id)',
+        );
+
+        // ── فهارس على الأعمدة الجديدة ──
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
+          'ON salary_cycles (employee_uuid)',
+        );
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
+          'ON salary_payments (employee_uuid)',
+        );
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
+          'ON salary_withdrawals (employee_uuid)',
+        );
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid '
+          'ON salary_carry_over_logs (employee_uuid)',
+        );
+
+        developer.log(
+          'Migration 67: added employee_uuid to salary tables + backfill',
+          name: 'db.migration',
+        );
+      }
+      // ✅ (2026-09-14) الإصدار 66: إسناد سحوبات الرواتب لمسجّلها.
+      // recorder_name على salary_withdrawals — من سجّل السحبة (اسم المستخدم).
+      // Nullable عمداً؛ السجلات القديمة تبقى بلا إسناد ولا نجتهي عليها.
+      // ✅ (2026-10-05) الإصدار 68: uuid رابط المرآة سحبة↔مصروف.
+      //
+      // المشكلة (نفس عائلة PR #601 employee_uuid و PR #609 cycle_uuid):
+      // salary_withdrawals.expense_id يحمل معرّف المصروف المحلي على جهاز
+      // المصدر (autoincrement) — وعند المزامنة لا يُعاد ترقيمه، فعلى أي
+      // جهاز آخر يشير إما إلى مصروف غريب (موظف آخر!) أو إلى لا شيء
+      // (حالة «الاورمو محمد» 2026-09-14 → عد مزدوج في الاستحقاق).
+      //
+      // الحل: عمودا expense_uuid (على السحبة) و withdrawal_uuid (على
+      // المصروف) يخزنان local_uuid الطرف الآخر — هوية ثابتة عبر الأجهزة —
+      // + backfill محلي حتمي (روابط صالحة داخل قاعدة الجهاز نفسها فقط،
+      // مع حراس الموظف/المبلغ/اليوم/فريدية الفتحة حتى لا يُخترع رابط خاطئ).
+      // كل العمليات إضافية (أعمدة nullable + UPDATE تعبئة) — لا حذف ولا
+      // إعادة بناء ولا فقدان بيانات بأي شكل.
+      if (from < 68) {
+        await m.addColumn(salaryWithdrawals, salaryWithdrawals.expenseUuid);
+        await m.addColumn(expenses, expenses.withdrawalUuid);
+
+        // ── Backfill السحبات: expense_id → local_uuid للمصروف ──
+        // حراس الأمان (مطابقة SalaryMirrorMatcher المستوى 3 + فريدية 1:1):
+        // 1) نفس الموظف (employee_uuid) — يمنع ربط مصروف موظف آخر عند
+        //    تصادم المعرفات الرقمية بين الأجهزة.
+        // 2) نفس المبلغ.
+        // 3) نفس اليوم بالضبط (hotel_day_key متطابق، أو تاريخ = تاريخ
+        //    السحبة حرفياً — دلالة SalaryMirrorMatcher المستوى 3 نفسها،
+        //    بلا أي تسامح زمني حتى لا يُكتب رابط غير مؤكد).
+        // 4) فريدية الفتحة (COUNT(*) = 1) — الفتحات المتعددة (مكررات
+        //    الاستيراد الجماعي) تبقى بلا رابط بدل تخمين خاطئ.
+        await m.database.customStatement(
+          'UPDATE salary_withdrawals SET expense_uuid = ('
+          '  SELECT e.local_uuid FROM expenses e'
+          '  WHERE e.id = salary_withdrawals.expense_id'
+          '    AND e.deleted_at IS NULL'
+          '    AND e.employee_uuid IS NOT NULL'
+          '    AND salary_withdrawals.employee_uuid IS NOT NULL'
+          '    AND e.employee_uuid = salary_withdrawals.employee_uuid'
+          '    AND ABS(e.amount - salary_withdrawals.amount) < 0.005'
+          '    AND ('
+          '      (e.hotel_day_key IS NOT NULL AND LENGTH(e.hotel_day_key) > 0'
+          '        AND e.hotel_day_key = salary_withdrawals.hotel_day_key)'
+          '      OR (e.date IS NOT NULL'
+          '        AND julianday(e.date) IS NOT NULL'
+          '        AND e.date = salary_withdrawals.withdraw_date)'
+          '    )'
+          '    AND (SELECT COUNT(*) FROM expenses e3'
+          '      WHERE e3.id = salary_withdrawals.expense_id'
+          '        AND e3.deleted_at IS NULL'
+          '        AND e3.employee_uuid IS NOT NULL'
+          '        AND salary_withdrawals.employee_uuid IS NOT NULL'
+          '        AND e3.employee_uuid = salary_withdrawals.employee_uuid'
+          '        AND ABS(e3.amount - salary_withdrawals.amount) < 0.005'
+          '        AND ('
+          '          (e3.hotel_day_key IS NOT NULL AND LENGTH(e3.hotel_day_key) > 0'
+          '            AND e3.hotel_day_key = salary_withdrawals.hotel_day_key)'
+          '          OR (e3.date IS NOT NULL'
+          '            AND julianday(e3.date) IS NOT NULL'
+          '            AND e3.date = salary_withdrawals.withdraw_date)'
+          '        )'
+          '    ) = 1'
+          ') WHERE expense_uuid IS NULL AND expense_id IS NOT NULL',
+        );
+
+        // ── Backfill عكسي للمصروفات: سحبة مرآة وحيدة لنفس
+        //    (الموظف، المبلغ، اليوم) عبر expense_id → withdrawal_uuid ──
+        //    للعائلة الراتبية فقط حفاظاً على دلالة expense_id لمصروفات
+        //    الأنواع الأخرى.
+        await m.database.customStatement(
+          "UPDATE expenses SET withdrawal_uuid = ("
+          "  SELECT w.local_uuid FROM salary_withdrawals w"
+          "  WHERE w.expense_id = expenses.id"
+          "    AND w.deleted_at IS NULL"
+          "    AND w.employee_uuid IS NOT NULL"
+          "    AND expenses.employee_uuid IS NOT NULL"
+          "    AND w.employee_uuid = expenses.employee_uuid"
+          "    AND ABS(w.amount - expenses.amount) < 0.005"
+          "    AND ("
+          "      (w.hotel_day_key IS NOT NULL AND LENGTH(w.hotel_day_key) > 0"
+          "        AND w.hotel_day_key = expenses.hotel_day_key)"
+          "      OR (w.withdraw_date IS NOT NULL AND expenses.date IS NOT NULL"
+          "        AND julianday(w.withdraw_date) IS NOT NULL"
+          "        AND w.withdraw_date = expenses.date)"
+          "    )"
+          "    AND (SELECT COUNT(*) FROM salary_withdrawals w3"
+          "      WHERE w3.expense_id = expenses.id"
+          "        AND w3.deleted_at IS NULL"
+          "        AND w3.employee_uuid IS NOT NULL"
+          "        AND expenses.employee_uuid IS NOT NULL"
+          "        AND w3.employee_uuid = expenses.employee_uuid"
+          "        AND ABS(w3.amount - expenses.amount) < 0.005"
+          "        AND ("
+          "          (w3.hotel_day_key IS NOT NULL AND LENGTH(w3.hotel_day_key) > 0"
+          "            AND w3.hotel_day_key = expenses.hotel_day_key)"
+          "          OR (w3.withdraw_date IS NOT NULL AND expenses.date IS NOT NULL"
+          "            AND julianday(w3.withdraw_date) IS NOT NULL"
+          "            AND w3.withdraw_date = expenses.date)"
+          "        )"
+          "    ) = 1"
+          ") WHERE withdrawal_uuid IS NULL"
+          " AND TRIM(expense_type) IN "
+          "('سحب راتب','خصم راتب','سحب من الراتب','خصم من الراتب','سلفة','رواتب')",
+        );
+
+        // ── فهارس الأعمدة الجديدة ──
+        // Do not force uniqueness over legacy collisions. Preserve every row
+        // and let the deterministic relink/repair pass resolve any collision.
+        final mirrorDuplicates = await m.database
+            .customSelect(
+              'SELECT expense_uuid, COUNT(*) AS c '
+              'FROM salary_withdrawals '
+              "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+              'AND deleted_at IS NULL '
+              'GROUP BY expense_uuid HAVING COUNT(*) > 1',
+            )
+            .get();
+        if (mirrorDuplicates.isEmpty) {
+          await m.database.customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
+            'ON salary_withdrawals (expense_uuid) '
+            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+            'AND deleted_at IS NULL',
+          );
+        } else {
+          await m.database.customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
+            'ON salary_withdrawals (expense_uuid)',
+          );
           developer.log(
-            'Migration 68: local backfill skipped: $e',
+            'Migration 68: preserved ${mirrorDuplicates.length} active '
+            'expense_uuid collision group(s) without guessing a winner',
+            name: 'db.migration',
+          );
+        }
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_expenses_withdrawal_uuid '
+          'ON expenses (withdrawal_uuid)',
+        );
+
+        developer.log(
+          'Migration 68: added expense_uuid/withdrawal_uuid mirror link '
+          '+ deterministic backfill',
+          name: 'db.migration',
+        );
+      }
+
+      // Migration 69: normalize the physical mirror index for databases that
+      // already reached schema 68. No row is deleted or rewritten here.
+      // Existing active duplicate links are preserved and explicitly logged;
+      // the unique constraint is created only when the data already satisfies
+      // the 1:1 invariant.
+      if (from < 69) {
+        await m.database.customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_expenses_employee_uuid '
+          'ON expenses (employee_uuid)',
+        );
+        final duplicateRows = await m.database
+            .customSelect(
+              'SELECT expense_uuid, COUNT(*) AS c '
+              'FROM salary_withdrawals '
+              "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+              'AND deleted_at IS NULL '
+              'GROUP BY expense_uuid HAVING COUNT(*) > 1',
+            )
+            .get();
+
+        await m.database.customStatement(
+          'DROP INDEX IF EXISTS idx_salary_withdrawals_expense_uuid',
+        );
+        await m.database.customStatement(
+          'DROP INDEX IF EXISTS ux_salary_withdrawals_expense_uuid_active',
+        );
+
+        if (duplicateRows.isEmpty) {
+          await m.database.customStatement(
+            'CREATE UNIQUE INDEX ux_salary_withdrawals_expense_uuid_active '
+            'ON salary_withdrawals (expense_uuid) '
+            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+            'AND deleted_at IS NULL',
+          );
+        } else {
+          await m.database.customStatement(
+            'CREATE INDEX idx_salary_withdrawals_expense_uuid '
+            'ON salary_withdrawals (expense_uuid)',
+          );
+          developer.log(
+            'Migration 69: found ${duplicateRows.length} active duplicate '
+            'expense_uuid group(s); unique enforcement withheld to prevent '
+            'data loss. Deterministic repair is required.',
             name: 'db.migration',
           );
         }
       }
-      // ✅ (2026-09-05) الإصدار 67: جدول devices ككيان متزامن كامل
-      // (تعليمات المستخدم: النطاق الافتراضي يشمل devices مع pull/push
-      // وoutbox وdelta sync). يُنشأ لكل الترقيات (من أي إصدار) — فارغ
-      // مبدئياً؛ تمتلئ صفوفه من تسجيل الجهاز (registerDevice) والسحب.
-      if (from < 67) {
-        await m.createTable(devices);
+      // Migration 70: explicitly protect the mirror link on databases that
+      // upgraded from schema 69. Fresh databases get the same partial UNIQUE
+      // index from the @TableIndex.sql declaration above.
+      if (from < 70) {
+        final duplicateRows = await m.database
+            .customSelect(
+              'SELECT expense_uuid, COUNT(*) AS c '
+              'FROM salary_withdrawals '
+              "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+              'AND deleted_at IS NULL '
+              'GROUP BY expense_uuid HAVING COUNT(*) > 1',
+            )
+            .get();
+        await m.database.customStatement(
+          'DROP INDEX IF EXISTS ux_salary_withdrawals_expense_uuid_active',
+        );
+        await m.database.customStatement(
+          'DROP INDEX IF EXISTS idx_salary_withdrawals_expense_uuid',
+        );
+        if (duplicateRows.isEmpty) {
+          await m.database.customStatement(
+            'CREATE UNIQUE INDEX IF NOT EXISTS ux_salary_withdrawals_expense_uuid_active '
+            'ON salary_withdrawals (expense_uuid) '
+            "WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != '' "
+            'AND deleted_at IS NULL',
+          );
+        } else {
+          await m.database.customStatement(
+            'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid '
+            'ON salary_withdrawals (expense_uuid)',
+          );
+          developer.log(
+            'Migration 70: preserved ${duplicateRows.length} active '
+            'expense_uuid collision group(s); unique enforcement withheld.',
+            name: 'db.migration',
+          );
+        }
       }
-      // ✅ (2026-09-05) الإصدار 66: جدول app_users ككيان متزامن كامل
-      // (تعليمات المستخدم: النطاق الافتراضي للمزامنة يشمل حسابات
-      // المستخدمين مع pull/push وoutbox delta sync). يُنشأ لكل الترقيات
-      // (من أي إصدار) — فارغ مبدئياً؛ تمتلئ صفوفه من كتابة
-      // auth_local_store المحلية ومن السحب من D1.
+      // ✅ (2026-10-11) الإصدار 71: إضافة cycle_uuid إلى salary_payments.
+      //
+      // المشكلة: salary_payments تستخدم cycleId الرقمي المحلي للربط مع
+      // salary_cycles، لكن هذا المعرف يختلف بين الأجهزة. عند المزامنة مع
+      // Cloudflare D1 أو Appwrite، لا يمكن الاعتماد على cycleId لتطابق
+      // الدفعة مع دورتها على جهاز آخر.
+      //
+      // الحل: عمود cycle_uuid يخزن salary_cycles.local_uuid (هوية ثابتة
+      // عبر الأجهزة) — يُملأ من الربط المحلي الحالي (cycle_id → cycle.local_uuid)
+      // لكل السجلات الموجودة. العمليات إضافية فقط (nullable + UPDATE backfill).
+      if (from < 71) {
+        await m.addColumn(salaryPayments, salaryPayments.cycleUuid);
+
+        // Backfill: تعبئة cycle_uuid من salary_cycles.local_uuid عبر cycle_id
+        await m.database.customStatement(
+          'UPDATE salary_payments SET cycle_uuid = ('
+          '  SELECT sc.local_uuid FROM salary_cycles sc'
+          '  WHERE sc.id = salary_payments.cycle_id'
+          '    AND sc.local_uuid IS NOT NULL'
+          '    AND TRIM(sc.local_uuid) != \'\''
+          ') WHERE cycle_uuid IS NULL'
+          '  AND cycle_id IS NOT NULL'
+          '  AND EXISTS ('
+          '    SELECT 1 FROM salary_cycles sc2'
+          '    WHERE sc2.id = salary_payments.cycle_id'
+          '      AND sc2.local_uuid IS NOT NULL'
+          '      AND TRIM(sc2.local_uuid) != \'\''
+          '  )',
+        );
+
+        developer.log(
+          'Migration 71: added cycle_uuid to salary_payments + backfill',
+          name: 'db.migration',
+        );
+      }
+      // ✅ (2026-10-11) الإصدار 72: فصل جدول blacklist عن shift_notes.
+      //
+      // المشكلة: عناصر القائمة السوداء كانت مخزنة داخل shift_notes
+      // بفلتر created_by='blacklist' — هذا يسبب تعقيداً في المزامنة
+      // (مسارين مختلفين لجدول واحد فيزيائي) وصعوبة في الاستعلام.
+      //
+      // الحل: جدول Drift مستقل `blacklist` بأعمدة صريحة
+      // (name, nationality, nationalId, phone, reason, notes, reportedBy, active)
+      // + ترحيل البيانات الموجودة من shift_notes حيث created_by='blacklist'.
+      if (from < 72) {
+        await m.createTable(blacklist);
+
+        // ترحيل البيانات من shift_notes إلى blacklist.
+        // ملاحظة سلامة: vector_clock و device_id و *_epoch أُضيفت لأعمدة
+        // SyncFields عبر addColumn بلا backfill، لذا تحمل NULL في قواعد
+        // الأجهزة المرقّاة — وblacklist تفرض NOT NULL عليها. COALESCE يمنع
+        // فشل الترحيل (NOT NULL constraint) دون فقدان أي صف.
+        // حراسة JSON: json_extract يرمي خطأً على المحتوى التالف (لا يعيد
+        // NULL) — json_valid يطابق دلالة try/catch في BlacklistRepository:
+        // الصف يُرحَّل دائماً بالاسم والهوية، وحقول JSON التالفة تُملأ
+        // بالقيم الافتراضية بدل إسقاط الترحيل كله.
+        await m.database.customStatement(
+          'INSERT INTO blacklist ('
+          'id, name, nationality, national_id, phone, reason, notes, '
+          'reported_by, active, created_at, updated_at, '
+          'local_uuid, server_id, version, origin, vector_clock, device_id, '
+          'idempotency_key, created_at_iso, updated_at_iso, deleted_at, deleted_at_iso, '
+          'last_modified, created_at_epoch, last_modified_epoch'
+          ') '
+          'SELECT '
+          'id, title, '
+          "CASE WHEN json_valid(content) THEN json_extract(content, '\$.nationality') END, "
+          "CASE WHEN json_valid(content) THEN json_extract(content, '\$.nationalId') END, "
+          "CASE WHEN json_valid(content) THEN json_extract(content, '\$.phone') END, "
+          "CASE WHEN json_valid(content) THEN json_extract(content, '\$.reason') END, "
+          "CASE WHEN json_valid(content) THEN json_extract(content, '\$.notes') END, "
+          "COALESCE(CASE WHEN json_valid(content) THEN json_extract(content, '\$.reportedBy') END, 'police'), "
+          'CASE WHEN json_valid(content) '
+          "AND json_extract(content, '\$.active') IN (0, 1) "
+          "THEN json_extract(content, '\$.active') ELSE 1 END, "
+          'created_at, updated_at, '
+          'local_uuid, server_id, '
+          'COALESCE(version, 1), COALESCE(origin, \'local\'), '
+          'COALESCE(vector_clock, \'{}\'), COALESCE(device_id, \'\'), '
+          'idempotency_key, created_at_iso, updated_at_iso, deleted_at, deleted_at_iso, '
+          'COALESCE(last_modified, updated_at, created_at, 0), '
+          'COALESCE(created_at_epoch, 0), COALESCE(last_modified_epoch, 0) '
+          'FROM shift_notes '
+          "WHERE created_by = 'blacklist'",
+        );
+
+        developer.log(
+          'Migration 72: created blacklist table + migrated data from shift_notes',
+          name: 'db.migration',
+        );
+      }
+      // ✅ الإصدار 73: تتبّع حاذف المدفوعات — deletedByDevice/deletedByName.
+      // أعمدة nullable بلا backfill: الحذف التاريخي لا يُعرف حاذفه.
+      if (from < 73) {
+        await m.addColumn(payments, payments.deletedByDevice);
+        await m.addColumn(payments, payments.deletedByName);
+      }
       if (from < 66) {
-        await m.createTable(appUsers);
+        await m.addColumn(salaryWithdrawals, salaryWithdrawals.recorderName);
       }
       // ✅ (2026-08-30) الإصدار 65: جدول sync_remote_meta للسحب metadata-first.
       // يُنشأ لكل الترقيات (من أي إصدار) — فارغ مبدئياً فأول سحب كامل بعد
@@ -3014,7 +3150,6 @@ class AppDatabase extends _$AppDatabase {
       }
 
       // === Migration 37: جدول القوائم المخصصة (أنواع المصروفات، أنواع الهوية، طرق الدفع) ===
-      // بدون بذر بيانات افتراضية — تُملأ من المزامنة مع السيرفر أو إدخال المستخدم
       if (from < 37) {
         await m.database.customStatement(
           'CREATE TABLE IF NOT EXISTS custom_list_items '
@@ -3029,8 +3164,54 @@ class AppDatabase extends _$AppDatabase {
           'CREATE INDEX IF NOT EXISTS idx_custom_list_key '
           'ON custom_list_items (list_key, sort_order)',
         );
+
+        // بذر أنواع المصروفات الافتراضية
+        const expenseDefaults = [
+          ['رواتب', '1', '1'],
+          ['ديزل', '2', '0'],
+          ['صيانة', '3', '0'],
+          ['فواتير كهرباء ومياه', '4', '0'],
+          ['مستلزمات', '5', '0'],
+          ['مساعدة محتاج', '6', '0'],
+          ['اخرى', '7', '0'],
+        ];
+        for (final e in expenseDefaults) {
+          await m.database.customStatement(
+            'INSERT INTO custom_list_items (list_key, name, sort_order, is_active, is_system) '
+            "VALUES ('expense_type', '${e[0]}', ${e[1]}, 1, ${e[2]})",
+          );
+        }
+
+        // بذر أنواع الهوية الافتراضية
+        const idTypeDefaults = [
+          ['بطاقة شخصية', '1', '0'],
+          ['جواز سفر', '2', '0'],
+          ['رخصة قيادة', '3', '0'],
+          ['بطاقة عسكرية', '4', '0'],
+          ['استبيان', '5', '0'],
+          ['شهادة ميلاد', '6', '0'],
+        ];
+        for (final e in idTypeDefaults) {
+          await m.database.customStatement(
+            'INSERT INTO custom_list_items (list_key, name, sort_order, is_active, is_system) '
+            "VALUES ('id_type', '${e[0]}', ${e[1]}, 1, ${e[2]})",
+          );
+        }
+
+        // بذر طرق الدفع الافتراضية
+        const paymentMethodDefaults = [
+          ['نقدي', '1', '0'],
+          ['تحويل بنكي', '2', '0'],
+        ];
+        for (final e in paymentMethodDefaults) {
+          await m.database.customStatement(
+            'INSERT INTO custom_list_items (list_key, name, sort_order, is_active, is_system) '
+            "VALUES ('payment_method', '${e[0]}', ${e[1]}, 1, ${e[2]})",
+          );
+        }
+
         developer.log(
-          'Migration 37: custom_list_items table created (no seeding)',
+          'Migration 37: custom_list_items table created and seeded',
           name: 'db.migration',
         );
       }
@@ -3626,10 +3807,10 @@ class AppDatabase extends _$AppDatabase {
         // bookings: financialFrozenAt, financialHash
         try {
           await m.database.customStatement(
-            'ALTER TABLE bookings ADD COLUMN financial_frozen_at INTEGER DEFAULT NULL',
+            "ALTER TABLE bookings ADD COLUMN financial_frozen_at INTEGER DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE bookings ADD COLUMN financial_hash TEXT DEFAULT NULL',
+            "ALTER TABLE bookings ADD COLUMN financial_hash TEXT DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added financial_frozen_at, financial_hash to bookings',
@@ -3645,10 +3826,10 @@ class AppDatabase extends _$AppDatabase {
         // payments: voidReason, isImmutable
         try {
           await m.database.customStatement(
-            'ALTER TABLE payments ADD COLUMN void_reason TEXT DEFAULT NULL',
+            "ALTER TABLE payments ADD COLUMN void_reason TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE payments ADD COLUMN is_immutable INTEGER DEFAULT 0',
+            "ALTER TABLE payments ADD COLUMN is_immutable INTEGER DEFAULT 0",
           );
           developer.log(
             'Migration 53: added void_reason, is_immutable to payments',
@@ -3664,16 +3845,16 @@ class AppDatabase extends _$AppDatabase {
         // debts: guestPhone, description, status, dueDate
         try {
           await m.database.customStatement(
-            'ALTER TABLE debts ADD COLUMN guest_phone TEXT DEFAULT NULL',
+            "ALTER TABLE debts ADD COLUMN guest_phone TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE debts ADD COLUMN description TEXT DEFAULT NULL',
+            "ALTER TABLE debts ADD COLUMN description TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE debts ADD COLUMN status TEXT DEFAULT NULL',
+            "ALTER TABLE debts ADD COLUMN status TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE debts ADD COLUMN due_date TEXT DEFAULT NULL',
+            "ALTER TABLE debts ADD COLUMN due_date TEXT DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added guest_phone, description, status, due_date to debts',
@@ -3692,10 +3873,10 @@ class AppDatabase extends _$AppDatabase {
             "ALTER TABLE price_adjustments ADD COLUMN adjustment_mode TEXT DEFAULT 'per_night'",
           );
           await m.database.customStatement(
-            'ALTER TABLE price_adjustments ADD COLUMN booking_uuid TEXT DEFAULT NULL',
+            "ALTER TABLE price_adjustments ADD COLUMN booking_uuid TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE price_adjustments ADD COLUMN applied_at INTEGER DEFAULT NULL',
+            "ALTER TABLE price_adjustments ADD COLUMN applied_at INTEGER DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added adjustment_mode, booking_uuid, applied_at to price_adjustments',
@@ -3727,10 +3908,10 @@ class AppDatabase extends _$AppDatabase {
         // booking_nights: bookingUuidCache, serverBookingId
         try {
           await m.database.customStatement(
-            'ALTER TABLE booking_nights ADD COLUMN booking_uuid_cache TEXT DEFAULT NULL',
+            "ALTER TABLE booking_nights ADD COLUMN booking_uuid_cache TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE booking_nights ADD COLUMN server_booking_id INTEGER DEFAULT NULL',
+            "ALTER TABLE booking_nights ADD COLUMN server_booking_id INTEGER DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added booking_uuid_cache, server_booking_id to booking_nights',
@@ -3746,10 +3927,10 @@ class AppDatabase extends _$AppDatabase {
         // booking_price_adjustments: adjustmentType, appliedAt
         try {
           await m.database.customStatement(
-            'ALTER TABLE booking_price_adjustments ADD COLUMN adjustment_type INTEGER DEFAULT NULL',
+            "ALTER TABLE booking_price_adjustments ADD COLUMN adjustment_type INTEGER DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE booking_price_adjustments ADD COLUMN applied_at INTEGER DEFAULT NULL',
+            "ALTER TABLE booking_price_adjustments ADD COLUMN applied_at INTEGER DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added adjustment_type, applied_at to booking_price_adjustments',
@@ -3765,19 +3946,19 @@ class AppDatabase extends _$AppDatabase {
         // salary_carry_over_logs: fromCycleId, toCycleId, carryDate, performedBy, hotelDayKey
         try {
           await m.database.customStatement(
-            'ALTER TABLE salary_carry_over_logs ADD COLUMN from_cycle_id TEXT DEFAULT NULL',
+            "ALTER TABLE salary_carry_over_logs ADD COLUMN from_cycle_id TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE salary_carry_over_logs ADD COLUMN to_cycle_id TEXT DEFAULT NULL',
+            "ALTER TABLE salary_carry_over_logs ADD COLUMN to_cycle_id TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE salary_carry_over_logs ADD COLUMN carry_date TEXT DEFAULT NULL',
+            "ALTER TABLE salary_carry_over_logs ADD COLUMN carry_date TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE salary_carry_over_logs ADD COLUMN performed_by TEXT DEFAULT NULL',
+            "ALTER TABLE salary_carry_over_logs ADD COLUMN performed_by TEXT DEFAULT NULL",
           );
           await m.database.customStatement(
-            'ALTER TABLE salary_carry_over_logs ADD COLUMN hotel_day_key TEXT DEFAULT NULL',
+            "ALTER TABLE salary_carry_over_logs ADD COLUMN hotel_day_key TEXT DEFAULT NULL",
           );
           developer.log(
             'Migration 53: added from_cycle_id, to_cycle_id, carry_date, performed_by, hotel_day_key to salary_carry_over_logs',
@@ -3876,10 +4057,10 @@ class AppDatabase extends _$AppDatabase {
         // Backfill: نسخ الحالة المشتركة الحالية إلى primary columns
         try {
           await m.database.customStatement(
-            'UPDATE outbox SET primary_processing_status = processing_status, '
-            'primary_attempts = attempts, primary_last_error = last_error, '
-            'secondary_processing_status = processing_status, '
-            'secondary_attempts = attempts, secondary_last_error = last_error',
+            "UPDATE outbox SET primary_processing_status = processing_status, "
+            "primary_attempts = attempts, primary_last_error = last_error, "
+            "secondary_processing_status = processing_status, "
+            "secondary_attempts = attempts, secondary_last_error = last_error",
           );
           developer.log(
             'Migration 55: backfilled primary/secondary state from shared columns',
@@ -4003,8 +4184,8 @@ class AppDatabase extends _$AppDatabase {
       // لجدول debts لكنها كانت مفقودة من الـ Drift table.
       //
       // المشكلة التي تم إصلاحها:
-      // - Appwrite Cloud يخزّن هذه الحقول (انظر appwrite_schema_verifier.dart:301-304)
-      // - filterPayload يسمح بها (انظر appwrite_sync_utils.dart:362-411)
+      // - Appwrite Cloud يخزّن هذه الحقول (انظر cloudflare_schema_verifier.dart:301-304)
+      // - filterPayload يسمح بها (انظر cloudflare_sync_utils.dart:362-411)
       // - لكن Drift table لم يكن لديها كأعمدة — فلا يمكن قراءتها أو كتابتها
       // - debtToRemote لم يرسلها، DebtsAdapter.fromJson لم يقرأها
       //
@@ -4046,95 +4227,26 @@ class AppDatabase extends _$AppDatabase {
       // after 58 because the historical migration order is not chronological.
       if (from < 60) {
         const indexes = [
-          'CREATE INDEX IF NOT EXISTS idx_bookings_active_checkin ON bookings (checkin_date DESC) WHERE deleted_at IS NULL',
-          'CREATE INDEX IF NOT EXISTS idx_payments_active_report_date ON payments (payment_date DESC) WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0',
-          'CREATE INDEX IF NOT EXISTS idx_expenses_active_date ON expenses (date DESC) WHERE deleted_at IS NULL',
-          "CREATE INDEX IF NOT EXISTS idx_outbox_pending_primary_source_ts ON outbox (source, client_ts) WHERE processing_status = 'pending' AND delivered_to_primary = 0",
+          'CREATE INDEX IF NOT EXISTS idx_bookings_active_checkin '
+              'ON bookings (checkin_date DESC) WHERE deleted_at IS NULL',
+          'CREATE INDEX IF NOT EXISTS idx_payments_active_report_date '
+              'ON payments (payment_date DESC) '
+              'WHERE deleted_at IS NULL AND is_voided = 0 '
+              'AND is_pending_balance = 0',
+          'CREATE INDEX IF NOT EXISTS idx_expenses_active_date '
+              'ON expenses (date DESC) WHERE deleted_at IS NULL',
+          "CREATE INDEX IF NOT EXISTS idx_outbox_pending_primary_source_ts "
+              "ON outbox (source, client_ts) "
+              "WHERE processing_status = 'pending' "
+              'AND delivered_to_primary = 0',
         ];
         for (final sql in indexes) {
           await m.database.customStatement(sql);
         }
       }
-
-      // الإصدار 69: فهارس مراجع الموظف المستقرة. ترحيل إضافي فقط؛
-      // لا يغيّر مبالغ أو علاقات ولا يحذف أي بيانات مالية.
-      if (from < 69) {
-        await m.database.customStatement(
-          'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee_uuid '
-          'ON salary_withdrawals (employee_uuid)',
-        );
-        await m.database.customStatement(
-          'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid '
-          'ON salary_cycles (employee_uuid)',
-        );
-        await m.database.customStatement(
-          'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid '
-          'ON salary_payments (employee_uuid)',
-        );
-      }
-
-      // Version 70: provider-independent financial relationship identities.
-      // Backfill uses explicit local foreign keys only. It never guesses by
-      // employee, amount, date, or description.
-      if (from < 70) {
-        for (final stmt in [
-          'ALTER TABLE salary_withdrawals ADD COLUMN expense_uuid TEXT',
-          'ALTER TABLE expenses ADD COLUMN withdrawal_uuid TEXT',
-          'ALTER TABLE salary_payments ADD COLUMN cycle_uuid TEXT',
-          'ALTER TABLE salary_carry_over_logs ADD COLUMN employee_uuid TEXT',
-        ]) {
-          try {
-            await m.database.customStatement(stmt);
-          } catch (e) {
-            developer.log(
-              'Migration 70: column may already exist: $e',
-              name: 'db.migration',
-            );
-          }
-        }
-
-        await m.database.customStatement('''
-          UPDATE salary_withdrawals
-          SET expense_uuid = (
-            SELECT e.local_uuid FROM expenses e
-            WHERE e.id = salary_withdrawals.expense_id)
-          WHERE expense_uuid IS NULL AND expense_id IS NOT NULL
-          ''');
-        // A reverse link is safe only when the explicit local relation has one
-        // candidate. Ambiguous historical rows remain null for review.
-        await m.database.customStatement('''
-          UPDATE expenses
-          SET withdrawal_uuid = (
-            SELECT sw.local_uuid FROM salary_withdrawals sw
-            WHERE sw.expense_id = expenses.id)
-          WHERE withdrawal_uuid IS NULL
-            AND (SELECT COUNT(*) FROM salary_withdrawals sw
-                 WHERE sw.expense_id = expenses.id) = 1
-          ''');
-        await m.database.customStatement('''
-          UPDATE salary_payments
-          SET cycle_uuid = (
-            SELECT sc.local_uuid FROM salary_cycles sc
-            WHERE sc.id = salary_payments.cycle_id)
-          WHERE cycle_uuid IS NULL AND cycle_id IS NOT NULL
-          ''');
-        await m.database.customStatement('''
-          UPDATE salary_carry_over_logs
-          SET employee_uuid = (
-            SELECT e.local_uuid FROM employees e
-            WHERE e.id = salary_carry_over_logs.employee_id)
-          WHERE employee_uuid IS NULL AND employee_id IS NOT NULL
-          ''');
-
-        for (final sql in [
-          'CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_expense_uuid ON salary_withdrawals (expense_uuid)',
-          'CREATE INDEX IF NOT EXISTS idx_expenses_withdrawal_uuid ON expenses (withdrawal_uuid)',
-          'CREATE INDEX IF NOT EXISTS idx_salary_payments_cycle_uuid ON salary_payments (cycle_uuid)',
-          'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid ON salary_carry_over_logs (employee_uuid)',
-        ]) {
-          await m.database.customStatement(sql);
-        }
-      }
+      // آخر خطوة عن قصد: أصبحت الآن جميع أعمدة واعتماديات الإصدارات
+      // 67–74 موجودة، فيمكن إنشاء فهارس UUID بأمان عند الترقية من قاعدة قديمة.
+      await migrate75And76();
     },
   );
 
@@ -4225,7 +4337,11 @@ class AppDatabase extends _$AppDatabase {
           }
           await delete(table).go();
           await batch((batch) {
-            batch.insertAll(table, rows.map(fromJson).toList());
+            batch.insertAll(
+              table,
+              rows.map(fromJson).toList(),
+              mode: InsertMode.insertOrReplace,
+            );
           });
         }
 
@@ -4377,12 +4493,24 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
-/// يفتح اتصال قاعدة البيانات عبر استيراد مشروط:
-/// - المنصات الأصلية: app_db_connection_io.dart (NativeDatabase — نفس
-///   المنطق السابق حرفياً).
-/// - الويب: app_db_connection_web.dart (drift WASM — يُمكّن بناء PWA
-///   بدون dart:ffi الذي لا يتوفر على المتصفح).
-QueryExecutor _open() => openAppDatabaseConnection(_dbFileName);
+LazyDatabase _open() {
+  return LazyDatabase(() async {
+    // ✅ دعم Windows/Linux/macOS عبر path_provider + sqflite_common_ffi
+    // sqflite.getDatabasesPath() لا يعمل على Desktop (Android/iOS فقط)
+    final Directory dbDir;
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      // على Desktop، استخدم ApplicationDocumentsPath
+      final appDir = await getApplicationDocumentsDirectory();
+      dbDir = appDir;
+    } else {
+      // على Mobile، استخدم sqflite path
+      final sqfliteDir = await sqflite.getDatabasesPath();
+      dbDir = Directory(sqfliteDir);
+    }
+    final file = File(p.join(dbDir.path, _dbFileName));
+    return NativeDatabase.createInBackground(file);
+  });
+}
 
 extension EmployeeX on Employee {
   double get salary => basicSalary;
@@ -4409,18 +4537,6 @@ class DatabaseManager {
 
   static bool get isInitialized => _instance != null;
   static bool get isRestoring => _isRestoring;
-
-  /// ✅ (2026-09-07) حقن قاعدة في الذاكرة للاختبارات — الخدمات التي تقرأ
-  /// [DatabaseManager.instance] مباشرة (AuthLocalStore وغيرها) تحتاج نسخة
-  /// مهيأة بدون فتح ملف فعلي على القرص. للاستخدام في dart test فقط.
-  static void attachForTesting(AppDatabase db) {
-    _instance = db;
-  }
-
-  /// فك الحقن بعد الاختبار حتى لا يتسرب الاتصال بين الاختبارات.
-  static void detachForTesting() {
-    _instance = null;
-  }
 
   static Future<T> runWithRestoreGuard<T>(Future<T> Function() action) async {
     _isRestoring = true;

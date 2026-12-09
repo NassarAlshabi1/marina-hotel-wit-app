@@ -27,8 +27,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../providers/appwrite_providers.dart';
-import '../../services/appwrite_sync_manager.dart' show SyncStatus;
+import '../../providers/cloudflare_providers.dart';
+import '../../services/cloudflare_sync_manager.dart' show SyncStatus;
 import '../../services/cloudflare_config.dart';
 import '../../services/worker_endpoints.dart';
 import '../../utils/theme.dart';
@@ -397,11 +397,7 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, color, label) = switch (status) {
-      SyncStatus.syncing => (
-        Icons.sync,
-        Colors.blue,
-        'جاري المزامنة الآن...',
-      ),
+      SyncStatus.syncing => (Icons.sync, Colors.blue, 'جاري المزامنة الآن...'),
       SyncStatus.success => (
         Icons.cloud_done,
         Colors.green,

@@ -5,9 +5,8 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../utils/booking_payment_matcher.dart';
-import '../utils/debug_log.dart';
 import '../utils/id.dart';
+import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'daos/bookings_dao.dart';
@@ -17,6 +16,7 @@ import 'daos/payments_dao.dart';
 import 'daos/rooms_dao.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// استثناء يُرمى عند فشل التحقق من صحة بيانات النسخة الاحتياطية
 class RestoreValidationException implements Exception {
@@ -350,13 +350,24 @@ class RestoreFixService {
     final List<String> changes = [];
 
     try {
-      // تاريخ المغادرة المخطط لا يوقف الإقامة؛ النهاية المحاسبية هي
-      // actualCheckout المسجل فقط، وإلا تستمر حتى لحظة الإصلاح.
+      // تحليل تواريخ الدخول والخروج مع سقف زمن المغادرة الفعلي عند الوقت الحالي
       final checkinDate = DateTime.parse(booking.checkinDate);
-      final checkoutDate = Time.effectiveStayEnd(
-        actualCheckout: DateTime.tryParse(booking.actualCheckout ?? ''),
-        now: now,
-      );
+      final actual =
+          (booking.actualCheckout != null &&
+              booking.actualCheckout!.trim().isNotEmpty)
+          ? DateTime.tryParse(booking.actualCheckout!)
+          : null;
+      final planned =
+          (booking.checkoutDate != null &&
+              booking.checkoutDate!.trim().isNotEmpty)
+          ? DateTime.tryParse(booking.checkoutDate!)
+          : null;
+      final DateTime checkoutDate;
+      if (actual != null) {
+        checkoutDate = actual.isAfter(now) ? now : actual;
+      } else {
+        checkoutDate = planned ?? now;
+      }
 
       // حساب الليالي باستخدام قاعدة الساعة 14:00
       final calculatedNights = Time.nightsWithCutoff(
@@ -395,13 +406,16 @@ class RestoreFixService {
           },
         );
 
-        await bookingsDao.updateById(
-          booking.id,
+        // ✅ كتابة مباشرة (لا bookingsDao.updateById الذي يختم lastModified
+        // تلقائياً): نتائج إعادة الحساب ليست تعديلات مستخدم ولا تُرفع كذلك —
+        // نفس عقيدة recalculateAfterSync و BookingDerivedFieldsService.
+        await (db.update(
+          db.bookings,
+        )..where((b) => b.id.equals(booking.id))).write(
           BookingsCompanion(
             calculatedNights: Value(calculatedNights),
             expectedNights: Value(calculatedNights),
             updatedAt: Value(Time.nowEpoch()),
-            lastModified: Value(Time.nowEpoch()),
           ),
         );
 
@@ -424,21 +438,24 @@ class RestoreFixService {
   ) async {
     final changes = <String>[];
     try {
-      final rawPayments =
+      final compactUuid = booking.localUuid.replaceAll('-', '');
+      final uuidVariants = <String>{
+        booking.localUuid,
+        if (compactUuid.isNotEmpty) compactUuid,
+      }.toList(growable: false);
+
+      final payments =
           await (db.select(db.payments)
-                // الربط بـ UUID الثابت + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
+                // الربط بـ UUID الثابت (مع صيغتيه) + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
                 ..where(
                   (p) =>
                       p.bookingLocalId.equals(booking.id) |
-                      p.bookingUuidCache.isIn(
-                        BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                      ),
+                      p.bookingUuidCache.isIn(uuidVariants),
                 )
-                ..where((p) => p.deletedAt.isNull()))
+                ..where((p) => p.deletedAt.isNull())
+                ..where((p) => p.isVoided.equals(false))
+                ..where((p) => p.isPendingBalance.equals(false)))
               .get();
-      final payments = rawPayments.where(
-        (payment) => BookingPaymentMatcher.matches(payment, booking),
-      );
 
       final totalPaid = payments.fold<double>(
         0,
@@ -450,44 +467,48 @@ class RestoreFixService {
                 ..where((r) => r.roomNumber.equals(booking.roomNumber)))
               .getSingleOrNull();
       double? expectedTotal;
+      // هل اشتُق المستحق من المحرك (غياب الليالي المخزنة)؟ — يُعلن ولا يُمرر
+      // كتقدير صامت. القاعدة: مصدر حساب واحد — لا تقدير يدوي بسعر الغرفة
+      // الحالي متجاهلاً تعديلات الأسعار (booking_price_adjustments).
+      var derivedByEngine = false;
       if (room != null) {
         final nights =
             await (db.select(db.bookingNights)
-                  ..where((n) => n.bookingLocalId.equals(booking.id))
+                  ..where(
+                    (n) =>
+                        n.bookingLocalId.equals(booking.id) |
+                        n.bookingUuidCache.isIn(uuidVariants),
+                  )
                   ..where((n) => n.deletedAt.isNull()))
                 .get();
 
-        final double totalNightAmount;
         if (nights.isNotEmpty) {
-          totalNightAmount = nights.fold<double>(
+          expectedTotal = nights.fold<double>(
             0,
-            (sum, n) => sum + n.nightlyRate,
+            (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
           );
         } else {
-          final baseRate = room.price;
-          final discount = booking.discount;
-          final discountType = booking.discountType;
-          if (discountType == 'total') {
-            totalNightAmount = (baseRate * booking.calculatedNights - discount)
-                .clamp(0, baseRate * booking.calculatedNights)
-                .toDouble();
-          } else if (discount > 0) {
-            final discountedRate = (baseRate - discount)
-                .clamp(0, baseRate)
-                .toDouble();
-            totalNightAmount = discountedRate * booking.calculatedNights;
-          } else {
-            totalNightAmount = baseRate * booking.calculatedNights;
+          // ✅ استبدال التقدير اليدوي بالمحرك الموحد: يشمل تعديلات الأسعار
+          // المؤرخة والخصومات والتسعير القانوني للليالي (قاعدة 14:01) —
+          // نفس مصدر الحقيقة الوحيد الذي تستهلكه الواجهات والتقارير.
+          try {
+            final engine = EnhancedBookingCalculationService(db);
+            final financials = await engine.calculateFinancials(booking);
+            if (financials.totalDue > 0) {
+              expectedTotal = financials.totalDue.toDouble();
+              derivedByEngine = true;
+            }
+          } catch (e) {
+            dlog(() => 'تعذر اشتقاق المستحق بالمحرك للحجز #${booking.id}: $e');
           }
         }
+      }
 
-        // ✅ إصلاح الخصم المزدوج: الخصم تم حسابه بالفعل في totalNightAmount أعلاه
-        expectedTotal = totalNightAmount;
+      if (expectedTotal != null) {
+        // ✅ إصلاح الخصم المزدوج: الخصم محسوب بالفعل في مصدر المبلغ أعلاه
+        // (الليالي المخزنة أو المحرك — كلاهما يطبق الخصومات والتعديلات).
 
-        // ✅ (مطابقة بيانات المزامنة 2026-11-29 — عقد فرع الأداء)
-        // الثابت المالي remaining = due − paid بلا قصّ:
-        // فائض الدفع بعد المغادرة المبكّرة يظهر رصيداً دائناً
-        // سالباً في شاشات الدفع ويُعالج بمسار الاسترداد.
+        // الرصيد الموقع يحفظ الفائض كرصيد دائن بدلاً من قصّه إلى صفر.
         final remainingBalance = expectedTotal - totalPaid;
         final isFullyPaid = remainingBalance <= 0;
 
@@ -495,60 +516,58 @@ class RestoreFixService {
             booking.totalPaidCached != totalPaid ||
             booking.remainingBalanceCached != remainingBalance ||
             booking.isFullyPaid != isFullyPaid) {
-          await bookingsDao.updateById(
-            booking.id,
+          final stamp = Time.nowEpoch();
+          // ✅ كتابة مباشرة (لا bookingsDao.updateById الذي يختم lastModified
+          // تلقائياً) — نفس عقيدة recalculateAfterSync: نتائج إعادة الحساب
+          // ليست تعديلات مستخدم ولا تُرفع كذلك.
+          await (db.update(
+            db.bookings,
+          )..where((b) => b.id.equals(booking.id))).write(
             BookingsCompanion(
               totalDueCached: Value(expectedTotal),
               totalPaidCached: Value(totalPaid),
               remainingBalanceCached: Value(remainingBalance),
               isFullyPaid: Value(isFullyPaid),
-              updatedAt: Value(Time.nowEpoch()),
-              lastModified: Value(Time.nowEpoch()),
+              updatedAt: Value(stamp),
             ),
           );
 
           changes.add(
-            'تحديث المبالغ المخزنة للحجز #${booking.id}: الإجمالي=$expectedTotal, المدفوع=$totalPaid, المتبقي=$remainingBalance',
+            'تحديث المبالغ المخزنة للحجز #${booking.id}: الإجمالي=$expectedTotal, المدفوع=$totalPaid, المتبقي=$remainingBalance'
+            '${derivedByEngine ? ' (مشتق بالمحرك الموحد — لا ليالٍ مخزنة على هذا الجهاز)' : ''}',
           );
           dlog(() => '💰 ${changes.last}');
         }
-
-        if ((totalPaid - expectedTotal).abs() > 0 &&
-            totalPaid != expectedTotal) {
-          await _logChange(
-            fixId: fixId,
-            targetTable: 'payments',
-            targetRecordId: booking.id,
-            fieldName: 'amount_check',
-            oldValue: totalPaid.toString(),
-            newValue: expectedTotal.toString(),
-            reason:
-                'مبلغ الدفع لا يتطابق مع المبلغ المتوقع (${booking.calculatedNights} × ${room.price})',
-            fixType: 'payment_check',
-          );
-          await _logConflict(
-            fixId: fixId,
-            tableName: 'payments',
-            fixType: 'payment_check',
-            localUuid: booking.localUuid,
-            oldData: {'total_paid': totalPaid},
-            newData: {'expected_total': expectedTotal},
-          );
-          final warningMsg =
-              'تنبيه: الحجز #${booking.id} - إجمالي المدفوعات ($totalPaid) لا يتطابق مع المتوقع ($expectedTotal)';
-          changes.add(warningMsg);
-          dlog(() => '⚠️ $warningMsg');
-        }
+      } else if (totalPaid > 0) {
+        // دفعات موجودة ولا يمكن حساب مستحق قانوني (لا ليالٍ ولا سعر غرفة
+        // ولا نطاق تواريخ صالح للمحرك) — شذوذ يُعلن في السجل ولا يُكتب له
+        // مستحق متخيل. هذا استبدال شرط التنبيه الفارغ السابق الذي كان
+        // يصيح لكل حجز غير مسدد بالكامل.
+        await _logConflict(
+          fixId: fixId,
+          tableName: 'payments',
+          fixType: 'unpriceable_payments',
+          localUuid: booking.localUuid,
+          oldData: {'total_paid': totalPaid},
+          newData: {'expected_total': null},
+        );
+        final warningMsg =
+            'تنبيه: الحجز #${booking.id} فيه دفعات ($totalPaid) دون مستحق قابل للحساب — يحتاج مراجعة يدوية';
+        changes.add(warningMsg);
+        dlog(() => '⚠️ $warningMsg');
       }
 
       final debts =
           await (db.select(db.debts)
-                ..where((d) => d.bookingLocalId.equals(booking.id))
+                ..where(
+                  (d) =>
+                      d.bookingLocalId.equals(booking.id) |
+                      d.bookingUuidCache.isIn(uuidVariants),
+                )
                 ..where((d) => d.deletedAt.isNull()))
               .get();
       if (debts.isNotEmpty && expectedTotal != null) {
-        // ✅ (مطابقة بيانات المزامنة) نفس الثابت — بلا قصّ.
-        final remaining = expectedTotal - totalPaid;
+        final remaining = (expectedTotal - totalPaid).toDouble();
         final isSettled = remaining <= 0 ? 1 : 0;
         for (final debt in debts) {
           final shouldUpdate =
@@ -738,43 +757,31 @@ class RestoreFixService {
     int bookingNightCount = 0;
     int paymentsProcessed = 0;
 
-    // ✅ (2026-11-26 — عقد فرع الأداء) الليالي الباقية في الناتج تحافظ على
-    // localUuid/serverId/طوابع القبول القائمة فالرفع يحدّث مستند السحابة
-    // نفسه بدل تكراره؛ المفاتيح تغطي الربط بالمعرّف الرقمي وبـ UUID (كامل
-    // ومضغوط بلا شرطات) لأن الحجز المستعاد قد يربط بأي منهما.
     final existingNights = await db.select(db.bookingNights).get();
     final existingNightByKey = <String, BookingNight>{};
-    void addIdentityDonor(BookingNight night) {
+    for (final n in existingNights) {
       existingNightByKey.putIfAbsent(
-        'id:${night.bookingLocalId}|${night.hotelDayKey}',
-        () => night,
+        'id:${n.bookingLocalId}|${n.hotelDayKey}',
+        () => n,
       );
-      final cachedUuid = (night.bookingUuidCache ?? '').trim().toLowerCase();
+      final cachedUuid = (n.bookingUuidCache ?? '').trim().toLowerCase();
       if (cachedUuid.isNotEmpty) {
         existingNightByKey.putIfAbsent(
-          'uuid:$cachedUuid|${night.hotelDayKey}',
-          () => night,
+          'uuid:$cachedUuid|${n.hotelDayKey}',
+          () => n,
         );
         existingNightByKey.putIfAbsent(
-          'uuid:${cachedUuid.replaceAll('-', '')}|${night.hotelDayKey}',
-          () => night,
+          'uuid:${cachedUuid.replaceAll('-', '')}|${n.hotelDayKey}',
+          () => n,
         );
       }
     }
 
-    // الصف الحي فقط هو المتبرع الأول للهوية. الصفوف المحذوفة ناعماً تبقى
-    // ملاذاً أخيراً للبيانات القديمة، لكنها لا يجوز أن تتقدم على صف نشط
-    // وتحمل إليه serverId/طوابع/version قديمة.
-    for (final night in existingNights) {
-      if (night.deletedAt == null) addIdentityDonor(night);
-    }
-    for (final night in existingNights) {
-      if (night.deletedAt != null) addIdentityDonor(night);
-    }
-
     // ✅ (2026-11-26) حذف محلي فقط — بقرار المالك «لا حذف من السحابة»:
     // لا نُدخل عناصر outbox delete ولا tombstone للليالي التي اختفت من
-    // الناتج؛ نسخ السحابة تبقى (قد تعود عند السحب التالي — مُفاضلة مقبولة).
+    // الناتج؛ نسخ السحابة تبقى (قد تعود عند السحب التالي — مُفاضَل مقبولة).
+    // الليالي الباقية في الناتج تحافظ على localUuid (existingNightByKey)
+    // فالرفع يحدّث مستند السحابة نفسه بدل تكراره.
     await db.delete(db.bookingNights).go();
 
     for (final booking in context.bookings) {
@@ -844,7 +851,7 @@ class RestoreFixService {
 
     final List<BookingNightsCompanion> nightRows = [];
     int sequence = 0;
-    final String lowerUuid = booking.localUuid.trim().toLowerCase();
+    final lowerUuid = booking.localUuid.trim().toLowerCase();
 
     for (final night in breakdown) {
       sequence++;
@@ -858,11 +865,8 @@ class RestoreFixService {
       final appliedUuid = night.appliedAdjustments.length == 1
           ? night.appliedAdjustments.first.uuid
           : null;
-
-      // ✅ هدّة الهوية: ليالٍ بنفس (الحجز، اليوم) تحتفظ بـ localUuid وطوابع
-      // القبول/الإصدار القائمة — إعادة البناء تحدّث نفس الصف/مستند السحابة.
-      final String compactLower = lowerUuid.replaceAll('-', '');
-      final BookingNight? existingNight =
+      final compactLower = lowerUuid.replaceAll('-', '');
+      final existingNight =
           existingNightByKey['id:${booking.id}|${night.hotelDayKey}'] ??
           existingNightByKey['uuid:$lowerUuid|${night.hotelDayKey}'] ??
           existingNightByKey['uuid:$compactLower|${night.hotelDayKey}'];
@@ -871,19 +875,13 @@ class RestoreFixService {
         BookingNightsCompanion(
           localUuid: Value(
             existingNight?.localUuid ??
-                IdGen.bookingNightUuid(
-                  bookingUuid: booking.localUuid,
-                  hotelDayKey: night.hotelDayKey,
-                ),
+                IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey),
           ),
           serverId: existingNight?.serverId != null
               ? Value(existingNight!.serverId)
               : const Value.absent(),
           createdAt: Value(existingNight?.createdAt ?? rowEpoch),
           updatedAt: Value(rowEpoch),
-          // إعادة البناء مسار اشتقاق محلي: نحافظ على lastModified/version
-          // كي لا يبدو كل صف كتعديل مستخدم جديد ولا تُنشأ عاصفة outbox
-          // بعد كل استعادة. الهوية وserverId محفوظان لأي رفع لاحق حقيقي.
           lastModified: Value(existingNight?.lastModified ?? rowEpoch),
           createdAtIso: Value(existingNight?.createdAtIso ?? rowIso),
           updatedAtIso: Value(rowIso),
@@ -923,42 +921,42 @@ class RestoreFixService {
     final int totalNights = math.max(breakdown.length, 1);
     final double totalDue = calculation.financialSummary.totalDue.toDouble();
 
-    final rawPaymentRows =
+    // الرصيد الفعلي (قاعدة موحدة مع EnhancedBookingCalculationService):
+    // كل الدفعات المرتبطة بالحجز عدا المحذوفة/الملغاة/المعلّقة — بدون
+    // فلتر نوع الإيراد (deposit/service أموال فعلية تُخصم من المتبقي).
+    final compactUuid = booking.localUuid.replaceAll('-', '');
+    final uuidVariants = <String>{
+      booking.localUuid,
+      if (compactUuid.isNotEmpty) compactUuid,
+    }.toList(growable: false);
+    final paymentRows =
         await (db.select(db.payments)
               ..where(
                 (p) =>
                     (p.bookingLocalId.equals(booking.id) |
-                    p.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    )),
+                    p.bookingUuidCache.isIn(uuidVariants)),
               )
               ..where((p) => p.deletedAt.isNull())
-              ..where((p) => p.isPendingBalance.equals(false))
-              ..where(
-                (p) =>
-                    p.revenueType.equals('room') |
-                    p.revenueType.equals('') |
-                    p.revenueType.isNull(),
-              ))
+              ..where((p) => p.isVoided.equals(false))
+              ..where((p) => p.isPendingBalance.equals(false)))
             .get();
-    final paymentRows = rawPaymentRows.where(
-      (payment) => BookingPaymentMatcher.matches(payment, booking),
-    );
     double totalPaid = 0;
     for (final payment in paymentRows) {
       totalPaid += payment.amount;
       final String key =
           payment.hotelDayKey ??
-          _hotelDayKey(_parseDate(payment.paymentDate) ?? restoreMoment);
+          HotelTimeEngine.getHotelDayKey(
+            dateTime: _parseDate(payment.paymentDate) ?? restoreMoment,
+          );
       final accumulator = ledger.putIfAbsent(key, _LedgerAccumulator.new);
       accumulator.paymentsProcessed += 1;
       accumulator.paymentsTotal += payment.amount;
     }
 
-    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — عقد فرع الأداء)
-    // لا قصّ للرصيد الدائن: المتبقي السالب رصيد
-    // دائن للنزيل ويُكتب كما هو — نفس ثابت المحرك
-    // الموحد remaining = due − paid.
+    // ✅ لا قصّ للرصيد الدائن (تأكيد مراجعة 2026-11-23): المتبقي السالف
+    // رصيد دائن للنزيل ويُكتب كما هو — نفس ثابت المحرك الموحد
+    // remaining = due − paid (السلوك القديم كان يصفّره هنا فقط في هذا
+    // المسار بينما مسار الإصلاح الآخر أُصلح في 6835412).
     final double remaining = totalDue - totalPaid;
 
     final bool isFullyPaid = remaining <= 0;
@@ -997,9 +995,10 @@ class RestoreFixService {
         hotelDayCheckin: Value(calculation.hotelDayCheckin),
         hotelDayCheckout: Value(calculation.hotelDayCheckout),
         updatedAt: Value(stamp),
-        lastModified: Value(stamp),
         updatedAtIso: Value(stampIso),
-        lastModifiedEpoch: Value(stamp),
+        // ✅ لا نكتب lastModified في مسار إعادة البناء/الاشتقاق — نفس
+        // عقيدة BookingDerivedFieldsService وrecalculateAfterSync: كتابته
+        // تجعل نتائج إعادة الحساب تبدو تعديلات مستخدم قابلة للرفع.
       ),
     );
 
@@ -1021,7 +1020,9 @@ class RestoreFixService {
     for (final expense in expenses) {
       final String key =
           expense.hotelDayKey ??
-          _hotelDayKey(_parseDate(expense.date) ?? context.restoreMoment);
+          HotelTimeEngine.getHotelDayKey(
+            dateTime: _parseDate(expense.date) ?? context.restoreMoment,
+          );
       final accumulator = ledger.putIfAbsent(key, _LedgerAccumulator.new);
       accumulator.totalExpenses += expense.amount;
       accumulator.expensesProcessed += 1;
@@ -1076,7 +1077,11 @@ class RestoreFixService {
     if (ledgerRows.isNotEmpty) {
       await db.batch((batch) {
         for (final row in ledgerRows) {
-          batch.insert(db.hotelDayLedger, row);
+          batch.insert(
+            db.hotelDayLedger,
+            row,
+            mode: InsertMode.insertOrReplace,
+          );
         }
       });
     }
@@ -1156,63 +1161,6 @@ class RestoreFixService {
       return null;
     }
   }
-
-  // ignore: unused_element
-  List<_NightSegment> _buildNightSegments(
-    DateTime checkin,
-    DateTime checkout, {
-    int cutoffHour = 14,
-  }) {
-    final segments = <_NightSegment>[];
-
-    final checkinDate = DateTime(checkin.year, checkin.month, checkin.day);
-    final checkoutDate = DateTime(checkout.year, checkout.month, checkout.day);
-    int days = checkoutDate.difference(checkinDate).inDays;
-
-    if (days == 0) {
-      days = 1;
-    }
-
-    if (checkout.hour > cutoffHour ||
-        (checkout.hour == cutoffHour && checkout.minute > 0) ||
-        (checkout.hour == cutoffHour &&
-            checkout.minute == 0 &&
-            checkout.second > 0)) {
-      days += 1;
-    }
-
-    for (int i = 0; i < days; i++) {
-      final dayDate = checkinDate.add(Duration(days: i));
-      final dayKey = Time.dateToString(dayDate);
-      final segStart = i == 0 ? checkin : dayDate;
-      final nextDay = dayDate.add(const Duration(days: 1));
-      final segEnd = i == days - 1
-          ? (checkout.isAfter(segStart)
-                ? checkout
-                : segStart.add(const Duration(minutes: 1)))
-          : nextDay;
-
-      segments.add(
-        _NightSegment(hotelDayKey: dayKey, start: segStart, end: segEnd),
-      );
-    }
-
-    if (segments.isEmpty) {
-      final fallbackEnd = checkin.add(const Duration(hours: 12));
-      segments.add(
-        _NightSegment(
-          hotelDayKey: _hotelDayKey(checkin),
-          start: checkin,
-          end: fallbackEnd,
-        ),
-      );
-    }
-
-    return segments;
-  }
-
-  String _hotelDayKey(DateTime value) =>
-      Time.dateToString(DateTime(value.year, value.month, value.day));
 
   /// تسجيل التغيير في جدول RestoreFixLog
   Future<void> _logChange({
@@ -1454,18 +1402,6 @@ class _LedgerAccumulator {
   int debtsProcessed = 0;
   int expensesProcessed = 0;
   final Set<String> occupiedRooms = <String>{};
-}
-
-class _NightSegment {
-  const _NightSegment({
-    required this.hotelDayKey,
-    required this.start,
-    required this.end,
-  });
-
-  final String hotelDayKey;
-  final DateTime start;
-  final DateTime end;
 }
 
 class _RoomStatusUpdate {

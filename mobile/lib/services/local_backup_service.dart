@@ -15,16 +15,15 @@ import '../providers/repository_providers.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/json_isolate.dart';
+import 'backup_serializers.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
-import 'backup_data_service.dart';
-import 'backup_serializers.dart';
+import 'google_drive_backup_service.dart';
 import 'local_db.dart';
 import 'sqlite_backup_restore.dart';
 import 'sync_core/financial_link_relink_service.dart';
-import 'sync_locks.dart';
 
-export 'backup_data_service.dart' show BackupFormat;
+export 'google_drive_backup_service.dart' show BackupFormat;
 
 class LocalBackupFile {
   LocalBackupFile({
@@ -167,10 +166,11 @@ class LocalBackupService {
 
   /// إنشاء نسخة احتياطية محلية
   ///
-  /// الافتراضي JSON لأنه التنسيق الوحيد المقبول للاستعادة الآمنة.
-  /// يمكن تصدير SQLite كلقطة محلية، لكن استبدال القاعدة الحية به معطّل.
+  /// الافتراضي الآن هو SQLite (.db) — نسخة خام كاملة من قاعدة البيانات،
+  /// تُحفظ تلقائياً في /storage/emulated/0/Documents/MarinaHotelBackups
+  /// على أندرويد (انظر getBackupDirectory).
   Future<String> createLocalBackup({
-    BackupFormat format = BackupFormat.json,
+    BackupFormat format = BackupFormat.sqlite,
   }) async {
     try {
       dlog(() => '🔄 بدء إنشاء نسخة احتياطية محلية (${format.name})...');
@@ -219,6 +219,7 @@ class LocalBackupService {
         final inventoryTransactionsData = await db
             .select(db.inventoryTransactions)
             .get();
+        final blacklistData = await db.select(db.blacklist).get();
 
         final tableData = BackupTableData(
           roomsData: roomsData,
@@ -243,6 +244,7 @@ class LocalBackupService {
           salaryCarryOverLogsData: salaryCarryOverLogsData,
           inventoryItemsData: inventoryItemsData,
           inventoryTransactionsData: inventoryTransactionsData,
+          blacklistData: blacklistData,
         );
 
         final totalRecords = tableData.totalRecords;
@@ -264,9 +266,8 @@ class LocalBackupService {
         final backupMetadata = Map<String, dynamic>.from(
           backupData['metadata'] as Map,
         );
-        backupMetadata['data_hash'] = BackupDataService.computeBackupChecksum(
-          backupData,
-        );
+        backupMetadata['data_hash'] =
+            GoogleDriveBackupService.computeBackupChecksum(backupData);
         backupData['metadata'] = backupMetadata;
 
         final filePath = '${backupDir.path}/$baseName.json.gz';
@@ -382,7 +383,7 @@ class LocalBackupService {
     // (33 جدولاً في schemaVersion 65) بما يتوافق مع طبيعة نسخة .db الكاملة.
     final tables = await db
         .customSelect(
-          'SELECT name FROM sqlite_master '
+          "SELECT name FROM sqlite_master "
           "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
           'ORDER BY name',
         )
@@ -402,13 +403,13 @@ class LocalBackupService {
   Future<Map<String, int>> _collectRecordCountsFromRawDb(Database db) async {
     // ✅ عدّ كامل من sqlite_master (متوافق مع _collectRecordCounts)
     final tables = await db.rawQuery(
-      'SELECT name FROM sqlite_master '
+      "SELECT name FROM sqlite_master "
       "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
       'ORDER BY name',
     );
     final counts = <String, int>{};
     for (final row in tables) {
-      final name = row['name']! as String;
+      final name = row['name'] as String;
       final result = await db.rawQuery('SELECT COUNT(*) AS count FROM "$name"');
       if (result.isEmpty) {
         counts[name] = 0;
@@ -516,33 +517,112 @@ class LocalBackupService {
 
   /// استعادة من نسخة احتياطية محلية
   Future<void> restoreFromLocalBackup(String filePath) async {
-    // نفس قفل العملية الذي تستخدمه مزامنة Cloudflare: لا يمكن أن يبدأ
-    // push/pull أثناء الاستعادة، ولا تبدأ الاستعادة فوق مزامنة جارية.
-    await SyncLocks.runMain(() async {
-      try {
-        dlog(() => '🔄 بدء استعادة النسخة الاحتياطية من: $filePath');
+    try {
+      dlog(() => '🔄 بدء استعادة النسخة الاحتياطية من: $filePath');
 
-        final extension = p.extension(filePath).toLowerCase();
-        if (extension == '.sqlite' || extension == '.db') {
-          throw UnsupportedError(
-            'استبدال قاعدة SQLite الحية معطّل لحماية البيانات. '
-            'استخدم نسخة JSON المتحقّق منها.',
-          );
-        }
-
-        if (extension == '.json' || extension == '.gz') {
-          await _restoreFromJsonBackup(filePath);
-          return;
-        }
-
-        throw UnsupportedError(
-          'تنسيق النسخة الاحتياطية غير مدعوم للاستعادة: $extension',
-        );
-      } catch (e) {
-        dlog(() => '❌ خطأ في استعادة البيانات من النسخة المحلية: $e');
-        rethrow;
+      final extension = p.extension(filePath).toLowerCase();
+      if (extension == '.sqlite' || extension == '.db') {
+        await _restoreFromSqliteBackup(filePath);
+        await _postRestoreRelinkAndCheckpoints();
+        return;
       }
-    });
+
+      if (extension == '.json' || extension == '.gz') {
+        await _restoreFromJsonBackup(filePath);
+        await _postRestoreRelinkAndCheckpoints();
+        return;
+      }
+
+      throw UnsupportedError(
+        'تنسيق النسخة الاحتياطية غير مدعوم للاستعادة: $extension',
+      );
+    } catch (e) {
+      dlog(() => '❌ خطأ في استعادة البيانات من النسخة المحلية: $e');
+      rethrow;
+    }
+  }
+
+  /// ✅ (وثيقة §9.1/§9.2/§8.3 — PR-6) خطوة ما بعد الاستعادة الموحدة:
+  ///
+  /// 1. **relink مالي** (§9.1: «بعد import، ينفذ LocalLinkResolver.relink
+  ///    محلياً بلا outbox/version bump»؛ §9.2: «Full restore: يعيد اشتقاق
+  ///    employeeId/relatedId/expenseId من UUID — لا يكتفي بإعادة ربط
+  ///    payments/debts؛ يشمل expenses وsalary_withdrawals وsalary_cycles
+  ///    وsalary_payments وsalary_carry_over_logs»).
+  /// 2. **مسح checkpoints** (§8.3: «عند restore قاعدة محلية: امسح
+  ///    checkpoints لإجبار pull مناسب، ولا تمسح outbox غير المرفوع»)
+  ///    — يشمل جدول sync_checkpoints المخصص وجدول sync_state؛ outbox
+  ///    غير المرفوع يبقى كما هو.
+  Future<void> _postRestoreRelinkAndCheckpoints() async {
+    // 1) مسح checkpoints — يُجبر السحب الكامل المناسب بعد الاستعادة.
+    try {
+      final db = getDatabase();
+      await db.customStatement('DELETE FROM sync_checkpoints');
+      dlog('🧹 تم مسح sync_checkpoints — السحب سيبدأ مناسباً بعد الاستعادة');
+    } catch (_) {
+      // الجدول المخصص قد لا يكون مُنشأً بعد على نسخة قديمة — غير حرج.
+    }
+    try {
+      final db = getDatabase();
+      await db.delete(db.syncState).go();
+      dlog('🧹 تم مسح sync_state — إجبار pull مناسب بعد الاستعادة');
+    } catch (e) {
+      dlog(() => '⚠️ فشل مسح sync_state بعد الاستعادة: $e');
+    }
+
+    // 2) إعادة اشتقاق الأرقام المحلية من UUID — بلا outbox/version bump.
+    try {
+      final db = getDatabase();
+      final report = await FinancialLinkRelinkService(db).relinkAll();
+      dlog(() => '🔗 relink مالي بعد الاستعادة: $report');
+    } catch (e) {
+      // فشل relink لا يُفشل الاستعادة نفسها — الأرقام تُشتق أيضاً في
+      // مسارات السحب/التشغيل، والخلل يظهر في تقرير السلامة (§11).
+      dlog(() => '⚠️ فشل relink مالي بعد الاستعادة: $e');
+    }
+  }
+
+  /// يمسح الجداول التي تمثل snapshot قابلاً للاستبدال أثناء استعادة JSON.
+  ///
+  /// لا يمسح [outbox] عمداً: فهو يحتوي تغييرات محلية قد تكون غير مرفوعة بعد
+  /// ولا يجوز لعملية restore من جهاز آخر أن تفقدها. كما أن جداول حالة المزامنة
+  /// تُمسح لأن checkpoints الخاصة بالجهاز المصدر لا تصلح للجهاز الحالي.
+  Future<void> clearRestorableData(AppDatabase db) async {
+    // Level 2 (FK→ Level 0/1)
+    await db.delete(db.salaryPayments).go();
+    await db.delete(db.inventoryTransactions).go();
+    await db.delete(db.salaryWithdrawals).go();
+    await db.delete(db.salaryCarryOverLogs).go();
+    await db.delete(db.integrityViolations).go();
+    await db.delete(db.bookingPriceAdjustments).go();
+    await db.delete(db.bookingNights).go();
+    await db.delete(db.bookingNotes).go();
+    await db.delete(db.debts).go();
+    await db.delete(db.payments).go();
+    // Level 1
+    await db.delete(db.bookings).go();
+    await db.delete(db.salaryCycles).go();
+    await db.delete(db.syncConflicts).go();
+    // Level 0
+    await db.delete(db.expenses).go();
+    await db.delete(db.inventoryItems).go();
+    await db.delete(db.cashTransactions).go();
+    await db.delete(db.employees).go();
+    await db.delete(db.rooms).go();
+    await db.delete(db.hotelDayLedger).go();
+    await db.delete(db.shiftNotes).go();
+    await db.delete(db.blacklist).go();
+    await db.delete(db.priceAdjustments).go();
+    await db.delete(db.auditLogs).go();
+    await db.delete(db.paymentVoids).go();
+    await db.delete(db.guestInfos).go();
+    await db.delete(db.autoFixRuns).go();
+    await db.delete(db.appSessions).go();
+    // لا تحذف outbox: تغييرات المستخدم غير المرفوعة يجب أن تبقى.
+    await db.delete(db.syncQueue).go();
+    await db.delete(db.syncLog).go();
+    await db.delete(db.restoreFixLog).go();
+    await db.delete(db.syncState).go();
   }
 
   Future<void> _restoreFromJsonBackup(String filePath) async {
@@ -578,13 +658,14 @@ class LocalBackupService {
       // ✅ توافق مع النسخ القديمة (قبل إضافة حقل metadata):
       // تحتوي على بيانات الجداول فقط بدون بيانات وصفية — نكمل بقيم
       // افتراضية بدلاً من رفض الاستعادة.
-      final fileStat = file.statSync();
+      final fileStat = await file.stat();
       metadata = BackupMetadata(
         appVersion: '',
         databaseVersion: AppDatabase().schemaVersion,
         backupTimestamp: fileStat.modified,
         totalRecords: 0,
         deviceInfo: 'legacy-backup',
+        format: BackupFormat.json,
       );
       dlog(
         '⚠️ النسخة الاحتياطية لا تحتوي على بيانات وصفية — '
@@ -597,18 +678,15 @@ class LocalBackupService {
       );
     }
 
-    if (!BackupDataService.verifyBackupChecksum(backupData)) {
+    if (!GoogleDriveBackupService.verifyBackupChecksum(backupData)) {
       throw StateError(
         'النسخة الاحتياطية المحلية تالفة: تجزئة البيانات غير مطابقة',
       );
     }
 
     dlog('🔄 بدء استعادة البيانات من نسخة JSON...');
-    _validateRecognizedBackupTables(backupData);
-
     final db = getDatabase();
     final adapterRegistry = AdapterRegistry.instance;
-    final prefs = await SharedPreferences.getInstance();
 
     // تعطيل FOREIGN KEYS أثناء الحذف والاستعادة بالكامل
     // (يجب أن يكون خارج transaction لأن SQLite يتجاهل PRAGMA داخل transaction)
@@ -619,50 +697,12 @@ class LocalBackupService {
       // لف كل عمليات الحذف والإدراج في transaction واحد لضمان atomicity.
       // إذا فشل أي جزء → rollback تلقائي → لا قاعدة بيانات ناقصة.
       await db.transaction(() async {
-        await _assertSafeRestoreAdmission(db, prefs);
-
-        // SharedPreferences وSQLite لا يشتركان في transaction. نثبّت حالة
-        // محافظة قبل أول حذف: إذا فشل الاستيراد وبقيت SQLite القديمة، تبدأ
-        // المزامنة التالية من الصفر بعد أن يعيد المستخدم تفعيلها صراحةً؛
-        // ولا يمكن أن يبقى مؤشر يتجاوز البيانات المستعادة.
-        await _resetSyncCheckpointsBeforeRestore(prefs);
-
         // ✅ إصلاح حرج (audit agent-7, agent-10):
         // كانت الاستعادة تحذف وتُدرج فقط 8 جداول، مما يُسبب فقدان صامت
         // لـ 12 جدولاً آخر (booking_nights, shift_notes, salary_cycles, ...).
         // الآن نحذف كل الجداول الـ20 بالترتيب الصحيح (children قبل parents):
         // Level 2 (FK→ Level 0/1)
-        await db.delete(db.salaryPayments).go(); // FK→ salary_cycles
-        await db.delete(db.inventoryTransactions).go(); // FK→ inventory_items
-        await db.delete(db.salaryWithdrawals).go(); // FK→ employees
-        await db.delete(db.salaryCarryOverLogs).go(); // FK→ employees
-        await db.delete(db.integrityViolations).go(); // FK→ auto_fix_runs
-        await db.delete(db.bookingPriceAdjustments).go(); // FK→ bookings
-        await db.delete(db.bookingNights).go(); // FK→ bookings
-        await db.delete(db.bookingNotes).go(); // FK→ bookings
-        await db.delete(db.debts).go(); // FK→ bookings
-        await db.delete(db.payments).go(); // FK→ bookings, cash_transactions
-        // Level 1
-        await db.delete(db.bookings).go(); // FK→ rooms
-        await db.delete(db.salaryCycles).go(); // FK→ employees
-        await db.delete(db.syncConflicts).go(); // FK→ sync_log
-        // Level 0
-        await db.delete(db.expenses).go();
-        await db.delete(db.inventoryItems).go();
-        await db.delete(db.cashTransactions).go();
-        await db.delete(db.employees).go();
-        await db.delete(db.rooms).go();
-        await db.delete(db.hotelDayLedger).go();
-        await db.delete(db.shiftNotes).go();
-        await db.delete(db.priceAdjustments).go();
-        await db.delete(db.paymentVoids).go();
-        await db.delete(db.guestInfos).go();
-        await db.delete(db.autoFixRuns).go();
-        await db.delete(db.appSessions).go();
-        await db.delete(db.syncQueue).go();
-        await db.delete(db.syncLog).go();
-        await db.delete(db.syncState).go();
-        await db.delete(db.syncRemoteMeta).go();
+        await clearRestorableData(db);
 
         Future<void> insertList<T>(
           String key,
@@ -725,6 +765,14 @@ class LocalBackupService {
           );
           await db.into(db.shiftNotes).insertOnConflictUpdate(data);
         });
+        await insertList<dynamic>('blacklist', (json) async {
+          final map = Map<String, dynamic>.from(json as Map);
+          final data = BlacklistData.fromJson(
+            map,
+            serializer: lenientValueSerializer,
+          );
+          await db.into(db.blacklist).insertOnConflictUpdate(data);
+        });
         await insertList<dynamic>('hotel_day_ledger', (json) async {
           final map = Map<String, dynamic>.from(json as Map);
           final data = HotelDayLedgerEntry.fromJson(
@@ -741,7 +789,14 @@ class LocalBackupService {
           );
           await db.into(db.priceAdjustments).insertOnConflictUpdate(data);
         });
-        // audit_logs دليل محلي؛ لا نمسحه ولا نستورد دليل جهاز آخر.
+        await insertList<dynamic>('audit_logs', (json) async {
+          final map = Map<String, dynamic>.from(json as Map);
+          final data = AuditLog.fromJson(
+            map,
+            serializer: lenientValueSerializer,
+          );
+          await db.into(db.auditLogs).insertOnConflictUpdate(data);
+        });
         await insertList<dynamic>('payment_voids', (json) async {
           final map = Map<String, dynamic>.from(json as Map);
           final data = PaymentVoid.fromJson(
@@ -792,13 +847,16 @@ class LocalBackupService {
           );
           await db.into(db.bookingNotes).insertOnConflictUpdate(data);
         });
+        // ✅ (2026-11-30) الليالي تُستعاد عبر طبقة المزامنة الموحّدة لا
+        // بإدراج Drift مباشر: BaseRepository يضمن (أ) وجود localUuid صالحاً
+        // (ب) حل مرجع الحجز قبل الإدراج (ج) احترام قيد
+        // UNIQUE(booking_local_id, hotel_day_key) بدل رمي استثناء يكسر
+        // الاستعادة كاملة عند وجود ليلة مكرّرة أو معلّقة الحجز.
         await insertList<dynamic>('booking_nights', (json) async {
-          final map = Map<String, dynamic>.from(json as Map);
-          final data = BookingNight.fromJson(
-            map,
-            serializer: lenientValueSerializer,
+          await adapterRegistry.nights.upsertFromJson(
+            Map<String, dynamic>.from(json as Map),
+            src: Source.drive,
           );
-          await db.into(db.bookingNights).insertOnConflictUpdate(data);
         });
         await insertList<dynamic>('booking_price_adjustments', (json) async {
           final map = Map<String, dynamic>.from(json as Map);
@@ -861,7 +919,7 @@ class LocalBackupService {
             '✅ تم استعادة '
             '${metadata.totalRecords > 0 ? metadata.totalRecords : restoredRows} '
             'سجل بنجاح من نسخة JSON '
-            '(جداول الأعمال، مع حفظ outbox وسجل التدقيق) — atomic transaction',
+            '(جميع الجداول الـ20) — atomic transaction',
       );
     } finally {
       // إعادة تشغيل FOREIGN KEYS بعد الانتهاء من الاستعادة بالكامل
@@ -884,112 +942,73 @@ class LocalBackupService {
         }
       } catch (_) {}
     }
-
-    // ✅ (منطق refactor/performance-fixes-v2) إعادة اشتقاق الأرقام
-    // المحلية من UUID بعد الاستعادة — بلا outbox/version bump.
-    // الاستعادة من جهاز آخر تحمل روابط *Uuid ناقصة أو أرقاماً محلية
-    // لا تطابق هذا الجهاز؛ relink يكمل الروابط (employeeUuid /
-    // withdrawalUuid / expenseUuid) عبر اشتقاق UUID→UUID بلا تخمين.
-    try {
-      final report = await FinancialLinkRelinkService(db).relinkAll();
-      dlog(() => '🔗 relink مالي بعد الاستعادة: $report');
-    } catch (e) {
-      // فشل relink لا يُفشل الاستعادة نفسها — الأرقام تُشتق أيضاً في
-      // مسارات السحب/التشغيل، والخلل يظهر في تقرير السلامة.
-      dlog(() => '⚠️ فشل relink مالي بعد الاستعادة: $e');
-    }
   }
 
-  void _validateRecognizedBackupTables(Map<String, dynamic> backupData) {
-    const recognizedTables = <String>{
-      'rooms',
-      'employees',
-      'inventory_items',
-      'inventory_transactions',
-      'cash_transactions',
-      'shift_notes',
-      'hotel_day_ledger',
-      'price_adjustments',
-      'audit_logs',
-      'payment_voids',
-      'guest_infos',
-      'bookings',
-      'expenses',
-      'salary_cycles',
-      'booking_notes',
-      'booking_nights',
-      'booking_price_adjustments',
-      'payments',
-      'debts',
-      'salary_payments',
-      'salary_withdrawals',
-      'salary_carry_over_logs',
-      'outbox',
-      'sync_state',
-      'sync_remote_meta',
-    };
-    for (final key in recognizedTables) {
-      if (!backupData.containsKey(key)) continue;
-      final rows = backupData[key];
-      if (rows is! List || rows.any((row) => row is! Map)) {
-        throw FormatException(
-          'حقل النسخة الاحتياطية "$key" يجب أن يكون قائمة من الصفوف',
+  Future<void> _restoreFromSqliteBackup(String filePath) async {
+    final file = File(filePath);
+    if (!file.existsSync()) {
+      throw Exception('ملف النسخة الاحتياطية غير موجود');
+    }
+
+    BackupMetadata? metadata;
+    final metadataFile = File(_metadataFilePath(filePath));
+    if (metadataFile.existsSync()) {
+      final metaContent = await metadataFile.readAsString();
+      metadata = BackupMetadata.fromJson(
+        jsonDecode(metaContent) as Map<String, dynamic>,
+      );
+      if (metadata.databaseVersion > AppDatabase().schemaVersion) {
+        throw Exception(
+          'إصدار قاعدة البيانات في النسخة الاحتياطية أحدث من التطبيق الحالي',
         );
       }
     }
-  }
 
-  Future<void> _assertSafeRestoreAdmission(
-    AppDatabase db,
-    SharedPreferences prefs,
-  ) async {
-    final pending = await db
-        .customSelect(
-          "SELECT COUNT(*) AS n FROM outbox WHERE source = 'local' "
-          'AND delivered_to_primary = 0',
-          readsFrom: {db.outbox},
-        )
-        .getSingle();
-    final pendingCount = pending.read<int>('n');
-    if (pendingCount > 0) {
-      throw StateError(
-        'تعذرت الاستعادة: توجد $pendingCount تغييرات محلية لم تُسلَّم. '
-        'زامنها أو راجعها أولاً؛ لن تُحذف تلقائياً.',
-      );
-    }
+    // ✅ إصلاح (2026-06-28): استخدام SqliteBackupRestore.restoreDatabase
+    // بدلاً من deleteDatabase + copy المباشر.
+    // الأسباب:
+    //   1. restoreDatabase يُغلق اتصال Drift أولاً (يمنع file locks)
+    //   2. يستبدل ذرياً عبر temp file + rename
+    //   3. يحتفظ بنسخة .pre_restore للأمان
+    //   4. يُعيد فتح DB بعد الاستعادة
+    // المنطق القديم كان يُسبب فقدان بيانات إذا فشل copy بعد deleteDatabase.
+    dlog('🗃️ استعادة نسخة SQLite عبر SqliteBackupRestore...');
 
-    const guardedPreferenceKeys = <String>[
-      'cf_pull_blocked_pending',
-      'cf_pull_quarantined_records',
-    ];
-    for (final key in guardedPreferenceKeys) {
-      final raw = prefs.getString(key);
-      if (raw == null || raw.trim().isEmpty || raw.trim() == '{}') continue;
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map && decoded.isEmpty) continue;
-      } catch (_) {
-        // حالة حجر تالفة ليست دليلاً على عدم وجود سجلات؛ نفشل بأمان.
+    // التحقق من سلامة الملف قبل الاستعادة (basic integrity check)
+    try {
+      final bytes = await file.readAsBytes();
+      // SQLite header: "SQLite format 3\0" (16 bytes)
+      if (bytes.length < 16 ||
+          bytes[0] != 0x53 || // 'S'
+          bytes[1] != 0x51 || // 'Q'
+          bytes[2] != 0x4c || // 'L'
+          bytes[3] != 0x69) {
+        // 'i'
+        throw Exception(
+          'الملف ليس قاعدة بيانات SQLite صالحة (header غير مطابق)',
+        );
       }
-      throw StateError(
-        'تعذرت الاستعادة: توجد سجلات مزامنة معلّقة أو محجورة للمراجعة. '
-        'لن يحذفها الاستيراد تلقائياً.',
-      );
+      dlog(() => '✅ تم التحقق من header SQLite (${bytes.length} بايت)');
+    } catch (e) {
+      dlog(() => '❌ فشل التحقق من سلامة ملف SQLite: $e');
+      rethrow;
+    }
+
+    await SqliteBackupRestore.restoreDatabase(filePath);
+
+    if (metadata != null) {
+      final ts = metadata.backupTimestamp;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsLastLocalBackupKey, ts.toIso8601String());
+      dlog(() => '✅ تم استعادة النسخة الاحتياطية (SQLite) بتاريخ $ts');
+    } else {
+      dlog('✅ تم استعادة النسخة الاحتياطية (SQLite) بدون بيانات وصفية إضافية');
     }
   }
 
-  Future<void> _resetSyncCheckpointsBeforeRestore(
-    SharedPreferences prefs,
-  ) async {
-    await prefs.setInt('cf_last_pull_cursor', 0);
-    await prefs.setBool('cf_full_sync_completed', false);
-    await prefs.setBool('cf_timestamp_normalization_v1_done', false);
-    await prefs.setBool('cf_restore_replay_pending', true);
-    await prefs.setBool('sync_enabled', false);
-    await prefs.remove('cf_sync_stats_v1');
-    await prefs.remove('cf_tombstone_sweep_v1_done');
-    await prefs.remove('cf_tombstone_sweep_v1_cursor');
-  }
+  // ✅ تمت إزالة _deleteSidecarFiles (2026-06-28) — غير مستخدم بعد
+  // التحويل إلى SqliteBackupRestore.restoreDatabase الذي يتعامل مع
+  // الملفات المساعدة (-wal, -shm) داخلياً.
 
   /// مشاركة نسخة احتياطية
   Future<void> shareBackup(String filePath) async {
@@ -1063,7 +1082,7 @@ class LocalBackupService {
             'سيتم استيراده بوضع التوافق',
           );
         }
-        if (!BackupDataService.verifyBackupChecksum(jsonData)) {
+        if (!GoogleDriveBackupService.verifyBackupChecksum(jsonData)) {
           throw StateError('الملف المختار تالف: تجزئة البيانات غير مطابقة');
         }
 
@@ -1238,11 +1257,11 @@ class LocalBackupService {
   Future<BackupFormat> getPreferredBackupFormat() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsBackupFormatKey);
-    // ✅ الافتراضي: JSON — الصيغة الوحيدة القابلة للاستعادة والتحقق.
-    // (استعادة .db الخام مرفوضة — راجع cloudflare_d1_hardening_test.)
+    // ✅ الافتراضي: SQLite (.db) — النسخ التلقائي (المنبه/Workmanager)
+    // ينتج نسخ .db خام بدلاً من JSON المضغوط.
     return BackupFormat.values.firstWhere(
       (format) => format.name == raw,
-      orElse: () => BackupFormat.json,
+      orElse: () => BackupFormat.sqlite,
     );
   }
 

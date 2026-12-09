@@ -74,9 +74,9 @@ class SalaryWithdrawalsAdapter
       fromRemote: fromRemote,
     );
 
-    // ✅ (2026-09-19) uuid الموظف المستقر لاستخدامه في fromJson: نفَضّل
-    // uuid الموظف المحلي المحلول (الصيغة القياسية المطابقة لجدول
-    // employees المحلي) — واحتياطاً uuid الحمولة إن لم يُحل الموظف.
+    // ✅ Stable employee identity for cross-device pulls. Prefer the local
+    // employee row resolved from the incoming reference, then fall back to the
+    // UUID carried by the payload.
     String? resolvedEmployeeUuid =
         (remoteEmployeeUuid != null && remoteEmployeeUuid.isNotEmpty)
         ? remoteEmployeeUuid
@@ -137,12 +137,11 @@ class SalaryWithdrawalsAdapter
     final appwriteNote = _asString(json, 'note', src);
     final appwriteNotes = _asString(json, 'notes', src);
     final appwriteExpenseId = _asInt(json, 'expenseId', src);
-    // ✅ (2026-09-19) مرجع الموظف المستقر القادم في الحمولة (إن وجد)
     final incomingEmployeeUuid =
         _asString(json, 'employeeUuid', src) ??
         _asString(json, 'employee_uuid', src);
-    final wd = _asString(json, 'withdrawDate', src) ?? appwriteDate ?? '';
     final refsEmployeeUuid = refs.employeeUuid;
+    final wd = _asString(json, 'withdrawDate', src) ?? appwriteDate ?? '';
     final wt = _asString(json, 'withdrawalType', src) ?? appwriteAction;
     final desc =
         _asString(json, 'description', src) ?? appwriteNotes ?? appwriteNote;
@@ -150,6 +149,10 @@ class SalaryWithdrawalsAdapter
     if (reasonVal == null && appwriteExpenseId != null) {
       reasonVal = 'exp_$appwriteExpenseId';
     }
+    // ✅ (2026-09-14) اسم من سجّل السحبة — الحقل السحابي name (أو recorderName
+    // في نسخ أقدم من الحمولة). فارغ للسجلات القديمة فنبقيه absent.
+    final recorderName =
+        _asString(json, 'recorderName', src) ?? _asString(json, 'name', src);
 
     return SalaryWithdrawalsCompanion(
       id: _vInt(json, 'id', src),
@@ -171,11 +174,7 @@ class SalaryWithdrawalsAdapter
           : (src == Source.appwrite || src == Source.drive)
           ? const d.Value.absent() // يتيم — لا نستخدم القيمة الخامة البعيدة
           : _vInt(json, 'employeeId', src, altKey: 'employee_id'),
-      // ✅ (2026-09-19) تخزين مرجع الموظف المستقر القادم من السحب —
-      // نفس عقد expenses_adapter. يُعاد إرساله في الدفع لاحقاً
-      // (toJson) فيصل الرابط عبر الأجهزة دون الاعتماد على employee_id
-      // المحلي. إن غاب في الحمولة نستخدم uuid الموظف المحلول في
-      // resolveRefs (من جدول employees المحلي — الصيغة القياسية).
+      // ✅ (2026-09-19) تخزين UUID الموظف — الربط الدائم عبر الأجهزة
       employeeUuid: incomingEmployeeUuid != null
           ? d.Value(incomingEmployeeUuid)
           : refsEmployeeUuid != null
@@ -188,11 +187,17 @@ class SalaryWithdrawalsAdapter
       // (local_db.dart:669). كان يُستخرج من reason بصيغة "exp_123"
       // لكن لا يُعاد تعبئته في expenseId عند fromJson.
       expenseId: _vInt(json, 'expenseId', src, altKey: 'expense_id'),
-      expenseUuid: _vStr(json, 'expenseUuid', src, altKey: 'expense_uuid'),
+      // ✅ (migration 68) uuid المرآة الدائم — الرابط الذي ينجو من إعادة
+      // ترقيم المعرفات عبر الأجهزة (نفس عائلة employee_uuid). يُحل لاحقاً
+      // في _syncSalaryWithdrawals إلى معرّف المصروف المحلي الصحيح.
+      expenseUuid: _vUuid(json, 'expenseUuid', src, altKey: 'expense_uuid'),
       reason: reasonVal != null ? d.Value(reasonVal) : const d.Value.absent(),
       hotelDayKey: _vStr(json, 'hotelDayKey', src, altKey: 'hotel_day_key'),
       withdrawalType: wt != null ? d.Value(wt) : const d.Value.absent(),
       description: desc != null ? d.Value(desc) : const d.Value.absent(),
+      recorderName: recorderName != null && recorderName.isNotEmpty
+          ? d.Value(recorderName)
+          : const d.Value.absent(),
       createdAt: d.Value(createdAt),
       updatedAt: d.Value(_epoch(json, 'updatedAt', src) ?? createdAt),
       deletedAt: _vInt(json, 'deletedAt', src),
@@ -253,15 +258,10 @@ class SalaryWithdrawalsAdapter
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'employeeId', 'employee_id'): model.employeeId,
-      // ✅ (2026-09-19) المفتاح المستقر عبر الأجهزة — إغلاق فجوة الإنتاج
-      // (620/620 سحوبة على D1 بلا uuid لأن الحمولات لم ترسله أبداً).
-      // يُرسل دائماً في كل الدفعات (Cloudflare/Appwrite/Drive) — والقيمة
-      // مُردَّمة تاريخياً في migration 68 محلياً و migration 0007 على D1.
       _k(src, 'employeeUuid', 'employee_uuid'): model.employeeUuid,
       _k(src, 'amount', 'amount'): model.amount.round(), // Appwrite: integer
       _k(src, 'withdrawDate', 'withdraw_date'): effectiveWithdrawDate,
       _k(src, 'reason', 'reason'): model.reason,
-      _k(src, 'expenseUuid', 'expense_uuid'): model.expenseUuid,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
       _k(src, 'withdrawalType', 'withdrawal_type'): model.withdrawalType,
       _k(src, 'description', 'description'): model.description,
@@ -298,14 +298,42 @@ class SalaryWithdrawalsAdapter
     // ✅ note = ملاحظة المستخدم فقط (من description)
     map['note'] = model.description ?? '';
     map['expenseId'] = expenseId;
+    // ✅ (migration 68) uuid المرآة — يُرسل دائماً لضمان التوافق مع مخطط
+    // Appwrite الجديد؛ القيمة null للسجلات القديمة قبل الترحيل لا تضر
+    // (العمود السحابي optional).
+    map['expenseUuid'] = model.expenseUuid;
     // ✅ إضافة name فارغ (optional لكن بعض إصدارات المخطط تتوقعه)
-    map['name'] = '';
+    // ✅ (2026-09-14) name = اسم من سجّل السحبة (كان يُرسل فارغاً دائماً)
+    map['name'] = model.recorderName ?? '';
 
     return map;
   }
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────
+
+d.Value<String> _vUuid(
+  Map<String, dynamic> json,
+  String key,
+  Source src, {
+  String? altKey,
+}) {
+  final raw =
+      _asString(json, key, src) ??
+      (altKey != null ? _asString(json, altKey, src) : null);
+  if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
+  final trimmed = raw.trim();
+  final compact = trimmed.replaceAll('-', '');
+  if (compact.length == 32 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(compact)) {
+    return d.Value(
+      '${compact.substring(0, 8)}-${compact.substring(8, 12)}-'
+              '${compact.substring(12, 16)}-${compact.substring(16, 20)}-'
+              '${compact.substring(20)}'
+          .toLowerCase(),
+    );
+  }
+  return d.Value(trimmed.toLowerCase());
+}
 
 d.Value<int> _vInt(
   Map<String, dynamic> json,

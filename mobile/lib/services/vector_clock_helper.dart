@@ -13,8 +13,7 @@
 // ```
 
 import 'package:drift/drift.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
+import 'device_identity.dart';
 import 'local_db.dart';
 import 'vector_clock_service.dart';
 
@@ -39,8 +38,7 @@ class VectorClockHelper {
     'booking_price_adjustments': 'booking_price_adjustments',
     'guest_infos': 'guest_infos',
     'salary_withdrawals': 'salary_withdrawals',
-    // الجدول المحلي الفعلي (Migration 73) — وليس 'blacklist'
-    'blacklist': 'blacklist_entries',
+    'blacklist': 'blacklist',
     'price_adjustments': 'price_adjustments',
     'payment_voids': 'payment_voids',
   };
@@ -48,8 +46,7 @@ class VectorClockHelper {
   /// يقرأ معرّف الجهاز من SharedPreferences
   static Future<String?> _getDeviceId() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString('appwrite_delta_device_id');
+      return await AppwriteDeviceIdentity.resolve();
     } catch (_) {
       return null;
     }

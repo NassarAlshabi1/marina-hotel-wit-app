@@ -150,8 +150,8 @@
 |-------|--------|---------|
 | Payment Voids Adapter | `lib/services/adapters/payment_voids_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `PaymentVoids` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processPaymentVoidEntry` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processPaymentVoidEntry` |
 
 ---
 

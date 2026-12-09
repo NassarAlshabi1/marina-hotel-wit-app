@@ -1,18 +1,19 @@
 // ignore_for_file: prefer_final_locals
 import 'dart:convert';
-
+import 'package:appwrite/appwrite.dart';
+import 'package:appwrite/models.dart' as models;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../utils/debug_log.dart';
 import 'adapters/id_resolver.dart';
-import 'appwrite_logger.dart';
-import 'appwrite_sync_utils.dart';
-import 'cloudflare_app_config.dart';
-import 'cloudflare_network_helper.dart';
-import 'cloudflare_sdk_compat.dart';
+import 'cloudflare_legacy_config.dart';
+import 'cloudflare_logger.dart';
+import 'cloudflare_legacy_network_helper.dart';
+import 'cloudflare_sync_utils.dart';
+import 'device_identity.dart';
 import 'local_db.dart';
-import 'secondary_cloudflare_config.dart';
+import 'secondary_cloudflare_legacy_config.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// خدمة Appwrite الثانوية — تستخدم Appwrite SDK الرسمي (مثل Primary)
 ///
@@ -21,46 +22,45 @@ import 'secondary_cloudflare_config.dart';
 ///
 /// ❗ هذه الخدمة للكتابة فقط (push). السحب (pull) غير مُدعوم في هذه النسخة.
 ///
-/// ✅ إصلاح (2026-06-28): استخدام CloudflareNetworkHelper لـ retry/timeout
+/// ✅ إصلاح (2026-06-28): استخدام AppwriteNetworkHelper لـ retry/timeout
 /// مثل Primary. كتم أخطاء 404 المتوقعة في upsert probe.
-class SecondaryCloudflareService {
+class SecondaryAppwriteService {
   /// Factory singleton — يُرجع نفس الكائن دائماً.
-  factory SecondaryCloudflareService() =>
-      _instance ??= SecondaryCloudflareService._();
+  factory SecondaryAppwriteService() =>
+      _instance ??= SecondaryAppwriteService._();
 
-  SecondaryCloudflareService._();
-  static SecondaryCloudflareService? _instance;
+  SecondaryAppwriteService._();
+  static SecondaryAppwriteService? _instance;
 
   // ignore: prefer_constructors_over_static_methods
-  static SecondaryCloudflareService get instance =>
-      SecondaryCloudflareService();
+  static SecondaryAppwriteService get instance => SecondaryAppwriteService();
 
-  final _networkHelper = CloudflareNetworkHelper();
+  final _networkHelper = AppwriteNetworkHelper();
   final _logger = AppwriteLogger();
 
-  CloudflareClient? _client;
-  CloudflareDatabases? _databases;
+  Client? _client;
+  Databases? _databases;
 
   /// تهيئة الاتصال بـ Secondary (lazy)
   Future<void> ensureInitialized() async {
     if (_databases != null) return;
 
-    if (!SecondaryCloudflareConfig.isConfigured) {
+    if (!SecondaryAppwriteConfig.isConfigured) {
       throw StateError(
         'Secondary Appwrite is not configured. '
-        'Call SecondaryCloudflareConfig.saveConfig() first.',
+        'Call SecondaryAppwriteConfig.saveConfig() first.',
       );
     }
 
-    final apiKey = SecondaryCloudflareConfig.apiKey;
-    _client = CloudflareClient()
-        .setEndpoint(SecondaryCloudflareConfig.endpoint)
-        .setProject(SecondaryCloudflareConfig.projectId);
+    final apiKey = SecondaryAppwriteConfig.apiKey;
+    _client = Client()
+        .setEndpoint(SecondaryAppwriteConfig.endpoint)
+        .setProject(SecondaryAppwriteConfig.projectId);
     if (apiKey.isNotEmpty) {
-      _client!.addHeader('X-Cloudflare-Key', apiKey);
+      _client!.addHeader('X-Appwrite-Key', apiKey);
     }
 
-    _databases = CloudflareDatabases(_client!);
+    _databases = Databases(_client!);
   }
 
   /// إبطال الكاش (عند تغيير الإعدادات)
@@ -76,9 +76,9 @@ class SecondaryCloudflareService {
       await ensureInitialized();
       // ignore: deprecated_member_use
       await _databases!.listDocuments(
-        databaseId: SecondaryCloudflareConfig.databaseId,
-        collectionId: CloudflareAppConfig.roomsCollectionId,
-        queries: [CloudflareQuery.limit(1)],
+        databaseId: SecondaryAppwriteConfig.databaseId,
+        collectionId: AppwriteConfig.roomsCollectionId,
+        queries: [Query.limit(1)],
       );
       stopwatch.stop();
       return ConnectionTestResult(
@@ -217,14 +217,14 @@ class SecondaryCloudflareService {
   /// هل الخطأ "المستند غير موجود" (404)؟ يُطابق code أو type أو toString
   /// لأن Appwrite لا يملأ الحقول بشكل متسق دائماً.
   @visibleForTesting
-  static bool isNotFoundError(CloudflareException e) =>
+  static bool isNotFoundError(AppwriteException e) =>
       e.code == 404 ||
       (e.type ?? '').contains('document_not_found') ||
       e.toString().contains('document_not_found');
 
   /// هل الخطأ "المستند موجود مسبقاً" (409/conflict)؟
   @visibleForTesting
-  static bool isAlreadyExistsError(CloudflareException e) =>
+  static bool isAlreadyExistsError(AppwriteException e) =>
       e.code == 409 ||
       (e.type ?? '').contains('document_already_exists') ||
       (e.type ?? '').contains('conflict') ||
@@ -232,7 +232,7 @@ class SecondaryCloudflareService {
 
   /// هل الخطأ 429 (rate limit)؟
   @visibleForTesting
-  static bool isRateLimitError(CloudflareException e) =>
+  static bool isRateLimitError(AppwriteException e) =>
       e.code == 429 ||
       (e.type ?? '').contains('rate_limit') ||
       (e.type ?? '').contains('general_rate_limit_exceeded') ||
@@ -258,7 +258,7 @@ class SecondaryCloudflareService {
       IdResolver.normalizeUuid(documentId);
 
   /// استخراج اسم السمة غير المعروفة من خطأ Appwrite (إن وُجد).
-  String? _extractUnknownAttribute(CloudflareException e) {
+  String? _extractUnknownAttribute(AppwriteException e) {
     final type = e.type ?? '';
     final msg = e.message ?? e.toString();
     final isStructureError =
@@ -273,7 +273,7 @@ class SecondaryCloudflareService {
   /// Upsert مستند في Secondary — غلاف صامد أمام انحراف المخطط: إذا رفض
   /// الخادم حقلاً غير معروف (Unknown attribute) نُزيله ونعيد المحاولة، بدل
   /// فشل السجل كاملاً (نفس سلوك Primary).
-  Future<CloudflareDocument> upsertDocument({
+  Future<models.Document> upsertDocument({
     required String collectionId,
     required String documentId,
     required Map<String, dynamic> data,
@@ -290,7 +290,7 @@ class SecondaryCloudflareService {
           documentId: canonicalId,
           data: workingData,
         );
-      } on CloudflareException catch (e) {
+      } on AppwriteException catch (e) {
         final unknownAttr = _extractUnknownAttribute(e);
         if (unknownAttr != null &&
             workingData.containsKey(unknownAttr) &&
@@ -309,29 +309,29 @@ class SecondaryCloudflareService {
     }
   }
 
-  Future<CloudflareDocument> _upsertDocumentOnce({
+  Future<models.Document> _upsertDocumentOnce({
     required String collectionId,
     required String documentId,
     required Map<String, dynamic> data,
   }) async {
     await ensureInitialized();
-    final dbId = SecondaryCloudflareConfig.databaseId;
+    final dbId = SecondaryAppwriteConfig.databaseId;
 
     // ✅ مصنّفات الأخطاء موحّدة الآن كدوالّ static (isNotFoundError…) — أغلفة
     //    محلية قصيرة للحفاظ على قابلية القراءة داخل هذا المسار.
-    bool isNotFound(CloudflareException e) => isNotFoundError(e);
-    bool isAlreadyExists(CloudflareException e) => isAlreadyExistsError(e);
-    bool isRateLimit(CloudflareException e) => isRateLimitError(e);
+    bool isNotFound(AppwriteException e) => isNotFoundError(e);
+    bool isAlreadyExists(AppwriteException e) => isAlreadyExistsError(e);
+    bool isRateLimit(AppwriteException e) => isRateLimitError(e);
 
     // ✅ معالجة ID بدون شرطات (نفس Primary)
-    final altDocumentId = SecondaryCloudflareService.altDocumentId(documentId);
+    final altDocumentId = SecondaryAppwriteService.altDocumentId(documentId);
 
     // ✅ إصلاح إرهاق 429 (2026-07-22): تمييز "محاولة كشف الوجود" (probe) عن
     //    "الكتابة الفعلية". الـ probe (updateDocument للتحقق: هل المستند موجود؟)
     //    يجب أن يفشل سريعاً (محاولة واحدة) بدلاً من استهلاك 2×60s على إعادة
     //    محاولات 429 قبل أن يُرجع 404 حتماً للمستندات الجديدة — كما في السجلات.
     //    الكتابة الفعلية (create + fallback updates) تبقى بكامل المحاولات.
-    Future<CloudflareDocument> doUpdate(
+    Future<models.Document> doUpdate(
       String id, {
       bool suppressErrorLog = false,
       bool probe = false,
@@ -352,7 +352,7 @@ class SecondaryCloudflareService {
       );
     }
 
-    Future<CloudflareDocument> doCreate() async {
+    Future<models.Document> doCreate() async {
       return _networkHelper.withRetryAndTimeout(
         // ignore: deprecated_member_use
         operation: () => _databases!.createDocument(
@@ -371,7 +371,7 @@ class SecondaryCloudflareService {
     //    وننتقل للإنشاء بدل استهلاك 2×60s على إعادة محاولات 429 (كما في السجلات).
     try {
       return await doUpdate(documentId, suppressErrorLog: true, probe: true);
-    } on CloudflareException catch (updateError) {
+    } on AppwriteException catch (updateError) {
       if (isRateLimit(updateError)) {
         _logger.warning(
           'secondary_upsert: 429 on update $documentId — waiting 65s then create',
@@ -383,7 +383,7 @@ class SecondaryCloudflareService {
         if (isAlreadyExists(updateError)) {
           try {
             return await doCreate();
-          } on CloudflareException catch (e2) {
+          } on AppwriteException catch (e2) {
             if (isAlreadyExists(e2)) {
               try {
                 return await doUpdate(documentId);
@@ -408,7 +408,7 @@ class SecondaryCloudflareService {
           suppressErrorLog: true,
           probe: true,
         );
-      } on CloudflareException catch (altError) {
+      } on AppwriteException catch (altError) {
         if (!isNotFound(altError)) {
           rethrow;
         }
@@ -418,13 +418,13 @@ class SecondaryCloudflareService {
     // الخطوة 2: createDocument
     try {
       return await doCreate();
-    } on CloudflareException catch (createError) {
+    } on AppwriteException catch (createError) {
       if (isAlreadyExists(createError)) {
         // ✅ تجربة ID البديل فقط — بلا حذف/ترحيل (نفس Primary)
         if (altDocumentId.isNotEmpty) {
           try {
             return await doUpdate(altDocumentId, suppressErrorLog: true);
-          } on CloudflareException catch (altError) {
+          } on AppwriteException catch (altError) {
             if (!isNotFound(altError)) {
               rethrow;
             }
@@ -457,13 +457,13 @@ class SecondaryCloudflareService {
       await _networkHelper.withRetryAndTimeout(
         // ignore: deprecated_member_use
         operation: () => _databases!.deleteDocument(
-          databaseId: SecondaryCloudflareConfig.databaseId,
+          databaseId: SecondaryAppwriteConfig.databaseId,
           collectionId: collectionId,
           documentId: documentId,
         ),
         operationName: 'secondary_deleteDocument',
       );
-    } on CloudflareException catch (e) {
+    } on AppwriteException catch (e) {
       // ✅ P1-2: نفس منطق isNotFound في upsert — 404 أو document_not_found
       // بأي صيغة (code أو type أو toString) — الآن عبر المصنّف الموحّد.
       if (isNotFoundError(e)) {
@@ -476,7 +476,7 @@ class SecondaryCloudflareService {
   /// الحصول على collection ID لكل كيان
   /// نعيد نفس أسماء collections المستخدمة في Primary لضمان التوافق
   String? getCollectionId(String entity) {
-    return CloudflareAppConfig.collectionIdFor(entity);
+    return AppwriteConfig.collectionIdFor(entity);
   }
 
   /// مصدر الحقيقة الوحيد لجداول الرفع الشامل.
@@ -571,7 +571,7 @@ class SecondaryCloudflareService {
 
     for (final entry in fetchers.entries) {
       final entity = entry.key;
-      final collectionId = CloudflareAppConfig.collectionIdFor(entity);
+      final collectionId = AppwriteConfig.collectionIdFor(entity);
       if (collectionId == null) {
         // كيان بلا collectionId مُعرّف — لا يمكن رفعه؛ نتخطّاه صراحةً مع تنبيه.
         dlog(
@@ -604,7 +604,7 @@ class SecondaryCloudflareService {
   Future<Map<String, dynamic>> _appSettingsToMap() async {
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final deviceId = prefs.getString('appwrite_delta_device_id') ?? 'default';
+    final deviceId = await AppwriteDeviceIdentity.resolve() ?? 'default';
 
     final map = <String, dynamic>{
       'localUuid': 'whatsapp_settings',
@@ -626,8 +626,7 @@ class SecondaryCloudflareService {
           prefs.getBool('telegram_daily_report_enabled') ?? false,
       'telegram_daily_report_time':
           prefs.getString('telegram_daily_report_time') ?? '',
-      'cloudflare_sync_interval':
-          prefs.getInt('cloudflare_sync_interval') ?? 15,
+      'appwrite_sync_interval': prefs.getInt('appwrite_sync_interval') ?? 15,
       // حقول المزامنة الأساسية (SyncFields)
       'deviceId': deviceId,
       'serverId': null,

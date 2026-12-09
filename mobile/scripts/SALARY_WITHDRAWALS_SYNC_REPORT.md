@@ -208,7 +208,7 @@
 
 **السبب:** `_filterPayload` كان يحذف `withdrawDate` لأنه لم يكن مُدرجاً في `validFieldsPerCollection`.
 
-**الحل:** تم إضافة `withdrawDate`, `withdrawalType`, `description`, `hotelDayKey`, `reason` إلى `validFieldsPerCollection['salary_withdrawals']` في `appwrite_sync_utils.dart`.
+**الحل:** تم إضافة `withdrawDate`, `withdrawalType`, `description`, `hotelDayKey`, `reason` إلى `validFieldsPerCollection['salary_withdrawals']` في `cloudflare_sync_utils.dart`.
 
 ### خطأ: `document_invalid_structure` (400)
 
@@ -236,8 +236,8 @@
 |-------|--------|---------|
 | Salary Withdrawals Adapter | `lib/services/adapters/salary_withdrawals_adapter.dart` | تحويل البيانات بين المحلي و Cloud |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `SalaryWithdrawals` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processSalaryWithdrawalEntry` + إضافة `employeeUuid` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processSalaryWithdrawalEntry` + إضافة `employeeUuid` |
 
 ---
 

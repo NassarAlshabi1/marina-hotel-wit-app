@@ -1,16 +1,15 @@
-import 'dart:async';
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../providers/repository_providers.dart';
-import '../../../../services/cloudflare_config.dart';
-import '../../../../services/cloudflare_d1_push_mirror.dart';
 import '../../../../services/cloudflare_d1_service.dart';
-import '../../../../services/cloudflare_sync_manager.dart';
 import '../../../../services/daos/outbox_dao.dart';
-import '../../../../widgets/cloudflare_auto_connection_card.dart';
 
+/// الجداول المحلية المطابقة لمجموعات Appwrite Cloud (collections) —
+/// مشتقة من خريطة `_entityToCollectionId` في AppwriteSyncManager ومن دورة
+/// السحب الفعلية. blacklist جدول Drift مستقل (منذ migration 72).
+/// app_users لا يُرفع إلى D1 — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
 const Set<String> kAppwriteSyncedTables = <String>{
   'rooms',
   'bookings',
@@ -40,52 +39,26 @@ const Set<String> kAppwriteSyncedTables = <String>{
 /// app_users لا يُرفع إلى D1 — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
 const Set<String> kD1SyntheticTables = <String>{};
 
+/// ✅ استبعاد صفوف القائمة السوداء القديمة من رفع shift_notes.
+/// الهجرة 72 تنسخ صفوف created_by='blacklist' إلى جدول blacklist المستقل
+/// لكنها لا تحذفها من shift_notes — بدون هذا الفلتر ستُرفع مرتين
+/// (داخل shift_notes وداخل blacklist) وتتضخم المرآة المخصصة للملاحظات.
 const String kShiftNotesD1ExclusionWhere =
     "(created_by IS NULL OR created_by <> 'blacklist')";
 
-/// تبويب رفع بيانات جداول المزامنة (المطابقة لمجموعات Appwrite Cloud)
-/// إلى Cloudflare D1.
+/// جداول تشغيل محلية لا تمثل بيانات الفندق ولا يجوز رفعها إلى D1 من شاشة
+/// النسخ الاحتياطي، حتى عند إيقاف مرشح Appwrite واختيار «كل الجداول».
+bool _isD1SyncInfrastructure(String name) =>
+    name == 'outbox' || name.startsWith('sync_');
+
+/// تبويب رفع البيانات المحلية (المسحوبة من Appwrite) إلى Cloudflare D1.
 ///
-/// ✅ (2026-09-28 — قرار RU3) الرفع الفعلي للبيانات يمر عبر outbox +
-/// CloudflareSyncManager (نفس بروتوكول /api/sync/push الذي تستخدمه
-/// المزامنة العادية) بدل INSERT OR REPLACE الخام عبر REST API الإداري.
-/// السبب: INSERT OR REPLACE لا يفحص version/الساعة المتجهة قبل
-/// الاستبدال — أُثبت تجريبياً (raw_d1_backup_upload_outbox_test.dart،
-/// RU3) أنه يمحو صمتاً تعديلات خادمية أحدث حقيقية إن رفع جهاز يحمل
-/// نسخة محلية قديمة. مسار /push محمي بـ resolveLwwDecision
-/// (worker/src/database.ts:976) الذي يرفض أي دفعة أقدم زمنياً/إصدارياً
-/// من الصف المخزَّن حالياً — التفاصيل في CloudflareD1PushMirror.
-/// القراءة تبقى من القاعدة المحلية فقط (SELECT) — لا يمس حلقة مزامنة
-/// Appwrite ولا يحذف أي سجل بعيد.
-/// النطاق: [CloudflareConfig.d1BackupTables] = كيانات النطاق الافتراضي
-/// للمزامنة حصراً (migrationOrder — 24 كياناً بتأكيد المستخدم
-/// 2026-09-05 الذي أضاف user_app/app_users ثم devices)، ومعها يظهر كيان
-/// blacklist باسمه في القائمة ومصدره الجدول المحلي المستقل
-/// blacklist_entries (مواءمة مع فرع Android) — جدول D1 يبقى blacklist.
-/// app_users له جدول Drift محلي (schemaVersion 66) فيمرّ
-/// كأي جدول فيزيائي. hotel_day_ledger جدول محلي-فقط (تأكيد المستخدم)
-/// وجداول البنية المحلية — كلها مستبعدة.
-/// القيود المطبقة (مثبتة تجريبياً): ≤ 96 معاملاً لكل استعلام،
-/// وعبارات متعددة بلا معاملات في النداء الواحد.
+/// المسار للقراءة فقط من القاعدة المحلية (SELECT) ثم INSERT مع DO NOTHING عند التعارض؛
+/// أي سجل موجود بمفتاح فريد يُتخطى ولا يُستبدل. لا يمس حلقة مزامنة Appwrite.
+/// القيود المطبقة (مثبتة تجريبياً): عبارات حرفية متعددة بلا معاملات في
+/// النداء الواحد — دفعة 200 عبارة (مثبت: 800 عبارة/187KB نجحت بـ 635ms).
 class CloudflareD1Tab extends ConsumerStatefulWidget {
   const CloudflareD1Tab({super.key});
-
-  /// ✅ حصر نطاق الرفع على [CloudflareConfig.d1BackupTables] = كيانات
-  /// النطاق الافتراضي للمزامنة حصراً (migrationOrder — نفس
-  /// ENTITY_TABLES في worker/src/database.ts).
-  ///
-  /// أي جدول محلي بلا مقابل في النطاق (outbox، sync_remote_meta،
-  /// sync_state، sync_log، hotel_day_ledger المحلي-فقط بتأكيد
-  /// المستخدم 2026-09-05، custom_list_items، جداول Room
-  /// الداخلية…) يُستبعد هنا، وكيان blacklist يُتخطى في الفلترة
-  /// الفيزيائية (لا جدول محلي اسمه blacklist — مصدره blacklist_entries
-  /// ويُضاف افتراضياً في `_loadLocalTables`). app_users له جدول
-  /// محلي (AppUsers، schemaVersion 66) فيمرّ في الفلترة الفيزيائية.
-  @visibleForTesting
-  static List<String> scopeSyncTables(Iterable<String> existingTables) {
-    final existing = existingTables.toSet();
-    return CloudflareConfig.d1BackupTables.where(existing.contains).toList();
-  }
 
   @override
   ConsumerState<CloudflareD1Tab> createState() => _CloudflareD1TabState();
@@ -114,6 +87,11 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   bool _probing = false;
   bool _loadingTables = false;
   bool _uploading = false;
+  bool _overwriteOnConflict = false;
+
+  /// الافتراضي: جداول مزامنة Appwrite فقط (مطابقة للـ collections) —
+  /// ويمكن إظهار جميع الجداول المحلية عبر المفتاح في بطاقة الجداول.
+  bool _appwriteOnly = true;
 
   CloudflareD1ProbeResult? _probeResult;
   List<String>? _d1Tables;
@@ -124,15 +102,15 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   String _stage = '';
   final List<String> _logs = <String>[];
   CloudflareD1UploadResult? _result;
-  CloudflareD1PushMirror? _activeMirror;
+  CloudflareD1Service? _activeService;
   int _outboxPending = 0;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_restoreSettings());
-    unawaited(_loadLocalTables());
-    unawaited(_loadOutboxInfo());
+    _restoreSettings();
+    _loadLocalTables();
+    _loadOutboxInfo();
   }
 
   @override
@@ -189,12 +167,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     apiToken: _tokenCtrl.text.trim(),
   );
 
-  /// ✅ الرفع الفعلي (CloudflareD1PushMirror) يمر عبر جلسة مزامنة الجهاز
-  /// العادية (JWT عبر CloudflareSyncManager) لا التوكن الإداري أعلاه —
-  /// هذا هو الشرط الحقيقي لتفعيل زر الرفع الآن، لا فحص DML الإداري
-  /// (probe) الذي بات تشخيصياً بحتاً بعد قرار RU3.
-  bool get _syncSessionReady => CloudflareSyncManager().token != null;
-
   Future<void> _probe() async {
     if (!_config.isComplete) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -237,32 +209,23 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     setState(() => _loadingTables = true);
     try {
       final db = ref.read(databaseProvider);
-      // ✅ نطاق الرفع: CloudflareConfig.d1BackupTables = كيانات النطاق
-      // الافتراضي للمزامنة (migrationOrder — 24 كياناً بتأكيد المستخدم
-      // 2026-09-05). لا يُرفع قاعدة البيانات المحلية كاملة. كيان
-      // blacklist لا جدول محلياً باسمه (مصدره blacklist_entries) فيُتخطى
-      // بفحص sqlite_master ثم يُضاف افتراضياً أدناه. app_users له جدول
-      // محلي (AppUsers، schemaVersion 66) فيُكتشف فيزيائياً كأي جدول.
-      // hotel_day_ledger (محلي-فقط بتأكيد المستخدم 2026-09-05)
-      // وجداول البنية المحلية (outbox, sync_remote_meta, sync_state,
-      // sync_log, custom_list_items، ...) مستبعدة عمداً — لا مقابل
-      // لها في النطاق الافتراضي.
-      const wanted = CloudflareConfig.d1BackupTables;
-      final existingRows = await db
+      const excluded =
+          "name NOT LIKE 'sqlite_%' AND name != 'android_metadata' "
+          "AND name != 'room_master_table' AND name NOT LIKE '_cf_%'";
+      final rows = await db
           .customSelect(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
-            "(${List.filled(wanted.length, '?').join(',')})",
-            variables: wanted.map(Variable.withString).toList(),
+            "SELECT name FROM sqlite_master WHERE type='table' AND $excluded ORDER BY name",
           )
           .get();
-      final names = CloudflareD1Tab.scopeSyncTables(
-        existingRows.map((r) => r.data['name']?.toString() ?? ''),
-      );
+      final names = rows
+          .map((r) => r.data['name']?.toString() ?? '')
+          .where((n) => n.isNotEmpty)
+          .toList();
 
       // جلب DDL (جداول + فهارس) مرتبة: الجداول أولاً ثم فهارسها.
       final ddlRows = await db
           .customSelect(
-            'SELECT type, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL '
+            "SELECT type, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL "
             "AND name NOT LIKE 'sqlite_%' AND type IN ('table','index') "
             "ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END",
           )
@@ -277,14 +240,15 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
 
       final tables = <_LocalTableInfo>[];
       for (final n in names) {
-        // shift_notes: العدّ يستبعد الصفوف الموسومة بالتسمية القديمة
-        // (أجهزة على المخطط السابق — مزامنتها ككيان shift_notes كانت
-        // ستكرر القائمة السوداء).
-        final countSql = n == 'shift_notes'
-            ? 'SELECT COUNT(*) AS n FROM shift_notes WHERE created_by != '
-                  "'${CloudflareConfig.blacklistStorageTag}'"
-            : 'SELECT COUNT(*) AS n FROM "${n.replaceAll('"', '""')}"';
-        final countRows = await db.customSelect(countSql).get();
+        // ✅ صفوف blacklist داخل shift_notes لا تُحسب ولا تُرفع (نفس فلتر readChunk أدناه).
+        final countWhere = n == 'shift_notes'
+            ? 'WHERE $kShiftNotesD1ExclusionWhere'
+            : '';
+        final countRows = await db
+            .customSelect(
+              'SELECT COUNT(*) AS n FROM "${n.replaceAll('"', '""')}" $countWhere',
+            )
+            .get();
         final count = (countRows.first.data['n'] as int?) ?? 0;
         tables.add(
           _LocalTableInfo(
@@ -295,26 +259,16 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         );
       }
 
-      // ✅ blacklist: الكيان يظهر باسمه في القائمة (عقد ENTITY_TABLES
-      // واسم جدول D1) لكن مصدره الجدول المحلي المستقل blacklist_entries
-      // (مواءمة مع فرع Android) — جدول D1 موجود مسبقاً من
-      // worker/schema.sql فلا DDL مطلوب.
-      final blCountRows = await db
-          .customSelect('SELECT COUNT(*) AS n FROM blacklist_entries')
-          .get();
-      tables.add(
-        _LocalTableInfo(
-          name: 'blacklist',
-          rowCount: (blCountRows.first.data['n'] as int?) ?? 0,
-          createSqlList: const <String>[],
-        ),
-      );
+      // ✅ (migration 72) blacklist الآن جدول Drift حقيقي في sqlite_master —
+      // يُعدّد تلقائياً في الحلقة أعلاه بـ DDL وعدد حقيقيين.
+      // app_users لا يُرفع إلى D1 — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
+
       if (!mounted) return;
       setState(() {
         _localTables = tables;
         _selected
           ..clear()
-          ..addAll(tables.map((t) => t.name));
+          ..addAll(_visibleTables.map((t) => t.name));
       });
     } catch (e) {
       if (!mounted) return;
@@ -324,6 +278,32 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     } finally {
       if (mounted) setState(() => _loadingTables = false);
     }
+  }
+
+  /// الجداول الظاهرة حسب وضع التصفية (مزامنة Appwrite فقط / الكل).
+  /// blacklist جدول Drift حقيقي منذ migration 72 ويُعرض في الوضعين ضمن
+  /// الجداول المتزامنة. app_users لا يُرفع إلى D1 إطلاقاً (عبر Appwrite مباشرة).
+  List<_LocalTableInfo> get _visibleTables {
+    if (!_appwriteOnly) {
+      return _localTables
+          .where((t) => !_isD1SyncInfrastructure(t.name))
+          .toList();
+    }
+    return _localTables
+        .where(
+          (t) =>
+              kAppwriteSyncedTables.contains(t.name) ||
+              kD1SyntheticTables.contains(t.name),
+        )
+        .toList();
+  }
+
+  void _selectAllVisible() {
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(_visibleTables.map((t) => t.name));
+    });
   }
 
   Future<void> _confirmAndUpload() async {
@@ -341,16 +321,12 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       builder: (context) => AlertDialog(
         title: const Text('تأكيد الرفع إلى Cloudflare D1'),
         content: Text(
-          'سيتم رفع ${_selected.length} جدولاً ($totalRows صفاً) عبر بروتوكول '
-          'المزامنة الحقيقي (/api/sync/push) — كل صف يمر بنفس فحص الإصدار '
-          'والساعة المتجهة الذي يحمي التعديلات العادية.\n\n'
-          '• لا يُحذف أي سجل موجود في D1 غير موجود محلياً.\n'
-          '• الخادم يرفض تلقائياً أي صف قديم على هذا الجهاز إن كان أحدث '
-          'فعلياً على D1 (لا يمكن لجهاز لم يُزامن منذ فترة أن يمحو عمل '
-          'جهاز آخر).\n'
-          '• إعادة الرفع آمنة (نفس البيانات تُعاد إرسالها بلا ضرر).\n'
-          '• قد يستغرق وقتاً أطول من الرفع المباشر السابق لأنه يمر بحدود '
-          'المعدّل العادية للمزامنة — هذا مقصود وجزء من الحماية.',
+          'سيتم رفع ${_selected.length} جدولاً ($totalRows صفاً) إلى قاعدة '
+          'D1 المحددة. ${_overwriteOnConflict ? 'عند تعارض المفتاح الفريد (سجل مشابه موجود مسبقاً) ستتم الكتابة فوق السجل القديم بأحدث القيم من هذا الجهاز.' : 'سيتم تجاهل الصفوف الموجودة مسبقاً عند تعارض المفتاح الفريد؛ لن تُحدّث أو تُستبدل.'}\n\n'
+          '• لا يُحذف أي سجل موجود في D1 (لا حذف، فقط إضافة${_overwriteOnConflict ? ' أو تحديث المتطابق' : ''}).\n'
+          '• تُرفع الجداول أبأً قبل أبناءها وفق المفاتيح الأجنبية (D1 يفرضها ولا يمكن إيقافها) — يُنصح باختيار كل الجداول المتزامنة معاً حتى توجد صفوف الأب عند رفع الأبناء.\n'
+          '• لا يتم اختراع employee_uuid أو إعادة ربط سجل بموظف بالتخمين.\n'
+          '• قد تظهر تحذيرات للسجلات التاريخية التي تحتاج مراجعة.',
         ),
         actions: [
           TextButton(
@@ -370,44 +346,34 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
 
   Future<void> _upload() async {
     final db = ref.read(databaseProvider);
-    // ✅ الكتابة الفعلية إلى D1 تمر عبر CloudflareD1PushMirror (outbox +
-    // /api/sync/push) لا عبر CloudflareD1Service — عضوها الساكن
-    // (shiftNotesSourceSql) لا يحتاج نسخة (instance).
-    final mirror = CloudflareD1PushMirror(db);
-    _activeMirror = mirror;
+    final service = CloudflareD1Service(_config);
+    _activeService = service;
 
     final sources = <CloudflareD1SourceTable>[];
+
+    // ✅ (migration 72) blacklist جدول Drift حقيقي منذ migration 72 — يُرفع
+    // عبر المسار العام أدناه من sqlite_master (بلا صفوف تركيبية).
+    // app_users لا يُرفع إلى D1 — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
     for (final t in _localTables) {
       if (!_selected.contains(t.name)) continue;
       final table = t;
+      // ✅ استبعاد صفوف blacklist القديمة من shift_notes (انظر تعريف الثابت أعلاه).
+      final uploadWhere = table.name == 'shift_notes'
+          ? 'WHERE $kShiftNotesD1ExclusionWhere'
+          : '';
       sources.add(
         CloudflareD1SourceTable(
           name: table.name,
           rowCount: table.rowCount,
           createSqlList: table.createSqlList,
           readChunk: (limit, offset) async {
-            // blacklist: مصدره الجدول المحلي المستقل blacklist_entries
-            // (أعمدة مطابقة لجدول D1 blacklist — مواءمة Android).
-            if (table.name == 'blacklist') {
-              final rows = await db
-                  .customSelect(
-                    'SELECT * FROM blacklist_entries LIMIT ? OFFSET ?',
-                    variables: [
-                      Variable.withInt(limit),
-                      Variable.withInt(offset),
-                    ],
-                  )
-                  .get();
-              return rows.map((r) => r.data).toList();
-            }
-            // shift_notes: يستبعد الصفوف الموسومة بالتسمية القديمة
-            // (مزامنتها ككيان shift_notes كانت ستكرر القائمة السوداء).
-            final sourceSql = table.name == 'shift_notes'
-                ? CloudflareD1Service.shiftNotesSourceSql
-                : 'SELECT * FROM "${table.name.replaceAll('"', '""')}"';
+            // ORDER BY rowid يثبّت ترتيب الصفوف بين دفعات LIMIT/OFFSET —
+            // بدون ترتيب صريح قد يعيد SQLite الصفوف بترتيب غير مضمون بين
+            // الاستعلامات فتتكرر صفوف أو تُتخطى في الترقيم الصفحي.
             final rows = await db
                 .customSelect(
-                  '$sourceSql LIMIT ? OFFSET ?',
+                  'SELECT * FROM "${table.name.replaceAll('"', '""')}" '
+                  '$uploadWhere ORDER BY rowid LIMIT ? OFFSET ?',
                   variables: [
                     Variable.withInt(limit),
                     Variable.withInt(offset),
@@ -429,8 +395,11 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     });
 
     try {
-      final result = await mirror.upload(
+      final label = _deviceLabelCtrl.text.trim();
+      final result = await service.uploadData(
         tables: sources,
+        deviceLabel: label.isEmpty ? null : label,
+        overwrite: _overwriteOnConflict,
         onProgress: (p) {
           if (!mounted) return;
           setState(() {
@@ -455,14 +424,22 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
             ..addAll(result.errors.take(10));
         });
       }
-    } catch (e) {
+    } on CloudflareD1Exception catch (e) {
       if (!mounted) return;
       setState(() {
         _uploading = false;
-        _stage = 'فشل الرفع: $e';
+        _stage = 'فشل الرفع: ${e.message}';
+      });
+    } catch (e) {
+      // أي استثناء غير متوقع (قراءة محلية/ذاكرة/غيره) يجب ألا يترك الحالة
+      // عالقة على "جاري الرفع" — كل الأزرار معطلة أثناء _uploading.
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _stage = 'فشل الرفع بخطأ غير متوقع: $e';
       });
     } finally {
-      _activeMirror = null;
+      _activeService = null;
     }
   }
 
@@ -480,8 +457,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        const CloudflareAutoConnectionCard(),
-        const SizedBox(height: 8),
         Card(
           color: colorScheme.primaryContainer,
           child: Padding(
@@ -505,17 +480,31 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'ينقل هذا التبويب بيانات جداول المزامنة (كيانات مزامنة '
-          'Cloudflare حصراً) إلى قاعدة Cloudflare D1. '
-          'القراءة من القاعدة المحلية فقط (SELECT)، والكتابة عبر بروتوكول '
-          'المزامنة الحقيقي (outbox + /api/sync/push) — كل صف يمر بنفس '
-          'فحص الإصدار والساعة المتجهة الذي يحمي أي تعديل عادي، فلا يمكن '
-          'لجهاز قديم لم يُزامن منذ فترة أن يمحو عمل جهاز أحدث. القائمة '
-          'السوداء blacklist تُرفع من جدولها المحلي المستقل '
-          'blacklist_entries إلى جدولها في D1، أما hotel_day_ledger '
-          '(محلي-فقط) وجداول البنية المحلية (outbox، sync_remote_meta، '
-          'sync_state، sync_log، …) فتُستبعد كلياً.',
+          'ينقل هذا التبويب نسخة بيانات محلية إلى Cloudflare D1. هوية السجل '
+          'المحمولة هي local_uuid للجداول المتزامنة؛ والجداول المساعدة تحتفظ '
+          'بمفتاحها المحلي عند عدم وجود local_uuid فريد. الصفوف الموجودة ذات '
+          'المفتاح نفسه يتم تجاهلها دون تحديث أو استبدال، ولا يتغير مسار '
+          'مزامنة Appwrite أو outbox.',
           textAlign: TextAlign.start,
+        ),
+        const SizedBox(height: 10),
+        Card(
+          color: colorScheme.tertiaryContainer,
+          child: const Padding(
+            padding: EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_user_outlined),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'حارس الهوية: employees / expenses / salary_withdrawals وكيانات الرواتب يجب أن تحمل local_uuid، والروابط employee_uuid. أي سجل بلا هوية ثابتة لا يُعاد تعيينه اعتمادًا على id الرقمي.',
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
         if (_outboxPending > 0) ...[
           const SizedBox(height: 8),
@@ -632,11 +621,8 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                   ),
                   _probeRow(
                     _probeResult!.dmlAllowed,
-                    'صلاحية الكتابة (DML) متاحة على التوكن الإداري '
-                        '(تشخيصي فقط — الرفع الفعلي يمر عبر /push ولا يعتمد '
-                        'على هذا التوكن)',
-                    'صلاحية الكتابة (DML) محجوبة على التوكن الإداري '
-                        '(لا يمنع الرفع الفعلي)',
+                    'صلاحية الكتابة (DML) متاحة — الرفع ممكن',
+                    'صلاحية الكتابة (DML) محجوبة',
                     detail: _probeResult!.dmlError,
                   ),
                   _probeRow(
@@ -671,20 +657,15 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                   children: [
                     Expanded(
                       child: Text(
-                        'جداول المزامنة السحابية '
-                        '($_selected/${_localTables.length} محددة — '
+                        'الجداول ($_selected/${_visibleTables.length} محددة — '
                         '$selectedRows صف)',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                     ),
                     TextButton(
-                      onPressed: _localTables.isEmpty
+                      onPressed: _visibleTables.isEmpty
                           ? null
-                          : () => setState(
-                              () => _selected
-                                ..clear()
-                                ..addAll(_localTables.map((t) => t.name)),
-                            ),
+                          : _selectAllVisible,
                       child: const Text('الكل'),
                     ),
                     TextButton(
@@ -695,12 +676,33 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                     ),
                   ],
                 ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  value: _appwriteOnly,
+                  onChanged: _uploading
+                      ? null
+                      : (v) {
+                          setState(() {
+                            _appwriteOnly = v;
+                            _selected
+                              ..clear()
+                              ..addAll(_visibleTables.map((t) => t.name));
+                          });
+                        },
+                  title: const Text('جداول مزامنة Appwrite Cloud فقط'),
+                  subtitle: const Text(
+                    'المطابقة لمجموعات Appwrite (collections) — بدل جميع '
+                    'الجداول المحلية',
+                  ),
+                ),
                 if (missingInD1.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
                       'تنبيه: ${missingInD1.length} جدولاً محدداً غير موجود في D1 '
-                      '(ستفشل): ${missingInD1.take(5).join('، ')}',
+                      '(سيُنشأ أثناء الرفع عند توفر صلاحية إنشاء الجداول): '
+                      '${missingInD1.take(5).join('، ')}',
                       style: TextStyle(color: Colors.orange.shade800),
                     ),
                   ),
@@ -711,13 +713,16 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                   )
                 else
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 320),
+                    constraints: const BoxConstraints(maxHeight: 200),
                     child: ListView.builder(
                       shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: _localTables.length,
+                      // ✅ تمرير داخلي مقصود: البطاقة مصغّرة (200px) لكن كل
+                      // الجداول تظل قابلة للوصول — NeverScrollable كان يقتطع
+                      // القائمة (21 جدولاً ≈ 1500px) ويخفي الجداول السفلية.
+                      physics: const ClampingScrollPhysics(),
+                      itemCount: _visibleTables.length,
                       itemBuilder: (context, i) {
-                        final t = _localTables[i];
+                        final t = _visibleTables[i];
                         final existsInD1 =
                             d1Set == null || d1Set.contains(t.name);
                         return CheckboxListTile(
@@ -754,6 +759,21 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         ),
         const SizedBox(height: 16),
 
+        // ── خيار سياسة التعارض ──
+        SwitchListTile(
+          value: _overwriteOnConflict,
+          onChanged: _uploading
+              ? null
+              : (v) => setState(() => _overwriteOnConflict = v),
+          title: const Text('الكتابة فوق السجلات المتطابقة'),
+          subtitle: Text(
+            _overwriteOnConflict
+                ? 'عند تعارض المفتاح الفريد: يُحدّث السجل القديم في D1 بأحدث القيم من هذا الجهاز (ON CONFLICT DO UPDATE).'
+                : 'عند تعارض المفتاح الفريد: يُتخطى السجل الموجود في D1 كما هو (ON CONFLICT DO NOTHING).',
+          ),
+          secondary: Icon(_overwriteOnConflict ? Icons.publish : Icons.block),
+        ),
+
         // ── الرفع ──
         if (_uploading) ...[
           LinearProgressIndicator(value: _progress),
@@ -766,7 +786,9 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
             Expanded(
               child: FilledButton.icon(
                 onPressed:
-                    (_uploading || _localTables.isEmpty || !_syncSessionReady)
+                    (_uploading ||
+                        _localTables.isEmpty ||
+                        !(_probeResult?.dmlAllowed ?? false))
                     ? null
                     : _confirmAndUpload,
                 icon: _uploading
@@ -784,19 +806,17 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
             if (_uploading) ...[
               const SizedBox(width: 10),
               OutlinedButton.icon(
-                onPressed: () => _activeMirror?.cancel(),
+                onPressed: () => _activeService?.cancel(),
                 icon: const Icon(Icons.stop),
                 label: const Text('إيقاف'),
               ),
             ],
           ],
         ),
-        if (!_syncSessionReady) ...[
+        if (!(_probeResult?.dmlAllowed ?? false) && _probeResult != null) ...[
           const SizedBox(height: 8),
           Text(
-            'لا يمكن الرفع: جلسة مزامنة Cloudflare للجهاز غير مهيّأة بعد '
-            '(الرفع الفعلي يمر عبر /api/sync/push بنفس مصادقة المزامنة '
-            'العادية، لا التوكن الإداري أعلاه). فعّل المزامنة العادية أولاً.',
+            'لا يمكن الرفع: صلاحية الكتابة غير متاحة بالتوكن الحالي.',
             style: TextStyle(color: colorScheme.error),
           ),
         ],
@@ -813,13 +833,13 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                     _result!.cancelled
                         ? 'أُوقف الرفع جزئياً'
                         : _result!.ok
-                        ? 'اكتمل الرفع بنجاح'
+                        ? 'اكتملت معالجة الرفع بنجاح'
                         : 'اكتمل مع أخطاء',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'جداول: ${_result!.tablesDone} — صفوف: ${_result!.rowsUploaded} — '
+                    'جداول: ${_result!.tablesDone} — صفوف تمت معالجتها (قد تشمل المتجاوزة): ${_result!.rowsUploaded} — '
                     'نداءات: ${_result!.apiCalls} — '
                     'الزمن: ${_result!.elapsed.inSeconds}ث',
                   ),

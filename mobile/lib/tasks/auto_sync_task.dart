@@ -6,7 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../services/cloudflare_sync_manager.dart';
+import '../services/cloudflare_config.dart';
+import '../services/local_db.dart';
 import '../services/unified_sync_orchestrator.dart';
+import '../services/worker_endpoints.dart';
 
 const _kImmediateWorkName = 'marina_auto_sync_now';
 const _kPeriodicWorkName = 'marina_auto_sync_periodic';
@@ -20,17 +24,23 @@ void autoSyncCallbackDispatcher() {
       WidgetsFlutterBinding.ensureInitialized();
       DartPluginRegistrant.ensureInitialized();
 
-      // ✅ (2026-09-17) Cloudflare-only: أُزيلت بوابة Google Drive —
-      // المسار السحابي الوحيد هو sync_enabled (مفتاح مزامنة
-      // Cloudflare التاريخي). مفتاح الإيقاف الداخلي في syncNow() يبقى
-      // صاحب القرار النهائي.
       final prefs = await SharedPreferences.getInstance();
-      final cloudPathEnabled = prefs.getBool('sync_enabled') ?? true;
-
-      if (!cloudPathEnabled) {
+      final cloudflareEnabled =
+          prefs.getBool('sync_enabled') ??
+          prefs.getBool('appwrite_sync_enabled') ??
+          true;
+      if (!cloudflareEnabled) {
         return true;
       }
 
+      await WorkerEndpoints.load();
+      await CloudflareConfig.loadCredentialOverrides();
+      final database = DatabaseManager.instance;
+      final manager = AppwriteSyncManager(database: database);
+      await UnifiedSyncOrchestrator.instance.initialize(
+        appwrite: manager,
+        database: database,
+      );
       final success = await UnifiedSyncOrchestrator.instance.syncNow(
         reason: 'cloudflare_background_task',
       );
@@ -63,13 +73,14 @@ class AutoSyncTask {
   static bool _initialized = false;
 
   /// ✅ P0-7 fix: تهيئة موحّدة — لا نُهيّئ Workmanager هنا
-  /// Workmanager يُهيّأ مرة واحدة فقط من المُوزّع الموحّد في main.dart
+  /// Workmanager يُهيّأ مرة واحدة فقط من BackgroundSyncService
   /// هذا يمنع تعدّد المُوزّعات الذي يكسر المهام الخلفية
   static Future<void> initialize({bool debug = false}) async {
     if (_initialized) {
       return;
     }
     WidgetsFlutterBinding.ensureInitialized();
+    // ✅ P0-7: لا نُهيّئ Workmanager هنا — يُهيّأ من مكان واحد موحّد
     _initialized = true;
   }
 

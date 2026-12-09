@@ -2,21 +2,28 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 
-import '../utils/debug_log.dart';
 // ✅ Sync Simplification (2026-08-10): secondary_sync_manager.dart معطّل
 // بالكامل. لا حاجة لاستيراده هنا.
-import 'appwrite_sync_manager.dart';
+import 'cloudflare_sync_manager.dart';
 import 'sync_core/circuit_breaker.dart';
 import 'sync_core/retry_strategy.dart';
 import 'sync_core/sync_error_handler.dart';
 import 'sync_core/sync_validator.dart';
 import 'sync_locks.dart';
 
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
+typedef ScreenSyncOperation = Future<bool> Function();
+typedef ScreenConnectivityCheck = Future<List<ConnectivityResult>> Function();
+
 class ScreenSyncController {
   ScreenSyncController({
     required this.screenId,
     this.debounceDelay = const Duration(seconds: 15),
-  }) {
+    ScreenSyncOperation? pushToAppwrite,
+    ScreenConnectivityCheck? checkConnectivity,
+  }) : _pushToAppwrite = pushToAppwrite,
+       _checkConnectivity = checkConnectivity {
     _circuitBreaker = CircuitBreaker(
       name: 'sync_$screenId',
       config: const CircuitBreakerConfig(
@@ -29,6 +36,8 @@ class ScreenSyncController {
   }
   final String screenId;
   final Duration debounceDelay;
+  final ScreenSyncOperation? _pushToAppwrite;
+  final ScreenConnectivityCheck? _checkConnectivity;
 
   late final CircuitBreaker _circuitBreaker;
   late final RetryStrategy _retryStrategy;
@@ -93,7 +102,9 @@ class ScreenSyncController {
     _emitStatus(SyncStatus.syncing);
 
     try {
-      final connectivityResults = await Connectivity().checkConnectivity();
+      final connectivityResults =
+          await (_checkConnectivity?.call() ??
+              Connectivity().checkConnectivity());
       final hasConnection = connectivityResults.any(
         (r) => r != ConnectivityResult.none,
       );
@@ -107,11 +118,6 @@ class ScreenSyncController {
         return false;
       }
 
-      if (!hasConnection) {
-        dlog(() => '📴 [$screenId] لا يوجد اتصال — سيُرفع لاحقاً عبر Outbox');
-        return false;
-      }
-
       if (networkValidation.warnings.isNotEmpty) {
         for (final warning in networkValidation.warnings) {
           dlog(() => '⚠️ [$screenId] $warning');
@@ -122,10 +128,8 @@ class ScreenSyncController {
         operation: () async {
           return _circuitBreaker.execute(() async {
             dlog(() => '🌐 [$screenId] بدء المزامنة مع الحماية...');
-            // ✅ (2026-09-17) Cloudflare-only: كان الرفع عبر SmartSyncManager
-            // (Google Drive) — بعد حذف Drive صار الرفع لمدير Cloudflare
-            // الحقيقي. pushLocalChanges ترمي عند الفشل (يُفعّل إعادة
-            // المحاولة) وتُنجز بنجاح عند اكتمال الرفع.
+            final injectedPush = _pushToAppwrite;
+            if (injectedPush != null) return injectedPush();
             await CloudflareSyncManager.instance.pushLocalChanges();
             return true;
           });
@@ -152,13 +156,6 @@ class ScreenSyncController {
         _hasChanges = false;
         _emitStatus(SyncStatus.synced);
         dlog(() => '✅ [$screenId] تمت المزامنة بنجاح');
-
-        // ✅ إصلاح (2026-06-28): رفع التغييرات للوجهة الثانوية أيضاً
-        // بدون هذا، Secondary لا يُفعّل إلا عبر:
-        //   1. زر المزامنة اليدوي في Dashboard
-        //   2. المؤقت التلقائي (كل 15 دقيقة)
-        // الآن: أي markDataChanged → syncNow → Primary + Secondary
-        await _pushToSecondary();
 
         return true;
       } else {
@@ -195,21 +192,6 @@ class ScreenSyncController {
     dlog(() => '🚪 [$screenId] الخروج من الشاشة...');
     cancelTimer();
     return syncNow();
-  }
-
-  /// ✅ رفع التغييرات للوجهة الثانوية (Secondary Appwrite)
-  ///
-  /// يُستدعى بعد نجاح Primary sync لضمان رفع التغييرات للوجهتين معاً.
-  /// إذا فشل Secondary، لا يُعطل Primary — السجل يبقى في outbox
-  /// حتى تنجح محاولة Secondary التالية (auto-sync timer أو مزامنة يدوية).
-  Future<void> _pushToSecondary() async {
-    try {
-      // ✅ Sync Simplification (2026-08-10): Secondary sync مُعطّل بالكامل.
-      // لا حاجة لرفع للوجهة الثانوية. العودة مباشرة.
-      return;
-    } catch (e) {
-      dlog(() => '⚠️ [$screenId] خطأ غير متوقع: $e');
-    }
   }
 
   Map<String, dynamic> getHealthStatus() {

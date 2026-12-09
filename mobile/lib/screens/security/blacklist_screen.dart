@@ -4,9 +4,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
-import '../../providers/appwrite_providers.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../providers/repository_providers.dart';
-import '../../services/repositories/blacklist_repository.dart';
+import '../../repositories/blacklist_repository.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
 class BlacklistScreen extends ConsumerStatefulWidget {
@@ -419,41 +419,25 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
     );
   }
 
-  /// ✅ إصلاح (مراجعة Delta Sync × Cloudflare بند #1): كانت تستدعي
-  /// `SyncService` القديم (REST/PHP معطّل، منفصل كلياً عن Cloudflare) —
-  /// الآن تُنفّذ دورة مزامنة Cloudflare حقيقية (دفع + سحب) عبر
-  /// `CloudflareSyncManager.sync()`، نفس المدير المستخدم فعلياً في
-  /// باقي هذه الشاشة (حذف عنصر من القائمة السوداء، سطر ~316).
   Future<void> _performSync() async {
     setState(() => _isSyncing = true);
     try {
       final result = await ref
           .read(appwriteSyncManagerProvider)
           .sync(forcePull: true);
-      if (!mounted) {
-        return;
-      }
-      if (result.isSuccess) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تمت المزامنة بنجاح'),
-            backgroundColor: Colors.green,
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.isSuccess
+                ? 'تمت المزامنة بنجاح'
+                : 'فشلت المزامنة: ${result.errorMessage ?? result.status.name}',
           ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'فشلت المزامنة: ${result.errorMessage ?? result.status.name}',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+          backgroundColor: result.isSuccess ? Colors.green : Colors.red,
+        ),
+      );
     } catch (e) {
-      if (!mounted) {
-        return;
-      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('فشلت المزامنة: $e'),
@@ -461,57 +445,53 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
         ),
       );
     } finally {
-      if (mounted) {
-        setState(() => _isSyncing = false);
-      }
+      if (mounted) setState(() => _isSyncing = false);
     }
   }
 
   void _showSearchDialog(BuildContext context) {
     final controller = TextEditingController(text: _filterText);
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('بحث في القائمة السوداء'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'اسم، هوية، هاتف، أو جنسية',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onSubmitted: (value) {
-              setState(() => _filterText = value);
-              Navigator.pop(ctx);
-            },
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('بحث في القائمة السوداء'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'اسم، هوية، هاتف، أو جنسية',
+            prefixIcon: Icon(Icons.search),
           ),
-          actions: [
-            if (_filterText.isNotEmpty)
-              TextButton(
-                onPressed: () {
-                  setState(() => _filterText = '');
-                  Navigator.pop(ctx);
-                },
-                child: const Text('مسح البحث'),
-              ),
+          onSubmitted: (value) {
+            setState(() => _filterText = value);
+            Navigator.pop(ctx);
+          },
+        ),
+        actions: [
+          if (_filterText.isNotEmpty)
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
               onPressed: () {
-                setState(() => _filterText = controller.text);
+                setState(() => _filterText = '');
                 Navigator.pop(ctx);
               },
-              child: const Text('بحث'),
+              child: const Text('مسح البحث'),
             ),
-          ],
-        ),
-      ).then((_) {
-        controller.dispose();
-      }),
-    );
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              setState(() => _filterText = controller.text);
+              Navigator.pop(ctx);
+            },
+            child: const Text('بحث'),
+          ),
+        ],
+      ),
+    ).then((_) {
+      controller.dispose();
+    });
   }
 
   Future<bool?> _showDeleteConfirmDialog(BuildContext context, String name) {
@@ -560,154 +540,152 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
     );
     final formKey = GlobalKey<FormState>();
 
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            isEdit ? 'تعديل بيانات الشخص' : 'إضافة إلى القائمة السوداء',
-          ),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'الاسم الكامل *',
-                      prefixIcon: Icon(Icons.person),
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'مطلوب' : null,
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          isEdit ? 'تعديل بيانات الشخص' : 'إضافة إلى القائمة السوداء',
+        ),
+        content: Form(
+          key: formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم الكامل *',
+                    prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nationalityCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'الجنسية',
-                      prefixIcon: Icon(Icons.flag),
-                      border: OutlineInputBorder(),
-                    ),
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'مطلوب' : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: nationalityCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'الجنسية',
+                    prefixIcon: Icon(Icons.flag),
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: nationalIdCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'رقم الهوية',
-                      prefixIcon: Icon(Icons.badge),
-                      border: OutlineInputBorder(),
-                    ),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: nationalIdCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم الهوية',
+                    prefixIcon: Icon(Icons.badge),
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: phoneCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'رقم الهاتف',
-                      prefixIcon: Icon(Icons.phone),
-                      border: OutlineInputBorder(),
-                    ),
-                    keyboardType: TextInputType.phone,
-                    inputFormatters: const [englishIntegerInputFormatter],
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: phoneCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم الهاتف',
+                    prefixIcon: Icon(Icons.phone),
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: reasonCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'السبب',
-                      prefixIcon: Icon(Icons.warning),
-                      border: OutlineInputBorder(),
-                    ),
+                  keyboardType: TextInputType.phone,
+                  inputFormatters: const [englishIntegerInputFormatter],
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'السبب',
+                    prefixIcon: Icon(Icons.warning),
+                    border: OutlineInputBorder(),
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: notesCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'ملاحظات',
-                      prefixIcon: Icon(Icons.notes),
-                      border: OutlineInputBorder(),
-                      alignLabelWithHint: true,
-                    ),
-                    maxLines: 2,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظات',
+                    prefixIcon: Icon(Icons.notes),
+                    border: OutlineInputBorder(),
+                    alignLabelWithHint: true,
                   ),
-                ],
-              ),
+                  maxLines: 2,
+                ),
+              ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton.icon(
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) {
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
+              if (!formKey.currentState!.validate()) {
+                return;
+              }
+              final navigator = Navigator.of(ctx);
+              try {
+                if (isEdit) {
+                  await repo.updateEntry(
+                    id: entry.id,
+                    name: nameCtrl.text,
+                    nationality: nationalityCtrl.text,
+                    nationalId: nationalIdCtrl.text,
+                    phone: phoneCtrl.text,
+                    reason: reasonCtrl.text,
+                    notes: notesCtrl.text,
+                  );
+                } else {
+                  await repo.addEntry(
+                    name: nameCtrl.text,
+                    nationality: nationalityCtrl.text,
+                    nationalId: nationalIdCtrl.text,
+                    phone: phoneCtrl.text,
+                    reason: reasonCtrl.text,
+                    notes: notesCtrl.text,
+                  );
+                }
+                navigator.pop();
+                if (!mounted) {
                   return;
                 }
-                final navigator = Navigator.of(ctx);
-                try {
-                  if (isEdit) {
-                    await repo.updateEntry(
-                      id: entry.id,
-                      name: nameCtrl.text,
-                      nationality: nationalityCtrl.text,
-                      nationalId: nationalIdCtrl.text,
-                      phone: phoneCtrl.text,
-                      reason: reasonCtrl.text,
-                      notes: notesCtrl.text,
-                    );
-                  } else {
-                    await repo.addEntry(
-                      name: nameCtrl.text,
-                      nationality: nationalityCtrl.text,
-                      nationalId: nationalIdCtrl.text,
-                      phone: phoneCtrl.text,
-                      reason: reasonCtrl.text,
-                      notes: notesCtrl.text,
-                    );
-                  }
-                  navigator.pop();
-                  if (!mounted) {
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isEdit
-                            ? 'تم تعديل: ${nameCtrl.text}'
-                            : 'تمت الإضافة: ${nameCtrl.text}',
-                      ),
-                      backgroundColor: isEdit ? Colors.blue : Colors.green,
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      isEdit
+                          ? 'تم تعديل: ${nameCtrl.text}'
+                          : 'تمت الإضافة: ${nameCtrl.text}',
                     ),
-                  );
-                } catch (e) {
-                  if (!mounted) {
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('خطأ: $e'),
-                      backgroundColor: Colors.red,
-                    ),
-                  );
+                    backgroundColor: isEdit ? Colors.blue : Colors.green,
+                  ),
+                );
+              } catch (e) {
+                if (!mounted) {
+                  return;
                 }
-              },
-              icon: Icon(isEdit ? Icons.save : Icons.person_add),
-              label: Text(isEdit ? 'حفظ التعديلات' : 'إضافة'),
-            ),
-          ],
-        ),
-      ).then((_) {
-        nameCtrl.dispose();
-        nationalityCtrl.dispose();
-        nationalIdCtrl.dispose();
-        phoneCtrl.dispose();
-        reasonCtrl.dispose();
-        notesCtrl.dispose();
-      }),
-    );
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('خطأ: $e'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            },
+            icon: Icon(isEdit ? Icons.save : Icons.person_add),
+            label: Text(isEdit ? 'حفظ التعديلات' : 'إضافة'),
+          ),
+        ],
+      ),
+    ).then((_) {
+      nameCtrl.dispose();
+      nationalityCtrl.dispose();
+      nationalIdCtrl.dispose();
+      phoneCtrl.dispose();
+      reasonCtrl.dispose();
+      notesCtrl.dispose();
+    });
   }
 }
 

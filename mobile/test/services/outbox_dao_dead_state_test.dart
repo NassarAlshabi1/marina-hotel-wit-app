@@ -32,6 +32,7 @@ void main() {
         localUuid: 'test-room-001',
         payload: {'roomNumber': '101'},
         clientTs: DateTime.now().millisecondsSinceEpoch,
+        source: 'local',
       );
 
       // 2) ضعه في dead
@@ -62,6 +63,46 @@ void main() {
       );
     });
 
+    test('عامل قديم لا يعزل حمولة Outbox أحدث', () async {
+      final id = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'room-stale-worker',
+        payload: {'status': 'محجوزة'},
+        clientTs: 100,
+      );
+      final staleClaim = (await outboxDao.takeBatch(
+        1,
+        workerId: 'worker-old',
+      )).single;
+
+      await outboxDao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'room-stale-worker',
+        payload: {'status': 'شاغرة', 'revision': 'new'},
+        clientTs: 101,
+      );
+
+      await outboxDao.setDead(
+        id,
+        'Permanent validation failure from stale payload',
+        1,
+        workerId: staleClaim.processingWorker,
+        processingPayloadVersion: staleClaim.processingPayloadVersion,
+      );
+
+      final current = await (db.select(
+        db.outbox,
+      )..where((row) => row.id.equals(id))).getSingle();
+      expect(current.processingStatus, 'pending');
+      expect(current.payload, contains('revision'));
+      expect(current.payload, contains('new'));
+      expect(current.lastError, isNull);
+      expect(current.attempts, 0);
+      expect(current.payloadVersion, staleClaim.payloadVersion + 1);
+    });
+
     test('P0-2: reviveFromDead يُعيد السجل لحالة pending', () async {
       final id = await outboxDao.merge(
         entity: 'rooms',
@@ -69,6 +110,7 @@ void main() {
         localUuid: 'test-room-002',
         payload: {'roomNumber': '102'},
         clientTs: DateTime.now().millisecondsSinceEpoch,
+        source: 'local',
       );
 
       await outboxDao.setDead(id, 'Test dead', 10);
@@ -111,6 +153,7 @@ void main() {
           localUuid: 'room-pending',
           payload: {},
           clientTs: DateTime.now().millisecondsSinceEpoch,
+          source: 'local',
         );
         final id2 = await outboxDao.merge(
           entity: 'rooms',
@@ -118,6 +161,7 @@ void main() {
           localUuid: 'room-failed',
           payload: {},
           clientTs: DateTime.now().millisecondsSinceEpoch + 1,
+          source: 'local',
         );
         final id3 = await outboxDao.merge(
           entity: 'rooms',
@@ -125,6 +169,7 @@ void main() {
           localUuid: 'room-dead',
           payload: {},
           clientTs: DateTime.now().millisecondsSinceEpoch + 2,
+          source: 'local',
         );
 
         // محاكاة Secondary مُفعّل: ضع delivered_to_secondary=0 يدوياً
@@ -186,6 +231,7 @@ void main() {
           localUuid: 'room-max-attempts',
           payload: {},
           clientTs: DateTime.now().millisecondsSinceEpoch,
+          source: 'local',
         );
 
         // محاكاة Secondary مُفعّل

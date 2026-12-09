@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/appwrite_providers.dart';
+import '../providers/cloudflare_providers.dart';
 import '../services/sync_enums.dart';
 import 'snackbar_helper.dart';
 

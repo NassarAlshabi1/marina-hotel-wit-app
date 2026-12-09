@@ -1,12 +1,12 @@
-import 'hotel_timezone.dart';
 import 'time.dart';
+import 'hotel_timezone.dart';
 
 /// محرك الوقت الفندقي — المصدر الوحيد للحسابات
 ///
 /// **مبدأ التصميم:**
 /// - لا يخزن أي قيمة — يحسب فقط
 /// - كل حسابات الليالي والمبالغ تمر من هنا
-/// - يُستخدم مباشرة من UI عبر BookingComputedStreamService
+/// - يُستهلك من المحرك الموحد (EnhancedBookingCalculationService) وحاسبة الرصيد
 /// - لا يعتمد على أي حقل محسوب في قاعدة البيانات
 ///
 /// **توقيت الفندق وحدّ القطع اليومي في جميع الأجهزة:**
@@ -35,9 +35,9 @@ class HotelTimeEngine {
   /// اليوم الفندقي يبدأ الساعة 14:01 وليس 14:00.
   static const int boundaryMinute = Time.hotelDayBoundaryMinute;
 
-  // ═══════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
   // لحظة الحساب الموحدة (توقيت الفندق)
-  // ═══════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════
 
   /// لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — مهما كانت منطقة
   /// الجهاز الزمنية.
@@ -72,7 +72,8 @@ class HotelTimeEngine {
 
     // إذا كان الوقت الحالي قبل الساعة 14:01
     if (hotelDate.hour < boundaryHour ||
-        (hotelDate.hour == boundaryHour && hotelDate.minute < boundaryMinute)) {
+        (hotelDate.hour == boundaryHour &&
+            hotelDate.minute < boundaryMinute)) {
       // اليوم الفندقي بدأ أمس الساعة 14:01
       hotelDayStart = DateTime(
         hotelDate.year,
@@ -201,9 +202,7 @@ class HotelTimeEngine {
         ? rawDate
         : rawDate.replaceFirst(' ', 'T');
     try {
-      // ✅ (فرع الأداء) ISO بلا منطقة يُفسَّر كتوقيت جدار الفندق
-      // (Asia/Aden) — لا كتوقيت جهاز الاختبار.
-      final parsedDate = HotelTimezone.parseHotelDateTime(normalized);
+      final parsedDate = DateTime.parse(normalized);
       // التاريخ بلا وقت لا يمكن إسناده إلى صباح أو مساء؛ يُعامل كيوم
       // تقويمي محدد عند حد اليوم الفندقي، مثل HotelDayKeyFixService.
       if (rawDate.length == 10) {
@@ -217,7 +216,9 @@ class HotelTimeEngine {
           ),
         );
       }
-      return getHotelDayKey(dateTime: parsedDate);
+      return getHotelDayKey(
+        dateTime: HotelTimezone.parseHotelDateTime(normalized),
+      );
     } catch (_) {
       return null;
     }
@@ -248,22 +249,6 @@ class HotelTimeEngine {
         hotelTime.millisecond,
         hotelTime.microsecond,
       );
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// مفتاح اليوم الفندقي السابق لمفتاح معطى (التسمية D تغطي
-  /// [D 14:01, D+1 14:00:59] — فالسابق لتسمية D هو D−1 حتماً).
-  /// ✅ (2026-09-05) يستخدمه نطاق «إجمالي النوبة» — نوبة تعبر حد
-  /// 14:01 يوزع استلاماتها على مفتاحين، والإجمالي الكامل للنوبة
-  /// يحتاج المفتاحين معاً.
-  static String? previousHotelDayKey(String? hotelDayKey) {
-    if (hotelDayKey == null || hotelDayKey.trim().isEmpty) return null;
-    try {
-      final dt = DateTime.parse(hotelDayKey.trim());
-      final prev = dt.subtract(const Duration(days: 1));
-      return Time.dateToString(prev);
     } catch (_) {
       return null;
     }
@@ -441,7 +426,7 @@ class HotelTimeEngine {
   ///
   /// تُستخدم في:
   /// - Appwrite Delta Sync: حذفها قبل الدفع (push)
-  /// - BookingComputedStreamService: تجاهلها عند القراءة
+  /// - المحرك الموحد عند إعادة الاشتقاق: تجاهلها
   static const bookingComputedFields = <String>{
     'calculatedNights',
     'totalNightsCached',

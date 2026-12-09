@@ -25,19 +25,19 @@ void main() {
     });
 
     test('الوقت بعد 14:01 بفترة يعود لنفس اليوم', () {
-      final dt = DateTime(2025, 6, 15, 20);
+      final dt = DateTime(2025, 6, 15, 20, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2025, 6, 15));
     });
 
     test('الوقت قبل 14:01 يعود لليوم السابق', () {
-      final dt = DateTime(2025, 6, 15, 10);
+      final dt = DateTime(2025, 6, 15, 10, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2025, 6, 14));
     });
 
     test('الوقت بالضبط 14:00 يعود لليوم السابق', () {
-      final dt = DateTime(2025, 6, 15, 14);
+      final dt = DateTime(2025, 6, 15, 14, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2025, 6, 14));
     });
@@ -49,19 +49,19 @@ void main() {
     });
 
     test('الوقت بالضبط 14:01:00 يعود لنفس اليوم', () {
-      final dt = DateTime(2025, 6, 15, 14, 1);
+      final dt = DateTime(2025, 6, 15, 14, 1, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2025, 6, 15));
     });
 
     test('منتصف الليل (00:00) يعود لليوم السابق', () {
-      final dt = DateTime(2025, 6, 15);
+      final dt = DateTime(2025, 6, 15, 0, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2025, 6, 14));
     });
 
     test('بداية سنة جديدة — 1 يناير 00:00 يعود لـ 31 ديسمبر', () {
-      final dt = DateTime(2025);
+      final dt = DateTime(2025, 1, 1, 0, 0);
       final result = HotelTimeEngine.getHotelDay(dt);
       expect(result, DateTime(2024, 12, 31));
     });
@@ -69,7 +69,7 @@ void main() {
     test('بداية سنة جديدة — 1 يناير 14:01 يعود لنفس اليوم', () {
       final dt = DateTime(2025, 1, 1, 14, 1);
       final result = HotelTimeEngine.getHotelDay(dt);
-      expect(result, DateTime(2025));
+      expect(result, DateTime(2025, 1, 1));
     });
   });
 
@@ -79,7 +79,7 @@ void main() {
   group('getHotelDayKey', () {
     test('يعيد نص بصيغة YYYY-MM-DD', () {
       final key = HotelTimeEngine.getHotelDayKey(
-        dateTime: DateTime(2025, 6, 15, 15),
+        dateTime: DateTime(2025, 6, 15, 15, 0),
       );
       expect(key, '2025-06-15');
     });
@@ -89,6 +89,43 @@ void main() {
         dateTime: DateTime(2025, 6, 15, 13, 59),
       );
       expect(key, '2025-06-14');
+    });
+  });
+
+  group('Asia/Aden timezone', () {
+    test('uses the IANA zone and converts UTC to its UTC+03 wall clock', () {
+      expect(HotelTimezone.locationId, 'Asia/Aden');
+      final adenTime = HotelTimezone.fromInstant(
+        DateTime.utc(2025, 6, 15, 11, 1),
+      );
+      expect(adenTime.hour, 14);
+      expect(adenTime.minute, 1);
+      expect(adenTime.timeZoneOffset, const Duration(hours: 3));
+    });
+
+    test(
+      'payment timestamps use Asia/Aden wall time in the existing field',
+      () {
+        expect(
+          Time.paymentIsoFromInstant(DateTime.utc(2025, 6, 15, 11, 1)),
+          '2025-06-15T14:01:00.000',
+        );
+      },
+    );
+
+    test('UTC instants switch hotel day at 14:01 Asia/Aden', () {
+      expect(
+        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T11:00:59.000Z'),
+        '2025-06-14',
+      );
+      expect(
+        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T11:01:00.000Z'),
+        '2025-06-15',
+      );
+      expect(
+        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T14:01:00+03:00'),
+        '2025-06-15',
+      );
     });
   });
 
@@ -125,45 +162,8 @@ void main() {
       final key = HotelTimeEngine.getHotelDayKeyFromIso('not-a-date');
       expect(key.length, 10);
     });
-
-    // ✅ يقابل إصلاح 1b75b4c8 (use Asia/Aden for payment timestamps)
-    test('UTC 11:01 هو 14:01 بتوقيت عدن ويبدأ اليوم الفندقي الجديد', () {
-      expect(
-        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T11:01:00.000Z'),
-        '2025-06-15',
-      );
-      expect(
-        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T11:00:59.000Z'),
-        '2025-06-14',
-      );
-      expect(
-        HotelTimeEngine.getHotelDayKeyFromIso('2025-06-15T14:01:00+03:00'),
-        '2025-06-15',
-      );
-    });
   });
 
-  // ✅ يقابل إصلاح 1b75b4c8 (use Asia/Aden for payment timestamps)
-  group('Asia/Aden timezone', () {
-    test('يستخدم المنطقة IANA ويحوّل UTC إلى توقيتها الجداري UTC+03', () {
-      expect(HotelTimezone.locationId, 'Asia/Aden');
-      final adenTime = HotelTimezone.fromInstant(
-        DateTime.utc(2025, 6, 15, 11, 1),
-      );
-      expect(adenTime.hour, 14);
-      expect(adenTime.minute, 1);
-      expect(adenTime.timeZoneOffset, const Duration(hours: 3));
-    });
-
-    test('طوابع الدفع تستخدم التوقيت الجداري لعدن في الحقل القائم', () {
-      expect(
-        Time.paymentIsoFromInstant(DateTime.utc(2025, 6, 15, 11, 1)),
-        '2025-06-15T14:01:00.000',
-      );
-    });
-  });
-
-  // ✅ يقابل إصلاح d30f005c (hotel-day payment reporting)
   group('paymentBelongsToHotelDay — الدفعات القديمة', () {
     test(
       'قبل 14:01 تُنسب لليوم الفندقي السابق رغم اختلاف التاريخ التقويمي',
@@ -211,6 +211,26 @@ void main() {
       );
     });
 
+    test('UTC 11:01 is 14:01 in Aden and starts the new hotel day', () {
+      expect(
+        HotelTimeEngine.resolvePaymentHotelDayKey(
+          storedHotelDayKey: null,
+          paymentDate: '2025-06-15T11:01:00.000Z',
+        ),
+        '2025-06-15',
+      );
+    });
+
+    test('UTC 11:00:59 remains the previous hotel day in Aden', () {
+      expect(
+        HotelTimeEngine.resolvePaymentHotelDayKey(
+          storedHotelDayKey: null,
+          paymentDate: '2025-06-15T11:00:59.000Z',
+        ),
+        '2025-06-14',
+      );
+    });
+
     test('المفتاح المخزن له الأولوية على timestamp', () {
       expect(
         HotelTimeEngine.paymentBelongsToHotelDay(
@@ -230,26 +250,6 @@ void main() {
           hotelDayKey: '2025-06-15',
         ),
         isFalse,
-      );
-    });
-
-    test('UTC 11:01 هو 14:01 بتوقيت عدن ويبدأ اليوم الفندقي الجديد', () {
-      expect(
-        HotelTimeEngine.resolvePaymentHotelDayKey(
-          storedHotelDayKey: null,
-          paymentDate: '2025-06-15T11:01:00.000Z',
-        ),
-        '2025-06-15',
-      );
-    });
-
-    test('UTC 11:00:59 يبقى ضمن اليوم الفندقي السابق بتوقيت عدن', () {
-      expect(
-        HotelTimeEngine.resolvePaymentHotelDayKey(
-          storedHotelDayKey: null,
-          paymentDate: '2025-06-15T11:00:59.000Z',
-        ),
-        '2025-06-14',
       );
     });
   });
@@ -280,6 +280,7 @@ void main() {
           days: 3,
           roomPrice: 100,
           discount: 10,
+          discountType: 'per_night',
         ),
         270,
       );
@@ -313,6 +314,7 @@ void main() {
           days: 2,
           roomPrice: 30,
           discount: 50,
+          discountType: 'per_night',
         ),
         0,
       );
@@ -459,14 +461,14 @@ void main() {
   group('isAfterCutoff', () {
     test('قبل 14:01 = false', () {
       expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 10)),
+        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 10, 0)),
         isFalse,
       );
     });
 
     test('14:00 بالضبط = false', () {
       expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 14)),
+        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 14, 0)),
         isFalse,
       );
     });
@@ -480,7 +482,7 @@ void main() {
 
     test('بعد 14:01 = true', () {
       expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 20)),
+        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 20, 0)),
         isTrue,
       );
     });
@@ -492,7 +494,7 @@ void main() {
   group('getHotelDayRange', () {
     test('قبل 14:01: البداية أمس 14:01 والنهاية اليوم 14:00:59', () {
       final range = HotelTimeEngine.getHotelDayRange(
-        DateTime(2025, 6, 15, 10),
+        DateTime(2025, 6, 15, 10, 0),
       );
       expect(range['start'], DateTime(2025, 6, 14, 14, 1));
       expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
@@ -500,10 +502,74 @@ void main() {
 
     test('بعد 14:01: البداية اليوم 14:01 والنهاية غداً 14:00:59', () {
       final range = HotelTimeEngine.getHotelDayRange(
-        DateTime(2025, 6, 15, 16),
+        DateTime(2025, 6, 15, 16, 0),
       );
       expect(range['start'], DateTime(2025, 6, 15, 14, 1));
       expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
+    });
+
+    test(
+      'لحظة UTC = 11:01 (14:01 بتوقيت عدن) → نطاق اليوم الفندقي الجديد',
+      () {
+        // ✅ إصلاح الإزاحة الزمنية: كان فحص الساعة يتم على ساعة المدخل الخام،
+        // فجهاز بمنطقة UTC+0 عند 11:01 (أي 14:01 بتوقيت الفندق) كان يحصل
+        // على نطاق اليوم الفندقي السابق خطأً.
+        final utcInstant = DateTime.utc(2025, 6, 15, 11, 1);
+        final range = HotelTimeEngine.getHotelDayRange(utcInstant);
+        expect(range['start'], DateTime(2025, 6, 15, 14, 1));
+        expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
+      },
+    );
+
+    test(
+      'لحظة UTC = 10:59 (13:59 بتوقيت عدن) → نطاق اليوم الفندقي السابق',
+      () {
+        final utcInstant = DateTime.utc(2025, 6, 15, 10, 59);
+        final range = HotelTimeEngine.getHotelDayRange(utcInstant);
+        expect(range['start'], DateTime(2025, 6, 14, 14, 1));
+        expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
+      },
+    );
+
+    test('TZDateTime من HotelTimezone.now() يعطي نطاق اليوم الحالي', () {
+      final now = HotelTimezone.now();
+      final hotelDay = HotelTimeEngine.getHotelDay(now);
+      final range = HotelTimeEngine.getHotelDayRange(now);
+      // النطاق المتوقع محسوم من اليوم الفندقي الحالي — حتمي مهما كانت
+      // منطقة جهاز الاختبار الزمنية.
+      final expectedStart = DateTime(
+        hotelDay.year,
+        hotelDay.month,
+        hotelDay.day,
+        14,
+        1,
+      );
+      final expectedEnd = DateTime(
+        hotelDay.year,
+        hotelDay.month,
+        hotelDay.day + 1,
+        14,
+        0,
+        59,
+        999,
+      );
+      expect(range['start'], expectedStart);
+      expect(range['end'], expectedEnd);
+      // ومفتاح اليوم الفندقي للنطاق مطابق لمفتاح «الآن»
+      expect(
+        HotelTimeEngine.getHotelDayKey(dateTime: range['start']),
+        HotelTimeEngine.getHotelDayKey(dateTime: now),
+      );
+    });
+
+    test('اتساق النطاق مع getHotelDay للبداية والنهاية', () {
+      final range = HotelTimeEngine.getHotelDayRange(
+        DateTime(2025, 6, 15, 20, 0),
+      );
+      final dayOfStart = HotelTimeEngine.getHotelDay(range['start']!);
+      final dayOfEnd = HotelTimeEngine.getHotelDay(range['end']!);
+      expect(dayOfStart, dayOfEnd);
+      expect(dayOfStart, DateTime(2025, 6, 15));
     });
   });
 
@@ -512,8 +578,8 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
   group('calculateDaysWithDiscount', () {
     test('بدون تاريخ بداية خصم = نفس calculateDays', () {
-      final checkIn = DateTime(2025, 6, 10, 15);
-      final checkOut = DateTime(2025, 6, 13, 12);
+      final checkIn = DateTime(2025, 6, 10, 15, 0);
+      final checkOut = DateTime(2025, 6, 13, 12, 0);
       final result = HotelTimeEngine.calculateDaysWithDiscount(
         checkIn: checkIn,
         checkOut: checkOut,
@@ -525,8 +591,8 @@ void main() {
     });
 
     test('تاريخ بداية الخصم بعد الدخول = ليالي أقل', () {
-      final checkIn = DateTime(2025, 6, 10, 15);
-      final checkOut = DateTime(2025, 6, 15, 12);
+      final checkIn = DateTime(2025, 6, 10, 15, 0);
+      final checkOut = DateTime(2025, 6, 15, 12, 0);
       final discountStart = DateTime(2025, 6, 13, 14, 1);
       final result = HotelTimeEngine.calculateDaysWithDiscount(
         checkIn: checkIn,
@@ -537,8 +603,8 @@ void main() {
     });
 
     test('تاريخ بداية الخصم قبل الدخول = نفس calculateDays', () {
-      final checkIn = DateTime(2025, 6, 10, 15);
-      final checkOut = DateTime(2025, 6, 15, 12);
+      final checkIn = DateTime(2025, 6, 10, 15, 0);
+      final checkOut = DateTime(2025, 6, 15, 12, 0);
       final discountStart = DateTime(2025, 6, 5, 14, 1);
       final result = HotelTimeEngine.calculateDaysWithDiscount(
         checkIn: checkIn,
@@ -552,8 +618,8 @@ void main() {
     });
 
     test('تاريخ بداية الخصم بعد الخروج = 0', () {
-      final checkIn = DateTime(2025, 6, 10, 15);
-      final checkOut = DateTime(2025, 6, 12, 12);
+      final checkIn = DateTime(2025, 6, 10, 15, 0);
+      final checkOut = DateTime(2025, 6, 12, 12, 0);
       final discountStart = DateTime(2025, 6, 20, 14, 1);
       final result = HotelTimeEngine.calculateDaysWithDiscount(
         checkIn: checkIn,

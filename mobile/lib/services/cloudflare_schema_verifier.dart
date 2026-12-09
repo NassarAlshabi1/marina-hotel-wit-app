@@ -1,8 +1,7 @@
+import 'package:appwrite/appwrite.dart';
 import 'package:flutter/foundation.dart';
-
-import '../utils/debug_log.dart';
-import 'cloudflare_config_manager.dart';
-import 'cloudflare_sdk_compat.dart';
+import 'cloudflare_legacy_config_manager.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// سكريبت للتحقق من مطابقة جداول Appwrite Cloud
 ///
@@ -12,9 +11,9 @@ import 'cloudflare_sdk_compat.dart';
 ///
 /// الاستخدام:
 /// ```dart
-/// await verifyCloudflareSchema();
+/// await verifyAppwriteSchema();
 /// ```
-class CloudflareSchemaVerifier {
+class AppwriteSchemaVerifier {
   /// ✅ موصّل قراءة عام (للاختبارات والأدوات) — خريطة المخطط المطلوب.
   /// لا تُعدِّل الخريطة المُعادة (unmodifiable wrapper).
   static Map<String, dynamic> get requiredCollections =>
@@ -377,7 +376,7 @@ class CloudflareSchemaVerifier {
         },
         {'key': 'employeeId', 'type': 'integer', 'required': true},
         // ✅ D1-path audit fix (2026-10-04) — الفجوة F4: محاذاة المواصفات
-        // مع collectionSchema (appwrite_sync_utils.dart) ومخطط السحابة
+        // مع collectionSchema (cloudflare_sync_utils.dart) ومخطط السحابة
         // الفعلي (unified_appwrite_setup.js 2026-09-19): حقول الربط عبر
         // UUID مطلوبة لرفع Phase 0 — غيابها هنا يعني أن التحقق لا يكشف
         // غيابها على السحابة، وسكربت الإنشاء لجهاز جديد ينشئ المجموعة
@@ -776,18 +775,16 @@ class CloudflareSchemaVerifier {
   static Future<Map<String, dynamic>> verifySchema() async {
     dlog('🔍 بدء التحقق من مطابقة جداول Appwrite Cloud...\n');
 
-    final endpoint = CloudflareConfigManager.endpoint;
-    final projectId = CloudflareConfigManager.projectId;
-    final apiKey = CloudflareConfigManager.apiKey;
+    final endpoint = AppwriteConfigManager.endpoint;
+    final projectId = AppwriteConfigManager.projectId;
+    final apiKey = AppwriteConfigManager.apiKey;
 
-    final client = CloudflareClient()
-        .setEndpoint(endpoint)
-        .setProject(projectId);
+    final client = Client().setEndpoint(endpoint).setProject(projectId);
     if (apiKey.isNotEmpty) {
-      client.addHeader('X-Cloudflare-Key', apiKey);
+      client.addHeader('X-Appwrite-Key', apiKey);
     }
 
-    final databases = CloudflareDatabases(client);
+    final databases = Databases(client);
     final results = <String, dynamic>{
       'collections': <String, dynamic>{},
       'missing': <Map<String, dynamic>>[],
@@ -809,22 +806,21 @@ class CloudflareSchemaVerifier {
       try {
         // ignore: deprecated_member_use
         final response = await databases.listDocuments(
-          databaseId: CloudflareConfigManager.databaseId,
+          databaseId: AppwriteConfigManager.databaseId,
           collectionId: collectionId,
           // التحقق يستهلك response.total فقط (عدد المطابقات على الخادم،
           // لا يتأثر بـ limit) — select($id)+limit(1) تقلّص الحمولة من
           // 25 صفاً كاملاً لكل كولكشن إلى صف واحد بمعرّفه فقط.
           queries: [
-            CloudflareQuery.select([r'$id']),
-            CloudflareQuery.limit(1),
+            Query.select([r'$id']),
+            Query.limit(1),
           ],
         );
 
         foundCollections++;
         dlog(() => '   ✅ موجود: ${schema['name']}');
 
-        final foundMap = results['collections'] as Map<String, dynamic>;
-        foundMap[collectionId] = {
+        results['collections'][collectionId] = {
           'found': true,
           'name': schema['name'],
           'total_documents': response.total,
@@ -834,9 +830,8 @@ class CloudflareSchemaVerifier {
       } catch (e) {
         missingCollections++;
         dlog(() => '   ❌ غير موجود: $collectionId');
-        (results['missing'] as List).add(collectionId);
-        final missingMap = results['collections'] as Map<String, dynamic>;
-        missingMap[collectionId] = {
+        results['missing'].add(collectionId);
+        results['collections'][collectionId] = {
           'found': false,
           'error': e.toString(),
         };
@@ -859,8 +854,7 @@ class CloudflareSchemaVerifier {
     dlog(() => 'إجمالي الجداول المطلوبة: $totalCollections');
     dlog(() => '✅ موجود: $foundCollections');
     dlog(() => '❌ ناقص: $missingCollections');
-    final summaryMap = results['summary'] as Map<String, dynamic>;
-    dlog(() => '📈 نسبة الاكتمال: ${summaryMap['percentage']}%');
+    dlog(() => '📈 نسبة الاكتمال: ${results['summary']['percentage']}%');
     dlog('═══════════════════════════════════════\n');
 
     if (missingCollections > 0) {
@@ -869,7 +863,7 @@ class CloudflareSchemaVerifier {
         dlog(() => '   - $missing');
       }
       dlog('\n💡 يرجى إنشاء الجداول الناقصة في Appwrite Console');
-      dlog('   راجع: mobile/APPWRITE_SCHEMA_VERIFICATION.md\n');
+      dlog('   راجع: mobile/CLOUDFLARE_SCHEMA_VERIFICATION.md\n');
     } else {
       dlog('🎉 جميع الجداول موجودة! التطابق كامل.\n');
     }
@@ -886,7 +880,7 @@ class CloudflareSchemaVerifier {
 
     dlog(() => '# إنشاء Collection: $collectionId');
     debugPrint(r'appwrite databases createCollection \');
-    debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
+    debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
     debugPrint('  --collectionId $collectionId \\');
     debugPrint('  --name "${schema['name']}"');
     debugPrint('');
@@ -899,34 +893,33 @@ class CloudflareSchemaVerifier {
     ];
 
     for (final attr in allAttributes) {
-      final attrMap = attr as Map<String, dynamic>;
-      final key = attrMap['key'];
-      final type = attrMap['type'];
-      final required = attrMap['required'] == true ? 'true' : 'false';
+      final key = attr['key'];
+      final type = attr['type'];
+      final required = attr['required'] == true ? 'true' : 'false';
 
       if (type == 'string') {
-        final size = attrMap['size'] ?? 255;
+        final size = attr['size'] ?? 255;
         debugPrint(r'appwrite databases createStringAttribute \');
-        debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
+        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
         debugPrint('  --collectionId $collectionId \\');
         debugPrint('  --key $key \\');
         debugPrint('  --size $size \\');
         debugPrint('  --required $required');
       } else if (type == 'integer') {
         debugPrint(r'appwrite databases createIntegerAttribute \');
-        debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
+        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
         debugPrint('  --collectionId $collectionId \\');
         debugPrint('  --key $key \\');
         debugPrint('  --required $required');
       } else if (type == 'double') {
         debugPrint(r'appwrite databases createFloatAttribute \');
-        debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
+        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
         debugPrint('  --collectionId $collectionId \\');
         debugPrint('  --key $key \\');
         debugPrint('  --required $required');
       } else if (type == 'boolean') {
         debugPrint(r'appwrite databases createBooleanAttribute \');
-        debugPrint('  --databaseId ${CloudflareConfigManager.databaseId} \\');
+        debugPrint('  --databaseId ${AppwriteConfigManager.databaseId} \\');
         debugPrint('  --collectionId $collectionId \\');
         debugPrint('  --key $key \\');
         debugPrint('  --required $required');
@@ -940,12 +933,12 @@ class CloudflareSchemaVerifier {
 ///
 /// ```dart
 /// void main() async {
-///   final results = await CloudflareSchemaVerifier.verifySchema();
+///   final results = await AppwriteSchemaVerifier.verifySchema();
 ///
 ///   // طباعة سكريبت لإنشاء collection ناقص
 ///   if (results['missing'].isNotEmpty) {
 ///     for (final collectionId in results['missing']) {
-///       CloudflareSchemaVerifier.printCreateCollectionScript(collectionId);
+///       AppwriteSchemaVerifier.printCreateCollectionScript(collectionId);
 ///     }
 ///   }
 /// }

@@ -5,13 +5,13 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:uuid/uuid.dart';
 
-import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'local_db.dart';
+import '../repositories/payments_repository.dart';
 import 'price_adjustment_service.dart';
-import 'repositories/payments_repository.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 // ═══════════════════════════════════════════════════════════════
 //  أوامر AI
@@ -1970,7 +1970,9 @@ class GeminiService {
             amount: amount,
             paymentDate: now.toIso8601String(),
             paymentMethod: 'cash',
-            revenueType: 'room_rent',
+            // 'room' — التصنيف الفعلي المعتمد في نظام المحاسبة
+            // (room_rent كان يُنشئ دفعة لا يتعرف عليها محرك الرصيد).
+            revenueType: 'room',
             bookingLocalId: activeBooking.id,
             roomNumber: roomNumber,
             notes: notes,
@@ -2453,7 +2455,7 @@ class GeminiService {
   - مجمد (frozen) — مجمد مؤقتاً
 
 ▸ طرق الدفع: نقدي (cash), تحويل بنكي (transfer), بطاقة (card), أخرى (other)
-▸ أنواع الإيرادات: إيجار غرفة (room_rent), خدمات إضافية (extra_services), غرامات (penalty), أخرى (other)
+▸ أنواع الإيرادات: غرفة (room), خدمات إضافية (service), عربون (deposit), أخرى (other) — استخدم هذه القيم حرفياً؛ أي قيمة أخرى (مثل room_rent) لا يتعرف عليها نظام المحاسبة
 ▸ أنواع الغرف: single, double, triple, suite, family
 
 ═══ قدراتك التحليلية ═══

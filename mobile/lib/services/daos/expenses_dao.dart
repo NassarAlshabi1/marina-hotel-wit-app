@@ -8,7 +8,7 @@ import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
@@ -127,9 +127,8 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       q.where(
         (t) =>
             (t.hotelDayKey.isNotNull() &
-                t.hotelDayKey.equals('').not() &
                 t.hotelDayKey.isBiggerOrEqualValue(fromHotelDay)) |
-            ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
+            (t.hotelDayKey.isNull() &
                 t.date.isBiggerOrEqualValue(fromHotelDay)),
       );
     }
@@ -138,9 +137,8 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       q.where(
         (t) =>
             (t.hotelDayKey.isNotNull() &
-                t.hotelDayKey.equals('').not() &
                 t.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
-            ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
+            (t.hotelDayKey.isNull() &
                 (endRange == null
                     ? t.date.isSmallerOrEqualValue(toHotelDay)
                     : t.date.isSmallerThanValue(endRange.endExclusive))),
@@ -167,6 +165,8 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.description.like(s) | t.expenseType.like(s));
     }
     // ✅ استبعاد السلفة — تسبب تكرار بيانات لأن مبالغها تظهر أيضاً كأقساط خصم
+    // ملاحظة (2026-11-04): «تسديد سلفة» يبقى ظاهراً في القائمة مثل الخصوم —
+    // التقارير النقدية تستثنيه عبر SalaryExpenseClassifier (ليس خرجاً نقدياً).
     if (excludeAdvance) {
       q.where((t) => t.expenseType.equals('سلفة').not());
     }

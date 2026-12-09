@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../utils/debug_log.dart';
 import 'adapters/id_resolver.dart';
-import 'appwrite_cache_manager.dart';
-import 'appwrite_logger.dart';
-import 'appwrite_sync_utils.dart';
+import 'cloudflare_cache_manager.dart';
+import 'cloudflare_logger.dart';
+import 'cloudflare_sync_utils.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_config_manager.dart';
 import 'cloudflare_error_handler.dart';

@@ -2,22 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../providers/appwrite_providers.dart' as ap;
-import '../../services/cloudflare_app_config.dart';
-import '../../services/cloudflare_config_manager.dart';
+import '../../providers/cloudflare_providers.dart' as ap;
+import '../../services/cloudflare_legacy_config.dart';
+import '../../services/cloudflare_legacy_config_manager.dart';
 import '../../services/cloudflare_messaging_service.dart';
 import '../../utils/snackbar_helper.dart';
 
-class CloudflareConnectionSettingsScreen extends ConsumerStatefulWidget {
-  const CloudflareConnectionSettingsScreen({super.key});
+class AppwriteConnectionSettingsScreen extends ConsumerStatefulWidget {
+  const AppwriteConnectionSettingsScreen({super.key});
 
   @override
-  ConsumerState<CloudflareConnectionSettingsScreen> createState() =>
+  ConsumerState<AppwriteConnectionSettingsScreen> createState() =>
       _AppwriteConnectionSettingsScreenState();
 }
 
 class _AppwriteConnectionSettingsScreenState
-    extends ConsumerState<CloudflareConnectionSettingsScreen> {
+    extends ConsumerState<AppwriteConnectionSettingsScreen> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _endpointController;
   late TextEditingController _projectIdController;
@@ -32,16 +32,16 @@ class _AppwriteConnectionSettingsScreenState
   void initState() {
     super.initState();
     _endpointController = TextEditingController(
-      text: CloudflareConfigManager.endpoint,
+      text: AppwriteConfigManager.endpoint,
     );
     _projectIdController = TextEditingController(
-      text: CloudflareConfigManager.projectId,
+      text: AppwriteConfigManager.projectId,
     );
     _databaseIdController = TextEditingController(
-      text: CloudflareConfigManager.databaseId,
+      text: AppwriteConfigManager.databaseId,
     );
     _apiKeyController = TextEditingController(
-      text: CloudflareConfigManager.apiKey,
+      text: AppwriteConfigManager.apiKey,
     );
 
     _endpointController.addListener(_onChanged);
@@ -52,10 +52,10 @@ class _AppwriteConnectionSettingsScreenState
 
   void _onChanged() {
     final hasChanges =
-        _endpointController.text != CloudflareConfigManager.endpoint ||
-        _projectIdController.text != CloudflareConfigManager.projectId ||
-        _databaseIdController.text != CloudflareConfigManager.databaseId ||
-        _apiKeyController.text != CloudflareConfigManager.apiKey;
+        _endpointController.text != AppwriteConfigManager.endpoint ||
+        _projectIdController.text != AppwriteConfigManager.projectId ||
+        _databaseIdController.text != AppwriteConfigManager.databaseId ||
+        _apiKeyController.text != AppwriteConfigManager.apiKey;
 
     if (hasChanges != _hasChanges) {
       setState(() => _hasChanges = hasChanges);
@@ -79,7 +79,7 @@ class _AppwriteConnectionSettingsScreenState
     setState(() => _isSaving = true);
 
     try {
-      await CloudflareConfigManager.saveConfig(
+      await AppwriteConfigManager.saveConfig(
         endpoint: _endpointController.text.trim(),
         projectId: _projectIdController.text.trim(),
         databaseId: _databaseIdController.text.trim(),
@@ -120,7 +120,7 @@ class _AppwriteConnectionSettingsScreenState
   /// 4. فحص الاتصال فوراً بالقيم الجديدة وتحديث مؤشر الحالة
   Future<void> _applyConnectionSettings() async {
     await ref.read(ap.appwriteServiceProvider).reconfigure();
-    CloudflareMessagingService().reconfigure();
+    AppwriteMessagingService().reconfigure();
     ref.invalidate(ap.projectInfoProvider);
     await ref.read(ap.connectionStatusProvider.notifier).checkConnection();
   }
@@ -151,7 +151,7 @@ class _AppwriteConnectionSettingsScreenState
       return;
     }
 
-    await CloudflareConfigManager.resetToDefaults();
+    await AppwriteConfigManager.resetToDefaults();
 
     // ✅ تطبيق فوري للإعدادات الافتراضية (نفس مسار الحفظ)
     await _applyConnectionSettings();
@@ -160,11 +160,11 @@ class _AppwriteConnectionSettingsScreenState
       return;
     }
     setState(() {
-      _endpointController.text = CloudflareAppConfig.endpoint;
-      _projectIdController.text = CloudflareAppConfig.projectId;
-      _databaseIdController.text = CloudflareAppConfig.databaseId;
+      _endpointController.text = AppwriteConfig.endpoint;
+      _projectIdController.text = AppwriteConfig.projectId;
+      _databaseIdController.text = AppwriteConfig.databaseId;
       // ✅ استعادة المفتاح الافتراضي المُدمج، لا مسحه
-      _apiKeyController.text = CloudflareAppConfig.defaultApiKey;
+      _apiKeyController.text = AppwriteConfig.defaultApiKey;
       _hasChanges = false;
     });
 
@@ -209,6 +209,7 @@ class _AppwriteConnectionSettingsScreenState
                 : 'فشل اختبار الاتصال${error == null ? '' : ': $error'}',
           ),
           backgroundColor: success ? Colors.green : Colors.red,
+          duration: const Duration(seconds: 4),
         ),
       );
     } catch (e) {
@@ -356,7 +357,7 @@ class _AppwriteConnectionSettingsScreenState
   }
 
   Widget _buildCurrentConfigCard() {
-    final isCustom = CloudflareConfigManager.isUsingCustomConfig;
+    final isCustom = AppwriteConfigManager.isUsingCustomConfig;
 
     return Card(
       color: isCustom ? Colors.orange.shade50 : Colors.green.shade50,
@@ -385,12 +386,12 @@ class _AppwriteConnectionSettingsScreenState
               ],
             ),
             const SizedBox(height: 12),
-            _buildConfigRow('Endpoint', CloudflareConfigManager.endpoint),
-            _buildConfigRow('Project ID', CloudflareConfigManager.projectId),
-            _buildConfigRow('Database ID', CloudflareConfigManager.databaseId),
+            _buildConfigRow('Endpoint', AppwriteConfigManager.endpoint),
+            _buildConfigRow('Project ID', AppwriteConfigManager.projectId),
+            _buildConfigRow('Database ID', AppwriteConfigManager.databaseId),
             _buildConfigRow(
               'API Key',
-              _maskApiKey(CloudflareConfigManager.apiKey),
+              _maskApiKey(AppwriteConfigManager.apiKey),
             ),
           ],
         ),

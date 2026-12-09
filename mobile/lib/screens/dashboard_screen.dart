@@ -3,34 +3,27 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../providers/appwrite_providers.dart';
 import '../providers/auth_provider.dart';
 import '../providers/core_providers.dart';
 import '../providers/repository_providers.dart';
 import '../providers/room_payment_status_provider.dart';
 import '../services/analytics_service.dart';
-import '../services/cloudflare_sync_manager.dart' show SyncResult;
 import '../services/local_db.dart';
-import '../services/repositories/payments_repository.dart';
-import '../services/sync/sync_gate.dart';
-import '../services/sync_constants.dart';
-import '../utils/debug_log.dart';
-import '../utils/hotel_time_engine.dart';
-import '../utils/hotel_timezone.dart';
-import '../utils/loading_snackbar.dart';
+import '../repositories/payments_repository.dart';
+import '../utils/responsive.dart';
 import '../utils/performance_config.dart';
 import '../utils/performance_monitor.dart';
-import '../utils/responsive.dart';
+import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
 import '../utils/status_utils.dart';
 import '../widgets/dashboard_conflicts_badge.dart';
 import '../widgets/dashboard_sync_button.dart';
-import '../widgets/sync/sync_indicator.dart';
 import 'bookings/booking_edit.dart';
-import 'finance/finance_screen.dart';
 import 'payments/booking_payment_screen.dart';
 import 'reports/expenses_report_screen.dart';
+import 'finance/finance_screen.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 const List<String> _dashboardRoomNumbers = [
   '101',
@@ -63,23 +56,6 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
-  /// ✅ (2026-09-15) ربط بطاقة «استلامات المستخدمين الآخرين بحسب
-  /// اليوم الفندقي» بالمزوّد السحابي عبر outbox الرفع التلقائي:
-  /// - الجهاز المُستلِم: أي دفعة → outbox → رفع تلقائي فوري (~3 ثوانٍ
-  ///   عبر AutoOutboxSyncWatcher) → D1 → بثّ change للجميع
-  /// - جهاز المدير/المشرف: حدث change يشغّل دلتا-سحباً عبر WebSocket
-  ///   فيتحدّث إجمالي المستخدم تلقائياً 500→1000 وهكذا لبقية المستخدمين
-  /// - السحب التلقائي (عند فتح الشاشة + شبكة أمان كل ساعة — طلب
-  ///   المستخدم الحرفي: «السحب الدوري كل ساعة») يعبر المسار المتين
-  ///   sync(push:false, forcePull:true) نفس عقد زر «سحب التغييرات».
-  ///   ✅ إصلاح (2026-09-14): المسار السابق deltaOnly كان يُتخطى صامتاً
-  ///   عند أي مزامنة جارية أو قبل اكتمال الـ bootstrap أو مع تبريد
-  ///   الدخول الكسول — لهذا كان «السحب عند فتح التطبيق لا يعمل» ولا
-  ///   يصل التحديث إلا بأحداث WS على مستوى السجلات أو من الزر.
-  /// صامت تماماً: لا SnackBar ولا مؤشر — البطاقة تُحدّث نفسها بالبث.
-  Timer? _dashboardCloudRefreshTimer;
-  static const Duration _dashboardCloudRefreshInterval = Duration(hours: 1);
-
   @override
   void initState() {
     super.initState();
@@ -90,215 +66,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         screenClass: 'DashboardScreen',
       ),
     );
-    // ✅ (2026-09-01) سحب ذكي عند فتح الشاشة — بنفس طريقة الفرع
-    // refactor/performance-fixes-v2: فحص ساعة + SyncGate + إشعار تحميل.
-    // التكييف مع معمارية هذا الفرع: deltaOnly:true — فتح الشاشة لا يبدأ
-    // Full Sync أبداً (Bootstrap الصريح فقط)؛ الدلتا تكفي لتحديث قسم
-    // "استلامات المستخدمين" وأقسام اليوم الفندقي بأحدث بيانات الخادم.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_autoPullFromAppwrite());
-    });
-    // ✅ (2026-09-14) شبكة أمان سحابية كل ساعة طوال عرض الشاشة
-    // (الفورية عبر outbox/WS — التفاصيل في [_dashboardCloudRefreshTimer])
-    _dashboardCloudRefreshTimer = Timer.periodic(
-      _dashboardCloudRefreshInterval,
-      (_) => unawaited(_dashboardCloudRefreshTick()),
-    );
-  }
-
-  @override
-  void dispose() {
-    _dashboardCloudRefreshTimer?.cancel();
-    super.dispose();
-  }
-
-  /// ✅ (2026-09-01) سحب ذكي عند فتح الشاشة — بنفس طريقة الفرع
-  /// refactor/performance-fixes-v2 (SyncGate + فحص ساعة + إشعار تحميل)
-  /// مع تكييف المعمارية: deltaOnly فقط — لا Full Sync من الشاشة أبداً.
-  Future<void> _autoPullFromAppwrite() async {
-    // ✅ SyncGate: إذا كانت مزامنة يدوية/مؤقت/realtime يعمل — يُلغى بصمت
-    // دون منافسة على الموارد (نفس نمط DashboardSyncButton).
-    final executed = await SyncGate.instance.runGuardedVoid(
-      operation: 'auto_pull',
-      source: 'auto_open',
-      task: _autoPullFromAppwriteInner,
-    );
-    if (!executed) {
-      dlog(
-        () =>
-            'ℹ️ [AutoPull] skipped — SyncGate busy with '
-            '${SyncGate.instance.state.operation} from '
-            '${SyncGate.instance.state.source}',
-      );
-    }
-  }
-
-  Future<void> _autoPullFromAppwriteInner() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final appwriteEnabled = prefs.getBool('sync_enabled') ?? true;
-
-      if (!appwriteEnabled) {
-        return;
-      }
-
-      // ─── فحص ذكي: هل مرت ساعة منذ آخر سحب عند الفتح؟ ───
-      // نفس مفتاح فحص إقلاع التطبيق (lastAppOpenPullKey) — مصدر واحد للحقيقة.
-      final lastPullEpochMs = prefs.getInt(SyncConstants.lastAppOpenPullKey);
-      if (lastPullEpochMs != null) {
-        final lastPull = DateTime.fromMillisecondsSinceEpoch(lastPullEpochMs);
-        final elapsed = DateTime.now().difference(lastPull);
-        if (elapsed < SyncConstants.appOpenSyncInterval) {
-          return;
-        }
-      }
-
-      // التأكد من الاتصال
-      await ref.read(connectionStatusProvider.notifier).checkConnection();
-      final isConnected = ref.read(connectionStatusProvider).isConnected;
-      if (!isConnected) {
-        return;
-      }
-
-      // ✅ إشعار تحميل قابل للإغلاق برمجياً
-      LoadingSnackBar? loading;
-      if (mounted) {
-        loading = LoadingSnackBar.show(
-          context,
-          message: '📥 جاري سحب البيانات...',
-        );
-      }
-
-      // ✅ (2026-09-14) المسار المتين [_runRobustSilentPull] بدل
-      // deltaOnly الذي كان يُتخطى صامتاً. المفتاح يُكتب عند النجاح
-      // الفعلي فقط حتى لا يُعطّل سحب فاشل سحبات الساعة التالية
-      // (سبب «لا يسحب عند فتح التطبيق» المؤكد).
-      final result = await _runRobustSilentPull();
-      final pulledCount = result?.recordsPulled ?? 0;
-      final pullSucceeded = result?.isSuccess ?? false;
-
-      // ✅ إغلاق إشعار التحميل فور انتهاء السحب
-      if (mounted) {
-        loading?.close();
-      }
-
-      // ─── تسجيل وقت السحب عند النجاح الفعلي فقط ───
-      if (pullSucceeded) {
-        await prefs.setInt(
-          SyncConstants.lastAppOpenPullKey,
-          DateTime.now().millisecondsSinceEpoch,
-        );
-      }
-
-      if (mounted && pullSucceeded && pulledCount > 0) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.cloud_download, color: Colors.white),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    '✅ تم سحب $pulledCount سجل جديد من Cloudflare تلقائياً',
-                    style: const TextStyle(fontFamily: 'Tajawal'),
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: Colors.green.shade600,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-        );
-      } else {
-        // إشعار صامت بأن البيانات محدثة
-        dlog('✅ البيانات محدثة — لا توجد سجلات جديدة');
-      }
-    } catch (e) {
-      dlog(() => '❌ فشل السحب التلقائي عند الفتح: $e');
-    }
-  }
-
-  /// ✅ (2026-09-14) السحب الأمني الساعي — شروط التنفيذ:
-  /// 1. الشاشة معروضة (mounted) والتطبيق في المقدمة (resumed)
-  /// 2. بوّابة المزامنة حرة (لا مزامنة يدوي/مؤقت/realtime جارية)
-  /// السحب نفسه عبر المسار المتين [_runRobustSilentPull] (كان deltaOnly
-  /// يتخطى صامتاً عند أي مزامنة جارية فيبطل الشبك الأمني عملياً)،
-  /// والرفع لا يحتاجه هنا لأنه مغطى فورياً عبر AutoOutboxSyncWatcher.
-  Future<void> _dashboardCloudRefreshTick() async {
-    if (!mounted) return;
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-      return;
-    }
-    final executed = await SyncGate.instance.runGuardedVoid(
-      operation: 'auto_pull',
-      source: 'dashboard_periodic',
-      task: _dashboardDeltaPull,
-    );
-    if (!executed) {
-      dlog(
-        () =>
-            'ℹ️ [DashboardHourlyPull] skipped — SyncGate busy with '
-            '${SyncGate.instance.state.operation} from '
-            '${SyncGate.instance.state.source}',
-      );
-    }
-  }
-
-  /// السحب الصامت الساعي — يكتب جداول المزامنة (payments ضمنها)
-  /// في القاعدة المحلية، وبثّ Drift يُحدّث بطاقة الاستلامات تلقائياً.
-  Future<void> _dashboardDeltaPull() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool('sync_enabled') ?? true)) {
-        return;
-      }
-      final result = await _runRobustSilentPull();
-      dlog(() {
-        final outcome = result == null
-            ? 'أُجهض (خلفية/إغلاق)'
-            : result.isSuccess
-            ? 'اكتمل (${result.recordsPulled} سجلاً)'
-            : 'فشل: ${result.errorMessage}';
-        return '✅ [DashboardHourlyPull] دورة السحب الساعي: $outcome';
-      });
-    } catch (e) {
-      dlog(() => '❌ [DashboardHourlyPull] فشل السحب الساعي: $e');
-    }
-  }
-
-  /// ✅ (2026-09-14) سحب سحابي متين صامت — المسار الرئيسي
-  /// sync(push:false, deltaOnly:true, forcePull:true): عقد زر «سحب التغييرات»
-  /// دون الرفع (الرفع مغطى فورياً عبر AutoOutboxSyncWatcher ~3 ثوانٍ):
-  /// - forcePull يتجاوز تبريد الدخول الكسول (60 ثانية) فيعمل حتى لو
-  ///   فشل تسجيل دخول الإقلاع قبل لحظات (كان deltaOnly يفشل هنا).
-  /// - إذا لم تكتمل الـ bootstrap بعد يُرجع تخطياً واضحاً؛ Full Sync
-  ///   الأول محصور في مسار «المتابعة بدون مزامنة».
-  /// - إعادة محاولة محدودة (3 محاولات بفاصل 10 ثوانٍ) تعالج سباق
-  ///   «مزامنة قائمة» عند الفتح (سحب الإقلاع في main.dart) والفشل
-  ///   العابر — بدل التخلي الفوري عن الدورة حتى الساعة التالية.
-  /// يُرجع آخر [SyncResult] أو null إذا أُجهض الانتظار (إغلاق/خلفية).
-  Future<SyncResult?> _runRobustSilentPull() async {
-    final syncManager = ref.read(appwriteSyncManagerProvider);
-    SyncResult? last;
-    for (int attempt = 1; attempt <= 3; attempt++) {
-      last = await syncManager.sync(
-        push: false,
-        deltaOnly: true,
-        forcePull: true,
-      );
-      if (last.isSuccess) return last;
-      if (attempt == 3) return last;
-      await Future<void>.delayed(const Duration(seconds: 10));
-      if (!mounted) return null;
-      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
-        return null;
-      }
-    }
-    return last;
+    // 🚫 قرار المالك (2026-11-26): لا سحب تلقائي من Appwrite عند فتح
+    // الشاشة — التنقل بين الشاشات لا يشغّل أي Pull (حُذف
+    // _autoPullFromAppwrite). السحب يبقى متاحاً من: زر المزامنة في
+    // الشاشة، سحب إقلاع التطبيق (ساعة واحدة)، العودة من الخلفية،
+    // وrealtime/FCM — لم يُمسّ أي من هذه المسارات.
   }
 
   @override
@@ -316,11 +88,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               _buildStatisticsCards(),
               const SizedBox(height: 20),
               _buildRoomsSection(),
-              // ملاحظة: 24 = مجموع الفراغين (12+12) المحيطين ببطاقة
-              // «إجمالي استلاماتي» سابقاً، قبل إزالتها بالكامل هنا —
-              // نفس الفراغ البصري المرئي للمستخدم دون تغيير.
-              const SizedBox(height: 24),
-              _buildOtherUsersHotelDayReceipts(),
+              const SizedBox(height: 12),
+              _buildEmployeeShiftPayments(),
             ],
           ),
         ),
@@ -333,32 +102,30 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final versionLabel = versionAsync.valueOrNull ?? '...';
     return Row(
       children: [
-        // ✅ (2026-09-17) طلب المستخدم: أيقونة أصغر وأخف — حاوية مضغوطة.
         Container(
-          padding: const EdgeInsets.all(5),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [Colors.blue.shade600, Colors.blue.shade400],
             ),
-            borderRadius: BorderRadius.circular(9),
+            borderRadius: BorderRadius.circular(12),
           ),
-          child: const Icon(Icons.hotel, color: Colors.white, size: 14),
+          child: const Icon(Icons.hotel, color: Colors.white, size: 18),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
                 'فندق مارينا',
-                style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               Row(
                 children: [
-                  // ✅ (2026-09-17) طلب المستخدم: خط «لوحة التحكم» أصغر وأخفت.
                   const Text(
                     'لوحة التحكم',
-                    style: TextStyle(fontSize: 10, color: Colors.grey),
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   const SizedBox(width: 6),
                   // ✅ رقم إصدار APK — يُقرأ ديناميكياً من package_info_plus.
@@ -394,12 +161,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         ),
         const DashboardConflictsBadge(),
         const SizedBox(width: 8),
-        // ✅ (2026-09-10) مؤشر المزامنة الحيّ — يستمع إلى
-        // CloudflareSyncManager.syncStatusStream (كان فارغاً إلى الأبد
-        // لأنه استمع لـ SyncOrchestrator غير المهيّأ) — نقرة تفتح شاشة
-        // تسجيل الدخول إلى Cloudflare.
-        const SyncIndicator(),
-        const SizedBox(width: 4),
         const DashboardSyncButton(),
       ],
     );
@@ -685,8 +446,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  /// بطاقة «آخر استلام من الغرف» — أحدث دفعة فعلية مسجلة ضمن اليوم
-  /// الفندقي الجاري، مع وقتها بتوقيت الفندق (Asia/Aden).
   Widget _buildLatestRoomReceiptCard() {
     return Consumer(
       builder: (context, ref, _) {
@@ -975,50 +734,46 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _showRoomOptionsDialog(BuildContext context, Room room) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Row(
-            children: [
-              Icon(Icons.settings, color: Colors.blue.shade600),
-              const SizedBox(width: 8),
-              Text('غرفة ${room.roomNumber}'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('الحالة الحالية: ${room.status}'),
-              const SizedBox(height: 16),
-              if (room.status != 'صيانة')
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      Navigator.pop(context);
-                      await _updateRoomStatus(room, 'صيانة');
-                    },
-                    icon: const Icon(Icons.build, color: Colors.white),
-                    label: const Text('تحويل إلى صيانة'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange.shade600,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.settings, color: Colors.blue.shade600),
+            const SizedBox(width: 8),
+            Text('غرفة ${room.roomNumber}'),
           ],
         ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('الحالة الحالية: ${room.status}'),
+            const SizedBox(height: 16),
+            if (room.status != 'صيانة')
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(context);
+                    await _updateRoomStatus(room, 'صيانة');
+                  },
+                  icon: const Icon(Icons.build, color: Colors.white),
+                  label: const Text('تحويل إلى صيانة'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.orange.shade600,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+        ],
       ),
     );
   }
@@ -1079,12 +834,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _navigateToNewBooking(BuildContext context, String roomNumber) {
-    unawaited(
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (context) =>
-              BookingEditScreen(initialRoomNumber: roomNumber),
-        ),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (context) => BookingEditScreen(initialRoomNumber: roomNumber),
       ),
     );
   }
@@ -1131,43 +883,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   void _showRoomDetailsDialog(BuildContext context, Room room) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text('غرفة ${room.roomNumber}'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildDetailRow('الحالة', room.status),
-              _buildDetailRow('النوع', room.type),
-              _buildDetailRow('السعر', '${room.price.toStringAsFixed(0)} ريال'),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
-            if (!StatusUtils.isRoomOccupied(room.status))
-              ElevatedButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _navigateToNewBooking(context, room.roomNumber);
-                },
-                child: const Text('حجز جديد'),
-              ),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('غرفة ${room.roomNumber}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildDetailRow('الحالة', room.status),
+            _buildDetailRow('النوع', room.type),
+            _buildDetailRow('السعر', '${room.price.toStringAsFixed(0)} ريال'),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+          if (!StatusUtils.isRoomOccupied(room.status))
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _navigateToNewBooking(context, room.roomNumber);
+              },
+              child: const Text('حجز جديد'),
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildOtherUsersHotelDayReceipts() {
+  Widget _buildEmployeeShiftPayments() {
     final user = ref.watch(authProvider).currentUser;
     final canViewOtherEmployees =
         user?.isAdmin == true ||
@@ -1175,25 +923,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         user?.userType == 'supervisor';
     if (!canViewOtherEmployees) return const SizedBox.shrink();
 
-    final summariesAsync = ref.watch(otherUsersHotelDayReceiptsProvider);
+    // ✅ (2026-09-14) مصدر سحابي مباشر — المبالغ تُقرأ من Appwrite
+    // وتتحدث تلقائياً (كل 60 ثانية + مع أحداث المزامنة + زر التحديث).
+    final summariesAsync = ref.watch(
+      cloudEmployeeShiftPaymentSummariesProvider,
+    );
+    // ✅ ربط البطاقة بـ Outbox: دفعات هذا الجهاز التي لم تصل السحابة
+    // بعد — تُرفع تلقائياً فور توفر الشبكة دون أي تدخل يدوي.
+    final pendingUploads =
+        ref.watch(paymentsOutboxPendingProvider).valueOrNull ?? 0;
     final currencyFmt = NumberFormat('#,##0', 'en_US');
     return summariesAsync.when(
-      loading: () =>
-          _buildOtherUsersReceiptsCard(const [], currencyFmt, isLoading: true),
-      error: (error, _) => _buildOtherUsersReceiptsCard(
+      loading: () => _buildEmployeeShiftCard(
+        const [],
+        currencyFmt,
+        isLoading: true,
+        pendingUploads: pendingUploads,
+      ),
+      error: (error, _) => _buildEmployeeShiftCard(
         const [],
         currencyFmt,
         errorMessage: 'تعذر تحميل استلامات الموظفين',
+        pendingUploads: pendingUploads,
       ),
-      data: (summaries) => _buildOtherUsersReceiptsCard(summaries, currencyFmt),
+      data: (summaries) => _buildEmployeeShiftCard(
+        summaries,
+        currencyFmt,
+        pendingUploads: pendingUploads,
+      ),
     );
   }
 
-  Widget _buildOtherUsersReceiptsCard(
-    List<PaymentUserHotelDaySummary> summaries,
+  Widget _buildEmployeeShiftCard(
+    List<PaymentShiftSummary> summaries,
     NumberFormat currencyFmt, {
     bool isLoading = false,
     String? errorMessage,
+    int pendingUploads = 0,
   }) {
     return Container(
       width: double.infinity,
@@ -1225,17 +991,58 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
-                  'استلامات المستخدمين ',
-                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
+                  'استلام الموظفين',
+                  style: TextStyle(fontSize: 8, fontWeight: FontWeight.bold),
                 ),
               ),
               const Text(
-                'إجمالي اليوم الفندقي الحالي مهما كان عدد الجلسات',
-                style: TextStyle(fontSize: 9, color: Colors.grey),
+                'اليوم الفندقي الحالي',
+                style: TextStyle(fontSize: 8, color: Colors.grey),
+              ),
+              const SizedBox(width: 4),
+              // ✅ تحديث فوري من السحابة عند الطلب.
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  iconSize: 16,
+                  tooltip: 'تحديث من السحابة الآن',
+                  icon: Icon(Icons.refresh, color: Colors.blue.shade700),
+                  onPressed: () => ref
+                      .read(shiftReceiptsManualRefreshProvider.notifier)
+                      .state++,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
+          // ✅ مؤشر الربط بـ Outbox — يظهر فقط حين توجد دفعات لم تُرفع
+          // بعد؛ يختفي تلقائياً بمجرد اكتمال الرفع التلقائي.
+          if (pendingUploads > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.cloud_upload_outlined,
+                    size: 13,
+                    color: Colors.orange.shade700,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      'دفعة/دفعات على هذا الجهاز بانتظار الرفع التلقائي '
+                      'إلى السحابة ($pendingUploads)',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Colors.orange.shade700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (isLoading)
             const LinearProgressIndicator(minHeight: 2)
           else if (errorMessage != null)
@@ -1245,7 +1052,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             )
           else if (summaries.isEmpty)
             const Text(
-              'لا توجد استلامات في اليوم الفندقي الحالي بعد',
+              'لا توجد استلامات منسوبة إلى نوبات مسجلة بعد',
               style: TextStyle(fontSize: 11, color: Colors.grey),
             )
           else
@@ -1262,24 +1069,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 11,
+                              fontSize: 10,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
                         Text(
                           '${summary.paymentCount} دفعة',
                           style: const TextStyle(
-                            fontSize: 9,
+                            fontSize: 8,
                             color: Colors.grey,
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 6),
                         Text(
                           currencyFmt.format(summary.totalAmount),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: Colors.blue.shade700,
                           ),

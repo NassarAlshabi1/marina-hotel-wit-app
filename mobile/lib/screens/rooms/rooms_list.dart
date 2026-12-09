@@ -2,22 +2,24 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../../utils/responsive.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
-import '../../providers/appwrite_providers.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart'; // استيراد البروفايدر الجديد
 import '../../services/local_db.dart';
 import '../../services/price_adjustment_service.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/performance_config.dart';
-import '../../utils/responsive.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/theme.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class RoomsListScreen extends ConsumerStatefulWidget {
   const RoomsListScreen({super.key});
@@ -62,12 +64,8 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     // استخدام البروفايدر المدمج
     final roomsStream = ref.watch(roomsWithPaymentStatusProvider);
     final auth = ref.watch(authProvider);
-    // ✅ صلاحيات على مستوى الفعل (منطق refactor/performance-fixes-v2 —
-    // canPerform) بدل فحص تقريبي على مستوى الوحدة: الإنشاء يفحص create
-    // والتعديل يفحص update — نفس عقد RBAC الموحد عبر الشاشات.
-    final canRooms =
-        (auth.currentUser?.canPerform('rooms', 'create') ?? false) ||
-        (auth.currentUser?.canPerform('rooms', 'update') ?? false);
+    final canCreate = auth.currentUser?.canPerform('rooms', 'create') ?? false;
+    final canUpdate = auth.currentUser?.canPerform('rooms', 'update') ?? false;
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -78,7 +76,7 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
             icon: Icon(_isGridView ? Icons.view_list : Icons.grid_view),
             tooltip: _isGridView ? 'عرض قائمة' : 'عرض شبكي',
           ),
-          if (canRooms)
+          if (canCreate)
             IconButton(
               onPressed: () => _editRoom(context, ref),
               icon: const Icon(Icons.add),
@@ -106,12 +104,12 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
           ),
           data: (rooms) {
             if (rooms.isEmpty) {
-              return _buildEmptyState(canRooms);
+              return _buildEmptyState(canCreate);
             }
 
             return _isGridView
-                ? _buildGridView(rooms, canRooms)
-                : _buildListView(rooms, canRooms);
+                ? _buildGridView(rooms, canUpdate)
+                : _buildListView(rooms, canUpdate);
           },
         ),
       ),
@@ -200,7 +198,7 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: MediaQuery.of(context).size.width > 600
+                      crossAxisCount: MediaQuery.sizeOf(context).width > 600
                           ? context.adaptiveColumns(
                               mobile: 5,
                               itemMinWidth: 150,
@@ -275,104 +273,102 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
   ) {
     final isAvailable = StatusUtils.isRoomAvailable(room.status);
 
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 4,
-                  margin: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(2),
                 ),
-                _buildRoomHeader(room, isAvailable),
-                const Divider(),
-                if (canEdit) ...[
-                  ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryColor.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Icon(
-                        Icons.edit,
-                        color: AppColors.primaryColor,
-                      ),
-                    ),
-                    title: const Text('تعديل الغرفة'),
-                    subtitle: const Text('تغيير السعر والنوع والحالة'),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      unawaited(_editRoom(context, ref, existing: room));
-                    },
-                  ),
-                  ListTile(
-                    leading: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color:
-                            (isAvailable
-                                    ? AppColors.dangerColor
-                                    : AppColors.successColor)
-                                .withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        isAvailable ? Icons.block : Icons.check_circle,
-                        color: isAvailable
-                            ? AppColors.dangerColor
-                            : AppColors.successColor,
-                      ),
-                    ),
-                    title: Text(
-                      isAvailable ? 'تحويل إلى محجوزة' : 'تحويل إلى شاغرة',
-                    ),
-                    subtitle: const Text('تغيير حالة الغرفة بسرعة'),
-                    onTap: () async {
-                      Navigator.pop(ctx);
-                      await _quickStatusChange(
-                        room,
-                        isAvailable ? 'محجوزة' : 'شاغرة',
-                      );
-                    },
-                  ),
-                ],
+              ),
+              _buildRoomHeader(room, isAvailable),
+              const Divider(),
+              if (canEdit) ...[
                 ListTile(
                   leading: Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: AppColors.infoColor.withValues(alpha: 0.1),
+                      color: AppColors.primaryColor.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: const Icon(
-                      Icons.info_outline,
-                      color: AppColors.infoColor,
+                      Icons.edit,
+                      color: AppColors.primaryColor,
                     ),
                   ),
-                  title: const Text('تفاصيل الغرفة'),
-                  subtitle: const Text('عرض المعلومات الكاملة'),
+                  title: const Text('تعديل الغرفة'),
+                  subtitle: const Text('تغيير السعر والنوع والحالة'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    // هنا يمكن فتح شاشة التفاصيل
+                    _editRoom(context, ref, existing: room);
                   },
                 ),
-                const SizedBox(height: 16),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color:
+                          (isAvailable
+                                  ? AppColors.dangerColor
+                                  : AppColors.successColor)
+                              .withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      isAvailable ? Icons.block : Icons.check_circle,
+                      color: isAvailable
+                          ? AppColors.dangerColor
+                          : AppColors.successColor,
+                    ),
+                  ),
+                  title: Text(
+                    isAvailable ? 'تحويل إلى محجوزة' : 'تحويل إلى شاغرة',
+                  ),
+                  subtitle: const Text('تغيير حالة الغرفة بسرعة'),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _quickStatusChange(
+                      room,
+                      isAvailable ? 'محجوزة' : 'شاغرة',
+                    );
+                  },
+                ),
               ],
-            ),
+              ListTile(
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.infoColor.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.info_outline,
+                    color: AppColors.infoColor,
+                  ),
+                ),
+                title: const Text('تفاصيل الغرفة'),
+                subtitle: const Text('عرض المعلومات الكاملة'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  // هنا يمكن فتح شاشة التفاصيل
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
           ),
         ),
       ),
@@ -430,8 +426,6 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
   }
 
   Future<void> _quickStatusChange(Room room, String newStatus) async {
-    // ✅ حارس صلاحية على مستوى الفعل (منطق refactor/performance-fixes-v2):
-    // تغيير حالة الغرفة = فعل تعديل (update) — يُرفض بلا صلاحية.
     if (!(ref.read(authProvider).currentUser?.canPerform('rooms', 'update') ??
         false)) {
       if (mounted) {
@@ -479,6 +473,22 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     WidgetRef ref, {
     Room? existing,
   }) async {
+    final action = existing == null ? 'create' : 'update';
+    if (!(ref.read(authProvider).currentUser?.canPerform('rooms', action) ??
+        false)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              existing == null
+                  ? 'ليست لديك صلاحية إضافة الغرف'
+                  : 'ليست لديك صلاحية تعديل الغرف',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     final formKey = GlobalKey<FormState>();
     final roomNumberCtrl = TextEditingController(
       text: existing?.roomNumber ?? '',
@@ -589,44 +599,33 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          // ✅ (2026-09-30) إضافة «صيانة» + حماية عرض:
-                          // الغرف قد تحمل 'صيانة' (تُقرأ في الموفرات والواجهة
-                          // عبر StatusUtils.isUnderMaintenance وتأتي بالمزامنة
-                          // من النسخ الأخرى) ولم تكن ضمن العناصر فيظهر حقل
-                          // «الحالة» فارغاً — كذلك أي قيمة غير معروفة تُضاف
-                          // ديناميكياً حفظاً للبيانات.
-                          items: [
-                            ...{
-                              'شاغرة',
-                              'محجوزة',
-                              'صيانة',
-                              if (status.isNotEmpty &&
-                                  status != 'شاغرة' &&
-                                  status != 'محجوزة' &&
-                                  status != 'صيانة')
-                                status,
-                            }.map(
-                              (value) => DropdownMenuItem(
-                                value: value,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      value == 'شاغرة'
-                                          ? Icons.check_circle
-                                          : value == 'صيانة'
-                                          ? Icons.build
-                                          : Icons.block,
-                                      color: value == 'شاغرة'
-                                          ? AppColors.successColor
-                                          : value == 'صيانة'
-                                          ? Colors.orange
-                                          : AppColors.dangerColor,
-                                      size: 18,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(value),
-                                  ],
-                                ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'شاغرة',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.check_circle,
+                                    color: AppColors.successColor,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('شاغرة'),
+                                ],
+                              ),
+                            ),
+                            DropdownMenuItem(
+                              value: 'محجوزة',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.block,
+                                    color: AppColors.dangerColor,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text('محجوزة'),
+                                ],
                               ),
                             ),
                           ],

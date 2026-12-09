@@ -12,19 +12,20 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../utils/debug_log.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:workmanager/workmanager.dart';
 
-import '../utils/debug_log.dart';
 import '../utils/debug_logs.dart';
 import '../utils/system_settings_keys.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
-import 'alarm_backup.dart';
-import 'appwrite_sync_manager.dart';
+import 'alarm_backup.dart'; // Added for rescheduling upon setting sync
+import 'cloudflare_legacy_service.dart';
+import 'cloudflare_sync_manager.dart';
 import 'auto_backup_task.dart';
 import 'backup_serializers.dart';
-import 'cloudflare_service.dart';
 import 'google_drive_logger.dart';
 import 'google_drive_sign_in_manager.dart';
 import 'local_db.dart';
@@ -381,64 +382,55 @@ class GoogleDriveBackupService {
       final db = DatabaseManager.instance;
 
       // تحميل البيانات على دفعات لتجنب استهلاك الذاكرة في قواعد البيانات الكبيرة
-      final roomsData = await _loadTableBatched<Room>(db.rooms);
-      final bookingsData = await _loadTableBatched<Booking>(db.bookings);
-      final bookingNotesData = await _loadTableBatched<BookingNote>(
+      final roomsData = await _loadTableBatched<dynamic>(db.rooms);
+      final bookingsData = await _loadTableBatched<dynamic>(db.bookings);
+      final bookingNotesData = await _loadTableBatched<dynamic>(
         db.bookingNotes,
       );
-      final bookingNightsData = await _loadTableBatched<BookingNight>(
+      final bookingNightsData = await _loadTableBatched<dynamic>(
         db.bookingNights,
       );
-      final ledgerData = await _loadTableBatched<HotelDayLedgerEntry>(
-        db.hotelDayLedger,
-      );
-      final shiftNotesData = await _loadTableBatched<ShiftNote>(db.shiftNotes);
-      final employeesData = await _loadTableBatched<Employee>(db.employees);
-      final expensesData = await _loadTableBatched<Expense>(db.expenses);
-      final cashTransactionsData = await _loadTableBatched<CashTransaction>(
+      final ledgerData = await _loadTableBatched<dynamic>(db.hotelDayLedger);
+      final shiftNotesData = await _loadTableBatched<dynamic>(db.shiftNotes);
+      final employeesData = await _loadTableBatched<dynamic>(db.employees);
+      final expensesData = await _loadTableBatched<dynamic>(db.expenses);
+      final cashTransactionsData = await _loadTableBatched<dynamic>(
         db.cashTransactions,
       );
-      final paymentsData = await _loadTableBatched<Payment>(db.payments);
-      final debtsData = await _loadTableBatched<Debt>(db.debts);
-      final salaryCyclesData = await _loadTableBatched<SalaryCycle>(
+      final paymentsData = await _loadTableBatched<dynamic>(db.payments);
+      final debtsData = await _loadTableBatched<dynamic>(db.debts);
+      final salaryCyclesData = await _loadTableBatched<dynamic>(
         db.salaryCycles,
       );
-      final salaryPaymentsData = await _loadTableBatched<SalaryPayment>(
+      final salaryPaymentsData = await _loadTableBatched<dynamic>(
         db.salaryPayments,
       );
-      final priceAdjustmentsData = await _loadTableBatched<PriceAdjustment>(
+      final priceAdjustmentsData = await _loadTableBatched<dynamic>(
         db.priceAdjustments,
       );
-      final bookingPriceAdjData =
-          await _loadTableBatched<BookingPriceAdjustment>(
-            db.bookingPriceAdjustments,
-          );
-      final auditLogsData = await _loadTableBatched<AuditLog>(db.auditLogs);
-      final paymentVoidsData = await _loadTableBatched<PaymentVoid>(
+      final bookingPriceAdjData = await _loadTableBatched<dynamic>(
+        db.bookingPriceAdjustments,
+      );
+      final auditLogsData = await _loadTableBatched<dynamic>(db.auditLogs);
+      final paymentVoidsData = await _loadTableBatched<dynamic>(
         db.paymentVoids,
       );
-      final guestInfosData = await _loadTableBatched<GuestInfo>(db.guestInfos);
-      final salaryWithdrawalsData = await _loadTableBatched<SalaryWithdrawal>(
+      final guestInfosData = await _loadTableBatched<dynamic>(db.guestInfos);
+      final salaryWithdrawalsData = await _loadTableBatched<dynamic>(
         db.salaryWithdrawals,
       );
-      final salaryCarryOverLogsData =
-          await _loadTableBatched<SalaryCarryOverLog>(
-            db.salaryCarryOverLogs,
-          );
-      final inventoryItemsData = await _loadTableBatched<InventoryItem>(
+      final salaryCarryOverLogsData = await _loadTableBatched<dynamic>(
+        db.salaryCarryOverLogs,
+      );
+      final inventoryItemsData = await _loadTableBatched<dynamic>(
         db.inventoryItems,
       );
-      final inventoryTransactionsData =
-          await _loadTableBatched<InventoryTransaction>(
-            db.inventoryTransactions,
-          );
+      final inventoryTransactionsData = await _loadTableBatched<dynamic>(
+        db.inventoryTransactions,
+      );
 
-      // استخراج عناصر القائمة السوداء من جدول blacklist_entries المستقل
-      // (migration 73 على هذا الفرع). تُمرَّر إلى خريطة النسخة الاحتياطية
-      // كمفتاح JSON مباشرة — بنية BackupTableData على هذا الفرع تتوقع
-      // شكل shift_notes القديم للتوافق مع مسارات النسخ الأخرى.
-      final blacklistRows = await db.select(db.blacklistEntries).get();
-      final blacklistJson = blacklistRows.map((e) => e.toJson()).toList();
+      // استخراج عناصر القائمة السوداء من جدول blacklist المستقل (migration 72)
+      final blacklistData = await db.select(db.blacklist).get();
 
       final tableData = BackupTableData(
         roomsData: roomsData,
@@ -463,6 +455,7 @@ class GoogleDriveBackupService {
         salaryCarryOverLogsData: salaryCarryOverLogsData,
         inventoryItemsData: inventoryItemsData,
         inventoryTransactionsData: inventoryTransactionsData,
+        blacklistData: blacklistData,
       );
 
       final totalRecords = tableData.totalRecords;
@@ -536,12 +529,9 @@ class GoogleDriveBackupService {
           salaryCarryOverLogsData: salaryCarryOverLogsData,
           inventoryItemsData: inventoryItemsData,
           inventoryTransactionsData: inventoryTransactionsData,
+          blacklistData: blacklistData,
           whatsappSettings: whatsappSettings,
         );
-
-        // القائمة السوداء المستقلة — تُدرج مباشرة في الخريطة بعد البناء
-        // (خارج عقد BackupTableData المتوافق مع مسارات النسخ القديمة).
-        data['blacklist'] = blacklistJson;
 
         // 2. إثراء بـ UUID للكيانات المرجعية (FK resolution at restore time)
         _enrichBackupWithFKUuidsInIsolate(
@@ -566,8 +556,7 @@ class GoogleDriveBackupService {
         return data;
       });
 
-      final metadataMap = backupData['metadata'] as Map<String, dynamic>?;
-      final dataHash = metadataMap?['data_hash'] as String?;
+      final dataHash = backupData['metadata']?['data_hash'] as String?;
       _log('🔐 تجزئة النسخة الاحتياطية: $dataHash');
 
       if (whatsappSettings.isNotEmpty) {
@@ -1217,8 +1206,8 @@ class GoogleDriveBackupService {
 
   Future<void> _restoreFromBackupInternal(
     Map<String, dynamic> backupData, {
-    required bool syncToCloud,
     void Function(int current, int total, String tableName)? onProgress,
+    required bool syncToCloud,
   }) async {
     try {
       final db = DatabaseManager.instance;
@@ -1312,7 +1301,7 @@ class GoogleDriveBackupService {
           // Level 0 – جداول مستقلة بدون FK صادرة
           await db.delete(db.hotelDayLedger).go();
           await db.delete(db.shiftNotes).go();
-          await db.delete(db.blacklistEntries).go();
+          await db.delete(db.blacklist).go();
           await db.delete(db.integrityViolations).go();
           await db.delete(db.autoFixRuns).go();
           await db.delete(db.syncConflicts).go();
@@ -1444,11 +1433,11 @@ class GoogleDriveBackupService {
             final blacklistData = backupData['blacklist'] as List<dynamic>;
             for (final itemJson in blacklistData) {
               final map = Map<String, dynamic>.from(itemJson as Map);
-              final data = BlacklistEntryRow.fromJson(
+              final data = BlacklistData.fromJson(
                 map,
                 serializer: lenientValueSerializer,
               );
-              await db.into(db.blacklistEntries).insertOnConflictUpdate(data);
+              await db.into(db.blacklist).insertOnConflictUpdate(data);
             }
           }
 
@@ -1721,44 +1710,10 @@ class GoogleDriveBackupService {
             }
           }
 
-          if (backupData.containsKey('sync_queue')) {
-            final queueList = backupData['sync_queue'] as List<dynamic>;
-            for (final rowJson in queueList) {
-              final map = Map<String, dynamic>.from(rowJson as Map);
-              final data = SyncQueueData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncQueue).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('sync_logs') ||
-              backupData.containsKey('sync_log')) {
-            final logList = backupData.containsKey('sync_logs')
-                ? backupData['sync_logs'] as List<dynamic>
-                : backupData['sync_log'] as List<dynamic>;
-            for (final logJson in logList) {
-              final map = Map<String, dynamic>.from(logJson as Map);
-              final data = SyncLogData.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncLog).insertOnConflictUpdate(data);
-            }
-          }
-
-          if (backupData.containsKey('sync_conflicts')) {
-            final conflictsList = backupData['sync_conflicts'] as List<dynamic>;
-            for (final conflictJson in conflictsList) {
-              final map = Map<String, dynamic>.from(conflictJson as Map);
-              final data = SyncConflictRow.fromJson(
-                map,
-                serializer: lenientValueSerializer,
-              );
-              await db.into(db.syncConflicts).insertOnConflictUpdate(data);
-            }
-          }
+          // لا نستعيد sync_queue/sync_log/sync_conflicts من جهاز المصدر:
+          // هذه سجلات محلية مرتبطة بهوية الجهاز وcheckpoints الخاصة به، وقد
+          // تعيد تشغيل عمليات قديمة أو تخفي تغييرات الجهاز الحالي. يتم مسحها
+          // في بداية الاستعادة، ثم يبدأ الجهاز الحالي مزامنة كاملة جديدة.
 
           // BUG-3 FIX: Don't restore sync_state - new device should sync from scratch
           // sync_state contains lastPullTs/deviceId from source device
@@ -1921,10 +1876,13 @@ class GoogleDriveBackupService {
       try {
         _log('🔄 بدء مزامنة البيانات مع Appwrite...');
         final prefs = await SharedPreferences.getInstance();
-        final syncEnabled = prefs.getBool('appwrite_sync_enabled') ?? true;
+        final syncEnabled =
+            prefs.getBool('sync_enabled') ??
+            prefs.getBool('appwrite_sync_enabled') ??
+            true;
 
         if (syncEnabled) {
-          final appwriteService = CloudflareService();
+          final appwriteService = AppwriteService();
           await appwriteService.initialize();
 
           if (appwriteService.isInitialized) {

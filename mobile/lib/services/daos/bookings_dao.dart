@@ -6,7 +6,7 @@ import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
@@ -237,6 +237,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
       }
       await (update(bookings)..where((t) => t.id.equals(id))).write(
         BookingsCompanion(
+          deletedAt: const Value.absent(),
           updatedAt: Value(Time.nowEpoch()),
           lastModified: Value(Time.nowEpoch()),
           version: Value(existing.version + 1),

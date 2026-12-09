@@ -56,46 +56,6 @@ class SyncStats {
   final int averageDurationMs;
 }
 
-/// Retry policy for transient SQLite write locks. Kept separate from the DAO
-/// insert so the retry count, classification, and backoff ladder are testable.
-abstract final class SyncLogRetryPolicy {
-  static const int maxAttempts = 5;
-
-  static bool isRetryableLockError(Object error) {
-    final message = error.toString().toLowerCase();
-    return message.contains('database is locked') ||
-        message.contains('sqlite_busy') ||
-        message.contains('sq lite busy') ||
-        RegExp(r'sqliteexception\((?:5|517)\)').hasMatch(message) ||
-        RegExp(r'\bcode\s*:?[\s(]*(?:5|517)\b').hasMatch(message);
-  }
-
-  static Duration delayForAttempt(int attempt) {
-    if (attempt < 1 || attempt >= maxAttempts) {
-      throw RangeError.range(attempt, 1, maxAttempts - 1, 'attempt');
-    }
-    return Duration(milliseconds: 80 * (1 << (attempt - 1)));
-  }
-
-  static Future<T> run<T>(
-    Future<T> Function() operation, {
-    Future<void> Function(Duration)? wait,
-  }) async {
-    final waitFor = wait ?? Future<void>.delayed;
-    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        return await operation();
-      } catch (error) {
-        if (!isRetryableLockError(error) || attempt == maxAttempts) {
-          rethrow;
-        }
-        await waitFor(delayForAttempt(attempt));
-      }
-    }
-    throw StateError('sync_log insert exhausted retry attempts');
-  }
-}
-
 @DriftAccessor(tables: [SyncLog, SyncConflicts])
 class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
   SyncLogDao(super.db);
@@ -137,15 +97,7 @@ class SyncLogDao extends DatabaseAccessor<AppDatabase> with _$SyncLogDaoMixin {
       ),
     );
 
-    // WAL + busy_timeout لا يعالجان SQLITE_BUSY_SNAPSHOT (517): إذا كانت
-    // العملية بدأت من لقطة قراءة قديمة، فلن يستطيع SQLite ترقيتها إلى كتابة
-    // حتى لو انتظر. يحدث ذلك أثناء pull عندما ينتهي تطبيق صفحة من الكتابة
-    // بالتزامن مع تسجيل حالة المزامنة. إعادة تنفيذ INSERT بعد انتهاء اللقطة
-    // هي المعالجة الصحيحة، وتبقى محصورة في سجل تشخيصي غير جوهري.
-    // WAL + busy_timeout cannot resolve SQLITE_BUSY_SNAPSHOT (517) after a
-    // read snapshot becomes stale. Re-run this non-critical audit INSERT with
-    // a bounded backoff so pull-page writes can finish first.
-    return SyncLogRetryPolicy.run(() => into(syncLog).insert(entry));
+    return into(syncLog).insert(entry);
   }
 
   /// الحصول على سجل المزامنة (مع pagination)

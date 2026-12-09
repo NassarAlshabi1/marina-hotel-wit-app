@@ -61,7 +61,7 @@ class CircularBufferLogger {
   }
 
   Future<void> _loadExistingLogs() async {
-    if (_logFile == null || !_logFile!.existsSync()) return;
+    if (_logFile == null || !await _logFile!.exists()) return;
     try {
       final lines = await _logFile!.readAsLines();
       final recent = lines.length > _maxEntries
@@ -229,6 +229,15 @@ class CircularBufferLogger {
 
   /// ✅ OCR FIX: سبب تعطّل الـ persistence (إن وُجد)، null إذا كانت تعمل.
   String? get persistenceFailureReason => _initFailureReason;
+
+  /// إغلاق الموارد: إلغاء timer و flushing.
+  void dispose() {
+    _flushTimer?.cancel();
+    _flushTimer = null;
+    if (_writeBuffer.isNotEmpty) {
+      _flushBuffer();
+    }
+  }
 }
 
 enum LogLevel { debug, info, warning, error }

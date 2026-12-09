@@ -1,38 +1,64 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:appwrite/appwrite.dart';
 import 'package:crypto/crypto.dart';
-import 'package:drift/drift.dart' show Variable;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
-import 'daos/outbox_dao.dart';
-import 'local_db.dart';
-import 'password_hasher.dart';
+import '../utils/id.dart';
+import '../utils/json_isolate.dart';
+import 'cloudflare_legacy_service.dart';
 import 'permission_catalog.dart';
+import 'cloudflare_sync_manager.dart';
+import 'password_hasher.dart';
 
 enum AuthType { local }
 
-/// قراءة/كتابة نسخة الحسابات السحابية الآمنة — قابلة للحقن في الاختبارات.
+typedef CloudAccountsLoader =
+    Future<Map<String, Map<String, dynamic>>> Function({bool includeInactive});
+
 abstract interface class AuthAccountCache {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
 }
 
-typedef CloudAccountsLoader =
-    Future<Map<String, Map<String, dynamic>>> Function({bool includeInactive});
+class _FlutterSecureAuthAccountCache implements AuthAccountCache {
+  const _FlutterSecureAuthAccountCache(this._storage);
+
+  final FlutterSecureStorage _storage;
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+}
 
 class AuthLocalStore {
   AuthLocalStore({
+    FlutterSecureStorage? secureStorage,
     AuthAccountCache? accountCache,
     CloudAccountsLoader? cloudAccountsLoader,
-  }) : _accountCache = accountCache ?? _MemoryAuthAccountCache(),
+  }) : _accountCache =
+           accountCache ??
+           _FlutterSecureAuthAccountCache(
+             secureStorage ?? _defaultSecureStorage,
+           ),
        _cloudAccountsLoader = cloudAccountsLoader;
 
   final AuthAccountCache _accountCache;
   final CloudAccountsLoader? _cloudAccountsLoader;
 
-  static const _kCachedCloudAccounts = 'cached_cloud_accounts_v1';
+  static const FlutterSecureStorage _defaultSecureStorage =
+      FlutterSecureStorage(
+        aOptions: AndroidOptions(encryptedSharedPreferences: true),
+        iOptions: IOSOptions(
+          accessibility: KeychainAccessibility.first_unlock_this_device,
+        ),
+      );
 
   String _cloudDocumentId(String username) {
     final legacyId = 'user_$username';
@@ -45,63 +71,10 @@ class AuthLocalStore {
     return 'user_${digest.substring(0, 31)}';
   }
 
-  /// ✅ (2026-09-05) حمولة مزامنة app_users بصيغة snake_case مطابقة
-  /// لأعمدة جدول app_users في D1 (worker/schema.sql و
-  /// migrations/0003_app_users.sql — مرآة جدول Drift المحلي AppUsers).
-  ///
-  /// لماذا snake_case؟ طبقة Cloudflare تُرشّح مفاتيح الحمولة مقابل
-  /// أعمدة الجدول فعلياً (worker database.ts getTableColumns في
-  /// createRecord/updateRecord) — المفاتيح camelCase القديمة
-  /// (updatedAt/lastModified/…) كانت تُسقط صمتاً، و requireEntityId
-  /// (worker sync.ts:60) يطلب local_uuid صراحة وإلا فشلت العملية
-  /// ورست في dead-letter. هذا يوحّد app_users مع بقية الكيانات التي
-  /// تبني حمولاتها من صفوف Drift (أعمدة snake_case).
-  ///
-  /// الهوية: local_uuid = معرف المستند السحابي الحتمي [_cloudDocumentId]
-  /// — نفسها التي تستخدمها عمليات Outbox القائمة.
-  static Map<String, dynamic> appUsersSyncPayload({
-    required String localUuid,
-    required int now,
-    String? username,
-    String? password,
-    String? fullName,
-    String? userType,
-    String? permissionsJson,
-    bool? active,
-    int? lastLogin,
-    int? credentialsVersion,
-    String? role,
-    int version = 1,
-    String? deviceId,
-    bool tombstone = false,
-  }) {
-    return <String, dynamic>{
-      'local_uuid': localUuid,
-      'updated_at': now,
-      'last_modified': now,
-      'last_modified_epoch': now,
-      'version': version,
-      'vector_clock': jsonEncode(<String, int>{
-        if (deviceId != null && deviceId.isNotEmpty) deviceId: 1,
-      }),
-      if (deviceId != null && deviceId.isNotEmpty) 'device_id': deviceId,
-      'origin': 'local',
-      if (tombstone) 'deleted_at': now,
-      if (username != null) 'username': username,
-      if (password != null) 'password': password,
-      if (fullName != null) 'full_name': fullName,
-      if (userType != null) 'user_type': userType,
-      if (role != null) 'role': role,
-      if (permissionsJson != null) 'permissions': permissionsJson,
-      if (active != null) 'active': active ? 1 : 0,
-      if (lastLogin != null) 'last_login': lastLogin,
-      if (credentialsVersion != null) 'credentials_version': credentialsVersion,
-    };
-  }
-
   static const _kCurrentUser = 'current_user';
   static const _kPermissionsMap = 'user_permissions';
   static const _kCustomAccounts = 'custom_accounts';
+  static const _kCachedCloudAccounts = 'cached_cloud_accounts_v1';
   static const _kRememberMe = 'remember_me';
   static const _kAuthType = 'auth_type';
 
@@ -129,9 +102,9 @@ class AuthLocalStore {
   static bool isManagerialRole(String? userType) =>
       userType == 'admin' || userType == 'manager' || userType == 'supervisor';
 
-  /// يتحقق من صلاحية عملية محددة مع إبقاء الحسابات الحالية متوافقة.
-  /// القاعدة: view/create متاحان لكل مستخدم يملك دخول الوحدة؛
-  /// update/delete مقيّدان بالدور (admin/manager/supervisor) أو 'all'.
+  /// يتحقق من صلاحية عملية محددة مع إبقاء مفاتيح الوحدة القديمة متوافقة.
+  /// view/create متاحان لمن يملك دخول الوحدة؛ update/delete متاحان للأدوار
+  /// الإدارية أو عند منح المفتاح الدقيق `module.action` صراحةً.
   static bool canPerform({
     required String? userType,
     required List<String> permissions,
@@ -144,8 +117,6 @@ class AuthLocalStore {
         permissionKeysForModule(module).any(permissions.contains);
     if (!canEnter) return false;
     if (action == 'view' || action == 'create') return true;
-    // ✅ (من فرع الأداء) الفعل الصريح «module.action» يمنح الفعل نفسه —
-    // صلاحية expenses.update تمنح التعديل دون الحذف.
     return isManagerialRole(userType) ||
         permissions.contains('$module.$action');
   }
@@ -161,78 +132,42 @@ class AuthLocalStore {
     return permissionKeysForModule(module).any(permissions.contains);
   }
 
-  /// ✅ (2026-09-30) تبسيط محرر الصلاحيات — مجمّع حسب القسم:
-  /// هل القسم ممنوح بالكامل؟ (المفتاح القديم وحده أو العمليات الأربع معاً).
-  /// تُستخدم لحالة زر «الكل» في كل قسم — قراءة فقط، لا تغيّر التخزين.
-  static bool moduleFullyGranted(List<String> permissions, String module) =>
-      permissions.contains(module) ||
-      permissionKeysForModule(module).every(permissions.contains);
-
-  /// نسخة جديدة من القائمة بعد منح/سحب قسم كامل — مطبّعة تخزينياً:
-  /// المنح يخزّن المفتاح القديم وحده (وصول كامل — نفس دلالة العمليات
-  /// الأربع تماماً في canPerform/canAccessModule لكن بمفتاح واحد)،
-  /// والسحب يزيل المفتاح القديم وكل عمليات القسم. لا تمس بقية الأقسام.
-  static List<String> withModuleGranted(
-    List<String> permissions,
-    String module,
-    bool granted,
-  ) {
-    final next = List<String>.from(permissions)
-      ..removeWhere((k) => k == module || k.startsWith('$module.'));
-    if (granted) next.add(module);
-    return next;
-  }
-
-  /// نسخة جديدة بعد تبديل عملية واحدة — مع تطبيع يحفظ الدلالة:
-  /// إكمال العمليات الأربع يطويها في المفتاح القديم وحده، وإسقاط عملية
-  /// من مفتاح قديم يفكّه إلى العمليات الثلاث الباقية (لا يضيع حق الوصول)،
-  /// ومنح عملية مغطاة بالمفتاح القديم أصلاً = بلا تغيير.
-  static List<String> withOperationToggled(
-    List<String> permissions,
-    String module,
-    String action,
-    bool granted,
-  ) {
-    final key = '$module.$action';
-    final next = List<String>.from(permissions);
-    if (granted) {
-      if (next.contains(module) || next.contains(key)) return next;
-      next.add(key);
-      final ops = permissionKeysForModule(module);
-      if (ops.every(next.contains)) {
-        next
-          ..removeWhere((k) => k.startsWith('$module.'))
-          ..add(module);
-      }
-      return next;
-    }
-    if (next.contains(module)) {
-      next.removeWhere((k) => k == module);
-      for (final op in permissionKeysForModule(module)) {
-        if (op != key && !next.contains(op)) next.add(op);
-      }
-      return next;
-    }
-    next.remove(key);
-    return next;
-  }
-
   /// حسابات افتراضية للوصول المحلي (fallback عند عدم توفر Appwrite Cloud).
-  ///
-  /// admin/admin — مدير النظام
+  /// كلمة مرور المدير المحلي محفوظة كتحقق PBKDF2 مملّح، لا كنص صريح.
   ///
   /// ⚠️ مهم: هذه الحسابات تعمل فقط على الأجهزة التي لم تُهاجر لـ Appwrite Cloud.
   /// الأجهزة المُهاجرة تستخدم `app_users` collection في Cloud.
+  /// حساب قياس 1GB منفصل، لا يُضمَّن إلا عند بناء اختبار الأداء صراحةً.
+  static const bool _lowRamPerfTestEnabled = bool.fromEnvironment(
+    'MARINA_LOW_RAM_PERF_TEST',
+  );
+  static const String _lowRamPerfTestUsername = 'ci_perf';
+  static const String _lowRamPerfTestPasswordHash =
+      r'pbkdf2_sha256$100000$bWFyaW5hLWxvd3JhbS0wMQ==$yTjvc6gRjxyMaJgw9keyFubhawK+CCUkLmmn3sfMnzU=';
+  static const List<String> _lowRamPerfTestPermissions = [
+    'dashboard',
+    'bookings',
+    'payments',
+    'expenses',
+    'rooms',
+    'reports',
+  ];
+
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
-      // ✅ (v2 من فرع الأداء) كلمة مرور المدير الافتراضية المشفّرة PBKDF2 —
-      // «admin» بالنص الصريح أُبطلت. كلمة المرور الحالية موثقة لدى المالك.
       'password':
           r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
       'user_type': 'admin',
       'full_name': 'مدير النظام',
       'id': 1,
     },
+    if (_lowRamPerfTestEnabled)
+      _lowRamPerfTestUsername: {
+        'password': _lowRamPerfTestPasswordHash,
+        'user_type': 'employee',
+        'full_name': 'Low-RAM CI test user',
+        'id': 900001,
+      },
   };
 
   static const Map<String, List<String>> _fixedPermissions = {
@@ -257,18 +192,16 @@ class AuthLocalStore {
       return {};
     }
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map) {
-        return decoded.map((key, value) {
-          if (value is Map) {
-            return MapEntry(
-              key.toString(),
-              value.map((k, v) => MapEntry(k.toString(), v)),
-            );
-          }
-          return MapEntry(key.toString(), <String, dynamic>{});
-        });
-      }
+      final decoded = await JsonIsolate.decodeAsMap(raw);
+      return decoded.map((key, value) {
+        if (value is Map) {
+          return MapEntry(
+            key.toString(),
+            value.map((k, v) => MapEntry(k.toString(), v)),
+          );
+        }
+        return MapEntry(key.toString(), <String, dynamic>{});
+      });
     } catch (e, st) {
       AppLogger.warning(
         'فشل قراءة الحسابات المخصصة المحفوظة',
@@ -323,60 +256,57 @@ class AuthLocalStore {
     return maxId + 1;
   }
 
-  /// سحب المستخدمين السحابيين — ✅ (2026-09-05) Cloudflare-only:
-  /// المصدر هو جدول app_users المحلي (Drift) — landing zone للسحب من D1
-  /// عبر مسار app_users المتزامن (pull/push + outbox delta sync).
-  /// كان يقرأ مجموعة app_users من Appwrite Cloud مباشرة.
+  /// سحب المستخدمين من Appwrite Cloud (app_users collection)
   /// يعيد Map<username, account_data> أو فارغ عند الفشل
   Future<Map<String, Map<String, dynamic>>> loadCloudAccounts({
     bool includeInactive = false,
   }) async {
     try {
-      // ✅ مُحمِّل محقون (اختبارات/مسارات بديلة) — يُخزَّن في الكاش الآمن.
       final injectedLoader = _cloudAccountsLoader;
       if (injectedLoader != null) {
         final accounts = await injectedLoader(includeInactive: includeInactive);
         await _saveCachedCloudAccounts(accounts);
         return accounts;
       }
-      if (!DatabaseManager.isInitialized) return {};
-      final db = DatabaseManager.instance;
-      final rows = await db
-          .customSelect('SELECT * FROM app_users WHERE deleted_at IS NULL')
-          .get();
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
+      final docs = await appwrite.listDocuments(
+        collectionId: 'app_users',
+        useCache: false,
+      );
       final cloudAccounts = <String, Map<String, dynamic>>{};
-      for (final row in rows) {
-        final d = row.data;
+      for (final doc in docs) {
+        final d = doc.data;
         final username = (d['username'] ?? '').toString().trim();
         if (username.isEmpty) continue;
-        final active = d['active'];
-        final isActive = active is bool ? active : (active as num? ?? 1) != 0;
-        if (!isActive && !includeInactive) continue;
-        final docId = (d['local_uuid'] ?? '').toString();
+        final active = d['active'] ?? d['isActive'];
+        if (active == false && !includeInactive) continue;
         cloudAccounts[username] = {
           'password': (d['password'] ?? '').toString(),
           'full_name': (d['full_name'] ?? username).toString(),
           'user_type': (d['user_type'] ?? d['role'] ?? 'employee').toString(),
-          'id': (d['id'] as num?)?.toInt() ?? docId.hashCode,
-          'cloud_user_id': docId,
-          'doc_id': docId,
+          // id محلي للتوافق فقط؛ doc.$id هوية Cloud الثابتة بين الأجهزة.
+          'id': doc.$id.hashCode,
+          'cloud_user_id': doc.$id,
+          'doc_id': doc.$id,
           'is_cloud': true,
           'permissions_json': (d['permissions'] ?? '[]').toString(),
-          'active': isActive,
-          'is_locked': false,
-          'credentials_version': (d['credentials_version'] as num?) ?? 1,
+          'active': active ?? true,
+          'is_locked': d['isLocked'] == true || d['is_locked'] == true,
+          'credentials_version': d['credentials_version'] ?? 1,
           'role': (d['role'] ?? d['user_type'] ?? 'employee').toString(),
-          'version': (d['version'] as num?) ?? 1,
-          'lastModified': d['last_modified'],
+          'version': d['version'] ?? 1,
+          'lastModified': d['lastModified'],
         };
       }
       if (cloudAccounts.isNotEmpty) {
         AppLogger.debug(
-          'Cloud users loaded (D1 local mirror): ${cloudAccounts.keys.join(', ')}',
+          'Cloud users loaded: ${cloudAccounts.keys.join(', ')}',
           tag: 'AUTH',
         );
       }
-      // نسخة آمنة على الجهاز تتيح الدخول دون شبكة بعد أول مزامنة.
+      // نسخة مشفّرة على الجهاز تتيح للمستخدم الذي سبق مزامنته تسجيل الدخول
+      // دون شبكة. لا نحتفظ بالحسابات المعطلة أو المقفلة في هذه النسخة.
       await _saveCachedCloudAccounts(cloudAccounts);
       return cloudAccounts;
     } catch (e) {
@@ -405,12 +335,13 @@ class AuthLocalStore {
         _kCachedCloudAccounts,
         jsonEncode(activeAccounts),
       );
-    } catch (e) {
-      // فشل التخزين الاحتياطي لا يمنع الدخول عند توفر المصدر الأساسي.
+    } catch (e, st) {
+      // فشل التخزين الاحتياطي لا يمنع الدخول عند توفر Appwrite.
       AppLogger.warning(
         'تعذر تحديث نسخة الحسابات السحابية الآمنة',
         tag: 'AUTH',
         error: e,
+        stackTrace: st,
       );
     }
   }
@@ -419,20 +350,22 @@ class AuthLocalStore {
     try {
       final raw = await _accountCache.read(_kCachedCloudAccounts);
       if (raw == null || raw.isEmpty) return {};
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return {};
-      final accounts = <String, Map<String, dynamic>>{};
-      for (final entry in decoded.entries) {
-        if (entry.value is Map<String, dynamic>) {
-          accounts[entry.key] = entry.value as Map<String, dynamic>;
+      final decoded = await JsonIsolate.decodeAsMap(raw);
+      return decoded.map((key, value) {
+        if (value is Map) {
+          return MapEntry(
+            key.toString(),
+            value.map((k, v) => MapEntry(k.toString(), v)),
+          );
         }
-      }
-      return accounts;
-    } catch (e) {
+        return MapEntry(key.toString(), <String, dynamic>{});
+      });
+    } catch (e, st) {
       AppLogger.warning(
-        'تعذرت قراءة نسخة الحسابات السحابية الآمنة',
+        'تعذر قراءة نسخة الحسابات السحابية الآمنة',
         tag: 'AUTH',
         error: e,
+        stackTrace: st,
       );
       return {};
     }
@@ -455,6 +388,10 @@ class AuthLocalStore {
     }
 
     if (account == null) {
+      return null;
+    }
+    if (account['is_cloud'] == true &&
+        (account['active'] == false || account['is_locked'] == true)) {
       return null;
     }
     final storedPassword = account['password']?.toString() ?? '';
@@ -485,7 +422,7 @@ class AuthLocalStore {
       // مستخدم سحابي — الصلاحيات من الحقل JSON
       try {
         final permsJson = account['permissions_json'] as String? ?? '[]';
-        final parsed = jsonDecode(permsJson);
+        final parsed = await JsonIsolate.decode(permsJson);
         perms = (parsed as List).map((e) => e.toString()).toList();
       } catch (e, st) {
         AppLogger.warning(
@@ -496,36 +433,15 @@ class AuthLocalStore {
         );
         perms = await getPermissions(normalized);
       }
-      // حفظ credentials_version لمراقبة الجلسة — ✅ (2026-09-05)
-      // Cloudflare-only: القراءة من صف app_users المحلي (مرآة D1) —
-      // كان يقرأ مجموعة app_users من Appwrite مباشرة.
+      // حفظ credentials_version لمراقبة الجلسة
       try {
-        // ✅ من بيانات الحساب أولاً: النسخة الآمنة (offline cache) تحمل
-        // نفس عدّاد مرآة D1، فالدخول دون شبكة/قاعدة يثبّت النسخة الصحيحة
-        // بدل تركها null حتى أول دخول بقاعدة مهيأة.
-        final accountVersion = (account['credentials_version'] as num?)
-            ?.toInt();
-        if (accountVersion != null) {
-          await saveCredentialsVersion(accountVersion);
-        }
-        if (DatabaseManager.isInitialized) {
-          final db = DatabaseManager.instance;
-          final rows = await db
-              .customSelect(
-                'SELECT credentials_version FROM app_users '
-                'WHERE username = ? AND deleted_at IS NULL LIMIT 1',
-                variables: [Variable.withString(normalized)],
-              )
-              .get();
-          if (rows.isNotEmpty) {
-            final version =
-                (rows.first.data['credentials_version'] as num?)?.toInt() ?? 0;
-            await saveCredentialsVersion(version);
-          }
-        }
+        // يحتوي السجل الذي جرى تحميله للتو (أو من النسخة الآمنة) على
+        // credentials_version؛ لا حاجة لطلب شبكة إضافي بعد فحص كلمة المرور.
+        final version = (account['credentials_version'] as num?)?.toInt();
+        if (version != null) await saveCredentialsVersion(version);
       } catch (e, st) {
         AppLogger.warning(
-          'تعذر حفظ credentials_version للمستخدم $normalized',
+          'تعذر حفظ credentials_version المحلي للمستخدم $normalized',
           tag: 'AUTH',
           error: e,
           stackTrace: st,
@@ -566,14 +482,6 @@ class AuthLocalStore {
     if (accounts.containsKey(normalized)) {
       throw Exception('اسم المستخدم موجود مسبقاً');
     }
-    // ✅ (2026-09-07) منع شرخ الهوية: مستخدم مُزامن من أجهزة أخرى موجود في
-    // مرآة app_users المحلية لكن ليس في custom_accounts — إن سمحنا بإضافته
-    // مجدداً فستكتب نسخة دخول محلية بكلمة مرور جديدة بينما تحتفظ D1 بالصف
-    // القديم (نفس local_uuid) فتختلف كلمات المرور بين الأجهزة.
-    final syncedUsers = await loadCloudAccounts();
-    if (syncedUsers.containsKey(normalized)) {
-      throw Exception('اسم المستخدم موجود مسبقاً');
-    }
     final id = _nextUserId(accounts);
     // ✅ تشفير كلمة المرور قبل التخزين المحلي
     final hashedPassword = PasswordHasher.hash(password);
@@ -596,11 +504,12 @@ class AuthLocalStore {
     );
   }
 
-  /// رفع مستخدم إلى "السحابة" — ✅ (2026-09-05) Cloudflare-only:
-  /// الكتابة المحلية + Outbox فقط — جدول app_users المحلي مصدر رفع D1
-  /// وlanding zone للسحب (pull/push + outbox delta sync). الإرسال الفعلي
-  /// إلى D1 يتم عبر CloudflareSyncManager._pushOutbox. كان يكتب مستنداً
-  /// موازياً في Appwrite Cloud — أُزيل ضمن إزالة Appwrite.
+  /// رفع مستخدم إلى Appwrite Cloud
+  ///
+  /// ✅ يُرسل الحقول الأساسية فقط (16 من 33) — كافية للمصادقة + المزامنة.
+  /// الحقول المُستبعدة (serverId, deletedAt*, createdAtIso, epoch duplicates,
+  /// idempotencyKey, syncTimestamp, sync_origin, camelCase duplicates) ليست
+  /// ضرورية للمستخدمين — Appwrite يملأها بـ NULL تلقائياً.
   Future<void> _pushUserToCloud({
     required String username,
     required String password,
@@ -609,37 +518,52 @@ class AuthLocalStore {
     required List<String> permissions,
   }) async {
     try {
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
       final docId = _cloudDocumentId(username);
+      final localUuid = IdGen.uuid();
       final hashedPassword = PasswordHasher.hash(password);
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final deviceId = await _getDeviceId() ?? '';
-      final syncPayload = AuthLocalStore.appUsersSyncPayload(
-        localUuid: docId,
-        username: username,
-        password: hashedPassword,
-        fullName: fullName,
-        userType: userType,
-        permissionsJson: jsonEncode(permissions),
-        active: true,
-        lastLogin: 0,
-        credentialsVersion: 1,
-        role: userType,
-        now: now,
-        deviceId: deviceId,
-      );
-      await _writeLocalAppUsersRow(syncPayload);
-      await _enqueueAppUsersOp(
-        op: 'create',
-        docId: docId,
-        payload: syncPayload,
+      final vectorClock = deviceId.isEmpty
+          ? '{}'
+          : jsonEncode(<String, int>{deviceId: 1});
+
+      await appwrite.upsertDocument(
+        collectionId: 'app_users',
+        documentId: docId,
+        data: {
+          // الحقول الأساسية (9)
+          'username': username,
+          'password': hashedPassword,
+          'full_name': fullName,
+          'user_type': userType,
+          'userType': userType,
+          'permissions': jsonEncode(permissions),
+          'active': true,
+          'last_login': 0,
+          'credentials_version': 1,
+          'role': userType,
+
+          // حقول المزامنة الأساسية فقط (7)
+          'localUuid': localUuid,
+          'createdAt': now,
+          'updatedAt': now,
+          'lastModified': now,
+          'lastModifiedEpoch': now,
+          'syncTimestamp': now,
+          'version': 1,
+          'vectorClock': vectorClock,
+          'deviceId': deviceId,
+        },
       );
       AppLogger.debug(
-        'User $username queued to D1 via outbox (password hashed)',
+        'User $username pushed to cloud (password hashed)',
         tag: 'AUTH',
       );
     } catch (e) {
       AppLogger.warning(
-        'Failed to queue user $username to D1 outbox',
+        'Failed to push user $username to cloud',
         tag: 'AUTH',
         error: e,
       );
@@ -663,23 +587,16 @@ class AuthLocalStore {
         AppLogger.debug('Local password migrated for $username', tag: 'AUTH');
       }
 
-      // 2️⃣ تحديث السحابة (إذا كان حساباً سحابياً) — ✅ (2026-09-05)
-      // Cloudflare-only: كتابة محلية + Outbox فقط، كان يحدّث Appwrite أولاً.
+      // 2️⃣ تحديث السحابة (إذا كان حساباً سحابياً)
       if (account['is_cloud'] == true) {
         final docId = account['doc_id'] as String?;
         if (docId != null && docId.isNotEmpty) {
-          final syncPayload = AuthLocalStore.appUsersSyncPayload(
-            localUuid: docId,
-            username: username,
-            password: hashedPassword,
-            now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-            deviceId: await _getDeviceId(),
-          );
-          await _writeLocalAppUsersRow(syncPayload);
-          await _enqueueAppUsersOp(
-            op: 'update',
-            docId: docId,
-            payload: syncPayload,
+          final appwrite = AppwriteService();
+          await appwrite.initialize();
+          await appwrite.updateDocument(
+            collectionId: 'app_users',
+            documentId: docId,
+            data: {'password': hashedPassword},
           );
           AppLogger.debug('Cloud password migrated for $username', tag: 'AUTH');
         }
@@ -734,14 +651,12 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          final permissions = decoded.map(
-            (key, value) => MapEntry(key.toString(), value),
-          );
-          permissions.remove(username);
-          await prefs.setString(_kPermissionsMap, jsonEncode(permissions));
-        }
+        final decoded = await JsonIsolate.decodeAsMap(raw);
+        final permissions = decoded.map(
+          (key, value) => MapEntry(key.toString(), value),
+        );
+        permissions.remove(username);
+        await prefs.setString(_kPermissionsMap, jsonEncode(permissions));
       } catch (e, st) {
         AppLogger.warning(
           'تعذر تنظيف صلاحيات المستخدم المحلي المحذوف $username',
@@ -751,62 +666,11 @@ class AuthLocalStore {
         );
       }
     }
-
-    // ✅ (2026-09-07) منع «المستخدم الزومبي»: إن كان هذا الحساب المخصص قد
-    // رُفع سابقاً إلى app_users/D1 (صف حي محلياً — أُنشئ بمسار addUser الذي
-    // يرفع كل حساب مخصص)، الحذف من custom_accounts وحده يترك صف D1 حياً
-    // فيعود المستخدم مع السحب التالي على هذا الجهاز وبقية الأجهزة. نكتب
-    // tombstone محلياً ونحجز عملية delete في Outbox لإزالته نهائياً.
-    try {
-      if (DatabaseManager.isInitialized) {
-        final db = DatabaseManager.instance;
-        final rows = await db
-            .customSelect(
-              'SELECT local_uuid FROM app_users '
-              'WHERE username = ? AND deleted_at IS NULL LIMIT 1',
-              variables: [Variable.withString(username)],
-            )
-            .get();
-        if (rows.isNotEmpty) {
-          final docId = (rows.first.data['local_uuid'] ?? '').toString();
-          if (docId.isNotEmpty) {
-            final tombstone = AuthLocalStore.appUsersSyncPayload(
-              localUuid: docId,
-              username: username,
-              now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-              deviceId: await _getDeviceId(),
-              tombstone: true,
-            );
-            await _writeLocalAppUsersRow(tombstone);
-            await _enqueueAppUsersOp(
-              op: 'delete',
-              docId: docId,
-              payload: tombstone,
-            );
-            AppLogger.info(
-              'Local user $username had a synced app_users row — '
-              'tombstone queued (doc: $docId)',
-              tag: 'AUTH',
-            );
-          }
-        }
-      }
-    } catch (e, st) {
-      AppLogger.warning(
-        'تعذر تحزين حذف صف app_users للمستخدم المحلي $username',
-        tag: 'AUTH',
-        error: e,
-        stackTrace: st,
-      );
-    }
     return true;
   }
 
-  /// تحديث بيانات مستخدم سحابي (اسم، كلمة مرور، صلاحيات).
-  /// credentials_version (عدّاد إبطال الجلسات على الأجهزة الأخرى) يُرفع
-  /// فقط عند تغيير كلمة المرور — ✅ (2026-09-07).
-  /// يعيد true إذا نجح → عند تغيير كلمة المرور يجب قطع الجلسة على
-  /// الأجهزة الأخرى.
+  /// تحديث بيانات مستخدم سحابي (اسم، كلمة مرور، صلاحيات) + زيادة credentials_version
+  /// يعيد true إذا نجح → يجب قطع الجلسة على الأجهزة الأخرى
   Future<bool> updateCloudUser({
     required String username,
     required String docId,
@@ -816,91 +680,91 @@ class AuthLocalStore {
     List<String>? newPermissions,
     bool? active,
   }) async {
+    Map<String, dynamic>? pendingData;
     try {
-      // ✅ (2026-09-05) Cloudflare-only: الإصدار الحالي يُقرأ من صف
-      // app_users المحلي (مرآة D1) — كان يُسحب من Appwrite قبل التعديل.
-      int currentVersion = 0;
-      if (DatabaseManager.isInitialized) {
-        final db = DatabaseManager.instance;
-        final rows = await db
-            .customSelect(
-              'SELECT credentials_version FROM app_users '
-              'WHERE local_uuid = ? LIMIT 1',
-              variables: [Variable.withString(docId)],
-            )
-            .get();
-        if (rows.isNotEmpty) {
-          currentVersion =
-              (rows.first.data['credentials_version'] as num?)?.toInt() ?? 0;
-        }
-      }
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
+
+      // سحب المستند الحالي لمعرفة credentials_version الحالي
+      final currentDoc = await appwrite.getDocument(
+        collectionId: 'app_users',
+        documentId: docId,
+      );
+      final currentVersion =
+          (currentDoc.data['credentials_version'] as num?)?.toInt() ?? 0;
       final nextVersion = currentVersion + 1;
 
-      // ✅ (2026-09-07) credentials_version هو عدّاد إبطال الجلسات — يُرفع
-      // فقط عند تغيير كلمة المرور (نفس وعد الواجهة: «سيتم قطع الجلسة على
-      // الأجهزة الأخرى عند حفظ كلمة المرور»). رفعه على كل تعديل (اسم/نوع)
-      // كان يقطع جلسات كل الأجهزة الأخرى بلا سبب.
-      final hasPasswordChange = newPassword != null && newPassword.isNotEmpty;
+      final data = <String, dynamic>{'credentials_version': nextVersion};
 
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final syncPayload = AuthLocalStore.appUsersSyncPayload(
-        localUuid: docId,
-        username: username,
-        password: hasPasswordChange ? PasswordHasher.hash(newPassword) : null,
-        fullName: newFullName,
-        userType: newUserType,
-        permissionsJson: newPermissions != null
-            ? jsonEncode(newPermissions)
-            : null,
-        active: active,
-        credentialsVersion: hasPasswordChange ? nextVersion : null,
-        role: newUserType,
-        now: now,
-        version: nextVersion,
-        deviceId: await _getDeviceId(),
-      );
-      await _writeLocalAppUsersRow(syncPayload);
-      final queued = await _enqueueAppUsersOp(
-        op: 'update',
-        docId: docId,
-        payload: syncPayload,
-      );
-
-      // ✅ (2026-09-07) اتساق بيانات الدخول محلياً: إن وُجد الحساب في
-      // custom_accounts (أُنشئ على هذا الجهاز) يجب تحديث نسخة الدخول
-      // المحلية أيضاً — validateCredentials يفحص الحسابات المخصصة أولاً،
-      // وترك الهاش القديم كان يجعل كلمة المرور الجديدة مرفوضة والقديمة
-      // مقبولة على جهاز الإنشاء رغم نجاح التعديل سحابياً.
-      try {
-        final accounts = await _loadCustomAccounts();
-        final raw = accounts[username];
-        if (raw is Map) {
-          final custom = Map<String, dynamic>.from(raw);
-          if (hasPasswordChange) {
-            custom['password'] = PasswordHasher.hash(newPassword);
-          }
-          if (newFullName != null) custom['full_name'] = newFullName;
-          if (newUserType != null) custom['user_type'] = newUserType;
-          accounts[username] = custom;
-          await _saveCustomAccounts(accounts);
-        }
-      } catch (e, st) {
-        AppLogger.warning(
-          'تعذر تحديث نسخة الحساب المخصص المحلي للمستخدم $username',
-          tag: 'AUTH',
-          error: e,
-          stackTrace: st,
-        );
+      // ✅ تشفير كلمة المرور الجديدة قبل رفعها للسحابة
+      if (newPassword != null && newPassword.isNotEmpty) {
+        data['password'] = PasswordHasher.hash(newPassword);
       }
+      if (newFullName != null) data['full_name'] = newFullName;
+      if (newUserType != null) {
+        data['user_type'] = newUserType;
+        data['role'] = newUserType;
+      }
+      if (newPermissions != null) {
+        data['permissions'] = jsonEncode(newPermissions);
+      }
+      if (active != null) data['active'] = active;
+
+      // ✅ تحديث حقول المزامنة الأساسية فقط
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      data['updatedAt'] = now;
+      data['lastModified'] = now;
+      data['lastModifiedEpoch'] = now;
+      data['syncTimestamp'] = now;
+      data['version'] = (currentDoc.data['version'] as num?)?.toInt() ?? 1;
+      data['version'] = (data['version'] as int) + 1;
+      pendingData = Map<String, dynamic>.from(data);
+
+      await appwrite.updateDocument(
+        collectionId: 'app_users',
+        documentId: docId,
+        data: data,
+      );
 
       AppLogger.info(
-        'Cloud user $username updated locally, outbox=$queued '
-        '(version $currentVersion → $nextVersion, '
-        'credentialsBumped=$hasPasswordChange)',
+        'Cloud user $username updated (version $currentVersion → $nextVersion)',
         tag: 'AUTH',
       );
+
       return true;
     } catch (e) {
+      if (_isRetryablePermissionSyncError(e)) {
+        final queuedData =
+            pendingData ??
+            <String, dynamic>{
+              'username': username,
+              'updatedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+              'lastModified': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+              'lastModifiedEpoch':
+                  DateTime.now().millisecondsSinceEpoch ~/ 1000,
+              'syncTimestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+              'version': 0,
+            };
+        if (newPassword != null && newPassword.isNotEmpty) {
+          queuedData['password'] = PasswordHasher.hash(newPassword);
+        }
+        if (newFullName != null) queuedData['full_name'] = newFullName;
+        if (newUserType != null) {
+          queuedData['user_type'] = newUserType;
+          queuedData['role'] = newUserType;
+        }
+        if (newPermissions != null) {
+          queuedData['permissions'] = jsonEncode(newPermissions);
+        }
+        if (active != null) queuedData['active'] = active;
+        if (await _enqueuePermissionSync(docId, queuedData)) {
+          AppLogger.info(
+            'تم حفظ تحديث المستخدم $username في Outbox للمزامنة اللاحقة',
+            tag: 'AUTH',
+          );
+          return true;
+        }
+      }
       AppLogger.error(
         'Failed to update cloud user $username',
         tag: 'AUTH',
@@ -910,143 +774,21 @@ class AuthLocalStore {
     }
   }
 
-  /// حذف مستخدم سحابي — ✅ (2026-09-05) Cloudflare-only: tombstone محلي +
-  /// outbox delete — يصل الحذف إلى D1 عبر المسار المتزامن ولا يعود الصف
-  /// مع السحب اللاحق. كان يحذف المستند من Appwrite أولاً.
+  /// حذف مستخدم سحابي من Appwrite
   Future<bool> deleteCloudUser({required String docId}) async {
     try {
-      final syncPayload = AuthLocalStore.appUsersSyncPayload(
-        localUuid: docId,
-        now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-        deviceId: await _getDeviceId(),
-        tombstone: true,
-      );
-      await _writeLocalAppUsersRow(syncPayload);
-      await _enqueueAppUsersOp(
-        op: 'delete',
-        docId: docId,
-        payload: syncPayload,
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
+      await appwrite.deleteDocument(
+        collectionId: 'app_users',
+        documentId: docId,
       );
       AppLogger.info('Cloud user deleted (doc: $docId)', tag: 'AUTH');
+
       return true;
     } catch (e) {
       AppLogger.warning('Failed to delete cloud user', tag: 'AUTH', error: e);
       return false;
-    }
-  }
-
-  /// ✅ (2026-09-16) ردّم الحسابات المحلية المخصصة إلى السحابة (D1).
-  ///
-  /// الفجوة: حسابات أُنشئت محلياً (custom_accounts) قبل اكتمال مسار
-  /// Cloudflare أو فشل رفعها حينها — لا صف لها في مرآة app_users
-  /// المحلية ولا هوية سحابية، فتبقى دخولها محلياً على جهاز الإنشاء
-  /// فقط ولا تصل لبقية الأجهزة، ولا يمكن نسب مدفوعاتها إلى هوية
-  /// سحابية ثابتة (received_by_cloud_id).
-  ///
-  /// العقد:
-  /// • لكل حساب مخصص بلا صف حي في app_users (باسم المستخدم أو
-  ///   local_uuid الحتمي [_cloudDocumentId]) → حمولة create كاملة
-  ///   (كلمة المرور المخزنة كما هي — PBKDF2 مسبقاً، لا تشفير مزدوج
-  ///   وإلا انكسر الدخول من بقية الأجهزة) + كتابة الصف المحلي +
-  ///   حجز العملية في Outbox.
-  /// • صف حي موجود → تخطٍ صامت: نسخة D1 هي المرجع، ولا إعادة كتابة
-  ///   كلمة مرور/صلاحيات من هذا الجهاز فوق ما عدّله جهاز آخر.
-  /// • الحسابات الثابتة (admin) مستثناة دائماً — صفها السحابي
-  ///   يُدار بمساره الخاص ولا يُصادر عن هذا الجهاز.
-  /// • الأثر جانبي فقط (كتابة محلية + Outbox) — لا شبكة، ولا يرمي
-  ///   استثناءً أبداً. يعيد عدد الحسابات المردّمة فعلاً.
-  /// • idempotent: الاستدعاء المتكرر آمن (المتزامن مسبقاً يُتخطى).
-  Future<int> backfillLocalAccountsToCloud() async {
-    try {
-      if (!DatabaseManager.isInitialized) return 0;
-      final accounts = await _loadCustomAccounts();
-      if (accounts.isEmpty) return 0;
-
-      final db = DatabaseManager.instance;
-      final deviceId = await _getDeviceId();
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      var backfilled = 0;
-
-      for (final entry in accounts.entries) {
-        final username = entry.key.trim();
-        if (username.isEmpty || _fixedAccounts.containsKey(username)) {
-          continue;
-        }
-        final data = entry.value;
-        if (data is! Map) continue;
-
-        try {
-          final docId = _cloudDocumentId(username);
-          final existing = await db
-              .customSelect(
-                'SELECT local_uuid FROM app_users '
-                'WHERE (username = ? OR local_uuid = ?) '
-                'AND deleted_at IS NULL LIMIT 1',
-                variables: [
-                  Variable.withString(username),
-                  Variable.withString(docId),
-                ],
-              )
-              .get();
-          // متزامن مسبقاً (رفع هذا الجهاز أو سحب جهاز آخر) — لا إعادة كتابة
-          if (existing.isNotEmpty) continue;
-
-          final fullName = (data['full_name'] ?? username).toString();
-          final userType = (data['user_type'] ?? 'employee').toString();
-          final storedPassword = (data['password'] ?? '').toString();
-          final permissions = await getPermissions(username);
-
-          final syncPayload = AuthLocalStore.appUsersSyncPayload(
-            localUuid: docId,
-            username: username,
-            password: storedPassword,
-            fullName: fullName,
-            userType: userType,
-            permissionsJson: jsonEncode(permissions),
-            active: true,
-            lastLogin: 0,
-            credentialsVersion: 1,
-            role: userType,
-            now: now,
-            deviceId: deviceId,
-          );
-          await _writeLocalAppUsersRow(syncPayload);
-          await _enqueueAppUsersOp(
-            op: 'create',
-            docId: docId,
-            payload: syncPayload,
-          );
-          backfilled++;
-          AppLogger.info(
-            'Backfilled local account "$username" to cloud outbox '
-            '(doc: $docId)',
-            tag: 'AUTH',
-          );
-        } catch (e, st) {
-          // فشل حساب واحد لا يوقف ردّم البقية — يُعاد في الدخول القادم
-          AppLogger.warning(
-            'تعذر ردّم الحساب المحلي "$username" — سيُعاد في الدخول القادم',
-            tag: 'AUTH',
-            error: e,
-            stackTrace: st,
-          );
-        }
-      }
-      if (backfilled > 0) {
-        AppLogger.info(
-          'Local accounts backfill complete: $backfilled queued',
-          tag: 'AUTH',
-        );
-      }
-      return backfilled;
-    } catch (e, st) {
-      AppLogger.warning(
-        'تعذر ردّم الحسابات المحلية إلى السحابة',
-        tag: 'AUTH',
-        error: e,
-        stackTrace: st,
-      );
-      return 0;
     }
   }
 
@@ -1077,30 +819,26 @@ class AuthLocalStore {
       if (username.isEmpty) return true;
       if (_fixedAccounts.containsKey(username)) return true; // hardcoded
 
-      // ✅ (2026-09-05) Cloudflare-only: نقرأ صف app_users المحلي
-      // (مرآة D1) — يشمل الحسابات النشطة وغير النشطة لأننا نقرأ الجدول
-      // مباشرة، ولا يعتمد على شبكة. غياب الصف = حذف/تعطيل الحساب.
-      if (!DatabaseManager.isInitialized) return true;
-      final db = DatabaseManager.instance;
-      final rows = await db
-          .customSelect(
-            'SELECT active, credentials_version FROM app_users '
-            'WHERE username = ? AND deleted_at IS NULL LIMIT 1',
-            variables: [Variable.withString(username)],
-          )
-          .get();
-
-      if (rows.isEmpty) {
-        AppLogger.warning(
-          'Session invalid for $username: account deleted or inactive',
-          tag: 'AUTH',
-        );
-        return false;
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
+      // نستخدم طلباً واحداً يعيد الحسابات النشطة وغير النشطة معاً؛ لأن
+      // loadCloudAccounts() يستبعد active=false ولا يمكنه التمييز بين حساب
+      // معطّل وحساب محذوف أو فشل شبكة.
+      final docs = await appwrite.listDocuments(
+        collectionId: 'app_users',
+        useCache: false,
+      );
+      Map<String, dynamic>? cloudData;
+      for (final doc in docs) {
+        if ((doc.data['username']?.toString() ?? '') == username) {
+          cloudData = doc.data;
+          break;
+        }
       }
-      final d = rows.first.data;
-      final active = d['active'];
-      final isActive = active is bool ? active : (active as num? ?? 1) != 0;
-      if (!isActive) {
+
+      // غياب المستند يعني أن الحساب حُذف أو لم يعد حساباً سحابياً. بما أن
+      // هذا الفحص داخل try، فإن فشل الشبكة يبقى في catch ويُبقي الجلسة مؤقتاً.
+      if (cloudData == null || cloudData['active'] == false) {
         AppLogger.warning(
           'Session invalid for $username: account deleted or inactive',
           tag: 'AUTH',
@@ -1108,7 +846,8 @@ class AuthLocalStore {
         return false;
       }
 
-      final cloudVersion = (d['credentials_version'] as num?)?.toInt() ?? 0;
+      final cloudVersion =
+          (cloudData['credentials_version'] as num?)?.toInt() ?? 0;
       if (storedVersion == null) {
         // جلسة قديمة من إصدار لا يحفظ النسخة: نثبت النسخة الحالية بعد
         // التحقق من أن الحساب موجود ونشط، بدلاً من تجاوز الإلغاء تماماً.
@@ -1232,12 +971,8 @@ class AuthLocalStore {
     final raw = prefs.getString(_kCurrentUser);
     if (raw == null || raw.isEmpty) return null;
     try {
-      final json = jsonDecode(raw);
-      if (json is Map<String, dynamic>) return json;
-      if (json is Map) {
-        return json.map((key, value) => MapEntry(key.toString(), value));
-      }
-      return null;
+      final json = await JsonIsolate.decodeAsMap(raw);
+      return json;
     } catch (e, st) {
       AppLogger.warning(
         'بيانات المستخدم الحالي غير صالحة في التخزين المحلي',
@@ -1285,6 +1020,9 @@ class AuthLocalStore {
   }
 
   Future<List<String>> getPermissions(String username) async {
+    if (_lowRamPerfTestEnabled && username == _lowRamPerfTestUsername) {
+      return _lowRamPerfTestPermissions;
+    }
     if (username == 'admin') return ['all'];
 
     // 1️⃣ محاولة سحب الصلاحيات من السحابة
@@ -1293,7 +1031,7 @@ class AuthLocalStore {
       final cloudAccount = cloudAccounts[username];
       if (cloudAccount != null) {
         final permsJson = cloudAccount['permissions_json'] as String? ?? '[]';
-        final parsed = jsonDecode(permsJson);
+        final parsed = await JsonIsolate.decode(permsJson);
         if (parsed is List && parsed.isNotEmpty) {
           return parsed.map((e) => e.toString()).toList();
         }
@@ -1312,12 +1050,10 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw == null) return _fixedPermissions[username] ?? <String>[];
     try {
-      final map = jsonDecode(raw);
-      if (map is Map) {
-        final v = map[username];
-        if (v is List) {
-          return v.map((e) => e.toString()).toList();
-        }
+      final map = await JsonIsolate.decodeAsMap(raw);
+      final v = map[username];
+      if (v is List) {
+        return v.map((e) => e.toString()).toList();
       }
       return _fixedPermissions[username] ?? <String>[];
     } catch (e, st) {
@@ -1337,10 +1073,8 @@ class AuthLocalStore {
     Map<String, dynamic> map = {};
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          map = decoded.map((k, v) => MapEntry(k.toString(), v));
-        }
+        final decoded = await JsonIsolate.decodeAsMap(raw);
+        map = decoded.map((k, v) => MapEntry(k.toString(), v));
       } catch (e, st) {
         AppLogger.warning(
           'فشل قراءة بيانات الأذونات المحفوظة',
@@ -1372,54 +1106,84 @@ class AuthLocalStore {
     return false;
   }
 
-  /// تحديث صلاحيات مستخدم سحابي — ✅ (2026-09-05) Cloudflare-only:
-  /// الكتابة المحلية + Outbox فقط (identifiers حتمية عبر
-  /// _cloudDocumentId). كان يحدّث مستند Appwrite مباشرة.
+  /// تحديث صلاحيات مستخدم سحابي في Appwrite.
+  ///
+  /// عند فشل الشبكة لا نلغي التغيير المحلي؛ نسجل payload في Outbox ليُرفع
+  /// لاحقاً. أما أخطاء المصادقة أو مخطط Appwrite فلا تُحجز تلقائياً، حتى لا
+  /// يبقى Outbox يعيد المحاولة بلا نهاية بسبب خطأ غير مؤقت.
   Future<bool> _updateCloudPermissions(
     String username,
     List<String> permissions,
   ) async {
+    // معرف app_users حتمي، لذلك يمكن إنشاء Outbox حتى لو تعذر الوصول
+    // إلى Appwrite قبل قراءة المستند الحالي.
+    String docId = _cloudDocumentId(username);
+    Map<String, dynamic>? pendingPayload;
     try {
-      final docId = _cloudDocumentId(username);
-      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      // الإصدار الحالي من الصف المحلي (مرآة D1) إن وجد
-      int version = 0;
-      if (DatabaseManager.isInitialized) {
-        final db = DatabaseManager.instance;
-        final rows = await db
-            .customSelect(
-              'SELECT version FROM app_users '
-              'WHERE local_uuid = ? LIMIT 1',
-              variables: [Variable.withString(docId)],
-            )
-            .get();
-        if (rows.isNotEmpty) {
-          version = (rows.first.data['version'] as num?)?.toInt() ?? 0;
+      final appwrite = AppwriteService();
+      await appwrite.initialize();
+      final docs = await appwrite.listDocuments(
+        collectionId: 'app_users',
+        useCache: false,
+      );
+      Map<String, dynamic>? cloudData;
+      for (final doc in docs) {
+        if ((doc.data['username']?.toString() ?? '') == username) {
+          cloudData = doc.data;
+          docId = doc.$id;
+          break;
         }
       }
-      // ✅ (2026-09-07) لا نرفع credentials_version هنا — هو عدّاد إبطال
-      // الجلسات (كلمة المرور فقط). رفعه عند كل نقرة صلاحية كان يقطع جلسة
-      // كل الأجهزة الأخرى فيُلزم بإعادة الدخول رغم عدم تغيير بيانات الدخول.
-      final syncPayload = AuthLocalStore.appUsersSyncPayload(
-        localUuid: docId,
-        username: username,
-        permissionsJson: jsonEncode(permissions),
-        now: now,
-        version: version + 1,
-        deviceId: await _getDeviceId(),
-      );
-      await _writeLocalAppUsersRow(syncPayload);
-      final queued = await _enqueueAppUsersOp(
-        op: 'update',
-        docId: docId,
-        payload: syncPayload,
+      // لا يوجد مستند سحابي: الحساب محلي، لذلك يكفي الحفظ المحلي.
+      if (cloudData == null) return true;
+      if (docId.isEmpty) return false;
+
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final credentialsVersion =
+          (cloudData['credentials_version'] as num?)?.toInt() ?? 0;
+      final version = (cloudData['version'] as num?)?.toInt() ?? 0;
+      pendingPayload = <String, dynamic>{
+        'username': username,
+        'permissions': jsonEncode(permissions),
+        'credentials_version': credentialsVersion + 1,
+        'updatedAt': now,
+        'lastModified': now,
+        'lastModifiedEpoch': now,
+        'syncTimestamp': now,
+        'version': version + 1,
+      };
+      await appwrite.updateDocument(
+        collectionId: 'app_users',
+        documentId: docId,
+        data: pendingPayload,
       );
       AppLogger.debug(
-        'Permissions updated for $username (outbox=$queued)',
+        'Permissions updated for $username in cloud',
         tag: 'AUTH',
       );
+
       return true;
     } catch (e) {
+      if (_isRetryablePermissionSyncError(e)) {
+        pendingPayload ??= <String, dynamic>{
+          'username': username,
+          'permissions': jsonEncode(permissions),
+          'updatedAt': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'lastModified': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'lastModifiedEpoch': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'syncTimestamp': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+          'version': 0,
+        };
+      }
+      if (_isRetryablePermissionSyncError(e) &&
+          pendingPayload != null &&
+          await _enqueuePermissionSync(docId, pendingPayload)) {
+        AppLogger.info(
+          'تم حفظ صلاحيات $username في Outbox للمزامنة اللاحقة',
+          tag: 'AUTH',
+        );
+        return true;
+      }
       AppLogger.warning(
         'Failed to update cloud permissions for $username',
         tag: 'AUTH',
@@ -1429,104 +1193,40 @@ class AuthLocalStore {
     }
   }
 
-  /// ✅ (2026-09-05) كتابة/تحديث الصف المحلي في جدول app_users المتزامن
-  /// (Drift) — يجعل الجدول المحلي مصدر رفع D1 وlanding zone مكتملة
-  /// للسحب، أثناء بقاء Appwrite مساراً مباشراً موازياً (تشغيل مزدوج).
-  ///
-  /// - الصف موجود: UPDATE بالحقول المرسلة + version = الموجود + 1
-  ///   (رقم أحادي التزايد يغذي فصل التعارضات LWW في worker).
-  /// - الصف جديد: INSERT كامل مع ملء الأعمدة NOT NULL بلا default
-  ///   بما يطابق سلوك worker (database.ts createRecord).
-  ///
-  /// فشل الكتابة المحلية مساعِد فقط — لا يُفشل العملية الأصلية.
-  Future<void> _writeLocalAppUsersRow(Map<String, dynamic> syncPayload) async {
-    try {
-      if (!DatabaseManager.isInitialized) return;
-      final db = DatabaseManager.instance;
-      final localUuid = syncPayload['local_uuid'] as String?;
-      if (localUuid == null || localUuid.isEmpty) return;
-
-      final existingRows = await db
-          .customSelect(
-            'SELECT id, version FROM app_users WHERE local_uuid = ? LIMIT 1',
-            variables: [Variable.withString(localUuid)],
-          )
-          .get();
-      if (existingRows.isNotEmpty) {
-        final existingVersion =
-            (existingRows.first.data['version'] as int?) ?? 0;
-        final fields = Map<String, dynamic>.from(syncPayload)
-          ..remove('local_uuid')
-          ..remove('created_at')
-          ..['version'] = existingVersion + 1;
-        if (fields.isEmpty) return;
-        final setClauses = fields.keys.map((c) => '$c = ?').join(', ');
-        await db.customStatement(
-          'UPDATE app_users SET $setClauses WHERE local_uuid = ?',
-          [...fields.values, localUuid],
-        );
-      } else {
-        final row = <String, dynamic>{
-          ...syncPayload,
-          'username': syncPayload['username'] ?? '',
-          'full_name': syncPayload['full_name'] ?? '',
-          'user_type': syncPayload['user_type'] ?? '',
-          'active': syncPayload['active'] ?? 1,
-          'credentials_version': syncPayload['credentials_version'] ?? 0,
-          'created_at':
-              (syncPayload['created_at'] ?? syncPayload['updated_at']) as int,
-          'created_at_epoch': 0,
-          'sync_timestamp': 0,
-        }..remove('id');
-        final columns = row.keys.map((column) => '"$column"').join(', ');
-        final placeholders = row.keys.map((_) => '?').join(', ');
-        final updates = row.keys
-            .where((column) => column != 'local_uuid' && column != 'id')
-            .map((column) => '"$column" = excluded."$column"')
-            .join(', ');
-        await db.customStatement(
-          'INSERT INTO app_users ($columns) VALUES ($placeholders) '
-          'ON CONFLICT(local_uuid) DO UPDATE SET '
-          '${updates.isEmpty ? '"local_uuid" = excluded."local_uuid"' : updates}',
-          row.values.toList(),
-        );
-      }
-    } catch (e, st) {
-      AppLogger.warning(
-        'تعذر تحديث صف app_users المحلي',
-        tag: 'AUTH',
-        error: e,
-        stackTrace: st,
-      );
+  bool _isRetryablePermissionSyncError(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is AppwriteException) {
+      final code = error.code;
+      return code == null || code == 408 || code == 429 || code >= 500;
     }
+    final message = error.toString();
+    return message.contains('SocketException') ||
+        message.contains('HandshakeException') ||
+        message.contains('Connection refused') ||
+        message.contains('Network is unreachable') ||
+        message.contains('TimeoutException') ||
+        message.contains('timed out');
   }
 
-  /// ✅ (2026-09-05) حجز عملية app_users في Outbox (create/update/delete)
-  /// بحمولة snake_case — انظر [appUsersSyncPayload].
-  Future<bool> _enqueueAppUsersOp({
-    required String op,
-    required String docId,
-    required Map<String, dynamic> payload,
-  }) async {
-    // ✅ (2026-09-07) الحجز عبر قاعدة DatabaseManager مباشرة بدل
-    // AppwriteSyncManager.instance.outboxDao — نفس القاعدة في الإنتاج
-    // (المدير يهيّئ نفسه عليها)، لكن: (1) لا يُسقط العملية صمتاً عندما
-    // لم يُهيأ المدير بعد (أوفلاين/إقلاع بطيء) — العملية تبقى في Outbox
-    // وتُرفع فور التهيئة، (2) قابل للاختبار بقاعدة في الذاكرة.
+  Future<bool> _enqueuePermissionSync(
+    String docId,
+    Map<String, dynamic> payload,
+  ) async {
+    final manager = AppwriteSyncManager.instance;
+    if (manager == null) return false;
     try {
-      if (!DatabaseManager.isInitialized) return false;
-      final outboxDao = OutboxDao(DatabaseManager.instance);
-      await outboxDao.merge(
+      await manager.outboxDao.merge(
         entity: 'app_users',
-        op: op,
+        op: 'update',
         localUuid: docId,
         payload: payload,
         clientTs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        source: 'local',
       );
       return true;
     } catch (e, st) {
       AppLogger.warning(
-        'تعذر إضافة عملية app_users إلى Outbox',
+        'تعذر إضافة تحديث صلاحيات المستخدم إلى Outbox',
         tag: 'AUTH',
         error: e,
         stackTrace: st,
@@ -1543,11 +1243,9 @@ class AuthLocalStore {
     final raw = prefs.getString(_kPermissionsMap);
     if (raw != null) {
       try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) {
-          for (final k in decoded.keys) {
-            names.add(k.toString());
-          }
+        final decoded = await JsonIsolate.decodeAsMap(raw);
+        for (final k in decoded.keys) {
+          names.add(k.toString());
         }
       } catch (e, st) {
         AppLogger.warning(
@@ -1594,18 +1292,5 @@ class AuthLocalStore {
     } catch (_) {
       return null;
     }
-  }
-}
-
-/// كاش حسابات في الذاكرة — الافتراضي القابل للحقن في الاختبارات.
-class _MemoryAuthAccountCache implements AuthAccountCache {
-  final Map<String, String> _values = {};
-
-  @override
-  Future<String?> read(String key) async => _values[key];
-
-  @override
-  Future<void> write(String key, String value) async {
-    _values[key] = value;
   }
 }

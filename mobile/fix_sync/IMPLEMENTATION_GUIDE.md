@@ -16,9 +16,9 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'appwrite_sync_manager.dart';
+import 'cloudflare_sync_manager.dart';
 import 'google_drive_unified_sync_coordinator.dart';
-import 'appwrite_service.dart';
+import 'cloudflare_legacy_service.dart';
 import 'google_drive_backup_service.dart';
 import 'local_db.dart';
 

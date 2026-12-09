@@ -13,37 +13,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../components/app_scaffold.dart';
 import '../../components/widgets/empty_state.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
-import '../../providers/appwrite_providers.dart' as appwrite;
+import '../../providers/cloudflare_providers.dart' as appwrite;
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/pdf_utils.dart';
+
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class InformationScreen extends ConsumerStatefulWidget {
   const InformationScreen({super.key});
-
-  /// مقارنة تصاعدية لأرقام الغرف: القيم الرقمية أولاً (تصاعدياً)، ثم القيم
-  /// النصية أبجدياً. تُستخدم للجدول المعروض ولتصدير PDF لضمان تطابق الترتيب
-  /// في الحالتين — الـ PDF يجب أن يخرج مرتّباً تصاعدياً حسب أرقام الغرف.
-  static int compareByRoomNumber(GuestInfo a, GuestInfo b) {
-    final aNum = int.tryParse(a.roomNumber);
-    final bNum = int.tryParse(b.roomNumber);
-    if (aNum != null && bNum != null) {
-      return aNum.compareTo(bNum);
-    }
-    if (aNum != null) {
-      return -1;
-    }
-    if (bNum != null) {
-      return 1;
-    }
-    return a.roomNumber.compareTo(b.roomNumber);
-  }
-
-  /// نسخة جديدة من القائمة مرتّبة تصاعدياً حسب رقم الغرفة دون تعديل الأصل.
-  static List<GuestInfo> sortedByRoomNumber(List<GuestInfo> entries) {
-    return List<GuestInfo>.from(entries)..sort(compareByRoomNumber);
-  }
 
   @override
   ConsumerState<InformationScreen> createState() => _InformationScreenState();
@@ -70,6 +48,32 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
     'بطاقة رقم جلوس',
     'استبيان',
   ];
+
+  /// مقارنة أرقام الغرف تصاعدياً (أرقام أولاً، ثم أبجدي).
+  /// ✅ مصدر فرز واحد تُشاركه الشاشة وتصدير PDF — يضمن تطابق الترتيب
+  /// في المكانين ويمنع انحراف أي منهما عن الآخر مستقبلاً.
+  static int _compareRoomNumbers(GuestInfo a, GuestInfo b) {
+    final aNum = int.tryParse(a.roomNumber);
+    final bNum = int.tryParse(b.roomNumber);
+    if (aNum != null && bNum != null) {
+      return aNum.compareTo(bNum);
+    }
+    if (aNum != null) {
+      return -1;
+    }
+    if (bNum != null) {
+      return 1;
+    }
+    return a.roomNumber.compareTo(b.roomNumber);
+  }
+
+  /// نسخة مرتبة تصاعدياً حسب رقم الغرفة — لا تُعدّل القائمة الأصلية
+  /// (قائمة الـ provider تُستخدم في مواضع أخرى ويجب بقاؤها كما هي).
+  static List<GuestInfo> _sortByRoomNumber(List<GuestInfo> entries) {
+    final sorted = List<GuestInfo>.from(entries);
+    sorted.sort(_compareRoomNumbers);
+    return sorted;
+  }
 
   @override
   String get screenId => 'information_screen';
@@ -123,26 +127,24 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
   }
 
   void _showDiscardDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('تغييرات غير محفوظة'),
-          content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                Navigator.of(context).pop();
-              },
-              child: const Text('مغادرة'),
-            ),
-          ],
-        ),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تغييرات غير محفوظة'),
+        content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.of(context).pop();
+            },
+            child: const Text('مغادرة'),
+          ),
+        ],
       ),
     );
   }
@@ -160,8 +162,8 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
 
     final scrollCtrl = _verticalScrollController;
 
-    // ترتيب حسب رقم الغرفة (أرقام أولاً، ثم أبجدي) — نفس دالة ترتيب الـ PDF
-    final sorted = InformationScreen.sortedByRoomNumber(entries);
+    // ترتيب تصاعدي حسب رقم الغرفة (أرقام أولاً، ثم أبجدي)
+    final sorted = _sortByRoomNumber(entries);
 
     return Padding(
       padding: const EdgeInsets.all(12),
@@ -256,9 +258,9 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
                     icon: const Icon(Icons.more_vert, size: 20),
                     onSelected: (value) {
                       if (value == 'edit') {
-                        unawaited(_openEditor(context, existing: info));
+                        _openEditor(context, existing: info);
                       } else if (value == 'delete') {
-                        unawaited(_confirmDelete(info));
+                        _confirmDelete(info);
                       }
                     },
                     itemBuilder: (context) => [
@@ -621,10 +623,6 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
 
     setState(() => _exportingPdf = true);
     try {
-      // ✅ إصلاح: الـ PDF يخرج مرتّباً تصاعدياً حسب رقم الغرفة. القائمة
-      // الواردة من الـ provider مرتّبة حسب updatedAt DESC (آخر تعديل أولاً)،
-      // لذا نفرزها هنا قبل توليد صفوف الجدول — بنفس ترتيب الجدول المعروض.
-      final exportEntries = InformationScreen.sortedByRoomNumber(entries);
       // ✅ تحميل الخطوط العربية أولاً — أي فشل هنا يُغلق العملية مبكراً برسالة واضحة.
       final fonts = await PdfUtils.loadArabicFonts();
       final prefs = await SharedPreferences.getInstance();
@@ -651,10 +649,13 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
         return s.isEmpty ? '-' : s;
       }
 
-      final data = List.generate(exportEntries.length, (i) {
-        final info = exportEntries[i];
-        // entryDate مستقل عن createdAt: السجلات القديمة لا تملك هذا الحقل،
-        // لذلك تبقى فارغة ولا يُعاد احتساب تاريخ لها بأثر رجعي.
+      // ✅ فرز تصاعدي حسب رقم الغرفة قبل بناء صفوف PDF — نفس ترتيب الشاشة.
+      // سابقاً كان التصدير يستخدم ترتيب القاعدة الخام (updatedAt DESC)
+      // فكان الملف يخرج بترتيب آخر-تحديث-أولاً بدلاً من أرقام الغرف.
+      final sortedEntries = _sortByRoomNumber(entries);
+      final data = List.generate(sortedEntries.length, (i) {
+        final info = sortedEntries[i];
+        // تاريخ مستقل للسجلات الجديدة فقط؛ لا نستخدم createdAt هنا.
         final entryDate = info.entryDate == null || info.entryDate!.isEmpty
             ? '-'
             : info.entryDate!;

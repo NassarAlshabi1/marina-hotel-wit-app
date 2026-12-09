@@ -339,9 +339,9 @@ class ActionsTab extends ConsumerWidget {
         borderRadius: BorderRadius.circular(8),
         child: Padding(
           padding: const EdgeInsets.all(6),
-          // ✅ (محاذاة refactor — 2026-10-04) FittedBox(scaleDown): كان
-          // العمود يفيض بضع بكسلات عند التفاف العنوان/الوصف لسطرين في
-          // كثافات شاشة معينة — يفشل بذلك اختبار E2E بخطأ rendering.
+          // ✅ (2026-10-04) FittedBox(scaleDown): كان العمود يفيض 1.8px عند
+          // التفاف العنوان/الوصف لسطرين في كثافات شاشة معينة — يفشل بذلك
+          // اختبار Patrol E2E (booking_payment_test) بخطأ rendering.
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Column(

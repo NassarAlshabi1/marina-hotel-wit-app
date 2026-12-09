@@ -110,7 +110,7 @@
 |-------|--------|
 | Shift Notes Adapter | `lib/services/adapters/shift_notes_adapter.dart` |
 | Local DB Schema | `lib/services/local_db.dart` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` |
 
 ---
 

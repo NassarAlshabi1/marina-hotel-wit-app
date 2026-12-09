@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -7,25 +8,69 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// خدمة رفع البيانات المحلية إلى Cloudflare D1 (نسخ احتياطي للقراءة فقط من
 /// القاعدة المحلية — لا يمس حلقة مزامنة Appwrite إطلاقاً).
 ///
-/// القيود المُثبتة تجريبياً على الحساب (مسبارات 2026-09-04):
-/// - حد المعاملات: 100 لكل استعلام (99 ✓ 100 ✓ 101 ✗) — نستخدم ≤ 96 هامشاً.
+/// القيود المُثبتة تجريبياً على الحساب (مسبارات 2026-09-04/05):
 /// - نقطة /query تقبل عبارات متعددة في نداء واحد لكن **بدون** params
-///   (خطأ 7400: "params with multiple statements is not supported").
+///   (خطأ 7400: "params with multiple statements is not supported")؛
+///   والنمط الحرفي نجح بـ 800 عبارة (187KB) في النداء الواحد (635ms) —
+///   الرفع الموحد الآن عبارات حرفية بدفعة 200 (_statementBatch).
 /// - compound SELECT (UNION) يفشل عند 6 عناصر — نتجنبه كلياً.
-/// - الكتابة تتطلب توكناً بصلاحية D1 Edit وإلا رُفضت بـ SQLITE_AUTH.
+/// - الكتابة تتطلب توكناً بصلاحية كتابة وإلا رُفضت بـ SQLITE_AUTH؛
+///   ومُثبت أن ALTER TABLE ADD COLUMN يُسمح به أحياناً بينما CREATE
+///   TABLE يُرفض — لذا تُصالَح أعمدة الجداول الموجودة تلقائياً.
 class CloudflareD1Service {
   CloudflareD1Service(this.config, {http.Client? client})
     : _client = client ?? http.Client();
 
   static const String _baseUrl = 'https://api.cloudflare.com/client/v4';
-  static const int maxParamsPerQuery = 100; // مُثبت تجريبياً
-  static const int _paramSafetyMargin = 4;
-  static const int paramsBudget = maxParamsPerQuery - _paramSafetyMargin; // 96
+
+  /// ✅ تسريع الرفع (مُثبت تجريبياً على هذا الحساب 2026-09-05):
+  /// النمط الحرفي (عبارات INSERT بلا معاملات، منضمة بـ ";\n") نجح بـ 800
+  /// عبارة (187KB) في نداء واحد خلال 635ms — والزمن شبه ثابت من 50 حتى
+  /// 800 عبارة (يقوده RTT ~0.6s لا الحجم) بدل نمط المعاملات الذي كان يرسل
+  /// 96÷عدد الأعمدة صفاً لكل نداء (3-5 صفوف فقط للجداول المتزامنة).
+  ///
+  /// ✅ تسريع إضافي (2026-10-12): بما أن زمن النداء ثابت تقريباً، فالزمن
+  /// الكلي ≈ عدد النداءات × RTT — لذا رُفع سقف العبارات من 200 إلى 800
+  /// (نفس القيمة المثبتة تجريبياً) ووُزّعت الدفعات بالتوازي المحدود
+  /// (‏_maxParallelCalls) بدل الانتظار التسلسلي لكل نداء.
+  /// المقاس في اختبار الانحدار (test/unit/cloudflare_d1_upload_speed_test):
+  /// 5000 صف ضيق = 10 نداءات بدل 25 (‏2.5×)؛ و5000 صف عريض = 15 بدل 25
+  /// لأن _maxBatchChars (128KB) يتقدّم على سقف العدد — والسقف لا يُرفع فوق
+  /// القيمة المثبتة تجريبياً.
+  static const int _statementBatch = 800;
+
+  /// ✅ تسريع إضافي (2026-10-12): حتى هذا العدد من النداءات يكون في الطيران
+  /// داخل الجدول الواحد. صفوف الجدول الواحد هويتها فريدة (ON CONFLICT DO
+  /// NOTHING على المفتاح المحلي) فلا يُنشئ التوازي
+  /// تعارضاً، بينما ترتيب الجداول نفسه يبقى متسلسلاً لحفظ علاقات
+  /// FOREIGN KEY (D1 يفرضها افتراضياً).
+  /// التوازي محافظ عن قصد: D1 أحادي الخيط ويُصدر "overloaded" عند تجاوز
+  /// طابوره، وسقف Cloudflare العام 1200 طلب/5 دقائق لكل مستخدم.
+  static const int _maxParallelCalls = 3;
+
+  /// محاولات إعادة الطلب عند أعطال الشبكة (كما كان: محاولة إضافية واحدة).
+  static const int _networkAttempts = 2;
+
+  /// محاولات إعادة الطلب عند ردود عابرة: 429 (سقف معدل Cloudflare) و5xx —
+  /// أرخص من عطل الشبكة وأكثر احتمالاً مع التوازي، فتُمنح محاولات أكثر
+  /// بمهلة تصاعدية تحترم Retry-After. الكتابة idempotent فالإعادة آمنة.
+  static const int _statusAttempts = 4;
+
+  /// سقف حجم الدفعة الحرفية بالأحرف (UTF-16؛ عدد الأحرف ≥ بايتات UTF-8
+  /// للنصوص العربية — تقدير متحفظ بالاتجاه الآمن). المثبت تجريبياً على
+  /// هذا الحساب: 187KB نجحت في نداء واحد؛ السقف 128KB يبقي هامشاً
+  /// مؤكداً للصفوف العريضة (JSON payloads) بدل الاعتماد على عدد
+  /// العبارات وحده — الدفعة تُقسم عند تجاوز العدد أو الحجم أيهما أسبق.
+  static const int _maxBatchChars = 128 * 1024;
 
   /// إعدادات الاتصال (الحساب/القاعدة/التوكن).
   CloudflareD1Config config;
 
   final http.Client _client;
+  bool _cancelled = false;
+
+  /// طلب إيقاف الرفع (يُفحص بين الدفعات).
+  void cancel() => _cancelled = true;
 
   // ════════════════════════════════════════════════════════════════
   //  طبقة HTTP
@@ -41,10 +86,13 @@ class CloudflareD1Service {
       'Authorization': 'Bearer ${config.apiToken}',
       'Content-Type': 'application/json',
     };
-    // إعادة محاولة واحدة عند أعطال الشبكة. مستخدمو هذه الطبقة في هذا
-    // المسار تشخيصات قراءة فقط؛ الكتابة المباشرة معطلة أدناه.
+    // إعادة محاولة عند أعطال الشبكة (محاولة إضافية واحدة كما كان) وعند
+    // الردود العابرة 429/5xx (بمهلة تصاعدية) — عمليات الرفع idempotent عبر
+    // local_uuid/مفتاح السجل المناسب، فالإعادة لا تُنشئ تكراراً.
     Object? lastError;
-    for (var attempt = 0; attempt < 2; attempt++) {
+    var networkAttempt = 0;
+    var statusAttempt = 0;
+    while (true) {
       try {
         final http.Response resp;
         if (method == 'GET') {
@@ -63,10 +111,17 @@ class CloudflareD1Service {
         final decoded =
             jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
         if (decoded['success'] != true) {
-          final errors = decoded['errors'];
+          final errors = decoded['errors']?.toString();
+          if (_isTransientStatus(resp.statusCode) &&
+              statusAttempt + 1 < _statusAttempts) {
+            lastError = 'HTTP ${resp.statusCode}: $errors';
+            await Future<void>.delayed(_retryDelay(statusAttempt, resp));
+            statusAttempt++;
+            continue;
+          }
           throw CloudflareD1Exception(
             'فشل نداء Cloudflare (HTTP ${resp.statusCode})',
-            details: errors?.toString(),
+            details: errors,
           );
         }
         return decoded;
@@ -74,13 +129,31 @@ class CloudflareD1Service {
         rethrow;
       } catch (e) {
         lastError = e;
-        if (attempt == 0) continue;
+        networkAttempt++;
+        if (networkAttempt >= _networkAttempts) break;
+        await Future<void>.delayed(_retryDelay(networkAttempt - 1, null));
       }
     }
     throw CloudflareD1Exception(
       'تعذر الاتصال بـ Cloudflare',
-      details: lastError?.toString(),
+      // lastError مضمونة التعيين: الحلقة لا تخرج إلا بعد التقاط خطأ.
+      details: lastError.toString(),
     );
+  }
+
+  /// رد عابر يستحق إعادة المحاولة: سقف المعدل أو عطل مؤقت في الخدمة.
+  static bool _isTransientStatus(int status) =>
+      status == 429 || status == 408 || status >= 500;
+
+  /// مهلة تصاعدية (300ms ثم 600ms ثم 1200ms) مع احترام Retry-After إن أرسله
+  /// Cloudflare (يُقيَّد بـ 10s حتى لا يتجمد الرفع بلا سبب).
+  static Duration _retryDelay(int attempt, http.Response? resp) {
+    final raw = resp?.headers['retry-after']?.trim();
+    final seconds = raw == null ? null : int.tryParse(raw);
+    if (seconds != null && seconds > 0) {
+      return Duration(milliseconds: (seconds * 1000).clamp(0, 10000));
+    }
+    return Duration(milliseconds: 300 * (1 << attempt));
   }
 
   /// تنفيذ SQL وإرجاع كل مجموعات النتائج (متعددة العبارات → مجموعات متعددة).
@@ -112,11 +185,12 @@ class CloudflareD1Service {
   //  الفحص والاكتشاف
   // ════════════════════════════════════════════════════════════════
 
-  /// فحص صلاحية التوكن وإمكانية الوصول إلى الحساب وقاعدة D1.
+  /// فحص التوكن + الوصول للقاعدة + صلاحيات الكتابة.
   ///
-  /// ينفذ استعلام `SELECT 1` للقراءة فقط ولا يختبر DML أو DDL، لأن فحص
-  /// الإعدادات يجب ألا يغيّر قاعدة البيانات. لذلك تبقى `dmlAllowed`
-  /// و`ddlAllowed` بقيمة false، وتتم الكتابة التشغيلية عبر Worker sync فقط.
+  /// مُثبت تجريبياً على هذا الحساب: DML (INSERT/UPDATE/DELETE) مصرّح به
+  /// بينما DDL (CREATE TABLE) قد يُرفض بـ SQLITE_AUTH حسب صلاحية التوكن.
+  /// لذلك الفحص يفصل بينهما: صلاحية DML كافية للرفع الكامل ما دام
+  /// المخطط موجوداً في D1 (وهو موجود مسبقاً في marina-hotel-db).
   Future<CloudflareD1ProbeResult> probe() async {
     var tokenValid = false;
     var accountReachable = false;
@@ -133,15 +207,12 @@ class CloudflareD1Service {
         'GET',
         '/accounts/${config.accountId}/tokens/verify',
       );
-      tokenValid =
-          ((verify['result'] as Map<String, dynamic>?)?['status'] == 'active');
+      tokenValid = (verify['result']?['status'] == 'active');
     } on CloudflareD1Exception catch (e) {
       // توكنات المستخدم (cfut_) تُفحص عبر نقطة /user/tokens/verify
       try {
         final verify = await _call('GET', '/user/tokens/verify');
-        tokenValid =
-            ((verify['result'] as Map<String, dynamic>?)?['status'] ==
-            'active');
+        tokenValid = (verify['result']?['status'] == 'active');
       } catch (e2) {
         fatalError = 'التوكن غير صالح: ${e.message} / $e2';
         return CloudflareD1ProbeResult(
@@ -186,18 +257,30 @@ class CloudflareD1Service {
     }
 
     if (databaseReachable) {
-      // تشخيص اتصال للقراءة فقط. لا نستنتج صلاحيات DML/DDL ولا ننشئ
-      // جداول مسبار، لأن مجرد فحص الإعدادات يجب ألا يغيّر D1.
+      // DML: محاولة INSERT على جدول غير موجود — إن كان الخطأ "no such table"
+      // فهذا يعني أن العبارة اجتازت طبقة التصريح (لا شيء يُكتب فعلياً).
       try {
-        await _query('SELECT 1 AS ok');
+        await _query('INSERT INTO _cf_probe_missing_table (a) VALUES (1)');
+        dmlAllowed = true; // نظرياً لا يحدث — الجدول غير موجود
       } on CloudflareD1Exception catch (e) {
-        fatalError =
-            'تعذر تنفيذ فحص القراءة: ${e.message}'
-            '${e.details != null ? ' — ${e.details}' : ''}';
+        final blob = '${e.message} ${e.details ?? ''}'.toLowerCase();
+        if (blob.contains('no such table') || blob.contains('sqlite_error')) {
+          dmlAllowed = true;
+        } else {
+          dmlError =
+              '${e.message}${e.details != null ? ' — ${e.details}' : ''}';
+        }
       }
-      dmlAllowed = false;
-      ddlAllowed = false;
-      dmlError = 'الكتابة الإدارية المباشرة معطّلة؛ استخدم Worker sync';
+      // DDL: إنشاء/حذف جدول اختبار حقيقي.
+      try {
+        await executeStatements(const [
+          'CREATE TABLE IF NOT EXISTS _cf_write_probe (id INTEGER)',
+          'DROP TABLE IF EXISTS _cf_write_probe',
+        ]);
+        ddlAllowed = true;
+      } on CloudflareD1Exception catch (_) {
+        ddlAllowed = false; // ليس قاتلاً — المخطط موجود مسبقاً في D1
+      }
     }
 
     return CloudflareD1ProbeResult(
@@ -227,31 +310,594 @@ class CloudflareD1Service {
   //  الرفع
   // ════════════════════════════════════════════════════════════════
 
-  /// الرفع الإداري المباشر إلى D1 معطّل نهائياً.
+  /// براغما تأجيل المفاتيح الأجنبية — مسبوقة لكل دفعة بيانات. مسموح في D1
+  /// (بعكس foreign_keys=OFF الممنوع) ويُعاد ضبطه تلقائياً بعد كل معاملة.
+  static const String _deferFkPragma = 'PRAGMA defer_foreign_keys = on';
+
+  /// مساحة البراغما في النداء: نصها + الفاصل ";\n".
+  static const int _deferFkPragmaChars = _deferFkPragma.length + 2;
+
+  /// مرجع مركّب لالتقاط `REFERENCES <table>` من DDL الجداول المحلية.
+  static final RegExp _fkReferencesRegExp = RegExp(
+    r'\bREFERENCES\s+"?([A-Za-z_][A-Za-z0-9_]*)"?',
+    caseSensitive: false,
+  );
+
+  /// ترتيب الجداول «الأب قبل الابن» وفق قيود المفاتيح الأجنبية في DDL
+  /// المحلي (REFERENCES).
   ///
-  /// كان هذا المسار يكتب `INSERT OR REPLACE` خارج عقد المزامنة، ولذلك كان
-  /// يستطيع استبدال صف أحدث وحذف معلومات الساعة المتجهة/الإصدار. الكتابة
-  /// السحابية المسموحة تمر حصراً عبر CloudflareD1PushMirror وWorker sync.
-  /// يفشل هذا الأسلوب قبل قراءة الجداول أو توليد SQL أو إجراء أي طلب HTTP.
+  /// D1 يفرض المفاتيح الأجنبية ولا يدعم `PRAGMA foreign_keys = OFF` (يوفر
+  /// فقط `PRAGMA defer_foreign_keys` المؤجّل لنهاية المعاملة). لذا كان رفع
+  /// الجداول بالترتيب الأبجدي يفشل في الجداول الابنة — مثلاً
+  /// booking_price_adjustments وbooking_nights وbooking_notes قبل bookings،
+  /// وbookings قبل rooms — بخطأ `FOREIGN KEY constraint failed` فلا تُرفع
+  /// بياناتها إطلاقاً. هنا نضمن أن أي جدول مرجَع (أب) داخل المجموعة يُرفع
+  /// قبل جداوله المرجِعة (أبنائه)، مع الحفاظ على الترتيب الأبجدي بين
+  /// الجداول المستقلة لثبات السلوك، والآباء خارج المجموعة المحددة لا
+  /// يؤثرون على الترتيب (يفترض وجودهم مسبقاً في D1). الدورات تُكسر
+  /// بترتيب الإدخال.
+  static List<CloudflareD1SourceTable> orderForForeignKeyConstraints(
+    List<CloudflareD1SourceTable> tables,
+  ) {
+    if (tables.length <= 1) return List.of(tables);
+
+    final byName = <String, CloudflareD1SourceTable>{
+      for (final t in tables) t.name: t,
+    };
+    final names = byName.keys.toSet();
+    // child → مجموعة الآباء داخل المجموعة نفسها فقط.
+    final parentsOf = <String, Set<String>>{};
+    for (final t in tables) {
+      final self = t.name.toLowerCase();
+      final parents = <String>{};
+      for (final sql in t.createSqlList) {
+        for (final m in _fkReferencesRegExp.allMatches(sql)) {
+          final parent = m.group(1)!.toLowerCase();
+          if (parent != self && names.contains(parent)) {
+            parents.add(parent);
+          }
+        }
+      }
+      parentsOf[t.name] = parents;
+    }
+
+    // Kahn: نأخذ في كل دورة كل الجداول الجاهزة (كل آبائها صدرت) مرتبة
+    // أبجدياً، فيضمن الترتيب المستقر بين المستويات المستقلة.
+    final ordered = <CloudflareD1SourceTable>[];
+    final emitted = <String>{};
+    var pending = names.toSet();
+    while (pending.isNotEmpty) {
+      final ready = pending
+          .where(
+            (name) => parentsOf[name]!.every(emitted.contains),
+          )
+          .toList()
+        ..sort();
+      if (ready.isEmpty) {
+        // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
+        final cycleBreak = pending.toList()..sort();
+        for (final name in cycleBreak) {
+          ordered.add(byName[name]!);
+          emitted.add(name);
+        }
+        pending = const <String>{};
+        break;
+      }
+      for (final name in ready) {
+        ordered.add(byName[name]!);
+        emitted.add(name);
+        pending.remove(name);
+      }
+    }
+    return ordered;
+  }
+
+  /// رفع الجداول المحددة إلى D1 (مخطط + بيانات):
+  /// - [overwrite] == false (الافتراضي): ON CONFLICT DO NOTHING — التعارضات
+  ///   مع المفاتيح الفريدة تتخطى السجل الموجود ولا تستبدله.
+  /// - [overwrite] == true: ON CONFLICT DO UPDATE — التعارضات تكتب فوق
+  ///   السجل القديم بأحدث قيم من الجهاز (رفع يعلو القديم المتطابق)،
+  ///   لكل الجداول: ذات local_uuid الفريد (التعارض عليه) والجداول التي
+  ///   ترفع id (التعارض عليه). عمود id نفسه يبقى خارج SET دائماً.
+  ///   id المحلي autoincrement يُسكَت من الأعمدة عندما يكون local_uuid
+  ///   فريداً (D1 يملك تسلسله الخاص).
   Future<CloudflareD1UploadResult> uploadData({
     required List<CloudflareD1SourceTable> tables,
     String? deviceLabel,
+    bool overwrite = false,
     void Function(CloudflareD1Progress progress)? onProgress,
-  }) {
-    throw UnsupportedError(
-      'الرفع المباشر إلى D1 معطّل لحماية سلامة البيانات؛ '
-      'استخدم مزامنة Worker الآمنة.',
+  }) async {
+    _cancelled = false;
+    final sw = Stopwatch()..start();
+    var rowsUploaded = 0;
+    final errors = <String>[];
+    final warnings = <String>[];
+    final doneTables = <String>[];
+    var callCount = 0;
+
+    // 1) نقل المخطط (CREATE ... IF NOT EXISTS) — قد يُرفض DDL بصلاحية
+    //    قراءة فقط؛ هذا ليس قاتلاً لأن مخطط D1 موجود مسبقاً، والجداول
+    //    الغائبة ستُرصد كأخطاء لكل جدول في مرحلة البيانات.
+    final ddl = <String>[];
+    for (final t in tables) {
+      for (final s in t.createSqlList) {
+        final rewritten = _toIfNotExists(s);
+        if (rewritten != null) ddl.add(rewritten);
+      }
+    }
+    var di = 0;
+    while (di < ddl.length) {
+      if (_cancelled) break;
+      final end = _batchEnd(ddl, di);
+      try {
+        await executeStatements(ddl.sublist(di, end));
+        callCount++;
+      } on CloudflareD1Exception catch (e) {
+        warnings.add('تخطي نقل المخطط (DDL): ${e.message}');
+        break; // DDL محجوب — لا داعي لمحاولة الدفعات الباقية
+      }
+      di = end;
+    }
+
+    // 2) بيانات الجداول — بترتيب «الأب قبل الابن» وفق المفاتيح الأجنبية
+    //    (انظر orderForForeignKeyConstraints أعلاه: بدون هذا الترتيب تفشل
+    //    الجداول الابنة على D1 بـ FOREIGN KEY constraint failed).
+    final uploadOrder = orderForForeignKeyConstraints(tables);
+    final totalTables = uploadOrder.length;
+    for (var ti = 0; ti < totalTables; ti++) {
+      if (_cancelled) break;
+      final t = uploadOrder[ti];
+      onProgress?.call(
+        CloudflareD1Progress(
+          stage: 'نقل المخطط والبيانات',
+          currentTable: t.name,
+          tableIndex: ti,
+          tableCount: totalTables,
+          rowsDone: 0,
+          rowsTotal: t.rowCount,
+        ),
+      );
+
+      if (t.rowCount == 0) {
+        doneTables.add(t.name);
+        continue;
+      }
+
+      try {
+        var offset = 0;
+        List<Map<String, Object?>>? firstChunk;
+        List<String> columns = const [];
+        var rowsForTable = 0;
+        // ✅ تسريع (2026-10-12): حتى _maxParallelCalls دفعة في الطيران لهذا
+        // الجدول. الزمن الكلي يقوده زمن النداء الثابت (RTT) لا حجم العمل،
+        // فإخفاء زمن الشبكة بالتوازي مع دفعات أكبر (800 عبارة) يقلّص الزمن
+        // بعدد النداءات. النافذة تُفرَّغ قبل بدء الجدول التالي (والجداول نفسها
+        // بالتسلسل) حفظاً لترتيب علاقات FOREIGN KEY كما في المسار السابق.
+        final inFlight = <Future<void>>[];
+        Object? firstBatchError;
+        Future<void> awaitSlot() async {
+          if (inFlight.length < _maxParallelCalls) return;
+          await inFlight.removeAt(0);
+        }
+
+        Future<void> drainBatches() async {
+          while (inFlight.isNotEmpty) {
+            await inFlight.removeAt(0);
+          }
+        }
+
+        // عدد الأعمدة يُستنتج من أول دفعة (أسماء الأعمدة من SELECT *).
+        while (offset < t.rowCount) {
+          if (_cancelled || firstBatchError != null) break;
+          final chunk = await t.readChunk(_chunkSize, offset);
+          if (chunk.isEmpty) break;
+          firstChunk ??= chunk;
+          if (columns.isEmpty) {
+            // لا نستبعد id إلا عندما يكون local_uuid فريداً في DDL المحلي.
+            // في الجداول المحلية/المساعدة غير ذات الهوية الفريدة يبقى id
+            // مفتاحاً يمنع تكرار السجل عند تكرار رفع النسخة الاحتياطية.
+            final localIdIsAutoIncrement = t.createSqlList.any(
+              (sql) => RegExp(
+                r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
+                caseSensitive: false,
+              ).hasMatch(sql),
+            );
+            final hasStableLocalUuid =
+                firstChunk.first.containsKey('local_uuid') &&
+                _hasUniqueLocalUuid(t);
+            columns = firstChunk.first.keys
+                .where(
+                  (c) =>
+                      !(c == 'id' &&
+                          localIdIsAutoIncrement &&
+                          hasStableLocalUuid),
+                )
+                .toList();
+            // مصالحة المخطط قبل أول INSERT: أعمدة محلية غائبة عن D1 تُضاف
+            // بـ ALTER (مخطط D1 قد يكون أقدم من المخطط المحلي).
+            await _reconcileSchema(t, columns, warnings);
+          }
+          final colCount = columns.length;
+          if (colCount <= 0) {
+            offset += chunk.length;
+            continue;
+          }
+          // ✅ سياسة التعارض حسب الطلب: DO NOTHING (الافتراضي) يتخطى أي
+          // تعارض فريد (local_uuid أو id أو مفتاح مركّب) دون تغيير الصف
+          // الموجود. DO UPDATE (overwrite) يكتب فوق الصف القديم المتطابق
+          // بأحدث قيم. SET يشمل كل عمود مُرسل ما عدا مفاتيح الهوية نفسها
+          // (id يبقى خارج SET: القيمة المتعارضة عليه متطابقة أصلاً،
+          // وتحديثه من excluded قد يصطدم بصف آخر يحمل نفس id في D1) —
+          // حتى للجداول التي ترفع id (غير ذات local_uuid الفريد) يتم
+          // التحديث فوق الصف المتعارض على id ببقية الأعمدة.
+          // هذا مسار نسخ احتياطي فقط؛ لا يغيّر مزامنة Appwrite أو outbox.
+          final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
+          final conflictAction = overwrite && setColumns.isNotEmpty
+              ? setColumns
+                    .map(
+                      (c) => '${_quotedIdent(c)}=excluded.${_quotedIdent(c)}',
+                    )
+                    .join(', ')
+              : null;
+          final conflictClause =
+              'ON CONFLICT ${conflictAction == null ? 'DO NOTHING' : 'DO UPDATE SET $conflictAction'}';
+          final statements = <String>[];
+          for (final row in chunk) {
+            final values = columns.map((c) => _sqlLiteral(row[c])).join(',');
+            statements.add(
+              'INSERT INTO ${_quotedIdent(t.name)} '
+              '(${columns.map(_quotedIdent).join(',')}) VALUES ($values) '
+              '$conflictClause',
+            );
+          }
+          var bi = 0;
+          while (bi < statements.length) {
+            if (_cancelled || firstBatchError != null) break;
+            final end = _batchEnd(
+              statements,
+              bi,
+              reservedChars: _deferFkPragmaChars,
+            );
+            final batch = statements.sublist(bi, end);
+            final batchRows = end - bi;
+            // ضغط خلفي: لا نبني الدفعة التالية قبل توفّر خانة في النافذة،
+            // فلا تتكدّس عبارات جدول كبير في الذاكرة.
+            await awaitSlot();
+            inFlight.add(() async {
+              try {
+                // D1 يفرض المفاتيح الأجنبية ولا يدعم إيقافها؛ تأجيل التحقق
+                // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
+                // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
+                // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
+                await executeStatements(<String>[
+                  _deferFkPragma,
+                  ...batch,
+                ]);
+              } catch (e) {
+                // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
+                // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
+                firstBatchError ??= e;
+                return;
+              }
+              callCount++;
+              rowsForTable += batchRows;
+              onProgress?.call(
+                CloudflareD1Progress(
+                  stage: 'رفع البيانات',
+                  currentTable: t.name,
+                  tableIndex: ti,
+                  tableCount: totalTables,
+                  rowsDone: rowsForTable,
+                  rowsTotal: t.rowCount,
+                ),
+              );
+            }());
+            bi = end;
+          }
+          offset += chunk.length;
+        }
+        await drainBatches();
+        final batchError = firstBatchError;
+        if (batchError != null) {
+          if (batchError is CloudflareD1Exception) throw batchError;
+          throw CloudflareD1Exception(
+            '${t.name}: فشل تنفيذ دفعة',
+            details: batchError.toString(),
+          );
+        }
+        rowsUploaded += rowsForTable;
+        doneTables.add(t.name);
+      } on CloudflareD1Exception catch (e) {
+        errors.add(
+          '${t.name}: ${e.message}${e.details != null ? ' — ${e.details}' : ''}',
+        );
+      }
+    }
+
+    // 3) كتابة سجل metadata آخر عملية رفع.
+    // ملاحظة: البادئة _cf_ محمية على D1 (أي جدول _cf_* يُرفض بـ
+    // SQLITE_AUTH / HTTP 400 — مثبت تجريبياً 2026-09-05) لذا الاسم
+    // app_backup_meta بلا البادئة.
+    if (!_cancelled && errors.isEmpty && doneTables.isNotEmpty) {
+      try {
+        await executeStatements(const [
+          'CREATE TABLE IF NOT EXISTS app_backup_meta ('
+              'id INTEGER PRIMARY KEY CHECK (id = 1), '
+              'uploaded_at TEXT NOT NULL, '
+              'tables_count INTEGER NOT NULL, '
+              'rows_count INTEGER NOT NULL, '
+              'device_label TEXT)',
+        ]);
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        final label = _sqlLiteral(deviceLabel ?? '');
+        await executeStatements([
+          "INSERT INTO app_backup_meta (id, uploaded_at, tables_count, rows_count, device_label) "
+              "VALUES (1, '$nowIso', ${doneTables.length}, $rowsUploaded, $label) "
+              "ON CONFLICT(id) DO UPDATE SET uploaded_at=excluded.uploaded_at, "
+              "tables_count=excluded.tables_count, rows_count=excluded.rows_count, device_label=excluded.device_label",
+        ]);
+        callCount++;
+      } on CloudflareD1Exception catch (e) {
+        errors.add(
+          'app_backup_meta: ${e.message}${e.details != null ? ' — ${e.details}' : ''}',
+        );
+      }
+    }
+
+    sw.stop();
+    return CloudflareD1UploadResult(
+      ok: errors.isEmpty && !_cancelled,
+      cancelled: _cancelled,
+      tablesDone: doneTables.length,
+      rowsUploaded: rowsUploaded,
+      apiCalls: callCount,
+      errors: errors,
+      warnings: warnings,
+      elapsed: sw.elapsed,
     );
   }
 
-  /// استعلام مصدر صفوف shift_notes الحقيقية (مطابقة مجموعة shift_notes
-  /// في Appwrite Cloud) — يستبعد الصفوف الموسومة بالتسمية القديمة
-  /// created_by='blacklist' (أجهزة على المخطط السابق): مزامنتها ككيان
-  /// shift_notes كانت ستكرر القائمة السوداء بعد أن أُنشئ لها الجدول
-  /// المستقل blacklist_entries (القائمة السوداء تُرفع ككيان blacklist
-  /// منفصل — blacklist_repository.dart يُنشئ outbox entity='blacklist').
-  static const String shiftNotesSourceSql =
-      "SELECT * FROM shift_notes WHERE created_by != 'blacklist'";
+  /// نهاية الدفعة بدءاً من [start]: حد العدد (_statementBatch) أو حد
+  /// الحجم (_maxBatchChars) — أيهما أسبق. يضمن دفعة واحدة على الأقل
+  /// للعبارة الأعرض من السقف (لا يمكن تقسيم عبارة واحدة).
+  /// [reservedChars] مساحة محجوزة لاحقاً في النداء (مثل براغما تأجيل
+  /// المفاتيح الأجنبية المسبوقة لكل دفعة بيانات) — تُحسب من السقف منذ
+  /// البداية حتى يبقى النداء المجمع تحت _maxBatchChars فعلياً.
+  static int _batchEnd(
+    List<String> statements,
+    int start, {
+    int reservedChars = 0,
+  }) {
+    var chars = reservedChars;
+    var end = start;
+    while (end < statements.length && end - start < _statementBatch) {
+      chars += statements[end].length + 2; // + الفاصل ";\n"
+      if (chars > _maxBatchChars && end > start) break;
+      end++;
+    }
+    return end;
+  }
+
+  /// هل local_uuid مفتاح فريد منفرد في DDL المحلي (وليس جزءاً من مفتاح
+  /// مركّب)؟ إن لم يكن، نحتفظ بـid ونستخدم ON CONFLICT DO NOTHING للمفاتيح
+  /// الفعلية للجدول.
+  static bool _hasUniqueLocalUuid(CloudflareD1SourceTable table) {
+    final inlineUnique = RegExp(
+      r'(?:(?:"local_uuid")|(?:`local_uuid`)|(?:\[local_uuid\])|(?:local_uuid))\s+[^,]*\bUNIQUE\b',
+      caseSensitive: false,
+    );
+    final tableUnique = RegExp(
+      r'\bUNIQUE\s*\(\s*(?:"local_uuid"|`local_uuid`|\[local_uuid\]|local_uuid)\s*\)',
+      caseSensitive: false,
+    );
+
+    for (final sql in table.createSqlList) {
+      if (inlineUnique.hasMatch(sql) || tableUnique.hasMatch(sql)) return true;
+      if (!RegExp(
+        r'^\s*CREATE\s+UNIQUE\s+INDEX\b',
+        caseSensitive: false,
+      ).hasMatch(sql)) {
+        continue;
+      }
+      final open = sql.indexOf('(');
+      final close = sql.lastIndexOf(')');
+      if (open < 0 || close <= open) continue;
+      final indexedColumns = sql
+          .substring(open + 1, close)
+          .split(',')
+          .map(
+            (column) => column
+                .replaceAll('"', '')
+                .replaceAll('`', '')
+                .replaceAll('[', '')
+                .replaceAll(']', '')
+                .trim()
+                .toLowerCase(),
+          )
+          .toList();
+      if (indexedColumns.length == 1 && indexedColumns.single == 'local_uuid') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static const int _chunkSize = 1000;
+
+  // ════════════════════════════════════════════════════════════════
+  //  مصالحة المخطط (Schema Reconciliation)
+  // ════════════════════════════════════════════════════════════════
+
+  /// أعمدة جدول في D1 عبر pragma_table_info (مُثبت أنه يعمل على D1).
+  Future<List<String>> _d1TableColumns(String table) async {
+    final safe = table.replaceAll("'", "''");
+    final sets = await _query("SELECT name FROM pragma_table_info('$safe')");
+    if (sets.isEmpty) return const <String>[];
+    final rows = (sets.first['results'] as List?) ?? const [];
+    return rows.map((r) => (r as Map)['name'].toString()).toList();
+  }
+
+  /// قبل رفع بيانات الجدول: إن كانت أعمدة محلية غائبة عن D1 (مخطط D1
+  /// أقدم من المحلي) تُضاف بـ ALTER TABLE ADD COLUMN مشتقة من DDL الجهاز
+  /// المحلي نفسه — بلا تصلّب ولا تخمين.
+  ///
+  /// مُثبت تجريبياً على هذا الحساب (2026-09-05): ALTER TABLE ADD COLUMN
+  /// يُسمح به لتوكن بصلاحية DML فقط بينما CREATE TABLE يُرفض بـ SQLITE_AUTH
+  /// — لذا الجداول الغائبة كلياً تُنشأ فقط عبر مرحلة DDL أعلاه.
+  Future<void> _reconcileSchema(
+    CloudflareD1SourceTable t,
+    List<String> columns,
+    List<String> warnings,
+  ) async {
+    try {
+      final d1Cols = await _d1TableColumns(t.name);
+      // قائمة فارغة = الجدول غير موجود أصلاً؛ تُنشئه مرحلة DDL.
+      if (d1Cols.isEmpty) return;
+      final missing = columns.where((c) => !d1Cols.contains(c)).toList();
+      if (missing.isEmpty) return;
+      String? createSql;
+      for (final s in t.createSqlList) {
+        if (s.trim().toUpperCase().startsWith('CREATE TABLE')) {
+          createSql = s;
+          break;
+        }
+      }
+      if (createSql == null) return;
+      final frags = _columnFragments(createSql);
+      final alters = <String>[];
+      for (final c in missing) {
+        final raw = frags[c];
+        if (raw == null) continue;
+        final add = _toAddColumnFragment(raw);
+        if (add == null) continue;
+        alters.add(
+          'ALTER TABLE ${_quotedIdent(t.name)} ADD COLUMN ${_quotedIdent(c)} $add',
+        );
+      }
+      if (alters.isEmpty) return;
+      var ai = 0;
+      while (ai < alters.length) {
+        final end = _batchEnd(alters, ai);
+        await executeStatements(alters.sublist(ai, end));
+        ai = end;
+      }
+      warnings.add(
+        'مصالحة مخطط: أُضيف ${alters.length} عموداً غائباً في ${t.name}',
+      );
+    } on CloudflareD1Exception catch (e) {
+      // بلا صلاحية كتابة: يُسجّل تحذيراً ويفشل الجدول المتأثر بخطأ واضح.
+      warnings.add('تعذر مصالحة مخطط ${t.name}: ${e.message}');
+    }
+  }
+
+  /// استخراج تعريفات الأعمدة من CREATE TABLE محلي (اسم → نص التعريف).
+  /// قيود الجدول (PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY) تُتجاهل لأنها
+  /// لا تبدأ باسم عمود مقتبس.
+  static Map<String, String> _columnFragments(String createSql) {
+    final open = createSql.indexOf('(');
+    final close = createSql.lastIndexOf(')');
+    if (open < 0 || close <= open) return const <String, String>{};
+    final body = createSql.substring(open + 1, close);
+    final frags = <String, String>{};
+    final buffer = StringBuffer();
+    var depth = 0;
+    var inQuote = false;
+    void flush() {
+      final f = buffer.toString().trim();
+      buffer.clear();
+      if (f.isEmpty) return;
+      final m = RegExp(r'^"([^"]+)"\s+(.*)$', dotAll: true).firstMatch(f);
+      if (m != null) frags[m.group(1)!] = m.group(2)!.trim();
+    }
+
+    for (var i = 0; i < body.length; i++) {
+      final ch = body[i];
+      if (ch == "'") inQuote = !inQuote;
+      if (inQuote) {
+        buffer.write(ch);
+        continue;
+      }
+      if (ch == '(') {
+        depth++;
+      } else if (ch == ')') {
+        depth--;
+      } else if (ch == ',' && depth == 0) {
+        flush();
+        continue;
+      }
+      buffer.write(ch);
+    }
+    flush();
+    return frags;
+  }
+
+  /// تجهيز تعريف عمود لـ ADD COLUMN: تجريد ما يرفضه SQLite في ALTER
+  /// (PRIMARY KEY/UNIQUE/REFERENCES، وNOT NULL بلا DEFAULT).
+  /// القيم الفعلية تُرفع دائماً لكل الأعمدة NOT NULL فلا فقدان بيانات.
+  static String? _toAddColumnFragment(String fragment) {
+    var f = fragment
+        .replaceFirst(RegExp(r'\bPRIMARY\s+KEY\b', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'\bUNIQUE\b', caseSensitive: false), '')
+        .replaceFirst(
+          RegExp(r'\bREFERENCES\b.*$', caseSensitive: false, dotAll: true),
+          '',
+        )
+        .trim();
+    final hasDefault = RegExp(r'\bDEFAULT\b', caseSensitive: false).hasMatch(f);
+    final hasNotNull = RegExp(
+      r'\bNOT\s+NULL\b',
+      caseSensitive: false,
+    ).hasMatch(f);
+    if (hasNotNull && !hasDefault) {
+      f = f.replaceFirst(RegExp(r'\bNOT\s+NULL\b', caseSensitive: false), '');
+    }
+    f = f.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return f.isEmpty ? null : f;
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  //  أدوات مساعدة
+  // ════════════════════════════════════════════════════════════════
+
+  static String _quoteIdent(String name) => name.replaceAll('"', '""');
+
+  static String _quotedIdent(String name) => '"${_quoteIdent(name)}"';
+
+  /// أعمدة الهوية التي لا تدخل في SET الخاصة بـ DO UPDATE — تحديث id من
+  /// excluded غير ضروري عند التعارض على id نفسه (القيمة متطابقة أصلاً)،
+  /// وقد يصطدم بصف آخر في D1 يحمل نفس id عندما يكون التعارض على مفتاح
+  /// فريد آخر. id يبقى ضمن أعمدة INSERT كالمعتاد.
+  static bool _isIdentityKey(String column) => column == 'id';
+
+  /// تحويل قيمة SQLite خام إلى literal آمن (للجداول العريضة فقط).
+  static String _sqlLiteral(Object? v) {
+    if (v == null) return 'NULL';
+    if (v is int) return v.toString();
+    if (v is double) {
+      if (v.isNaN || v.isInfinite) return 'NULL'; // SQLite لا يدعم NaN/Inf
+      return v.toString();
+    }
+    if (v is bool) return v ? '1' : '0';
+    if (v is Uint8List) {
+      return "X'${v.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'";
+    }
+    if (v is List<int>) {
+      return "X'${v.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}'";
+    }
+    final s = v.toString().replaceAll("'", "''");
+    return "'$s'";
+  }
+
+  /// إعادة صياغة CREATE → CREATE ... IF NOT EXISTS (للجداول والفهارس).
+  static String? _toIfNotExists(String ddl) {
+    final m = RegExp(
+      r'^\s*CREATE\s+(TABLE|UNIQUE\s+INDEX|INDEX|VIEW|TRIGGER)\s+(IF\s+NOT\s+EXISTS\s+)?',
+      caseSensitive: false,
+    ).firstMatch(ddl);
+    if (m == null) return null; // DDL غير مدعوم — تجاهل بأمان
+    if (m.group(2) != null) return ddl.trim();
+    return 'CREATE ${m.group(1)!} IF NOT EXISTS ${ddl.substring(m.end)}'.trim();
+  }
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -376,8 +1022,8 @@ class CloudflareD1SourceTable {
   const CloudflareD1SourceTable({
     required this.name,
     required this.rowCount,
-    required this.readChunk,
     this.createSqlList = const [],
+    required this.readChunk,
   });
 
   final String name;

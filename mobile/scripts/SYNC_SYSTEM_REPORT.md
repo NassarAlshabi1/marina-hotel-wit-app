@@ -177,8 +177,8 @@ _selectWinner(conflict) → data
 
 | الملف | الوظيفة | السطور |
 |-------|---------|--------|
-| `appwrite_config.dart` | إعدادات الاتصال | ~100 |
-| `appwrite_service.dart` | خدمة API الأساسية | ~500 |
+| `cloudflare_legacy_config.dart` | إعدادات الاتصال | ~100 |
+| `cloudflare_legacy_service.dart` | خدمة API الأساسية | ~500 |
 | `appwrite_delta_sync.dart` | المزامنة التفاضلية | ~450 |
 | `sync_orchestrator.dart` | منسق المزامنة | ~800 |
 | `sync_push_service.dart` | رفع البيانات | ~500 |

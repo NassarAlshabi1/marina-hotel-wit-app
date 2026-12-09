@@ -20,10 +20,7 @@ class ResolveResult {
   /// معرّف الموظف المحلي بعد الحل (لـ FK: salary_withdrawals, salary_cycles)
   final int? employeeLocalId;
 
-  /// ✅ (2026-09-19) uuid الموظف المستقر عبر الأجهزة — يخزَّن في عمود
-  /// employee_uuid الجديد (migration 68) ويُعاد إرساله في دفعات المزامنة
-  /// (toJson) فيصل رابط الموظف عبر الأجهزة. يُستخرج من جدول employees
-  /// المحلي عند حل الموظف، أو من الحمولة القادمة كاحتياط.
+  /// UUID الموظف المستقر بعد حل المرجع، ويُستخدم عند حفظ السحوبات.
   final String? employeeUuid;
 
   /// معرّف الموظف المحلي بعد الحل (لـ FK: expenses.relatedId في مصروفات الرواتب)
@@ -36,8 +33,7 @@ class ResolveResult {
   /// معرّف الصنف المحلي بعد حل حركة المخزون عبر itemLocalUuid.
   final int? inventoryItemLocalId;
 
-  /// ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-  /// معرّف حركة النقد المحلي بعد حلها عبر cashFlowUuid
+  /// ✅ (2026-11-02) معرّف حركة النقد المحلي بعد حلها عبر cashFlowUuid
   /// (expenses.cashTransactionId) — نفس نمط employeeRelatedId: الرقم الخام
   /// الوارد من جهاز آخر autoincrement محلي لا يقابل أي صف هنا.
   final int? cashTransactionLocalId;

@@ -5,13 +5,13 @@ import 'dart:developer' as developer;
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../utils/debug_log.dart';
 import '../adapters/adapter_registry.dart';
-import '../appwrite_logger.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_logger.dart';
+import '../cloudflare_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
 import '../vector_clock_service.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 part 'outbox_dao.g.dart';
 
@@ -34,6 +34,19 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     if (sources != null && sources.isNotEmpty) {
       query.where(outbox.source.isIn(sources));
     }
+    return query.map((row) => row.read(countExp) ?? 0).watchSingle();
+  }
+
+  /// مشاهدة عدد عناصر outbox المعلقة/الفاشلة لكيان محدد (مثل 'payments').
+  ///
+  /// تُستخدم في بطاقة الاستلامات بالداشبورد لإظهار مؤشر «بانتظار الرفع
+  /// التلقائي» — يحدّث لحظياً عبر drift stream عند كل تغيير في الجدول.
+  Stream<int> watchEntityCount(String entity) {
+    final countExp = outbox.id.count();
+    final query = selectOnly(outbox)
+      ..addColumns([countExp])
+      ..where(outbox.processingStatus.isIn(['pending', 'failed']))
+      ..where(outbox.entity.equals(entity));
     return query.map((row) => row.read(countExp) ?? 0).watchSingle();
   }
 
@@ -103,6 +116,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return row.read(countExp) ?? 0;
   }
 
+  /// عدد العناصر الفاشلة غير المسلّمة إلى الوجهة الرئيسية.
+  Future<int> countFailedUndeliveredToPrimary({List<String>? sources}) async {
+    final countExp = outbox.id.count();
+    final query = selectOnly(outbox)
+      ..addColumns([countExp])
+      ..where(outbox.processingStatus.equals('failed'))
+      ..where(outbox.deliveredToPrimary.equals(false));
+    if (sources != null && sources.isNotEmpty) {
+      query.where(outbox.source.isIn(sources));
+    }
+    final row = await query.getSingle();
+    return row.read(countExp) ?? 0;
+  }
+
+  /// بث حيّ لعدد سجلات Outbox المحلية غير المسلّمة للرئيسي.
+  /// يستخدمه Dashboard لتعطيل زر الرفع فور تفريغ الصف، مع احتساب السجلات
+  /// `pending` و`processing` و`failed` كيلا تختفي السجلات التي تحتاج إعادة محاولة.
+  Stream<int> watchUndeliveredToPrimaryCount({List<String>? sources}) {
+    final countExp = outbox.id.count();
+    final query = selectOnly(outbox)
+      ..addColumns([countExp])
+      ..where(outbox.processingStatus.isIn(['pending', 'processing', 'failed']))
+      ..where(outbox.deliveredToPrimary.equals(false));
+    if (sources != null && sources.isNotEmpty) {
+      query.where(outbox.source.isIn(sources));
+    }
+    return query.map((row) => row.read(countExp) ?? 0).watchSingle();
+  }
+
   /// ✅ يُعيد السجلات العالقة في `processing` و/أو الفاشلة `failed` إلى
   /// `pending` قبل بدء رفع يدوي، بحيث يلتقطها `takeBatch` فعلياً.
   ///
@@ -114,6 +156,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// [maxFailedAttempts] — لا نُعيد محاولة السجلات الفاشلة التي تجاوزت هذا الحدّ
   /// حفاظاً على منطق التراجع الأسّي (backoff) للسجلات ذات الفشل المزمن؛ تلك
   /// تُترك للمؤقّت الدوري `retryFailedWithBackoff`.
+  /// [retryProcessingImmediately] — يعيد كل السجلات processing فوراً. يُستخدم
+  /// فقط بعد دخول مسار الدفع اليدوي إلى قفل المزامنة، لاستعادة عملية قطعها
+  /// انقطاع الإنترنت دون انتظار مهلة الاكتشاف التلقائي.
   ///
   /// يُرجع عدد السجلات التي أُعيدت إلى `pending`.
   Future<int> reclaimForPush({
@@ -162,31 +207,28 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return reclaimedProcessing + reclaimedFailed;
   }
 
-  /// عدد العناصر الفاشلة غير المسلّمة إلى الوجهة الرئيسية.
-  Future<int> countFailedUndeliveredToPrimary({List<String>? sources}) async {
-    final countExp = outbox.id.count();
-    final query = selectOnly(outbox)
-      ..addColumns([countExp])
-      ..where(outbox.processingStatus.equals('failed'))
-      ..where(outbox.deliveredToPrimary.equals(false));
-    if (sources != null && sources.isNotEmpty) {
-      query.where(outbox.source.isIn(sources));
-    }
-    final row = await query.getSingle();
-    return row.read(countExp) ?? 0;
-  }
+  /// استعادة كل سجلات `processing` العالقة بعد إقلاع جديد.
+  /// يعتمدها CloudflareSyncManager قبل بدء أي دورة مزامنة.
+  Future<int> reclaimAllStuckProcessingOnStartup() async {
+    final stuck = await (select(
+      outbox,
+    )..where((t) => t.processingStatus.equals('processing'))).get();
 
-  /// مراقبة حيّة لعدد العناصر غير المسلّمة إلى الوجهة الرئيسية.
-  Stream<int> watchUndeliveredToPrimaryCount({List<String>? sources}) {
-    final countExp = outbox.id.count();
-    final query = selectOnly(outbox)
-      ..addColumns([countExp])
-      ..where(outbox.processingStatus.isIn(['pending', 'processing', 'failed']))
-      ..where(outbox.deliveredToPrimary.equals(false));
-    if (sources != null && sources.isNotEmpty) {
-      query.where(outbox.source.isIn(sources));
-    }
-    return query.map((row) => row.read(countExp) ?? 0).watchSingle();
+    if (stuck.isEmpty) return 0;
+
+    final count = stuck.length;
+    dlog('🔧 [P0-H] Reclaiming $count stuck processing entries on startup');
+
+    await (update(
+      outbox,
+    )..where((t) => t.processingStatus.equals('processing'))).write(
+      const OutboxCompanion(
+        processingStatus: Value('pending'),
+        processingStartedAt: Value(null),
+        processingWorker: Value(null),
+      ),
+    );
+    return count;
   }
 
   Future<void> resetErrors({
@@ -206,6 +248,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         processingStatus: Value('pending'),
         attempts: Value(0),
         lastError: Value(null),
+        processingStartedAt: Value(null),
+        processingWorker: Value(null),
+      ),
+    );
+  }
+
+  /// ينقل أخطاء التحقق المعروفة بأنها دائمة إلى `dead` قبل إعادة المحاولة.
+  /// لا نعدّل payload ولا نحذف السجل؛ العزل يمنع إعادة إرسال حمولة غير
+  /// قابلة للقبول إلى ما لا نهاية، مع إبقائها متاحة للمراجعة اليدوية.
+  Future<int> quarantinePermanentValidationFailures({
+    List<String>? sources,
+    bool undeliveredToPrimaryOnly = false,
+  }) async {
+    final query = update(outbox)
+      ..where(
+        (t) =>
+            t.processingStatus.equals('failed') &
+            (t.lastError.like('%string length%') |
+                t.lastError.like('%exceeds the configured limit%')),
+      );
+    if (sources != null && sources.isNotEmpty) {
+      query.where((t) => t.source.isIn(sources));
+    }
+    if (undeliveredToPrimaryOnly) {
+      query.where((t) => t.deliveredToPrimary.equals(false));
+    }
+    return query.write(
+      const OutboxCompanion(
+        processingStatus: Value('dead'),
         processingStartedAt: Value(null),
         processingWorker: Value(null),
       ),
@@ -497,8 +568,28 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// - `failed`: فشل مؤقت، سيُعاد التقاطها في الجلسة التالية.
   /// - `dead`: فشل دائم (خطأ 400/401/403 أو تجاوز maxAttempts)، لا تُعاد
   ///   محاولتها تلقائياً بل تنتظر تدخّلاً يدوياً.
-  Future<void> setDead(int id, String message, int attempts) async {
-    await (update(outbox)..where((t) => t.id.equals(id))).write(
+  Future<void> setDead(
+    int id,
+    String message,
+    int attempts, {
+    String? workerId,
+    int? processingPayloadVersion,
+  }) async {
+    final query = update(outbox)..where((t) => t.id.equals(id));
+    if (workerId != null) {
+      query.where(
+        (t) =>
+            t.processingStatus.equals('processing') &
+            t.processingWorker.equals(workerId),
+      );
+    }
+    if (processingPayloadVersion != null) {
+      query.where(
+        (t) => t.processingPayloadVersion.equals(processingPayloadVersion),
+      );
+    }
+
+    final changed = await query.write(
       OutboxCompanion(
         lastError: Value(message),
         attempts: Value(attempts),
@@ -507,6 +598,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         processingWorker: const Value(null),
       ),
     );
+    if (workerId != null && changed == 0) {
+      dlog(
+        () =>
+            '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
+      );
+      return;
+    }
+    if (changed == 0) return;
+
     AppwriteLogger().log(
       '☠️ [Outbox] سجل #$id وُضع في الحالة النهائية dead بعد $attempts محاولة',
       level: LogLevel.error,
@@ -830,33 +930,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return lowAttempts + highAttempts;
   }
 
-  /// ✅ P0-H (من فرع perf — يعتمده CloudflareSyncManager.initialize):
-  /// استعادة كل سجلات 'processing' العالقة عند إقلاع التطبيق (crash
-  /// recovery). أي سجل processing قبل restart هو بالتأكيد عالق لأن
-  /// الـ worker الذي حجزه مات مع إنهاء التطبيق — تُستعاد فوراً بلا
-  /// انتظار timeout.
-  Future<int> reclaimAllStuckProcessingOnStartup() async {
-    final stuck = await (select(
-      outbox,
-    )..where((t) => t.processingStatus.equals('processing'))).get();
-
-    if (stuck.isEmpty) return 0;
-
-    final count = stuck.length;
-    dlog('🔧 [P0-H] Reclaiming $count stuck processing entries on startup');
-
-    await (update(
-      outbox,
-    )..where((t) => t.processingStatus.equals('processing'))).write(
-      const OutboxCompanion(
-        processingStatus: Value('pending'),
-        processingStartedAt: Value(null),
-        processingWorker: Value(null),
-      ),
-    );
-    return count;
-  }
-
   Future<int> cleanupStuckEntries({
     Duration timeout = const Duration(minutes: 5),
   }) async {
@@ -904,9 +977,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return rows;
   }
 
-  /// حذف عناصر outbox المطابقة لبيانات تم سحبها من السحابة.
-  /// يُستدعى بعد pull ناجح: إذا كان السحابة تحتوي على نفس entity + localUuid
-  /// فلا حاجة لإرسال هذا العنصر مرة أخرى.
+  /// تنظيف عناصر Outbox المكتملة فقط إذا طابقت بياناتاً مسحوبة من السحابة.
+  /// لا يجوز للسحب وحده حذف سجلات pending/processing/failed/dead؛ فقط إقرار
+  /// رفع محلي ناجح يثبت تسليم الحمولة المحلية، لذلك تبقى غير المكتملة محفوظة.
   ///
   /// [sources] — إذا حُدد، يحذف فقط العناصر ذات المصدر المحدد.
   /// افتراضياً يحذف فقط عناصر 'local' (تغييرات محلية) لأن عناصر 'restore'
@@ -923,9 +996,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     if (uuids.isEmpty) {
       return 0;
     }
-    // افتراضياً نحذف فقط عناصر source='local' — هذا هو السلوك الصحيح
-    // لأن السحب من السحابة يعني أن البيانات موجودة بالفعل على السيرفر
-    // وعناصر 'restore' تم إنشاؤها بغرض الرفع ولا يجب حذفها بهذا المنطق
+    // افتراضياً نحذف فقط عناصر source='local' المكتملة؛ وجود UUID في السحب
+    // لا يثبت أن نسخة الحمولة المحلية غير المسلّمة قد وصلت إلى الخادم.
     final effectiveSources = sources ?? const ['local'];
     const batchSize = 500;
     int totalRemoved = 0;
@@ -938,14 +1010,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                   (t) =>
                       t.localUuid.isIn(chunk) &
                       t.entity.equals(entity) &
-                      t.source.isIn(effectiveSources),
+                      t.source.isIn(effectiveSources) &
+                      t.processingStatus.equals('completed'),
                 ))
                 .go();
       } else {
         totalRemoved +=
             await (delete(outbox)..where(
                   (t) =>
-                      t.localUuid.isIn(chunk) & t.source.isIn(effectiveSources),
+                      t.localUuid.isIn(chunk) &
+                      t.source.isIn(effectiveSources) &
+                      t.processingStatus.equals('completed'),
                 ))
                 .go();
       }
@@ -1008,9 +1083,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     required String resolution,
   }) async {
     // تحديث السجل ليعكس الحل وإعادته إلى pending ليُرفع فعلياً
-    // ✅ P0-D (من فرع perf): المحتوى الذي حُسم النزاع بشأنه جديد ولم
-    // يُسلَّم بعد — يجب إعادة ضبط delivery flags وإلا اعتُبر مُسلّماً
-    // صمتاً (silent data loss).
     await (update(outbox)..where((t) => t.id.equals(id))).write(
       OutboxCompanion(
         processingStatus: const Value('pending'),
@@ -1025,26 +1097,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
   }
 
-  /// ✅ إصلاح: حذف سجلات Outbox التي فشلت مرات عديدة مع خطأ "unknown entity"
-  /// عند إزالة أو إعادة تسمية نوع كيان في الكود، سجلات Outbox الخاصة به
-  /// لن تُعالج أبداً وستبطئ المزامنة في كل دورة.
-  /// [maxAttempts] — الحد الأقصى لمحاولات الفشل قبل الحذف
-  /// [olderThan] — لا يحذف سجلات أحدث من هذه المدة (حماية من حذف سجلات جديدة)
+  /// احتفاظ تشخيصي بسجلات Outbox الفاشلة القديمة — لا يحذفها تلقائياً.
+  ///
+  /// هذه الصفوف قد تكون النسخة الوحيدة من تعديل المستخدم إذا فشل الرفع
+  /// بسبب الشبكة أو الخادم. لذلك لا يجوز حذف payload لمجرد عدد المحاولات
+  /// أو عمره. يبقى السجل `failed` مرئياً وقابلاً للمراجعة/إعادة المحاولة.
+  /// [maxAttempts] و[olderThan] يحددان الصفوف التي تُسجّل للمراقبة فقط.
   Future<int> cleanupOrphanedEntries({
     int maxAttempts = 10,
     Duration olderThan = const Duration(days: 3),
   }) async {
     final cutoff =
         (DateTime.now().millisecondsSinceEpoch ~/ 1000) - olderThan.inSeconds;
-    final rows =
-        await (delete(outbox)..where(
+    final retained =
+        await (select(outbox)..where(
               (t) =>
                   t.processingStatus.equals('failed') &
                   t.attempts.isBiggerOrEqualValue(maxAttempts) &
                   t.clientTs.isSmallerOrEqualValue(cutoff),
             ))
-            .go();
-    return rows;
+            .get();
+    if (retained.isNotEmpty) {
+      developer.log(
+        'Retained ${retained.length} aged failed Outbox record(s); '
+        'automatic deletion is disabled to preserve user payloads.',
+        name: 'OutboxDao',
+        level: 900,
+      );
+    }
+    return 0;
   }
 
   /// ✅ إصلاح: حذف سجلات Outbox للكيانات المحذوفة (soft-delete)
@@ -1086,15 +1167,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   ///
   /// **الاستدعاء من `_cleanupOutboxForDeletedEntities`** يضمن أن هذه الدالة
   /// تُستدعى فقط مع UUIDs التي تحقق شروط الأمان (op='delete' أو 'completed').
-  Future<int> cleanupForMissingEntities(
-    List<String> missingLocalUuids, {
-    // ✅ وضعان موثّقان:
-    // - الافتراضي (Wave 4): يحذف 'completed' فقط — pending/failed تُترك
-    //   لتُعاد في دورة push القادمة.
-    // - P0-E (مرّر minAttempts): يحذف 'failed' التي بلغت المحاولات فقط —
-    //   سجلات pending لا تُحذف أبداً (قد تكون إنشاءً لم يُرفع بعد).
-    int? minAttempts,
-  }) async {
+  Future<int> cleanupForMissingEntities(List<String> missingLocalUuids) async {
     if (missingLocalUuids.isEmpty) return 0;
     const batchSize = 500;
     int totalRemoved = 0;
@@ -1103,26 +1176,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           ? missingLocalUuids.length
           : i + batchSize;
       final chunk = missingLocalUuids.sublist(i, end);
-      if (minAttempts != null) {
-        // ✅ P0-E: failed فقط التي تجاوزت minAttempts
-        totalRemoved +=
-            await (delete(outbox)..where(
-                  (t) =>
-                      t.localUuid.isIn(chunk) &
-                      t.processingStatus.equals('failed') &
-                      t.attempts.isBiggerOrEqualValue(minAttempts),
-                ))
-                .go();
-      } else {
-        // ✅ Sync Safety Wave 4: 'completed' فقط
-        totalRemoved +=
-            await (delete(outbox)..where(
-                  (t) =>
-                      t.localUuid.isIn(chunk) &
-                      t.processingStatus.equals('completed'),
-                ))
-                .go();
-      }
+      // ✅ Sync Safety Wave 4: فقط نحذف السجلات 'completed'.
+      // السجلات 'pending'/'failed' تُترك لتُعاد في دورة push القادمة.
+      totalRemoved +=
+          await (delete(outbox)..where(
+                (t) =>
+                    t.localUuid.isIn(chunk) &
+                    t.processingStatus.equals('completed'),
+              ))
+              .go();
     }
     return totalRemoved;
   }
@@ -1363,19 +1425,13 @@ const _entityTableMap = <String, String>{
   'salary_payments': 'salary_payments',
   'salary_withdrawals': 'salary_withdrawals',
   'guest_infos': 'guest_infos',
-  // ✅ (2026-10-11) الجدول الفعلي اسمه blacklist_entries (Migration 73) —
-  // الاسم القديم 'blacklist' كان يفشل VC bump بصمت (no such table).
-  'blacklist': 'blacklist_entries',
+  'blacklist': 'blacklist',
   'booking_price_adjustments': 'booking_price_adjustments',
   'price_adjustments': 'price_adjustments',
   'payment_voids': 'payment_voids',
   'salary_carry_over_logs': 'salary_carry_over_logs',
   // ✅ app_users — للمزامنة وحل التعارضات عبر vector clock
   'app_users': 'app_users',
-  // ✅ (2026-09-05) إغلاق فجوة رفع vector clock: هذه الكيانات كانت
-  // غائبة فكانت الكتابات المحلية للمخزون/الأجهزة لا ترفع ساعتها
-  // المتجهة → كشف التعارضات المتزامنة متدهور لها (LWW زمني فقط).
   'inventory_items': 'inventory_items',
   'inventory_transactions': 'inventory_transactions',
-  'devices': 'devices',
 };

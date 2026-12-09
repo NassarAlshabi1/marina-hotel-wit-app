@@ -180,25 +180,23 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
               ),
             )
             .toList(),
-        detailRows: _rows.map(
-          (debt) {
-            final roomPrice = _roomPriceMap[debt.bookingLocalId] ?? 0.0;
-            return DebtsReportDetailRow(
-              guestName: debt.guestName,
-              recordedDate: Time.safeIsoToDateString(
-                debt.dateRecorded.isNotEmpty
-                    ? debt.dateRecorded
-                    : debt.paymentDate,
-              ),
-              roomPrice: roomPrice,
-              totalAmount: debt.totalAmount,
-              paidAmount: debt.paidAmount,
-              remainingAmount: debt.remainingAmount,
-              reason: debt.debtReason,
-              isSettled: debt.isSettled == 1,
-            );
-          },
-        ).toList(),
+        detailRows: _rows.map((debt) {
+          final roomPrice = _roomPriceMap[debt.bookingLocalId] ?? 0.0;
+          return DebtsReportDetailRow(
+            guestName: debt.guestName,
+            recordedDate: Time.safeIsoToDateString(
+              debt.dateRecorded.isNotEmpty
+                  ? debt.dateRecorded
+                  : debt.paymentDate,
+            ),
+            roomPrice: roomPrice,
+            totalAmount: debt.totalAmount,
+            paidAmount: debt.paidAmount,
+            remainingAmount: debt.remainingAmount,
+            reason: debt.debtReason,
+            isSettled: debt.isSettled == 1,
+          );
+        }).toList(),
         totalDebt: _totalDebt,
         totalPaid: _totalPaid,
         totalRemaining: _totalRemaining,

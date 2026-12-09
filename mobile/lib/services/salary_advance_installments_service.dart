@@ -1,9 +1,9 @@
+import '../utils/time.dart';
 import 'package:drift/drift.dart' as d;
 
-import '../utils/time.dart';
 import 'local_db.dart';
-import 'repositories/expenses_repository.dart';
-import 'repositories/salary_withdrawals_repository.dart';
+import '../repositories/expenses_repository.dart';
+import '../repositories/salary_withdrawals_repository.dart';
 
 class SalaryAdvanceInstallmentsService {
   SalaryAdvanceInstallmentsService(
@@ -58,7 +58,6 @@ class SalaryAdvanceInstallmentsService {
         description: '$effectiveDescription (مقسطة على $installments)',
         amount: totalAmount,
         date: date,
-        employeeUuid: employeeUuid,
       );
 
       await _salaryWithdrawalsRepo.saveFromExpense(
@@ -118,7 +117,6 @@ class SalaryAdvanceInstallmentsService {
           description: instDesc,
           amount: amt,
           date: dueStr,
-          employeeUuid: employeeUuid,
         );
 
         await _salaryWithdrawalsRepo.saveFromExpense(

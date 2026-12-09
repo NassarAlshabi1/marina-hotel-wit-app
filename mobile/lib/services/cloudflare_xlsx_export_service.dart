@@ -1,4 +1,4 @@
-// lib/services/appwrite_xlsx_export_service.dart
+// lib/services/cloudflare_xlsx_export_service.dart
 // خدمة تصدير قاعدة بيانات Appwrite إلى ملف Excel (XLSX) على ذاكرة الهاتف.
 //
 // تسحب كل الجداول التجارية من Appwrite Cloud (قراءة فقط) وتُنشئ ملف XLSX
@@ -6,8 +6,8 @@
 //
 // الاستخدام:
 // ```dart
-// final service = CloudflareXlsxExportService(
-//   fetcher: CloudflareXlsxExportService.fetcherOf(appwriteService),
+// final service = AppwriteXlsxExportService(
+//   fetcher: AppwriteXlsxExportService.fetcherOf(appwriteService),
 // );
 // final result = await service.export(
 //   targetPath: '/storage/emulated/0/Download/marina.xlsx',
@@ -17,12 +17,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appwrite/models.dart' as models;
 import 'package:archive/archive.dart';
 import 'package:excel/excel.dart';
 import 'package:intl/intl.dart';
 
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
+import 'cloudflare_legacy_service.dart';
 
 /// الجداول القابلة للتصدير: معرّف المجموعة على Appwrite → اسم الورقة بالعربية.
 ///
@@ -57,7 +57,7 @@ const Map<String, String> kExportableCollections = {
 
 /// دالة سحب كل مستندات مجموعة واحدة — نقطة الحقن للاختبارات.
 typedef CollectionFetcher =
-    Future<List<CloudflareDocument>> Function(String collectionId);
+    Future<List<models.Document>> Function(String collectionId);
 
 /// حالة تقدم التصدير: كم جدولاً اكتمل من الإجمالي، وما اسم الجدول الجاري.
 class XlsxExportProgress {
@@ -106,16 +106,16 @@ class ExportTable {
 }
 
 /// خدمة تصدير قاعدة بيانات Appwrite إلى XLSX — قراءة فقط من السحابة.
-class CloudflareXlsxExportService {
+class AppwriteXlsxExportService {
   /// إنشاء الخدمة بدالة سحب مخصصة (يسمح بحقن بديل في الاختبارات).
-  CloudflareXlsxExportService({required CollectionFetcher fetcher})
+  AppwriteXlsxExportService({required CollectionFetcher fetcher})
     : _fetcher = fetcher;
 
   final CollectionFetcher _fetcher;
 
-  /// غلاف جاهز يستخدم [CloudflareService.listAllDocuments] بلا ذاكرة مؤقتة
+  /// غلاف جاهز يستخدم [AppwriteService.listAllDocuments] بلا ذاكرة مؤقتة
   /// حتى تكون النسخة المصدرية طازجة من السحابة.
-  static CollectionFetcher fetcherOf(CloudflareService service) =>
+  static CollectionFetcher fetcherOf(AppwriteService service) =>
       (collectionId) =>
           service.listAllDocuments(collectionId: collectionId, useCache: false);
 
@@ -169,7 +169,7 @@ class CloudflareXlsxExportService {
 
   /// يحوّل مستندات Appwrite إلى جدول مسطَّح: أعمدة النظام أولاً
   /// ($id، $createdAt، $updatedAt) ثم اتحاد حقول البيانات بترتيب الثبات.
-  static ExportTable buildTable(List<CloudflareDocument> docs) {
+  static ExportTable buildTable(List<models.Document> docs) {
     final dataColumns = <String>[];
     final seen = <String>{};
     for (final doc in docs) {
@@ -180,9 +180,9 @@ class CloudflareXlsxExportService {
       }
     }
     final columns = <String>[
-      r'$id',
-      r'$createdAt',
-      r'$updatedAt',
+      '\$id',
+      '\$createdAt',
+      '\$updatedAt',
       ...dataColumns,
     ];
     final rows = docs
@@ -190,9 +190,9 @@ class CloudflareXlsxExportService {
           (doc) => columns
               .map(
                 (c) => switch (c) {
-                  r'$id' => doc.$id,
-                  r'$createdAt' => doc.$createdAt,
-                  r'$updatedAt' => doc.$updatedAt,
+                  '\$id' => doc.$id,
+                  '\$createdAt' => doc.$createdAt,
+                  '\$updatedAt' => doc.$updatedAt,
                   _ => convertValue(doc.data[c]),
                 },
               )
@@ -370,6 +370,3 @@ class CloudflareXlsxExportService {
     return cleaned.substring(0, 31);
   }
 }
-
-/// ✅ اسم توافق لشاشات فرع perf.
-typedef AppwriteXlsxExportService = CloudflareXlsxExportService;

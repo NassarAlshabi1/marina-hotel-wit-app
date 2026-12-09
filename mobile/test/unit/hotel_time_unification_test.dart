@@ -48,10 +48,10 @@ void main() {
     test('getHotelDay متطابق مع المحرك الموحد عند حدّ 14:01', () {
       final cases = <DateTime>[
         DateTime(2025, 1, 15, 13, 59),
-        DateTime(2025, 1, 15, 14),
+        DateTime(2025, 1, 15, 14, 0),
         DateTime(2025, 1, 15, 14, 0, 59),
         DateTime(2025, 1, 15, 14, 1),
-        DateTime(2025, 1, 15, 20),
+        DateTime(2025, 1, 15, 20, 0),
       ];
       for (final dt in cases) {
         expect(
@@ -103,7 +103,7 @@ void main() {
       expect(
         HotelDateHelper.calculateNights(
           checkIn: DateTime(2025, 1, 1, 14, 1),
-          checkOut: DateTime(2025, 1, 2, 14),
+          checkOut: DateTime(2025, 1, 2, 14, 0),
         ),
         1,
       );
@@ -121,10 +121,10 @@ void main() {
 
     test('isAfterCutoff متطابق مع المحرك الموحد', () {
       final cases = <DateTime>[
-        DateTime(2025, 6, 15, 10),
-        DateTime(2025, 6, 15, 14),
+        DateTime(2025, 6, 15, 10, 0),
+        DateTime(2025, 6, 15, 14, 0),
         DateTime(2025, 6, 15, 14, 1),
-        DateTime(2025, 6, 15, 20),
+        DateTime(2025, 6, 15, 20, 0),
       ];
       for (final dt in cases) {
         expect(

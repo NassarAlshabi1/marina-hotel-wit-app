@@ -12,17 +12,12 @@ import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
 import '../../utils/manual_sync_trigger.dart';
+import '../../utils/booking_nights_display.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
-import '../../utils/time.dart';
 import '../payments/booking_payment_screen.dart';
 import '../payments/payments_main_screen.dart';
 import 'booking_edit.dart';
-
-DateTime _effectiveStayEnd({
-  required DateTime? actualCheckout,
-  required DateTime now,
-}) => Time.effectiveStayEnd(actualCheckout: actualCheckout, now: now);
 
 class BookingsListScreen extends ConsumerStatefulWidget {
   const BookingsListScreen({super.key});
@@ -53,10 +48,6 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   }
 
   Future<void> _navigateToAddBooking() async {
-    // ✅ (D3 — ملحق مراجعة النطاق الموسع 2026-12-10) حارس صلاحية إنشاء
-    // الحجز (نقل من refactor/performance-fixes-v2): نفس نمط بقية القوائم
-    // (المصروفات/الغرف/الموظفين) — الرفض برسالة واضحة قبل فتح نموذج
-    // الحجز الجديد.
     if (!(ref
             .read(authProvider)
             .currentUser
@@ -80,12 +71,11 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // ✅ AutomaticKeepAlive
-    final bookingsAsync = ref.watch(bookingsListProvider);
-    final roomsAsync = ref.watch(roomsListProvider);
-    // ✅ (D3): إظهار أزرار الإنشاء لذوي الصلاحية فقط — مثل بقية القوائم.
     final canCreate =
         ref.watch(authProvider).currentUser?.canPerform('bookings', 'create') ??
         false;
+    final bookingsAsync = ref.watch(bookingsListProvider);
+    final roomsAsync = ref.watch(roomsListProvider);
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -93,12 +83,10 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
         actions: [
           IconButton(
             onPressed: () {
-              unawaited(
-                Navigator.push<void>(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const PaymentsMainScreen(),
-                  ),
+              Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const PaymentsMainScreen(),
                 ),
               );
             },
@@ -193,25 +181,17 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                                 ? DateTime.tryParse(booking.actualCheckout!)
                                 : null;
                             final price = room?.price ?? 0;
-                            final now = DateTime.now();
-                            final effectiveCheckout = _effectiveStayEnd(
+                            // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
+                            // عرض الليالي ينقطع عند actualCheckout المسجّل.
+                            final nights = BookingNightsDisplay.forList(
+                              status: booking.status,
+                              storedExpectedNights: booking.expectedNights,
+                              checkin: checkin,
+                              plannedCheckout: plannedCheckout,
                               actualCheckout: actualCheckout,
-                              now: now,
                             );
-                            final expectedNights = booking.expectedNights > 0
-                                ? booking.expectedNights
-                                : (checkin == null
-                                      ? 1
-                                      : Time.nightsWithCutoff(
-                                          checkin,
-                                          checkout: plannedCheckout,
-                                        ));
-                            final actualNights = checkin == null
-                                ? expectedNights
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: effectiveCheckout,
-                                  );
+                            final expectedNights = nights.expectedNights;
+                            final actualNights = nights.actualNights;
                             final totalAmount = actualNights * price;
                             return RepaintBoundary(
                               child: _BookingRow(
@@ -254,25 +234,17 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                           ? DateTime.tryParse(booking.actualCheckout!)
                           : null;
                       final price = room?.price ?? 0;
-                      final now = DateTime.now();
-                      final effectiveCheckout = _effectiveStayEnd(
+                      // ✅ قاعدة موحّدة للنسختين (العريضة/المدمجة):
+                      // عرض الليالي ينقطع عند actualCheckout المسجّل.
+                      final nights = BookingNightsDisplay.forList(
+                        status: booking.status,
+                        storedExpectedNights: booking.expectedNights,
+                        checkin: checkin,
+                        plannedCheckout: plannedCheckout,
                         actualCheckout: actualCheckout,
-                        now: now,
                       );
-                      final expectedNights = booking.expectedNights > 0
-                          ? booking.expectedNights
-                          : (checkin == null
-                                ? 1
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: plannedCheckout,
-                                  ));
-                      final actualNights = checkin == null
-                          ? expectedNights
-                          : Time.nightsWithCutoff(
-                              checkin,
-                              checkout: effectiveCheckout,
-                            );
+                      final expectedNights = nights.expectedNights;
+                      final actualNights = nights.actualNights;
                       final totalAmount = actualNights * price;
                       return RepaintBoundary(
                         child: _BookingRow(
@@ -530,12 +502,7 @@ class _BookingRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final paidAsync = ref.watch(
-      bookingPaidAmountProvider((
-        bookingId: booking.id,
-        bookingUuid: booking.localUuid,
-      )),
-    );
+    final paidAsync = ref.watch(bookingPaidAmountProvider(booking.id));
     final baseTextStyle = TextStyle(
       color: Theme.of(context).textTheme.bodyMedium?.color ?? Colors.black,
     );
@@ -566,13 +533,18 @@ class _BookingRow extends ConsumerWidget {
     final guestTooltip = guestTooltipLines.join('\n');
 
     final paid = paidAsync.maybeWhen(data: (total) => total, orElse: () => 0.0);
-    final remaining = (totalAmount - paid).clamp(0.0, totalAmount);
-    final Color statusColor = remaining <= 0.0
-        ? Colors.green
-        : (paid > 0 ? Colors.orange : Colors.red);
-    final String statusText = remaining <= 0.0
-        ? 'مسددة'
-        : (paid > 0 ? 'جزئياً' : 'غير مسددة');
+    // ✅ لا قصّ للرصيد: المتبقي السالب رصيد دائن للنزيل ويجب أن يظهر كما هو
+    // (اتساقاً مع شاشة الدفع وشاشة المغادرة والاشتقاق — نفس الثابت المالي).
+    final remaining = totalAmount - paid;
+    final bool hasGuestCredit = remaining < -0.005;
+    final Color statusColor = hasGuestCredit
+        ? Colors.orange
+        : (remaining <= 0.0
+              ? Colors.green
+              : (paid > 0 ? Colors.orange : Colors.red));
+    final String statusText = hasGuestCredit
+        ? 'دائن'
+        : (remaining <= 0.0 ? 'مسددة' : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
 
     return compact
         ? _CompactBookingCard(

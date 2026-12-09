@@ -238,9 +238,9 @@ delete("any")
 |-------|--------|---------|
 | Rooms Adapter | `lib/services/adapters/rooms_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `Rooms` |
-| Appwrite Config | `lib/services/appwrite_config.dart` | إعدادات المجموعات |
+| Appwrite Config | `lib/services/cloudflare_legacy_config.dart` | إعدادات المجموعات |
 | Delta Sync Service | `lib/services/delta_sync_service.dart` | مزامنة تفاضلية |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
 
 ---
 

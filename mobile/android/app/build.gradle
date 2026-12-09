@@ -33,7 +33,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.marina.marina"
+    namespace = "com.aden.marina"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -48,7 +48,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.marina.marina"
+        applicationId = "com.aden.marina"
         minSdkVersion = flutter.minSdkVersion
         targetSdk = 36
         versionCode = flutterVersionCode.toInteger()
@@ -112,6 +112,9 @@ android {
     }
 
     packagingOptions {
+        // ✅ PERFORMANCE.md §7.4: تقليل حجم التثبيت — مكتبات native
+        // تُخزَّن غير مضغوطة فيتجنّب النظام مضاعفة حجمها عند التثبيت
+        jniLibs { useLegacyPackaging = false }
         resources {
             excludes += ['META-INF/LICENSE*', 'META-INF/AL2.0', 'META-INF/LGPL2.1']
         }

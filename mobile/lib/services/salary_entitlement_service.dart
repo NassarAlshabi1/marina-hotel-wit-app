@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart' as d;
 
-import '../utils/debug_log.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -10,6 +9,7 @@ import 'local_db.dart';
 import 'salary_cycle_calculator.dart';
 import 'salary_expense_classifier.dart';
 import 'salary_mirror_matcher.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class SalaryEntitlement {
   SalaryEntitlement({
@@ -101,11 +101,6 @@ class SalaryTransaction {
 }
 
 class SalaryEntitlementService {
-  // ✅ (D4 — ملحق مراجعة النطاق الموسع 2026-12-10) حقن الساعة (نمط
-  // refactor/performance-fixes-v2): يوحّد أسلوب الاختبارات الحتمية عبر
-  // الخدمات — تثبيت الزمن من المنشئ بدل تاريخ التشغيل. معامل
-  // [calculateEmployeeEntitlement.now] يبقى للتوافق مع الاستدعاءات
-  // الحالية ويتقدم على الساعة المحقونة عند تمريره.
   SalaryEntitlementService(this._db, {DateTime Function()? clock})
     : _clock = clock ?? DateTime.now;
   final AppDatabase _db;
@@ -128,8 +123,6 @@ class SalaryEntitlementService {
 
   Future<SalaryEntitlement> calculateEmployeeEntitlement(
     Employee employee, {
-    // ✅ (اختبارات حتمية) تاريخ مرجعي قابل للحقن — الافتراضي الآن.
-    // يسمح للاختبارات بتثبيت الزمن بدل الاعتماد على تاريخ تشغيلها.
     DateTime? now,
   }) async {
     now ??= _clock();

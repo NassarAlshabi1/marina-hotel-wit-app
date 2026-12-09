@@ -1,16 +1,15 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../components/app_scaffold.dart';
+import '../../../services/cloudflare_logger.dart';
 import '../../../core/core.dart';
-import '../../../services/appwrite_logger.dart';
 
 /// Unified Logs Screen - شاشة موحدة لجميع السجلات
 ///
 /// تدمج السجلات من:
-/// - appwrite_logs_screen.dart
+/// - cloudflare_logs_screen.dart
 /// - google_drive_logs_screen.dart
 /// - sync_debug_logs_screen.dart
 class UnifiedLogsScreen extends ConsumerStatefulWidget {
@@ -36,7 +35,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
-    unawaited(_loadLogSettings());
+    _loadLogSettings();
   }
 
   Future<void> _loadLogSettings() async {
@@ -174,7 +173,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
               isScrollable: true,
               tabs: const [
                 Tab(text: 'الكل'),
-                Tab(text: 'Cloudflare'),
+                Tab(text: 'Appwrite'),
                 Tab(text: 'Google Drive'),
                 Tab(text: 'المزامنة'),
               ],
@@ -227,7 +226,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     return _buildLogsList([
       _createLogEntry(
         'info',
-        'Cloudflare',
+        'Appwrite',
         'Connection established successfully',
         '2024-01-29T18:00:00',
       ),
@@ -245,7 +244,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
       ),
       _createLogEntry(
         'error',
-        'Cloudflare',
+        'Appwrite',
         'Failed to sync table: guests',
         '2024-01-29T17:45:00',
       ),
@@ -268,25 +267,25 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     return _buildLogsList([
       _createLogEntry(
         'info',
-        'Cloudflare',
+        'Appwrite',
         'Connection established successfully',
         '2024-01-29T18:00:00',
       ),
       _createLogEntry(
         'error',
-        'Cloudflare',
+        'Appwrite',
         'Failed to sync table: guests',
         '2024-01-29T17:45:00',
       ),
       _createLogEntry(
         'info',
-        'Cloudflare',
-        'Worker API call: GET /health',
+        'Appwrite',
+        'API call: GET /databases',
         '2024-01-29T17:30:00',
       ),
       _createLogEntry(
         'warning',
-        'Cloudflare',
+        'Appwrite',
         'Slow response: 2.5s',
         '2024-01-29T17:25:00',
       ),
@@ -474,120 +473,116 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   }
 
   void _showFilterDialog() {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('تصفية السجلات'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                title: const Text('الكل'),
-                leading: Radio<String>(
-                  value: 'all',
-                  // ignore: deprecated_member_use
-                  groupValue: _selectedLevel,
-                  // ignore: deprecated_member_use
-                  onChanged: (value) {
-                    setState(() => _selectedLevel = value!);
-                    Navigator.pop(context);
-                  },
-                ),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تصفية السجلات'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('الكل'),
+              leading: Radio<String>(
+                value: 'all',
+                // ignore: deprecated_member_use
+                groupValue: _selectedLevel,
+                // ignore: deprecated_member_use
+                onChanged: (value) {
+                  setState(() => _selectedLevel = value!);
+                  Navigator.pop(context);
+                },
               ),
-              ListTile(
-                title: const Text('معلومات'),
-                leading: Radio<String>(
-                  value: 'info',
-                  // ignore: deprecated_member_use
-                  groupValue: _selectedLevel,
-                  // ignore: deprecated_member_use
-                  onChanged: (value) {
-                    setState(() => _selectedLevel = value!);
-                    Navigator.pop(context);
-                  },
-                ),
+            ),
+            ListTile(
+              title: const Text('معلومات'),
+              leading: Radio<String>(
+                value: 'info',
+                // ignore: deprecated_member_use
+                groupValue: _selectedLevel,
+                // ignore: deprecated_member_use
+                onChanged: (value) {
+                  setState(() => _selectedLevel = value!);
+                  Navigator.pop(context);
+                },
               ),
-              ListTile(
-                title: const Text('نجاح'),
-                leading: Radio<String>(
-                  value: 'success',
-                  // ignore: deprecated_member_use
-                  groupValue: _selectedLevel,
-                  // ignore: deprecated_member_use
-                  onChanged: (value) {
-                    setState(() => _selectedLevel = value!);
-                    Navigator.pop(context);
-                  },
-                ),
+            ),
+            ListTile(
+              title: const Text('نجاح'),
+              leading: Radio<String>(
+                value: 'success',
+                // ignore: deprecated_member_use
+                groupValue: _selectedLevel,
+                // ignore: deprecated_member_use
+                onChanged: (value) {
+                  setState(() => _selectedLevel = value!);
+                  Navigator.pop(context);
+                },
               ),
-              ListTile(
-                title: const Text('تحذيرات'),
-                leading: Radio<String>(
-                  value: 'warning',
-                  // ignore: deprecated_member_use
-                  groupValue: _selectedLevel,
-                  // ignore: deprecated_member_use
-                  onChanged: (value) {
-                    setState(() => _selectedLevel = value!);
-                    Navigator.pop(context);
-                  },
-                ),
+            ),
+            ListTile(
+              title: const Text('تحذيرات'),
+              leading: Radio<String>(
+                value: 'warning',
+                // ignore: deprecated_member_use
+                groupValue: _selectedLevel,
+                // ignore: deprecated_member_use
+                onChanged: (value) {
+                  setState(() => _selectedLevel = value!);
+                  Navigator.pop(context);
+                },
               ),
-              ListTile(
-                title: const Text('أخطاء'),
-                leading: Radio<String>(
-                  value: 'error',
-                  // ignore: deprecated_member_use
-                  groupValue: _selectedLevel,
-                  // ignore: deprecated_member_use
-                  onChanged: (value) {
-                    setState(() => _selectedLevel = value!);
-                    Navigator.pop(context);
-                  },
-                ),
+            ),
+            ListTile(
+              title: const Text('أخطاء'),
+              leading: Radio<String>(
+                value: 'error',
+                // ignore: deprecated_member_use
+                groupValue: _selectedLevel,
+                // ignore: deprecated_member_use
+                onChanged: (value) {
+                  setState(() => _selectedLevel = value!);
+                  Navigator.pop(context);
+                },
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+        ],
       ),
     );
   }
 
   void _showLogDetails(Map<String, String> log) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('تفاصيل السجل'),
-          content: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _buildDetailRow('المستوى', log['level']!),
-                _buildDetailRow('المصدر', log['source']!),
-                _buildDetailRow('الرسالة', log['message']!),
-                _buildDetailRow(
-                  'الوقت',
-                  DateTimeFormatter.formatDateTime(log['timestamp']),
-                ),
-              ],
-            ),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تفاصيل السجل'),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildDetailRow('المستوى', log['level']!),
+              _buildDetailRow('المصدر', log['source']!),
+              _buildDetailRow('الرسالة', log['message']!),
+              _buildDetailRow(
+                'الوقت',
+                DateTimeFormatter.formatDateTime(log['timestamp']),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }
@@ -636,57 +631,48 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   }
 
   void _clearLogs() {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('تحذير'),
-          content: const Text(
-            'هل تريد حذف جميع السجلات؟ لا يمكن التراجع عن هذا الإجراء.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('تم مسح جميع السجلات')),
-                );
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('حذف', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تحذير'),
+        content: const Text(
+          'هل تريد حذف جميع السجلات؟ لا يمكن التراجع عن هذا الإجراء.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('تم مسح جميع السجلات')),
+              );
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
 
   void _showRetentionDialog() {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('الاحتفاظ بالسجلات'),
-          content: RadioGroup<int>(
-            groupValue: _logRetentionDays,
-            onChanged: (value) {
-              if (value != null) {
-                unawaited(_setLogRetention(value, dialogContext));
-              }
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [7, 14, 30].map((days) {
-                return RadioListTile<int>(
-                  title: Text('$days أيام'),
-                  value: days,
-                );
-              }).toList(),
-            ),
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('الاحتفاظ بالسجلات'),
+        content: RadioGroup<int>(
+          groupValue: _logRetentionDays,
+          onChanged: (value) {
+            if (value != null) _setLogRetention(value, dialogContext);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [7, 14, 30].map((days) {
+              return RadioListTile<int>(title: Text('$days أيام'), value: days);
+            }).toList(),
           ),
         ),
       ),
@@ -694,35 +680,33 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   }
 
   void _showSettingsDialog() {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('إعدادات السجلات'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                title: const Text('حفظ السجلات'),
-                subtitle: const Text('تخزين السجلات على الجهاز'),
-                value: _saveLogsEnabled,
-                onChanged: _isSavingLogSettings ? null : _setFileLogging,
-              ),
-              ListTile(
-                title: const Text('الاحتفاظ بالسجلات'),
-                subtitle: Text('$_logRetentionDays أيام'),
-                trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                onTap: _isSavingLogSettings ? null : _showRetentionDialog,
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إعدادات السجلات'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              title: const Text('حفظ السجلات'),
+              subtitle: const Text('تخزين السجلات على الجهاز'),
+              value: _saveLogsEnabled,
+              onChanged: _isSavingLogSettings ? null : _setFileLogging,
+            ),
+            ListTile(
+              title: const Text('الاحتفاظ بالسجلات'),
+              subtitle: Text('$_logRetentionDays أيام'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: _isSavingLogSettings ? null : _showRetentionDialog,
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }

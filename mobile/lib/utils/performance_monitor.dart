@@ -26,10 +26,11 @@ import 'dart:io' show File, Platform, ProcessInfo;
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show FrameTiming, SchedulerBinding;
-import 'debug_log.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 const bool profileInstrumentationEnabled = bool.fromEnvironment(
   'MARINA_ENABLE_PERF_PROFILE',
+  defaultValue: false,
 );
 
 /// نوع التحذير الأدائي
@@ -214,6 +215,14 @@ class PerformanceMonitor {
     dlog('🛑 PerformanceMonitor توقَّف');
   }
 
+  /// إغلاق الموارد (alias لـ [stop]).
+  void dispose() {
+    stop();
+    if (!_warningController.isClosed) {
+      _warningController.close();
+    }
+  }
+
   // ═══════════════════════════════════════════════════════════════════
   //  مقاييس FPS
   // ═══════════════════════════════════════════════════════════════════
@@ -314,8 +323,7 @@ class PerformanceMonitor {
             PerfWarningType.memoryGrowth,
             'نمو الذاكرة: +${growthMB.toStringAsFixed(1)}MB خلال 30 ثانية',
             PerfSeverity.warning,
-            suggestion:
-                'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
+            suggestion: 'تحقَّق من controllers/streams غير مُغلقة. استخدم MemoryTracker.trackDisposable()',
             metadata: {
               'growthMB': growthMB,
               'currentRssMB': currentRss / (1024 * 1024),
@@ -400,8 +408,7 @@ class PerformanceMonitor {
         PerfWarningType.highRebuildCount,
         'الـ widget "$widgetName" أُعيد بناؤه $count مرة',
         PerfSeverity.warning,
-        suggestion:
-            'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
+        suggestion: 'استخدم const constructor أو ValueListenableBuilder أو .select() في Riverpod',
         metadata: {'widgetName': widgetName, 'count': count},
       );
     }

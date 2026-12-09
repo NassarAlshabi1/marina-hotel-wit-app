@@ -180,8 +180,8 @@
 |-------|--------|---------|
 | Booking Price Adjustments Adapter | `lib/services/adapters/booking_price_adjustments_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `BookingPriceAdjustments` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processBookingPriceAdjustmentEntry` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processBookingPriceAdjustmentEntry` |
 
 ---
 

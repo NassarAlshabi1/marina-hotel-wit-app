@@ -10,9 +10,8 @@ import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/status_utils.dart';
-
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 // ✅ whatsapp_template_manager ملغي — البناء مباشر
 
 /// شاشة إرسال تذكير واتساب بالمبلغ المتبقي للحجوزات النشطة
@@ -40,7 +39,7 @@ class _ActiveBookingsReminderScreenState
     super.initState();
     // تحديث البيانات تلقائياً عند فتح الشاشة
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_autoRefreshData());
+      _autoRefreshData();
     });
   }
 
@@ -51,11 +50,8 @@ class _ActiveBookingsReminderScreenState
     }
     try {
       final db = ref.read(databaseProvider);
-      // ✅ (2026-09-30) enqueueOutbox:false — فتح الشاشة قراءة وليس تعديلاً؛
-      // الحقول المشتقة كاش محلي يُعاد حسابه بعد كل سحب (خريطة W2 الموثقة
-      // في bookings_outbox_pull_diagnosis_test) — كتابتها في outbox عند كل
-      // دخول كانت تلوث الطابور بسجلات bookings/update لكل حجز نشط بلا أي
-      // تغيير مادي (كانت الشكوى المبلغبة: «كل دخول يضيف بيانات إلى outbox»).
+      // هذا مسار قراءة/عرض فقط؛ لا يجب اعتبار إعادة حساب الحقول المشتقة
+      // تعديلاً من المستخدم أو إضافته إلى Outbox للمزامنة.
       await BookingDerivedFieldsService(db).refreshAllActiveBookings(
         enqueueOutbox: false,
         promoteProvisional: false,
@@ -261,9 +257,6 @@ class _ActiveBookingsReminderScreenState
             final scaffoldMessenger = ScaffoldMessenger.of(context);
             try {
               final db = ref.read(databaseProvider);
-              // ✅ (2026-09-30) enqueueOutbox:false — زر التحديث للعرض فقط،
-              // نفس منطق التحديث التلقائي أعلاه (ترقية الحجز المؤقت W3
-              // تستمر بالبث حتى مع false — كتابتها غير مشروطة أصلاً).
               final refreshedCount = await BookingDerivedFieldsService(db)
                   .refreshAllActiveBookings(
                     enqueueOutbox: false,

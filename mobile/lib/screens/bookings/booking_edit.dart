@@ -8,17 +8,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../mixins/sync_on_exit_mixin.dart';
-import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../providers/custom_list_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
+import '../../services/blacklist_alert_service.dart';
 import '../../services/local_db.dart';
 import '../../services/screen_sync_controller.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
+
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
+import '../../utils/english_digits_input_formatter.dart';
 
 class BookingEditScreen extends ConsumerStatefulWidget {
   const BookingEditScreen({super.key, this.existing, this.initialRoomNumber});
@@ -99,31 +103,6 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
   static const _statusOptions = ['محجوزة', 'مؤقت', 'شاغرة', 'مكتمل', 'ملغي'];
 
-  /// ✅ (2026-09-30) تطبيع أي حالة خام من القاعدة/المزامنة إلى أقرب خيار
-  /// قانوني من [_statusOptions] — يمنع القائمة المنسدلة العمياء.
-  static String _normalizeBookingStatus(String raw) {
-    final s = raw.trim();
-    if (_statusOptions.contains(s)) {
-      return s;
-    }
-    if (StatusUtils.isProvisional(s)) {
-      return 'مؤقت';
-    }
-    if (s.contains('مكتمل') ||
-        s == 'completed' ||
-        s == 'checked_out' ||
-        s == 'checked out') {
-      return 'مكتمل';
-    }
-    if (s == 'ملغي' || s == 'ملغى' || s == 'cancelled' || s == 'canceled') {
-      return 'ملغي';
-    }
-    if (StatusUtils.isActiveBooking(s)) {
-      return 'محجوزة';
-    }
-    return 'محجوزة';
-  }
-
   @override
   void initState() {
     super.initState();
@@ -159,11 +138,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       _checkout.text = b.checkoutDate ?? '';
       _expectedNights.text = b.expectedNights.toString();
       _notes.text = b.notes ?? '';
-      // ✅ (2026-09-30) تطبيع الحالة: القيم الواردة بالمزامنة ('نشط'/
-      // 'active'/'محجوز'/'confirmed'/'قيد الحجز'...) لا تطابق عناصر
-      // القائمة المنسدلة (_statusOptions) فيظهر حقل «الحالة» فارغاً
-      // (عائلة خطأ حالة الموظف) — نحوّلها لأقرب قيمة قانونية بنفس الدلالة.
-      _status = _normalizeBookingStatus(b.status);
+      _status = b.status;
       _idType = b.guestIdType;
       _roomInitialized = true;
     } else {
@@ -599,6 +574,25 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                   onPressed: _isSaving
                       ? null
                       : () async {
+                          final permissionAction = widget.existing == null
+                              ? 'create'
+                              : 'update';
+                          if (!(ref
+                                  .read(authProvider)
+                                  .currentUser
+                                  ?.canPerform('bookings', permissionAction) ??
+                              false)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  widget.existing == null
+                                      ? 'ليست لديك صلاحية إضافة الحجوزات'
+                                      : 'ليست لديك صلاحية تعديل الحجوزات',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           if (_formKey.currentState == null ||
                               !_formKey.currentState!.validate()) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -839,6 +833,24 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                   .read(appwriteSyncManagerProvider)
                                   .pushLocalChanges(),
                             );
+
+                            // ✅ تنبيه أمني: عند تسجيل حجز جديد باسم مطلوب في
+                            // القائمة السوداء يُرسل إشعار نظام يظهر على
+                            // الشاشة الرئيسية (fire-and-forget — لا يكسر الحفظ).
+                            // ملاحظة: newBookingId مضمونة غير null هنا لأن كلا
+                            // فرعي الإنشاء/التحديث يسندان قيمة int غير قابلة للـ null.
+                            if (widget.existing == null &&
+                                blacklistedMatch != null) {
+                              unawaited(
+                                BlacklistAlertService(
+                                  ref.read(blacklistRepoProvider),
+                                ).notifyIfBlacklisted(
+                                  guestName: name,
+                                  bookingId: newBookingId,
+                                  roomNumber: roomNumber,
+                                ),
+                              );
+                            }
 
                             // ✅ حفظ الدفعة المقدمة إذا تم تحديدها
                             if (_hasAdvancePayment) {
@@ -1197,31 +1209,29 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
   // ignore: unused_element
   void _showDiscardDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('تأكيد'),
-            content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('لا'),
-              ),
-              TextButton(
-                onPressed: () async {
-                  Navigator.pop(ctx);
-                  await syncNow();
-                  if (mounted) {
-                    Navigator.pop(context);
-                  }
-                },
-                child: const Text('نعم'),
-              ),
-            ],
-          ),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تأكيد'),
+          content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('لا'),
+            ),
+            TextButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await syncNow();
+                if (mounted) {
+                  Navigator.pop(context);
+                }
+              },
+              child: const Text('نعم'),
+            ),
+          ],
         ),
       ),
     );

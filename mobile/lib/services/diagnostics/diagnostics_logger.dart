@@ -1,5 +1,3 @@
-// TODO(phase-2): remove this ignore and fix violations (discarded_futures)
-// ignore_for_file: unused_catch_stack, discarded_futures
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -150,8 +148,7 @@ class DiagnosticsLogger extends ChangeNotifier {
       }
       await file.writeAsString(buffer.toString());
       return file;
-    } catch (e, st) {
-      debugPrint('⚠️ Swallowed error in diagnostics_logger.dart: ');
+    } catch (_) {
       return null;
     }
   }
@@ -165,9 +162,7 @@ class DiagnosticsLogger extends ChangeNotifier {
         '${entry.toFormattedString()}\n',
         mode: FileMode.append,
       );
-    } catch (e) {
-      debugPrint('⚠️ Swallowed error in diagnostics_logger.dart: ');
-    }
+    } catch (_) {}
   }
 
   /// ✅ إصلاح: إضافة dispose() لتنظيف المستمعين ومنع تسرب الذاكرة

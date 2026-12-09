@@ -14,7 +14,7 @@ import '../utils/debug_log.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
-import 'repositories/payments_repository.dart';
+import '../repositories/payments_repository.dart';
 
 /// دالة سحب مستندات من مجموعة Appwrite — نقطة الحقن للاختبارات.
 typedef PaymentDocsFetcher =

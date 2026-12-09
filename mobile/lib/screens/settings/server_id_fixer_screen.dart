@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../providers/repository_providers.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/performance_monitor.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class ServerIdFixerScreen extends ConsumerStatefulWidget {
   const ServerIdFixerScreen({super.key});
@@ -197,7 +196,7 @@ class _ServerIdFixerScreenState extends ConsumerState<ServerIdFixerScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'هذه الأداة تقوم بتحديث serverId لجميع الغرف في قاعدة البيانات المحلية لربطها مع السحابة (Cloudflare).',
+                        'هذه الأداة تقوم بتحديث serverId لجميع الغرف في قاعدة البيانات المحلية لربطها مع Appwrite.',
                         style: TextStyle(fontSize: 14),
                       ),
                       const SizedBox(height: 8),

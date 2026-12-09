@@ -18,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/debts_adapter.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
-import 'package:marina_hotel_mobile/services/appwrite_sync_utils.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_sync_utils.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_mapper.dart';
 
@@ -70,7 +70,7 @@ void main() {
     test(
       '1e. payload لا يحتوي على amount عندما null (سلوك putIfNotNull)',
       () async {
-        final debt = await _insertDebt(db);
+        final debt = await _insertDebt(db, amount: null);
         final payload = payloadMapper.debtToRemote(debt);
         expect(
           payload.containsKey('amount'),
@@ -81,7 +81,7 @@ void main() {
     );
 
     test('1f. payload لا يحتوي على bookingUuidCache عندما null/فارغ', () async {
-      final debt = await _insertDebt(db);
+      final debt = await _insertDebt(db, bookingUuidCache: null);
       final payload = payloadMapper.debtToRemote(debt);
       // putIfStringNotEmpty لا يرسل القيم الفارغة
       expect(payload.containsKey('bookingUuidCache'), isFalse);
@@ -297,15 +297,28 @@ void main() {
       expect(columnNames, contains('date'));
     });
 
-    test('3e. أحدث schemaVersion ≥ 75', () {
-      // القيمة الدنيا مقصودة صريحة: كل bump جديد يجب أن يراجع هذا
-      // التأكيد عمداً. Migration 72 يثبت فهرس علاقة expense_uuid في
-      // القواعد القديمة؛ beforeOpen ينشئ الفهرس نفسه في القواعد الجديدة.
-      // Migration 73: جدول blacklist_entries مستقل؛ Migration 74: حقول
-      // المزامنة لـ custom_list_items؛ Migration 75: دفعة ملاحظة الفندق.
-      // ✅ (2026-11-05) 74 → ≥ 75: المخطط تقدّم إلى 75 والاختبار كان
-      // عالقاً على القيمة القديمة (فشل حتمي في بوابة الجودة).
-      expect(db.schemaVersion, greaterThanOrEqualTo(75));
+    test('3e. أحدث schemaVersion = 76', () {
+      // ✅ (2026-09-14) محاذاة بعد bump إلى 66 (recorder_name على
+      // salary_withdrawals — إسناد السحبة لمسجّلها). القيمة مقصودة صريحة:
+      // كل bump جديد يجب أن يحدّث هذا التأكيد عمداً لا أن يمرّ بصمت.
+      // ✅ (2026-09-19) bump إلى 67 — فجوة employee_uuid:
+      // employee_uuid على salary_cycles/salary_payments/salary_withdrawals/
+      // salary_carry_over_logs + التعبئة + الفهارس (Migration 67).
+      // ✅ (2026-10-05) bump إلى 68 — رابط المرآة الدائم سحبة↔مصروف:
+      // expense_uuid على salary_withdrawals + withdrawal_uuid على expenses
+      // + التعبئة الحتمية + الفهارس (Migration 68).
+      // ✅ Migrations 69–70 تحافظ على فهرس المرآة الجزئي عند الترقية والإنشاء.
+      // ✅ (2026-10-10) bump إلى 71 — cycle_uuid على salary_payments.
+      // ✅ (2026-10-10) bump إلى 72 — جدول blacklist المستقل + ترحيله من shift_notes.
+      // ✅ (2026-10-15) bump إلى 73 — تتبّع حاذف المدفوعات:
+      // deletedByDevice/deletedByName على payments (Migration 73).
+      // ✅ (2026-10-21) bump إلى 74 — entry_date nullable لبيانات النزلاء.
+      // ✅ (2026-11-04) bump إلى 75 — «وثيقة الربط والمزامنة الموحدة» PR-1:
+      // pending_links + orphan_quarantine + الفهارس المرجعية §4.1.
+      // ✅ (2026-11-04) bump إلى 76 — قرار المالك: **لا عمود expense_kind**
+      // (التصنيف من expense_type عبر SalaryExpenseClassifier) — إزالة
+      // العمود وفهرسه من أجهزة شغّلت 75 القديم (Migration 76).
+      expect(db.schemaVersion, 76);
     });
   });
 
@@ -485,7 +498,7 @@ class _StubResolver implements IdResolver {
   }) async => localId;
 
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Helper: إنشاء Debt في DB بحقول إضافية.

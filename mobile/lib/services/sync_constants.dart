@@ -21,14 +21,14 @@ class SyncConstants {
     'employees',
     'cash_transactions',
     'shift_notes',
-    // ✅ (2026-09-05) حُذف 'hotel_day_ledger' من ترتيب الجداول المتزامنة —
-    // جدول محلي-فقط بقرار المستخدم الصريح وD8؛ إدراجه في قائمة
-    // «الجداول المتزامنة» يخالف توثيق النطاق حتى لو كان الاستخدام
-    // دفاعياً فقط.
+    'hotel_day_ledger',
     'price_adjustments',
     'audit_logs',
     'payment_voids',
     'guest_infos',
+    // ✅ (ت1 المكملة 2026-10-04) inventory_items كيان مستقل (Level 0) —
+    // كان مفقوداً فكان يُرتَّب بـ 999 في فرز دلتا Drive.
+    'inventory_items',
     'ancestor_cache', // ✅ Audit Fix (2026-08-06): كان مفقوداً — لا يُحذف في sync rollback
     'auto_fix_runs',
     'app_sessions',
@@ -52,6 +52,9 @@ class SyncConstants {
     'salary_withdrawals', // FK→ employees.id
     'salary_carry_over_logs', // FK→ employees.id
     'integrity_violations', // FK→ auto_fix_runs.id
+    // ✅ (ت1 المكملة 2026-10-04) inventory_transactions ابن inventory_items —
+    // في الترتيب الأمامي يُدرج بعد الأب، وفي العكسي (الحذف) يُحذف قبله.
+    'inventory_transactions', // FK→ inventory_items.localUuid
   ];
 
   /// للتوافق مع الكود القديم الذي يستخدم extraTables
@@ -67,6 +70,13 @@ class SyncConstants {
   static const int maxMetricsPayloadLength = 4000;
 
   static const Duration defaultAutoSyncInterval = Duration(minutes: 15);
+
+  /// ✅ تسريع الرفع الشامل (2026-12): عدد الطلبات المتوازية لكل كولكشن في
+  /// «رفع جميع البيانات» (شاشة إعدادات Appwrite → قسم النسخ الاحتياطي).
+  /// كان الرفع طلباً واحداً متسلسلاً لكل صف؛ التزامن المحدود يقلّص الزمن
+  /// إلى جزئه مع بقاء الترتيب بين الكولكشنز (الأب قبل الابن) كما هو، و429
+  /// يُعاد تلقائياً بانتظار داخل مساعد الشبكة فلا خطر من التزامن المحدود.
+  static const int fullPushConcurrency = 6;
 
   /// إعدادات التطبيق محلية فقط حالياً ولا تدخل في دورة Appwrite.
   /// عند الحاجة إلى مزامنتها مستقبلاً، تُفعّل بعد توحيد مخططها واختبارات الترحيل.
@@ -86,13 +96,15 @@ class SyncConstants {
   /// "مُسلَّمة" (تُسقط بأمان) بدل أن تتراكم بحالة failed.
   static const bool auditLogsSyncEnabled = false;
 
-  /// ✅ (2026-08-30) الحد الأقصى لسجلات booking_nights عند السحب الكامل/الأولي.
+  /// ✅ Resumable Full Sync: حجم دفعة الكتابة المجمّعة (db.batch) لليالي
+  /// الحجوزات في مسار السحب — ذرّة واحدة لكل 250 سجل مع fallback صف-بصف.
   ///
-  /// booking_nights قد يحوي عشرات الآلاف من الليالي التاريخية؛ السحب الكامل
-  /// غير المحدود يبطئ التهيئة الأولى ويستهلك ذاكرة وبيانات كبيرة. السحب
-  /// التزايدي اللاحق (delta) يجلب التغييرات الجديدة فقط دون سقف.
-  /// نفس القيمة كانت معرّفة محلياً في pullRemoteChanges — تم توحيدها هنا.
-  static const int initialBookingNightsPullLimit = 1000;
+  /// (تاريخي): كان هناك سقف سحب أولي 1000 ليلة + ثابت مكرر
+  /// `initialBookingNightsPullLimit` — أُزيلا كلياً (2026-09-21، إصلاح P0)
+  /// بعد إثبات فقدان ~85% من الليالي عند التثبيت الجديد: السحب الأولي
+  /// أصبح تدفقياً بلا سقف عبر UnifiedPullEngine._runStreamingFullPull،
+  /// والثابت المتبقي كان كوداً ميتاً بصفر استخدامات في المستودع كله.
+  static const int bookingNightsApplyChunkSize = 250;
 
   /// مفتاح SharedPreferences لفاصل المزامنة التلقائية (بالدقائق).
   /// يُسمح للمستخدم بتغييره من شاشة الإعدادات دون إعادة بناء التطبيق.
@@ -120,13 +132,6 @@ class SyncConstants {
     milliseconds: 1000,
   );
 
-  /// الفترة الزمنية الدنيا بين سحبين تلقائيين عند فتح التطبيق
-  /// إذا مرت أقل من هذه المدة منذ آخر سحب تلقائي، يتم تخطي السحب
-  static const Duration appOpenSyncInterval = Duration(hours: 1);
-
-  /// مفتاح SharedPreferences لحفظ وقت آخر سحب تلقائي عند فتح التطبيق
-  static const String lastAppOpenPullKey = 'last_app_open_pull_epoch_ms';
-
   /// ✅ (2026-08-30) حارس مركزي: الفاصل الأدنى بين دورتي سحب من أي مدخل
   /// (شاشة/جلسة/زر/مؤقت). يُقاس من **وقت الجهاز لآخر مزامنة مكتملة**
   /// (appwrite_last_sync_time) — وليس من lastPullTs لأنه أقصى $updatedAt
@@ -142,7 +147,7 @@ class SyncConstants {
   /// سحباً تلقائياً **دلتا فقط** (deltaOnly=true — لا يبدأ Full Sync من
   /// الخلفية أبداً؛ الجهاز غير المُهيأ ينتظر المزامنة اليدوية/إقلاع
   /// التطبيق). يعمل حتى عند تعطيل المزامنة التلقائية — هذا هو الغرض —
-  /// لكنه يحترم المفتاح الرئيسي sync_enabled وwifi-only.
+  /// لكنه يحترم المفتاح الرئيسي appwrite_sync_enabled وwifi-only.
   static const Duration pullStalenessThreshold = Duration(hours: 1);
 
   /// ✅ (2026-09-01) فحص الركود كل 10 دقائق — تكلفة الفحص قراءة SharedPreferences
@@ -194,7 +199,4 @@ class SyncConstants {
 
   // ✅ Batch Push — push outbox entries in batches to avoid huge API calls.
   static const int outboxBatchSize = 50;
-
-  /// ✅ حجم دفعة تطبيق booking_nights المسحوبة (فرع الأداء).
-  static const int bookingNightsApplyChunkSize = 250;
 }

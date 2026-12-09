@@ -3,7 +3,7 @@
 //  ============================================================================
 //  Benchmark حقيقي يختبر شاشات الإنتاج الفعلية (وليس widgets مصطنعة).
 //
-//  الفرق الجوهري عن benchmark_test.dart و appwrite_sync_perf_test.dart:
+//  الفرق الجوهري عن benchmark_test.dart و cloudflare_sync_perf_test.dart:
 //    - يستخدم drift NativeDatabase.memory() (DB حقيقية في الذاكرة).
 //    - يُنشئ بيانات حقيقية (rooms, bookings, expenses, employees) في الـ DB.
 //    - يُحمّل شاشات الإنتاج الفعلية (ExpensesListScreen, DashboardScreen,

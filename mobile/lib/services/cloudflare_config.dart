@@ -186,7 +186,7 @@ class CloudflareConfig {
 
   /// Entity → local Drift table name mapping.
   ///
-  /// الاستثناء الوحيد: `blacklist` → `blacklist_entries` (الجدول المحلي
+  /// الاستثناء الوحيد: `blacklist` → `blacklist` (الجدول المحلي
   /// المستقل — مواءمة مع فرع Android) بينما اسم جدول D1 يبقى `blacklist`
   /// (worker ENTITY_TABLES). بقية الكيانات أسماء متطابقة 1:1.
   ///
@@ -196,7 +196,7 @@ class CloudflareConfig {
   ///
   /// ✅ (2026-09-05) أُضيف app_users بتعليمات المستخدم («النطاق الافتراضي
   /// المزامنة … user_app … أيضاً pull/push و outbox delta sync»):
-  /// الكيان كان يُزامَن عبر Appwrite Cloud (appwrite_config.dart:116،
+  /// الكيان كان يُزامَن عبر Appwrite Cloud (cloudflare_legacy_config.dart:116،
   /// outbox_dao.dart _entityTableMap، auth_local_store
   /// _enqueuePermissionSync) لكن طبقة Cloudflare أسقطته كلياً. المجموعة
   /// الحية موجودة في مشروع Appwrite (schema_extract.json
@@ -224,11 +224,9 @@ class CloudflareConfig {
     'guest_infos': 'guest_infos',
     'inventory_items': 'inventory_items',
     'inventory_transactions': 'inventory_transactions',
-    'app_users': 'app_users',
-    'devices': 'devices',
-    // الجدول المحلي المستقل (local_db.dart BlacklistEntries — migration 73)؛
+    // الجدول المحلي المستقل (local_db.dart Blacklist — migration 73)؛
     // جدول D1 يبقى blacklist بعقد worker ENTITY_TABLES.
-    'blacklist': 'blacklist_entries',
+    'blacklist': 'blacklist',
   };
 
   /// Tables to migrate (ordered by FK dependency — topological sort)
@@ -249,11 +247,7 @@ class CloudflareConfig {
   ///  13. audit_logs, payment_voids, shift_notes, price_adjustments
   ///  14. inventory_items (no FK deps) → inventory_transactions (deps:
   ///      inventory_items via item_local_uuid/item_id)
-  ///  15. app_users (no FK deps — local Drift table AppUsers,
-  ///      schemaVersion 66)
-  ///  16. devices (no FK deps — local Drift table Devices,
-  ///      schemaVersion 67; يستبدل مجموعة devices في Appwrite)
-  ///  17. blacklist (جدول محلي blacklist_entries — بلا تبعيات FK)
+  ///  15. blacklist (جدول محلي blacklist — بلا تبعيات FK)
   static const List<String> migrationOrder = [
     'rooms',
     'employees',
@@ -276,8 +270,6 @@ class CloudflareConfig {
     'price_adjustments',
     'inventory_items',
     'inventory_transactions',
-    'app_users',
-    'devices',
     'blacklist',
   ];
 
@@ -294,13 +286,13 @@ class CloudflareConfig {
   ///   salary_payments، salary_withdrawals، salary_carry_over_logs،
   ///   audit_logs، inventory_items، inventory_transactions — ومعها
   ///   blacklist (طلب صريح سابق من المستخدم).
-  /// - `blacklist` له جدول Drift محلي مستقل الآن (blacklist_entries،
+  /// - `blacklist` له جدول Drift محلي مستقل الآن (blacklist،
   ///   migration 73 — مواءمة مع فرع Android) لكنه يظهر باسم كيانه
   ///   `blacklist` في القائمة (لا جدول محلي بهذا الاسم) ويُضاف افتراضياً
-  ///   في تبويب الرفع بمصدره blacklist_entries؛ اسم جدول D1 يبقى
+  ///   في تبويب الرفع بمصدره blacklist؛ اسم جدول D1 يبقى
   ///   `blacklist` (worker ENTITY_TABLES).
-  /// - `app_users` له جدول Drift محلي الآن (AppUsers، schemaVersion 66)
-  ///   فيمرّ عبر الفلترة الفيزيائية كأي جدول.
+  /// - `app_users` يُدار عبر مسار حسابات الفرع المستهدف ولا يُسحب إلى
+  ///   جدول محلي في هذا الفرع.
   /// - `hotel_day_ledger` مستبعد عمداً (تأكيد المستخدم 2026-09-05:
   ///   «جدول محلي لا أريد أن يتم مزامنته») — محلي-فقط بالتصميم (D8)
   ///   ولا مقابل له في Appwrite Cloud، ويبقى محلياً كلياً.
@@ -309,7 +301,7 @@ class CloudflareConfig {
   /// وسم تخزين القائمة السوداء القديم داخل جدول shift_notes المحلي
   /// (أجهزة سابقة على المخطط القديم — shift_notesSourceSql يستبعد
   /// الصفوف الموسومة حتى لا تُرفع مرتين ككيان shift_notes بعد أن
-  /// أصبح لها الجدول المستقل blacklist_entries).
+  /// أصبح لها الجدول المستقل blacklist).
   static const String blacklistStorageTag = 'blacklist';
 
   /// Sync settings

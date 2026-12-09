@@ -58,7 +58,7 @@ final sourceCondition = (sources != null && sources.isNotEmpty)
 
 ### 2.2 خطأ `document_already_exists` (409) في upsert
 
-**الموقع:** `lib/services/appwrite_service.dart` — `_upsertDocumentInternal`
+**الموقع:** `lib/services/cloudflare_legacy_service.dart` — `_upsertDocumentInternal`
 
 **المشكلة:** Step 3 و Step 5 في منطق upsert كانا بدون retry/timeout/try-catch.
 
@@ -89,12 +89,12 @@ final sourceCondition = (sources != null && sources.isNotEmpty)
 - خريطة 20 كيان → اسم جدول
 
 #### P0-2: تمرير `localVectorClock` في جميع 17 موقع
-**الملف:** `lib/services/appwrite_sync_manager.dart`
+**الملف:** `lib/services/cloudflare_sync_manager.dart`
 - كان: 2/17 موقع يمرر VC (rooms, bookings)
 - الآن: 17/17 موقع يمرر `localVectorClock`, `entityName`, `localUuid`
 
 #### P0-3: تكامل SmartConflictResolver في فرع concurrent
-**الملف:** `lib/services/appwrite_sync_manager.dart`
+**الملف:** `lib/services/cloudflare_sync_manager.dart`
 - `_isRemoteDataNewer` أصبحت `Future<_RemoteNewerResult>`
 - `_RemoteNewerResult` يحمل `shouldApplyRemote` + `mergedData` + `pushedToRemote`
 - في فرع `concurrent`: يستدعي `SmartConflictResolver.resolve()` مع ancestor من `AncestorCacheDao`
@@ -261,8 +261,8 @@ final sourceCondition = (sources != null && sources.isNotEmpty)
 **إجمالي الكود الميت المُحذوف:** 1,745 سطر
 
 ### 7.4 الملفات المُعدَّلة الرئيسية
-1. `lib/services/appwrite_sync_manager.dart` — 6302 سطر (VC integration + sync_conflicts logging)
-2. `lib/services/appwrite_service.dart` — upsert retry/timeout
+1. `lib/services/cloudflare_sync_manager.dart` — 6302 سطر (VC integration + sync_conflicts logging)
+2. `lib/services/cloudflare_legacy_service.dart` — upsert retry/timeout
 3. `lib/services/daos/outbox_dao.dart` — parameterized query
 4. `lib/services/sync_core/conflict_detector.dart` — criticalFields + vectorClock exclusion
 5. `lib/services/sync_core/smart_conflict_resolver.dart` — max ts + concat dedup + 11 policies

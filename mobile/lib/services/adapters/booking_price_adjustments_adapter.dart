@@ -39,11 +39,10 @@ class BookingPriceAdjustmentsAdapter
     final localId =
         _asInt(json, 'bookingLocalId', src) ??
         _asInt(json, 'booking_local_id', src);
-    final isRemote = src != Source.local;
     final resolvedId = await resolver.resolveBooking(
       localId: localId,
       uuid: bookingUuid,
-      fromRemote: isRemote,
+      fromRemote: src == Source.appwrite || src == Source.drive,
     );
     final createdAt = _epoch(json, 'createdAt', src);
     final lastModified = _epoch(json, 'lastModified', src);
@@ -52,7 +51,8 @@ class BookingPriceAdjustmentsAdapter
     // بدل إدراجه كسجل يتيم (bookingLocalId = null) لا علاقة له بحجز فعلي.
     // bookingLocalId nullable أصلاً، لكن ترك سجل بلا حجز مرتبط يُفسد البيانات
     // عند السحب من Appwrite/Drive، لذا نتخطّى دوماً عند فشل الحل للمدخل البعيد.
-    final shouldSkip = resolvedId == null && isRemote;
+    final shouldSkip =
+        resolvedId == null && (src == Source.appwrite || src == Source.drive);
     final skipReason = shouldSkip
         ? 'booking_price_adjustment: لا يمكن العثور على الحجز المرتبط '
               '(uuid=$bookingUuid, localId=$localId) — تم التخطي لتجنب FK constraint failed'
@@ -227,14 +227,6 @@ class BookingPriceAdjustmentsAdapter
       _k(src, 'appliedBy', 'applied_by'): model.appliedBy,
       _k(src, 'cancelledAt', 'cancelled_at'): model.cancelledAt,
       _k(src, 'cancelledBy', 'cancelled_by'): model.cancelledBy,
-      // ✅ (إصلاح جذري — لماذا لا يُسحَب booking_price_adjustments) الحقلان
-      // كانا يُقرآن في fromJson فقط (Wave 6b غطّت السحب لا الرفع) ولم
-      // يُرسَلا أبداً: booking_uuid هو المفتاح العالمي الذي يحل رابط الحجز
-      // على الأجهزة الأخرى (uuidCacheColumn في fk_rules + healFromCache)
-      // — غيابه كان يؤجّل صفوف السحب للأبد (أب غير محلول) ثم يحجرها،
-      // وapplied_at يفقد طابع التطبيق عبر الأجهزة.
-      _k(src, 'bookingUuid', 'booking_uuid'): model.bookingUuid,
-      _k(src, 'appliedAt', 'applied_at'): model.appliedAt,
       _k(src, 'createdAt', 'created_at'): model.createdAt,
       _k(src, 'createdAtEpoch', 'created_at_epoch'): model.createdAtEpoch,
       _k(src, 'createdAtIso', 'created_at_iso'): model.createdAtIso,

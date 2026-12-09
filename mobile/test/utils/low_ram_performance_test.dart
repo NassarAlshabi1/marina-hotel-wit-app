@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_cache_manager.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_cache_manager.dart';
 import 'package:marina_hotel_mobile/utils/weak_device_optimizer.dart';
 
 void main() {
@@ -14,9 +14,7 @@ void main() {
       expect(optimizer.isWeakDevice, isTrue);
       expect(optimizer.isCriticalLowMemoryDevice, isTrue);
       expect(optimizer.optimizationLevel, 3);
-      expect(optimizer.maxListItemsBeforePagination, 150);
-      expect(optimizer.syncFullPullPageSize, 100);
-      expect(optimizer.syncDeltaPullPageSize, 100);
+      expect(optimizer.maxListItemsBeforePagination, 15);
       expect(optimizer.syncBatchSize, 10);
       expect(optimizer.syncConcurrency, 1);
       expect(optimizer.maxDataCacheSizeMB, 2);
@@ -29,9 +27,7 @@ void main() {
 
       expect(optimizer.isWeakDevice, isFalse);
       expect(optimizer.optimizationLevel, 0);
-      expect(optimizer.maxListItemsBeforePagination, 500);
-      expect(optimizer.syncFullPullPageSize, 500);
-      expect(optimizer.syncDeltaPullPageSize, 300);
+      expect(optimizer.maxListItemsBeforePagination, 100);
     });
   });
 

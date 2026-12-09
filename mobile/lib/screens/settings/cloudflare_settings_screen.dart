@@ -10,27 +10,27 @@ import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../providers/appwrite_providers.dart' as ap;
-import '../../services/appwrite_cache_manager.dart';
-import '../../services/appwrite_logger.dart';
-import '../../services/appwrite_models.dart';
+import '../../providers/cloudflare_providers.dart' as ap;
 import '../../services/cloudflare_backup_service.dart';
+import '../../services/cloudflare_cache_manager.dart';
 import '../../services/cloudflare_csv_export_service.dart';
+import '../../services/cloudflare_logger.dart';
+import '../../services/cloudflare_models.dart';
 import '../../services/cloudflare_xlsx_export_service.dart';
 import 'cloudflare_connection_settings_screen.dart';
 import 'cloudflare_logs_screen.dart';
 import 'cloudflare_sync_stats_screen.dart';
 
-class CloudflareSettingsScreen extends ConsumerStatefulWidget {
-  const CloudflareSettingsScreen({super.key});
+class AppwriteSettingsScreen extends ConsumerStatefulWidget {
+  const AppwriteSettingsScreen({super.key});
 
   @override
-  ConsumerState<CloudflareSettingsScreen> createState() =>
+  ConsumerState<AppwriteSettingsScreen> createState() =>
       _AppwriteSettingsScreenState();
 }
 
 class _AppwriteSettingsScreenState
-    extends ConsumerState<CloudflareSettingsScreen> {
+    extends ConsumerState<AppwriteSettingsScreen> {
   bool _cacheEnabled = true;
   int _cacheTTLHours = 6;
   int _cacheMaxSizeMB = 20;
@@ -51,8 +51,8 @@ class _AppwriteSettingsScreenState
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSettings());
-    unawaited(_checkConnection());
+    _loadSettings();
+    _checkConnection();
   }
 
   Future<void> _loadSettings() async {
@@ -284,7 +284,7 @@ class _AppwriteSettingsScreenState
                 await Navigator.push<void>(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (_) => const CloudflareConnectionSettingsScreen(),
+                    builder: (_) => const AppwriteConnectionSettingsScreen(),
                   ),
                 );
                 // تحديث الحالة والمعلومات فور العودة من شاشة إعدادات الاتصال
@@ -375,7 +375,7 @@ class _AppwriteSettingsScreenState
                 onPressed: () => Navigator.push<void>(
                   context,
                   MaterialPageRoute<void>(
-                    builder: (_) => const CloudflareSyncStatsScreen(),
+                    builder: (_) => const AppwriteSyncStatsScreen(),
                   ),
                 ),
                 icon: const Icon(Icons.analytics),
@@ -490,7 +490,7 @@ class _AppwriteSettingsScreenState
               value: _cacheEnabled,
               onChanged: (value) {
                 setState(() => _cacheEnabled = value);
-                unawaited(_saveLocalSettings());
+                _saveLocalSettings();
                 ref.read(ap.appwriteCacheManagerProvider).setEnabled(value);
               },
             ),
@@ -510,7 +510,7 @@ class _AppwriteSettingsScreenState
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _cacheTTLHours = value);
-                    unawaited(_saveLocalSettings());
+                    _saveLocalSettings();
                     ref
                         .read(ap.appwriteCacheManagerProvider)
                         .setDefaultTTL(Duration(hours: value));
@@ -534,7 +534,7 @@ class _AppwriteSettingsScreenState
                 onChanged: (value) {
                   if (value != null) {
                     setState(() => _cacheMaxSizeMB = value);
-                    unawaited(_saveLocalSettings());
+                    _saveLocalSettings();
                     ref
                         .read(ap.appwriteCacheManagerProvider)
                         .setMaxSizeMB(value);
@@ -708,12 +708,10 @@ class _AppwriteSettingsScreenState
                 Expanded(
                   child: ElevatedButton.icon(
                     onPressed: () {
-                      unawaited(
-                        Navigator.push<void>(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (context) => const CloudflareLogsScreen(),
-                          ),
+                      Navigator.push<void>(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (context) => const AppwriteLogsScreen(),
                         ),
                       );
                     },
@@ -1724,7 +1722,7 @@ class _AppwriteSettingsScreenState
     setState(() => _isLoading = true);
     try {
       final deviceId = ref.read(ap.appwriteSyncManagerProvider).currentDeviceId;
-      final service = CloudflareBackupService(
+      final service = AppwriteBackupService(
         appwriteService: ref.read(ap.appwriteServiceProvider),
       );
 
@@ -1851,17 +1849,21 @@ class _AppwriteSettingsScreenState
     _safeSetState(() => _isLoading = true);
     try {
       final manager = ref.read(ap.appwriteSyncManagerProvider);
-      // ✅ مسار Cloudflare: pushAllLocalData يعيد عدد السجلات المرسلة
-      // عبر outbox (لا خريطة إحصاءات — انظر تحذير التضليل في المدير).
-      final pushedCount = await manager.pushAllLocalData();
+      final stats = await manager.pushAllLocalData();
       if (mounted) {
         ref.invalidate(ap.syncStatsProvider);
+        final errors = stats['errors'] ?? 0;
+        final uploaded = stats.entries
+            .where((entry) => entry.key != 'errors')
+            .fold<int>(0, (total, entry) => total + entry.value);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'اكتمل الرفع: أُرسل $pushedCount سجل إلى Cloudflare',
+              errors == 0
+                  ? 'اكتمل الرفع: أُرسل $uploaded سجل إلى Appwrite Cloud'
+                  : 'اكتمل الرفع جزئياً: أُرسل $uploaded سجل وتعذر رفع $errors',
             ),
-            backgroundColor: Colors.green,
+            backgroundColor: errors == 0 ? Colors.green : Colors.orange,
             duration: const Duration(seconds: 6),
           ),
         );

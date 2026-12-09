@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../providers/appwrite_providers.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/providers.dart';
 
-class CloudflareSyncStatsScreen extends ConsumerWidget {
-  const CloudflareSyncStatsScreen({super.key});
+class AppwriteSyncStatsScreen extends ConsumerWidget {
+  const AppwriteSyncStatsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -147,7 +147,7 @@ class CloudflareSyncStatsScreen extends ConsumerWidget {
     final totalSyncs = stats['totalSyncs'] ?? 0;
     final successfulSyncs = stats['successfulSyncs'] ?? 0;
     final failedSyncs = stats['failedSyncs'] ?? 0;
-    final successRate = (stats['successRate'] ?? 0.0) as double;
+    final successRate = stats['successRate'] ?? 0.0;
 
     return Card(
       child: Padding(

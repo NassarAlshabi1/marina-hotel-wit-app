@@ -7,25 +7,13 @@ class Time {
   static const int hotelDayBoundaryHour = 14;
   static const int hotelDayBoundaryMinute = 1;
 
-  /// نهاية الإقامة المحاسبية: لا يوقف التراكم إلا actualCheckout مسجل
-  /// وغير مستقبلي؛ plannedCheckout وحالة الحجز لا يحددان نهاية الإقامة.
-  static DateTime effectiveStayEnd({
-    required DateTime? actualCheckout,
-    DateTime? now,
-  }) {
-    final moment = now ?? DateTime.now();
-    if (actualCheckout != null && !actualCheckout.isAfter(moment)) {
-      return actualCheckout;
-    }
-    return moment;
-  }
-
   static int nowEpoch() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
   static String nowIso() => DateTime.now().toIso8601String();
   static String nowPaymentIso() => HotelTimezone.nowPaymentTimestamp();
 
   static String paymentIsoFromInstant(DateTime instant) =>
       HotelTimezone.paymentTimestampFromInstant(instant);
+
   static String nowDateString() {
     final now = DateTime.now();
     return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -61,8 +49,6 @@ class Time {
     final normalized = raw.contains('T') ? raw : raw.replaceFirst(' ', 'T');
     try {
       return hotelDayKey(
-        // ISO بلا منطقة زمنية يُفسَّر كتوقيت جدار الفندق (Asia/Aden) —
-        // لا كتوقيت جهاز القراءة، لذا تتطابق النتيجة عبر الأجهزة.
         now: HotelTimezone.parseHotelDateTime(normalized),
         cutoffHour: cutoffHour,
         cutoffMinute: cutoffMinute,

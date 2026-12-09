@@ -72,7 +72,9 @@ class SalaryCycleCalculator {
     final remainingBalance = signedRemaining > 0 ? signedRemaining : 0;
     final carryOverToNext = signedRemaining < 0 ? -signedRemaining : 0;
 
-    final advanceBalance = (advances - installmentsPaid).clamp(0, advances);
+    final advanceBalance = (advances - installmentsPaid)
+        .clamp(0, advances)
+        .toInt();
 
     return SalaryCycleResult(
       basicSalary: basicSalary,
@@ -90,5 +92,5 @@ class SalaryCycleCalculator {
 
   /// يحوّل قيمة قديمة من SQLite/Drift إلى مبلغ صحيح.
   /// يتم التقريب مرة واحدة عند حدود النظام، وليس أثناء الجمع المتكرر.
-  static int _money(num value) => value.round().clamp(0, 0x7fffffff);
+  static int _money(num value) => value.round().clamp(0, 0x7fffffff).toInt();
 }

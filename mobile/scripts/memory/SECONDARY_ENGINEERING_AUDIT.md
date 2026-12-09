@@ -61,7 +61,7 @@ final shouldDeliverToSecondary = SecondaryAppwriteConfig.isEnabled &&
 
 ### P0-2: `_togglePush(true)` لا يعيد تعليم السجلات
 
-**الموقع:** `secondary_appwrite_settings_screen.dart:155-204`
+**الموقع:** `secondary_cloudflare_settings_screen.dart:155-204`
 
 ```dart
 if (value && SecondaryAppwriteConfig.isEnabled) {

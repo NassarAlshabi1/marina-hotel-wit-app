@@ -38,7 +38,12 @@ class BookingsAdapter extends EntityAdapter<Booking, BookingsCompanion> {
       localId: localId,
       serverId: serverBookingId,
       uuid: bookingUuid,
+      fromRemote: src == Source.appwrite || src == Source.drive,
     );
+    // A remote booking with a stable localUuid may be new on this device, so
+    // there is no local id to resolve yet. BaseRepository validates that every
+    // remote row carries localUuid and upserts by that UUID; only its numeric
+    // id is device-local and must not be used as a remote conflict key.
     final createdAt = _epoch(json, 'createdAt', src);
     final lastModified = _epoch(json, 'lastModified', src);
     return ResolveResult(
@@ -242,7 +247,7 @@ class BookingsAdapter extends EntityAdapter<Booking, BookingsCompanion> {
       // في Cloud schema و filterPayload و Drift table لكنهما لم يُقرآ من adapter.
       // بدون هذا الإصلاح، حالة التجميد المالي تُفقد عند السحب من جهاز آخر،
       // مما قد يسمح بتعديل حجز مجمّد مالياً.
-      // انظر appwrite_schema_verifier.dart:340-341 (Cloud) و
+      // انظر cloudflare_schema_verifier.dart:340-341 (Cloud) و
       // local_db.dart:104-105 (Drift columns).
       financialFrozenAt: _vInt(
         json,

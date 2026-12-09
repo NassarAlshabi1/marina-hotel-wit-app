@@ -8,9 +8,12 @@ import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/backup_data_service.dart'
-    show BackupFormat, BackupMetadata, BackupDataService;
+import 'package:marina_hotel_mobile/providers/backup_provider.dart';
+import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
+import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/backup_serializers.dart';
+import 'package:marina_hotel_mobile/services/google_drive_backup_service.dart'
+    show BackupFormat, BackupMetadata, GoogleDriveBackupService;
 import 'package:marina_hotel_mobile/services/local_backup_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sqlite_backup_restore.dart';
@@ -64,6 +67,24 @@ void main() {
     if (tempDir.existsSync()) {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  group('BackupState SQLite restore restart requirement', () {
+    test(
+      'restart requirement is signaled only by the completed restore state',
+      () {
+        final restoredState = BackupState(
+          status: BackupStatus.success,
+          restartRequired: true,
+        );
+
+        expect(restoredState.restartRequired, isTrue);
+        expect(
+          restoredState.copyWith(status: BackupStatus.idle).restartRequired,
+          isFalse,
+        );
+      },
+    );
   });
 
   // ═════════════════════════════════════════════════════════════════════════
@@ -198,14 +219,15 @@ void main() {
     test(
       'backup map preserves guest entry dates and detects tampering',
       () async {
+        const guestTimestamp = 1792540800000;
         final legacyGuestId = await db
             .into(db.guestInfos)
             .insert(
               GuestInfosCompanion.insert(
                 localUuid: 'backup-legacy-guest',
-                createdAt: 1,
-                updatedAt: 1,
-                lastModified: 1,
+                createdAt: guestTimestamp,
+                updatedAt: guestTimestamp,
+                lastModified: guestTimestamp,
                 roomNumber: '101',
                 guestName: 'سجل قديم',
                 nationality: 'يمني',
@@ -216,10 +238,10 @@ void main() {
             .into(db.guestInfos)
             .insert(
               GuestInfosCompanion.insert(
-                localUuid: 'backup-current-guest',
-                createdAt: 2,
-                updatedAt: 2,
-                lastModified: 2,
+                localUuid: 'backup-new-guest',
+                createdAt: guestTimestamp,
+                updatedAt: guestTimestamp,
+                lastModified: guestTimestamp,
                 roomNumber: '102',
                 guestName: 'سجل جديد',
                 nationality: 'يمني',
@@ -295,12 +317,32 @@ void main() {
           '2026-10-21',
         );
 
-        final hash = BackupDataService.computeBackupChecksum(backupData);
+        // مسار Google Drive الإنتاجي يستعيد سجل guest_infos عبر adapter.
+        await db.delete(db.guestInfos).go();
+        final driveRegistry = AdapterRegistry(db);
+        await driveRegistry.guestInfos.upsertFromJson(
+          Map<String, dynamic>.from(newBackupRow),
+          src: Source.drive,
+        );
+        final driveRestoredGuest =
+            await (db.select(
+                  db.guestInfos,
+                )..where((guest) => guest.localUuid.equals('backup-new-guest')))
+                .getSingle();
+        expect(driveRestoredGuest.entryDate, '2026-10-21');
+
+        final hash = GoogleDriveBackupService.computeBackupChecksum(backupData);
         (backupData['metadata'] as Map<String, dynamic>)['data_hash'] = hash;
-        expect(BackupDataService.verifyBackupChecksum(backupData), isTrue);
+        expect(
+          GoogleDriveBackupService.verifyBackupChecksum(backupData),
+          isTrue,
+        );
 
         (backupData['inventory_items'] as List<dynamic>).add({'name': 'تعديل'});
-        expect(BackupDataService.verifyBackupChecksum(backupData), isFalse);
+        expect(
+          GoogleDriveBackupService.verifyBackupChecksum(backupData),
+          isFalse,
+        );
       },
     );
   });
@@ -309,6 +351,45 @@ void main() {
   //  Group 2: LocalBackupService — JSON format
   // ═════════════════════════════════════════════════════════════════════════
   group('LocalBackupService — JSON format', () {
+    test('JSON restore cleanup preserves pending outbox entries', () async {
+      final service = LocalBackupService();
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      await db
+          .into(db.rooms)
+          .insert(
+            RoomsCompanion(
+              localUuid: const d.Value('room-before-restore'),
+              roomNumber: const d.Value('101'),
+              type: const d.Value('عادية'),
+              price: const d.Value(100.0),
+              status: const d.Value('شاغرة'),
+              createdAt: d.Value(now),
+              updatedAt: d.Value(now),
+              lastModified: d.Value(now),
+            ),
+          );
+      await db
+          .into(db.outbox)
+          .insert(
+            OutboxCompanion.insert(
+              entity: 'rooms',
+              op: 'update',
+              localUuid: 'room-before-restore',
+              payload: '{"roomNumber":"102"}',
+              clientTs: now,
+            ),
+          );
+
+      await service.clearRestorableData(db);
+
+      expect(await db.select(db.rooms).get(), isEmpty);
+      final pendingOutbox = await db.select(db.outbox).get();
+      expect(pendingOutbox, hasLength(1));
+      expect(pendingOutbox.single.localUuid, 'room-before-restore');
+      expect(pendingOutbox.single.processingStatus, 'pending');
+    });
+
     test(
       'createLocalBackup(json) produces valid gzip-compressed file',
       () async {
@@ -368,7 +449,7 @@ void main() {
 
         // ✅ التحقق: الملف موجود
         expect(
-          File(backupPath).existsSync(),
+          await File(backupPath).exists(),
           isTrue,
           reason: 'backup file should exist',
         );
@@ -714,7 +795,7 @@ void main() {
 
       // ✅ التحقق من header (نفس المنطق في _restoreFromSqliteBackup)
       final bytes = await File(fakePath).readAsBytes();
-      final bool isValidSqlite =
+      bool isValidSqlite =
           bytes.length >= 16 &&
           bytes[0] == 0x53 && // 'S'
           bytes[1] == 0x51 && // 'Q'
@@ -740,7 +821,7 @@ void main() {
 
       // ✅ التحقق من header
       final bytes = await File(dbPath).readAsBytes();
-      final bool isValidSqlite =
+      bool isValidSqlite =
           bytes.length >= 16 &&
           bytes[0] == 0x53 && // 'S'
           bytes[1] == 0x51 && // 'Q'
@@ -768,7 +849,7 @@ void main() {
       // 2. محاكاة backup (نسخ الملف)
       final backupPath = p.join(backupDir.path, 'backup_test.db');
       await File(sourcePath).copy(backupPath);
-      expect(File(backupPath).existsSync(), isTrue);
+      expect(await File(backupPath).exists(), isTrue);
 
       // 3. محاكاة restore (نسخ لملف آخر)
       final restoredPath = p.join(tempDir.path, 'restored.db');
@@ -988,7 +1069,7 @@ void main() {
         expect(rows[0]['value'], equals('new_data'));
 
         // 5. ✅ التحقق: ملف pre_restore لا يزال موجود (للأمان)
-        expect(File(preRestorePath).existsSync(), isTrue);
+        expect(await File(preRestorePath).exists(), isTrue);
       },
     );
 
@@ -1011,12 +1092,12 @@ void main() {
       // ✅ محاكاة فشل rename (لن يكون هناك ملف tmp على الإطلاق)
       // في الكود الفعلي: rollback → استعادة pre_restore
       expect(
-        File(preRestorePath).existsSync(),
+        await File(preRestorePath).exists(),
         isTrue,
         reason: 'pre_restore file should exist for rollback',
       );
       expect(
-        File(dbPath).existsSync(),
+        await File(dbPath).exists(),
         isFalse,
         reason: 'main db file should not exist yet',
       );
@@ -1581,8 +1662,8 @@ void main() {
         ).writeAsBytes([0x53, 0x51, 0x4c, 0x69]); // SQLite header
         await File(metadataPath).writeAsString('{"app_version":"1.0"}');
 
-        expect(File(sqlitePath).existsSync(), isTrue);
-        expect(File(metadataPath).existsSync(), isTrue);
+        expect(await File(sqlitePath).exists(), isTrue);
+        expect(await File(metadataPath).exists(), isTrue);
 
         // ✅ محاكاة منطق deleteLocalBackup الصحيح (مع cleanup):
         // 1. حذف ملف .sqlite
@@ -1593,12 +1674,12 @@ void main() {
         }
 
         expect(
-          File(sqlitePath).existsSync(),
+          await File(sqlitePath).exists(),
           isFalse,
           reason: 'sqlite file should be deleted',
         );
         expect(
-          File(metadataPath).existsSync(),
+          await File(metadataPath).exists(),
           isFalse,
           reason: 'metadata file should also be deleted',
         );
@@ -1625,9 +1706,9 @@ void main() {
         await File(sqlitePath).delete();
 
         // ⚠️ الـ bug: ملف metadata يبقى موجوداً
-        expect(File(sqlitePath).existsSync(), isFalse);
+        expect(await File(sqlitePath).exists(), isFalse);
         expect(
-          File(metadataPath).existsSync(),
+          await File(metadataPath).exists(),
           isTrue,
           reason: 'BUG: current code leaves .metadata.json orphaned on disk',
         );
@@ -1640,17 +1721,14 @@ void main() {
   //  الحفظ المحلي الافتراضي: نسخة .db خام تُحفظ تلقائياً في
   //  /storage/emulated/0/Documents/MarinaHotelBackups
   // ═════════════════════════════════════════════════════════════════════════
-  group('Local backup safe default format (.json)', () {
-    test(
-      'getPreferredBackupFormat defaults to restorable BackupFormat.json',
-      () async {
-        SharedPreferences.setMockInitialValues({});
-        final service = LocalBackupService();
-        final format = await service.getPreferredBackupFormat();
-        expect(format, BackupFormat.json);
-        expect(format.name, 'json');
-      },
-    );
+  group('Local backup default format (.db)', () {
+    test('getPreferredBackupFormat defaults to BackupFormat.sqlite', () async {
+      SharedPreferences.setMockInitialValues({});
+      final service = LocalBackupService();
+      final format = await service.getPreferredBackupFormat();
+      expect(format, BackupFormat.sqlite);
+      expect(format.name, 'sqlite');
+    });
 
     test('setPreferredBackupFormat round-trips the chosen format', () async {
       SharedPreferences.setMockInitialValues({});

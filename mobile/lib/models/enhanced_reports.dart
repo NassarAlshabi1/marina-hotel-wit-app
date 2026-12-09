@@ -341,9 +341,7 @@ class EnhancedPaymentsReport {
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [
         pw.Text(label, style: PdfTextStyles.bodyBold(fonts)),
-        pw.Flexible(
-          child: pw.Text(value, style: PdfTextStyles.body(fonts)),
-        ),
+        pw.Flexible(child: pw.Text(value, style: PdfTextStyles.body(fonts))),
       ],
     );
   }
@@ -650,9 +648,7 @@ class EnhancedExpensesReport {
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: [
         pw.Text(label, style: PdfTextStyles.bodyBold(fonts)),
-        pw.Flexible(
-          child: pw.Text(value, style: PdfTextStyles.body(fonts)),
-        ),
+        pw.Flexible(child: pw.Text(value, style: PdfTextStyles.body(fonts))),
       ],
     );
   }

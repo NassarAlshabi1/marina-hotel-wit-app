@@ -326,7 +326,7 @@ Future<int> cleanupOrphanedEntries({
 ### 📊 متى يحدث هذا؟
 
 ```dart
-// appwrite_sync_manager.dart - يتم استدعاء cleanup كل 24 ساعة
+// cloudflare_sync_manager.dart - يتم استدعاء cleanup كل 24 ساعة
 _cleanupTimer = Timer.periodic(const Duration(hours: 24), (_) async {
   try {
     await outboxDao.cleanupCompleted();

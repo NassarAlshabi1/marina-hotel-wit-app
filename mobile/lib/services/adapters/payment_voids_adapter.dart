@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/debug_log.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
@@ -8,6 +7,7 @@ import 'entity_adapter.dart';
 import 'id_resolver.dart';
 import 'resolve_result.dart';
 import 'source.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class PaymentVoidsAdapter
     extends EntityAdapter<PaymentVoid, PaymentVoidsCompanion> {
@@ -171,8 +171,11 @@ class PaymentVoidsAdapter
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'originalPaymentUuid', 'original_payment_uuid'):
           model.originalPaymentUuid,
-      _k(src, 'originalPaymentId', 'original_payment_id'):
-          model.originalPaymentId,
+      // originalPaymentId is a SQLite-local key, not a cross-device identity.
+      // Preserve it only in local Drive/backup payloads; cloud identity is UUID.
+      if (src != Source.appwrite)
+        _k(src, 'originalPaymentId', 'original_payment_id'):
+            model.originalPaymentId,
       _k(src, 'bookingUuid', 'booking_uuid'): model.bookingUuid,
       _k(src, 'voidedAmount', 'voided_amount'): model.voidedAmount,
       _k(src, 'voidReason', 'void_reason'): model.voidReason,

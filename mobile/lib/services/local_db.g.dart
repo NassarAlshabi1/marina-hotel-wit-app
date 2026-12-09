@@ -6921,12 +6921,12 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
   }
 }
 
-class $BlacklistEntriesTable extends BlacklistEntries
-    with TableInfo<$BlacklistEntriesTable, BlacklistEntryRow> {
+class $BlacklistTable extends Blacklist
+    with TableInfo<$BlacklistTable, BlacklistData> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
-  $BlacklistEntriesTable(this.attachedDatabase, [this._alias]);
+  $BlacklistTable(this.attachedDatabase, [this._alias]);
   static const VerificationMeta _localUuidMeta = const VerificationMeta(
     'localUuid',
   );
@@ -7249,10 +7249,10 @@ class $BlacklistEntriesTable extends BlacklistEntries
   String get aliasedName => _alias ?? actualTableName;
   @override
   String get actualTableName => $name;
-  static const String $name = 'blacklist_entries';
+  static const String $name = 'blacklist';
   @override
   VerificationContext validateIntegrity(
-    Insertable<BlacklistEntryRow> instance, {
+    Insertable<BlacklistData> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -7456,9 +7456,9 @@ class $BlacklistEntriesTable extends BlacklistEntries
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  BlacklistEntryRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+  BlacklistData map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return BlacklistEntryRow(
+    return BlacklistData(
       localUuid: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}local_uuid'],
@@ -7567,13 +7567,12 @@ class $BlacklistEntriesTable extends BlacklistEntries
   }
 
   @override
-  $BlacklistEntriesTable createAlias(String alias) {
-    return $BlacklistEntriesTable(attachedDatabase, alias);
+  $BlacklistTable createAlias(String alias) {
+    return $BlacklistTable(attachedDatabase, alias);
   }
 }
 
-class BlacklistEntryRow extends DataClass
-    implements Insertable<BlacklistEntryRow> {
+class BlacklistData extends DataClass implements Insertable<BlacklistData> {
   final String localUuid;
   final int? serverId;
   final int createdAt;
@@ -7600,7 +7599,7 @@ class BlacklistEntryRow extends DataClass
   final String? notes;
   final String reportedBy;
   final bool active;
-  const BlacklistEntryRow({
+  const BlacklistData({
     required this.localUuid,
     this.serverId,
     required this.createdAt,
@@ -7682,8 +7681,8 @@ class BlacklistEntryRow extends DataClass
     return map;
   }
 
-  BlacklistEntriesCompanion toCompanion(bool nullToAbsent) {
-    return BlacklistEntriesCompanion(
+  BlacklistCompanion toCompanion(bool nullToAbsent) {
+    return BlacklistCompanion(
       localUuid: Value(localUuid),
       serverId: serverId == null && nullToAbsent
           ? const Value.absent()
@@ -7735,12 +7734,12 @@ class BlacklistEntryRow extends DataClass
     );
   }
 
-  factory BlacklistEntryRow.fromJson(
+  factory BlacklistData.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return BlacklistEntryRow(
+    return BlacklistData(
       localUuid: serializer.fromJson<String>(json['localUuid']),
       serverId: serializer.fromJson<int?>(json['serverId']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
@@ -7802,7 +7801,7 @@ class BlacklistEntryRow extends DataClass
     };
   }
 
-  BlacklistEntryRow copyWith({
+  BlacklistData copyWith({
     String? localUuid,
     Value<int?> serverId = const Value.absent(),
     int? createdAt,
@@ -7829,7 +7828,7 @@ class BlacklistEntryRow extends DataClass
     Value<String?> notes = const Value.absent(),
     String? reportedBy,
     bool? active,
-  }) => BlacklistEntryRow(
+  }) => BlacklistData(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
     createdAt: createdAt ?? this.createdAt,
@@ -7859,8 +7858,8 @@ class BlacklistEntryRow extends DataClass
     reportedBy: reportedBy ?? this.reportedBy,
     active: active ?? this.active,
   );
-  BlacklistEntryRow copyWithCompanion(BlacklistEntriesCompanion data) {
-    return BlacklistEntryRow(
+  BlacklistData copyWithCompanion(BlacklistCompanion data) {
+    return BlacklistData(
       localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
       serverId: data.serverId.present ? data.serverId.value : this.serverId,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -7916,7 +7915,7 @@ class BlacklistEntryRow extends DataClass
 
   @override
   String toString() {
-    return (StringBuffer('BlacklistEntryRow(')
+    return (StringBuffer('BlacklistData(')
           ..write('localUuid: $localUuid, ')
           ..write('serverId: $serverId, ')
           ..write('createdAt: $createdAt, ')
@@ -7979,7 +7978,7 @@ class BlacklistEntryRow extends DataClass
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is BlacklistEntryRow &&
+      (other is BlacklistData &&
           other.localUuid == this.localUuid &&
           other.serverId == this.serverId &&
           other.createdAt == this.createdAt &&
@@ -8008,7 +8007,7 @@ class BlacklistEntryRow extends DataClass
           other.active == this.active);
 }
 
-class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
+class BlacklistCompanion extends UpdateCompanion<BlacklistData> {
   final Value<String> localUuid;
   final Value<int?> serverId;
   final Value<int> createdAt;
@@ -8035,7 +8034,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
   final Value<String?> notes;
   final Value<String> reportedBy;
   final Value<bool> active;
-  const BlacklistEntriesCompanion({
+  const BlacklistCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -8063,7 +8062,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     this.reportedBy = const Value.absent(),
     this.active = const Value.absent(),
   });
-  BlacklistEntriesCompanion.insert({
+  BlacklistCompanion.insert({
     required String localUuid,
     this.serverId = const Value.absent(),
     required int createdAt,
@@ -8095,7 +8094,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
        updatedAt = Value(updatedAt),
        lastModified = Value(lastModified),
        name = Value(name);
-  static Insertable<BlacklistEntryRow> custom({
+  static Insertable<BlacklistData> custom({
     Expression<String>? localUuid,
     Expression<int>? serverId,
     Expression<int>? createdAt,
@@ -8153,7 +8152,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     });
   }
 
-  BlacklistEntriesCompanion copyWith({
+  BlacklistCompanion copyWith({
     Value<String>? localUuid,
     Value<int?>? serverId,
     Value<int>? createdAt,
@@ -8181,7 +8180,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     Value<String>? reportedBy,
     Value<bool>? active,
   }) {
-    return BlacklistEntriesCompanion(
+    return BlacklistCompanion(
       localUuid: localUuid ?? this.localUuid,
       serverId: serverId ?? this.serverId,
       createdAt: createdAt ?? this.createdAt,
@@ -8297,7 +8296,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
 
   @override
   String toString() {
-    return (StringBuffer('BlacklistEntriesCompanion(')
+    return (StringBuffer('BlacklistCompanion(')
           ..write('localUuid: $localUuid, ')
           ..write('serverId: $serverId, ')
           ..write('createdAt: $createdAt, ')
@@ -8324,1264 +8323,6 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
           ..write('notes: $notes, ')
           ..write('reportedBy: $reportedBy, ')
           ..write('active: $active')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $CustomListItemsTable extends CustomListItems
-    with TableInfo<$CustomListItemsTable, CustomListItem> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $CustomListItemsTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _localUuidMeta = const VerificationMeta(
-    'localUuid',
-  );
-  @override
-  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
-    'local_uuid',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
-  );
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
-    'server_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtMeta = const VerificationMeta(
-    'createdAt',
-  );
-  @override
-  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
-    'created_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
-  );
-  @override
-  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
-    'updated_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
-    'deletedAt',
-  );
-  @override
-  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
-    'deleted_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
-    'lastModified',
-  );
-  @override
-  late final GeneratedColumn<int> lastModified = GeneratedColumn<int>(
-    'last_modified',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _createdAtIsoMeta = const VerificationMeta(
-    'createdAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> createdAtIso = GeneratedColumn<String>(
-    'created_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _updatedAtIsoMeta = const VerificationMeta(
-    'updatedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> updatedAtIso = GeneratedColumn<String>(
-    'updated_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _deletedAtIsoMeta = const VerificationMeta(
-    'deletedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> deletedAtIso = GeneratedColumn<String>(
-    'deleted_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtEpochMeta = const VerificationMeta(
-    'createdAtEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> createdAtEpoch = GeneratedColumn<int>(
-    'created_at_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _lastModifiedEpochMeta = const VerificationMeta(
-    'lastModifiedEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> lastModifiedEpoch = GeneratedColumn<int>(
-    'last_modified_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _versionMeta = const VerificationMeta(
-    'version',
-  );
-  @override
-  late final GeneratedColumn<int> version = GeneratedColumn<int>(
-    'version',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
-  );
-  static const VerificationMeta _originMeta = const VerificationMeta('origin');
-  @override
-  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
-    'origin',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('local'),
-  );
-  static const VerificationMeta _vectorClockMeta = const VerificationMeta(
-    'vectorClock',
-  );
-  @override
-  late final GeneratedColumn<String> vectorClock = GeneratedColumn<String>(
-    'vector_clock',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('{}'),
-  );
-  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
-    'deviceId',
-  );
-  @override
-  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
-    'device_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _syncTimestampMeta = const VerificationMeta(
-    'syncTimestamp',
-  );
-  @override
-  late final GeneratedColumn<int> syncTimestamp = GeneratedColumn<int>(
-    'sync_timestamp',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
-    'idempotencyKey',
-  );
-  @override
-  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
-    'idempotency_key',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    hasAutoIncrement: true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
-  );
-  static const VerificationMeta _listKeyMeta = const VerificationMeta(
-    'listKey',
-  );
-  @override
-  late final GeneratedColumn<String> listKey = GeneratedColumn<String>(
-    'list_key',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _nameMeta = const VerificationMeta('name');
-  @override
-  late final GeneratedColumn<String> name = GeneratedColumn<String>(
-    'name',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
-    'sortOrder',
-  );
-  @override
-  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
-    'sort_order',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _isActiveMeta = const VerificationMeta(
-    'isActive',
-  );
-  @override
-  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
-    'is_active',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_active" IN (0, 1))',
-    ),
-    defaultValue: const Constant(true),
-  );
-  static const VerificationMeta _isSystemMeta = const VerificationMeta(
-    'isSystem',
-  );
-  @override
-  late final GeneratedColumn<bool> isSystem = GeneratedColumn<bool>(
-    'is_system',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_system" IN (0, 1))',
-    ),
-    defaultValue: const Constant(false),
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    listKey,
-    name,
-    sortOrder,
-    isActive,
-    isSystem,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'custom_list_items';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<CustomListItem> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('local_uuid')) {
-      context.handle(
-        _localUuidMeta,
-        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_localUuidMeta);
-    }
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(
-        _createdAtMeta,
-        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_createdAtMeta);
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_updatedAtMeta);
-    }
-    if (data.containsKey('deleted_at')) {
-      context.handle(
-        _deletedAtMeta,
-        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
-      );
-    }
-    if (data.containsKey('last_modified')) {
-      context.handle(
-        _lastModifiedMeta,
-        lastModified.isAcceptableOrUnknown(
-          data['last_modified']!,
-          _lastModifiedMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_lastModifiedMeta);
-    }
-    if (data.containsKey('created_at_iso')) {
-      context.handle(
-        _createdAtIsoMeta,
-        createdAtIso.isAcceptableOrUnknown(
-          data['created_at_iso']!,
-          _createdAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('updated_at_iso')) {
-      context.handle(
-        _updatedAtIsoMeta,
-        updatedAtIso.isAcceptableOrUnknown(
-          data['updated_at_iso']!,
-          _updatedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('deleted_at_iso')) {
-      context.handle(
-        _deletedAtIsoMeta,
-        deletedAtIso.isAcceptableOrUnknown(
-          data['deleted_at_iso']!,
-          _deletedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('created_at_epoch')) {
-      context.handle(
-        _createdAtEpochMeta,
-        createdAtEpoch.isAcceptableOrUnknown(
-          data['created_at_epoch']!,
-          _createdAtEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('last_modified_epoch')) {
-      context.handle(
-        _lastModifiedEpochMeta,
-        lastModifiedEpoch.isAcceptableOrUnknown(
-          data['last_modified_epoch']!,
-          _lastModifiedEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('version')) {
-      context.handle(
-        _versionMeta,
-        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
-      );
-    }
-    if (data.containsKey('origin')) {
-      context.handle(
-        _originMeta,
-        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
-      );
-    }
-    if (data.containsKey('vector_clock')) {
-      context.handle(
-        _vectorClockMeta,
-        vectorClock.isAcceptableOrUnknown(
-          data['vector_clock']!,
-          _vectorClockMeta,
-        ),
-      );
-    }
-    if (data.containsKey('device_id')) {
-      context.handle(
-        _deviceIdMeta,
-        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
-      );
-    }
-    if (data.containsKey('sync_timestamp')) {
-      context.handle(
-        _syncTimestampMeta,
-        syncTimestamp.isAcceptableOrUnknown(
-          data['sync_timestamp']!,
-          _syncTimestampMeta,
-        ),
-      );
-    }
-    if (data.containsKey('idempotency_key')) {
-      context.handle(
-        _idempotencyKeyMeta,
-        idempotencyKey.isAcceptableOrUnknown(
-          data['idempotency_key']!,
-          _idempotencyKeyMeta,
-        ),
-      );
-    }
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('list_key')) {
-      context.handle(
-        _listKeyMeta,
-        listKey.isAcceptableOrUnknown(data['list_key']!, _listKeyMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_listKeyMeta);
-    }
-    if (data.containsKey('name')) {
-      context.handle(
-        _nameMeta,
-        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_nameMeta);
-    }
-    if (data.containsKey('sort_order')) {
-      context.handle(
-        _sortOrderMeta,
-        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
-      );
-    }
-    if (data.containsKey('is_active')) {
-      context.handle(
-        _isActiveMeta,
-        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
-      );
-    }
-    if (data.containsKey('is_system')) {
-      context.handle(
-        _isSystemMeta,
-        isSystem.isAcceptableOrUnknown(data['is_system']!, _isSystemMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  CustomListItem map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return CustomListItem(
-      localUuid: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}local_uuid'],
-      )!,
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}server_id'],
-      ),
-      createdAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at'],
-      )!,
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}updated_at'],
-      )!,
-      deletedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}deleted_at'],
-      ),
-      lastModified: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified'],
-      )!,
-      createdAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}created_at_iso'],
-      ),
-      updatedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}updated_at_iso'],
-      ),
-      deletedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}deleted_at_iso'],
-      ),
-      createdAtEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at_epoch'],
-      )!,
-      lastModifiedEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified_epoch'],
-      )!,
-      version: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}version'],
-      )!,
-      origin: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}origin'],
-      )!,
-      vectorClock: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}vector_clock'],
-      )!,
-      deviceId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_id'],
-      )!,
-      syncTimestamp: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}sync_timestamp'],
-      )!,
-      idempotencyKey: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}idempotency_key'],
-      ),
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}id'],
-      )!,
-      listKey: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}list_key'],
-      )!,
-      name: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}name'],
-      )!,
-      sortOrder: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}sort_order'],
-      )!,
-      isActive: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_active'],
-      )!,
-      isSystem: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_system'],
-      )!,
-    );
-  }
-
-  @override
-  $CustomListItemsTable createAlias(String alias) {
-    return $CustomListItemsTable(attachedDatabase, alias);
-  }
-}
-
-class CustomListItem extends DataClass implements Insertable<CustomListItem> {
-  final String localUuid;
-  final int? serverId;
-  final int createdAt;
-  final int updatedAt;
-  final int? deletedAt;
-  final int lastModified;
-  final String? createdAtIso;
-  final String? updatedAtIso;
-  final String? deletedAtIso;
-  final int createdAtEpoch;
-  final int lastModifiedEpoch;
-  final int version;
-  final String origin;
-  final String vectorClock;
-  final String deviceId;
-  final int syncTimestamp;
-  final String? idempotencyKey;
-  final int id;
-  final String listKey;
-  final String name;
-  final int sortOrder;
-  final bool isActive;
-  final bool isSystem;
-  const CustomListItem({
-    required this.localUuid,
-    this.serverId,
-    required this.createdAt,
-    required this.updatedAt,
-    this.deletedAt,
-    required this.lastModified,
-    this.createdAtIso,
-    this.updatedAtIso,
-    this.deletedAtIso,
-    required this.createdAtEpoch,
-    required this.lastModifiedEpoch,
-    required this.version,
-    required this.origin,
-    required this.vectorClock,
-    required this.deviceId,
-    required this.syncTimestamp,
-    this.idempotencyKey,
-    required this.id,
-    required this.listKey,
-    required this.name,
-    required this.sortOrder,
-    required this.isActive,
-    required this.isSystem,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['local_uuid'] = Variable<String>(localUuid);
-    if (!nullToAbsent || serverId != null) {
-      map['server_id'] = Variable<int>(serverId);
-    }
-    map['created_at'] = Variable<int>(createdAt);
-    map['updated_at'] = Variable<int>(updatedAt);
-    if (!nullToAbsent || deletedAt != null) {
-      map['deleted_at'] = Variable<int>(deletedAt);
-    }
-    map['last_modified'] = Variable<int>(lastModified);
-    if (!nullToAbsent || createdAtIso != null) {
-      map['created_at_iso'] = Variable<String>(createdAtIso);
-    }
-    if (!nullToAbsent || updatedAtIso != null) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso);
-    }
-    if (!nullToAbsent || deletedAtIso != null) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso);
-    }
-    map['created_at_epoch'] = Variable<int>(createdAtEpoch);
-    map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch);
-    map['version'] = Variable<int>(version);
-    map['origin'] = Variable<String>(origin);
-    map['vector_clock'] = Variable<String>(vectorClock);
-    map['device_id'] = Variable<String>(deviceId);
-    map['sync_timestamp'] = Variable<int>(syncTimestamp);
-    if (!nullToAbsent || idempotencyKey != null) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey);
-    }
-    map['id'] = Variable<int>(id);
-    map['list_key'] = Variable<String>(listKey);
-    map['name'] = Variable<String>(name);
-    map['sort_order'] = Variable<int>(sortOrder);
-    map['is_active'] = Variable<bool>(isActive);
-    map['is_system'] = Variable<bool>(isSystem);
-    return map;
-  }
-
-  CustomListItemsCompanion toCompanion(bool nullToAbsent) {
-    return CustomListItemsCompanion(
-      localUuid: Value(localUuid),
-      serverId: serverId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(serverId),
-      createdAt: Value(createdAt),
-      updatedAt: Value(updatedAt),
-      deletedAt: deletedAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAt),
-      lastModified: Value(lastModified),
-      createdAtIso: createdAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(createdAtIso),
-      updatedAtIso: updatedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(updatedAtIso),
-      deletedAtIso: deletedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAtIso),
-      createdAtEpoch: Value(createdAtEpoch),
-      lastModifiedEpoch: Value(lastModifiedEpoch),
-      version: Value(version),
-      origin: Value(origin),
-      vectorClock: Value(vectorClock),
-      deviceId: Value(deviceId),
-      syncTimestamp: Value(syncTimestamp),
-      idempotencyKey: idempotencyKey == null && nullToAbsent
-          ? const Value.absent()
-          : Value(idempotencyKey),
-      id: Value(id),
-      listKey: Value(listKey),
-      name: Value(name),
-      sortOrder: Value(sortOrder),
-      isActive: Value(isActive),
-      isSystem: Value(isSystem),
-    );
-  }
-
-  factory CustomListItem.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return CustomListItem(
-      localUuid: serializer.fromJson<String>(json['localUuid']),
-      serverId: serializer.fromJson<int?>(json['serverId']),
-      createdAt: serializer.fromJson<int>(json['createdAt']),
-      updatedAt: serializer.fromJson<int>(json['updatedAt']),
-      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
-      lastModified: serializer.fromJson<int>(json['lastModified']),
-      createdAtIso: serializer.fromJson<String?>(json['createdAtIso']),
-      updatedAtIso: serializer.fromJson<String?>(json['updatedAtIso']),
-      deletedAtIso: serializer.fromJson<String?>(json['deletedAtIso']),
-      createdAtEpoch: serializer.fromJson<int>(json['createdAtEpoch']),
-      lastModifiedEpoch: serializer.fromJson<int>(json['lastModifiedEpoch']),
-      version: serializer.fromJson<int>(json['version']),
-      origin: serializer.fromJson<String>(json['origin']),
-      vectorClock: serializer.fromJson<String>(json['vectorClock']),
-      deviceId: serializer.fromJson<String>(json['deviceId']),
-      syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
-      idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
-      id: serializer.fromJson<int>(json['id']),
-      listKey: serializer.fromJson<String>(json['listKey']),
-      name: serializer.fromJson<String>(json['name']),
-      sortOrder: serializer.fromJson<int>(json['sortOrder']),
-      isActive: serializer.fromJson<bool>(json['isActive']),
-      isSystem: serializer.fromJson<bool>(json['isSystem']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'localUuid': serializer.toJson<String>(localUuid),
-      'serverId': serializer.toJson<int?>(serverId),
-      'createdAt': serializer.toJson<int>(createdAt),
-      'updatedAt': serializer.toJson<int>(updatedAt),
-      'deletedAt': serializer.toJson<int?>(deletedAt),
-      'lastModified': serializer.toJson<int>(lastModified),
-      'createdAtIso': serializer.toJson<String?>(createdAtIso),
-      'updatedAtIso': serializer.toJson<String?>(updatedAtIso),
-      'deletedAtIso': serializer.toJson<String?>(deletedAtIso),
-      'createdAtEpoch': serializer.toJson<int>(createdAtEpoch),
-      'lastModifiedEpoch': serializer.toJson<int>(lastModifiedEpoch),
-      'version': serializer.toJson<int>(version),
-      'origin': serializer.toJson<String>(origin),
-      'vectorClock': serializer.toJson<String>(vectorClock),
-      'deviceId': serializer.toJson<String>(deviceId),
-      'syncTimestamp': serializer.toJson<int>(syncTimestamp),
-      'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
-      'id': serializer.toJson<int>(id),
-      'listKey': serializer.toJson<String>(listKey),
-      'name': serializer.toJson<String>(name),
-      'sortOrder': serializer.toJson<int>(sortOrder),
-      'isActive': serializer.toJson<bool>(isActive),
-      'isSystem': serializer.toJson<bool>(isSystem),
-    };
-  }
-
-  CustomListItem copyWith({
-    String? localUuid,
-    Value<int?> serverId = const Value.absent(),
-    int? createdAt,
-    int? updatedAt,
-    Value<int?> deletedAt = const Value.absent(),
-    int? lastModified,
-    Value<String?> createdAtIso = const Value.absent(),
-    Value<String?> updatedAtIso = const Value.absent(),
-    Value<String?> deletedAtIso = const Value.absent(),
-    int? createdAtEpoch,
-    int? lastModifiedEpoch,
-    int? version,
-    String? origin,
-    String? vectorClock,
-    String? deviceId,
-    int? syncTimestamp,
-    Value<String?> idempotencyKey = const Value.absent(),
-    int? id,
-    String? listKey,
-    String? name,
-    int? sortOrder,
-    bool? isActive,
-    bool? isSystem,
-  }) => CustomListItem(
-    localUuid: localUuid ?? this.localUuid,
-    serverId: serverId.present ? serverId.value : this.serverId,
-    createdAt: createdAt ?? this.createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
-    lastModified: lastModified ?? this.lastModified,
-    createdAtIso: createdAtIso.present ? createdAtIso.value : this.createdAtIso,
-    updatedAtIso: updatedAtIso.present ? updatedAtIso.value : this.updatedAtIso,
-    deletedAtIso: deletedAtIso.present ? deletedAtIso.value : this.deletedAtIso,
-    createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-    lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-    version: version ?? this.version,
-    origin: origin ?? this.origin,
-    vectorClock: vectorClock ?? this.vectorClock,
-    deviceId: deviceId ?? this.deviceId,
-    syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-    idempotencyKey: idempotencyKey.present
-        ? idempotencyKey.value
-        : this.idempotencyKey,
-    id: id ?? this.id,
-    listKey: listKey ?? this.listKey,
-    name: name ?? this.name,
-    sortOrder: sortOrder ?? this.sortOrder,
-    isActive: isActive ?? this.isActive,
-    isSystem: isSystem ?? this.isSystem,
-  );
-  CustomListItem copyWithCompanion(CustomListItemsCompanion data) {
-    return CustomListItem(
-      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
-      lastModified: data.lastModified.present
-          ? data.lastModified.value
-          : this.lastModified,
-      createdAtIso: data.createdAtIso.present
-          ? data.createdAtIso.value
-          : this.createdAtIso,
-      updatedAtIso: data.updatedAtIso.present
-          ? data.updatedAtIso.value
-          : this.updatedAtIso,
-      deletedAtIso: data.deletedAtIso.present
-          ? data.deletedAtIso.value
-          : this.deletedAtIso,
-      createdAtEpoch: data.createdAtEpoch.present
-          ? data.createdAtEpoch.value
-          : this.createdAtEpoch,
-      lastModifiedEpoch: data.lastModifiedEpoch.present
-          ? data.lastModifiedEpoch.value
-          : this.lastModifiedEpoch,
-      version: data.version.present ? data.version.value : this.version,
-      origin: data.origin.present ? data.origin.value : this.origin,
-      vectorClock: data.vectorClock.present
-          ? data.vectorClock.value
-          : this.vectorClock,
-      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
-      syncTimestamp: data.syncTimestamp.present
-          ? data.syncTimestamp.value
-          : this.syncTimestamp,
-      idempotencyKey: data.idempotencyKey.present
-          ? data.idempotencyKey.value
-          : this.idempotencyKey,
-      id: data.id.present ? data.id.value : this.id,
-      listKey: data.listKey.present ? data.listKey.value : this.listKey,
-      name: data.name.present ? data.name.value : this.name,
-      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
-      isActive: data.isActive.present ? data.isActive.value : this.isActive,
-      isSystem: data.isSystem.present ? data.isSystem.value : this.isSystem,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('CustomListItem(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('listKey: $listKey, ')
-          ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder, ')
-          ..write('isActive: $isActive, ')
-          ..write('isSystem: $isSystem')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hashAll([
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    listKey,
-    name,
-    sortOrder,
-    isActive,
-    isSystem,
-  ]);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is CustomListItem &&
-          other.localUuid == this.localUuid &&
-          other.serverId == this.serverId &&
-          other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt &&
-          other.deletedAt == this.deletedAt &&
-          other.lastModified == this.lastModified &&
-          other.createdAtIso == this.createdAtIso &&
-          other.updatedAtIso == this.updatedAtIso &&
-          other.deletedAtIso == this.deletedAtIso &&
-          other.createdAtEpoch == this.createdAtEpoch &&
-          other.lastModifiedEpoch == this.lastModifiedEpoch &&
-          other.version == this.version &&
-          other.origin == this.origin &&
-          other.vectorClock == this.vectorClock &&
-          other.deviceId == this.deviceId &&
-          other.syncTimestamp == this.syncTimestamp &&
-          other.idempotencyKey == this.idempotencyKey &&
-          other.id == this.id &&
-          other.listKey == this.listKey &&
-          other.name == this.name &&
-          other.sortOrder == this.sortOrder &&
-          other.isActive == this.isActive &&
-          other.isSystem == this.isSystem);
-}
-
-class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
-  final Value<String> localUuid;
-  final Value<int?> serverId;
-  final Value<int> createdAt;
-  final Value<int> updatedAt;
-  final Value<int?> deletedAt;
-  final Value<int> lastModified;
-  final Value<String?> createdAtIso;
-  final Value<String?> updatedAtIso;
-  final Value<String?> deletedAtIso;
-  final Value<int> createdAtEpoch;
-  final Value<int> lastModifiedEpoch;
-  final Value<int> version;
-  final Value<String> origin;
-  final Value<String> vectorClock;
-  final Value<String> deviceId;
-  final Value<int> syncTimestamp;
-  final Value<String?> idempotencyKey;
-  final Value<int> id;
-  final Value<String> listKey;
-  final Value<String> name;
-  final Value<int> sortOrder;
-  final Value<bool> isActive;
-  final Value<bool> isSystem;
-  const CustomListItemsCompanion({
-    this.localUuid = const Value.absent(),
-    this.serverId = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-    this.deletedAt = const Value.absent(),
-    this.lastModified = const Value.absent(),
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    this.deviceId = const Value.absent(),
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    this.listKey = const Value.absent(),
-    this.name = const Value.absent(),
-    this.sortOrder = const Value.absent(),
-    this.isActive = const Value.absent(),
-    this.isSystem = const Value.absent(),
-  });
-  CustomListItemsCompanion.insert({
-    required String localUuid,
-    this.serverId = const Value.absent(),
-    required int createdAt,
-    required int updatedAt,
-    this.deletedAt = const Value.absent(),
-    required int lastModified,
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    this.deviceId = const Value.absent(),
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    required String listKey,
-    required String name,
-    this.sortOrder = const Value.absent(),
-    this.isActive = const Value.absent(),
-    this.isSystem = const Value.absent(),
-  }) : localUuid = Value(localUuid),
-       createdAt = Value(createdAt),
-       updatedAt = Value(updatedAt),
-       lastModified = Value(lastModified),
-       listKey = Value(listKey),
-       name = Value(name);
-  static Insertable<CustomListItem> custom({
-    Expression<String>? localUuid,
-    Expression<int>? serverId,
-    Expression<int>? createdAt,
-    Expression<int>? updatedAt,
-    Expression<int>? deletedAt,
-    Expression<int>? lastModified,
-    Expression<String>? createdAtIso,
-    Expression<String>? updatedAtIso,
-    Expression<String>? deletedAtIso,
-    Expression<int>? createdAtEpoch,
-    Expression<int>? lastModifiedEpoch,
-    Expression<int>? version,
-    Expression<String>? origin,
-    Expression<String>? vectorClock,
-    Expression<String>? deviceId,
-    Expression<int>? syncTimestamp,
-    Expression<String>? idempotencyKey,
-    Expression<int>? id,
-    Expression<String>? listKey,
-    Expression<String>? name,
-    Expression<int>? sortOrder,
-    Expression<bool>? isActive,
-    Expression<bool>? isSystem,
-  }) {
-    return RawValuesInsertable({
-      if (localUuid != null) 'local_uuid': localUuid,
-      if (serverId != null) 'server_id': serverId,
-      if (createdAt != null) 'created_at': createdAt,
-      if (updatedAt != null) 'updated_at': updatedAt,
-      if (deletedAt != null) 'deleted_at': deletedAt,
-      if (lastModified != null) 'last_modified': lastModified,
-      if (createdAtIso != null) 'created_at_iso': createdAtIso,
-      if (updatedAtIso != null) 'updated_at_iso': updatedAtIso,
-      if (deletedAtIso != null) 'deleted_at_iso': deletedAtIso,
-      if (createdAtEpoch != null) 'created_at_epoch': createdAtEpoch,
-      if (lastModifiedEpoch != null) 'last_modified_epoch': lastModifiedEpoch,
-      if (version != null) 'version': version,
-      if (origin != null) 'origin': origin,
-      if (vectorClock != null) 'vector_clock': vectorClock,
-      if (deviceId != null) 'device_id': deviceId,
-      if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
-      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
-      if (id != null) 'id': id,
-      if (listKey != null) 'list_key': listKey,
-      if (name != null) 'name': name,
-      if (sortOrder != null) 'sort_order': sortOrder,
-      if (isActive != null) 'is_active': isActive,
-      if (isSystem != null) 'is_system': isSystem,
-    });
-  }
-
-  CustomListItemsCompanion copyWith({
-    Value<String>? localUuid,
-    Value<int?>? serverId,
-    Value<int>? createdAt,
-    Value<int>? updatedAt,
-    Value<int?>? deletedAt,
-    Value<int>? lastModified,
-    Value<String?>? createdAtIso,
-    Value<String?>? updatedAtIso,
-    Value<String?>? deletedAtIso,
-    Value<int>? createdAtEpoch,
-    Value<int>? lastModifiedEpoch,
-    Value<int>? version,
-    Value<String>? origin,
-    Value<String>? vectorClock,
-    Value<String>? deviceId,
-    Value<int>? syncTimestamp,
-    Value<String?>? idempotencyKey,
-    Value<int>? id,
-    Value<String>? listKey,
-    Value<String>? name,
-    Value<int>? sortOrder,
-    Value<bool>? isActive,
-    Value<bool>? isSystem,
-  }) {
-    return CustomListItemsCompanion(
-      localUuid: localUuid ?? this.localUuid,
-      serverId: serverId ?? this.serverId,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      deletedAt: deletedAt ?? this.deletedAt,
-      lastModified: lastModified ?? this.lastModified,
-      createdAtIso: createdAtIso ?? this.createdAtIso,
-      updatedAtIso: updatedAtIso ?? this.updatedAtIso,
-      deletedAtIso: deletedAtIso ?? this.deletedAtIso,
-      createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-      lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-      version: version ?? this.version,
-      origin: origin ?? this.origin,
-      vectorClock: vectorClock ?? this.vectorClock,
-      deviceId: deviceId ?? this.deviceId,
-      syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
-      id: id ?? this.id,
-      listKey: listKey ?? this.listKey,
-      name: name ?? this.name,
-      sortOrder: sortOrder ?? this.sortOrder,
-      isActive: isActive ?? this.isActive,
-      isSystem: isSystem ?? this.isSystem,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (localUuid.present) {
-      map['local_uuid'] = Variable<String>(localUuid.value);
-    }
-    if (serverId.present) {
-      map['server_id'] = Variable<int>(serverId.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<int>(createdAt.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<int>(updatedAt.value);
-    }
-    if (deletedAt.present) {
-      map['deleted_at'] = Variable<int>(deletedAt.value);
-    }
-    if (lastModified.present) {
-      map['last_modified'] = Variable<int>(lastModified.value);
-    }
-    if (createdAtIso.present) {
-      map['created_at_iso'] = Variable<String>(createdAtIso.value);
-    }
-    if (updatedAtIso.present) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso.value);
-    }
-    if (deletedAtIso.present) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso.value);
-    }
-    if (createdAtEpoch.present) {
-      map['created_at_epoch'] = Variable<int>(createdAtEpoch.value);
-    }
-    if (lastModifiedEpoch.present) {
-      map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch.value);
-    }
-    if (version.present) {
-      map['version'] = Variable<int>(version.value);
-    }
-    if (origin.present) {
-      map['origin'] = Variable<String>(origin.value);
-    }
-    if (vectorClock.present) {
-      map['vector_clock'] = Variable<String>(vectorClock.value);
-    }
-    if (deviceId.present) {
-      map['device_id'] = Variable<String>(deviceId.value);
-    }
-    if (syncTimestamp.present) {
-      map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
-    }
-    if (idempotencyKey.present) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
-    }
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (listKey.present) {
-      map['list_key'] = Variable<String>(listKey.value);
-    }
-    if (name.present) {
-      map['name'] = Variable<String>(name.value);
-    }
-    if (sortOrder.present) {
-      map['sort_order'] = Variable<int>(sortOrder.value);
-    }
-    if (isActive.present) {
-      map['is_active'] = Variable<bool>(isActive.value);
-    }
-    if (isSystem.present) {
-      map['is_system'] = Variable<bool>(isSystem.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('CustomListItemsCompanion(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('listKey: $listKey, ')
-          ..write('name: $name, ')
-          ..write('sortOrder: $sortOrder, ')
-          ..write('isActive: $isActive, ')
-          ..write('isSystem: $isSystem')
           ..write(')'))
         .toString();
   }
@@ -11279,17 +10020,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _expenseKindMeta = const VerificationMeta(
-    'expenseKind',
-  );
-  @override
-  late final GeneratedColumn<String> expenseKind = GeneratedColumn<String>(
-    'expense_kind',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
   static const VerificationMeta _relatedIdMeta = const VerificationMeta(
     'relatedId',
   );
@@ -11411,17 +10141,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
-  static const VerificationMeta _employeeLinkClearedMeta =
-      const VerificationMeta('employeeLinkCleared');
-  @override
-  late final GeneratedColumn<int> employeeLinkCleared = GeneratedColumn<int>(
-    'employee_link_cleared',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -11443,7 +10162,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     idempotencyKey,
     id,
     expenseType,
-    expenseKind,
     relatedId,
     description,
     amount,
@@ -11455,7 +10173,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     isAutoGenerated,
     employeeUuid,
     withdrawalUuid,
-    employeeLinkCleared,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -11620,15 +10337,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     } else if (isInserting) {
       context.missing(_expenseTypeMeta);
     }
-    if (data.containsKey('expense_kind')) {
-      context.handle(
-        _expenseKindMeta,
-        expenseKind.isAcceptableOrUnknown(
-          data['expense_kind']!,
-          _expenseKindMeta,
-        ),
-      );
-    }
     if (data.containsKey('related_id')) {
       context.handle(
         _relatedIdMeta,
@@ -11725,15 +10433,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         ),
       );
     }
-    if (data.containsKey('employee_link_cleared')) {
-      context.handle(
-        _employeeLinkClearedMeta,
-        employeeLinkCleared.isAcceptableOrUnknown(
-          data['employee_link_cleared']!,
-          _employeeLinkClearedMeta,
-        ),
-      );
-    }
     return context;
   }
 
@@ -11819,10 +10518,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.string,
         data['${effectivePrefix}expense_type'],
       )!,
-      expenseKind: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}expense_kind'],
-      ),
       relatedId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}related_id'],
@@ -11867,10 +10562,6 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.string,
         data['${effectivePrefix}withdrawal_uuid'],
       ),
-      employeeLinkCleared: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}employee_link_cleared'],
-      )!,
     );
   }
 
@@ -11900,7 +10591,6 @@ class Expense extends DataClass implements Insertable<Expense> {
   final String? idempotencyKey;
   final int id;
   final String expenseType;
-  final String? expenseKind;
   final int? relatedId;
   final String description;
   final double amount;
@@ -11912,7 +10602,6 @@ class Expense extends DataClass implements Insertable<Expense> {
   final bool isAutoGenerated;
   final String? employeeUuid;
   final String? withdrawalUuid;
-  final int employeeLinkCleared;
   const Expense({
     required this.localUuid,
     this.serverId,
@@ -11933,7 +10622,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     this.idempotencyKey,
     required this.id,
     required this.expenseType,
-    this.expenseKind,
     this.relatedId,
     required this.description,
     required this.amount,
@@ -11945,7 +10633,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     required this.isAutoGenerated,
     this.employeeUuid,
     this.withdrawalUuid,
-    required this.employeeLinkCleared,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -11981,9 +10668,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     }
     map['id'] = Variable<int>(id);
     map['expense_type'] = Variable<String>(expenseType);
-    if (!nullToAbsent || expenseKind != null) {
-      map['expense_kind'] = Variable<String>(expenseKind);
-    }
     if (!nullToAbsent || relatedId != null) {
       map['related_id'] = Variable<int>(relatedId);
     }
@@ -12009,7 +10693,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     if (!nullToAbsent || withdrawalUuid != null) {
       map['withdrawal_uuid'] = Variable<String>(withdrawalUuid);
     }
-    map['employee_link_cleared'] = Variable<int>(employeeLinkCleared);
     return map;
   }
 
@@ -12046,9 +10729,6 @@ class Expense extends DataClass implements Insertable<Expense> {
           : Value(idempotencyKey),
       id: Value(id),
       expenseType: Value(expenseType),
-      expenseKind: expenseKind == null && nullToAbsent
-          ? const Value.absent()
-          : Value(expenseKind),
       relatedId: relatedId == null && nullToAbsent
           ? const Value.absent()
           : Value(relatedId),
@@ -12074,7 +10754,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       withdrawalUuid: withdrawalUuid == null && nullToAbsent
           ? const Value.absent()
           : Value(withdrawalUuid),
-      employeeLinkCleared: Value(employeeLinkCleared),
     );
   }
 
@@ -12103,7 +10782,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       expenseType: serializer.fromJson<String>(json['expenseType']),
-      expenseKind: serializer.fromJson<String?>(json['expenseKind']),
       relatedId: serializer.fromJson<int?>(json['relatedId']),
       description: serializer.fromJson<String>(json['description']),
       amount: serializer.fromJson<double>(json['amount']),
@@ -12115,9 +10793,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       isAutoGenerated: serializer.fromJson<bool>(json['isAutoGenerated']),
       employeeUuid: serializer.fromJson<String?>(json['employeeUuid']),
       withdrawalUuid: serializer.fromJson<String?>(json['withdrawalUuid']),
-      employeeLinkCleared: serializer.fromJson<int>(
-        json['employeeLinkCleared'],
-      ),
     );
   }
   @override
@@ -12143,7 +10818,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'expenseType': serializer.toJson<String>(expenseType),
-      'expenseKind': serializer.toJson<String?>(expenseKind),
       'relatedId': serializer.toJson<int?>(relatedId),
       'description': serializer.toJson<String>(description),
       'amount': serializer.toJson<double>(amount),
@@ -12155,7 +10829,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       'isAutoGenerated': serializer.toJson<bool>(isAutoGenerated),
       'employeeUuid': serializer.toJson<String?>(employeeUuid),
       'withdrawalUuid': serializer.toJson<String?>(withdrawalUuid),
-      'employeeLinkCleared': serializer.toJson<int>(employeeLinkCleared),
     };
   }
 
@@ -12179,7 +10852,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? expenseType,
-    Value<String?> expenseKind = const Value.absent(),
     Value<int?> relatedId = const Value.absent(),
     String? description,
     double? amount,
@@ -12191,7 +10863,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     bool? isAutoGenerated,
     Value<String?> employeeUuid = const Value.absent(),
     Value<String?> withdrawalUuid = const Value.absent(),
-    int? employeeLinkCleared,
   }) => Expense(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -12214,7 +10885,6 @@ class Expense extends DataClass implements Insertable<Expense> {
         : this.idempotencyKey,
     id: id ?? this.id,
     expenseType: expenseType ?? this.expenseType,
-    expenseKind: expenseKind.present ? expenseKind.value : this.expenseKind,
     relatedId: relatedId.present ? relatedId.value : this.relatedId,
     description: description ?? this.description,
     amount: amount ?? this.amount,
@@ -12230,7 +10900,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     withdrawalUuid: withdrawalUuid.present
         ? withdrawalUuid.value
         : this.withdrawalUuid,
-    employeeLinkCleared: employeeLinkCleared ?? this.employeeLinkCleared,
   );
   Expense copyWithCompanion(ExpensesCompanion data) {
     return Expense(
@@ -12273,9 +10942,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       expenseType: data.expenseType.present
           ? data.expenseType.value
           : this.expenseType,
-      expenseKind: data.expenseKind.present
-          ? data.expenseKind.value
-          : this.expenseKind,
       relatedId: data.relatedId.present ? data.relatedId.value : this.relatedId,
       description: data.description.present
           ? data.description.value
@@ -12303,9 +10969,6 @@ class Expense extends DataClass implements Insertable<Expense> {
       withdrawalUuid: data.withdrawalUuid.present
           ? data.withdrawalUuid.value
           : this.withdrawalUuid,
-      employeeLinkCleared: data.employeeLinkCleared.present
-          ? data.employeeLinkCleared.value
-          : this.employeeLinkCleared,
     );
   }
 
@@ -12331,7 +10994,6 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('expenseType: $expenseType, ')
-          ..write('expenseKind: $expenseKind, ')
           ..write('relatedId: $relatedId, ')
           ..write('description: $description, ')
           ..write('amount: $amount, ')
@@ -12342,8 +11004,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('cashFlowUuid: $cashFlowUuid, ')
           ..write('isAutoGenerated: $isAutoGenerated, ')
           ..write('employeeUuid: $employeeUuid, ')
-          ..write('withdrawalUuid: $withdrawalUuid, ')
-          ..write('employeeLinkCleared: $employeeLinkCleared')
+          ..write('withdrawalUuid: $withdrawalUuid')
           ..write(')'))
         .toString();
   }
@@ -12369,7 +11030,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     idempotencyKey,
     id,
     expenseType,
-    expenseKind,
     relatedId,
     description,
     amount,
@@ -12381,7 +11041,6 @@ class Expense extends DataClass implements Insertable<Expense> {
     isAutoGenerated,
     employeeUuid,
     withdrawalUuid,
-    employeeLinkCleared,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -12406,7 +11065,6 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.expenseType == this.expenseType &&
-          other.expenseKind == this.expenseKind &&
           other.relatedId == this.relatedId &&
           other.description == this.description &&
           other.amount == this.amount &&
@@ -12417,8 +11075,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.cashFlowUuid == this.cashFlowUuid &&
           other.isAutoGenerated == this.isAutoGenerated &&
           other.employeeUuid == this.employeeUuid &&
-          other.withdrawalUuid == this.withdrawalUuid &&
-          other.employeeLinkCleared == this.employeeLinkCleared);
+          other.withdrawalUuid == this.withdrawalUuid);
 }
 
 class ExpensesCompanion extends UpdateCompanion<Expense> {
@@ -12441,7 +11098,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> expenseType;
-  final Value<String?> expenseKind;
   final Value<int?> relatedId;
   final Value<String> description;
   final Value<double> amount;
@@ -12453,7 +11109,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<bool> isAutoGenerated;
   final Value<String?> employeeUuid;
   final Value<String?> withdrawalUuid;
-  final Value<int> employeeLinkCleared;
   const ExpensesCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -12474,7 +11129,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.expenseType = const Value.absent(),
-    this.expenseKind = const Value.absent(),
     this.relatedId = const Value.absent(),
     this.description = const Value.absent(),
     this.amount = const Value.absent(),
@@ -12486,7 +11140,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.isAutoGenerated = const Value.absent(),
     this.employeeUuid = const Value.absent(),
     this.withdrawalUuid = const Value.absent(),
-    this.employeeLinkCleared = const Value.absent(),
   });
   ExpensesCompanion.insert({
     required String localUuid,
@@ -12508,7 +11161,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String expenseType,
-    this.expenseKind = const Value.absent(),
     this.relatedId = const Value.absent(),
     required String description,
     required double amount,
@@ -12520,7 +11172,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.isAutoGenerated = const Value.absent(),
     this.employeeUuid = const Value.absent(),
     this.withdrawalUuid = const Value.absent(),
-    this.employeeLinkCleared = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -12549,7 +11200,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? expenseType,
-    Expression<String>? expenseKind,
     Expression<int>? relatedId,
     Expression<String>? description,
     Expression<double>? amount,
@@ -12561,7 +11211,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<bool>? isAutoGenerated,
     Expression<String>? employeeUuid,
     Expression<String>? withdrawalUuid,
-    Expression<int>? employeeLinkCleared,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -12583,7 +11232,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (expenseType != null) 'expense_type': expenseType,
-      if (expenseKind != null) 'expense_kind': expenseKind,
       if (relatedId != null) 'related_id': relatedId,
       if (description != null) 'description': description,
       if (amount != null) 'amount': amount,
@@ -12595,8 +11243,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (isAutoGenerated != null) 'is_auto_generated': isAutoGenerated,
       if (employeeUuid != null) 'employee_uuid': employeeUuid,
       if (withdrawalUuid != null) 'withdrawal_uuid': withdrawalUuid,
-      if (employeeLinkCleared != null)
-        'employee_link_cleared': employeeLinkCleared,
     });
   }
 
@@ -12620,7 +11266,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? expenseType,
-    Value<String?>? expenseKind,
     Value<int?>? relatedId,
     Value<String>? description,
     Value<double>? amount,
@@ -12632,7 +11277,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<bool>? isAutoGenerated,
     Value<String?>? employeeUuid,
     Value<String?>? withdrawalUuid,
-    Value<int>? employeeLinkCleared,
   }) {
     return ExpensesCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -12654,7 +11298,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       expenseType: expenseType ?? this.expenseType,
-      expenseKind: expenseKind ?? this.expenseKind,
       relatedId: relatedId ?? this.relatedId,
       description: description ?? this.description,
       amount: amount ?? this.amount,
@@ -12666,7 +11309,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       isAutoGenerated: isAutoGenerated ?? this.isAutoGenerated,
       employeeUuid: employeeUuid ?? this.employeeUuid,
       withdrawalUuid: withdrawalUuid ?? this.withdrawalUuid,
-      employeeLinkCleared: employeeLinkCleared ?? this.employeeLinkCleared,
     );
   }
 
@@ -12730,9 +11372,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (expenseType.present) {
       map['expense_type'] = Variable<String>(expenseType.value);
     }
-    if (expenseKind.present) {
-      map['expense_kind'] = Variable<String>(expenseKind.value);
-    }
     if (relatedId.present) {
       map['related_id'] = Variable<int>(relatedId.value);
     }
@@ -12766,9 +11405,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (withdrawalUuid.present) {
       map['withdrawal_uuid'] = Variable<String>(withdrawalUuid.value);
     }
-    if (employeeLinkCleared.present) {
-      map['employee_link_cleared'] = Variable<int>(employeeLinkCleared.value);
-    }
     return map;
   }
 
@@ -12794,7 +11430,6 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('expenseType: $expenseType, ')
-          ..write('expenseKind: $expenseKind, ')
           ..write('relatedId: $relatedId, ')
           ..write('description: $description, ')
           ..write('amount: $amount, ')
@@ -12805,8 +11440,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('cashFlowUuid: $cashFlowUuid, ')
           ..write('isAutoGenerated: $isAutoGenerated, ')
           ..write('employeeUuid: $employeeUuid, ')
-          ..write('withdrawalUuid: $withdrawalUuid, ')
-          ..write('employeeLinkCleared: $employeeLinkCleared')
+          ..write('withdrawalUuid: $withdrawalUuid')
           ..write(')'))
         .toString();
   }
@@ -14771,6 +13405,28 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _deletedByDeviceMeta = const VerificationMeta(
+    'deletedByDevice',
+  );
+  @override
+  late final GeneratedColumn<String> deletedByDevice = GeneratedColumn<String>(
+    'deleted_by_device',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deletedByNameMeta = const VerificationMeta(
+    'deletedByName',
+  );
+  @override
+  late final GeneratedColumn<String> deletedByName = GeneratedColumn<String>(
+    'deleted_by_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -14818,6 +13474,8 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     receivedByName,
     receivedSessionUuid,
     receivedByCloudId,
+    deletedByDevice,
+    deletedByName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -15201,6 +13859,24 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         ),
       );
     }
+    if (data.containsKey('deleted_by_device')) {
+      context.handle(
+        _deletedByDeviceMeta,
+        deletedByDevice.isAcceptableOrUnknown(
+          data['deleted_by_device']!,
+          _deletedByDeviceMeta,
+        ),
+      );
+    }
+    if (data.containsKey('deleted_by_name')) {
+      context.handle(
+        _deletedByNameMeta,
+        deletedByName.isAcceptableOrUnknown(
+          data['deleted_by_name']!,
+          _deletedByNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -15390,6 +14066,14 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         DriftSqlType.string,
         data['${effectivePrefix}received_by_cloud_id'],
       ),
+      deletedByDevice: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deleted_by_device'],
+      ),
+      deletedByName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}deleted_by_name'],
+      ),
     );
   }
 
@@ -15445,6 +14129,8 @@ class Payment extends DataClass implements Insertable<Payment> {
   final String? receivedByName;
   final String? receivedSessionUuid;
   final String? receivedByCloudId;
+  final String? deletedByDevice;
+  final String? deletedByName;
   const Payment({
     required this.localUuid,
     this.serverId,
@@ -15491,6 +14177,8 @@ class Payment extends DataClass implements Insertable<Payment> {
     this.receivedByName,
     this.receivedSessionUuid,
     this.receivedByCloudId,
+    this.deletedByDevice,
+    this.deletedByName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -15594,6 +14282,12 @@ class Payment extends DataClass implements Insertable<Payment> {
     if (!nullToAbsent || receivedByCloudId != null) {
       map['received_by_cloud_id'] = Variable<String>(receivedByCloudId);
     }
+    if (!nullToAbsent || deletedByDevice != null) {
+      map['deleted_by_device'] = Variable<String>(deletedByDevice);
+    }
+    if (!nullToAbsent || deletedByName != null) {
+      map['deleted_by_name'] = Variable<String>(deletedByName);
+    }
     return map;
   }
 
@@ -15696,6 +14390,12 @@ class Payment extends DataClass implements Insertable<Payment> {
       receivedByCloudId: receivedByCloudId == null && nullToAbsent
           ? const Value.absent()
           : Value(receivedByCloudId),
+      deletedByDevice: deletedByDevice == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedByDevice),
+      deletedByName: deletedByName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedByName),
     );
   }
 
@@ -15760,6 +14460,8 @@ class Payment extends DataClass implements Insertable<Payment> {
       receivedByCloudId: serializer.fromJson<String?>(
         json['receivedByCloudId'],
       ),
+      deletedByDevice: serializer.fromJson<String?>(json['deletedByDevice']),
+      deletedByName: serializer.fromJson<String?>(json['deletedByName']),
     );
   }
   @override
@@ -15813,6 +14515,8 @@ class Payment extends DataClass implements Insertable<Payment> {
       'receivedByName': serializer.toJson<String?>(receivedByName),
       'receivedSessionUuid': serializer.toJson<String?>(receivedSessionUuid),
       'receivedByCloudId': serializer.toJson<String?>(receivedByCloudId),
+      'deletedByDevice': serializer.toJson<String?>(deletedByDevice),
+      'deletedByName': serializer.toJson<String?>(deletedByName),
     };
   }
 
@@ -15862,6 +14566,8 @@ class Payment extends DataClass implements Insertable<Payment> {
     Value<String?> receivedByName = const Value.absent(),
     Value<String?> receivedSessionUuid = const Value.absent(),
     Value<String?> receivedByCloudId = const Value.absent(),
+    Value<String?> deletedByDevice = const Value.absent(),
+    Value<String?> deletedByName = const Value.absent(),
   }) => Payment(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -15938,6 +14644,12 @@ class Payment extends DataClass implements Insertable<Payment> {
     receivedByCloudId: receivedByCloudId.present
         ? receivedByCloudId.value
         : this.receivedByCloudId,
+    deletedByDevice: deletedByDevice.present
+        ? deletedByDevice.value
+        : this.deletedByDevice,
+    deletedByName: deletedByName.present
+        ? deletedByName.value
+        : this.deletedByName,
   );
   Payment copyWithCompanion(PaymentsCompanion data) {
     return Payment(
@@ -16048,6 +14760,12 @@ class Payment extends DataClass implements Insertable<Payment> {
       receivedByCloudId: data.receivedByCloudId.present
           ? data.receivedByCloudId.value
           : this.receivedByCloudId,
+      deletedByDevice: data.deletedByDevice.present
+          ? data.deletedByDevice.value
+          : this.deletedByDevice,
+      deletedByName: data.deletedByName.present
+          ? data.deletedByName.value
+          : this.deletedByName,
     );
   }
 
@@ -16098,7 +14816,9 @@ class Payment extends DataClass implements Insertable<Payment> {
           ..write('receivedByUserId: $receivedByUserId, ')
           ..write('receivedByName: $receivedByName, ')
           ..write('receivedSessionUuid: $receivedSessionUuid, ')
-          ..write('receivedByCloudId: $receivedByCloudId')
+          ..write('receivedByCloudId: $receivedByCloudId, ')
+          ..write('deletedByDevice: $deletedByDevice, ')
+          ..write('deletedByName: $deletedByName')
           ..write(')'))
         .toString();
   }
@@ -16150,6 +14870,8 @@ class Payment extends DataClass implements Insertable<Payment> {
     receivedByName,
     receivedSessionUuid,
     receivedByCloudId,
+    deletedByDevice,
+    deletedByName,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -16199,7 +14921,9 @@ class Payment extends DataClass implements Insertable<Payment> {
           other.receivedByUserId == this.receivedByUserId &&
           other.receivedByName == this.receivedByName &&
           other.receivedSessionUuid == this.receivedSessionUuid &&
-          other.receivedByCloudId == this.receivedByCloudId);
+          other.receivedByCloudId == this.receivedByCloudId &&
+          other.deletedByDevice == this.deletedByDevice &&
+          other.deletedByName == this.deletedByName);
 }
 
 class PaymentsCompanion extends UpdateCompanion<Payment> {
@@ -16248,6 +14972,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
   final Value<String?> receivedByName;
   final Value<String?> receivedSessionUuid;
   final Value<String?> receivedByCloudId;
+  final Value<String?> deletedByDevice;
+  final Value<String?> deletedByName;
   const PaymentsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -16294,6 +15020,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.receivedByName = const Value.absent(),
     this.receivedSessionUuid = const Value.absent(),
     this.receivedByCloudId = const Value.absent(),
+    this.deletedByDevice = const Value.absent(),
+    this.deletedByName = const Value.absent(),
   });
   PaymentsCompanion.insert({
     required String localUuid,
@@ -16341,6 +15069,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.receivedByName = const Value.absent(),
     this.receivedSessionUuid = const Value.absent(),
     this.receivedByCloudId = const Value.absent(),
+    this.deletedByDevice = const Value.absent(),
+    this.deletedByName = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -16395,6 +15125,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Expression<String>? receivedByName,
     Expression<String>? receivedSessionUuid,
     Expression<String>? receivedByCloudId,
+    Expression<String>? deletedByDevice,
+    Expression<String>? deletedByName,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -16445,6 +15177,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       if (receivedSessionUuid != null)
         'received_session_uuid': receivedSessionUuid,
       if (receivedByCloudId != null) 'received_by_cloud_id': receivedByCloudId,
+      if (deletedByDevice != null) 'deleted_by_device': deletedByDevice,
+      if (deletedByName != null) 'deleted_by_name': deletedByName,
     });
   }
 
@@ -16494,6 +15228,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Value<String?>? receivedByName,
     Value<String?>? receivedSessionUuid,
     Value<String?>? receivedByCloudId,
+    Value<String?>? deletedByDevice,
+    Value<String?>? deletedByName,
   }) {
     return PaymentsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -16543,6 +15279,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       receivedByName: receivedByName ?? this.receivedByName,
       receivedSessionUuid: receivedSessionUuid ?? this.receivedSessionUuid,
       receivedByCloudId: receivedByCloudId ?? this.receivedByCloudId,
+      deletedByDevice: deletedByDevice ?? this.deletedByDevice,
+      deletedByName: deletedByName ?? this.deletedByName,
     );
   }
 
@@ -16690,6 +15428,12 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     if (receivedByCloudId.present) {
       map['received_by_cloud_id'] = Variable<String>(receivedByCloudId.value);
     }
+    if (deletedByDevice.present) {
+      map['deleted_by_device'] = Variable<String>(deletedByDevice.value);
+    }
+    if (deletedByName.present) {
+      map['deleted_by_name'] = Variable<String>(deletedByName.value);
+    }
     return map;
   }
 
@@ -16740,7 +15484,9 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
           ..write('receivedByUserId: $receivedByUserId, ')
           ..write('receivedByName: $receivedByName, ')
           ..write('receivedSessionUuid: $receivedSessionUuid, ')
-          ..write('receivedByCloudId: $receivedByCloudId')
+          ..write('receivedByCloudId: $receivedByCloudId, ')
+          ..write('deletedByDevice: $deletedByDevice, ')
+          ..write('deletedByName: $deletedByName')
           ..write(')'))
         .toString();
   }
@@ -17916,8 +16662,8 @@ class Debt extends DataClass implements Insertable<Debt> {
   /// ✅ Wave 6 (2026-08-12): حقول إضافية مطلوبة من Appwrite Cloud.
   /// موجودة في schemaAttributeTypes و filterPayload لـ debts لكنها
   /// كانت مفقودة من الـ Drift table — مما يمنع الـ push و pull.
-  /// انظر appwrite_sync_utils.dart:362-411 (whitelist) و
-  /// appwrite_schema_verifier.dart:301-304 (Cloud schema).
+  /// انظر cloudflare_sync_utils.dart:362-411 (whitelist) و
+  /// cloudflare_schema_verifier.dart:301-304 (Cloud schema).
   final String? bookingUuidCache;
   final String? debtorName;
   final double? amount;
@@ -46067,3029 +44813,6 @@ class InventoryTransactionsCompanion
   }
 }
 
-class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $AppUsersTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _localUuidMeta = const VerificationMeta(
-    'localUuid',
-  );
-  @override
-  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
-    'local_uuid',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
-  );
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
-    'server_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtMeta = const VerificationMeta(
-    'createdAt',
-  );
-  @override
-  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
-    'created_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
-  );
-  @override
-  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
-    'updated_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
-    'deletedAt',
-  );
-  @override
-  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
-    'deleted_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
-    'lastModified',
-  );
-  @override
-  late final GeneratedColumn<int> lastModified = GeneratedColumn<int>(
-    'last_modified',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _createdAtIsoMeta = const VerificationMeta(
-    'createdAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> createdAtIso = GeneratedColumn<String>(
-    'created_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _updatedAtIsoMeta = const VerificationMeta(
-    'updatedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> updatedAtIso = GeneratedColumn<String>(
-    'updated_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _deletedAtIsoMeta = const VerificationMeta(
-    'deletedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> deletedAtIso = GeneratedColumn<String>(
-    'deleted_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtEpochMeta = const VerificationMeta(
-    'createdAtEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> createdAtEpoch = GeneratedColumn<int>(
-    'created_at_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _lastModifiedEpochMeta = const VerificationMeta(
-    'lastModifiedEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> lastModifiedEpoch = GeneratedColumn<int>(
-    'last_modified_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _versionMeta = const VerificationMeta(
-    'version',
-  );
-  @override
-  late final GeneratedColumn<int> version = GeneratedColumn<int>(
-    'version',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
-  );
-  static const VerificationMeta _originMeta = const VerificationMeta('origin');
-  @override
-  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
-    'origin',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('local'),
-  );
-  static const VerificationMeta _vectorClockMeta = const VerificationMeta(
-    'vectorClock',
-  );
-  @override
-  late final GeneratedColumn<String> vectorClock = GeneratedColumn<String>(
-    'vector_clock',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('{}'),
-  );
-  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
-    'deviceId',
-  );
-  @override
-  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
-    'device_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _syncTimestampMeta = const VerificationMeta(
-    'syncTimestamp',
-  );
-  @override
-  late final GeneratedColumn<int> syncTimestamp = GeneratedColumn<int>(
-    'sync_timestamp',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
-    'idempotencyKey',
-  );
-  @override
-  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
-    'idempotency_key',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    hasAutoIncrement: true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
-  );
-  static const VerificationMeta _usernameMeta = const VerificationMeta(
-    'username',
-  );
-  @override
-  late final GeneratedColumn<String> username = GeneratedColumn<String>(
-    'username',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _passwordMeta = const VerificationMeta(
-    'password',
-  );
-  @override
-  late final GeneratedColumn<String> password = GeneratedColumn<String>(
-    'password',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _fullNameMeta = const VerificationMeta(
-    'fullName',
-  );
-  @override
-  late final GeneratedColumn<String> fullName = GeneratedColumn<String>(
-    'full_name',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _userTypeMeta = const VerificationMeta(
-    'userType',
-  );
-  @override
-  late final GeneratedColumn<String> userType = GeneratedColumn<String>(
-    'user_type',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _permissionsMeta = const VerificationMeta(
-    'permissions',
-  );
-  @override
-  late final GeneratedColumn<String> permissions = GeneratedColumn<String>(
-    'permissions',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _activeMeta = const VerificationMeta('active');
-  @override
-  late final GeneratedColumn<bool> active = GeneratedColumn<bool>(
-    'active',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("active" IN (0, 1))',
-    ),
-    defaultValue: const Constant(true),
-  );
-  static const VerificationMeta _lastLoginMeta = const VerificationMeta(
-    'lastLogin',
-  );
-  @override
-  late final GeneratedColumn<int> lastLogin = GeneratedColumn<int>(
-    'last_login',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _credentialsVersionMeta =
-      const VerificationMeta('credentialsVersion');
-  @override
-  late final GeneratedColumn<int> credentialsVersion = GeneratedColumn<int>(
-    'credentials_version',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _roleMeta = const VerificationMeta('role');
-  @override
-  late final GeneratedColumn<String> role = GeneratedColumn<String>(
-    'role',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    username,
-    password,
-    fullName,
-    userType,
-    permissions,
-    active,
-    lastLogin,
-    credentialsVersion,
-    role,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'app_users';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<AppUser> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('local_uuid')) {
-      context.handle(
-        _localUuidMeta,
-        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_localUuidMeta);
-    }
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(
-        _createdAtMeta,
-        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_createdAtMeta);
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_updatedAtMeta);
-    }
-    if (data.containsKey('deleted_at')) {
-      context.handle(
-        _deletedAtMeta,
-        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
-      );
-    }
-    if (data.containsKey('last_modified')) {
-      context.handle(
-        _lastModifiedMeta,
-        lastModified.isAcceptableOrUnknown(
-          data['last_modified']!,
-          _lastModifiedMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_lastModifiedMeta);
-    }
-    if (data.containsKey('created_at_iso')) {
-      context.handle(
-        _createdAtIsoMeta,
-        createdAtIso.isAcceptableOrUnknown(
-          data['created_at_iso']!,
-          _createdAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('updated_at_iso')) {
-      context.handle(
-        _updatedAtIsoMeta,
-        updatedAtIso.isAcceptableOrUnknown(
-          data['updated_at_iso']!,
-          _updatedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('deleted_at_iso')) {
-      context.handle(
-        _deletedAtIsoMeta,
-        deletedAtIso.isAcceptableOrUnknown(
-          data['deleted_at_iso']!,
-          _deletedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('created_at_epoch')) {
-      context.handle(
-        _createdAtEpochMeta,
-        createdAtEpoch.isAcceptableOrUnknown(
-          data['created_at_epoch']!,
-          _createdAtEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('last_modified_epoch')) {
-      context.handle(
-        _lastModifiedEpochMeta,
-        lastModifiedEpoch.isAcceptableOrUnknown(
-          data['last_modified_epoch']!,
-          _lastModifiedEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('version')) {
-      context.handle(
-        _versionMeta,
-        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
-      );
-    }
-    if (data.containsKey('origin')) {
-      context.handle(
-        _originMeta,
-        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
-      );
-    }
-    if (data.containsKey('vector_clock')) {
-      context.handle(
-        _vectorClockMeta,
-        vectorClock.isAcceptableOrUnknown(
-          data['vector_clock']!,
-          _vectorClockMeta,
-        ),
-      );
-    }
-    if (data.containsKey('device_id')) {
-      context.handle(
-        _deviceIdMeta,
-        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
-      );
-    }
-    if (data.containsKey('sync_timestamp')) {
-      context.handle(
-        _syncTimestampMeta,
-        syncTimestamp.isAcceptableOrUnknown(
-          data['sync_timestamp']!,
-          _syncTimestampMeta,
-        ),
-      );
-    }
-    if (data.containsKey('idempotency_key')) {
-      context.handle(
-        _idempotencyKeyMeta,
-        idempotencyKey.isAcceptableOrUnknown(
-          data['idempotency_key']!,
-          _idempotencyKeyMeta,
-        ),
-      );
-    }
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('username')) {
-      context.handle(
-        _usernameMeta,
-        username.isAcceptableOrUnknown(data['username']!, _usernameMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_usernameMeta);
-    }
-    if (data.containsKey('password')) {
-      context.handle(
-        _passwordMeta,
-        password.isAcceptableOrUnknown(data['password']!, _passwordMeta),
-      );
-    }
-    if (data.containsKey('full_name')) {
-      context.handle(
-        _fullNameMeta,
-        fullName.isAcceptableOrUnknown(data['full_name']!, _fullNameMeta),
-      );
-    }
-    if (data.containsKey('user_type')) {
-      context.handle(
-        _userTypeMeta,
-        userType.isAcceptableOrUnknown(data['user_type']!, _userTypeMeta),
-      );
-    }
-    if (data.containsKey('permissions')) {
-      context.handle(
-        _permissionsMeta,
-        permissions.isAcceptableOrUnknown(
-          data['permissions']!,
-          _permissionsMeta,
-        ),
-      );
-    }
-    if (data.containsKey('active')) {
-      context.handle(
-        _activeMeta,
-        active.isAcceptableOrUnknown(data['active']!, _activeMeta),
-      );
-    }
-    if (data.containsKey('last_login')) {
-      context.handle(
-        _lastLoginMeta,
-        lastLogin.isAcceptableOrUnknown(data['last_login']!, _lastLoginMeta),
-      );
-    }
-    if (data.containsKey('credentials_version')) {
-      context.handle(
-        _credentialsVersionMeta,
-        credentialsVersion.isAcceptableOrUnknown(
-          data['credentials_version']!,
-          _credentialsVersionMeta,
-        ),
-      );
-    }
-    if (data.containsKey('role')) {
-      context.handle(
-        _roleMeta,
-        role.isAcceptableOrUnknown(data['role']!, _roleMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  AppUser map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return AppUser(
-      localUuid: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}local_uuid'],
-      )!,
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}server_id'],
-      ),
-      createdAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at'],
-      )!,
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}updated_at'],
-      )!,
-      deletedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}deleted_at'],
-      ),
-      lastModified: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified'],
-      )!,
-      createdAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}created_at_iso'],
-      ),
-      updatedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}updated_at_iso'],
-      ),
-      deletedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}deleted_at_iso'],
-      ),
-      createdAtEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at_epoch'],
-      )!,
-      lastModifiedEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified_epoch'],
-      )!,
-      version: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}version'],
-      )!,
-      origin: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}origin'],
-      )!,
-      vectorClock: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}vector_clock'],
-      )!,
-      deviceId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_id'],
-      )!,
-      syncTimestamp: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}sync_timestamp'],
-      )!,
-      idempotencyKey: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}idempotency_key'],
-      ),
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}id'],
-      )!,
-      username: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}username'],
-      )!,
-      password: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}password'],
-      ),
-      fullName: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}full_name'],
-      )!,
-      userType: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}user_type'],
-      )!,
-      permissions: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}permissions'],
-      ),
-      active: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}active'],
-      )!,
-      lastLogin: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_login'],
-      ),
-      credentialsVersion: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}credentials_version'],
-      )!,
-      role: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}role'],
-      ),
-    );
-  }
-
-  @override
-  $AppUsersTable createAlias(String alias) {
-    return $AppUsersTable(attachedDatabase, alias);
-  }
-}
-
-class AppUser extends DataClass implements Insertable<AppUser> {
-  final String localUuid;
-  final int? serverId;
-  final int createdAt;
-  final int updatedAt;
-  final int? deletedAt;
-  final int lastModified;
-  final String? createdAtIso;
-  final String? updatedAtIso;
-  final String? deletedAtIso;
-  final int createdAtEpoch;
-  final int lastModifiedEpoch;
-  final int version;
-  final String origin;
-  final String vectorClock;
-  final String deviceId;
-  final int syncTimestamp;
-  final String? idempotencyKey;
-  final int id;
-  final String username;
-  final String? password;
-  final String fullName;
-  final String userType;
-  final String? permissions;
-  final bool active;
-  final int? lastLogin;
-  final int credentialsVersion;
-  final String? role;
-  const AppUser({
-    required this.localUuid,
-    this.serverId,
-    required this.createdAt,
-    required this.updatedAt,
-    this.deletedAt,
-    required this.lastModified,
-    this.createdAtIso,
-    this.updatedAtIso,
-    this.deletedAtIso,
-    required this.createdAtEpoch,
-    required this.lastModifiedEpoch,
-    required this.version,
-    required this.origin,
-    required this.vectorClock,
-    required this.deviceId,
-    required this.syncTimestamp,
-    this.idempotencyKey,
-    required this.id,
-    required this.username,
-    this.password,
-    required this.fullName,
-    required this.userType,
-    this.permissions,
-    required this.active,
-    this.lastLogin,
-    required this.credentialsVersion,
-    this.role,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['local_uuid'] = Variable<String>(localUuid);
-    if (!nullToAbsent || serverId != null) {
-      map['server_id'] = Variable<int>(serverId);
-    }
-    map['created_at'] = Variable<int>(createdAt);
-    map['updated_at'] = Variable<int>(updatedAt);
-    if (!nullToAbsent || deletedAt != null) {
-      map['deleted_at'] = Variable<int>(deletedAt);
-    }
-    map['last_modified'] = Variable<int>(lastModified);
-    if (!nullToAbsent || createdAtIso != null) {
-      map['created_at_iso'] = Variable<String>(createdAtIso);
-    }
-    if (!nullToAbsent || updatedAtIso != null) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso);
-    }
-    if (!nullToAbsent || deletedAtIso != null) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso);
-    }
-    map['created_at_epoch'] = Variable<int>(createdAtEpoch);
-    map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch);
-    map['version'] = Variable<int>(version);
-    map['origin'] = Variable<String>(origin);
-    map['vector_clock'] = Variable<String>(vectorClock);
-    map['device_id'] = Variable<String>(deviceId);
-    map['sync_timestamp'] = Variable<int>(syncTimestamp);
-    if (!nullToAbsent || idempotencyKey != null) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey);
-    }
-    map['id'] = Variable<int>(id);
-    map['username'] = Variable<String>(username);
-    if (!nullToAbsent || password != null) {
-      map['password'] = Variable<String>(password);
-    }
-    map['full_name'] = Variable<String>(fullName);
-    map['user_type'] = Variable<String>(userType);
-    if (!nullToAbsent || permissions != null) {
-      map['permissions'] = Variable<String>(permissions);
-    }
-    map['active'] = Variable<bool>(active);
-    if (!nullToAbsent || lastLogin != null) {
-      map['last_login'] = Variable<int>(lastLogin);
-    }
-    map['credentials_version'] = Variable<int>(credentialsVersion);
-    if (!nullToAbsent || role != null) {
-      map['role'] = Variable<String>(role);
-    }
-    return map;
-  }
-
-  AppUsersCompanion toCompanion(bool nullToAbsent) {
-    return AppUsersCompanion(
-      localUuid: Value(localUuid),
-      serverId: serverId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(serverId),
-      createdAt: Value(createdAt),
-      updatedAt: Value(updatedAt),
-      deletedAt: deletedAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAt),
-      lastModified: Value(lastModified),
-      createdAtIso: createdAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(createdAtIso),
-      updatedAtIso: updatedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(updatedAtIso),
-      deletedAtIso: deletedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAtIso),
-      createdAtEpoch: Value(createdAtEpoch),
-      lastModifiedEpoch: Value(lastModifiedEpoch),
-      version: Value(version),
-      origin: Value(origin),
-      vectorClock: Value(vectorClock),
-      deviceId: Value(deviceId),
-      syncTimestamp: Value(syncTimestamp),
-      idempotencyKey: idempotencyKey == null && nullToAbsent
-          ? const Value.absent()
-          : Value(idempotencyKey),
-      id: Value(id),
-      username: Value(username),
-      password: password == null && nullToAbsent
-          ? const Value.absent()
-          : Value(password),
-      fullName: Value(fullName),
-      userType: Value(userType),
-      permissions: permissions == null && nullToAbsent
-          ? const Value.absent()
-          : Value(permissions),
-      active: Value(active),
-      lastLogin: lastLogin == null && nullToAbsent
-          ? const Value.absent()
-          : Value(lastLogin),
-      credentialsVersion: Value(credentialsVersion),
-      role: role == null && nullToAbsent ? const Value.absent() : Value(role),
-    );
-  }
-
-  factory AppUser.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return AppUser(
-      localUuid: serializer.fromJson<String>(json['localUuid']),
-      serverId: serializer.fromJson<int?>(json['serverId']),
-      createdAt: serializer.fromJson<int>(json['createdAt']),
-      updatedAt: serializer.fromJson<int>(json['updatedAt']),
-      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
-      lastModified: serializer.fromJson<int>(json['lastModified']),
-      createdAtIso: serializer.fromJson<String?>(json['createdAtIso']),
-      updatedAtIso: serializer.fromJson<String?>(json['updatedAtIso']),
-      deletedAtIso: serializer.fromJson<String?>(json['deletedAtIso']),
-      createdAtEpoch: serializer.fromJson<int>(json['createdAtEpoch']),
-      lastModifiedEpoch: serializer.fromJson<int>(json['lastModifiedEpoch']),
-      version: serializer.fromJson<int>(json['version']),
-      origin: serializer.fromJson<String>(json['origin']),
-      vectorClock: serializer.fromJson<String>(json['vectorClock']),
-      deviceId: serializer.fromJson<String>(json['deviceId']),
-      syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
-      idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
-      id: serializer.fromJson<int>(json['id']),
-      username: serializer.fromJson<String>(json['username']),
-      password: serializer.fromJson<String?>(json['password']),
-      fullName: serializer.fromJson<String>(json['fullName']),
-      userType: serializer.fromJson<String>(json['userType']),
-      permissions: serializer.fromJson<String?>(json['permissions']),
-      active: serializer.fromJson<bool>(json['active']),
-      lastLogin: serializer.fromJson<int?>(json['lastLogin']),
-      credentialsVersion: serializer.fromJson<int>(json['credentialsVersion']),
-      role: serializer.fromJson<String?>(json['role']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'localUuid': serializer.toJson<String>(localUuid),
-      'serverId': serializer.toJson<int?>(serverId),
-      'createdAt': serializer.toJson<int>(createdAt),
-      'updatedAt': serializer.toJson<int>(updatedAt),
-      'deletedAt': serializer.toJson<int?>(deletedAt),
-      'lastModified': serializer.toJson<int>(lastModified),
-      'createdAtIso': serializer.toJson<String?>(createdAtIso),
-      'updatedAtIso': serializer.toJson<String?>(updatedAtIso),
-      'deletedAtIso': serializer.toJson<String?>(deletedAtIso),
-      'createdAtEpoch': serializer.toJson<int>(createdAtEpoch),
-      'lastModifiedEpoch': serializer.toJson<int>(lastModifiedEpoch),
-      'version': serializer.toJson<int>(version),
-      'origin': serializer.toJson<String>(origin),
-      'vectorClock': serializer.toJson<String>(vectorClock),
-      'deviceId': serializer.toJson<String>(deviceId),
-      'syncTimestamp': serializer.toJson<int>(syncTimestamp),
-      'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
-      'id': serializer.toJson<int>(id),
-      'username': serializer.toJson<String>(username),
-      'password': serializer.toJson<String?>(password),
-      'fullName': serializer.toJson<String>(fullName),
-      'userType': serializer.toJson<String>(userType),
-      'permissions': serializer.toJson<String?>(permissions),
-      'active': serializer.toJson<bool>(active),
-      'lastLogin': serializer.toJson<int?>(lastLogin),
-      'credentialsVersion': serializer.toJson<int>(credentialsVersion),
-      'role': serializer.toJson<String?>(role),
-    };
-  }
-
-  AppUser copyWith({
-    String? localUuid,
-    Value<int?> serverId = const Value.absent(),
-    int? createdAt,
-    int? updatedAt,
-    Value<int?> deletedAt = const Value.absent(),
-    int? lastModified,
-    Value<String?> createdAtIso = const Value.absent(),
-    Value<String?> updatedAtIso = const Value.absent(),
-    Value<String?> deletedAtIso = const Value.absent(),
-    int? createdAtEpoch,
-    int? lastModifiedEpoch,
-    int? version,
-    String? origin,
-    String? vectorClock,
-    String? deviceId,
-    int? syncTimestamp,
-    Value<String?> idempotencyKey = const Value.absent(),
-    int? id,
-    String? username,
-    Value<String?> password = const Value.absent(),
-    String? fullName,
-    String? userType,
-    Value<String?> permissions = const Value.absent(),
-    bool? active,
-    Value<int?> lastLogin = const Value.absent(),
-    int? credentialsVersion,
-    Value<String?> role = const Value.absent(),
-  }) => AppUser(
-    localUuid: localUuid ?? this.localUuid,
-    serverId: serverId.present ? serverId.value : this.serverId,
-    createdAt: createdAt ?? this.createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
-    lastModified: lastModified ?? this.lastModified,
-    createdAtIso: createdAtIso.present ? createdAtIso.value : this.createdAtIso,
-    updatedAtIso: updatedAtIso.present ? updatedAtIso.value : this.updatedAtIso,
-    deletedAtIso: deletedAtIso.present ? deletedAtIso.value : this.deletedAtIso,
-    createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-    lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-    version: version ?? this.version,
-    origin: origin ?? this.origin,
-    vectorClock: vectorClock ?? this.vectorClock,
-    deviceId: deviceId ?? this.deviceId,
-    syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-    idempotencyKey: idempotencyKey.present
-        ? idempotencyKey.value
-        : this.idempotencyKey,
-    id: id ?? this.id,
-    username: username ?? this.username,
-    password: password.present ? password.value : this.password,
-    fullName: fullName ?? this.fullName,
-    userType: userType ?? this.userType,
-    permissions: permissions.present ? permissions.value : this.permissions,
-    active: active ?? this.active,
-    lastLogin: lastLogin.present ? lastLogin.value : this.lastLogin,
-    credentialsVersion: credentialsVersion ?? this.credentialsVersion,
-    role: role.present ? role.value : this.role,
-  );
-  AppUser copyWithCompanion(AppUsersCompanion data) {
-    return AppUser(
-      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
-      lastModified: data.lastModified.present
-          ? data.lastModified.value
-          : this.lastModified,
-      createdAtIso: data.createdAtIso.present
-          ? data.createdAtIso.value
-          : this.createdAtIso,
-      updatedAtIso: data.updatedAtIso.present
-          ? data.updatedAtIso.value
-          : this.updatedAtIso,
-      deletedAtIso: data.deletedAtIso.present
-          ? data.deletedAtIso.value
-          : this.deletedAtIso,
-      createdAtEpoch: data.createdAtEpoch.present
-          ? data.createdAtEpoch.value
-          : this.createdAtEpoch,
-      lastModifiedEpoch: data.lastModifiedEpoch.present
-          ? data.lastModifiedEpoch.value
-          : this.lastModifiedEpoch,
-      version: data.version.present ? data.version.value : this.version,
-      origin: data.origin.present ? data.origin.value : this.origin,
-      vectorClock: data.vectorClock.present
-          ? data.vectorClock.value
-          : this.vectorClock,
-      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
-      syncTimestamp: data.syncTimestamp.present
-          ? data.syncTimestamp.value
-          : this.syncTimestamp,
-      idempotencyKey: data.idempotencyKey.present
-          ? data.idempotencyKey.value
-          : this.idempotencyKey,
-      id: data.id.present ? data.id.value : this.id,
-      username: data.username.present ? data.username.value : this.username,
-      password: data.password.present ? data.password.value : this.password,
-      fullName: data.fullName.present ? data.fullName.value : this.fullName,
-      userType: data.userType.present ? data.userType.value : this.userType,
-      permissions: data.permissions.present
-          ? data.permissions.value
-          : this.permissions,
-      active: data.active.present ? data.active.value : this.active,
-      lastLogin: data.lastLogin.present ? data.lastLogin.value : this.lastLogin,
-      credentialsVersion: data.credentialsVersion.present
-          ? data.credentialsVersion.value
-          : this.credentialsVersion,
-      role: data.role.present ? data.role.value : this.role,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('AppUser(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('username: $username, ')
-          ..write('password: $password, ')
-          ..write('fullName: $fullName, ')
-          ..write('userType: $userType, ')
-          ..write('permissions: $permissions, ')
-          ..write('active: $active, ')
-          ..write('lastLogin: $lastLogin, ')
-          ..write('credentialsVersion: $credentialsVersion, ')
-          ..write('role: $role')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hashAll([
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    username,
-    password,
-    fullName,
-    userType,
-    permissions,
-    active,
-    lastLogin,
-    credentialsVersion,
-    role,
-  ]);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is AppUser &&
-          other.localUuid == this.localUuid &&
-          other.serverId == this.serverId &&
-          other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt &&
-          other.deletedAt == this.deletedAt &&
-          other.lastModified == this.lastModified &&
-          other.createdAtIso == this.createdAtIso &&
-          other.updatedAtIso == this.updatedAtIso &&
-          other.deletedAtIso == this.deletedAtIso &&
-          other.createdAtEpoch == this.createdAtEpoch &&
-          other.lastModifiedEpoch == this.lastModifiedEpoch &&
-          other.version == this.version &&
-          other.origin == this.origin &&
-          other.vectorClock == this.vectorClock &&
-          other.deviceId == this.deviceId &&
-          other.syncTimestamp == this.syncTimestamp &&
-          other.idempotencyKey == this.idempotencyKey &&
-          other.id == this.id &&
-          other.username == this.username &&
-          other.password == this.password &&
-          other.fullName == this.fullName &&
-          other.userType == this.userType &&
-          other.permissions == this.permissions &&
-          other.active == this.active &&
-          other.lastLogin == this.lastLogin &&
-          other.credentialsVersion == this.credentialsVersion &&
-          other.role == this.role);
-}
-
-class AppUsersCompanion extends UpdateCompanion<AppUser> {
-  final Value<String> localUuid;
-  final Value<int?> serverId;
-  final Value<int> createdAt;
-  final Value<int> updatedAt;
-  final Value<int?> deletedAt;
-  final Value<int> lastModified;
-  final Value<String?> createdAtIso;
-  final Value<String?> updatedAtIso;
-  final Value<String?> deletedAtIso;
-  final Value<int> createdAtEpoch;
-  final Value<int> lastModifiedEpoch;
-  final Value<int> version;
-  final Value<String> origin;
-  final Value<String> vectorClock;
-  final Value<String> deviceId;
-  final Value<int> syncTimestamp;
-  final Value<String?> idempotencyKey;
-  final Value<int> id;
-  final Value<String> username;
-  final Value<String?> password;
-  final Value<String> fullName;
-  final Value<String> userType;
-  final Value<String?> permissions;
-  final Value<bool> active;
-  final Value<int?> lastLogin;
-  final Value<int> credentialsVersion;
-  final Value<String?> role;
-  const AppUsersCompanion({
-    this.localUuid = const Value.absent(),
-    this.serverId = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-    this.deletedAt = const Value.absent(),
-    this.lastModified = const Value.absent(),
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    this.deviceId = const Value.absent(),
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    this.username = const Value.absent(),
-    this.password = const Value.absent(),
-    this.fullName = const Value.absent(),
-    this.userType = const Value.absent(),
-    this.permissions = const Value.absent(),
-    this.active = const Value.absent(),
-    this.lastLogin = const Value.absent(),
-    this.credentialsVersion = const Value.absent(),
-    this.role = const Value.absent(),
-  });
-  AppUsersCompanion.insert({
-    required String localUuid,
-    this.serverId = const Value.absent(),
-    required int createdAt,
-    required int updatedAt,
-    this.deletedAt = const Value.absent(),
-    required int lastModified,
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    this.deviceId = const Value.absent(),
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    required String username,
-    this.password = const Value.absent(),
-    this.fullName = const Value.absent(),
-    this.userType = const Value.absent(),
-    this.permissions = const Value.absent(),
-    this.active = const Value.absent(),
-    this.lastLogin = const Value.absent(),
-    this.credentialsVersion = const Value.absent(),
-    this.role = const Value.absent(),
-  }) : localUuid = Value(localUuid),
-       createdAt = Value(createdAt),
-       updatedAt = Value(updatedAt),
-       lastModified = Value(lastModified),
-       username = Value(username);
-  static Insertable<AppUser> custom({
-    Expression<String>? localUuid,
-    Expression<int>? serverId,
-    Expression<int>? createdAt,
-    Expression<int>? updatedAt,
-    Expression<int>? deletedAt,
-    Expression<int>? lastModified,
-    Expression<String>? createdAtIso,
-    Expression<String>? updatedAtIso,
-    Expression<String>? deletedAtIso,
-    Expression<int>? createdAtEpoch,
-    Expression<int>? lastModifiedEpoch,
-    Expression<int>? version,
-    Expression<String>? origin,
-    Expression<String>? vectorClock,
-    Expression<String>? deviceId,
-    Expression<int>? syncTimestamp,
-    Expression<String>? idempotencyKey,
-    Expression<int>? id,
-    Expression<String>? username,
-    Expression<String>? password,
-    Expression<String>? fullName,
-    Expression<String>? userType,
-    Expression<String>? permissions,
-    Expression<bool>? active,
-    Expression<int>? lastLogin,
-    Expression<int>? credentialsVersion,
-    Expression<String>? role,
-  }) {
-    return RawValuesInsertable({
-      if (localUuid != null) 'local_uuid': localUuid,
-      if (serverId != null) 'server_id': serverId,
-      if (createdAt != null) 'created_at': createdAt,
-      if (updatedAt != null) 'updated_at': updatedAt,
-      if (deletedAt != null) 'deleted_at': deletedAt,
-      if (lastModified != null) 'last_modified': lastModified,
-      if (createdAtIso != null) 'created_at_iso': createdAtIso,
-      if (updatedAtIso != null) 'updated_at_iso': updatedAtIso,
-      if (deletedAtIso != null) 'deleted_at_iso': deletedAtIso,
-      if (createdAtEpoch != null) 'created_at_epoch': createdAtEpoch,
-      if (lastModifiedEpoch != null) 'last_modified_epoch': lastModifiedEpoch,
-      if (version != null) 'version': version,
-      if (origin != null) 'origin': origin,
-      if (vectorClock != null) 'vector_clock': vectorClock,
-      if (deviceId != null) 'device_id': deviceId,
-      if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
-      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
-      if (id != null) 'id': id,
-      if (username != null) 'username': username,
-      if (password != null) 'password': password,
-      if (fullName != null) 'full_name': fullName,
-      if (userType != null) 'user_type': userType,
-      if (permissions != null) 'permissions': permissions,
-      if (active != null) 'active': active,
-      if (lastLogin != null) 'last_login': lastLogin,
-      if (credentialsVersion != null) 'credentials_version': credentialsVersion,
-      if (role != null) 'role': role,
-    });
-  }
-
-  AppUsersCompanion copyWith({
-    Value<String>? localUuid,
-    Value<int?>? serverId,
-    Value<int>? createdAt,
-    Value<int>? updatedAt,
-    Value<int?>? deletedAt,
-    Value<int>? lastModified,
-    Value<String?>? createdAtIso,
-    Value<String?>? updatedAtIso,
-    Value<String?>? deletedAtIso,
-    Value<int>? createdAtEpoch,
-    Value<int>? lastModifiedEpoch,
-    Value<int>? version,
-    Value<String>? origin,
-    Value<String>? vectorClock,
-    Value<String>? deviceId,
-    Value<int>? syncTimestamp,
-    Value<String?>? idempotencyKey,
-    Value<int>? id,
-    Value<String>? username,
-    Value<String?>? password,
-    Value<String>? fullName,
-    Value<String>? userType,
-    Value<String?>? permissions,
-    Value<bool>? active,
-    Value<int?>? lastLogin,
-    Value<int>? credentialsVersion,
-    Value<String?>? role,
-  }) {
-    return AppUsersCompanion(
-      localUuid: localUuid ?? this.localUuid,
-      serverId: serverId ?? this.serverId,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      deletedAt: deletedAt ?? this.deletedAt,
-      lastModified: lastModified ?? this.lastModified,
-      createdAtIso: createdAtIso ?? this.createdAtIso,
-      updatedAtIso: updatedAtIso ?? this.updatedAtIso,
-      deletedAtIso: deletedAtIso ?? this.deletedAtIso,
-      createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-      lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-      version: version ?? this.version,
-      origin: origin ?? this.origin,
-      vectorClock: vectorClock ?? this.vectorClock,
-      deviceId: deviceId ?? this.deviceId,
-      syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
-      id: id ?? this.id,
-      username: username ?? this.username,
-      password: password ?? this.password,
-      fullName: fullName ?? this.fullName,
-      userType: userType ?? this.userType,
-      permissions: permissions ?? this.permissions,
-      active: active ?? this.active,
-      lastLogin: lastLogin ?? this.lastLogin,
-      credentialsVersion: credentialsVersion ?? this.credentialsVersion,
-      role: role ?? this.role,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (localUuid.present) {
-      map['local_uuid'] = Variable<String>(localUuid.value);
-    }
-    if (serverId.present) {
-      map['server_id'] = Variable<int>(serverId.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<int>(createdAt.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<int>(updatedAt.value);
-    }
-    if (deletedAt.present) {
-      map['deleted_at'] = Variable<int>(deletedAt.value);
-    }
-    if (lastModified.present) {
-      map['last_modified'] = Variable<int>(lastModified.value);
-    }
-    if (createdAtIso.present) {
-      map['created_at_iso'] = Variable<String>(createdAtIso.value);
-    }
-    if (updatedAtIso.present) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso.value);
-    }
-    if (deletedAtIso.present) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso.value);
-    }
-    if (createdAtEpoch.present) {
-      map['created_at_epoch'] = Variable<int>(createdAtEpoch.value);
-    }
-    if (lastModifiedEpoch.present) {
-      map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch.value);
-    }
-    if (version.present) {
-      map['version'] = Variable<int>(version.value);
-    }
-    if (origin.present) {
-      map['origin'] = Variable<String>(origin.value);
-    }
-    if (vectorClock.present) {
-      map['vector_clock'] = Variable<String>(vectorClock.value);
-    }
-    if (deviceId.present) {
-      map['device_id'] = Variable<String>(deviceId.value);
-    }
-    if (syncTimestamp.present) {
-      map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
-    }
-    if (idempotencyKey.present) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
-    }
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (username.present) {
-      map['username'] = Variable<String>(username.value);
-    }
-    if (password.present) {
-      map['password'] = Variable<String>(password.value);
-    }
-    if (fullName.present) {
-      map['full_name'] = Variable<String>(fullName.value);
-    }
-    if (userType.present) {
-      map['user_type'] = Variable<String>(userType.value);
-    }
-    if (permissions.present) {
-      map['permissions'] = Variable<String>(permissions.value);
-    }
-    if (active.present) {
-      map['active'] = Variable<bool>(active.value);
-    }
-    if (lastLogin.present) {
-      map['last_login'] = Variable<int>(lastLogin.value);
-    }
-    if (credentialsVersion.present) {
-      map['credentials_version'] = Variable<int>(credentialsVersion.value);
-    }
-    if (role.present) {
-      map['role'] = Variable<String>(role.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('AppUsersCompanion(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('username: $username, ')
-          ..write('password: $password, ')
-          ..write('fullName: $fullName, ')
-          ..write('userType: $userType, ')
-          ..write('permissions: $permissions, ')
-          ..write('active: $active, ')
-          ..write('lastLogin: $lastLogin, ')
-          ..write('credentialsVersion: $credentialsVersion, ')
-          ..write('role: $role')
-          ..write(')'))
-        .toString();
-  }
-}
-
-class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
-  @override
-  final GeneratedDatabase attachedDatabase;
-  final String? _alias;
-  $DevicesTable(this.attachedDatabase, [this._alias]);
-  static const VerificationMeta _localUuidMeta = const VerificationMeta(
-    'localUuid',
-  );
-  @override
-  late final GeneratedColumn<String> localUuid = GeneratedColumn<String>(
-    'local_uuid',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
-  );
-  static const VerificationMeta _serverIdMeta = const VerificationMeta(
-    'serverId',
-  );
-  @override
-  late final GeneratedColumn<int> serverId = GeneratedColumn<int>(
-    'server_id',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtMeta = const VerificationMeta(
-    'createdAt',
-  );
-  @override
-  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
-    'created_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
-    'updatedAt',
-  );
-  @override
-  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
-    'updated_at',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
-    'deletedAt',
-  );
-  @override
-  late final GeneratedColumn<int> deletedAt = GeneratedColumn<int>(
-    'deleted_at',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _lastModifiedMeta = const VerificationMeta(
-    'lastModified',
-  );
-  @override
-  late final GeneratedColumn<int> lastModified = GeneratedColumn<int>(
-    'last_modified',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: true,
-  );
-  static const VerificationMeta _createdAtIsoMeta = const VerificationMeta(
-    'createdAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> createdAtIso = GeneratedColumn<String>(
-    'created_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _updatedAtIsoMeta = const VerificationMeta(
-    'updatedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> updatedAtIso = GeneratedColumn<String>(
-    'updated_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _deletedAtIsoMeta = const VerificationMeta(
-    'deletedAtIso',
-  );
-  @override
-  late final GeneratedColumn<String> deletedAtIso = GeneratedColumn<String>(
-    'deleted_at_iso',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _createdAtEpochMeta = const VerificationMeta(
-    'createdAtEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> createdAtEpoch = GeneratedColumn<int>(
-    'created_at_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _lastModifiedEpochMeta = const VerificationMeta(
-    'lastModifiedEpoch',
-  );
-  @override
-  late final GeneratedColumn<int> lastModifiedEpoch = GeneratedColumn<int>(
-    'last_modified_epoch',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _versionMeta = const VerificationMeta(
-    'version',
-  );
-  @override
-  late final GeneratedColumn<int> version = GeneratedColumn<int>(
-    'version',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(1),
-  );
-  static const VerificationMeta _originMeta = const VerificationMeta('origin');
-  @override
-  late final GeneratedColumn<String> origin = GeneratedColumn<String>(
-    'origin',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('local'),
-  );
-  static const VerificationMeta _vectorClockMeta = const VerificationMeta(
-    'vectorClock',
-  );
-  @override
-  late final GeneratedColumn<String> vectorClock = GeneratedColumn<String>(
-    'vector_clock',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('{}'),
-  );
-  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
-    'deviceId',
-  );
-  @override
-  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
-    'device_id',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: true,
-    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
-  );
-  static const VerificationMeta _syncTimestampMeta = const VerificationMeta(
-    'syncTimestamp',
-  );
-  @override
-  late final GeneratedColumn<int> syncTimestamp = GeneratedColumn<int>(
-    'sync_timestamp',
-    aliasedName,
-    false,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(0),
-  );
-  static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
-    'idempotencyKey',
-  );
-  @override
-  late final GeneratedColumn<String> idempotencyKey = GeneratedColumn<String>(
-    'idempotency_key',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _idMeta = const VerificationMeta('id');
-  @override
-  late final GeneratedColumn<int> id = GeneratedColumn<int>(
-    'id',
-    aliasedName,
-    false,
-    hasAutoIncrement: true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'PRIMARY KEY AUTOINCREMENT',
-    ),
-  );
-  static const VerificationMeta _deviceNameMeta = const VerificationMeta(
-    'deviceName',
-  );
-  @override
-  late final GeneratedColumn<String> deviceName = GeneratedColumn<String>(
-    'device_name',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant(''),
-  );
-  static const VerificationMeta _deviceModelMeta = const VerificationMeta(
-    'deviceModel',
-  );
-  @override
-  late final GeneratedColumn<String> deviceModel = GeneratedColumn<String>(
-    'device_model',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _deviceTypeMeta = const VerificationMeta(
-    'deviceType',
-  );
-  @override
-  late final GeneratedColumn<String> deviceType = GeneratedColumn<String>(
-    'device_type',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _osVersionMeta = const VerificationMeta(
-    'osVersion',
-  );
-  @override
-  late final GeneratedColumn<String> osVersion = GeneratedColumn<String>(
-    'os_version',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _platformMeta = const VerificationMeta(
-    'platform',
-  );
-  @override
-  late final GeneratedColumn<String> platform = GeneratedColumn<String>(
-    'platform',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _appVersionMeta = const VerificationMeta(
-    'appVersion',
-  );
-  @override
-  late final GeneratedColumn<String> appVersion = GeneratedColumn<String>(
-    'app_version',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _fcmTokenMeta = const VerificationMeta(
-    'fcmToken',
-  );
-  @override
-  late final GeneratedColumn<String> fcmToken = GeneratedColumn<String>(
-    'fcm_token',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _statusMeta = const VerificationMeta('status');
-  @override
-  late final GeneratedColumn<String> status = GeneratedColumn<String>(
-    'status',
-    aliasedName,
-    false,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-    defaultValue: const Constant('active'),
-  );
-  static const VerificationMeta _isActiveMeta = const VerificationMeta(
-    'isActive',
-  );
-  @override
-  late final GeneratedColumn<bool> isActive = GeneratedColumn<bool>(
-    'is_active',
-    aliasedName,
-    false,
-    type: DriftSqlType.bool,
-    requiredDuringInsert: false,
-    defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'CHECK ("is_active" IN (0, 1))',
-    ),
-    defaultValue: const Constant(true),
-  );
-  static const VerificationMeta _lastSeenMeta = const VerificationMeta(
-    'lastSeen',
-  );
-  @override
-  late final GeneratedColumn<String> lastSeen = GeneratedColumn<String>(
-    'last_seen',
-    aliasedName,
-    true,
-    type: DriftSqlType.string,
-    requiredDuringInsert: false,
-  );
-  static const VerificationMeta _lastActiveMeta = const VerificationMeta(
-    'lastActive',
-  );
-  @override
-  late final GeneratedColumn<int> lastActive = GeneratedColumn<int>(
-    'last_active',
-    aliasedName,
-    true,
-    type: DriftSqlType.int,
-    requiredDuringInsert: false,
-  );
-  @override
-  List<GeneratedColumn> get $columns => [
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    deviceName,
-    deviceModel,
-    deviceType,
-    osVersion,
-    platform,
-    appVersion,
-    fcmToken,
-    status,
-    isActive,
-    lastSeen,
-    lastActive,
-  ];
-  @override
-  String get aliasedName => _alias ?? actualTableName;
-  @override
-  String get actualTableName => $name;
-  static const String $name = 'devices';
-  @override
-  VerificationContext validateIntegrity(
-    Insertable<DeviceRow> instance, {
-    bool isInserting = false,
-  }) {
-    final context = VerificationContext();
-    final data = instance.toColumns(true);
-    if (data.containsKey('local_uuid')) {
-      context.handle(
-        _localUuidMeta,
-        localUuid.isAcceptableOrUnknown(data['local_uuid']!, _localUuidMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_localUuidMeta);
-    }
-    if (data.containsKey('server_id')) {
-      context.handle(
-        _serverIdMeta,
-        serverId.isAcceptableOrUnknown(data['server_id']!, _serverIdMeta),
-      );
-    }
-    if (data.containsKey('created_at')) {
-      context.handle(
-        _createdAtMeta,
-        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_createdAtMeta);
-    }
-    if (data.containsKey('updated_at')) {
-      context.handle(
-        _updatedAtMeta,
-        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_updatedAtMeta);
-    }
-    if (data.containsKey('deleted_at')) {
-      context.handle(
-        _deletedAtMeta,
-        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
-      );
-    }
-    if (data.containsKey('last_modified')) {
-      context.handle(
-        _lastModifiedMeta,
-        lastModified.isAcceptableOrUnknown(
-          data['last_modified']!,
-          _lastModifiedMeta,
-        ),
-      );
-    } else if (isInserting) {
-      context.missing(_lastModifiedMeta);
-    }
-    if (data.containsKey('created_at_iso')) {
-      context.handle(
-        _createdAtIsoMeta,
-        createdAtIso.isAcceptableOrUnknown(
-          data['created_at_iso']!,
-          _createdAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('updated_at_iso')) {
-      context.handle(
-        _updatedAtIsoMeta,
-        updatedAtIso.isAcceptableOrUnknown(
-          data['updated_at_iso']!,
-          _updatedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('deleted_at_iso')) {
-      context.handle(
-        _deletedAtIsoMeta,
-        deletedAtIso.isAcceptableOrUnknown(
-          data['deleted_at_iso']!,
-          _deletedAtIsoMeta,
-        ),
-      );
-    }
-    if (data.containsKey('created_at_epoch')) {
-      context.handle(
-        _createdAtEpochMeta,
-        createdAtEpoch.isAcceptableOrUnknown(
-          data['created_at_epoch']!,
-          _createdAtEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('last_modified_epoch')) {
-      context.handle(
-        _lastModifiedEpochMeta,
-        lastModifiedEpoch.isAcceptableOrUnknown(
-          data['last_modified_epoch']!,
-          _lastModifiedEpochMeta,
-        ),
-      );
-    }
-    if (data.containsKey('version')) {
-      context.handle(
-        _versionMeta,
-        version.isAcceptableOrUnknown(data['version']!, _versionMeta),
-      );
-    }
-    if (data.containsKey('origin')) {
-      context.handle(
-        _originMeta,
-        origin.isAcceptableOrUnknown(data['origin']!, _originMeta),
-      );
-    }
-    if (data.containsKey('vector_clock')) {
-      context.handle(
-        _vectorClockMeta,
-        vectorClock.isAcceptableOrUnknown(
-          data['vector_clock']!,
-          _vectorClockMeta,
-        ),
-      );
-    }
-    if (data.containsKey('device_id')) {
-      context.handle(
-        _deviceIdMeta,
-        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
-      );
-    } else if (isInserting) {
-      context.missing(_deviceIdMeta);
-    }
-    if (data.containsKey('sync_timestamp')) {
-      context.handle(
-        _syncTimestampMeta,
-        syncTimestamp.isAcceptableOrUnknown(
-          data['sync_timestamp']!,
-          _syncTimestampMeta,
-        ),
-      );
-    }
-    if (data.containsKey('idempotency_key')) {
-      context.handle(
-        _idempotencyKeyMeta,
-        idempotencyKey.isAcceptableOrUnknown(
-          data['idempotency_key']!,
-          _idempotencyKeyMeta,
-        ),
-      );
-    }
-    if (data.containsKey('id')) {
-      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
-    }
-    if (data.containsKey('device_name')) {
-      context.handle(
-        _deviceNameMeta,
-        deviceName.isAcceptableOrUnknown(data['device_name']!, _deviceNameMeta),
-      );
-    }
-    if (data.containsKey('device_model')) {
-      context.handle(
-        _deviceModelMeta,
-        deviceModel.isAcceptableOrUnknown(
-          data['device_model']!,
-          _deviceModelMeta,
-        ),
-      );
-    }
-    if (data.containsKey('device_type')) {
-      context.handle(
-        _deviceTypeMeta,
-        deviceType.isAcceptableOrUnknown(data['device_type']!, _deviceTypeMeta),
-      );
-    }
-    if (data.containsKey('os_version')) {
-      context.handle(
-        _osVersionMeta,
-        osVersion.isAcceptableOrUnknown(data['os_version']!, _osVersionMeta),
-      );
-    }
-    if (data.containsKey('platform')) {
-      context.handle(
-        _platformMeta,
-        platform.isAcceptableOrUnknown(data['platform']!, _platformMeta),
-      );
-    }
-    if (data.containsKey('app_version')) {
-      context.handle(
-        _appVersionMeta,
-        appVersion.isAcceptableOrUnknown(data['app_version']!, _appVersionMeta),
-      );
-    }
-    if (data.containsKey('fcm_token')) {
-      context.handle(
-        _fcmTokenMeta,
-        fcmToken.isAcceptableOrUnknown(data['fcm_token']!, _fcmTokenMeta),
-      );
-    }
-    if (data.containsKey('status')) {
-      context.handle(
-        _statusMeta,
-        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
-      );
-    }
-    if (data.containsKey('is_active')) {
-      context.handle(
-        _isActiveMeta,
-        isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
-      );
-    }
-    if (data.containsKey('last_seen')) {
-      context.handle(
-        _lastSeenMeta,
-        lastSeen.isAcceptableOrUnknown(data['last_seen']!, _lastSeenMeta),
-      );
-    }
-    if (data.containsKey('last_active')) {
-      context.handle(
-        _lastActiveMeta,
-        lastActive.isAcceptableOrUnknown(data['last_active']!, _lastActiveMeta),
-      );
-    }
-    return context;
-  }
-
-  @override
-  Set<GeneratedColumn> get $primaryKey => {id};
-  @override
-  DeviceRow map(Map<String, dynamic> data, {String? tablePrefix}) {
-    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return DeviceRow(
-      localUuid: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}local_uuid'],
-      )!,
-      serverId: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}server_id'],
-      ),
-      createdAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at'],
-      )!,
-      updatedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}updated_at'],
-      )!,
-      deletedAt: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}deleted_at'],
-      ),
-      lastModified: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified'],
-      )!,
-      createdAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}created_at_iso'],
-      ),
-      updatedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}updated_at_iso'],
-      ),
-      deletedAtIso: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}deleted_at_iso'],
-      ),
-      createdAtEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}created_at_epoch'],
-      )!,
-      lastModifiedEpoch: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_modified_epoch'],
-      )!,
-      version: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}version'],
-      )!,
-      origin: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}origin'],
-      )!,
-      vectorClock: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}vector_clock'],
-      )!,
-      deviceId: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_id'],
-      )!,
-      syncTimestamp: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}sync_timestamp'],
-      )!,
-      idempotencyKey: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}idempotency_key'],
-      ),
-      id: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}id'],
-      )!,
-      deviceName: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_name'],
-      )!,
-      deviceModel: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_model'],
-      ),
-      deviceType: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}device_type'],
-      ),
-      osVersion: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}os_version'],
-      ),
-      platform: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}platform'],
-      ),
-      appVersion: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}app_version'],
-      ),
-      fcmToken: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}fcm_token'],
-      ),
-      status: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}status'],
-      )!,
-      isActive: attachedDatabase.typeMapping.read(
-        DriftSqlType.bool,
-        data['${effectivePrefix}is_active'],
-      )!,
-      lastSeen: attachedDatabase.typeMapping.read(
-        DriftSqlType.string,
-        data['${effectivePrefix}last_seen'],
-      ),
-      lastActive: attachedDatabase.typeMapping.read(
-        DriftSqlType.int,
-        data['${effectivePrefix}last_active'],
-      ),
-    );
-  }
-
-  @override
-  $DevicesTable createAlias(String alias) {
-    return $DevicesTable(attachedDatabase, alias);
-  }
-}
-
-class DeviceRow extends DataClass implements Insertable<DeviceRow> {
-  final String localUuid;
-  final int? serverId;
-  final int createdAt;
-  final int updatedAt;
-  final int? deletedAt;
-  final int lastModified;
-  final String? createdAtIso;
-  final String? updatedAtIso;
-  final String? deletedAtIso;
-  final int createdAtEpoch;
-  final int lastModifiedEpoch;
-  final int version;
-  final String origin;
-  final String vectorClock;
-
-  /// ✅ إعادة تعريف عمود SyncFields.device_id: هوية الجهاز الفريدة
-  /// (cf_dev_*) — نفس القيمة المرسلة في /api/devices/register وفي
-  /// عمليات outbox، فتتقارب مسارات REST والمزامنة على صف واحد.
-  final String deviceId;
-  final int syncTimestamp;
-  final String? idempotencyKey;
-  final int id;
-  final String deviceName;
-  final String? deviceModel;
-  final String? deviceType;
-  final String? osVersion;
-  final String? platform;
-  final String? appVersion;
-  final String? fcmToken;
-  final String status;
-  final bool isActive;
-  final String? lastSeen;
-  final int? lastActive;
-  const DeviceRow({
-    required this.localUuid,
-    this.serverId,
-    required this.createdAt,
-    required this.updatedAt,
-    this.deletedAt,
-    required this.lastModified,
-    this.createdAtIso,
-    this.updatedAtIso,
-    this.deletedAtIso,
-    required this.createdAtEpoch,
-    required this.lastModifiedEpoch,
-    required this.version,
-    required this.origin,
-    required this.vectorClock,
-    required this.deviceId,
-    required this.syncTimestamp,
-    this.idempotencyKey,
-    required this.id,
-    required this.deviceName,
-    this.deviceModel,
-    this.deviceType,
-    this.osVersion,
-    this.platform,
-    this.appVersion,
-    this.fcmToken,
-    required this.status,
-    required this.isActive,
-    this.lastSeen,
-    this.lastActive,
-  });
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    map['local_uuid'] = Variable<String>(localUuid);
-    if (!nullToAbsent || serverId != null) {
-      map['server_id'] = Variable<int>(serverId);
-    }
-    map['created_at'] = Variable<int>(createdAt);
-    map['updated_at'] = Variable<int>(updatedAt);
-    if (!nullToAbsent || deletedAt != null) {
-      map['deleted_at'] = Variable<int>(deletedAt);
-    }
-    map['last_modified'] = Variable<int>(lastModified);
-    if (!nullToAbsent || createdAtIso != null) {
-      map['created_at_iso'] = Variable<String>(createdAtIso);
-    }
-    if (!nullToAbsent || updatedAtIso != null) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso);
-    }
-    if (!nullToAbsent || deletedAtIso != null) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso);
-    }
-    map['created_at_epoch'] = Variable<int>(createdAtEpoch);
-    map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch);
-    map['version'] = Variable<int>(version);
-    map['origin'] = Variable<String>(origin);
-    map['vector_clock'] = Variable<String>(vectorClock);
-    map['device_id'] = Variable<String>(deviceId);
-    map['sync_timestamp'] = Variable<int>(syncTimestamp);
-    if (!nullToAbsent || idempotencyKey != null) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey);
-    }
-    map['id'] = Variable<int>(id);
-    map['device_name'] = Variable<String>(deviceName);
-    if (!nullToAbsent || deviceModel != null) {
-      map['device_model'] = Variable<String>(deviceModel);
-    }
-    if (!nullToAbsent || deviceType != null) {
-      map['device_type'] = Variable<String>(deviceType);
-    }
-    if (!nullToAbsent || osVersion != null) {
-      map['os_version'] = Variable<String>(osVersion);
-    }
-    if (!nullToAbsent || platform != null) {
-      map['platform'] = Variable<String>(platform);
-    }
-    if (!nullToAbsent || appVersion != null) {
-      map['app_version'] = Variable<String>(appVersion);
-    }
-    if (!nullToAbsent || fcmToken != null) {
-      map['fcm_token'] = Variable<String>(fcmToken);
-    }
-    map['status'] = Variable<String>(status);
-    map['is_active'] = Variable<bool>(isActive);
-    if (!nullToAbsent || lastSeen != null) {
-      map['last_seen'] = Variable<String>(lastSeen);
-    }
-    if (!nullToAbsent || lastActive != null) {
-      map['last_active'] = Variable<int>(lastActive);
-    }
-    return map;
-  }
-
-  DevicesCompanion toCompanion(bool nullToAbsent) {
-    return DevicesCompanion(
-      localUuid: Value(localUuid),
-      serverId: serverId == null && nullToAbsent
-          ? const Value.absent()
-          : Value(serverId),
-      createdAt: Value(createdAt),
-      updatedAt: Value(updatedAt),
-      deletedAt: deletedAt == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAt),
-      lastModified: Value(lastModified),
-      createdAtIso: createdAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(createdAtIso),
-      updatedAtIso: updatedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(updatedAtIso),
-      deletedAtIso: deletedAtIso == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deletedAtIso),
-      createdAtEpoch: Value(createdAtEpoch),
-      lastModifiedEpoch: Value(lastModifiedEpoch),
-      version: Value(version),
-      origin: Value(origin),
-      vectorClock: Value(vectorClock),
-      deviceId: Value(deviceId),
-      syncTimestamp: Value(syncTimestamp),
-      idempotencyKey: idempotencyKey == null && nullToAbsent
-          ? const Value.absent()
-          : Value(idempotencyKey),
-      id: Value(id),
-      deviceName: Value(deviceName),
-      deviceModel: deviceModel == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deviceModel),
-      deviceType: deviceType == null && nullToAbsent
-          ? const Value.absent()
-          : Value(deviceType),
-      osVersion: osVersion == null && nullToAbsent
-          ? const Value.absent()
-          : Value(osVersion),
-      platform: platform == null && nullToAbsent
-          ? const Value.absent()
-          : Value(platform),
-      appVersion: appVersion == null && nullToAbsent
-          ? const Value.absent()
-          : Value(appVersion),
-      fcmToken: fcmToken == null && nullToAbsent
-          ? const Value.absent()
-          : Value(fcmToken),
-      status: Value(status),
-      isActive: Value(isActive),
-      lastSeen: lastSeen == null && nullToAbsent
-          ? const Value.absent()
-          : Value(lastSeen),
-      lastActive: lastActive == null && nullToAbsent
-          ? const Value.absent()
-          : Value(lastActive),
-    );
-  }
-
-  factory DeviceRow.fromJson(
-    Map<String, dynamic> json, {
-    ValueSerializer? serializer,
-  }) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return DeviceRow(
-      localUuid: serializer.fromJson<String>(json['localUuid']),
-      serverId: serializer.fromJson<int?>(json['serverId']),
-      createdAt: serializer.fromJson<int>(json['createdAt']),
-      updatedAt: serializer.fromJson<int>(json['updatedAt']),
-      deletedAt: serializer.fromJson<int?>(json['deletedAt']),
-      lastModified: serializer.fromJson<int>(json['lastModified']),
-      createdAtIso: serializer.fromJson<String?>(json['createdAtIso']),
-      updatedAtIso: serializer.fromJson<String?>(json['updatedAtIso']),
-      deletedAtIso: serializer.fromJson<String?>(json['deletedAtIso']),
-      createdAtEpoch: serializer.fromJson<int>(json['createdAtEpoch']),
-      lastModifiedEpoch: serializer.fromJson<int>(json['lastModifiedEpoch']),
-      version: serializer.fromJson<int>(json['version']),
-      origin: serializer.fromJson<String>(json['origin']),
-      vectorClock: serializer.fromJson<String>(json['vectorClock']),
-      deviceId: serializer.fromJson<String>(json['deviceId']),
-      syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
-      idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
-      id: serializer.fromJson<int>(json['id']),
-      deviceName: serializer.fromJson<String>(json['deviceName']),
-      deviceModel: serializer.fromJson<String?>(json['deviceModel']),
-      deviceType: serializer.fromJson<String?>(json['deviceType']),
-      osVersion: serializer.fromJson<String?>(json['osVersion']),
-      platform: serializer.fromJson<String?>(json['platform']),
-      appVersion: serializer.fromJson<String?>(json['appVersion']),
-      fcmToken: serializer.fromJson<String?>(json['fcmToken']),
-      status: serializer.fromJson<String>(json['status']),
-      isActive: serializer.fromJson<bool>(json['isActive']),
-      lastSeen: serializer.fromJson<String?>(json['lastSeen']),
-      lastActive: serializer.fromJson<int?>(json['lastActive']),
-    );
-  }
-  @override
-  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
-    serializer ??= driftRuntimeOptions.defaultSerializer;
-    return <String, dynamic>{
-      'localUuid': serializer.toJson<String>(localUuid),
-      'serverId': serializer.toJson<int?>(serverId),
-      'createdAt': serializer.toJson<int>(createdAt),
-      'updatedAt': serializer.toJson<int>(updatedAt),
-      'deletedAt': serializer.toJson<int?>(deletedAt),
-      'lastModified': serializer.toJson<int>(lastModified),
-      'createdAtIso': serializer.toJson<String?>(createdAtIso),
-      'updatedAtIso': serializer.toJson<String?>(updatedAtIso),
-      'deletedAtIso': serializer.toJson<String?>(deletedAtIso),
-      'createdAtEpoch': serializer.toJson<int>(createdAtEpoch),
-      'lastModifiedEpoch': serializer.toJson<int>(lastModifiedEpoch),
-      'version': serializer.toJson<int>(version),
-      'origin': serializer.toJson<String>(origin),
-      'vectorClock': serializer.toJson<String>(vectorClock),
-      'deviceId': serializer.toJson<String>(deviceId),
-      'syncTimestamp': serializer.toJson<int>(syncTimestamp),
-      'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
-      'id': serializer.toJson<int>(id),
-      'deviceName': serializer.toJson<String>(deviceName),
-      'deviceModel': serializer.toJson<String?>(deviceModel),
-      'deviceType': serializer.toJson<String?>(deviceType),
-      'osVersion': serializer.toJson<String?>(osVersion),
-      'platform': serializer.toJson<String?>(platform),
-      'appVersion': serializer.toJson<String?>(appVersion),
-      'fcmToken': serializer.toJson<String?>(fcmToken),
-      'status': serializer.toJson<String>(status),
-      'isActive': serializer.toJson<bool>(isActive),
-      'lastSeen': serializer.toJson<String?>(lastSeen),
-      'lastActive': serializer.toJson<int?>(lastActive),
-    };
-  }
-
-  DeviceRow copyWith({
-    String? localUuid,
-    Value<int?> serverId = const Value.absent(),
-    int? createdAt,
-    int? updatedAt,
-    Value<int?> deletedAt = const Value.absent(),
-    int? lastModified,
-    Value<String?> createdAtIso = const Value.absent(),
-    Value<String?> updatedAtIso = const Value.absent(),
-    Value<String?> deletedAtIso = const Value.absent(),
-    int? createdAtEpoch,
-    int? lastModifiedEpoch,
-    int? version,
-    String? origin,
-    String? vectorClock,
-    String? deviceId,
-    int? syncTimestamp,
-    Value<String?> idempotencyKey = const Value.absent(),
-    int? id,
-    String? deviceName,
-    Value<String?> deviceModel = const Value.absent(),
-    Value<String?> deviceType = const Value.absent(),
-    Value<String?> osVersion = const Value.absent(),
-    Value<String?> platform = const Value.absent(),
-    Value<String?> appVersion = const Value.absent(),
-    Value<String?> fcmToken = const Value.absent(),
-    String? status,
-    bool? isActive,
-    Value<String?> lastSeen = const Value.absent(),
-    Value<int?> lastActive = const Value.absent(),
-  }) => DeviceRow(
-    localUuid: localUuid ?? this.localUuid,
-    serverId: serverId.present ? serverId.value : this.serverId,
-    createdAt: createdAt ?? this.createdAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
-    lastModified: lastModified ?? this.lastModified,
-    createdAtIso: createdAtIso.present ? createdAtIso.value : this.createdAtIso,
-    updatedAtIso: updatedAtIso.present ? updatedAtIso.value : this.updatedAtIso,
-    deletedAtIso: deletedAtIso.present ? deletedAtIso.value : this.deletedAtIso,
-    createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-    lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-    version: version ?? this.version,
-    origin: origin ?? this.origin,
-    vectorClock: vectorClock ?? this.vectorClock,
-    deviceId: deviceId ?? this.deviceId,
-    syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-    idempotencyKey: idempotencyKey.present
-        ? idempotencyKey.value
-        : this.idempotencyKey,
-    id: id ?? this.id,
-    deviceName: deviceName ?? this.deviceName,
-    deviceModel: deviceModel.present ? deviceModel.value : this.deviceModel,
-    deviceType: deviceType.present ? deviceType.value : this.deviceType,
-    osVersion: osVersion.present ? osVersion.value : this.osVersion,
-    platform: platform.present ? platform.value : this.platform,
-    appVersion: appVersion.present ? appVersion.value : this.appVersion,
-    fcmToken: fcmToken.present ? fcmToken.value : this.fcmToken,
-    status: status ?? this.status,
-    isActive: isActive ?? this.isActive,
-    lastSeen: lastSeen.present ? lastSeen.value : this.lastSeen,
-    lastActive: lastActive.present ? lastActive.value : this.lastActive,
-  );
-  DeviceRow copyWithCompanion(DevicesCompanion data) {
-    return DeviceRow(
-      localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
-      serverId: data.serverId.present ? data.serverId.value : this.serverId,
-      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
-      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
-      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
-      lastModified: data.lastModified.present
-          ? data.lastModified.value
-          : this.lastModified,
-      createdAtIso: data.createdAtIso.present
-          ? data.createdAtIso.value
-          : this.createdAtIso,
-      updatedAtIso: data.updatedAtIso.present
-          ? data.updatedAtIso.value
-          : this.updatedAtIso,
-      deletedAtIso: data.deletedAtIso.present
-          ? data.deletedAtIso.value
-          : this.deletedAtIso,
-      createdAtEpoch: data.createdAtEpoch.present
-          ? data.createdAtEpoch.value
-          : this.createdAtEpoch,
-      lastModifiedEpoch: data.lastModifiedEpoch.present
-          ? data.lastModifiedEpoch.value
-          : this.lastModifiedEpoch,
-      version: data.version.present ? data.version.value : this.version,
-      origin: data.origin.present ? data.origin.value : this.origin,
-      vectorClock: data.vectorClock.present
-          ? data.vectorClock.value
-          : this.vectorClock,
-      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
-      syncTimestamp: data.syncTimestamp.present
-          ? data.syncTimestamp.value
-          : this.syncTimestamp,
-      idempotencyKey: data.idempotencyKey.present
-          ? data.idempotencyKey.value
-          : this.idempotencyKey,
-      id: data.id.present ? data.id.value : this.id,
-      deviceName: data.deviceName.present
-          ? data.deviceName.value
-          : this.deviceName,
-      deviceModel: data.deviceModel.present
-          ? data.deviceModel.value
-          : this.deviceModel,
-      deviceType: data.deviceType.present
-          ? data.deviceType.value
-          : this.deviceType,
-      osVersion: data.osVersion.present ? data.osVersion.value : this.osVersion,
-      platform: data.platform.present ? data.platform.value : this.platform,
-      appVersion: data.appVersion.present
-          ? data.appVersion.value
-          : this.appVersion,
-      fcmToken: data.fcmToken.present ? data.fcmToken.value : this.fcmToken,
-      status: data.status.present ? data.status.value : this.status,
-      isActive: data.isActive.present ? data.isActive.value : this.isActive,
-      lastSeen: data.lastSeen.present ? data.lastSeen.value : this.lastSeen,
-      lastActive: data.lastActive.present
-          ? data.lastActive.value
-          : this.lastActive,
-    );
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('DeviceRow(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('deviceName: $deviceName, ')
-          ..write('deviceModel: $deviceModel, ')
-          ..write('deviceType: $deviceType, ')
-          ..write('osVersion: $osVersion, ')
-          ..write('platform: $platform, ')
-          ..write('appVersion: $appVersion, ')
-          ..write('fcmToken: $fcmToken, ')
-          ..write('status: $status, ')
-          ..write('isActive: $isActive, ')
-          ..write('lastSeen: $lastSeen, ')
-          ..write('lastActive: $lastActive')
-          ..write(')'))
-        .toString();
-  }
-
-  @override
-  int get hashCode => Object.hashAll([
-    localUuid,
-    serverId,
-    createdAt,
-    updatedAt,
-    deletedAt,
-    lastModified,
-    createdAtIso,
-    updatedAtIso,
-    deletedAtIso,
-    createdAtEpoch,
-    lastModifiedEpoch,
-    version,
-    origin,
-    vectorClock,
-    deviceId,
-    syncTimestamp,
-    idempotencyKey,
-    id,
-    deviceName,
-    deviceModel,
-    deviceType,
-    osVersion,
-    platform,
-    appVersion,
-    fcmToken,
-    status,
-    isActive,
-    lastSeen,
-    lastActive,
-  ]);
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      (other is DeviceRow &&
-          other.localUuid == this.localUuid &&
-          other.serverId == this.serverId &&
-          other.createdAt == this.createdAt &&
-          other.updatedAt == this.updatedAt &&
-          other.deletedAt == this.deletedAt &&
-          other.lastModified == this.lastModified &&
-          other.createdAtIso == this.createdAtIso &&
-          other.updatedAtIso == this.updatedAtIso &&
-          other.deletedAtIso == this.deletedAtIso &&
-          other.createdAtEpoch == this.createdAtEpoch &&
-          other.lastModifiedEpoch == this.lastModifiedEpoch &&
-          other.version == this.version &&
-          other.origin == this.origin &&
-          other.vectorClock == this.vectorClock &&
-          other.deviceId == this.deviceId &&
-          other.syncTimestamp == this.syncTimestamp &&
-          other.idempotencyKey == this.idempotencyKey &&
-          other.id == this.id &&
-          other.deviceName == this.deviceName &&
-          other.deviceModel == this.deviceModel &&
-          other.deviceType == this.deviceType &&
-          other.osVersion == this.osVersion &&
-          other.platform == this.platform &&
-          other.appVersion == this.appVersion &&
-          other.fcmToken == this.fcmToken &&
-          other.status == this.status &&
-          other.isActive == this.isActive &&
-          other.lastSeen == this.lastSeen &&
-          other.lastActive == this.lastActive);
-}
-
-class DevicesCompanion extends UpdateCompanion<DeviceRow> {
-  final Value<String> localUuid;
-  final Value<int?> serverId;
-  final Value<int> createdAt;
-  final Value<int> updatedAt;
-  final Value<int?> deletedAt;
-  final Value<int> lastModified;
-  final Value<String?> createdAtIso;
-  final Value<String?> updatedAtIso;
-  final Value<String?> deletedAtIso;
-  final Value<int> createdAtEpoch;
-  final Value<int> lastModifiedEpoch;
-  final Value<int> version;
-  final Value<String> origin;
-  final Value<String> vectorClock;
-  final Value<String> deviceId;
-  final Value<int> syncTimestamp;
-  final Value<String?> idempotencyKey;
-  final Value<int> id;
-  final Value<String> deviceName;
-  final Value<String?> deviceModel;
-  final Value<String?> deviceType;
-  final Value<String?> osVersion;
-  final Value<String?> platform;
-  final Value<String?> appVersion;
-  final Value<String?> fcmToken;
-  final Value<String> status;
-  final Value<bool> isActive;
-  final Value<String?> lastSeen;
-  final Value<int?> lastActive;
-  const DevicesCompanion({
-    this.localUuid = const Value.absent(),
-    this.serverId = const Value.absent(),
-    this.createdAt = const Value.absent(),
-    this.updatedAt = const Value.absent(),
-    this.deletedAt = const Value.absent(),
-    this.lastModified = const Value.absent(),
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    this.deviceId = const Value.absent(),
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    this.deviceName = const Value.absent(),
-    this.deviceModel = const Value.absent(),
-    this.deviceType = const Value.absent(),
-    this.osVersion = const Value.absent(),
-    this.platform = const Value.absent(),
-    this.appVersion = const Value.absent(),
-    this.fcmToken = const Value.absent(),
-    this.status = const Value.absent(),
-    this.isActive = const Value.absent(),
-    this.lastSeen = const Value.absent(),
-    this.lastActive = const Value.absent(),
-  });
-  DevicesCompanion.insert({
-    required String localUuid,
-    this.serverId = const Value.absent(),
-    required int createdAt,
-    required int updatedAt,
-    this.deletedAt = const Value.absent(),
-    required int lastModified,
-    this.createdAtIso = const Value.absent(),
-    this.updatedAtIso = const Value.absent(),
-    this.deletedAtIso = const Value.absent(),
-    this.createdAtEpoch = const Value.absent(),
-    this.lastModifiedEpoch = const Value.absent(),
-    this.version = const Value.absent(),
-    this.origin = const Value.absent(),
-    this.vectorClock = const Value.absent(),
-    required String deviceId,
-    this.syncTimestamp = const Value.absent(),
-    this.idempotencyKey = const Value.absent(),
-    this.id = const Value.absent(),
-    this.deviceName = const Value.absent(),
-    this.deviceModel = const Value.absent(),
-    this.deviceType = const Value.absent(),
-    this.osVersion = const Value.absent(),
-    this.platform = const Value.absent(),
-    this.appVersion = const Value.absent(),
-    this.fcmToken = const Value.absent(),
-    this.status = const Value.absent(),
-    this.isActive = const Value.absent(),
-    this.lastSeen = const Value.absent(),
-    this.lastActive = const Value.absent(),
-  }) : localUuid = Value(localUuid),
-       createdAt = Value(createdAt),
-       updatedAt = Value(updatedAt),
-       lastModified = Value(lastModified),
-       deviceId = Value(deviceId);
-  static Insertable<DeviceRow> custom({
-    Expression<String>? localUuid,
-    Expression<int>? serverId,
-    Expression<int>? createdAt,
-    Expression<int>? updatedAt,
-    Expression<int>? deletedAt,
-    Expression<int>? lastModified,
-    Expression<String>? createdAtIso,
-    Expression<String>? updatedAtIso,
-    Expression<String>? deletedAtIso,
-    Expression<int>? createdAtEpoch,
-    Expression<int>? lastModifiedEpoch,
-    Expression<int>? version,
-    Expression<String>? origin,
-    Expression<String>? vectorClock,
-    Expression<String>? deviceId,
-    Expression<int>? syncTimestamp,
-    Expression<String>? idempotencyKey,
-    Expression<int>? id,
-    Expression<String>? deviceName,
-    Expression<String>? deviceModel,
-    Expression<String>? deviceType,
-    Expression<String>? osVersion,
-    Expression<String>? platform,
-    Expression<String>? appVersion,
-    Expression<String>? fcmToken,
-    Expression<String>? status,
-    Expression<bool>? isActive,
-    Expression<String>? lastSeen,
-    Expression<int>? lastActive,
-  }) {
-    return RawValuesInsertable({
-      if (localUuid != null) 'local_uuid': localUuid,
-      if (serverId != null) 'server_id': serverId,
-      if (createdAt != null) 'created_at': createdAt,
-      if (updatedAt != null) 'updated_at': updatedAt,
-      if (deletedAt != null) 'deleted_at': deletedAt,
-      if (lastModified != null) 'last_modified': lastModified,
-      if (createdAtIso != null) 'created_at_iso': createdAtIso,
-      if (updatedAtIso != null) 'updated_at_iso': updatedAtIso,
-      if (deletedAtIso != null) 'deleted_at_iso': deletedAtIso,
-      if (createdAtEpoch != null) 'created_at_epoch': createdAtEpoch,
-      if (lastModifiedEpoch != null) 'last_modified_epoch': lastModifiedEpoch,
-      if (version != null) 'version': version,
-      if (origin != null) 'origin': origin,
-      if (vectorClock != null) 'vector_clock': vectorClock,
-      if (deviceId != null) 'device_id': deviceId,
-      if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
-      if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
-      if (id != null) 'id': id,
-      if (deviceName != null) 'device_name': deviceName,
-      if (deviceModel != null) 'device_model': deviceModel,
-      if (deviceType != null) 'device_type': deviceType,
-      if (osVersion != null) 'os_version': osVersion,
-      if (platform != null) 'platform': platform,
-      if (appVersion != null) 'app_version': appVersion,
-      if (fcmToken != null) 'fcm_token': fcmToken,
-      if (status != null) 'status': status,
-      if (isActive != null) 'is_active': isActive,
-      if (lastSeen != null) 'last_seen': lastSeen,
-      if (lastActive != null) 'last_active': lastActive,
-    });
-  }
-
-  DevicesCompanion copyWith({
-    Value<String>? localUuid,
-    Value<int?>? serverId,
-    Value<int>? createdAt,
-    Value<int>? updatedAt,
-    Value<int?>? deletedAt,
-    Value<int>? lastModified,
-    Value<String?>? createdAtIso,
-    Value<String?>? updatedAtIso,
-    Value<String?>? deletedAtIso,
-    Value<int>? createdAtEpoch,
-    Value<int>? lastModifiedEpoch,
-    Value<int>? version,
-    Value<String>? origin,
-    Value<String>? vectorClock,
-    Value<String>? deviceId,
-    Value<int>? syncTimestamp,
-    Value<String?>? idempotencyKey,
-    Value<int>? id,
-    Value<String>? deviceName,
-    Value<String?>? deviceModel,
-    Value<String?>? deviceType,
-    Value<String?>? osVersion,
-    Value<String?>? platform,
-    Value<String?>? appVersion,
-    Value<String?>? fcmToken,
-    Value<String>? status,
-    Value<bool>? isActive,
-    Value<String?>? lastSeen,
-    Value<int?>? lastActive,
-  }) {
-    return DevicesCompanion(
-      localUuid: localUuid ?? this.localUuid,
-      serverId: serverId ?? this.serverId,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-      deletedAt: deletedAt ?? this.deletedAt,
-      lastModified: lastModified ?? this.lastModified,
-      createdAtIso: createdAtIso ?? this.createdAtIso,
-      updatedAtIso: updatedAtIso ?? this.updatedAtIso,
-      deletedAtIso: deletedAtIso ?? this.deletedAtIso,
-      createdAtEpoch: createdAtEpoch ?? this.createdAtEpoch,
-      lastModifiedEpoch: lastModifiedEpoch ?? this.lastModifiedEpoch,
-      version: version ?? this.version,
-      origin: origin ?? this.origin,
-      vectorClock: vectorClock ?? this.vectorClock,
-      deviceId: deviceId ?? this.deviceId,
-      syncTimestamp: syncTimestamp ?? this.syncTimestamp,
-      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
-      id: id ?? this.id,
-      deviceName: deviceName ?? this.deviceName,
-      deviceModel: deviceModel ?? this.deviceModel,
-      deviceType: deviceType ?? this.deviceType,
-      osVersion: osVersion ?? this.osVersion,
-      platform: platform ?? this.platform,
-      appVersion: appVersion ?? this.appVersion,
-      fcmToken: fcmToken ?? this.fcmToken,
-      status: status ?? this.status,
-      isActive: isActive ?? this.isActive,
-      lastSeen: lastSeen ?? this.lastSeen,
-      lastActive: lastActive ?? this.lastActive,
-    );
-  }
-
-  @override
-  Map<String, Expression> toColumns(bool nullToAbsent) {
-    final map = <String, Expression>{};
-    if (localUuid.present) {
-      map['local_uuid'] = Variable<String>(localUuid.value);
-    }
-    if (serverId.present) {
-      map['server_id'] = Variable<int>(serverId.value);
-    }
-    if (createdAt.present) {
-      map['created_at'] = Variable<int>(createdAt.value);
-    }
-    if (updatedAt.present) {
-      map['updated_at'] = Variable<int>(updatedAt.value);
-    }
-    if (deletedAt.present) {
-      map['deleted_at'] = Variable<int>(deletedAt.value);
-    }
-    if (lastModified.present) {
-      map['last_modified'] = Variable<int>(lastModified.value);
-    }
-    if (createdAtIso.present) {
-      map['created_at_iso'] = Variable<String>(createdAtIso.value);
-    }
-    if (updatedAtIso.present) {
-      map['updated_at_iso'] = Variable<String>(updatedAtIso.value);
-    }
-    if (deletedAtIso.present) {
-      map['deleted_at_iso'] = Variable<String>(deletedAtIso.value);
-    }
-    if (createdAtEpoch.present) {
-      map['created_at_epoch'] = Variable<int>(createdAtEpoch.value);
-    }
-    if (lastModifiedEpoch.present) {
-      map['last_modified_epoch'] = Variable<int>(lastModifiedEpoch.value);
-    }
-    if (version.present) {
-      map['version'] = Variable<int>(version.value);
-    }
-    if (origin.present) {
-      map['origin'] = Variable<String>(origin.value);
-    }
-    if (vectorClock.present) {
-      map['vector_clock'] = Variable<String>(vectorClock.value);
-    }
-    if (deviceId.present) {
-      map['device_id'] = Variable<String>(deviceId.value);
-    }
-    if (syncTimestamp.present) {
-      map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
-    }
-    if (idempotencyKey.present) {
-      map['idempotency_key'] = Variable<String>(idempotencyKey.value);
-    }
-    if (id.present) {
-      map['id'] = Variable<int>(id.value);
-    }
-    if (deviceName.present) {
-      map['device_name'] = Variable<String>(deviceName.value);
-    }
-    if (deviceModel.present) {
-      map['device_model'] = Variable<String>(deviceModel.value);
-    }
-    if (deviceType.present) {
-      map['device_type'] = Variable<String>(deviceType.value);
-    }
-    if (osVersion.present) {
-      map['os_version'] = Variable<String>(osVersion.value);
-    }
-    if (platform.present) {
-      map['platform'] = Variable<String>(platform.value);
-    }
-    if (appVersion.present) {
-      map['app_version'] = Variable<String>(appVersion.value);
-    }
-    if (fcmToken.present) {
-      map['fcm_token'] = Variable<String>(fcmToken.value);
-    }
-    if (status.present) {
-      map['status'] = Variable<String>(status.value);
-    }
-    if (isActive.present) {
-      map['is_active'] = Variable<bool>(isActive.value);
-    }
-    if (lastSeen.present) {
-      map['last_seen'] = Variable<String>(lastSeen.value);
-    }
-    if (lastActive.present) {
-      map['last_active'] = Variable<int>(lastActive.value);
-    }
-    return map;
-  }
-
-  @override
-  String toString() {
-    return (StringBuffer('DevicesCompanion(')
-          ..write('localUuid: $localUuid, ')
-          ..write('serverId: $serverId, ')
-          ..write('createdAt: $createdAt, ')
-          ..write('updatedAt: $updatedAt, ')
-          ..write('deletedAt: $deletedAt, ')
-          ..write('lastModified: $lastModified, ')
-          ..write('createdAtIso: $createdAtIso, ')
-          ..write('updatedAtIso: $updatedAtIso, ')
-          ..write('deletedAtIso: $deletedAtIso, ')
-          ..write('createdAtEpoch: $createdAtEpoch, ')
-          ..write('lastModifiedEpoch: $lastModifiedEpoch, ')
-          ..write('version: $version, ')
-          ..write('origin: $origin, ')
-          ..write('vectorClock: $vectorClock, ')
-          ..write('deviceId: $deviceId, ')
-          ..write('syncTimestamp: $syncTimestamp, ')
-          ..write('idempotencyKey: $idempotencyKey, ')
-          ..write('id: $id, ')
-          ..write('deviceName: $deviceName, ')
-          ..write('deviceModel: $deviceModel, ')
-          ..write('deviceType: $deviceType, ')
-          ..write('osVersion: $osVersion, ')
-          ..write('platform: $platform, ')
-          ..write('appVersion: $appVersion, ')
-          ..write('fcmToken: $fcmToken, ')
-          ..write('status: $status, ')
-          ..write('isActive: $isActive, ')
-          ..write('lastSeen: $lastSeen, ')
-          ..write('lastActive: $lastActive')
-          ..write(')'))
-        .toString();
-  }
-}
-
 class $AncestorCacheTable extends AncestorCache
     with TableInfo<$AncestorCacheTable, AncestorCacheData> {
   @override
@@ -50081,28 +45804,30 @@ class $PendingLinksTable extends PendingLinks
 class PendingLinkRow extends DataClass implements Insertable<PendingLinkRow> {
   final int id;
 
-  /// الجدول/الجدول السحابي الذي ينتمي إليه السجل غير المحلول
+  /// الجدول/الكولكشن الذي ينتمي إليه السجل غير المحلول
   /// (expenses | salary_withdrawals | salary_cycles | salary_payments |
   /// salary_carry_over_logs)
   final String entity;
 
-  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة
+  /// localUuid للسجل نفسه — الهوية الثابتة عبر الأجهزة (§1.1)
   final String localUuid;
 
   /// نوع الأب الغائب (employees | expenses)
   final String parentEntity;
 
   /// UUID الأب المنتظر (employeeUuid / expenseUuid) — nullable لأن سبب
-  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب.
+  /// التعذر قد يكون غياب الهوية نفسها وليس غياب صف الأب (§7.4-4).
   final String? parentUuid;
 
-  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب
+  /// الـ payload الكامل كما ورد (JSON) — يُطبّق محلياً عند وصول الأب،
+  /// مع حل الأرقام المحلية عبر LocalLinkResolver فقط (§5.1)
   final String payloadJson;
 
-  /// سبب التعذر — يُعرض في تقرير pending links
+  /// سبب التعذر — يُعرض في تقرير pending links (§11)
   final String reason;
 
-  /// عدد محاولات الحل وآخر محاولة
+  /// عدد محاولات الحل وآخر محاولة — لتقرير «pending links وعدد محاولاتها
+  /// وأسبابها» (§11)
   final int attempts;
   final int? lastAttemptAt;
 
@@ -50519,7 +46244,7 @@ class PendingLinksCompanion extends UpdateCompanion<PendingLinkRow> {
 }
 
 class $OrphanQuarantineTable extends OrphanQuarantine
-    with TableInfo<$OrphanQuarantineTable, OrphanQuarantineData> {
+    with TableInfo<$OrphanQuarantineTable, OrphanQuarantineRow> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
@@ -50604,7 +46329,7 @@ class $OrphanQuarantineTable extends OrphanQuarantine
   static const String $name = 'orphan_quarantine';
   @override
   VerificationContext validateIntegrity(
-    Insertable<OrphanQuarantineData> instance, {
+    Insertable<OrphanQuarantineRow> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -50666,9 +46391,9 @@ class $OrphanQuarantineTable extends OrphanQuarantine
     {entity, localUuid},
   ];
   @override
-  OrphanQuarantineData map(Map<String, dynamic> data, {String? tablePrefix}) {
+  OrphanQuarantineRow map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return OrphanQuarantineData(
+    return OrphanQuarantineRow(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}id'],
@@ -50702,8 +46427,8 @@ class $OrphanQuarantineTable extends OrphanQuarantine
   }
 }
 
-class OrphanQuarantineData extends DataClass
-    implements Insertable<OrphanQuarantineData> {
+class OrphanQuarantineRow extends DataClass
+    implements Insertable<OrphanQuarantineRow> {
   final int id;
 
   /// الكولكشن الأصلي للسجل المحجور
@@ -50718,7 +46443,7 @@ class OrphanQuarantineData extends DataClass
   /// سبب الحجر (بلا employee_uuid، مرجع أب غير موجود بلا بديل موثوق...)
   final String reason;
   final int quarantinedAt;
-  const OrphanQuarantineData({
+  const OrphanQuarantineRow({
     required this.id,
     required this.entity,
     this.localUuid,
@@ -50753,12 +46478,12 @@ class OrphanQuarantineData extends DataClass
     );
   }
 
-  factory OrphanQuarantineData.fromJson(
+  factory OrphanQuarantineRow.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return OrphanQuarantineData(
+    return OrphanQuarantineRow(
       id: serializer.fromJson<int>(json['id']),
       entity: serializer.fromJson<String>(json['entity']),
       localUuid: serializer.fromJson<String?>(json['localUuid']),
@@ -50780,14 +46505,14 @@ class OrphanQuarantineData extends DataClass
     };
   }
 
-  OrphanQuarantineData copyWith({
+  OrphanQuarantineRow copyWith({
     int? id,
     String? entity,
     Value<String?> localUuid = const Value.absent(),
     String? payloadJson,
     String? reason,
     int? quarantinedAt,
-  }) => OrphanQuarantineData(
+  }) => OrphanQuarantineRow(
     id: id ?? this.id,
     entity: entity ?? this.entity,
     localUuid: localUuid.present ? localUuid.value : this.localUuid,
@@ -50795,8 +46520,8 @@ class OrphanQuarantineData extends DataClass
     reason: reason ?? this.reason,
     quarantinedAt: quarantinedAt ?? this.quarantinedAt,
   );
-  OrphanQuarantineData copyWithCompanion(OrphanQuarantineCompanion data) {
-    return OrphanQuarantineData(
+  OrphanQuarantineRow copyWithCompanion(OrphanQuarantineCompanion data) {
+    return OrphanQuarantineRow(
       id: data.id.present ? data.id.value : this.id,
       entity: data.entity.present ? data.entity.value : this.entity,
       localUuid: data.localUuid.present ? data.localUuid.value : this.localUuid,
@@ -50812,7 +46537,7 @@ class OrphanQuarantineData extends DataClass
 
   @override
   String toString() {
-    return (StringBuffer('OrphanQuarantineData(')
+    return (StringBuffer('OrphanQuarantineRow(')
           ..write('id: $id, ')
           ..write('entity: $entity, ')
           ..write('localUuid: $localUuid, ')
@@ -50829,7 +46554,7 @@ class OrphanQuarantineData extends DataClass
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is OrphanQuarantineData &&
+      (other is OrphanQuarantineRow &&
           other.id == this.id &&
           other.entity == this.entity &&
           other.localUuid == this.localUuid &&
@@ -50838,7 +46563,7 @@ class OrphanQuarantineData extends DataClass
           other.quarantinedAt == this.quarantinedAt);
 }
 
-class OrphanQuarantineCompanion extends UpdateCompanion<OrphanQuarantineData> {
+class OrphanQuarantineCompanion extends UpdateCompanion<OrphanQuarantineRow> {
   final Value<int> id;
   final Value<String> entity;
   final Value<String?> localUuid;
@@ -50864,7 +46589,7 @@ class OrphanQuarantineCompanion extends UpdateCompanion<OrphanQuarantineData> {
        payloadJson = Value(payloadJson),
        reason = Value(reason),
        quarantinedAt = Value(quarantinedAt);
-  static Insertable<OrphanQuarantineData> custom({
+  static Insertable<OrphanQuarantineRow> custom({
     Expression<int>? id,
     Expression<String>? entity,
     Expression<String>? localUuid,
@@ -50945,12 +46670,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $BookingsTable bookings = $BookingsTable(this);
   late final $BookingNotesTable bookingNotes = $BookingNotesTable(this);
   late final $ShiftNotesTable shiftNotes = $ShiftNotesTable(this);
-  late final $BlacklistEntriesTable blacklistEntries = $BlacklistEntriesTable(
-    this,
-  );
-  late final $CustomListItemsTable customListItems = $CustomListItemsTable(
-    this,
-  );
+  late final $BlacklistTable blacklist = $BlacklistTable(this);
   late final $EmployeesTable employees = $EmployeesTable(this);
   late final $ExpensesTable expenses = $ExpensesTable(this);
   late final $CashTransactionsTable cashTransactions = $CashTransactionsTable(
@@ -50987,13 +46707,15 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $InventoryItemsTable inventoryItems = $InventoryItemsTable(this);
   late final $InventoryTransactionsTable inventoryTransactions =
       $InventoryTransactionsTable(this);
-  late final $AppUsersTable appUsers = $AppUsersTable(this);
-  late final $DevicesTable devices = $DevicesTable(this);
   late final $AncestorCacheTable ancestorCache = $AncestorCacheTable(this);
   late final $SyncRemoteMetaTable syncRemoteMeta = $SyncRemoteMetaTable(this);
   late final $PendingLinksTable pendingLinks = $PendingLinksTable(this);
   late final $OrphanQuarantineTable orphanQuarantine = $OrphanQuarantineTable(
     this,
+  );
+  late final Index uxSalaryWithdrawalsExpenseUuidActive = Index(
+    'ux_salary_withdrawals_expense_uuid_active',
+    'CREATE UNIQUE INDEX ux_salary_withdrawals_expense_uuid_active ON salary_withdrawals (expense_uuid) WHERE expense_uuid IS NOT NULL AND TRIM(expense_uuid) != \'\' AND deleted_at IS NULL',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -51004,8 +46726,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     bookings,
     bookingNotes,
     shiftNotes,
-    blacklistEntries,
-    customListItems,
+    blacklist,
     employees,
     expenses,
     cashTransactions,
@@ -51033,12 +46754,11 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     salaryCarryOverLogs,
     inventoryItems,
     inventoryTransactions,
-    appUsers,
-    devices,
     ancestorCache,
     syncRemoteMeta,
     pendingLinks,
     orphanQuarantine,
+    uxSalaryWithdrawalsExpenseUuidActive,
   ];
 }
 
@@ -51111,10 +46831,7 @@ final class $$RoomsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.bookings,
-    aliasName: $_aliasNameGenerator(
-      db.rooms.roomNumber,
-      db.bookings.roomNumber,
-    ),
+    aliasName: 'rooms__room_number__bookings__room_number',
   );
 
   $$BookingsTableProcessedTableManager get bookingsRefs {
@@ -51894,9 +47611,8 @@ final class $$BookingsTableReferences
     extends BaseReferences<_$AppDatabase, $BookingsTable, Booking> {
   $$BookingsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
-  static $RoomsTable _roomNumberTable(_$AppDatabase db) => db.rooms.createAlias(
-    $_aliasNameGenerator(db.bookings.roomNumber, db.rooms.roomNumber),
-  );
+  static $RoomsTable _roomNumberTable(_$AppDatabase db) =>
+      db.rooms.createAlias('bookings__room_number__rooms__room_number');
 
   $$RoomsTableProcessedTableManager get roomNumber {
     final $_column = $_itemColumn<String>('room_number')!;
@@ -51915,7 +47631,7 @@ final class $$BookingsTableReferences
   static MultiTypedResultKey<$BookingNotesTable, List<BookingNote>>
   _bookingNotesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.bookingNotes,
-    aliasName: $_aliasNameGenerator(db.bookings.id, db.bookingNotes.bookingId),
+    aliasName: 'bookings__id__booking_notes__booking_id',
   );
 
   $$BookingNotesTableProcessedTableManager get bookingNotesRefs {
@@ -51934,7 +47650,7 @@ final class $$BookingsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.payments,
-    aliasName: $_aliasNameGenerator(db.bookings.id, db.payments.bookingLocalId),
+    aliasName: 'bookings__id__payments__booking_local_id',
   );
 
   $$PaymentsTableProcessedTableManager get paymentsRefs {
@@ -51953,7 +47669,7 @@ final class $$BookingsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.debts,
-    aliasName: $_aliasNameGenerator(db.bookings.id, db.debts.bookingLocalId),
+    aliasName: 'bookings__id__debts__booking_local_id',
   );
 
   $$DebtsTableProcessedTableManager get debtsRefs {
@@ -51971,10 +47687,7 @@ final class $$BookingsTableReferences
   static MultiTypedResultKey<$BookingNightsTable, List<BookingNight>>
   _bookingNightsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.bookingNights,
-    aliasName: $_aliasNameGenerator(
-      db.bookings.id,
-      db.bookingNights.bookingLocalId,
-    ),
+    aliasName: 'bookings__id__booking_nights__booking_local_id',
   );
 
   $$BookingNightsTableProcessedTableManager get bookingNightsRefs {
@@ -51993,14 +47706,13 @@ final class $$BookingsTableReferences
     $BookingPriceAdjustmentsTable,
     List<BookingPriceAdjustment>
   >
-  _bookingPriceAdjustmentsByUuidTable(_$AppDatabase db) =>
-      MultiTypedResultKey.fromTable(
-        db.bookingPriceAdjustments,
-        aliasName: $_aliasNameGenerator(
-          db.bookings.localUuid,
-          db.bookingPriceAdjustments.bookingLocalUuid,
-        ),
-      );
+  _bookingPriceAdjustmentsByUuidTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.bookingPriceAdjustments,
+    aliasName:
+        'bookings__local_uuid__booking_price_adjustments__booking_local_uuid',
+  );
 
   $$BookingPriceAdjustmentsTableProcessedTableManager
   get bookingPriceAdjustmentsByUuid {
@@ -52029,10 +47741,7 @@ final class $$BookingsTableReferences
   _bookingPriceAdjustmentsByIdTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.bookingPriceAdjustments,
-        aliasName: $_aliasNameGenerator(
-          db.bookings.id,
-          db.bookingPriceAdjustments.bookingLocalId,
-        ),
+        aliasName: 'bookings__id__booking_price_adjustments__booking_local_id',
       );
 
   $$BookingPriceAdjustmentsTableProcessedTableManager
@@ -53720,9 +49429,7 @@ final class $$BookingNotesTableReferences
   $$BookingNotesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $BookingsTable _bookingIdTable(_$AppDatabase db) =>
-      db.bookings.createAlias(
-        $_aliasNameGenerator(db.bookingNotes.bookingId, db.bookings.id),
-      );
+      db.bookings.createAlias('booking_notes__booking_id__bookings__id');
 
   $$BookingsTableProcessedTableManager get bookingId {
     final $_column = $_itemColumn<int>('booking_id')!;
@@ -54926,8 +50633,8 @@ typedef $$ShiftNotesTableProcessedTableManager =
       ShiftNote,
       PrefetchHooks Function()
     >;
-typedef $$BlacklistEntriesTableCreateCompanionBuilder =
-    BlacklistEntriesCompanion Function({
+typedef $$BlacklistTableCreateCompanionBuilder =
+    BlacklistCompanion Function({
       required String localUuid,
       Value<int?> serverId,
       required int createdAt,
@@ -54955,8 +50662,8 @@ typedef $$BlacklistEntriesTableCreateCompanionBuilder =
       Value<String> reportedBy,
       Value<bool> active,
     });
-typedef $$BlacklistEntriesTableUpdateCompanionBuilder =
-    BlacklistEntriesCompanion Function({
+typedef $$BlacklistTableUpdateCompanionBuilder =
+    BlacklistCompanion Function({
       Value<String> localUuid,
       Value<int?> serverId,
       Value<int> createdAt,
@@ -54985,9 +50692,9 @@ typedef $$BlacklistEntriesTableUpdateCompanionBuilder =
       Value<bool> active,
     });
 
-class $$BlacklistEntriesTableFilterComposer
-    extends Composer<_$AppDatabase, $BlacklistEntriesTable> {
-  $$BlacklistEntriesTableFilterComposer({
+class $$BlacklistTableFilterComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableFilterComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -55125,9 +50832,9 @@ class $$BlacklistEntriesTableFilterComposer
   );
 }
 
-class $$BlacklistEntriesTableOrderingComposer
-    extends Composer<_$AppDatabase, $BlacklistEntriesTable> {
-  $$BlacklistEntriesTableOrderingComposer({
+class $$BlacklistTableOrderingComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableOrderingComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -55265,9 +50972,9 @@ class $$BlacklistEntriesTableOrderingComposer
   );
 }
 
-class $$BlacklistEntriesTableAnnotationComposer
-    extends Composer<_$AppDatabase, $BlacklistEntriesTable> {
-  $$BlacklistEntriesTableAnnotationComposer({
+class $$BlacklistTableAnnotationComposer
+    extends Composer<_$AppDatabase, $BlacklistTable> {
+  $$BlacklistTableAnnotationComposer({
     required super.$db,
     required super.$table,
     super.joinBuilder,
@@ -55377,41 +51084,35 @@ class $$BlacklistEntriesTableAnnotationComposer
       $composableBuilder(column: $table.active, builder: (column) => column);
 }
 
-class $$BlacklistEntriesTableTableManager
+class $$BlacklistTableTableManager
     extends
         RootTableManager<
           _$AppDatabase,
-          $BlacklistEntriesTable,
-          BlacklistEntryRow,
-          $$BlacklistEntriesTableFilterComposer,
-          $$BlacklistEntriesTableOrderingComposer,
-          $$BlacklistEntriesTableAnnotationComposer,
-          $$BlacklistEntriesTableCreateCompanionBuilder,
-          $$BlacklistEntriesTableUpdateCompanionBuilder,
+          $BlacklistTable,
+          BlacklistData,
+          $$BlacklistTableFilterComposer,
+          $$BlacklistTableOrderingComposer,
+          $$BlacklistTableAnnotationComposer,
+          $$BlacklistTableCreateCompanionBuilder,
+          $$BlacklistTableUpdateCompanionBuilder,
           (
-            BlacklistEntryRow,
-            BaseReferences<
-              _$AppDatabase,
-              $BlacklistEntriesTable,
-              BlacklistEntryRow
-            >,
+            BlacklistData,
+            BaseReferences<_$AppDatabase, $BlacklistTable, BlacklistData>,
           ),
-          BlacklistEntryRow,
+          BlacklistData,
           PrefetchHooks Function()
         > {
-  $$BlacklistEntriesTableTableManager(
-    _$AppDatabase db,
-    $BlacklistEntriesTable table,
-  ) : super(
+  $$BlacklistTableTableManager(_$AppDatabase db, $BlacklistTable table)
+    : super(
         TableManagerState(
           db: db,
           table: table,
           createFilteringComposer: () =>
-              $$BlacklistEntriesTableFilterComposer($db: db, $table: table),
+              $$BlacklistTableFilterComposer($db: db, $table: table),
           createOrderingComposer: () =>
-              $$BlacklistEntriesTableOrderingComposer($db: db, $table: table),
+              $$BlacklistTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
-              $$BlacklistEntriesTableAnnotationComposer($db: db, $table: table),
+              $$BlacklistTableAnnotationComposer($db: db, $table: table),
           updateCompanionCallback:
               ({
                 Value<String> localUuid = const Value.absent(),
@@ -55440,7 +51141,7 @@ class $$BlacklistEntriesTableTableManager
                 Value<String?> notes = const Value.absent(),
                 Value<String> reportedBy = const Value.absent(),
                 Value<bool> active = const Value.absent(),
-              }) => BlacklistEntriesCompanion(
+              }) => BlacklistCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
                 createdAt: createdAt,
@@ -55496,7 +51197,7 @@ class $$BlacklistEntriesTableTableManager
                 Value<String?> notes = const Value.absent(),
                 Value<String> reportedBy = const Value.absent(),
                 Value<bool> active = const Value.absent(),
-              }) => BlacklistEntriesCompanion.insert(
+              }) => BlacklistCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
                 createdAt: createdAt,
@@ -55532,585 +51233,21 @@ class $$BlacklistEntriesTableTableManager
       );
 }
 
-typedef $$BlacklistEntriesTableProcessedTableManager =
+typedef $$BlacklistTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
-      $BlacklistEntriesTable,
-      BlacklistEntryRow,
-      $$BlacklistEntriesTableFilterComposer,
-      $$BlacklistEntriesTableOrderingComposer,
-      $$BlacklistEntriesTableAnnotationComposer,
-      $$BlacklistEntriesTableCreateCompanionBuilder,
-      $$BlacklistEntriesTableUpdateCompanionBuilder,
+      $BlacklistTable,
+      BlacklistData,
+      $$BlacklistTableFilterComposer,
+      $$BlacklistTableOrderingComposer,
+      $$BlacklistTableAnnotationComposer,
+      $$BlacklistTableCreateCompanionBuilder,
+      $$BlacklistTableUpdateCompanionBuilder,
       (
-        BlacklistEntryRow,
-        BaseReferences<
-          _$AppDatabase,
-          $BlacklistEntriesTable,
-          BlacklistEntryRow
-        >,
+        BlacklistData,
+        BaseReferences<_$AppDatabase, $BlacklistTable, BlacklistData>,
       ),
-      BlacklistEntryRow,
-      PrefetchHooks Function()
-    >;
-typedef $$CustomListItemsTableCreateCompanionBuilder =
-    CustomListItemsCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String listKey,
-      required String name,
-      Value<int> sortOrder,
-      Value<bool> isActive,
-      Value<bool> isSystem,
-    });
-typedef $$CustomListItemsTableUpdateCompanionBuilder =
-    CustomListItemsCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> listKey,
-      Value<String> name,
-      Value<int> sortOrder,
-      Value<bool> isActive,
-      Value<bool> isSystem,
-    });
-
-class $$CustomListItemsTableFilterComposer
-    extends Composer<_$AppDatabase, $CustomListItemsTable> {
-  $$CustomListItemsTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get listKey => $composableBuilder(
-    column: $table.listKey,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get name => $composableBuilder(
-    column: $table.name,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get sortOrder => $composableBuilder(
-    column: $table.sortOrder,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isActive => $composableBuilder(
-    column: $table.isActive,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isSystem => $composableBuilder(
-    column: $table.isSystem,
-    builder: (column) => ColumnFilters(column),
-  );
-}
-
-class $$CustomListItemsTableOrderingComposer
-    extends Composer<_$AppDatabase, $CustomListItemsTable> {
-  $$CustomListItemsTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get listKey => $composableBuilder(
-    column: $table.listKey,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get name => $composableBuilder(
-    column: $table.name,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get sortOrder => $composableBuilder(
-    column: $table.sortOrder,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isActive => $composableBuilder(
-    column: $table.isActive,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isSystem => $composableBuilder(
-    column: $table.isSystem,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $$CustomListItemsTableAnnotationComposer
-    extends Composer<_$AppDatabase, $CustomListItemsTable> {
-  $$CustomListItemsTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get localUuid =>
-      $composableBuilder(column: $table.localUuid, builder: (column) => column);
-
-  GeneratedColumn<int> get serverId =>
-      $composableBuilder(column: $table.serverId, builder: (column) => column);
-
-  GeneratedColumn<int> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<int> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get deletedAt =>
-      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get version =>
-      $composableBuilder(column: $table.version, builder: (column) => column);
-
-  GeneratedColumn<String> get origin =>
-      $composableBuilder(column: $table.origin, builder: (column) => column);
-
-  GeneratedColumn<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deviceId =>
-      $composableBuilder(column: $table.deviceId, builder: (column) => column);
-
-  GeneratedColumn<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get listKey =>
-      $composableBuilder(column: $table.listKey, builder: (column) => column);
-
-  GeneratedColumn<String> get name =>
-      $composableBuilder(column: $table.name, builder: (column) => column);
-
-  GeneratedColumn<int> get sortOrder =>
-      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
-
-  GeneratedColumn<bool> get isActive =>
-      $composableBuilder(column: $table.isActive, builder: (column) => column);
-
-  GeneratedColumn<bool> get isSystem =>
-      $composableBuilder(column: $table.isSystem, builder: (column) => column);
-}
-
-class $$CustomListItemsTableTableManager
-    extends
-        RootTableManager<
-          _$AppDatabase,
-          $CustomListItemsTable,
-          CustomListItem,
-          $$CustomListItemsTableFilterComposer,
-          $$CustomListItemsTableOrderingComposer,
-          $$CustomListItemsTableAnnotationComposer,
-          $$CustomListItemsTableCreateCompanionBuilder,
-          $$CustomListItemsTableUpdateCompanionBuilder,
-          (
-            CustomListItem,
-            BaseReferences<
-              _$AppDatabase,
-              $CustomListItemsTable,
-              CustomListItem
-            >,
-          ),
-          CustomListItem,
-          PrefetchHooks Function()
-        > {
-  $$CustomListItemsTableTableManager(
-    _$AppDatabase db,
-    $CustomListItemsTable table,
-  ) : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$CustomListItemsTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$CustomListItemsTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$CustomListItemsTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> localUuid = const Value.absent(),
-                Value<int?> serverId = const Value.absent(),
-                Value<int> createdAt = const Value.absent(),
-                Value<int> updatedAt = const Value.absent(),
-                Value<int?> deletedAt = const Value.absent(),
-                Value<int> lastModified = const Value.absent(),
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                Value<String> deviceId = const Value.absent(),
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                Value<String> listKey = const Value.absent(),
-                Value<String> name = const Value.absent(),
-                Value<int> sortOrder = const Value.absent(),
-                Value<bool> isActive = const Value.absent(),
-                Value<bool> isSystem = const Value.absent(),
-              }) => CustomListItemsCompanion(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                listKey: listKey,
-                name: name,
-                sortOrder: sortOrder,
-                isActive: isActive,
-                isSystem: isSystem,
-              ),
-          createCompanionCallback:
-              ({
-                required String localUuid,
-                Value<int?> serverId = const Value.absent(),
-                required int createdAt,
-                required int updatedAt,
-                Value<int?> deletedAt = const Value.absent(),
-                required int lastModified,
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                Value<String> deviceId = const Value.absent(),
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                required String listKey,
-                required String name,
-                Value<int> sortOrder = const Value.absent(),
-                Value<bool> isActive = const Value.absent(),
-                Value<bool> isSystem = const Value.absent(),
-              }) => CustomListItemsCompanion.insert(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                listKey: listKey,
-                name: name,
-                sortOrder: sortOrder,
-                isActive: isActive,
-                isSystem: isSystem,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ),
-      );
-}
-
-typedef $$CustomListItemsTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDatabase,
-      $CustomListItemsTable,
-      CustomListItem,
-      $$CustomListItemsTableFilterComposer,
-      $$CustomListItemsTableOrderingComposer,
-      $$CustomListItemsTableAnnotationComposer,
-      $$CustomListItemsTableCreateCompanionBuilder,
-      $$CustomListItemsTableUpdateCompanionBuilder,
-      (
-        CustomListItem,
-        BaseReferences<_$AppDatabase, $CustomListItemsTable, CustomListItem>,
-      ),
-      CustomListItem,
+      BlacklistData,
       PrefetchHooks Function()
     >;
 typedef $$EmployeesTableCreateCompanionBuilder =
@@ -56181,10 +51318,7 @@ final class $$EmployeesTableReferences
   static MultiTypedResultKey<$SalaryCyclesTable, List<SalaryCycle>>
   _salaryCyclesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.salaryCycles,
-    aliasName: $_aliasNameGenerator(
-      db.employees.id,
-      db.salaryCycles.employeeId,
-    ),
+    aliasName: 'employees__id__salary_cycles__employee_id',
   );
 
   $$SalaryCyclesTableProcessedTableManager get salaryCyclesRefs {
@@ -56203,10 +51337,7 @@ final class $$EmployeesTableReferences
   _salaryWithdrawalsRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.salaryWithdrawals,
-        aliasName: $_aliasNameGenerator(
-          db.employees.id,
-          db.salaryWithdrawals.employeeId,
-        ),
+        aliasName: 'employees__id__salary_withdrawals__employee_id',
       );
 
   $$SalaryWithdrawalsTableProcessedTableManager get salaryWithdrawalsRefs {
@@ -56230,10 +51361,7 @@ final class $$EmployeesTableReferences
   _salaryCarryOverLogsRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.salaryCarryOverLogs,
-        aliasName: $_aliasNameGenerator(
-          db.employees.id,
-          db.salaryCarryOverLogs.employeeId,
-        ),
+        aliasName: 'employees__id__salary_carry_over_logs__employee_id',
       );
 
   $$SalaryCarryOverLogsTableProcessedTableManager get salaryCarryOverLogsRefs {
@@ -57090,7 +52218,6 @@ typedef $$ExpensesTableCreateCompanionBuilder =
       Value<String?> idempotencyKey,
       Value<int> id,
       required String expenseType,
-      Value<String?> expenseKind,
       Value<int?> relatedId,
       required String description,
       required double amount,
@@ -57102,7 +52229,6 @@ typedef $$ExpensesTableCreateCompanionBuilder =
       Value<bool> isAutoGenerated,
       Value<String?> employeeUuid,
       Value<String?> withdrawalUuid,
-      Value<int> employeeLinkCleared,
     });
 typedef $$ExpensesTableUpdateCompanionBuilder =
     ExpensesCompanion Function({
@@ -57125,7 +52251,6 @@ typedef $$ExpensesTableUpdateCompanionBuilder =
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> expenseType,
-      Value<String?> expenseKind,
       Value<int?> relatedId,
       Value<String> description,
       Value<double> amount,
@@ -57137,7 +52262,6 @@ typedef $$ExpensesTableUpdateCompanionBuilder =
       Value<bool> isAutoGenerated,
       Value<String?> employeeUuid,
       Value<String?> withdrawalUuid,
-      Value<int> employeeLinkCleared,
     });
 
 class $$ExpensesTableFilterComposer
@@ -57244,11 +52368,6 @@ class $$ExpensesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnFilters<String> get expenseKind => $composableBuilder(
-    column: $table.expenseKind,
-    builder: (column) => ColumnFilters(column),
-  );
-
   ColumnFilters<int> get relatedId => $composableBuilder(
     column: $table.relatedId,
     builder: (column) => ColumnFilters(column),
@@ -57301,11 +52420,6 @@ class $$ExpensesTableFilterComposer
 
   ColumnFilters<String> get withdrawalUuid => $composableBuilder(
     column: $table.withdrawalUuid,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get employeeLinkCleared => $composableBuilder(
-    column: $table.employeeLinkCleared,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -57414,11 +52528,6 @@ class $$ExpensesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
-  ColumnOrderings<String> get expenseKind => $composableBuilder(
-    column: $table.expenseKind,
-    builder: (column) => ColumnOrderings(column),
-  );
-
   ColumnOrderings<int> get relatedId => $composableBuilder(
     column: $table.relatedId,
     builder: (column) => ColumnOrderings(column),
@@ -57471,11 +52580,6 @@ class $$ExpensesTableOrderingComposer
 
   ColumnOrderings<String> get withdrawalUuid => $composableBuilder(
     column: $table.withdrawalUuid,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get employeeLinkCleared => $composableBuilder(
-    column: $table.employeeLinkCleared,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -57566,11 +52670,6 @@ class $$ExpensesTableAnnotationComposer
     builder: (column) => column,
   );
 
-  GeneratedColumn<String> get expenseKind => $composableBuilder(
-    column: $table.expenseKind,
-    builder: (column) => column,
-  );
-
   GeneratedColumn<int> get relatedId =>
       $composableBuilder(column: $table.relatedId, builder: (column) => column);
 
@@ -57617,11 +52716,6 @@ class $$ExpensesTableAnnotationComposer
 
   GeneratedColumn<String> get withdrawalUuid => $composableBuilder(
     column: $table.withdrawalUuid,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get employeeLinkCleared => $composableBuilder(
-    column: $table.employeeLinkCleared,
     builder: (column) => column,
   );
 }
@@ -57673,7 +52767,6 @@ class $$ExpensesTableTableManager
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> expenseType = const Value.absent(),
-                Value<String?> expenseKind = const Value.absent(),
                 Value<int?> relatedId = const Value.absent(),
                 Value<String> description = const Value.absent(),
                 Value<double> amount = const Value.absent(),
@@ -57685,7 +52778,6 @@ class $$ExpensesTableTableManager
                 Value<bool> isAutoGenerated = const Value.absent(),
                 Value<String?> employeeUuid = const Value.absent(),
                 Value<String?> withdrawalUuid = const Value.absent(),
-                Value<int> employeeLinkCleared = const Value.absent(),
               }) => ExpensesCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -57706,7 +52798,6 @@ class $$ExpensesTableTableManager
                 idempotencyKey: idempotencyKey,
                 id: id,
                 expenseType: expenseType,
-                expenseKind: expenseKind,
                 relatedId: relatedId,
                 description: description,
                 amount: amount,
@@ -57718,7 +52809,6 @@ class $$ExpensesTableTableManager
                 isAutoGenerated: isAutoGenerated,
                 employeeUuid: employeeUuid,
                 withdrawalUuid: withdrawalUuid,
-                employeeLinkCleared: employeeLinkCleared,
               ),
           createCompanionCallback:
               ({
@@ -57741,7 +52831,6 @@ class $$ExpensesTableTableManager
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String expenseType,
-                Value<String?> expenseKind = const Value.absent(),
                 Value<int?> relatedId = const Value.absent(),
                 required String description,
                 required double amount,
@@ -57753,7 +52842,6 @@ class $$ExpensesTableTableManager
                 Value<bool> isAutoGenerated = const Value.absent(),
                 Value<String?> employeeUuid = const Value.absent(),
                 Value<String?> withdrawalUuid = const Value.absent(),
-                Value<int> employeeLinkCleared = const Value.absent(),
               }) => ExpensesCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -57774,7 +52862,6 @@ class $$ExpensesTableTableManager
                 idempotencyKey: idempotencyKey,
                 id: id,
                 expenseType: expenseType,
-                expenseKind: expenseKind,
                 relatedId: relatedId,
                 description: description,
                 amount: amount,
@@ -57786,7 +52873,6 @@ class $$ExpensesTableTableManager
                 isAutoGenerated: isAutoGenerated,
                 employeeUuid: employeeUuid,
                 withdrawalUuid: withdrawalUuid,
-                employeeLinkCleared: employeeLinkCleared,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
@@ -57882,10 +52968,7 @@ final class $$CashTransactionsTableReferences
     _$AppDatabase db,
   ) => MultiTypedResultKey.fromTable(
     db.payments,
-    aliasName: $_aliasNameGenerator(
-      db.cashTransactions.id,
-      db.payments.cashTransactionLocalId,
-    ),
+    aliasName: 'cash_transactions__id__payments__cash_transaction_local_id',
   );
 
   $$PaymentsTableProcessedTableManager get paymentsRefs {
@@ -58593,6 +53676,8 @@ typedef $$PaymentsTableCreateCompanionBuilder =
       Value<String?> receivedByName,
       Value<String?> receivedSessionUuid,
       Value<String?> receivedByCloudId,
+      Value<String?> deletedByDevice,
+      Value<String?> deletedByName,
     });
 typedef $$PaymentsTableUpdateCompanionBuilder =
     PaymentsCompanion Function({
@@ -58641,6 +53726,8 @@ typedef $$PaymentsTableUpdateCompanionBuilder =
       Value<String?> receivedByName,
       Value<String?> receivedSessionUuid,
       Value<String?> receivedByCloudId,
+      Value<String?> deletedByDevice,
+      Value<String?> deletedByName,
     });
 
 final class $$PaymentsTableReferences
@@ -58648,9 +53735,7 @@ final class $$PaymentsTableReferences
   $$PaymentsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $BookingsTable _bookingLocalIdTable(_$AppDatabase db) =>
-      db.bookings.createAlias(
-        $_aliasNameGenerator(db.payments.bookingLocalId, db.bookings.id),
-      );
+      db.bookings.createAlias('payments__booking_local_id__bookings__id');
 
   $$BookingsTableProcessedTableManager? get bookingLocalId {
     final $_column = $_itemColumn<int>('booking_local_id');
@@ -58669,10 +53754,7 @@ final class $$PaymentsTableReferences
   static $CashTransactionsTable _cashTransactionLocalIdTable(
     _$AppDatabase db,
   ) => db.cashTransactions.createAlias(
-    $_aliasNameGenerator(
-      db.payments.cashTransactionLocalId,
-      db.cashTransactions.id,
-    ),
+    'payments__cash_transaction_local_id__cash_transactions__id',
   );
 
   $$CashTransactionsTableProcessedTableManager? get cashTransactionLocalId {
@@ -58913,6 +53995,16 @@ class $$PaymentsTableFilterComposer
 
   ColumnFilters<String> get receivedByCloudId => $composableBuilder(
     column: $table.receivedByCloudId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deletedByDevice => $composableBuilder(
+    column: $table.deletedByDevice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deletedByName => $composableBuilder(
+    column: $table.deletedByName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -59187,6 +54279,16 @@ class $$PaymentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get deletedByDevice => $composableBuilder(
+    column: $table.deletedByDevice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deletedByName => $composableBuilder(
+    column: $table.deletedByName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$BookingsTableOrderingComposer get bookingLocalId {
     final $$BookingsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -59430,6 +54532,16 @@ class $$PaymentsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get deletedByDevice => $composableBuilder(
+    column: $table.deletedByDevice,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get deletedByName => $composableBuilder(
+    column: $table.deletedByName,
+    builder: (column) => column,
+  );
+
   $$BookingsTableAnnotationComposer get bookingLocalId {
     final $$BookingsTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -59553,6 +54665,8 @@ class $$PaymentsTableTableManager
                 Value<String?> receivedByName = const Value.absent(),
                 Value<String?> receivedSessionUuid = const Value.absent(),
                 Value<String?> receivedByCloudId = const Value.absent(),
+                Value<String?> deletedByDevice = const Value.absent(),
+                Value<String?> deletedByName = const Value.absent(),
               }) => PaymentsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -59599,6 +54713,8 @@ class $$PaymentsTableTableManager
                 receivedByName: receivedByName,
                 receivedSessionUuid: receivedSessionUuid,
                 receivedByCloudId: receivedByCloudId,
+                deletedByDevice: deletedByDevice,
+                deletedByName: deletedByName,
               ),
           createCompanionCallback:
               ({
@@ -59647,6 +54763,8 @@ class $$PaymentsTableTableManager
                 Value<String?> receivedByName = const Value.absent(),
                 Value<String?> receivedSessionUuid = const Value.absent(),
                 Value<String?> receivedByCloudId = const Value.absent(),
+                Value<String?> deletedByDevice = const Value.absent(),
+                Value<String?> deletedByName = const Value.absent(),
               }) => PaymentsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -59693,6 +54811,8 @@ class $$PaymentsTableTableManager
                 receivedByName: receivedByName,
                 receivedSessionUuid: receivedSessionUuid,
                 receivedByCloudId: receivedByCloudId,
+                deletedByDevice: deletedByDevice,
+                deletedByName: deletedByName,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -59877,9 +54997,7 @@ final class $$DebtsTableReferences
   $$DebtsTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $BookingsTable _bookingLocalIdTable(_$AppDatabase db) =>
-      db.bookings.createAlias(
-        $_aliasNameGenerator(db.debts.bookingLocalId, db.bookings.id),
-      );
+      db.bookings.createAlias('debts__booking_local_id__bookings__id');
 
   $$BookingsTableProcessedTableManager? get bookingLocalId {
     final $_column = $_itemColumn<int>('booking_local_id');
@@ -60977,9 +56095,7 @@ final class $$BookingNightsTableReferences
   );
 
   static $BookingsTable _bookingLocalIdTable(_$AppDatabase db) =>
-      db.bookings.createAlias(
-        $_aliasNameGenerator(db.bookingNights.bookingLocalId, db.bookings.id),
-      );
+      db.bookings.createAlias('booking_nights__booking_local_id__bookings__id');
 
   $$BookingsTableProcessedTableManager get bookingLocalId {
     final $_column = $_itemColumn<int>('booking_local_id')!;
@@ -62480,10 +57596,7 @@ final class $$AutoFixRunsTableReferences
   _integrityViolationsRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.integrityViolations,
-        aliasName: $_aliasNameGenerator(
-          db.autoFixRuns.id,
-          db.integrityViolations.runId,
-        ),
+        aliasName: 'auto_fix_runs__id__integrity_violations__run_id',
       );
 
   $$IntegrityViolationsTableProcessedTableManager get integrityViolationsRefs {
@@ -62911,10 +58024,8 @@ final class $$IntegrityViolationsTableReferences
     super.$_typedResult,
   );
 
-  static $AutoFixRunsTable _runIdTable(_$AppDatabase db) =>
-      db.autoFixRuns.createAlias(
-        $_aliasNameGenerator(db.integrityViolations.runId, db.autoFixRuns.id),
-      );
+  static $AutoFixRunsTable _runIdTable(_$AppDatabase db) => db.autoFixRuns
+      .createAlias('integrity_violations__run_id__auto_fix_runs__id');
 
   $$AutoFixRunsTableProcessedTableManager get runId {
     final $_column = $_itemColumn<int>('run_id')!;
@@ -63620,9 +58731,7 @@ final class $$SalaryCyclesTableReferences
   $$SalaryCyclesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $EmployeesTable _employeeIdTable(_$AppDatabase db) =>
-      db.employees.createAlias(
-        $_aliasNameGenerator(db.salaryCycles.employeeId, db.employees.id),
-      );
+      db.employees.createAlias('salary_cycles__employee_id__employees__id');
 
   $$EmployeesTableProcessedTableManager get employeeId {
     final $_column = $_itemColumn<int>('employee_id')!;
@@ -63641,10 +58750,7 @@ final class $$SalaryCyclesTableReferences
   static MultiTypedResultKey<$SalaryPaymentsTable, List<SalaryPayment>>
   _salaryPaymentsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.salaryPayments,
-    aliasName: $_aliasNameGenerator(
-      db.salaryCycles.id,
-      db.salaryPayments.cycleId,
-    ),
+    aliasName: 'salary_cycles__id__salary_payments__cycle_id',
   );
 
   $$SalaryPaymentsTableProcessedTableManager get salaryPaymentsRefs {
@@ -64480,10 +59586,8 @@ final class $$SalaryPaymentsTableReferences
     super.$_typedResult,
   );
 
-  static $SalaryCyclesTable _cycleIdTable(_$AppDatabase db) =>
-      db.salaryCycles.createAlias(
-        $_aliasNameGenerator(db.salaryPayments.cycleId, db.salaryCycles.id),
-      );
+  static $SalaryCyclesTable _cycleIdTable(_$AppDatabase db) => db.salaryCycles
+      .createAlias('salary_payments__cycle_id__salary_cycles__id');
 
   $$SalaryCyclesTableProcessedTableManager get cycleId {
     final $_column = $_itemColumn<int>('cycle_id')!;
@@ -66580,7 +61684,7 @@ final class $$SyncLogTableReferences
   static MultiTypedResultKey<$SyncConflictsTable, List<SyncConflictRow>>
   _syncConflictsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.syncConflicts,
-    aliasName: $_aliasNameGenerator(db.syncLog.id, db.syncConflicts.logId),
+    aliasName: 'sync_log__id__sync_conflicts__log_id',
   );
 
   $$SyncConflictsTableProcessedTableManager get syncConflictsRefs {
@@ -66975,9 +62079,8 @@ final class $$SyncConflictsTableReferences
     super.$_typedResult,
   );
 
-  static $SyncLogTable _logIdTable(_$AppDatabase db) => db.syncLog.createAlias(
-    $_aliasNameGenerator(db.syncConflicts.logId, db.syncLog.id),
-  );
+  static $SyncLogTable _logIdTable(_$AppDatabase db) =>
+      db.syncLog.createAlias('sync_conflicts__log_id__sync_log__id');
 
   $$SyncLogTableProcessedTableManager get logId {
     final $_column = $_itemColumn<int>('log_id')!;
@@ -68185,10 +63288,7 @@ final class $$BookingPriceAdjustmentsTableReferences
 
   static $BookingsTable _bookingLocalUuidTable(_$AppDatabase db) =>
       db.bookings.createAlias(
-        $_aliasNameGenerator(
-          db.bookingPriceAdjustments.bookingLocalUuid,
-          db.bookings.localUuid,
-        ),
+        'booking_price_adjustments__booking_local_uuid__bookings__local_uuid',
       );
 
   $$BookingsTableProcessedTableManager get bookingLocalUuid {
@@ -68205,13 +63305,8 @@ final class $$BookingPriceAdjustmentsTableReferences
     );
   }
 
-  static $BookingsTable _bookingLocalIdTable(_$AppDatabase db) =>
-      db.bookings.createAlias(
-        $_aliasNameGenerator(
-          db.bookingPriceAdjustments.bookingLocalId,
-          db.bookings.id,
-        ),
-      );
+  static $BookingsTable _bookingLocalIdTable(_$AppDatabase db) => db.bookings
+      .createAlias('booking_price_adjustments__booking_local_id__bookings__id');
 
   $$BookingsTableProcessedTableManager? get bookingLocalId {
     final $_column = $_itemColumn<int>('booking_local_id');
@@ -71334,10 +66429,8 @@ final class $$SalaryWithdrawalsTableReferences
     super.$_typedResult,
   );
 
-  static $EmployeesTable _employeeIdTable(_$AppDatabase db) =>
-      db.employees.createAlias(
-        $_aliasNameGenerator(db.salaryWithdrawals.employeeId, db.employees.id),
-      );
+  static $EmployeesTable _employeeIdTable(_$AppDatabase db) => db.employees
+      .createAlias('salary_withdrawals__employee_id__employees__id');
 
   $$EmployeesTableProcessedTableManager get employeeId {
     final $_column = $_itemColumn<int>('employee_id')!;
@@ -72157,13 +67250,8 @@ final class $$SalaryCarryOverLogsTableReferences
     super.$_typedResult,
   );
 
-  static $EmployeesTable _employeeIdTable(_$AppDatabase db) =>
-      db.employees.createAlias(
-        $_aliasNameGenerator(
-          db.salaryCarryOverLogs.employeeId,
-          db.employees.id,
-        ),
-      );
+  static $EmployeesTable _employeeIdTable(_$AppDatabase db) => db.employees
+      .createAlias('salary_carry_over_logs__employee_id__employees__id');
 
   $$EmployeesTableProcessedTableManager get employeeId {
     final $_column = $_itemColumn<int>('employee_id')!;
@@ -73025,10 +68113,7 @@ final class $$InventoryItemsTableReferences
   _inventoryTransactionsRefsTable(_$AppDatabase db) =>
       MultiTypedResultKey.fromTable(
         db.inventoryTransactions,
-        aliasName: $_aliasNameGenerator(
-          db.inventoryItems.id,
-          db.inventoryTransactions.itemId,
-        ),
+        aliasName: 'inventory_items__id__inventory_transactions__item_id',
       );
 
   $$InventoryTransactionsTableProcessedTableManager
@@ -73723,13 +68808,9 @@ final class $$InventoryTransactionsTableReferences
     super.$_typedResult,
   );
 
-  static $InventoryItemsTable _itemIdTable(_$AppDatabase db) =>
-      db.inventoryItems.createAlias(
-        $_aliasNameGenerator(
-          db.inventoryTransactions.itemId,
-          db.inventoryItems.id,
-        ),
-      );
+  static $InventoryItemsTable _itemIdTable(_$AppDatabase db) => db
+      .inventoryItems
+      .createAlias('inventory_transactions__item_id__inventory_items__id');
 
   $$InventoryItemsTableProcessedTableManager get itemId {
     final $_column = $_itemColumn<int>('item_id')!;
@@ -74411,1306 +69492,6 @@ typedef $$InventoryTransactionsTableProcessedTableManager =
       (InventoryTransaction, $$InventoryTransactionsTableReferences),
       InventoryTransaction,
       PrefetchHooks Function({bool itemId})
-    >;
-typedef $$AppUsersTableCreateCompanionBuilder =
-    AppUsersCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      required String username,
-      Value<String?> password,
-      Value<String> fullName,
-      Value<String> userType,
-      Value<String?> permissions,
-      Value<bool> active,
-      Value<int?> lastLogin,
-      Value<int> credentialsVersion,
-      Value<String?> role,
-    });
-typedef $$AppUsersTableUpdateCompanionBuilder =
-    AppUsersCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> username,
-      Value<String?> password,
-      Value<String> fullName,
-      Value<String> userType,
-      Value<String?> permissions,
-      Value<bool> active,
-      Value<int?> lastLogin,
-      Value<int> credentialsVersion,
-      Value<String?> role,
-    });
-
-class $$AppUsersTableFilterComposer
-    extends Composer<_$AppDatabase, $AppUsersTable> {
-  $$AppUsersTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get username => $composableBuilder(
-    column: $table.username,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get password => $composableBuilder(
-    column: $table.password,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get fullName => $composableBuilder(
-    column: $table.fullName,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get userType => $composableBuilder(
-    column: $table.userType,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get permissions => $composableBuilder(
-    column: $table.permissions,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get active => $composableBuilder(
-    column: $table.active,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastLogin => $composableBuilder(
-    column: $table.lastLogin,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get credentialsVersion => $composableBuilder(
-    column: $table.credentialsVersion,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get role => $composableBuilder(
-    column: $table.role,
-    builder: (column) => ColumnFilters(column),
-  );
-}
-
-class $$AppUsersTableOrderingComposer
-    extends Composer<_$AppDatabase, $AppUsersTable> {
-  $$AppUsersTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get username => $composableBuilder(
-    column: $table.username,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get password => $composableBuilder(
-    column: $table.password,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get fullName => $composableBuilder(
-    column: $table.fullName,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get userType => $composableBuilder(
-    column: $table.userType,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get permissions => $composableBuilder(
-    column: $table.permissions,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get active => $composableBuilder(
-    column: $table.active,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastLogin => $composableBuilder(
-    column: $table.lastLogin,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get credentialsVersion => $composableBuilder(
-    column: $table.credentialsVersion,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get role => $composableBuilder(
-    column: $table.role,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $$AppUsersTableAnnotationComposer
-    extends Composer<_$AppDatabase, $AppUsersTable> {
-  $$AppUsersTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get localUuid =>
-      $composableBuilder(column: $table.localUuid, builder: (column) => column);
-
-  GeneratedColumn<int> get serverId =>
-      $composableBuilder(column: $table.serverId, builder: (column) => column);
-
-  GeneratedColumn<int> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<int> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get deletedAt =>
-      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get version =>
-      $composableBuilder(column: $table.version, builder: (column) => column);
-
-  GeneratedColumn<String> get origin =>
-      $composableBuilder(column: $table.origin, builder: (column) => column);
-
-  GeneratedColumn<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deviceId =>
-      $composableBuilder(column: $table.deviceId, builder: (column) => column);
-
-  GeneratedColumn<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get username =>
-      $composableBuilder(column: $table.username, builder: (column) => column);
-
-  GeneratedColumn<String> get password =>
-      $composableBuilder(column: $table.password, builder: (column) => column);
-
-  GeneratedColumn<String> get fullName =>
-      $composableBuilder(column: $table.fullName, builder: (column) => column);
-
-  GeneratedColumn<String> get userType =>
-      $composableBuilder(column: $table.userType, builder: (column) => column);
-
-  GeneratedColumn<String> get permissions => $composableBuilder(
-    column: $table.permissions,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<bool> get active =>
-      $composableBuilder(column: $table.active, builder: (column) => column);
-
-  GeneratedColumn<int> get lastLogin =>
-      $composableBuilder(column: $table.lastLogin, builder: (column) => column);
-
-  GeneratedColumn<int> get credentialsVersion => $composableBuilder(
-    column: $table.credentialsVersion,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get role =>
-      $composableBuilder(column: $table.role, builder: (column) => column);
-}
-
-class $$AppUsersTableTableManager
-    extends
-        RootTableManager<
-          _$AppDatabase,
-          $AppUsersTable,
-          AppUser,
-          $$AppUsersTableFilterComposer,
-          $$AppUsersTableOrderingComposer,
-          $$AppUsersTableAnnotationComposer,
-          $$AppUsersTableCreateCompanionBuilder,
-          $$AppUsersTableUpdateCompanionBuilder,
-          (AppUser, BaseReferences<_$AppDatabase, $AppUsersTable, AppUser>),
-          AppUser,
-          PrefetchHooks Function()
-        > {
-  $$AppUsersTableTableManager(_$AppDatabase db, $AppUsersTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$AppUsersTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$AppUsersTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$AppUsersTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> localUuid = const Value.absent(),
-                Value<int?> serverId = const Value.absent(),
-                Value<int> createdAt = const Value.absent(),
-                Value<int> updatedAt = const Value.absent(),
-                Value<int?> deletedAt = const Value.absent(),
-                Value<int> lastModified = const Value.absent(),
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                Value<String> deviceId = const Value.absent(),
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                Value<String> username = const Value.absent(),
-                Value<String?> password = const Value.absent(),
-                Value<String> fullName = const Value.absent(),
-                Value<String> userType = const Value.absent(),
-                Value<String?> permissions = const Value.absent(),
-                Value<bool> active = const Value.absent(),
-                Value<int?> lastLogin = const Value.absent(),
-                Value<int> credentialsVersion = const Value.absent(),
-                Value<String?> role = const Value.absent(),
-              }) => AppUsersCompanion(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                username: username,
-                password: password,
-                fullName: fullName,
-                userType: userType,
-                permissions: permissions,
-                active: active,
-                lastLogin: lastLogin,
-                credentialsVersion: credentialsVersion,
-                role: role,
-              ),
-          createCompanionCallback:
-              ({
-                required String localUuid,
-                Value<int?> serverId = const Value.absent(),
-                required int createdAt,
-                required int updatedAt,
-                Value<int?> deletedAt = const Value.absent(),
-                required int lastModified,
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                Value<String> deviceId = const Value.absent(),
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                required String username,
-                Value<String?> password = const Value.absent(),
-                Value<String> fullName = const Value.absent(),
-                Value<String> userType = const Value.absent(),
-                Value<String?> permissions = const Value.absent(),
-                Value<bool> active = const Value.absent(),
-                Value<int?> lastLogin = const Value.absent(),
-                Value<int> credentialsVersion = const Value.absent(),
-                Value<String?> role = const Value.absent(),
-              }) => AppUsersCompanion.insert(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                username: username,
-                password: password,
-                fullName: fullName,
-                userType: userType,
-                permissions: permissions,
-                active: active,
-                lastLogin: lastLogin,
-                credentialsVersion: credentialsVersion,
-                role: role,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ),
-      );
-}
-
-typedef $$AppUsersTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDatabase,
-      $AppUsersTable,
-      AppUser,
-      $$AppUsersTableFilterComposer,
-      $$AppUsersTableOrderingComposer,
-      $$AppUsersTableAnnotationComposer,
-      $$AppUsersTableCreateCompanionBuilder,
-      $$AppUsersTableUpdateCompanionBuilder,
-      (AppUser, BaseReferences<_$AppDatabase, $AppUsersTable, AppUser>),
-      AppUser,
-      PrefetchHooks Function()
-    >;
-typedef $$DevicesTableCreateCompanionBuilder =
-    DevicesCompanion Function({
-      required String localUuid,
-      Value<int?> serverId,
-      required int createdAt,
-      required int updatedAt,
-      Value<int?> deletedAt,
-      required int lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      required String deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> deviceName,
-      Value<String?> deviceModel,
-      Value<String?> deviceType,
-      Value<String?> osVersion,
-      Value<String?> platform,
-      Value<String?> appVersion,
-      Value<String?> fcmToken,
-      Value<String> status,
-      Value<bool> isActive,
-      Value<String?> lastSeen,
-      Value<int?> lastActive,
-    });
-typedef $$DevicesTableUpdateCompanionBuilder =
-    DevicesCompanion Function({
-      Value<String> localUuid,
-      Value<int?> serverId,
-      Value<int> createdAt,
-      Value<int> updatedAt,
-      Value<int?> deletedAt,
-      Value<int> lastModified,
-      Value<String?> createdAtIso,
-      Value<String?> updatedAtIso,
-      Value<String?> deletedAtIso,
-      Value<int> createdAtEpoch,
-      Value<int> lastModifiedEpoch,
-      Value<int> version,
-      Value<String> origin,
-      Value<String> vectorClock,
-      Value<String> deviceId,
-      Value<int> syncTimestamp,
-      Value<String?> idempotencyKey,
-      Value<int> id,
-      Value<String> deviceName,
-      Value<String?> deviceModel,
-      Value<String?> deviceType,
-      Value<String?> osVersion,
-      Value<String?> platform,
-      Value<String?> appVersion,
-      Value<String?> fcmToken,
-      Value<String> status,
-      Value<bool> isActive,
-      Value<String?> lastSeen,
-      Value<int?> lastActive,
-    });
-
-class $$DevicesTableFilterComposer
-    extends Composer<_$AppDatabase, $DevicesTable> {
-  $$DevicesTableFilterComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnFilters<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceName => $composableBuilder(
-    column: $table.deviceName,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceModel => $composableBuilder(
-    column: $table.deviceModel,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get deviceType => $composableBuilder(
-    column: $table.deviceType,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get osVersion => $composableBuilder(
-    column: $table.osVersion,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get platform => $composableBuilder(
-    column: $table.platform,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get appVersion => $composableBuilder(
-    column: $table.appVersion,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get fcmToken => $composableBuilder(
-    column: $table.fcmToken,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get status => $composableBuilder(
-    column: $table.status,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<bool> get isActive => $composableBuilder(
-    column: $table.isActive,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<String> get lastSeen => $composableBuilder(
-    column: $table.lastSeen,
-    builder: (column) => ColumnFilters(column),
-  );
-
-  ColumnFilters<int> get lastActive => $composableBuilder(
-    column: $table.lastActive,
-    builder: (column) => ColumnFilters(column),
-  );
-}
-
-class $$DevicesTableOrderingComposer
-    extends Composer<_$AppDatabase, $DevicesTable> {
-  $$DevicesTableOrderingComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  ColumnOrderings<String> get localUuid => $composableBuilder(
-    column: $table.localUuid,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get serverId => $composableBuilder(
-    column: $table.serverId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAt => $composableBuilder(
-    column: $table.createdAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get updatedAt => $composableBuilder(
-    column: $table.updatedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get deletedAt => $composableBuilder(
-    column: $table.deletedAt,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get version => $composableBuilder(
-    column: $table.version,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get origin => $composableBuilder(
-    column: $table.origin,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceId => $composableBuilder(
-    column: $table.deviceId,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get id => $composableBuilder(
-    column: $table.id,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceName => $composableBuilder(
-    column: $table.deviceName,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceModel => $composableBuilder(
-    column: $table.deviceModel,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get deviceType => $composableBuilder(
-    column: $table.deviceType,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get osVersion => $composableBuilder(
-    column: $table.osVersion,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get platform => $composableBuilder(
-    column: $table.platform,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get appVersion => $composableBuilder(
-    column: $table.appVersion,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get fcmToken => $composableBuilder(
-    column: $table.fcmToken,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get status => $composableBuilder(
-    column: $table.status,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<bool> get isActive => $composableBuilder(
-    column: $table.isActive,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<String> get lastSeen => $composableBuilder(
-    column: $table.lastSeen,
-    builder: (column) => ColumnOrderings(column),
-  );
-
-  ColumnOrderings<int> get lastActive => $composableBuilder(
-    column: $table.lastActive,
-    builder: (column) => ColumnOrderings(column),
-  );
-}
-
-class $$DevicesTableAnnotationComposer
-    extends Composer<_$AppDatabase, $DevicesTable> {
-  $$DevicesTableAnnotationComposer({
-    required super.$db,
-    required super.$table,
-    super.joinBuilder,
-    super.$addJoinBuilderToRootComposer,
-    super.$removeJoinBuilderFromRootComposer,
-  });
-  GeneratedColumn<String> get localUuid =>
-      $composableBuilder(column: $table.localUuid, builder: (column) => column);
-
-  GeneratedColumn<int> get serverId =>
-      $composableBuilder(column: $table.serverId, builder: (column) => column);
-
-  GeneratedColumn<int> get createdAt =>
-      $composableBuilder(column: $table.createdAt, builder: (column) => column);
-
-  GeneratedColumn<int> get updatedAt =>
-      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get deletedAt =>
-      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
-
-  GeneratedColumn<int> get lastModified => $composableBuilder(
-    column: $table.lastModified,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get createdAtIso => $composableBuilder(
-    column: $table.createdAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get updatedAtIso => $composableBuilder(
-    column: $table.updatedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deletedAtIso => $composableBuilder(
-    column: $table.deletedAtIso,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get createdAtEpoch => $composableBuilder(
-    column: $table.createdAtEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get lastModifiedEpoch => $composableBuilder(
-    column: $table.lastModifiedEpoch,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get version =>
-      $composableBuilder(column: $table.version, builder: (column) => column);
-
-  GeneratedColumn<String> get origin =>
-      $composableBuilder(column: $table.origin, builder: (column) => column);
-
-  GeneratedColumn<String> get vectorClock => $composableBuilder(
-    column: $table.vectorClock,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deviceId =>
-      $composableBuilder(column: $table.deviceId, builder: (column) => column);
-
-  GeneratedColumn<int> get syncTimestamp => $composableBuilder(
-    column: $table.syncTimestamp,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get idempotencyKey => $composableBuilder(
-    column: $table.idempotencyKey,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<int> get id =>
-      $composableBuilder(column: $table.id, builder: (column) => column);
-
-  GeneratedColumn<String> get deviceName => $composableBuilder(
-    column: $table.deviceName,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deviceModel => $composableBuilder(
-    column: $table.deviceModel,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get deviceType => $composableBuilder(
-    column: $table.deviceType,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get osVersion =>
-      $composableBuilder(column: $table.osVersion, builder: (column) => column);
-
-  GeneratedColumn<String> get platform =>
-      $composableBuilder(column: $table.platform, builder: (column) => column);
-
-  GeneratedColumn<String> get appVersion => $composableBuilder(
-    column: $table.appVersion,
-    builder: (column) => column,
-  );
-
-  GeneratedColumn<String> get fcmToken =>
-      $composableBuilder(column: $table.fcmToken, builder: (column) => column);
-
-  GeneratedColumn<String> get status =>
-      $composableBuilder(column: $table.status, builder: (column) => column);
-
-  GeneratedColumn<bool> get isActive =>
-      $composableBuilder(column: $table.isActive, builder: (column) => column);
-
-  GeneratedColumn<String> get lastSeen =>
-      $composableBuilder(column: $table.lastSeen, builder: (column) => column);
-
-  GeneratedColumn<int> get lastActive => $composableBuilder(
-    column: $table.lastActive,
-    builder: (column) => column,
-  );
-}
-
-class $$DevicesTableTableManager
-    extends
-        RootTableManager<
-          _$AppDatabase,
-          $DevicesTable,
-          DeviceRow,
-          $$DevicesTableFilterComposer,
-          $$DevicesTableOrderingComposer,
-          $$DevicesTableAnnotationComposer,
-          $$DevicesTableCreateCompanionBuilder,
-          $$DevicesTableUpdateCompanionBuilder,
-          (DeviceRow, BaseReferences<_$AppDatabase, $DevicesTable, DeviceRow>),
-          DeviceRow,
-          PrefetchHooks Function()
-        > {
-  $$DevicesTableTableManager(_$AppDatabase db, $DevicesTable table)
-    : super(
-        TableManagerState(
-          db: db,
-          table: table,
-          createFilteringComposer: () =>
-              $$DevicesTableFilterComposer($db: db, $table: table),
-          createOrderingComposer: () =>
-              $$DevicesTableOrderingComposer($db: db, $table: table),
-          createComputedFieldComposer: () =>
-              $$DevicesTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<String> localUuid = const Value.absent(),
-                Value<int?> serverId = const Value.absent(),
-                Value<int> createdAt = const Value.absent(),
-                Value<int> updatedAt = const Value.absent(),
-                Value<int?> deletedAt = const Value.absent(),
-                Value<int> lastModified = const Value.absent(),
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                Value<String> deviceId = const Value.absent(),
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                Value<String> deviceName = const Value.absent(),
-                Value<String?> deviceModel = const Value.absent(),
-                Value<String?> deviceType = const Value.absent(),
-                Value<String?> osVersion = const Value.absent(),
-                Value<String?> platform = const Value.absent(),
-                Value<String?> appVersion = const Value.absent(),
-                Value<String?> fcmToken = const Value.absent(),
-                Value<String> status = const Value.absent(),
-                Value<bool> isActive = const Value.absent(),
-                Value<String?> lastSeen = const Value.absent(),
-                Value<int?> lastActive = const Value.absent(),
-              }) => DevicesCompanion(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                deviceName: deviceName,
-                deviceModel: deviceModel,
-                deviceType: deviceType,
-                osVersion: osVersion,
-                platform: platform,
-                appVersion: appVersion,
-                fcmToken: fcmToken,
-                status: status,
-                isActive: isActive,
-                lastSeen: lastSeen,
-                lastActive: lastActive,
-              ),
-          createCompanionCallback:
-              ({
-                required String localUuid,
-                Value<int?> serverId = const Value.absent(),
-                required int createdAt,
-                required int updatedAt,
-                Value<int?> deletedAt = const Value.absent(),
-                required int lastModified,
-                Value<String?> createdAtIso = const Value.absent(),
-                Value<String?> updatedAtIso = const Value.absent(),
-                Value<String?> deletedAtIso = const Value.absent(),
-                Value<int> createdAtEpoch = const Value.absent(),
-                Value<int> lastModifiedEpoch = const Value.absent(),
-                Value<int> version = const Value.absent(),
-                Value<String> origin = const Value.absent(),
-                Value<String> vectorClock = const Value.absent(),
-                required String deviceId,
-                Value<int> syncTimestamp = const Value.absent(),
-                Value<String?> idempotencyKey = const Value.absent(),
-                Value<int> id = const Value.absent(),
-                Value<String> deviceName = const Value.absent(),
-                Value<String?> deviceModel = const Value.absent(),
-                Value<String?> deviceType = const Value.absent(),
-                Value<String?> osVersion = const Value.absent(),
-                Value<String?> platform = const Value.absent(),
-                Value<String?> appVersion = const Value.absent(),
-                Value<String?> fcmToken = const Value.absent(),
-                Value<String> status = const Value.absent(),
-                Value<bool> isActive = const Value.absent(),
-                Value<String?> lastSeen = const Value.absent(),
-                Value<int?> lastActive = const Value.absent(),
-              }) => DevicesCompanion.insert(
-                localUuid: localUuid,
-                serverId: serverId,
-                createdAt: createdAt,
-                updatedAt: updatedAt,
-                deletedAt: deletedAt,
-                lastModified: lastModified,
-                createdAtIso: createdAtIso,
-                updatedAtIso: updatedAtIso,
-                deletedAtIso: deletedAtIso,
-                createdAtEpoch: createdAtEpoch,
-                lastModifiedEpoch: lastModifiedEpoch,
-                version: version,
-                origin: origin,
-                vectorClock: vectorClock,
-                deviceId: deviceId,
-                syncTimestamp: syncTimestamp,
-                idempotencyKey: idempotencyKey,
-                id: id,
-                deviceName: deviceName,
-                deviceModel: deviceModel,
-                deviceType: deviceType,
-                osVersion: osVersion,
-                platform: platform,
-                appVersion: appVersion,
-                fcmToken: fcmToken,
-                status: status,
-                isActive: isActive,
-                lastSeen: lastSeen,
-                lastActive: lastActive,
-              ),
-          withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
-              .toList(),
-          prefetchHooksCallback: null,
-        ),
-      );
-}
-
-typedef $$DevicesTableProcessedTableManager =
-    ProcessedTableManager<
-      _$AppDatabase,
-      $DevicesTable,
-      DeviceRow,
-      $$DevicesTableFilterComposer,
-      $$DevicesTableOrderingComposer,
-      $$DevicesTableAnnotationComposer,
-      $$DevicesTableCreateCompanionBuilder,
-      $$DevicesTableUpdateCompanionBuilder,
-      (DeviceRow, BaseReferences<_$AppDatabase, $DevicesTable, DeviceRow>),
-      DeviceRow,
-      PrefetchHooks Function()
     >;
 typedef $$AncestorCacheTableCreateCompanionBuilder =
     AncestorCacheCompanion Function({
@@ -76578,21 +70359,21 @@ class $$OrphanQuarantineTableTableManager
         RootTableManager<
           _$AppDatabase,
           $OrphanQuarantineTable,
-          OrphanQuarantineData,
+          OrphanQuarantineRow,
           $$OrphanQuarantineTableFilterComposer,
           $$OrphanQuarantineTableOrderingComposer,
           $$OrphanQuarantineTableAnnotationComposer,
           $$OrphanQuarantineTableCreateCompanionBuilder,
           $$OrphanQuarantineTableUpdateCompanionBuilder,
           (
-            OrphanQuarantineData,
+            OrphanQuarantineRow,
             BaseReferences<
               _$AppDatabase,
               $OrphanQuarantineTable,
-              OrphanQuarantineData
+              OrphanQuarantineRow
             >,
           ),
-          OrphanQuarantineData,
+          OrphanQuarantineRow,
           PrefetchHooks Function()
         > {
   $$OrphanQuarantineTableTableManager(
@@ -76652,21 +70433,21 @@ typedef $$OrphanQuarantineTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
       $OrphanQuarantineTable,
-      OrphanQuarantineData,
+      OrphanQuarantineRow,
       $$OrphanQuarantineTableFilterComposer,
       $$OrphanQuarantineTableOrderingComposer,
       $$OrphanQuarantineTableAnnotationComposer,
       $$OrphanQuarantineTableCreateCompanionBuilder,
       $$OrphanQuarantineTableUpdateCompanionBuilder,
       (
-        OrphanQuarantineData,
+        OrphanQuarantineRow,
         BaseReferences<
           _$AppDatabase,
           $OrphanQuarantineTable,
-          OrphanQuarantineData
+          OrphanQuarantineRow
         >,
       ),
-      OrphanQuarantineData,
+      OrphanQuarantineRow,
       PrefetchHooks Function()
     >;
 
@@ -76681,10 +70462,8 @@ class $AppDatabaseManager {
       $$BookingNotesTableTableManager(_db, _db.bookingNotes);
   $$ShiftNotesTableTableManager get shiftNotes =>
       $$ShiftNotesTableTableManager(_db, _db.shiftNotes);
-  $$BlacklistEntriesTableTableManager get blacklistEntries =>
-      $$BlacklistEntriesTableTableManager(_db, _db.blacklistEntries);
-  $$CustomListItemsTableTableManager get customListItems =>
-      $$CustomListItemsTableTableManager(_db, _db.customListItems);
+  $$BlacklistTableTableManager get blacklist =>
+      $$BlacklistTableTableManager(_db, _db.blacklist);
   $$EmployeesTableTableManager get employees =>
       $$EmployeesTableTableManager(_db, _db.employees);
   $$ExpensesTableTableManager get expenses =>
@@ -76742,10 +70521,6 @@ class $AppDatabaseManager {
       $$InventoryItemsTableTableManager(_db, _db.inventoryItems);
   $$InventoryTransactionsTableTableManager get inventoryTransactions =>
       $$InventoryTransactionsTableTableManager(_db, _db.inventoryTransactions);
-  $$AppUsersTableTableManager get appUsers =>
-      $$AppUsersTableTableManager(_db, _db.appUsers);
-  $$DevicesTableTableManager get devices =>
-      $$DevicesTableTableManager(_db, _db.devices);
   $$AncestorCacheTableTableManager get ancestorCache =>
       $$AncestorCacheTableTableManager(_db, _db.ancestorCache);
   $$SyncRemoteMetaTableTableManager get syncRemoteMeta =>

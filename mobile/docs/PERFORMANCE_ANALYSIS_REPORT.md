@@ -63,7 +63,7 @@
 | إجمالي سطور sync_core | 2,336 |
 | إجمالي سطور optimization | 504 |
 | ملفات الاختبار | 44 |
-| أكبر ملف | `appwrite_sync_manager.dart` (6,333 سطر) |
+| أكبر ملف | `cloudflare_sync_manager.dart` (6,333 سطر) |
 | إصدار Schema الحالي | 49 |
 | استخدامات `.select()` في Riverpod | 500 |
 | استخدامات `RepaintBoundary` | 36 |
@@ -143,7 +143,7 @@ await customStatement('PRAGMA mmap_size = 268435456');     // 256MB mmap
 | `conflict_resolver.dart` | 173 | حل النزاعات البسيط |
 | `retry_strategy.dart` | 152 | إعادة المحاولة بـ exponential backoff |
 | `sync_validator.dart` | 138 | التحقق من البيانات قبل المزامنة |
-| `appwrite_error_helper.dart` | 181 | تحليل أخطاء Appwrite |
+| `cloudflare_error_helper.dart` | 181 | تحليل أخطاء Appwrite |
 | `sync_error_service.dart` | 79 | خدمة الإبلاغ عن الأخطاء |
 | `optimistic_lock_helper.dart` | 56 | OCC (Optimistic Concurrency Control) |
 | `optimistic_lock_exception.dart` | 16 | استثناء مخصص لـ OCC |
@@ -504,7 +504,7 @@ Future.delayed(Duration(seconds: 0), processDatabase);
 
 6. **اختبارات أداء مؤتمتة** — إضافة integration tests مع `flutter drive` تقيس زمن بدء التطبيق وزمن التنقل كـ CI gate، لمنع regressions.
 
-7. **تقسيم `appwrite_sync_manager.dart` (6,333 سطر)** — هذا الملف ضخم جداً ويصعب صيانته. يمكن تقسيمه إلى 3-4 وحدات أصغر (PullManager, PushManager, ConflictHandler, MetricsCollector).
+7. **تقسيم `cloudflare_sync_manager.dart` (6,333 سطر)** — هذا الملف ضخم جداً ويصعب صيانته. يمكن تقسيمه إلى 3-4 وحدات أصغر (PullManager, PushManager, ConflictHandler, MetricsCollector).
 
 ### 10.3 توصيات طويلة المدى (3-6 شهر)
 
@@ -543,7 +543,7 @@ mobile/lib/services/sync_core/                   (2,336 سطر إجمالي)
   ├── conflict_resolver.dart                     (173)
   ├── retry_strategy.dart                        (152)
   ├── sync_validator.dart                        (138)
-  ├── appwrite_error_helper.dart                 (181)
+  ├── cloudflare_error_helper.dart                 (181)
   ├── sync_error_service.dart                    (79)
   ├── optimistic_lock_helper.dart                (56)
   └── optimistic_lock_exception.dart             (16)
@@ -553,7 +553,7 @@ mobile/lib/services/sync_core/                   (2,336 سطر إجمالي)
 
 ```
 mobile/lib/services/local_db.dart                (2,268 سطر — schema v49)
-mobile/lib/services/appwrite_sync_manager.dart   (6,333 سطر)
+mobile/lib/services/cloudflare_sync_manager.dart   (6,333 سطر)
 mobile/lib/services/google_drive_backup_service.dart (2,116 سطر)
 mobile/lib/main.dart                              (1,231 سطر)
 mobile/lib/screens/payments/booking_payment_screen.dart (4,109 سطر)

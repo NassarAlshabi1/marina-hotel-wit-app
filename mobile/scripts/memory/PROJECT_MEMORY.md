@@ -55,13 +55,13 @@ mobile/
 │   │   ├── repositories/            ← المستودعات
 │   │   ├── sync_core/               ← نواة المزامنة
 │   │   ├── local_db.dart            ← تعريف قاعدة البيانات (Drift)
-│   │   ├── appwrite_sync_manager.dart   ← مدير المزامنة الرئيسي
+│   │   ├── cloudflare_sync_manager.dart   ← مدير المزامنة الرئيسي
 │   │   ├── appwrite_delta_sync.dart     ← المزامنة التفاضلية
-│   │   ├── appwrite_sync_utils.dart     ← أدوات التصفية والتحويل
-│   │   ├── appwrite_service.dart        ← خدمة Appwrite الأساسية
-│   │   ├── appwrite_health_checker.dart ← فاحص صحة الوجهتين
-│   │   ├── secondary_appwrite_config.dart  ← إعدادات الوجهة الثانوية
-│   │   ├── secondary_appwrite_service.dart ← خدمة الوجهة الثانوية
+│   │   ├── cloudflare_sync_utils.dart     ← أدوات التصفية والتحويل
+│   │   ├── cloudflare_legacy_service.dart        ← خدمة Appwrite الأساسية
+│   │   ├── cloudflare_legacy_health_checker.dart ← فاحص صحة الوجهتين
+│   │   ├── secondary_cloudflare_legacy_config.dart  ← إعدادات الوجهة الثانوية
+│   │   ├── secondary_cloudflare_service.dart ← خدمة الوجهة الثانوية
 │   │   └── secondary_sync_manager.dart    ← مدير المزامنة الثانوية
 │   ├── sync/
 │   │   └── providers/
@@ -69,7 +69,7 @@ mobile/
 │   └── widgets/                     ← عناصر UI
 └── scripts/                         ← سكربتات وتقارير
     ├── memory/                      ← هذا المرجع
-    ├── appwrite_schema.py           ← مخطط Appwrite
+    ├── cloudflare_schema.py           ← مخطط Appwrite
     └── *_SYNC_REPORT.md             ← تقارير المزامنة لكل جدول
 ```
 
@@ -81,11 +81,11 @@ mobile/
 
 | المكوّن | الملف | الوظيفة |
 |---------|------|--------|
-| **AppwriteSyncManager** | `appwrite_sync_manager.dart` | المدير الرئيسي للـ push/pull |
+| **AppwriteSyncManager** | `cloudflare_sync_manager.dart` | المدير الرئيسي للـ push/pull |
 | **AppwriteDeltaSync** | `appwrite_delta_sync.dart` | مزامنة تفاضلية (التغييرات فقط) |
-| **AppwriteRealtimeSync** | `appwrite_realtime_sync.dart` | مزامنة لحظية عبر Realtime |
-| **AppwriteService** | `appwrite_service.dart` | عميل Appwrite SDK للـ CRUD |
-| **AppwriteSyncUtils** | `appwrite_sync_utils.dart` | `validFieldsPerCollection` + `sanitizePayload` |
+| **AppwriteRealtimeSync** | `cloudflare_legacy_realtime_sync.dart` | مزامنة لحظية عبر Realtime |
+| **AppwriteService** | `cloudflare_legacy_service.dart` | عميل Appwrite SDK للـ CRUD |
+| **AppwriteSyncUtils** | `cloudflare_sync_utils.dart` | `validFieldsPerCollection` + `sanitizePayload` |
 | **OutboxDao** | `daos/outbox_dao.dart` | إدارة جدول outbox |
 | **AdapterRegistry** | `adapters/adapter_registry.dart` | تسجيل المحولات لكل كيان |
 
@@ -172,7 +172,7 @@ delivered_to_primary = false AND  delivered_to_secondary = false →  ⏳ ينت
 ## 4. validFieldsPerCollection
 
 ### الموقع
-`lib/services/appwrite_sync_utils.dart` → `AppwriteSyncUtils.validFieldsPerCollection`
+`lib/services/cloudflare_sync_utils.dart` → `AppwriteSyncUtils.validFieldsPerCollection`
 
 ### الوظيفة
 خريطة (Map) تحدد الحقول الصالحة لكل مجموعة على Appwrite Cloud.  
@@ -243,11 +243,11 @@ outbox (مصدر واحد)
 
 | الملف | الوظيفة |
 |------|--------|
-| `secondary_appwrite_config.dart` | إعدادات SharedPreferences |
-| `secondary_appwrite_service.dart` | عميل Appwrite SDK للثانوي |
+| `secondary_cloudflare_legacy_config.dart` | إعدادات SharedPreferences |
+| `secondary_cloudflare_service.dart` | عميل Appwrite SDK للثانوي |
 | `secondary_sync_manager.dart` | مدير المزامنة (singleton) |
 | `secondary_sync_provider.dart` | Riverpod state |
-| `secondary_appwrite_settings_screen.dart` | شاشة الإعدادات |
+| `secondary_cloudflare_settings_screen.dart` | شاشة الإعدادات |
 
 ### الإعدادات
 
@@ -278,8 +278,8 @@ outbox (مصدر واحد)
 
 | الملف | الوظيفة |
 |------|--------|
-| `appwrite_health_checker.dart` | فحص صحة Primary و Secondary كل 30 ثانية |
-| `appwrite_service.dart` | `listDocumentsWithFailover` + `_listFromSecondary` |
+| `cloudflare_legacy_health_checker.dart` | فحص صحة Primary و Secondary كل 30 ثانية |
+| `cloudflare_legacy_service.dart` | `listDocumentsWithFailover` + `_listFromSecondary` |
 
 ### الحالات
 
@@ -507,7 +507,7 @@ Map<String, dynamic> _bookingToRemote(Booking booking) {
 | `PAYMENT_VOIDS_SYNC_REPORT.md` | حقول جدول إلغاء الدفعات |
 | `GUEST_INFOS_SYNC_REPORT.md` | حقول جدول معلومات النزلاء |
 | `APP_SETTINGS_SYNC_REPORT.md` | حقول جدول الإعدادات |
-| `APPWRITE_SYNC_REPORTS_INDEX.md` | فهرس كل التقارير |
+| `CLOUDFLARE_SYNC_REPORTS_INDEX.md` | فهرس كل التقارير |
 
 ---
 

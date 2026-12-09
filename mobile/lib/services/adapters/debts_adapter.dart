@@ -204,8 +204,8 @@ class DebtsAdapter extends EntityAdapter<Debt, DebtsCompanion> {
       date: _vStr(json, 'date', src),
       // ✅ Wave 6b (2026-08-12): dueDate و status كانا موجودين في Cloud schema
       // و filterPayload و Drift table لكنهما لم يُقرآ من adapter أبداً — فجوة في السحب.
-      // انظر appwrite_schema_verifier.dart:299-300 (Cloud) و
-      // appwrite_sync_utils.dart:381,401 (whitelist) و
+      // انظر cloudflare_schema_verifier.dart:299-300 (Cloud) و
+      // cloudflare_sync_utils.dart:381,401 (whitelist) و
       // local_db.dart:314-315 (Drift columns).
       dueDate: _vStr(json, 'dueDate', src, altKey: 'due_date'),
       status: _vStr(json, 'status', src),

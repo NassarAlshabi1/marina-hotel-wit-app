@@ -37,28 +37,12 @@ class NightsAdapter
     final localId =
         _asInt(json, 'bookingLocalId', src) ??
         _asInt(json, 'booking_local_id', src);
-    final isRemote = src != Source.local;
     final resolvedId = await resolver.resolveBooking(
       localId: localId,
       serverId: serverBookingId,
       uuid: bookingUuid,
-      fromRemote: isRemote,
+      fromRemote: src == Source.appwrite || src == Source.drive,
     );
-    final resolvedBooking = resolvedId == null
-        ? null
-        : await (db.select(
-            db.bookings,
-          )..where((b) => b.id.equals(resolvedId))).getSingleOrNull();
-    String normalize(String value) =>
-        value.trim().toLowerCase().replaceAll('-', '');
-    final uuidMismatch =
-        bookingUuid?.trim().isNotEmpty == true &&
-        resolvedBooking != null &&
-        normalize(bookingUuid!) != normalize(resolvedBooking.localUuid);
-    final safeResolvedId = uuidMismatch ? null : resolvedId;
-    final resolvedBookingUuid = safeResolvedId == null
-        ? null
-        : resolvedBooking?.localUuid;
     final createdAt = _epoch(json, 'createdAt', src);
     final lastModified = _epoch(json, 'lastModified', src);
 
@@ -66,18 +50,17 @@ class NightsAdapter
     // بدلاً من وضع bookingLocalId = Value.absent() مما يسبب InvalidDataException
     // لأن bookingLocalId حقل مطلوب (NOT NULL FK) في جدول booking_nights
     // خدمة RestoreFixService ستعيد بناء الليالي من بيانات الحجز لاحقاً
-    final shouldSkip = uuidMismatch || (safeResolvedId == null && isRemote);
+    final shouldSkip =
+        resolvedId == null && (src == Source.appwrite || src == Source.drive);
     final skipReason = shouldSkip
-        ? uuidMismatch
-              ? 'booking_night: UUID الحجز لا يطابق الحجز المحلول '
-                    '(uuid=$bookingUuid, serverId=$serverBookingId) — تم التخطي'
-              : 'booking_night: لا يمكن العثور على الحجز المرتبط '
-                    '(uuid=$bookingUuid, serverId=$serverBookingId) — تم التخطي'
+        ? 'booking_night: لا يمكن العثور على الحجز المرتبط '
+              '(uuid=$bookingUuid, serverId=$serverBookingId, localId=$localId) '
+              '— تم التخطي لتجنب InvalidDataException'
         : null;
 
     return ResolveResult(
-      bookingLocalId: safeResolvedId,
-      bookingUuidCache: resolvedBookingUuid,
+      bookingLocalId: resolvedId,
+      bookingUuidCache: bookingUuid,
       createdAtEpoch: createdAt,
       lastModifiedEpoch: lastModified,
       shouldSkip: shouldSkip,
@@ -102,20 +85,20 @@ class NightsAdapter
         _asString(json, 'hotelDayKey', src) ??
         _asString(json, 'hotel_day_key', src) ??
         '';
-    final localUuid =
-        _asString(json, 'localUuid', src) ??
-        _asString(json, 'local_uuid', src) ??
-        (refs.bookingUuidCache != null &&
-                refs.bookingUuidCache!.isNotEmpty &&
-                hotelDayKey.isNotEmpty
-            ? IdGen.bookingNightUuid(
-                bookingUuid: refs.bookingUuidCache!,
-                hotelDayKey: hotelDayKey,
-              )
-            : IdGen.uuid());
+    final fallbackBookingUuid =
+        refs.bookingUuidCache ??
+        _asString(json, 'bookingUuidCache', src) ??
+        _asString(json, 'booking_uuid_cache', src) ??
+        '';
     return BookingNightsCompanion(
       id: _vInt(json, 'id', src),
-      localUuid: d.Value(localUuid),
+      localUuid: d.Value(
+        _asString(json, 'localUuid', src) ??
+            _asString(json, 'local_uuid', src) ??
+            (fallbackBookingUuid.isNotEmpty && hotelDayKey.isNotEmpty
+                ? IdGen.bookingNightUuid(fallbackBookingUuid, hotelDayKey)
+                : IdGen.uuid()),
+      ),
       serverId: _vInt(json, 'serverId', src),
       // ✅ إصلاح حرج: لا نستخدم bookingLocalId الخام من الجهاز البعيد
       // معرّف الزيادة التلقائية يختلف بين الأجهزة — bookingLocalId=5 على جهاز A ≠ جهاز B
@@ -125,14 +108,16 @@ class NightsAdapter
           : (src == Source.appwrite || src == Source.drive)
           ? const d.Value.absent()
           : _vInt(json, 'bookingLocalId', src, altKey: 'booking_local_id'),
-      // ✅ (من فرع الأداء) UUID الحجز يُحفظ دائماً — هوية الليلة العابرة
-      // للأجهزة وإعادة الربط المؤجلة عند غياب الحجز المحلي.
-      bookingUuidCache: d.Value(
-        refs.bookingUuidCache ??
-            _asString(json, 'bookingUuidCache', src) ??
-            _asString(json, 'booking_uuid_cache', src),
+      bookingUuidCache: refs.bookingUuidCache != null
+          ? d.Value(refs.bookingUuidCache)
+          : const d.Value.absent(),
+      hotelDayKey: _vStr(
+        json,
+        'hotelDayKey',
+        src,
+        altKey: 'hotel_day_key',
+        fallback: '',
       ),
-      hotelDayKey: d.Value(hotelDayKey),
       nightStart: _vStr(
         json,
         'nightStart',
@@ -235,8 +220,6 @@ class NightsAdapter
       _k(src, 'localUuid', 'local_uuid'): model.localUuid,
       _k(src, 'serverId', 'server_id'): model.serverId,
       _k(src, 'bookingLocalId', 'booking_local_id'): model.bookingLocalId,
-      // ✅ (من فرع الأداء) UUID الحجز يُصدَّر في toJson — هوية الليلة عبر
-      // الأجهزة حتى حين يختلف bookingLocalId.
       _k(src, 'bookingUuidCache', 'booking_uuid_cache'): model.bookingUuidCache,
       _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
       _k(src, 'nightStart', 'night_start'): model.nightStart,

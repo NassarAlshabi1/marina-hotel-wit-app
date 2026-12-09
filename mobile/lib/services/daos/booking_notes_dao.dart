@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../local_db.dart';
 import 'outbox_dao.dart';
 
@@ -110,7 +110,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
           op: 'create',
           localUuid: uu,
           serverId: comp.serverId.present ? comp.serverId.value : null,
-          payload: await _payloadFrom(comp),
+          payload: _payloadFrom(comp),
           clientTs: now,
         );
       }
@@ -148,7 +148,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: await _payloadFrom(comp, base: existing),
+          payload: _payloadFrom(comp, base: existing),
           clientTs: now,
         );
       }
@@ -174,15 +174,12 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
       if (rows > 0 && !originIsServer) {
         // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
         // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
-        // ✅ عقد الدفع (2026-09-05): {id} الرقمي كان يُرمى في requireEntityId
-        // (data.local_uuid مفقود وid ليس نصاً → validation_error)؛ والقبرة
-        // (deleted_at) لم تكن تُرسل أصلاً فلا يرى الجهاز الآخر الحذف.
         await outboxDao.merge(
           entity: 'booking_notes',
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {'deleted_at': now, 'updated_at': now, 'last_modified': now},
+          payload: {'id': id},
           clientTs: now,
         );
       }
@@ -190,29 +187,13 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  /// UUID الحجز المرتبط — المفتاح العالمي لحلّ booking_id على الأجهزة
-  /// الأخرى (نظير booking_uuid_cache في الليالي والديون والمدفوعات).
-  /// الـWorker يُرشّح الأعمدة ضد مخطط D1 الفعلي، فالحقل يُسقَط بأمان
-  /// قبل هجرة العمود ويُخزَّن بعدها.
-  Future<String?> _bookingUuidFor(int bookingId) async {
-    final row = await (db.select(
-      db.bookings,
-    )..where((b) => b.id.equals(bookingId))).getSingleOrNull();
-    final uuid = row?.localUuid;
-    return (uuid == null || uuid.isEmpty) ? null : uuid;
-  }
-
-  Future<Map<String, dynamic>> _payloadFrom(
+  Map<String, dynamic> _payloadFrom(
     BookingNotesCompanion comp, {
     BookingNote? base,
-  }) async {
+  }) {
     final m = <String, dynamic>{};
     if (comp.bookingId.present) {
       m['booking_id'] = comp.bookingId.value;
-      final bookingUuid = await _bookingUuidFor(comp.bookingId.value);
-      if (bookingUuid != null) {
-        m['booking_uuid_cache'] = bookingUuid;
-      }
     }
     if (comp.noteText.present) {
       m['note_text'] = comp.noteText.value;

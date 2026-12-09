@@ -241,7 +241,7 @@
 ### 1. ✅ حقول مُضافة حديثاً (2026-06-27) — تم حلها:
 
 الحقول التالية كانت موجودة على Appwrite Cloud لكن **لم تكن مُدرجة** في
-`validFieldsPerCollection['app_settings']` في `appwrite_sync_utils.dart`.
+`validFieldsPerCollection['app_settings']` في `cloudflare_sync_utils.dart`.
 هذا كان يسبب حذفها بواسطة `filterPayloadForCollection` قبل الرفع.
 
 **تم الإصلاح:**
@@ -289,9 +289,9 @@
 |-------|--------|---------|
 | WhatsApp Settings Sync | `lib/services/whatsapp_settings_sync.dart` | مزامنة إعدادات واتساب |
 | Secondary Sync Settings | `lib/services/whatsapp_settings_sync.dart` (`SecondarySyncSettingsSync`) | مزامنة إعدادات الوجهة الثانوية |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
 | Local DB | `lib/services/local_db.dart` | لا يوجد جدول محلي — يُستخدم SharedPreferences |
-| Secondary Config | `lib/services/secondary_appwrite_config.dart` | إعدادات الوجهة الثانوية |
+| Secondary Config | `lib/services/secondary_cloudflare_legacy_config.dart` | إعدادات الوجهة الثانوية |
 
 ---
 

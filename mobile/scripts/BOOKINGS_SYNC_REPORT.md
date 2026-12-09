@@ -222,7 +222,7 @@ delete("any")
 ### 1. ✅ حقول مُضافة حديثاً (2026-06-27) — تم حلها:
 
 الحقول التالية كانت موجودة على Appwrite Cloud لكن **لم تكن مُدرجة** في
-`validFieldsPerCollection['bookings']` في `appwrite_sync_utils.dart`.
+`validFieldsPerCollection['bookings']` في `cloudflare_sync_utils.dart`.
 هذا كان يسبب حذفها بواسطة `filterPayloadForCollection` قبل الرفع،
 مما يُفقد البيانات الحساسة (مثل التتبّع المالي والمصدر).
 
@@ -256,8 +256,8 @@ delete("any")
 | Bookings Adapter | `lib/services/adapters/bookings_adapter.dart` | تحويل البيانات بين المحلي و Cloud |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `Bookings` |
 | Booking Derived Fields Service | `lib/services/booking_derived_fields_service.dart` | حساب الحقول المحسوبة |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processBookingEntry` + `_bookingToRemote` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processBookingEntry` + `_bookingToRemote` |
 
 ---
 

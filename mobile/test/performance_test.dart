@@ -9,7 +9,7 @@
 /// runner does not fail with a package-resolution error.
 ///
 /// Real performance benchmarks live under test/performance/ — see:
-///   - test/performance/appwrite_sync_perf_test.dart
+///   - test/performance/cloudflare_sync_perf_test.dart
 ///   - test/performance/benchmark_test.dart
 ///   - test/performance/scroll_performance_benchmark_test.dart
 ///   - test/performance/pdf_generation_benchmark_test.dart

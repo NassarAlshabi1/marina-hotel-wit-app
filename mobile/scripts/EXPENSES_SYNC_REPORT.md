@@ -187,8 +187,8 @@
 |-------|--------|---------|
 | Expenses Adapter | `lib/services/adapters/expenses_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `Expenses` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processExpenseEntry` + `_expenseToRemote` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processExpenseEntry` + `_expenseToRemote` |
 
 ---
 

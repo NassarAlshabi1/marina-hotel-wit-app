@@ -5,11 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 // local_db.dart exports ExpensesCompanion, EmployeesCompanion, etc.
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/repositories/employees_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/expenses_repository.dart';
-import 'package:marina_hotel_mobile/services/repositories/salary_withdrawals_repository.dart';
+import 'package:marina_hotel_mobile/repositories/employees_repository.dart';
+import 'package:marina_hotel_mobile/repositories/salary_withdrawals_repository.dart';
 import 'package:marina_hotel_mobile/services/salary_entitlement_service.dart';
-import 'package:marina_hotel_mobile/utils/expense_reason_matcher.dart';
 import 'package:marina_hotel_mobile/utils/status_utils.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -24,7 +22,6 @@ void main() {
   late AppDatabase db;
   late EmployeesRepository empRepo;
   late SalaryWithdrawalsRepository swRepo;
-  late ExpensesRepository expensesRepo;
   late SalaryEntitlementService entService;
   late OutboxDao outboxDao;
 
@@ -34,7 +31,6 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     empRepo = EmployeesRepository(db);
     swRepo = SalaryWithdrawalsRepository(db);
-    expensesRepo = ExpensesRepository(db);
     entService = SalaryEntitlementService(db);
     outboxDao = OutboxDao(db);
   });
@@ -175,6 +171,44 @@ void main() {
         reason: 'الموظف المحذوف لا يجب أن يظهر في القائمة النشطة',
       );
     });
+
+    test(
+      'النسخة الاحتياطية تستعيد UUID وserverId للموظف المحذوف ناعماً',
+      () async {
+        final id = await empRepo.create(
+          name: 'موظف تاريخي',
+          basicSalary: 25000,
+          position: 'محاسب',
+          status: 'active',
+        );
+        final employee = await (db.select(
+          db.employees,
+        )..where((row) => row.id.equals(id))).getSingle();
+        await (db.update(db.employees)..where((row) => row.id.equals(id)))
+            .write(const EmployeesCompanion(serverId: d.Value(55)));
+        await empRepo.delete(id);
+
+        final backup = await empRepo.exportData();
+        expect(backup['count'], 1);
+        final exported = (backup['data'] as List<Map<String, dynamic>>).single;
+        expect(exported['localUuid'], employee.localUuid);
+        expect(exported['serverId'], 55);
+        expect(exported['deletedAt'], isNotNull);
+
+        final restoredDb = AppDatabase.forTesting(NativeDatabase.memory());
+        addTearDown(restoredDb.close);
+        await EmployeesRepository(restoredDb).importData(backup);
+        final restored =
+            await (restoredDb.select(restoredDb.employees)
+                  ..where((row) => row.localUuid.equals(employee.localUuid)))
+                .getSingle();
+        expect(restored.localUuid, employee.localUuid);
+        expect(restored.serverId, 55);
+        expect(restored.deletedAt, isNotNull);
+        expect(restored.deletedAtIso, isNotNull);
+        expect(restored.version, employee.version + 1);
+      },
+    );
 
     test('إنهاء خدمة موظف (terminate)', () async {
       final id = await empRepo.create(
@@ -514,150 +548,73 @@ void main() {
     });
   });
 
-  // ═══════════════════════════════════════════════════════════════════
-  // زواج السحب المباشر بمصروف — عقد «مصروفات الرواتب = استحقاقات الموظف»
-  // شاشة الموظفين (سحب مباشر) بعد الإصلاح تنتج نفس أثر شاشة المصروفات:
-  // مصروف مرتبط بالموظف (relatedId) + سجل سحب مربوط عبر expense_id/reason
-  // ═══════════════════════════════════════════════════════════════════
+  // ═══════════════════════════════════════════════════════════════════════
+  // ✅ (D4 — ملحق مراجعة النطاق الموسع 2026-12-10) حقن الساعة — اختبارات
+  // حتمية بلا اعتماد على تاريخ التشغيل (نمط refactor/performance-fixes-v2)
+  // ═══════════════════════════════════════════════════════════════════════
+  group('حقن الساعة (D4) — اختبارات حتمية', () {
+    test('الساعة المحقونة تثبّت شهور العمل بلا تاريخ تشغيل', () async {
+      final fixedNow = DateTime(2026, 12, 10);
+      final svc = SalaryEntitlementService(db, clock: () => fixedNow);
 
-  group('السحب المباشر المقترن بمصروف — عقد الاستحقاقات', () {
-    test('سحب راتب مباشر يُحتسب في السحبيات ويخفض صافي المستحقات', () async {
-      final empId = await empRepo.create(
-        name: 'سحب مباشر 1',
-        basicSalary: 50000,
-        hireDate: '2026-01-01',
+      final id = await empRepo.create(
+        name: 'موظف الساعة المحقونة',
+        basicSalary: 10000,
+        hireDate: '2025-06-10',
         status: 'active',
       );
-
-      // نفس ما تفعله شاشة الموظفين بعد الإصلاح: مصروف ثم سحب مرتبط
-      final expenseId = await expensesRepo.create(
-        expenseType: 'سحب راتب',
-        relatedId: empId,
-        description: '',
-        amount: 10000,
-        date: '2026-07-01',
-      );
-      await swRepo.createFromExpense(
-        expenseId: expenseId,
-        employeeId: empId,
-        reason: 'exp_$expenseId',
-        amount: 10000,
-        date: '2026-07-01',
-        withdrawalType: 'سحب راتب',
-        notify: false,
-      );
-
       final emp = await (db.select(
         db.employees,
-      )..where((t) => t.id.equals(empId))).getSingle();
-      final ent = await entService.calculateEmployeeEntitlement(emp);
+      )..where((t) => t.id.equals(id))).getSingle();
+
+      // بلا معامل now — الساعة المحقونة هي التي تحكم الحساب.
+      final ent = await svc.calculateEmployeeEntitlement(emp);
 
       expect(
-        ent.totalWithdrawals,
-        10000,
-        reason: 'مصروف سحب راتب مرتبط بالموظف يجب أن يُحتسب في السحبيات',
+        ent.totalMonthsWorked,
+        18,
+        reason:
+            'من 2025-06-10 إلى 2026-12-10 = 18 شهراً كاملة — '
+            'محسوبة على الساعة المحقونة لا على تاريخ تشغيل الاختبار',
       );
-      expect(ent.netEntitlement, ent.totalEntitlement - 10000);
+      expect(ent.hireDate, DateTime(2025, 6, 10));
     });
 
-    test('سلفة مباشرة تُحتسب ضمن السلف وتخفض الصافي', () async {
-      final empId = await empRepo.create(
-        name: 'سحب مباشر 2',
-        basicSalary: 50000,
-        hireDate: '2026-01-01',
+    test('معامل now الصريح يتقدم على الساعة المحقونة', () async {
+      final fixedNow = DateTime(2026, 12, 10);
+      final svc = SalaryEntitlementService(db, clock: () => fixedNow);
+
+      final id = await empRepo.create(
+        name: 'موظف تقدم المعامل',
+        basicSalary: 10000,
+        hireDate: '2025-06-10',
         status: 'active',
       );
-
-      final expenseId = await expensesRepo.create(
-        expenseType: 'سلفة',
-        relatedId: empId,
-        description: 'سلفة عاجلة',
-        amount: 5000,
-        date: '2026-07-01',
-      );
-      await swRepo.createFromExpense(
-        expenseId: expenseId,
-        employeeId: empId,
-        reason: 'exp_$expenseId',
-        amount: 5000,
-        date: '2026-07-01',
-        withdrawalType: 'سلفة',
-        notify: false,
-      );
-
       final emp = await (db.select(
         db.employees,
-      )..where((t) => t.id.equals(empId))).getSingle();
-      final ent = await entService.calculateEmployeeEntitlement(emp);
+      )..where((t) => t.id.equals(id))).getSingle();
 
-      expect(ent.totalAdvances, 5000, reason: 'سلفة مرتبطة تُحتسب ضمن السلف');
-      expect(ent.netEntitlement, ent.totalEntitlement - 5000);
+      final ent = await svc.calculateEmployeeEntitlement(
+        emp,
+        now: DateTime(2027, 6, 10),
+      );
+
+      expect(ent.totalMonthsWorked, 24);
     });
 
-    test(
-      'نوع «أخرى» يُسجل مصروفه كسحب راتب والسجل يحفظ النوع الأصلي',
-      () async {
-        final empId = await empRepo.create(
-          name: 'سحب مباشر 3',
-          basicSalary: 50000,
-          hireDate: '2026-01-01',
-          status: 'active',
-        );
+    test('بلا حقن ولا معامل: السلوك الافتراضي (الآن) يبقى سليماً', () async {
+      final id = await empRepo.create(
+        name: 'موظف السلوك الافتراضي',
+        basicSalary: 10000,
+        hireDate: '2026-12-10',
+        status: 'active',
+      );
+      final emp = await (db.select(
+        db.employees,
+      )..where((t) => t.id.equals(id))).getSingle();
 
-        // نفس تحويل الشاشة: أخرى → سحب راتب (النوع المعترف به محاسبياً)
-        const withdrawalType = 'أخرى';
-        const expenseType = withdrawalType == 'أخرى'
-            ? 'سحب راتب'
-            : withdrawalType;
-        final expenseId = await expensesRepo.create(
-          expenseType: expenseType,
-          relatedId: empId,
-          description: 'مصاريف تشغيلية من الراتب',
-          amount: 3000,
-          date: '2026-07-01',
-        );
-        await swRepo.createFromExpense(
-          expenseId: expenseId,
-          employeeId: empId,
-          reason: 'exp_$expenseId',
-          amount: 3000,
-          date: '2026-07-01',
-          withdrawalType: withdrawalType,
-          notify: false,
-        );
-
-        final sw =
-            await (db.select(db.salaryWithdrawals)..where(
-                  (t) =>
-                      t.employeeId.equals(empId) &
-                      t.reason.like('exp_%') &
-                      t.deletedAt.isNull(),
-                ))
-                .getSingle();
-        expect(
-          sw.withdrawalType,
-          'أخرى',
-          reason: 'سجل السحب يحفظ النوع الأصلي',
-        );
-
-        // عمود expense_id الخام مُضبوط — به يطابق تقرير المصروفات فلا ازدواج
-        final raw = await db
-            .customSelect(
-              'SELECT expense_id FROM salary_withdrawals WHERE id = ?',
-              variables: [d.Variable.withInt(sw.id)],
-            )
-            .getSingle();
-        expect(raw.data['expense_id'], expenseId);
-
-        // reason باتفاق exp_<id> تطابقه matchesExpenseRef (شبكة الأمان)
-        expect(matchesExpenseRef(sw.reason, expenseId), isTrue);
-
-        final emp = await (db.select(
-          db.employees,
-        )..where((t) => t.id.equals(empId))).getSingle();
-        final ent = await entService.calculateEmployeeEntitlement(emp);
-        expect(ent.totalWithdrawals, 3000);
-      },
-    );
+      final ent = await entService.calculateEmployeeEntitlement(emp);
+      expect(ent.totalMonthsWorked, greaterThanOrEqualTo(0));
+    });
   });
 }

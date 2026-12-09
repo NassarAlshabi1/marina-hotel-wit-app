@@ -203,7 +203,7 @@
 ### 1. ✅ حقول مُضافة حديثاً (2026-06-27) — تم حلها:
 
 الحقول التالية كانت موجودة على Appwrite Cloud لكن **لم تكن مُدرجة** في
-`validFieldsPerCollection['payments']` في `appwrite_sync_utils.dart`
+`validFieldsPerCollection['payments']` في `cloudflare_sync_utils.dart`
 (في الواقع، `payments` لم تكن موجودة إطلاقاً في `validFieldsPerCollection`
 مما كان يعني أن `_filterPayload` لا يُصفّي شيئاً — يُرسل كل الحقول).
 
@@ -246,8 +246,8 @@
 |-------|--------|---------|
 | Payments Adapter | `lib/services/adapters/payments_adapter.dart` | تحويل البيانات بين المحلي و Cloud |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `Payments` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processPaymentEntry` + `_paymentToRemote` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` + `filterPayloadForCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processPaymentEntry` + `_paymentToRemote` |
 | Payment Voids | `lib/services/local_db.dart` (`PaymentVoids`) | جدول عمليات الإلغاء المرتبط |
 
 ---

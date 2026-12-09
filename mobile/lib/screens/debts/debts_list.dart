@@ -8,14 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../utils/performance_config.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
-import '../../providers/appwrite_providers.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/time.dart';
 import 'create_debt_from_booking.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class DebtsListScreen extends ConsumerStatefulWidget {
   const DebtsListScreen({super.key});
@@ -30,9 +31,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   bool get wantKeepAlive => true;
   @override
   String get screenId => 'debts_list';
+  String _searchQuery = '';
+  String _filterStatus = 'all'; // all, pending, settled, overdue
+  Timer? _debounceTimer;
+  bool _isSendingWhatsApp = false;
 
-  /// طرق الدفع المقبولة لتسجيل سداد الدين كدفعة حقيقية
-  /// (منطق refactor/performance-fixes-v2).
+  /// ✅ طرق الدفع المتاحة عند تسجيل تسديد دين كدفعة حقيقية في جدول
+  /// payments — نفس القيم النصية المستخدمة في كل شاشات الدفع الأخرى
+  /// بالتطبيق (booking_payment_screen/payments_main_screen) لضمان توافق
+  /// التقارير وفرز طريقة الدفع.
   static const List<String> _kDebtPaymentMethods = [
     'نقدي',
     'بطاقة',
@@ -40,11 +47,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     'شيك',
     'تقسيط',
   ];
-
-  String _searchQuery = '';
-  String _filterStatus = 'all'; // all, pending, settled, overdue
-  Timer? _debounceTimer;
-  bool _isSendingWhatsApp = false;
 
   /// تنظيف وتنسيق رقم الهاتف
   String _cleanAndFormatPhone(String phone) {
@@ -364,6 +366,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
         ref.invalidate(debtsListProvider);
       },
       child: ListView.builder(
+        // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة (يمنع البناء المفرط).
+        scrollCacheExtent: optimizedScrollCacheExtent,
         padding: const EdgeInsets.all(16),
         itemCount: filteredDebts.length,
         itemBuilder: (context, index) {
@@ -745,44 +749,42 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   void _showQuickAddMenu(BuildContext context) {
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        builder: (context) => Container(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'إضافة دين جديد',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'إضافة دين جديد',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 16),
+            ListTile(
+              leading: const Icon(Icons.hotel_outlined, color: Colors.blue),
+              title: const Text('دين من حجز موجود'),
+              subtitle: const Text(
+                'اختر حجز وأنشئ دين بناء على الأيام المتبقية',
               ),
-              const SizedBox(height: 16),
-              ListTile(
-                leading: const Icon(Icons.hotel_outlined, color: Colors.blue),
-                title: const Text('دين من حجز موجود'),
-                subtitle: const Text(
-                  'اختر حجز وأنشئ دين بناء على الأيام المتبقية',
-                ),
-                onTap: () {
-                  Navigator.pop(context);
-                  unawaited(_createDebtFromBooking());
-                },
+              onTap: () {
+                Navigator.pop(context);
+                _createDebtFromBooking();
+              },
+            ),
+            ListTile(
+              leading: const Icon(
+                Icons.add_circle_outline,
+                color: Colors.green,
               ),
-              ListTile(
-                leading: const Icon(
-                  Icons.add_circle_outline,
-                  color: Colors.green,
-                ),
-                title: const Text('دين يدوي'),
-                subtitle: const Text('أدخل تفاصيل الدين يدوياً'),
-                onTap: () {
-                  Navigator.pop(context);
-                  unawaited(_openDebtForm(context));
-                },
-              ),
-            ],
-          ),
+              title: const Text('دين يدوي'),
+              subtitle: const Text('أدخل تفاصيل الدين يدوياً'),
+              onTap: () {
+                Navigator.pop(context);
+                _openDebtForm(context);
+              },
+            ),
+          ],
         ),
       ),
     );
@@ -806,10 +808,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   Future<void> _markAsSettled(Debt debt) async {
-    // ✅ المبلغ الذي يُسدّد الآن فعلياً هو المتبقي فقط (وليس الإجمالي) —
-    // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
-    // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
-    // (منطق refactor/performance-fixes-v2).
+    // ✅ المبلغ الذي يُسدَّد الآن فعلياً هو المتبقي فقط (وليس الإجمالي) —
+    // أي دفعات جزئية سابقة سُجِّلت بالفعل كدفعات مستقلة عبر
+    // [_showPartialPaymentDialog] فلا نكرر عدّها هنا.
     final amountNow = (debt.totalAmount - debt.paidAmount)
         .clamp(0.0, double.infinity)
         .toDouble();
@@ -828,7 +829,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
               if (amountNow > 0) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'المبلغ المسدّد الآن: '
+                  'المبلغ المسدَّد الآن: '
                   '${NumberFormat('#,##0', 'en_US').format(amountNow)}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
@@ -880,13 +881,12 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
         final repo = ref.read(debtsRepoProvider);
         final paymentsRepo = ref.read(paymentsRepoProvider);
 
-        // ✅ إصلاح: تسجيل المبلغ المسدّد كدفعة حقيقية في جدول payments
+        // ✅ إصلاح: تسجيل المبلغ المسدَّد كدفعة حقيقية في جدول payments
         // حتى يظهر في مدفوعات اليوم الفندقي وفي الداشبورد (نفس الاستعلام
-        // الموحد الذي تستخدمه كل الدفعات الأخرى) — بدل أن يبقى تحديثاً
+        // الموحّد الذي تستخدمه كل الدفعات الأخرى) — بدل أن يبقى تحديثاً
         // معزولاً داخل جدول debts فقط لا يراه أي تقرير أو شاشة أخرى.
         // تحديث الدين وإنشاء الدفعة داخل transaction واحدة حتى لا يبقى الدين
-        // مسدداً إذا تعذّر إنشاء الإيصال الذي تعتمد عليه لوحة اليوم والنوبات
-        // (منطق refactor/performance-fixes-v2).
+        // مسدداً إذا تعذّر إنشاء الإيصال الذي تعتمد عليه لوحة اليوم والنوبات.
         await repo.db.transaction(() async {
           final updatedRows = await repo.update(
             id: debt.id,
@@ -1077,6 +1077,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     );
     final noteController = TextEditingController();
     final fmt = NumberFormat('#,##0', 'en_US');
+    var selectedMethod = _kDebtPaymentMethods.first;
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1136,6 +1137,39 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                         ),
                         prefixIcon: Icon(Icons.attach_money, size: 18),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'طريقة الدفع:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedMethod,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      items: _kDebtPaymentMethods
+                          .map(
+                            (m) => DropdownMenuItem<String>(
+                              value: m,
+                              child: Text(m),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedMethod = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 8),
                     const Text(
@@ -1259,14 +1293,54 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       });
       final newNote = _buildPaymentHistoryNote(debt, payments);
 
-      await repo.update(
-        id: debt.id,
-        paidAmount: newPaidAmount,
-        remainingAmount: newRemaining,
-        isSettled: isSettled,
-        paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
-        note: newNote,
-      );
+      // ✅ منتصف الليل الآمن: showDatePicker يُرجع تاريخاً بوقت 00:00:00
+      // بالضبط. حدود اليوم الفندقي عند 14:01 — فمنتصف الليل يقع فعلياً
+      // ضمن اليوم الفندقي السابق. لتجنّب هذا الالتباس عند تغيير التاريخ
+      // يدوياً، نثبّت الوقت على 15:00 (بعد الحد بساعة) بدل منتصف الليل؛
+      // التاريخ الافتراضي (DateTime.now() بلا تعديل) يحتفظ بوقته الحقيقي.
+      final isMidnight =
+          selectedDate.hour == 0 &&
+          selectedDate.minute == 0 &&
+          selectedDate.second == 0;
+      final paymentIso =
+          (isMidnight
+                  ? DateTime(
+                      selectedDate.year,
+                      selectedDate.month,
+                      selectedDate.day,
+                      15,
+                    )
+                  : selectedDate)
+              .toIso8601String();
+
+      // تحديث سجل الدين وإنشاء إيصال التحصيل داخل transaction واحدة؛ عند
+      // فشل الإيصال لا نعتمد الدفعة الجزئية داخل الدين وحده.
+      final paymentsRepo = ref.read(paymentsRepoProvider);
+      await repo.db.transaction(() async {
+        final updatedRows = await repo.update(
+          id: debt.id,
+          paidAmount: newPaidAmount,
+          remainingAmount: newRemaining,
+          isSettled: isSettled,
+          paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
+          note: newNote,
+        );
+        if (updatedRows != 1) {
+          throw StateError('تعذر تحديث سجل الدين');
+        }
+
+        await paymentsRepo.create(
+          amount: amount,
+          paymentDate: paymentIso,
+          paymentMethod: selectedMethod,
+          revenueType: 'other',
+          bookingLocalId: debt.bookingLocalId,
+          notes: noteController.text.trim().isEmpty
+              ? 'سداد جزئي من دين — ${debt.guestName}'
+              : 'سداد جزئي من دين — ${debt.guestName}: ${noteController.text.trim()}',
+          linkedDebtUuid: debt.localUuid,
+        );
+      });
 
       markDataChanged();
 

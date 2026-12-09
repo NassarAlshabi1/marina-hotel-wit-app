@@ -10,15 +10,14 @@ import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/local_db.dart';
-import '../../utils/booking_night_coverage.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
+import '../../utils/english_digits_input_formatter.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class BookingCheckoutScreen extends ConsumerStatefulWidget {
   const BookingCheckoutScreen({required this.booking, super.key});
@@ -34,8 +33,6 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   @override
   String get screenId => 'booking_checkout';
 
-  /// تاريخ العرض: اليوم الفندقي + الوقت الفعلي بتوقيت الفندق
-  /// (منطق refactor/performance-fixes-v2 — عرض موحّد عبر الأجهزة).
   String _formatPaymentDate(Payment payment) {
     final date = HotelTimeEngine.paymentHotelDateTime(
       storedHotelDayKey: payment.hotelDayKey,
@@ -58,7 +55,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   @override
   void initState() {
     super.initState();
-    unawaited(_refreshBookingNights());
+    _refreshBookingNights();
     _startHotelDayAutoRefresh();
   }
 
@@ -67,18 +64,21 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     _hotelDayTickerSub = HotelDayTicker.instance.stream.listen((_) {
       if (mounted) {
         setState(() {});
-        unawaited(_refreshBookingNights());
+        _refreshBookingNights();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _hotelDayTickerSub?.cancel();
+    _isProcessingNotifier.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshBookingNights() async {
     final db = ref.read(databaseProvider);
     final derivedService = BookingDerivedFieldsService(db);
-    // ✅ (2026-09-30) enqueueOutbox:false — تُستدعى من initState ومن مؤقّت
-    // اليوم الفندقي للعرض فقط؛ تسجيل الخروج الفعلي يتم عبر bookingsRepo
-    // (W1) ولا يعتمد على هذا الاستدعاء — كان كل فتح للشاشة يدمج سجل
-    // bookings/update في outbox بلا أي تغيير مادي (نمط شاشة التذكير).
     await derivedService.refreshForBookingId(
       widget.booking.id,
       enqueueOutbox: false,
@@ -98,7 +98,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     // 1) لا تكرار في sequence
     final sequences = nights.map((n) => n.sequence).toList();
     if (sequences.length != sequences.toSet().length) {
-      dwarn(() => '⚠️ [NightsIntegrity] تكرار في sequence: $sequences');
+      dwarn(() => "⚠️ [NightsIntegrity] تكرار في sequence: $sequences");
       return false;
     }
 
@@ -108,7 +108,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       if (sequences[i] != i + 1) {
         dwarn(
           () =>
-              '⚠️ [NightsIntegrity] فجوة في sequence عند الفهرس $i: ${sequences[i]}',
+              "⚠️ [NightsIntegrity] فجوة في sequence عند الفهرس $i: ${sequences[i]}",
         );
         return false;
       }
@@ -118,7 +118,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     if (nights.length > expectedNights) {
       dwarn(
         () =>
-            '⚠️ [NightsIntegrity] سجلات الليالي (${nights.length}) > الليالي المتوقعة ($expectedNights)',
+            "⚠️ [NightsIntegrity] سجلات الليالي (${nights.length}) > الليالي المتوقعة ($expectedNights)",
       );
       return false;
     }
@@ -129,20 +129,13 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       if (rate <= 0) {
         dwarn(
           () =>
-              '⚠️ [NightsIntegrity] ليلة sequence=${n.sequence} بسعر غير صالح: finalRate=${n.finalRate}, nightlyRate=${n.nightlyRate}',
+              "⚠️ [NightsIntegrity] ليلة sequence=${n.sequence} بسعر غير صالح: finalRate=${n.finalRate}, nightlyRate=${n.nightlyRate}",
         );
         return false;
       }
     }
 
     return true;
-  }
-
-  @override
-  void dispose() {
-    unawaited(_hotelDayTickerSub?.cancel());
-    _isProcessingNotifier.dispose(); // ✅ تنظيف ValueNotifier لمنع memory leak
-    super.dispose();
   }
 
   int _countNightsWithDiscount(
@@ -192,7 +185,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     }
 
     final roomPrice = roomAsync.valueOrNull?.price ?? 0.0;
-    final rawNights = nightsAsync.valueOrNull ?? const <BookingNight>[];
+    final nights = nightsAsync.valueOrNull ?? const <BookingNight>[];
     final payments = paymentsAsync.valueOrNull ?? const <Payment>[];
 
     final checkin = DateTime.tryParse(widget.booking.checkinDate);
@@ -207,48 +200,32 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         : (checkin != null
               ? Time.nightsWithCutoff(checkin, checkout: plannedCheckout)
               : 1);
-    final now = DateTime.now();
-    final effectiveCheckout = Time.effectiveStayEnd(
-      actualCheckout: actualCheckout,
-      now: now,
-    );
-    final hasNotCheckedOut =
-        actualCheckout == null || actualCheckout.isAfter(now);
+    final effectiveCheckout = actualCheckout ?? DateTime.now();
+    final hasNotCheckedOut = actualCheckout == null;
     final nowIsAfterCutoff = HotelDateHelper.isNowAfterCutoff();
     final actualNights = checkin != null
         ? Time.nightsWithCutoff(checkin, checkout: effectiveCheckout)
         : expectedNights;
-    final nights = checkin == null
-        ? const <BookingNight>[]
-        : BookingNightCoverage.completeForStay(
-                nights: rawNights,
-                bookingLocalId: widget.booking.id,
-                bookingUuid: widget.booking.localUuid,
-                checkin: checkin,
-                expectedNights: actualNights,
-              ) ??
-              const <BookingNight>[];
 
     final discount = widget.booking.discount;
     final discountType = widget.booking.discountType;
     final discountStartDate = _parseDateTime(widget.booking.discountStartDate);
-
-    // ── حارس سلامة لسجلات الليالي (منطق refactor/performance-fixes-v2):
-    // تكلفة الإقامة من الليالي المخزنة فقط إن كانت نظيفة؛ وإلا نرجع
-    // للحساب الفعلي حتى لا تُعرض أرقام مالية من سجلات مكررة/مكسورة.
+    // ── حارس سلامة لسجلات الليالي ────────────────────────────────
     final bool nightsAreClean = _validateNightsIntegrity(nights, actualNights);
     final nightsCount = (nightsAreClean && nights.isNotEmpty)
         ? nights.length
         : actualNights;
+
+    // ── تكلفة الليالي: نستخدم finalRate > 0 ? finalRate : nightlyRate ─────
     final double nightTotal = (nightsAreClean && nights.isNotEmpty)
         ? nights.fold<double>(
             0,
             (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
           )
         : (() {
-            final checkout = effectiveCheckout;
+            final checkout = actualCheckout ?? DateTime.now();
             if (discount > 0 &&
-                discountType == 'per_night' &&
+                discountType == "per_night" &&
                 checkin != null) {
               final discountedNights = _countNightsWithDiscount(
                 checkin,
@@ -269,19 +246,18 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
             return actualNights * roomPrice;
           })();
 
-    final totalDue = discount > 0 && discountType == 'total'
+    final totalDue = discount > 0 && discountType == "total"
         ? (nightTotal - discount).clamp(0.0, nightTotal)
         : nightTotal;
 
-    // ✅ الرصيد الفعلي (قاعدة موحدة مع المحرك، منطق
-    // refactor/performance-fixes-v2): الدفعات الفعلية فقط — غير الملغاة
-    // وغير المعلّقة، بغض النظر عن نوع الإيراد (deposit/service أموال
-    // فعلية تُخصم من المتبقي) — حساب مرة واحدة بدلاً من StreamBuilder مكرر.
+    // ✅ الرصيد الفعلي (قاعدة موحدة مع المحرك): الدفعات الفعلية فقط —
+    // غير الملغاة وغير المعلّقة، بغض النظر عن نوع الإيراد (deposit/service
+    // أموال فعلية تُخصم من المتبقي) — حساب مرة واحدة بدلاً من StreamBuilder مكرر.
     final totalPaid = payments
         .where((p) => !p.isVoided && !p.isPendingBalance)
         .fold<double>(0, (sum, p) => sum + p.amount);
-    // احتفظ بالرصيد الموقّع؛ القيمة السالبة رصيد دائن للنزيل.
-    final remainingAmount = totalDue - totalPaid;
+    // احتفظ بالرصيد الموقع؛ القيمة السالبة رصيد دائن للنزيل.
+    final remainingAmount = (totalDue - totalPaid).toDouble();
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -788,11 +764,6 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         final nowDate = DateTime.parse(nowIso);
         final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
 
-        // ✅ تسجيل المغادرة + تحديث إشغال جميع الغرف في معاملة واحدة
-        // (منطق refactor/performance-fixes-v2 — completeCheckoutAndRefreshRoomOccupancy):
-        // بعد إتمام الحجز لا نفرض «شاغرة» على الغرفة يدوياً؛ فقد يكون
-        // هناك حجز نشط آخر لنفس الغرفة فتبقى محجوزة، وإلا تصبح شاغرة
-        // تلقائياً — وفشل تحديث الحجز يرمي خطأً بدلاً من نجاح صامت.
         final updated = await bookingsRepo
             .completeCheckoutAndRefreshRoomOccupancy(
               id: widget.booking.id,

@@ -19,8 +19,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show Color;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-import '../utils/debug_log.dart';
 import 'local_db.dart';
+
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class LatePaymentNotificationService {
   LatePaymentNotificationService._();
@@ -55,7 +56,7 @@ class LatePaymentNotificationService {
     _isRunning = true;
     _timer = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
     // فحص فوري عند البدء (يفيد إذا فُتح التطبيق بعد 22:00).
-    unawaited(_tick());
+    _tick();
     dlog('🔔 LatePaymentNotificationService started');
   }
 
@@ -66,6 +67,9 @@ class LatePaymentNotificationService {
     _isRunning = false;
     dlog('🔕 LatePaymentNotificationService stopped');
   }
+
+  /// إغلاق الموارد (alias لـ [stop]).
+  void dispose() => stop();
 
   /// الفحص الدوري: يُستدعى كل دقيقة.
   Future<void> _tick() async {

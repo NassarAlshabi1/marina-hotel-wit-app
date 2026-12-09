@@ -3,7 +3,7 @@
 // ✅ P0 — التحقق من أن كل جدول مزامنة يحتوي على جميع الحقول المتوقعة
 // في قاعدة البيانات المحلية (Drift) مع أنواعها الصحيحة.
 //
-// المرجع: _syncFields في lib/services/appwrite_schema_verifier.dart
+// المرجع: _syncFields في lib/services/cloudflare_schema_verifier.dart
 
 // ignore_for_file: lines_longer_than_80_chars, unnecessary_raw_strings, unnecessary_brace_in_string_interps
 

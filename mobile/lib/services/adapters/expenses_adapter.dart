@@ -92,11 +92,11 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
       }
     }
 
-    // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-    // إصلاح «تعارضات المصروفات»: حل حركة النقد عبر
-    // cashFlowUuid — نفس نمط الموطف أعلاه. cashTransactionId الخام الوارد
-    // من جهاز آخر هو autoincrement محلي عندهم: تخزينه كما هو كان يربط المصروف
-    // بحركة نقد مختلفة تماماً على هذا الجهاز (أو يتيمة).
+    // ✅ (2026-11-02) إصلاح «تعارضات المصروفات»: حل حركة النقد عبر
+    // cashFlowUuid — نفس نمط الموظف أعلاه. cashTransactionId الخام الوارد
+    // من جهاز آخر هو autoincrement محلي عندهم: تخزينه كما هو كان يربط
+    // المصروف بحركة نقد مختلفة تماماً على هذا الجهاز (أو يتيمة) — تعارض
+    // ظاهر في تقارير النقد والمصروفات.
     int? cashTransactionLocalId;
     final remoteCashFlowUuid =
         _asString(json, 'cashFlowUuid', src) ??
@@ -159,28 +159,33 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
       serverId: _vInt(json, 'serverId', src),
       expenseType: _vStr(json, 'expenseType', src, fallback: ''),
       // ✅ إصلاح: لمصروفات الرواتب، استخدم relatedId المحلول عبر UUID
-      // لتوافق الأجهزة المختلفة (relatedId على جهاز آخر قد لا يتطابق)
-      // ✅ (R8 من فرع الأداء) relatedId البعيد الخام لا يُستخدم إطلاقاً —
-      // معرّف الموظف محلي autoIncrement يختلف بين الأجهزة. من مصدر بعيد
-      // لا يُقبل إلا المعرّف المحلول عبر employeeUuid؛ من مصدر محلي يبقى
-      // الـ fallback الرقمي سليماً (استعادة نسخة على نفس الجهاز).
+      // لتوافق الأجهزة المختلفة (relatedId على جهاز آخر قد لا يتطابق).
+      // ⚠️ (المرحلة 0 — P0.4 / R8) عند فشل حل الـ UUID نُبقيه null صراحةً
+      // بدل الرجوع لـ relatedId البعيد الخام: الرقم الخام هو autoincrement
+      // جهاز المصدر ولا معنى له هنا — يربط المصروف بموظف آخر يحمل نفس
+      // الرقم (ويُحسب راتبه عليه). null يبقى قابلاً لإعادة الربط لاحقاً
+      // عبر employeeUuid (relink / قاعدة 6.1). أنواع غير الرواتب
+      // (حجز/روابط أخرى) تبقى كما هي: relatedId معاينه محلية فقط.
       relatedId:
-          (PayloadMapper.isSalaryExpenseType(
-                _asString(json, 'expenseType', src) ?? '',
-              ) &&
-              refs.employeeRelatedId != null)
-          ? d.Value(refs.employeeRelatedId)
-          : (src == Source.local
-                ? _vInt(json, 'relatedId', src)
-                : const d.Value(null)),
+          PayloadMapper.isSalaryExpenseType(
+            _asString(json, 'expenseType', src) ?? '',
+          )
+          ? d.Value<int?>(refs.employeeRelatedId)
+          // ✅ (2026-11-02) الأنواع غير الرواتب من مصدر بعيد: لا نخزّن
+          // relatedId الخام أبداً — autoincrement جهاز المصدر قد يطابق صفاً
+          // مختلفاً هنا (ربط خاطئ صامت). المصدر المحلي يبقى كما هو.
+          : (src == Source.appwrite || src == Source.drive
+                ? const d.Value<int?>(null)
+                : _vInt(json, 'relatedId', src)),
       description: _vStr(json, 'description', src, fallback: ''),
       amount: _vDouble(json, 'amount', src),
       date: _vStr(json, 'date', src, fallback: ''),
-      // ✅ (2026-11-02 فرع الأداء) cashTransactionId: من مصدر بعيد يُحل حصراً عبر
-      // cashFlowUuid (refs) — الرقم الخام الوارد لا معنى له هنا. عند فشل الحل
-      // نبقيه null (وليس absent) لتوافق DoUpdate الذي يكتب القيمة المرسلة؛
-      // القيمة المحلية الصحيحة يعاد حلها عند وصول حركة النقد
-      // عبر cashFlowUuid في دورة لاحقة. المصدر المحلي يبقى بالقيمة الخام.
+      // ✅ (2026-11-02) cashTransactionId: من مصدر بعيد يُحل حصراً عبر
+      // cashFlowUuid (refs) — الرقم الخام الوارد لا معنى له هنا. عند فشل
+      // الحل نُبقيه null (وليس absent) لتوافق DoUpdate الذي يكتب القيمة
+      // المرسلة؛ القيمة المحلية الصحيحة يعاد حلها عند وصول حركة النقد
+      // عبر cashFlowUuid في دورة لاحقة (النموذج نفسه الذي اختير لـ
+      // relatedId أعلاه). المصدر المحلي يبقى بالقيمة الخام.
       cashTransactionId: src == Source.appwrite || src == Source.drive
           ? d.Value<int?>(refs.cashTransactionLocalId)
           : _vInt(json, 'cashTransactionId', src),
@@ -222,27 +227,14 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
         src,
         altKey: 'idempotency_key',
       ),
-      employeeUuid: _vStr(json, 'employeeUuid', src, altKey: 'employee_uuid'),
-      withdrawalUuid: _vStr(
+      employeeUuid: _vUuid(json, 'employeeUuid', src, altKey: 'employee_uuid'),
+      // ✅ (migration 68) uuid سحبة المرآة — الرابط العكسي الدائم
+      // (مصروف ← سحبة) الذي ينجو من إعادة ترقيم المعرفات عبر الأجهزة.
+      withdrawalUuid: _vUuid(
         json,
         'withdrawalUuid',
         src,
         altKey: 'withdrawal_uuid',
-      ),
-      // Parity unification: ports branch3 wire fields so a server row
-      // pulled from a B3 worker is round-trip-faithful on the Flutter
-      // side. `expense_kind` is optional (legacy rows have NULL until
-      // the next edit materialises it via the worker's legacy classifier);
-      // `employee_link_cleared` is server-owned metadata persisted to
-      // local Drift so a re-pull of the same row preserves the explicit
-      // unlink. Mirrors Android `ExpenseEntity.kt` L29-31 + L76-80.
-      expenseKind: _vStr(json, 'expenseKind', src, altKey: 'expense_kind'),
-      employeeLinkCleared: _vInt(
-        json,
-        'employeeLinkCleared',
-        src,
-        altKey: 'employee_link_cleared',
-        fallback: 0,
       ),
       deviceId: _vStr(json, 'deviceId', src, altKey: 'device_id', fallback: ''),
     );
@@ -280,17 +272,9 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
       _k(src, 'vectorClock', 'vector_clock'): model.vectorClock,
       'idempotencyKey': model.idempotencyKey,
       'employeeUuid': model.employeeUuid,
-      _k(src, 'withdrawalUuid', 'withdrawal_uuid'): model.withdrawalUuid,
-      // Parity unification: emit `expense_kind` + `employee_link_cleared`
-      // on the wire so the B3 worker (which validates `expense_kind`)
-      // accepts the push. `expense_kind` is null on legacy rows; the
-      // worker's `expenseKind()` will derive it via the legacy
-      // classifier. `employee_link_cleared` is sent for read fidelity
-      // only — the worker always re-derives it server-side (see
-      // `worker/src/database.ts normalizeExpenseFields`).
-      _k(src, 'expenseKind', 'expense_kind'): model.expenseKind,
-      _k(src, 'employeeLinkCleared', 'employee_link_cleared'):
-          model.employeeLinkCleared,
+      // ✅ (migration 68) uuid سحبة المرآة — يُرسل دائماً؛ null للسجلات
+      // القديمة قبل الترحيل لا تضر (العمود السحابي optional).
+      'withdrawalUuid': model.withdrawalUuid,
       'deviceId': model.deviceId,
     };
 
@@ -301,6 +285,29 @@ class ExpensesAdapter extends EntityAdapter<Expense, ExpensesCompanion> {
 
     return map;
   }
+}
+
+d.Value<String> _vUuid(
+  Map<String, dynamic> json,
+  String key,
+  Source src, {
+  String? altKey,
+}) {
+  final raw =
+      _asString(json, key, src) ??
+      (altKey != null ? _asString(json, altKey, src) : null);
+  if (raw == null || raw.trim().isEmpty) return const d.Value.absent();
+  final trimmed = raw.trim();
+  final compact = trimmed.replaceAll('-', '');
+  if (compact.length == 32 && RegExp(r'^[0-9a-fA-F]+$').hasMatch(compact)) {
+    return d.Value(
+      '${compact.substring(0, 8)}-${compact.substring(8, 12)}-'
+              '${compact.substring(12, 16)}-${compact.substring(16, 20)}-'
+              '${compact.substring(20)}'
+          .toLowerCase(),
+    );
+  }
+  return d.Value(trimmed.toLowerCase());
 }
 
 d.Value<int> _vInt(

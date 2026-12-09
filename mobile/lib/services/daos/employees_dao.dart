@@ -4,7 +4,7 @@ import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../local_db.dart';
 import 'outbox_dao.dart';
 
@@ -176,40 +176,64 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     });
   }
 
-  /// حذف ناعم للموظف فقط: يبقى الصف وكل سجلاته المالية المرتبطة كما هي
-  /// لأجل التقارير التاريخية. لا نحذف ولا نعدّل أي جدول مالي هنا.
+  Future<int> softDeleteByLocalUuid(
+    String localUuid, {
+    bool originIsServer = false,
+  }) async {
+    return db.transaction(() async {
+      final existing = await getByLocalUuid(localUuid);
+      if (existing == null) return 0;
+      return _softDeleteExisting(
+        existing,
+        originIsServer: originIsServer,
+        now: Time.nowEpoch(),
+      );
+    });
+  }
+
   Future<int> softDelete(int id, {bool originIsServer = false}) async {
     return db.transaction(() async {
-      final now = Time.nowEpoch();
       final existing = await getById(id);
       if (existing == null || existing.deletedAt != null) {
         return 0;
       }
-      final isoNow = DateTime.now().toUtc().toIso8601String();
-      final rows = await (update(employees)..where((t) => t.id.equals(id)))
-          .write(
-            EmployeesCompanion(
-              deletedAt: Value(now),
-              deletedAtIso: Value(isoNow),
-              updatedAt: Value(now),
-              updatedAtIso: Value(isoNow),
-              lastModified: Value(now),
-              lastModifiedEpoch: Value(now),
-              version: Value(existing.version + 1),
-            ),
-          );
-      if (rows > 0 && !originIsServer) {
-        // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
-        // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
-        await _mergeOutbox(
-          op: 'update',
-          localUuid: existing.localUuid,
-          serverId: existing.serverId,
-          clientTs: now,
-        );
-      }
-      return rows;
+      return _softDeleteExisting(
+        existing,
+        originIsServer: originIsServer,
+        now: Time.nowEpoch(),
+      );
     });
+  }
+
+  Future<int> _softDeleteExisting(
+    Employee existing, {
+    required bool originIsServer,
+    required int now,
+  }) async {
+    final isoNow = DateTime.now().toUtc().toIso8601String();
+    final rows =
+        await (update(employees)..where((t) => t.id.equals(existing.id))).write(
+          EmployeesCompanion(
+            deletedAt: Value(now),
+            deletedAtIso: Value(isoNow),
+            updatedAt: Value(now),
+            updatedAtIso: Value(isoNow),
+            lastModified: Value(now),
+            lastModifiedEpoch: Value(now),
+            version: Value(existing.version + 1),
+          ),
+        );
+    if (rows > 0 && !originIsServer) {
+      // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
+      // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
+      await _mergeOutbox(
+        op: 'update',
+        localUuid: existing.localUuid,
+        serverId: existing.serverId,
+        clientTs: now,
+      );
+    }
+    return rows;
   }
 
   Future<int> updateByServerId(
@@ -255,6 +279,54 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
 
   Future<int> hardDelete(int id) async {
     return (delete(employees)..where((t) => t.id.equals(id))).go();
+  }
+
+  /// ✅ حارس حذف الموظفين: عدد السجلات المالية المرتبطة بالموظف.
+  ///
+  /// المنطق (منع العدّ المزدوج):
+  /// - مصروفات الرواتب/السلف المرتبطة (relatedId أو employeeUuid) —
+  ///   كل مصروف مرتبط يُعدّ مرة واحدة.
+  /// - سحوبات الرواتب غير المرتبطة بمصروف (expenseId فارغ) — السحب
+  ///   المرتبط بمصروف سبق عده في المجموعة الأولى (العلاقة 1:1 عبر
+  ///   expense_id كما في saveFromExpense/createFromExpense).
+  /// الربط بـ UUID إلى جانب id يضمن التقاط السجلات الواصلة من أجهزة
+  /// أخرى حيث قد يختلف المعرف الرقمي (autoIncrement) — نفس نهج
+  /// EmployeeLinkConsistencyService.
+  Future<int> countFinancialRecords(int employeeId, String localUuid) async {
+    final employeeUuid = localUuid.trim();
+    final expensesCountExp = db.expenses.id.count();
+    final expensesQuery = db.selectOnly(db.expenses)
+      ..addColumns([expensesCountExp])
+      ..where(
+        db.expenses.deletedAt.isNull() &
+            (employeeUuid.isEmpty
+                ? db.expenses.relatedId.equals(employeeId)
+                : db.expenses.employeeUuid.equals(employeeUuid) |
+                      ((db.expenses.employeeUuid.isNull() |
+                              db.expenses.employeeUuid.equals('')) &
+                          db.expenses.relatedId.equals(employeeId))),
+      );
+    final expensesCount =
+        (await expensesQuery.getSingle()).read(expensesCountExp) ?? 0;
+
+    final withdrawalsCountExp = db.salaryWithdrawals.id.count();
+    final withdrawalsQuery = db.selectOnly(db.salaryWithdrawals)
+      ..addColumns([withdrawalsCountExp])
+      ..where(
+        db.salaryWithdrawals.deletedAt.isNull() &
+            (employeeUuid.isEmpty
+                ? db.salaryWithdrawals.employeeId.equals(employeeId)
+                : db.salaryWithdrawals.employeeUuid.equals(employeeUuid) |
+                      ((db.salaryWithdrawals.employeeUuid.isNull() |
+                              db.salaryWithdrawals.employeeUuid.equals('')) &
+                          db.salaryWithdrawals.employeeId.equals(employeeId))) &
+            (db.salaryWithdrawals.expenseId.isNull() |
+                db.salaryWithdrawals.expenseId.equals(0)),
+      );
+    final unlinkedWithdrawalsCount =
+        (await withdrawalsQuery.getSingle()).read(withdrawalsCountExp) ?? 0;
+
+    return expensesCount + unlinkedWithdrawalsCount;
   }
 
   Future<Employee?> getByServerId(String serverId) {
@@ -312,11 +384,8 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
 
   // دوال النسخ الاحتياطي
 
-  /// تصدير جميع الموظفين إلى JSON، بما فيها المحذوفون ناعماً.
-  ///
-  /// صف الموظف المحذوف ناعماً جزء من التاريخ المالي ويحمل localUuid/serverId
-  /// اللازمين لربط السحوبات والدورات والمصروفات بعد الاستعادة، لذلك لا يجوز
-  /// استبعاده من النسخة الاحتياطية.
+  /// تصدير جميع الموظفين، بما فيهم المحذوفون ناعماً، للحفاظ على هويات
+  /// الربط والتاريخ المالي عند الاستعادة.
   Future<List<Map<String, dynamic>>> exportToJson() async {
     final employeesList = await list(includeDeleted: true);
     return employeesList.map((employee) => employee.toJson()).toList();
@@ -378,53 +447,5 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
   /// مسح جميع البيانات
   Future<void> clearAllData() async {
     await delete(employees).go();
-  }
-
-  /// ✅ حارس حذف الموظفين: عدد السجلات المالية المرتبطة بالموظف.
-  ///
-  /// المنطق (منع العدّ المزدوج):
-  /// - مصروفات الرواتب/السلف المرتبطة (relatedId أو employeeUuid) —
-  ///   كل مصروف مرتبط يُعدّ مرة واحدة.
-  /// - سحوبات الرواتب غير المرتبطة بمصروف (expenseId فارغ) — السحب
-  ///   المرتبط بمصروف سبق عده في المجموعة الأولى (العلاقة 1:1 عبر
-  ///   expense_id كما في saveFromExpense/createFromExpense).
-  /// الربط بـ UUID إلى جانب id يضمن التقاط السجلات الواصلة من أجهزة
-  /// أخرى حيث قد يختلف المعرف الرقمي (autoIncrement) — نفس نهج
-  /// EmployeeLinkConsistencyService.
-  Future<int> countFinancialRecords(int employeeId, String localUuid) async {
-    final employeeUuid = localUuid.trim();
-    final expensesCountExp = db.expenses.id.count();
-    final expensesQuery = db.selectOnly(db.expenses)
-      ..addColumns([expensesCountExp])
-      ..where(
-        db.expenses.deletedAt.isNull() &
-            (employeeUuid.isEmpty
-                ? db.expenses.relatedId.equals(employeeId)
-                : db.expenses.employeeUuid.equals(employeeUuid) |
-                      ((db.expenses.employeeUuid.isNull() |
-                              db.expenses.employeeUuid.equals('')) &
-                          db.expenses.relatedId.equals(employeeId))),
-      );
-    final expensesCount =
-        (await expensesQuery.getSingle()).read(expensesCountExp) ?? 0;
-
-    final withdrawalsCountExp = db.salaryWithdrawals.id.count();
-    final withdrawalsQuery = db.selectOnly(db.salaryWithdrawals)
-      ..addColumns([withdrawalsCountExp])
-      ..where(
-        db.salaryWithdrawals.deletedAt.isNull() &
-            (employeeUuid.isEmpty
-                ? db.salaryWithdrawals.employeeId.equals(employeeId)
-                : db.salaryWithdrawals.employeeUuid.equals(employeeUuid) |
-                      ((db.salaryWithdrawals.employeeUuid.isNull() |
-                              db.salaryWithdrawals.employeeUuid.equals('')) &
-                          db.salaryWithdrawals.employeeId.equals(employeeId))) &
-            (db.salaryWithdrawals.expenseId.isNull() |
-                db.salaryWithdrawals.expenseId.equals(0)),
-      );
-    final unlinkedWithdrawalsCount =
-        (await withdrawalsQuery.getSingle()).read(withdrawalsCountExp) ?? 0;
-
-    return expensesCount + unlinkedWithdrawalsCount;
   }
 }

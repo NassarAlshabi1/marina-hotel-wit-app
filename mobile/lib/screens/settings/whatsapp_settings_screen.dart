@@ -1,12 +1,16 @@
-import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../providers/cloudflare_providers.dart';
 import '../../providers/repository_providers.dart';
+import '../../services/cloudflare_legacy_config.dart';
 import '../../services/whatsapp_service.dart';
+import '../../services/whatsapp_settings_sync.dart';
 import '../../utils/snackbar_helper.dart';
 
 class WhatsAppSettingsScreen extends ConsumerStatefulWidget {
@@ -17,9 +21,6 @@ class WhatsAppSettingsScreen extends ConsumerStatefulWidget {
       _WhatsAppSettingsScreenState();
 }
 
-/// ✅ (2026-09-17) طلب المستخدم: إزالة «قوالب رسائل الواتساب» — الشاشة
-/// الآن لإعداد الاتصال (API) فقط. القوالب الافتراضية تُستخدم داخلياً
-/// من utils/message_templates.dart عند الإرسال — بلا تخصيص مستخدم.
 class _WhatsAppSettingsScreenState
     extends ConsumerState<WhatsAppSettingsScreen> {
   final _baseUrlController = TextEditingController();
@@ -29,7 +30,7 @@ class _WhatsAppSettingsScreenState
   bool _isLoading = true;
   bool _isTesting = false;
   bool _isSaving = false;
-  final bool _isSyncing = false;
+  bool _isSyncing = false;
   bool _obscureToken = true;
 
   WhatsAppApiType _selectedApiType = WhatsAppApiType.custom;
@@ -42,7 +43,7 @@ class _WhatsAppSettingsScreenState
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSettings());
+    _loadSettings();
   }
 
   @override
@@ -110,40 +111,6 @@ class _WhatsAppSettingsScreenState
     });
   }
 
-  Future<void> _resetAllToDefault() async {
-    final prefs = await SharedPreferences.getInstance();
-    // ✅ نتحقق من نجاح كل عملية حذف — إن فشل أي منها نُنبّه المستخدم بدل
-    // إظهار "تمت الاستعادة" بينما بقيت بعض القيم القديمة مخزّنة.
-    final results = await Future.wait<bool>([
-      prefs.remove('wa_api_type'),
-      prefs.remove('wa_api_base_url'),
-      prefs.remove('wa_api_instance_id'),
-      prefs.remove('wa_api_token'),
-      prefs.remove('wa_custom_url_template'),
-    ]);
-    final allRemoved = results.every((r) => r);
-
-    ref.invalidate(whatsappSettingsProvider);
-    if (!mounted) {
-      return;
-    }
-    if (!allRemoved) {
-      SnackBarHelper.showError(
-        context,
-        'تعذّرت استعادة بعض الإعدادات، حاول مرة أخرى',
-      );
-      return;
-    }
-    setState(() {
-      _baseUrlController.text = _defaultBaseUrl;
-      _instanceIdController.text = _defaultInstanceId;
-      _tokenController.text = _defaultToken;
-      _customUrlController.text = '';
-      _selectedApiType = WhatsAppApiType.custom;
-    });
-    SnackBarHelper.showWarning(context, 'تم استعادة جميع الإعدادات الافتراضية');
-  }
-
   Future<void> _testConnection() async {
     setState(() => _isTesting = true);
     try {
@@ -205,104 +172,195 @@ class _WhatsAppSettingsScreenState
   }
 
   void _showTestResult(bool success, String title, String detail) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Row(
-            children: [
-              Icon(
-                success ? Icons.check_circle : Icons.error,
-                color: success ? Colors.green : Colors.red,
-                size: 28,
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(
+              success ? Icons.check_circle : Icons.error,
+              color: success ? Colors.green : Colors.red,
+              size: 28,
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: double.maxFinite,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: (success ? Colors.green : Colors.red).withValues(
+                    alpha: 0.08,
+                  ),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: (success ? Colors.green : Colors.red).withValues(
+                      alpha: 0.3,
+                    ),
+                  ),
+                ),
+                child: SelectableText(
+                  detail,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.6,
+                    color: Colors.grey.shade800,
+                    fontWeight: FontWeight.bold,
+                  ),
+                  textAlign: TextAlign.right,
                 ),
               ),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: double.maxFinite,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: (success ? Colors.green : Colors.red).withValues(
-                      alpha: 0.08,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: (success ? Colors.green : Colors.red).withValues(
-                        alpha: 0.3,
-                      ),
-                    ),
-                  ),
-                  child: SelectableText(
-                    detail,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.6,
-                      color: Colors.grey.shade800,
-                      fontWeight: FontWeight.bold,
-                    ),
-                    textAlign: TextAlign.right,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('إغلاق'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('إغلاق'),
+          ),
+        ],
       ),
     );
   }
 
   /// رفع الإعدادات إلى Appwrite Console
   Future<void> _uploadToCloud() async {
-    // ✅ (2026-09-05) Cloudflare-only: كانت ترفع الإعدادات إلى مجموعة
-    // app_settings في Appwrite Cloud — أُزيلت مع إزالة Appwrite.
-    if (!mounted) {
-      return;
+    setState(() => _isSyncing = true);
+    try {
+      final appwrite = ref.read(appwriteServiceProvider);
+      final sync = WhatsAppSettingsSync(appwrite);
+      final result = await sync.uploadToCloud();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isSyncing = false);
+      if (result.success) {
+        _showSyncResult(
+          success: true,
+          title: 'تم رفع الإعدادات إلى السحابة بنجاح',
+          subtitle: 'يمكنك تنزيلها على أي جهاز آخر من هنا',
+        );
+      } else {
+        _showSyncResult(
+          success: false,
+          title: 'فشل رفع الإعدادات',
+          subtitle: result.error ?? 'حدث خطأ غير معروف',
+        );
+      }
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isSyncing = false);
+      _showSyncResult(
+        success: false,
+        title: 'خطأ غير متوقع',
+        subtitle: e.toString(),
+      );
     }
-    _showSyncResult(
-      success: false,
-      title: 'المزامنة السحابية غير متاحة',
-      subtitle: 'الإعدادات تُحفظ محلياً على هذا الجهاز',
-    );
   }
 
   /// تأكيد تنزيل الإعدادات من السحابة
   Future<void> _confirmDownloadFromCloud() async {
-    // ✅ (2026-09-05) Cloudflare-only — أُزيلت مع إزالة خدمة الإعدادات السحابية.
-    if (!mounted) {
-      return;
-    }
-    _showSyncResult(
-      success: false,
-      title: 'المزامنة السحابية غير متاحة',
-      subtitle: 'الإعدادات تُحفظ محلياً على هذا الجهاز',
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_download, color: Colors.indigo, size: 28),
+            SizedBox(width: 10),
+            Text('تنزيل الإعدادات من السحابة'),
+          ],
+        ),
+        content: const Text(
+          'سيتم استبدال إعدادات الواتساب الحالية على هذا الجهاز بالإعدادات المحفوظة في السحابة.\n\nهل تريد المتابعة؟',
+          textAlign: TextAlign.right,
+          style: TextStyle(height: 1.6),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('تنزيل'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.indigo,
+              foregroundColor: Colors.white,
+            ),
+          ),
+        ],
+      ),
     );
+
+    if (confirmed ?? false) {
+      await _downloadFromCloud();
+    }
+  }
+
+  /// تنزيل الإعدادات من Appwrite Console
+  Future<void> _downloadFromCloud() async {
+    setState(() => _isSyncing = true);
+    try {
+      final appwrite = ref.read(appwriteServiceProvider);
+      final sync = WhatsAppSettingsSync(appwrite);
+      final result = await sync.downloadFromCloud();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isSyncing = false);
+      if (result.success) {
+        // إعادة تحميل الإعدادات من SharedPreferences
+        await _loadSettings();
+        ref.invalidate(whatsappSettingsProvider);
+        _showSyncResult(
+          success: true,
+          title: 'تم تنزيل الإعدادات من السحابة بنجاح',
+          subtitle: 'تم تحديث الإعدادات المحلية',
+        );
+      } else {
+        _showSyncResult(
+          success: false,
+          title: 'فشل تنزيل الإعدادات',
+          subtitle: result.error ?? 'حدث خطأ غير معروف',
+        );
+      }
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _isSyncing = false);
+      _showSyncResult(
+        success: false,
+        title: 'خطأ غير متوقع',
+        subtitle: e.toString(),
+      );
+    }
+  }
+
+  Future<void> _openUrl(String url) async {
+    try {
+      await Process.run('xdg-open', [url]);
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    // ✅ (2026-09-17) طلب المستخدم: إزالة تبويب «قالب الرسالة» — الشاشة
-    // تعرض إعدادات الاتصال (API) مباشرة بلا تبويبات.
     return AppScaffold(
       title: 'إعدادات الواتساب',
       body: _isLoading
@@ -680,45 +738,41 @@ class _WhatsAppSettingsScreenState
     required String title,
     required String subtitle,
   }) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Row(
-            children: [
-              Icon(
-                success ? Icons.check_circle : Icons.error,
-                color: success ? Colors.green : Colors.red,
-                size: 28,
-              ),
-              const SizedBox(width: 10),
-              Flexible(
-                child: Text(
-                  title,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
-          ),
-          content: Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.6,
-              color: Colors.grey.shade700,
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(
+              success ? Icons.check_circle : Icons.error,
+              color: success ? Colors.green : Colors.red,
+              size: 28,
             ),
-            textAlign: TextAlign.right,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('حسناً'),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
+        content: Text(
+          subtitle,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.6,
+            color: Colors.grey.shade700,
+          ),
+          textAlign: TextAlign.right,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('حسناً'),
+          ),
+        ],
       ),
     );
   }
@@ -741,7 +795,7 @@ class _WhatsAppSettingsScreenState
                 Icon(Icons.cloud_sync, color: Colors.blue, size: 20),
                 SizedBox(width: 8),
                 Text(
-                  'إعدادات الواتساب — حفظ محلي',
+                  'مزامنة مع Appwrite Console',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -752,8 +806,21 @@ class _WhatsAppSettingsScreenState
             ),
             const SizedBox(height: 4),
             Text(
-              'الإعدادات تُحفظ محلياً على هذا الجهاز',
+              'احفظ إعدادات الواتساب في السحابة واسترجعها على أي جهاز',
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Icon(Icons.info_outline, size: 14, color: Colors.grey.shade400),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'يتم إنشاء المجموعة تلقائياً عند أول رفع',
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade400),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Row(
@@ -819,24 +886,29 @@ class _WhatsAppSettingsScreenState
               ],
             ),
             const SizedBox(height: 10),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _resetAllToDefault,
-                icon: const Icon(Icons.restart_alt, size: 16),
-                label: const Text(
-                  'استعادة جميع الإعدادات الافتراضية',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
-                ),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red,
-                  side: const BorderSide(color: Colors.red),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+            InkWell(
+              onTap: () => _openUrl(
+                'https://fra.cloud.appwrite.io/project/${AppwriteConfig.projectId}/database/${AppwriteConfig.databaseId}/collection/app_settings',
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.open_in_new,
+                    size: 14,
+                    color: Colors.blue.shade400,
                   ),
-                ),
+                  const SizedBox(width: 4),
+                  Text(
+                    'فتح في Appwrite Console',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.blue.shade400,
+                      fontWeight: FontWeight.bold,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

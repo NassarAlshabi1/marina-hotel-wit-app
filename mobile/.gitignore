@@ -175,7 +175,7 @@ google-services.json
 GoogleService-Info.plist
 
 # Appwrite configuration
-appwrite.json
+cloudflare.json
 appwrite.config.json
 
 # API keys and secrets
@@ -228,6 +228,7 @@ Thumbs.db
 /results/**
 *.xml
 *.json
+!/.dart_sentinel/baseline.json
 
 # Test coverage HTML reports
 coverage/html/**

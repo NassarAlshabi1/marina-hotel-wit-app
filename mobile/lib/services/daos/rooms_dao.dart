@@ -2,7 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../utils/id.dart';
 import '../../utils/time.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
 import 'outbox_dao.dart';
@@ -196,20 +196,12 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
       if (rows > 0 && !originIsServer) {
         // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
         // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
-        // ✅ عقد الدفع (2026-09-05): الحمولة يجب أن تحمل أعمدة القبورة
-        // (deleted_at/updated_at/last_modified) — حمولة {room_number} فقط
-        // كانت تُطبَّق على الجهاز الآخر بلا deleted_at فلا يرى الحذف أبداً.
         await outboxDao.merge(
           entity: 'rooms',
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {
-            'room_number': roomNumber,
-            'deleted_at': now,
-            'updated_at': now,
-            'last_modified': now,
-          },
+          payload: {'room_number': roomNumber},
           clientTs: now,
         );
       }

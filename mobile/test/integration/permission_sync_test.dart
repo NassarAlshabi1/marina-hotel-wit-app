@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
-import 'package:marina_hotel_mobile/services/appwrite_config.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_legacy_config.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
@@ -51,7 +51,7 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.single.localUuid, docId);
     expect(
-      (jsonDecode(rows.single.payload) as Map<String, dynamic>)['permissions'],
+      jsonDecode(rows.single.payload)['permissions'],
       jsonEncode(['inventory.view']),
     );
     expect(await outbox.countPendingPushable(), 1);

@@ -5,9 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../utils/debug_log.dart';
-import 'backup_data_service.dart';
+import 'google_drive_backup_service.dart';
 import 'local_backup_service.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class FileManagementService {
   static const String _exportFolderName = 'MarinaHotelExports';
@@ -57,17 +57,16 @@ class FileManagementService {
       final timestamp = DateTime.now();
 
       // إنشاء البيانات الخلاصة
-      final backupService = BackupDataService.instance;
+      final backupService = GoogleDriveBackupService();
       final backupData = await backupService.exportDatabaseToJson();
-      final backupMetadata = backupData['metadata'] as Map<String, dynamic>;
 
       // إنشاء تقرير قابل للقراءة
       final report = {
         'تقرير_مارينا_هوتيل': {
           'معلومات_عامة': {
             'تاريخ_التقرير': timestamp.toIso8601String(),
-            'إصدار_التطبيق': backupMetadata['app_version'],
-            'إجمالي_السجلات': backupMetadata['total_records'],
+            'إصدار_التطبيق': backupData['metadata']['app_version'],
+            'إجمالي_السجلات': backupData['metadata']['total_records'],
           },
           'ملخص_البيانات': {
             'عدد_الغرف': (backupData['rooms'] as List).length,
@@ -177,7 +176,7 @@ class FileManagementService {
           continue;
         }
 
-        final stat = file.statSync();
+        final stat = await file.stat();
         final dateKey =
             '${stat.modified.year}-${stat.modified.month.toString().padLeft(2, '0')}-${stat.modified.day.toString().padLeft(2, '0')}';
 
@@ -326,7 +325,7 @@ class FileManagementService {
   ) async {
     try {
       // الحصول على البيانات من الخدمة
-      final backupService = BackupDataService.instance;
+      final backupService = GoogleDriveBackupService();
       final backupData = await backupService.exportDatabaseToJson();
 
       if (!backupData.containsKey(tableKey) || backupData[tableKey] is! List) {
@@ -587,7 +586,7 @@ class FileManagementService {
       readableContent.writeln('=== تقرير مارينا هوتيل ===\n');
 
       if (backupData.containsKey('metadata')) {
-        final metadata = backupData['metadata'] as Map<String, dynamic>;
+        final metadata = backupData['metadata'];
         readableContent.writeln('📋 معلومات النسخة الاحتياطية:');
         readableContent.writeln('   إصدار التطبيق: ${metadata['app_version']}');
         readableContent.writeln(
@@ -692,7 +691,6 @@ class FileManagementService {
       dlog('✅ تم تنظيف الملفات المؤقتة');
     } catch (e) {
       dlog(() => '❌ خطأ في تنظيف الملفات المؤقتة: $e');
-      rethrow;
     }
   }
 
@@ -709,7 +707,7 @@ class FileManagementService {
     final entities = dir.listSync();
     for (final entity in entities) {
       try {
-        final stat = entity.statSync();
+        final stat = await entity.stat();
         if (stat.modified.isBefore(cutoffTime)) {
           if (entity is File) {
             await entity.delete();
@@ -719,7 +717,6 @@ class FileManagementService {
         }
       } catch (e) {
         dlog(() => '⚠️ خطأ في حذف ${entity.path}: $e');
-        rethrow;
       }
     }
   }

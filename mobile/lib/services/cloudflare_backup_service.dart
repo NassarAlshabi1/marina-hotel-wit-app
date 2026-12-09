@@ -1,13 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-
+import 'package:appwrite/appwrite.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
-
-import 'cloudflare_app_config.dart';
-import 'cloudflare_config_manager.dart';
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
+import 'cloudflare_legacy_config.dart';
+import 'cloudflare_legacy_config_manager.dart';
+import 'cloudflare_legacy_service.dart';
 
 class AppwriteBackupResult {
   const AppwriteBackupResult({
@@ -22,40 +20,40 @@ class AppwriteBackupResult {
   final DateTime timestamp;
 }
 
-class CloudflareBackupService {
-  CloudflareBackupService({CloudflareService? appwriteService})
-    : _appwriteService = appwriteService ?? CloudflareService();
+class AppwriteBackupService {
+  AppwriteBackupService({AppwriteService? appwriteService})
+    : _appwriteService = appwriteService ?? AppwriteService();
 
-  final CloudflareService _appwriteService;
+  final AppwriteService _appwriteService;
 
   static const List<String> _defaultCollectionIds = [
-    CloudflareAppConfig.roomsCollectionId,
-    CloudflareAppConfig.bookingsCollectionId,
-    CloudflareAppConfig.bookingNotesCollectionId,
-    CloudflareAppConfig.bookingNightsCollectionId,
-    CloudflareAppConfig.paymentsCollectionId,
-    CloudflareAppConfig.expensesCollectionId,
-    CloudflareAppConfig.cashTransactionsCollectionId,
-    CloudflareAppConfig.debtsCollectionId,
-    CloudflareAppConfig.employeesCollectionId,
-    CloudflareAppConfig.salaryCyclesCollectionId,
-    CloudflareAppConfig.salaryPaymentsCollectionId,
+    AppwriteConfig.roomsCollectionId,
+    AppwriteConfig.bookingsCollectionId,
+    AppwriteConfig.bookingNotesCollectionId,
+    AppwriteConfig.bookingNightsCollectionId,
+    AppwriteConfig.paymentsCollectionId,
+    AppwriteConfig.expensesCollectionId,
+    AppwriteConfig.cashTransactionsCollectionId,
+    AppwriteConfig.debtsCollectionId,
+    AppwriteConfig.employeesCollectionId,
+    AppwriteConfig.salaryCyclesCollectionId,
+    AppwriteConfig.salaryPaymentsCollectionId,
     // ❌ hotelDayLedgerCollectionId — جدول محلي فقط، لا يتم مزامنته
-    CloudflareAppConfig.shiftNotesCollectionId,
-    CloudflareAppConfig.priceAdjustmentsCollectionId,
-    CloudflareAppConfig.bookingPriceAdjustmentsCollectionId,
-    CloudflareAppConfig.auditLogsCollectionId,
-    CloudflareAppConfig.paymentVoidsCollectionId,
-    CloudflareAppConfig.devicesCollectionId,
-    CloudflareAppConfig.syncLogsCollectionId,
-    CloudflareAppConfig.appUsersCollectionId,
-    CloudflareAppConfig.inventoryItemsCollectionId,
-    CloudflareAppConfig.inventoryTransactionsCollectionId,
+    AppwriteConfig.shiftNotesCollectionId,
+    AppwriteConfig.priceAdjustmentsCollectionId,
+    AppwriteConfig.bookingPriceAdjustmentsCollectionId,
+    AppwriteConfig.auditLogsCollectionId,
+    AppwriteConfig.paymentVoidsCollectionId,
+    AppwriteConfig.devicesCollectionId,
+    AppwriteConfig.syncLogsCollectionId,
+    AppwriteConfig.appUsersCollectionId,
+    AppwriteConfig.inventoryItemsCollectionId,
+    AppwriteConfig.inventoryTransactionsCollectionId,
   ];
 
   Future<List<dynamic>> _listAllCollections() async {
     final allCollections = <dynamic>[];
-    const limit = CloudflareAppConfig.maxPageSize;
+    const limit = AppwriteConfig.maxPageSize;
     var offset = 0;
     var usedFallback = false;
 
@@ -63,11 +61,8 @@ class CloudflareBackupService {
       try {
         final result = await (_appwriteService.databases as dynamic)
             .listCollections(
-              databaseId: CloudflareConfigManager.databaseId,
-              queries: [
-                CloudflareQuery.limit(limit),
-                CloudflareQuery.offset(offset),
-              ],
+              databaseId: AppwriteConfigManager.databaseId,
+              queries: [Query.limit(limit), Query.offset(offset)],
             );
         final batch = (result as dynamic).collections as List<dynamic>? ?? [];
         if (batch.isEmpty) {
@@ -89,7 +84,7 @@ class CloudflareBackupService {
         try {
           final collection = await (_appwriteService.databases as dynamic)
               .getCollection(
-                databaseId: CloudflareConfigManager.databaseId,
+                databaseId: AppwriteConfigManager.databaseId,
                 collectionId: id,
               );
           allCollections.add(collection);
@@ -111,12 +106,13 @@ class CloudflareBackupService {
       return Map<String, dynamic>.from(map as Map);
     } catch (_) {
       try {
+        final dynamic c = collection;
         return {
-          r'$id': (collection as dynamic).$id,
-          'name': (collection as dynamic).name,
-          'enabled': (collection as dynamic).enabled,
-          'documentSecurity': (collection as dynamic).documentSecurity,
-          'permissions': (collection as dynamic).permissions,
+          r'$id': c.$id,
+          'name': c.name,
+          'enabled': c.enabled,
+          'documentSecurity': c.documentSecurity,
+          'permissions': c.permissions,
         };
       } catch (_) {
         return {'raw': collection.toString()};
@@ -166,8 +162,8 @@ class CloudflareBackupService {
     final payload = {
       'metadata': {
         'timestamp': timestamp.toIso8601String(),
-        'projectId': CloudflareConfigManager.projectId,
-        'databaseId': CloudflareConfigManager.databaseId,
+        'projectId': AppwriteConfigManager.projectId,
+        'databaseId': AppwriteConfigManager.databaseId,
         'deviceId': deviceId,
         'totalRecords': totalRecords,
         'counts': counts,

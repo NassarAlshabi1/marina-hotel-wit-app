@@ -9,7 +9,7 @@ import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
-import '../appwrite_sync_manager.dart';
+import '../cloudflare_sync_manager.dart';
 import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
@@ -25,9 +25,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
   final OutboxDao outboxDao;
   final AdapterRegistry adapters;
 
-  /// ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-  /// متغيرات شكل UUID الحجز (مع/بلا شرطات) — المطابقة
-  /// عبر bookingUuidCache تقبل الصيغتين مهما كان مصدر التوليد.
   List<String> _bookingUuidVariants(String? rawUuid) {
     final trimmed = (rawUuid ?? '').trim();
     if (trimmed.isEmpty) return const [];
@@ -60,9 +57,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.isPendingBalance.equals(false));
     }
     if (bookingLocalId != null) {
-      // ✅ (مطابقة بيانات المزامنة) دفعة مربوطة بـ UUID الحجز فقط
-      // (bookingLocalId = null عند الجهاز المستقبل) تظهر في قائمة
-      // دفعات الحجز من خلال مطابقة bookingUuidCache.
       final booking = await (db.select(
         db.bookings,
       )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull();
@@ -137,9 +131,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     int offset = 0,
   }) {
     if (bookingLocalId != null) {
-      // ✅ (مطابقة بيانات المزامنة) مراقبة حساسة لصف الحجز نفسه:
-      // تغيّر UUID الحجز (مثل إعادة الربط بعد السحب) يعيد
-      // إصدار الاستعلام فتتماشى المطابقة بـ variants.
       final bookingStream = (db.select(
         db.bookings,
       )..where((b) => b.id.equals(bookingLocalId))).watchSingleOrNull();
@@ -353,8 +344,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
   Stream<Payment?> watchById(int id) =>
       (select(payments)..where((t) => t.id.equals(id))).watchSingleOrNull();
 
-  /// يوحّد شكل UUID (بشرطات 8-4-4-4-12) كي تتطابق هويات المستندات
-  /// البعيدة مع السجلات المحلية مهما كان مصدر التوليد.
   String _canonicalPaymentUuid(String value) {
     final trimmed = value.trim();
     if (trimmed.length == 32 && !trimmed.contains('-')) {
@@ -375,6 +364,8 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     );
     final deviceId = originIsServer
         ? null
+        : (data.deviceId.present && data.deviceId.value.trim().isNotEmpty)
+        ? data.deviceId.value
         : await AppwriteSyncManager.ensureDeviceIdForLocalWrite();
     final comp = data.copyWith(
       localUuid: Value(uu),
@@ -439,10 +430,9 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       if (existing == null) {
         return 0;
       }
-      // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-      // السجلات المالية المحصّنة لا تتغيّر إلا عبر عملية نطاق
-      // مصرّحة مسبقاً مدقّقة (مثل PaymentVoidService).
       if (existing.isImmutable && !originIsServer) {
+        // Immutable financial records may only change through an explicit,
+        // audited domain operation (for example PaymentVoidService).
         return 0;
       }
       // ✅ إصلاح: عند originIsServer=true، نستخدم lastModified من البيانات الواردة
@@ -482,8 +472,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       if (existing == null) {
         return 0;
       }
-      // ✅ (2026-11-02 فرع الأداء) المحصّن يمنع الحذف العادي —
-      // المسح النهائي يمر حصراً عبر عملية مدقّقة.
       if (existing.isImmutable && !originIsServer) {
         return 0;
       }
@@ -493,9 +481,10 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
               deletedAt: Value(now),
               updatedAt: Value(now),
               lastModified: Value(now),
-              // ملاحظة: عمداويا هوية الحاذف
-              // (deletedByDevice/deletedByName — migration 73 فرع الأداء) لم
-              // تُضف إلى مخطط فرع Cloudflare بعد.
+              // هوية الحاذف — تُملأ فقط من حذف محلي (لا من سحب السيرفر
+              // الذي يستورد الحقول كما أرسلها الجهاز الحاذف).
+              deletedByDevice: Value(deletedByDevice),
+              deletedByName: Value(deletedByName),
             ),
           );
       if (rows > 0 && !originIsServer) {
@@ -577,41 +566,36 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
             paymentMethod: Value(payment.paymentMethod),
             revenueType: Value(payment.revenueType),
             hotelDayKey: Value(payment.hotelDayKey),
-            linkedDebtUuid: Value(payment.linkedDebtUuid),
-            bookingUuidCache: Value(payment.bookingUuidCache),
-            cashTransactionLocalId: Value(payment.cashTransactionLocalId),
-            cashTransactionServerId: Value(payment.cashTransactionServerId),
-            serverId: Value(payment.serverId),
-            createdAt: Value(payment.createdAt),
-            updatedAt: Value(payment.updatedAt),
-            deletedAt: Value(payment.deletedAt),
-            lastModified: Value(payment.lastModified),
-            version: Value(payment.version),
-            origin: Value(payment.origin),
-            receivedByUserId: Value(payment.receivedByUserId),
-            receivedByName: Value(payment.receivedByName),
-            receivedSessionUuid: Value(payment.receivedSessionUuid),
-            receivedByCloudId: Value(payment.receivedByCloudId),
-            // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-            // أعلام الإلغاء والحصانة كانت تسقط عند
-            // الاستيراد — فيعود السجل حياً وقابلاً للتعديل بعد
-            // كل إعادة استيراد (إلغاء حقوق مفقودة).
             isVoided: Value(payment.isVoided),
             voidedAt: Value(payment.voidedAt),
             voidedBy: Value(payment.voidedBy),
             voidReason: Value(payment.voidReason),
             isPendingBalance: Value(payment.isPendingBalance),
+            linkedDebtUuid: Value(payment.linkedDebtUuid),
+            bookingUuidCache: Value(payment.bookingUuidCache),
+            cashTransactionLocalId: Value(payment.cashTransactionLocalId),
+            cashTransactionServerId: Value(payment.cashTransactionServerId),
             isImmutable: Value(payment.isImmutable),
-            // حقول المزامنة المتبقية — طاقم السجل كاملاً.
             localUuid: Value(_canonicalPaymentUuid(payment.localUuid)),
+            serverId: Value(payment.serverId),
+            createdAt: Value(payment.createdAt),
+            updatedAt: Value(payment.updatedAt),
+            deletedAt: Value(payment.deletedAt),
+            lastModified: Value(payment.lastModified),
             createdAtIso: Value(payment.createdAtIso),
             updatedAtIso: Value(payment.updatedAtIso),
             deletedAtIso: Value(payment.deletedAtIso),
             createdAtEpoch: Value(payment.createdAtEpoch),
             lastModifiedEpoch: Value(payment.lastModifiedEpoch),
+            version: Value(payment.version),
+            origin: Value(payment.origin),
             deviceId: Value(payment.deviceId),
             vectorClock: Value(payment.vectorClock),
             idempotencyKey: Value(payment.idempotencyKey),
+            receivedByUserId: Value(payment.receivedByUserId),
+            receivedByName: Value(payment.receivedByName),
+            receivedByCloudId: Value(payment.receivedByCloudId),
+            receivedSessionUuid: Value(payment.receivedSessionUuid),
           ),
         );
       }

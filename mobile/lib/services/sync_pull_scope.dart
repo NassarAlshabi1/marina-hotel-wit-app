@@ -60,7 +60,10 @@ class SyncPullScope {
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getStringList(prefsKey) ?? const <String>[];
+      final stored =
+          prefs.getStringList(prefsKey) ??
+          prefs.getStringList('appwrite_pull_disabled_collections') ??
+          const <String>[];
       _disabled
         ..clear()
         ..addAll(stored.where((n) => catalogNames.contains(n)));
@@ -91,6 +94,7 @@ class SyncPullScope {
     _loaded = true;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(prefsKey, _disabled.toList());
+    await prefs.remove('appwrite_pull_disabled_collections');
   }
 
   /// حقن مباشر للاختبارات فقط (بلا تخزين).

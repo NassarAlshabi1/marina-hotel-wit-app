@@ -53,7 +53,7 @@
 
 ### عند إضافة حقل جديد إلى Cloud
 1. افحص Appwrite Cloud للتأكد من وجود الحقل
-2. أضفه إلى `validFieldsPerCollection[collectionId]` في `appwrite_sync_utils.dart`
+2. أضفه إلى `validFieldsPerCollection[collectionId]` في `cloudflare_sync_utils.dart`
 3. حدّث التقرير المناسب في `*_SYNC_REPORT.md`
 4. أضف سجل تغييرات في التقرير
 5. شغّل `flutter analyze` للتأكد من النظافة

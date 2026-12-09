@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'package:drift/drift.dart' as d;
 
 import '../models/financial_models.dart';
-import '../utils/booking_payment_matcher.dart';
+import 'daos/outbox_dao.dart';
+import 'daos/bookings_dao.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
-import 'daos/bookings_dao.dart';
-import 'daos/outbox_dao.dart';
+import 'device_identity.dart';
 import 'local_db.dart';
 
 class BookingCalculationResult {
@@ -47,8 +47,8 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     DateTime? now,
   }) async {
-    // لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — أو اللحظة الممررة
-    // من دورة مزامنة/مقارنة واحدة بدل لحظات متفرقة (عقد فرع refactor).
+    // لحظة الحساب الموحدة بتوقيت الفندق (Asia/Aden) — أو اللحظة
+    // الممررة من دورة مزامنة/مقارنة واحدة بدل لحظات متفرقة.
     final moment = now ?? HotelTimeEngine.calculationMoment();
     final context = _resolveDateRange(booking, moment);
     final breakdown = await _buildNightlyBreakdown(booking, context: context);
@@ -105,6 +105,78 @@ class EnhancedBookingCalculationService {
     );
   }
 
+  /// Prices a manual extension as the difference between the same booking's
+  /// canonical totals before and after adding nights. This keeps discounts and
+  /// dated price adjustments consistent with the stay ledger.
+  Future<int> calculateManualExtensionCharge(
+    Booking booking, {
+    required DateTime currentCheckout,
+    required DateTime newCheckout,
+    required int additionalNights,
+  }) async {
+    if (additionalNights <= 0 || !newCheckout.isAfter(currentCheckout)) {
+      throw ArgumentError('Invalid manual extension date range');
+    }
+    final baselineBooking = booking.copyWith(
+      status: 'مكتمل',
+      checkoutDate: d.Value(currentCheckout.toIso8601String()),
+      actualCheckout: const d.Value(null),
+    );
+    final extendedBooking = booking.copyWith(
+      status: 'مكتمل',
+      checkoutDate: d.Value(newCheckout.toIso8601String()),
+      actualCheckout: const d.Value(null),
+    );
+    final baseline = await calculateFinancials(
+      baselineBooking,
+      now: newCheckout,
+    );
+    final extended = await calculateFinancials(
+      extendedBooking,
+      now: newCheckout,
+    );
+    final charge = extended.totalDue - baseline.totalDue;
+    if (baseline.totalNights <= 0 ||
+        extended.totalNights - baseline.totalNights != additionalNights ||
+        charge <= 0) {
+      throw StateError(
+        'Unable to calculate a positive, exact extension charge',
+      );
+    }
+    return charge;
+  }
+
+  /// Calculates the consumed stay cost using canonical nightly rates and
+  /// discounts, including the fallback path when persisted booking-night rows
+  /// are absent or fail integrity validation.
+  Future<int> calculateActualStayCost(
+    Booking booking, {
+    required DateTime actualCheckout,
+    required int actualNights,
+  }) async {
+    if (actualNights <= 0) {
+      throw ArgumentError.value(actualNights, 'actualNights');
+    }
+    final completedBooking = booking.copyWith(
+      status: 'مكتمل',
+      actualCheckout: d.Value(actualCheckout.toIso8601String()),
+    );
+    final breakdown = await calculateNightlyBreakdown(
+      completedBooking,
+      now: actualCheckout,
+    );
+    if (breakdown.length != actualNights ||
+        breakdown.any((night) => night.baseRate <= 0 || night.finalRate < 0)) {
+      throw StateError('Unable to calculate exact actual stay pricing');
+    }
+    final financials = await calculateFinancials(
+      completedBooking,
+      now: actualCheckout,
+      breakdown: breakdown,
+    );
+    return financials.totalDue;
+  }
+
   Future<void> updateNightlyRecords(
     Booking booking, {
     DateTime? now,
@@ -128,10 +200,6 @@ class EnhancedBookingCalculationService {
     );
   }
 
-  /// إعادة حساب تابعة لسحب مزامنة — قراءة محلية صِرفة بلا أي كتابة
-  /// outbox: الليالي عبر enqueueOutbox:false، وحقول bookings المشتقة
-  /// بلا رفع lastModified. أي دفع هنا يعيد البيانات المسحوبة صدىً
-  /// إلى الأجهزة. (مواءمة مع تحصين c1dd9003 في فرع refactor.)
   Future<void> recalculateAfterSync(int bookingId, {DateTime? now}) async {
     final booking = await (db.select(
       db.bookings,
@@ -141,8 +209,6 @@ class EnhancedBookingCalculationService {
     }
 
     final calculation = await calculateForBooking(booking, now: now);
-    // لا نعيد دفع الليالي إلى outbox — هذا التحويل نتيجة سحب، والدفع
-    // يعيد البيانات المسحوبة صدىً عبر الأجهزة (مواءمة مع c1dd9003).
     await _replaceBookingNights(
       booking: booking,
       breakdown: calculation.breakdown,
@@ -177,145 +243,20 @@ class EnhancedBookingCalculationService {
     );
   }
 
-  Future<List<NightlyBreakdown>> _buildNightlyBreakdown(
-    Booking booking, {
-    required _BookingDateRange context,
-  }) async {
-    final room =
-        await (db.select(db.rooms)
-              ..where((r) => r.roomNumber.equals(booking.roomNumber))
-              ..where((r) => r.deletedAt.isNull()))
-            .getSingleOrNull();
-    final int baseRate = _asInt(room?.price ?? 0);
-
-    final adjustments = await _fetchActiveAdjustments(booking);
-    final legacyDiscount = booking.discountType == 'total'
-        ? 0
-        : _asInt(booking.discount);
-    final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
-
-    final segments = _buildNightSegments(context.checkin, context.checkout);
-    final breakdown = <NightlyBreakdown>[];
-
-    for (final segment in segments) {
-      final nightKey = segment.hotelDayKey;
-      final nightDate = DateTime.parse(nightKey);
-
-      final nightAdjustments = _adjustmentsForNight(
-        nightDate: nightDate,
-        segments: segments,
-        adjustments: adjustments,
-        legacyDiscount: legacyDiscount,
-        legacyDiscountStart: legacyDiscountStart,
-      );
-
-      final int finalRate = (baseRate + nightAdjustments.total).clamp(
-        0,
-        baseRate * 100,
-      );
-
-      breakdown.add(
-        NightlyBreakdown(
-          hotelDayKey: nightKey,
-          nightStart: segment.start,
-          nightEnd: segment.end,
-          baseRate: baseRate,
-          adjustmentAmount: nightAdjustments.total,
-          finalRate: finalRate,
-          appliedAdjustments: nightAdjustments.applied,
-        ),
-      );
-    }
-
-    if (breakdown.isEmpty) {
-      breakdown.add(
-        NightlyBreakdown(
-          hotelDayKey: Time.dateToString(
-            DateTime(
-              context.checkin.year,
-              context.checkin.month,
-              context.checkin.day,
-            ),
-          ),
-          nightStart: context.checkin,
-          nightEnd: context.checkout,
-          baseRate: baseRate,
-          adjustmentAmount: 0,
-          finalRate: baseRate,
-          appliedAdjustments: const [],
-        ),
-      );
-    }
-
-    return breakdown;
-  }
-
-  Future<FinancialSummary> _buildFinancialSummary(
-    Booking booking, {
-    required List<NightlyBreakdown> breakdown,
-    required int totalNights,
-  }) async {
-    final subtotal = breakdown.fold<int>(
-      0,
-      (sum, night) => sum + night.baseRate,
-    );
-    int totalAdjustments = breakdown.fold<int>(
-      0,
-      (sum, night) => sum + night.adjustmentAmount,
-    );
-
-    int totalDue = breakdown.fold<int>(
-      0,
-      (sum, night) => sum + night.finalRate,
-    );
-
-    final totalDiscount = booking.discountType == 'total'
-        ? _asInt(booking.discount)
-        : 0;
-    if (totalDiscount > 0) {
-      totalDue = (totalDue - totalDiscount).clamp(0, totalDue);
-      totalAdjustments -= totalDiscount;
-    }
-
-    final totalPaid = await _getTotalPayments(booking);
-    // ✅ (5bb19ec1 من فرع guest) بلا قيد عند الصفر: فائض الدفع بعد
-    // المغادرة المبكرة يبقى رصيداً دائناً سالباً للنزيل (24f6356c) —
-    // تقييده عند الصفر كان يُخفي الفائض فلا يظهر في شاشات الدفع ولا
-    // يُعالَج بمسار الاسترداد.
-    final remaining = totalDue - totalPaid;
-
-    return FinancialSummary(
-      subtotal: subtotal,
-      totalAdjustments: totalAdjustments,
-      totalDue: totalDue,
-      totalPaid: totalPaid,
-      remainingBalance: remaining,
-      totalNights: totalNights,
-      isFullyPaid: remaining <= 0,
-    );
-  }
-
-  /// المدفوعات الفعلية للحجز — مكشوفة لمسار تحديث الحجوزات المنتهية الذي
-  /// لا يعيد بناء الليالي التاريخية.
-  Future<int> totalPaymentsForBooking(Booking booking) =>
-      _getTotalPayments(booking);
-
-  /// إعادة حساب حجز منتهي من لياليه المخزنة — لا بسعر الغرفة الحالي —
-  /// حتى لا تُعاد تسعير الإقامة التاريخية عند السحب أو الاستعادة.
-  /// يعيد null إن لم تكن للحجز ليالٍ مخزنة على هذا الجهاز.
+  /// Re-prices a checked-out stay from its stored nights instead of the
+  /// room's current price, so the historical nightly base rate is kept while
+  /// adjustments and discounts edited after checkout are still applied.
+  ///
+  /// Nights whose adjustment changed are updated in place (same `localUuid`).
+  /// Returns null when the booking has no stored nights on this device.
+  /// Must run inside the caller's transaction.
   Future<FinancialSummary?> refreshCompletedStay(
     Booking booking, {
     bool enqueueOutbox = true,
   }) async {
-    var nights =
+    final nights =
         await (db.select(db.bookingNights)
-              ..where(
-                (n) =>
-                    n.bookingLocalId.equals(booking.id) |
-                    n.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    ),
-              )
+              ..where((n) => n.bookingLocalId.equals(booking.id))
               ..where((n) => n.deletedAt.isNull())
               ..orderBy([(n) => d.OrderingTerm.asc(n.hotelDayKey)]))
             .get();
@@ -323,71 +264,10 @@ class EnhancedBookingCalculationService {
       return null;
     }
 
-    // ✅ (قاعدة 2026-11-01) اقتطاع ليالٍ ما بعد المغادرة الفعلية —
-    // المغادرة المبكرة تُسوّى بالليالي المستخدمة فقط (الليالي المستخدمة
-    // × السعر المعتمد لليلة). ليالٍ سبق توليدها مادياً لتخطيط أطول ثم
-    // تجاوزتها المغادرة الفعلية تُخفّى بـ deletedAt (حذف ناعم) مع دفع
-    // تحديثها عبر outbox كي تختفي أيضاً من الأجهزة الأخرى ولا تعود
-    // بالسحب. الليلة التي تبدأ قبل المغادرة تُحتسب مستخدمة ولو انتهت
-    // بعدها — مثل نزيل غادر صباحاً داخل مقطع ليلته الثانية (ليلتان).
-    final checkoutMoment = _parseDateTime(booking.actualCheckout);
-    if (checkoutMoment != null) {
-      final beyond = nights.where((n) {
-        final start = _parseDateTime(n.nightStart);
-        return start != null && !start.isBefore(checkoutMoment);
-      }).toList();
-      if (beyond.isNotEmpty) {
-        final cutUtc = DateTime.now().toUtc();
-        final cutStamp = cutUtc.millisecondsSinceEpoch ~/ 1000;
-        final cutStampIso = cutUtc.toIso8601String();
-        for (final night in beyond) {
-          await (db.update(
-            db.bookingNights,
-          )..where((n) => n.id.equals(night.id))).write(
-            BookingNightsCompanion(
-              deletedAt: d.Value(cutStamp),
-              deletedAtIso: d.Value(cutStampIso),
-              // lastModified يُرفع كي يفوز الإخفاء على أي نسخة أقدم عن بعد.
-              lastModified: enqueueOutbox
-                  ? d.Value(cutStamp)
-                  : const d.Value.absent(),
-              lastModifiedEpoch: enqueueOutbox
-                  ? d.Value(cutStamp)
-                  : const d.Value.absent(),
-            ),
-          );
-        }
-        if (enqueueOutbox) {
-          // نفس عقد tombstone المستخدم في _replaceBookingNights: عملية
-          // delete بحمولة صف كاملة. الخادم يطبّق deletedAt/server timestamp
-          // ويحفظ النسخة HISTORY بدل تحويلها إلى update جزئي قد يفقد الحقول.
-          await _outboxDao.mergeBatch([
-            for (final night in beyond)
-              <String, dynamic>{
-                'entity': 'booking_nights',
-                'op': 'delete',
-                'localUuid': night.localUuid,
-                'serverId': night.serverId,
-                'payload': <String, dynamic>{...night.toJson()},
-                'clientTs': cutStamp,
-              },
-          ]);
-        }
-        nights = nights.where((n) => !beyond.contains(n)).toList();
-        if (nights.isEmpty) {
-          return null;
-        }
-      }
-    }
-
     final adjustments = await _fetchActiveAdjustments(booking);
     final legacyDiscount = booking.discountType == 'total'
         ? 0
         : _asInt(booking.discount);
-    // ✅ (محاذاة refactor) عندما لا يوجد مصدر تعديل نشط، التعديل المخزن على
-    // الليلة بيانات تاريخية جاءت مع الليلة المسحوبة نفسها — لا يجوز محوه
-    // أثناء تحديث ناتج عن سحب لمجرد أن سجل المصدر لم يصل (أو غير مُنمذج)
-    // على هذا الجهاز.
     final hasCurrentAdjustmentSource =
         adjustments.isNotEmpty || legacyDiscount > 0;
     final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
@@ -420,12 +300,16 @@ class EnhancedBookingCalculationService {
               legacyDiscount: legacyDiscount,
               legacyDiscountStart: legacyDiscountStart,
             );
-      final applied = hasCurrentAdjustmentSource
-          ? nightAdjustments.applied
-          : <AppliedAdjustment>[];
+      // When no active adjustment source exists, the stored per-night
+      // adjustment is historical data from the synced night itself. Do not
+      // erase it during a pull-triggered refresh merely because its source
+      // record has not arrived (or is not modeled on this device).
       final adjustmentTotal = hasCurrentAdjustmentSource
           ? nightAdjustments.total
           : night.adjustment.round();
+      final applied = hasCurrentAdjustmentSource
+          ? nightAdjustments.applied
+          : <AppliedAdjustment>[];
       final finalRate = (baseRate + adjustmentTotal).clamp(0, baseRate * 100);
       breakdown.add(
         NightlyBreakdown(
@@ -467,8 +351,8 @@ class EnhancedBookingCalculationService {
               : const d.Value.absent(),
           updatedAt: d.Value(stamp),
           updatedAtIso: d.Value(stampIso),
-          // إعادة الحساب بعد السحب لا يجوز أن تجعل الصف المشتق يبدو
-          // تعديلاً محلياً أحدث؛ التحديثات المدفوعة من المستخدم فقط تُرفع.
+          // A pull-triggered refresh must not make derived rows look like
+          // newer local edits; only user-driven refreshes are pushed.
           lastModified: enqueueOutbox ? d.Value(stamp) : const d.Value.absent(),
           lastModifiedEpoch: enqueueOutbox
               ? d.Value(stamp)
@@ -498,8 +382,8 @@ class EnhancedBookingCalculationService {
     );
   }
 
-  /// سعر الليلة كما سُجّل وقت الإقامة. الصفوف القديمة قد تحمل السعر
-  /// النهائي فقط، فيُستخرج الأساسي بطرح التعديل المخزن منه.
+  /// Nightly base rate as it was when the night was recorded. Older rows may
+  /// only carry the final rate, so the stored adjustment is backed out of it.
   int _storedBaseRate(BookingNight night) {
     final base = night.baseRate.round();
     if (base > 0) {
@@ -512,7 +396,81 @@ class EnhancedBookingCalculationService {
     return derived < 0 ? 0 : derived;
   }
 
-  /// تعديلات ليلة واحدة (سعر إضافي/خصم) ضمن نطاق شرائح الإقامة المعطى.
+  Future<List<NightlyBreakdown>> _buildNightlyBreakdown(
+    Booking booking, {
+    required _BookingDateRange context,
+  }) async {
+    final room =
+        await (db.select(db.rooms)
+              ..where((r) => r.roomNumber.equals(booking.roomNumber))
+              ..where((r) => r.deletedAt.isNull()))
+            .getSingleOrNull();
+    final int baseRate = _asInt(room?.price ?? 0);
+
+    final adjustments = await _fetchActiveAdjustments(booking);
+    final legacyDiscount = booking.discountType == 'total'
+        ? 0
+        : _asInt(booking.discount);
+    final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
+
+    final segments = _buildNightSegments(context.checkin, context.checkout);
+    final breakdown = <NightlyBreakdown>[];
+
+    for (final segment in segments) {
+      final nightKey = segment.hotelDayKey;
+      final nightDate = DateTime.parse(nightKey);
+
+      final nightAdjustments = _adjustmentsForNight(
+        nightDate: nightDate,
+        segments: segments,
+        adjustments: adjustments,
+        legacyDiscount: legacyDiscount,
+        legacyDiscountStart: legacyDiscountStart,
+      );
+      final applied = nightAdjustments.applied;
+      final adjustmentTotal = nightAdjustments.total;
+
+      final int finalRate = (baseRate + adjustmentTotal).clamp(
+        0,
+        baseRate * 100,
+      );
+
+      breakdown.add(
+        NightlyBreakdown(
+          hotelDayKey: nightKey,
+          nightStart: segment.start,
+          nightEnd: segment.end,
+          baseRate: baseRate,
+          adjustmentAmount: adjustmentTotal,
+          finalRate: finalRate,
+          appliedAdjustments: applied,
+        ),
+      );
+    }
+
+    if (breakdown.isEmpty) {
+      breakdown.add(
+        NightlyBreakdown(
+          hotelDayKey: Time.dateToString(
+            DateTime(
+              context.checkin.year,
+              context.checkin.month,
+              context.checkin.day,
+            ),
+          ),
+          nightStart: context.checkin,
+          nightEnd: context.checkout,
+          baseRate: baseRate,
+          adjustmentAmount: 0,
+          finalRate: baseRate,
+          appliedAdjustments: const [],
+        ),
+      );
+    }
+
+    return breakdown;
+  }
+
   ({int total, List<AppliedAdjustment> applied}) _adjustmentsForNight({
     required DateTime nightDate,
     required List<_NightSegment> segments,
@@ -595,28 +553,72 @@ class EnhancedBookingCalculationService {
     return (total: adjustmentTotal, applied: applied);
   }
 
-  Future<int> _getTotalPayments(Booking booking) async {
-    final rawPayments =
+  Future<FinancialSummary> _buildFinancialSummary(
+    Booking booking, {
+    required List<NightlyBreakdown> breakdown,
+    required int totalNights,
+  }) async {
+    final subtotal = breakdown.fold<int>(
+      0,
+      (sum, night) => sum + night.baseRate,
+    );
+    int totalAdjustments = breakdown.fold<int>(
+      0,
+      (sum, night) => sum + night.adjustmentAmount,
+    );
+
+    int totalDue = breakdown.fold<int>(
+      0,
+      (sum, night) => sum + night.finalRate,
+    );
+
+    final totalDiscount = booking.discountType == 'total'
+        ? _asInt(booking.discount)
+        : 0;
+    if (totalDiscount > 0) {
+      totalDue = (totalDue - totalDiscount).clamp(0, totalDue);
+      totalAdjustments -= totalDiscount;
+    }
+
+    final totalPaid = await totalPaymentsForBooking(booking);
+    // Keep negative balances: they represent money owed back to the guest / credit.
+    // Clamping to zero silently discarded overpayments from reports and cached balances.
+    final remaining = totalDue - totalPaid;
+
+    return FinancialSummary(
+      subtotal: subtotal,
+      totalAdjustments: totalAdjustments,
+      totalDue: totalDue,
+      totalPaid: totalPaid,
+      remainingBalance: remaining,
+      totalNights: totalNights,
+      isFullyPaid: remaining <= 0,
+    );
+  }
+
+  /// إجمالي المدفوعات الفعلية للحجز (الرصيد الفعلي).
+  ///
+  /// القاعدة: كل مبلغ استُلم فعلاً لهذا الحجز (مرتبط بـ localId أو uuid)
+  /// يُحتسب في الرصيد — بغض النظر عن تصنيف الإيراد (room/deposit/service/
+  /// other) لأن تصنيف الإيراد لأغراض التقارير وليس شرط أهلية للرصيد.
+  /// العرابون (deposit) ودفعة «رصيد تراكمي» ودفعة Gemini كلها أموال حقيقية.
+  /// تُستثنى فقط: الملغاة (voided) والمعلّقة (isPendingBalance) والمحذوفة.
+  /// Returns the real, non-voided and non-pending payments linked to a booking.
+  /// Kept public so completed-booking refreshes can update balances without
+  /// recalculating historical nightly rates.
+  Future<int> totalPaymentsForBooking(Booking booking) async {
+    final payments =
         await (db.select(db.payments)
               ..where(
                 (p) =>
                     (p.bookingLocalId.equals(booking.id) |
-                    p.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    )),
+                    p.bookingUuidCache.equals(booking.localUuid)),
               )
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
-              ..where((p) => p.isPendingBalance.equals(false))
-            // ✅ (فرع الأداء B1+B2+B3) الرصيد الفعلي يضم كل أنواع
-            // الإيراد — العرابون (deposit) والخدمة (service) والرصيد
-            // التراكمي (room) كلها تُخصم من المتبقي.
-            )
+              ..where((p) => p.isPendingBalance.equals(false)))
             .get();
 
-    final payments = rawPayments.where(
-      (payment) => BookingPaymentMatcher.matches(payment, booking),
-    );
     return payments.fold<int>(0, (sum, p) => sum + _asInt(p.amount));
   }
 
@@ -681,22 +683,12 @@ class EnhancedBookingCalculationService {
     final nowUtc = DateTime.now().toUtc();
     final stamp = nowUtc.millisecondsSinceEpoch ~/ 1000;
     final stampIso = nowUtc.toIso8601String();
-    String localUuidForNight(NightlyBreakdown night) => IdGen.bookingNightUuid(
-      bookingUuid: booking.localUuid,
-      hotelDayKey: night.hotelDayKey,
-    );
 
     var shouldRebuild = forceRebuild;
     if (!shouldRebuild) {
       final existing =
           await (db.select(db.bookingNights)
-                ..where(
-                  (n) =>
-                      n.bookingLocalId.equals(booking.id) |
-                      n.bookingUuidCache.isIn(
-                        BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                      ),
-                )
+                ..where((n) => n.bookingLocalId.equals(booking.id))
                 ..where((n) => n.deletedAt.isNull()))
               .get();
       if (existing.length != breakdown.length) {
@@ -706,11 +698,6 @@ class EnhancedBookingCalculationService {
         for (final night in breakdown) {
           final current = byDay[night.hotelDayKey];
           if (current == null) {
-            shouldRebuild = true;
-            break;
-          }
-          if (current.localUuid != localUuidForNight(night) ||
-              current.bookingUuidCache != booking.localUuid) {
             shouldRebuild = true;
             break;
           }
@@ -727,7 +714,8 @@ class EnhancedBookingCalculationService {
               current.adjustment != night.adjustmentAmount.toDouble() ||
               current.finalRate != night.finalRate.toDouble() ||
               current.appliedAdjustmentUuid != appliedUuid ||
-              current.appliedAdjustmentsJson != appliedJson) {
+              current.appliedAdjustmentsJson != appliedJson ||
+              current.bookingUuidCache != booking.localUuid) {
             shouldRebuild = true;
             break;
           }
@@ -735,26 +723,29 @@ class EnhancedBookingCalculationService {
       }
     }
 
-    Future<void> doWrite() async {
-      if (!shouldRebuild) return;
+    final deviceId = shouldRebuild && enqueueOutbox
+        ? await AppwriteDeviceIdentity.resolve()
+        : null;
 
-      // ✅ (محاذاة refactor — بند 3.3 من التدقيق) استقرار هوية الليالي:
-      // لا حذف جذري صامت وإعادة إدراج. الحذف الجذري لا يبلغ السحابة
-      // إطلاقاً فتبقى الليالي المحذوفة عندها وتعود بالسحب. المنطق:
+    Future<void> doWrite() async {
+      if (!shouldRebuild) {
+        // ✅ لا فرق بين المخزون والناتج — لا كتابة إطلاقاً. (الكود القديم
+        // كان يعيد الإدراج بمعرفات UUID جديدة حتى دون أي تغيير — ثقلُ
+        // مزامنة واضطرابُ هوية بلا داعٍ.)
+        return;
+      }
+      // ✅ استقرار هوية الليالي (بند 3.3 من التدقيق): لا حذف جذري وإعادة
+      // إدراج بمعرفات UUID جديدة عند كل إعادة حساب. المنطق الجديد:
       //   ① ليلة موجودة بنفس اليوم الفندقي → تحديث في المكان محافظاً على
-      //      localUuid/origin/createdAt (المعرف الحتمي يثبّت الهوية).
-      //   ② ليلة جديدة في الناتج → إدراج بمعرف حتمي (origin: derived).
+      //      localUuid/origin/createdAt (نفس نمط refreshCompletedStay)
+      //   ② ليلة جديدة في الناتج → إدراج بمعرف جديد (origin: derived)
       //   ③ ليلة زائدة لم تعد في الناتج → حذف ناعم (deletedAt) + قبر
-      //      مُزامَن عبر outbox بنفس نمط اقتطاع المغادرة المبكرة أعلاه.
-      final allExisting =
-          await (db.select(db.bookingNights)..where(
-                (n) =>
-                    n.bookingLocalId.equals(booking.id) |
-                    n.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    ),
-              ))
-              .get();
+      //      مُزامَن عبر outbox (op=delete — آلية tombstone القائمة في
+      //      _processBookingNightEntry) بدل الحذف الجذري الصامت الذي لا
+      //      تعرف السحابة بحدوثه إطلاقاً.
+      final allExisting = await (db.select(
+        db.bookingNights,
+      )..where((n) => n.bookingLocalId.equals(booking.id))).get();
       final existing = allExisting
           .where((n) => n.deletedAt == null)
           .toList(growable: false);
@@ -779,9 +770,10 @@ class EnhancedBookingCalculationService {
         )..where((n) => n.localUuid.equals(night.localUuid))).write(
           BookingNightsCompanion(
             deletedAt: d.Value(stamp),
-            deletedAtIso: d.Value(stampIso),
             updatedAt: d.Value(stamp),
-            updatedAtIso: d.Value(stampIso),
+            deviceId: deviceId == null
+                ? const d.Value.absent()
+                : d.Value(deviceId),
             // lastModified يُحدَّث فقط عند التعديل المحلي (enqueueOutbox)
             lastModified: enqueueOutbox
                 ? d.Value(stamp)
@@ -792,16 +784,15 @@ class EnhancedBookingCalculationService {
           ),
         );
         if (enqueueOutbox) {
-          // ✅ قبر مُزامَن (op=delete — عقد فرع الأداء، آلية tombstone
-          // القائمة): الـ Worker يطبّق delete كتابةً ناعمة لـ deleted_at
-          // (لا حذف جذري في السحابة). الحمولة صف الليلة كما هو — لا نضع
-          // deletedAt يدوياً؛ الختم من الخادم (نفس عقد updated_at).
           await _outboxDao.merge(
             entity: 'booking_nights',
             op: 'delete',
             localUuid: night.localUuid,
             serverId: night.serverId,
-            payload: <String, dynamic>{...night.toJson()},
+            payload: <String, dynamic>{
+              ...night.toJson(),
+              if (deviceId != null) 'deviceId': deviceId,
+            },
             clientTs: stamp,
           );
         }
@@ -819,6 +810,7 @@ class EnhancedBookingCalculationService {
           final appliedUuid = night.appliedAdjustments.length == 1
               ? night.appliedAdjustments.first.uuid
               : null;
+
           final current = existingByDay[night.hotelDayKey];
           if (current != null) {
             final unchanged =
@@ -834,9 +826,8 @@ class EnhancedBookingCalculationService {
             if (unchanged) {
               continue;
             }
-            // ① تحديث في المكان — نفس المعرف والهوية وتاريخ الإنشاء الأصلي
-            // (مع إحياء إن كانت محذوفة ناعماً). خارج batch: تحديث بشرط
-            // where يحتاج الاستعلام المسماة في drift.
+            // ① تحديث في المكان — نفس المعرف والهوية وتاريخ الإنشاء الأصلي (مع إحياء إن كان محذوفاً ناعماً).
+            // (خارج batch: تحديث مع شرط where يحتاج المسماة في drift)
             await (db.update(
               db.bookingNights,
             )..where((n) => n.localUuid.equals(current.localUuid))).write(
@@ -862,11 +853,13 @@ class EnhancedBookingCalculationService {
               ),
             );
           } else {
-            // ② ليلة جديدة — UUID حتمي من (booking.localUuid, hotelDayKey)
+            // ② ليلة جديدة — إدراج بمعرف UUID حتمي مشتق من (booking.localUuid, night.hotelDayKey)
             batch.insert(
               db.bookingNights,
               BookingNightsCompanion(
-                localUuid: d.Value(localUuidForNight(night)),
+                localUuid: d.Value(
+                  IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey),
+                ),
                 createdAt: d.Value(stamp),
                 updatedAt: d.Value(stamp),
                 lastModified: d.Value(enqueueOutbox ? stamp : 0),
@@ -874,6 +867,9 @@ class EnhancedBookingCalculationService {
                 updatedAtIso: d.Value(stampIso),
                 createdAtEpoch: d.Value(stamp),
                 lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
+                deviceId: deviceId == null
+                    ? const d.Value.absent()
+                    : d.Value(deviceId),
                 origin: const d.Value('derived'),
                 bookingLocalId: d.Value(booking.id),
                 bookingUuidCache: d.Value(booking.localUuid),
@@ -931,18 +927,16 @@ class EnhancedBookingCalculationService {
     final bookingActive =
         actualCheckout == null && StatusUtils.isBookingActive(booking);
 
-    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — منطق فرع الأداء الكامل):
-    // 1. مغادرة فعلية مسجّلة → تُستخدم (إن كانت في الماضي، وإلا اللحظة)
-    // 2. حجز نشط (بلا مغادرة فعلية) → اللحظة دائماً
-    //    (يضيف ليلة تلقائياً إن بقي بعد 14:01)
-    // 3. غير نشط (مكتمل/ملغى/احتياطي) → المغادرة
-    //    المخططة إن كانت في الماضي، وإلا اللحظة.
-    //    كانت Time.effectiveStayEnd تتجاهل المخططة للحجوز المكتمل
-    //    فيحسب الأساس بليالي التمديد (انتكاس فرق 0).
+    // Resolve effective checkout:
+    // 1. Actual checkout exists → use it (unless it's in the future, then use moment)
+    // 2. Active booking (no actual checkout) → ALWAYS use moment to ensure dynamic calculation
+    // 3. Otherwise (e.g. cancelled/provisional) → use planned checkout if in the past, else moment
     DateTime checkout;
     if (actualCheckout != null) {
       checkout = actualCheckout.isBefore(moment) ? actualCheckout : moment;
     } else if (bookingActive) {
+      // For active guests, always calculate up to the current moment
+      // This ensures that if they stay past 14:00, a new night is added automatically
       checkout = moment;
     } else if (plannedCheckout != null && plannedCheckout.isBefore(moment)) {
       checkout = plannedCheckout;
@@ -1034,9 +1028,11 @@ class EnhancedBookingCalculationService {
     final normalized = v.contains('T') ? v : v.replaceFirst(' ', 'T');
     final withSeconds = normalized.length == 16 ? '$normalized:00' : normalized;
     try {
-      // ✅ (محاذاة refactor) القيم بلا منطقة زمنية تُفسَّر كتوقيت جدار
-      // الفندق (Asia/Aden) لا توقيت الجهاز، مع إعادة DateTime عادية
-      // (لا TZDateTime) حفاظاً على عقد النوع في النتائج العامة.
+      // Keep the business meaning (hotel wall-clock time) but do not leak
+      // timezone.TZDateTime through the public calculation result.  A
+      // TZDateTime is a DateTime subtype, yet Dart equality also considers
+      // the runtime type; callers and tests reasonably expect a plain
+      // DateTime contract here.
       final hotelTime = HotelTimezone.parseHotelDateTime(withSeconds);
       return DateTime(
         hotelTime.year,
@@ -1076,10 +1072,6 @@ class EnhancedBookingCalculationService {
     int cutoffMinute = Time.hotelDayBoundaryMinute,
   }) {
     final segments = <_NightSegment>[];
-    // ✅ (مطابقة بيانات المزامنة 2026-11-29 — فرع الأداء)
-    // تطبيع الطواقم: 12:00Z تساوي 15:00 عدن — مباشرة UTC
-    // بلا تحويل تعامل 12:00 على أنها قبل الحد 14:01 فتفوت
-    // يوم كامل (انحراف بين SQL والمحرك على أجهزة UTC).
     final hotelCheckin = HotelTimezone.toHotelDateTime(checkin);
     final hotelCheckout = HotelTimezone.toHotelDateTime(checkout);
 
@@ -1126,78 +1118,6 @@ class EnhancedBookingCalculationService {
     }
 
     return segments;
-  }
-
-  /// Prices a manual extension as the difference between the same booking's
-  /// canonical totals before and after adding nights. This keeps discounts and
-  /// dated price adjustments consistent with the stay ledger.
-  Future<int> calculateManualExtensionCharge(
-    Booking booking, {
-    required DateTime currentCheckout,
-    required DateTime newCheckout,
-    required int additionalNights,
-  }) async {
-    if (additionalNights <= 0 || !newCheckout.isAfter(currentCheckout)) {
-      throw ArgumentError('Invalid manual extension date range');
-    }
-    final baselineBooking = booking.copyWith(
-      status: 'مكتمل',
-      checkoutDate: d.Value(currentCheckout.toIso8601String()),
-      actualCheckout: const d.Value(null),
-    );
-    final extendedBooking = booking.copyWith(
-      status: 'مكتمل',
-      checkoutDate: d.Value(newCheckout.toIso8601String()),
-      actualCheckout: const d.Value(null),
-    );
-    final baseline = await calculateFinancials(
-      baselineBooking,
-      now: newCheckout,
-    );
-    final extended = await calculateFinancials(
-      extendedBooking,
-      now: newCheckout,
-    );
-    final charge = extended.totalDue - baseline.totalDue;
-    if (baseline.totalNights <= 0 ||
-        extended.totalNights - baseline.totalNights != additionalNights ||
-        charge <= 0) {
-      throw StateError(
-        'Unable to calculate a positive, exact extension charge',
-      );
-    }
-    return charge;
-  }
-
-  /// Calculates the consumed stay cost using canonical nightly rates and
-  /// discounts, including the fallback path when persisted booking-night rows
-  /// are absent or fail integrity validation.
-  Future<int> calculateActualStayCost(
-    Booking booking, {
-    required DateTime actualCheckout,
-    required int actualNights,
-  }) async {
-    if (actualNights <= 0) {
-      throw ArgumentError.value(actualNights, 'actualNights');
-    }
-    final completedBooking = booking.copyWith(
-      status: 'مكتمل',
-      actualCheckout: d.Value(actualCheckout.toIso8601String()),
-    );
-    final breakdown = await calculateNightlyBreakdown(
-      completedBooking,
-      now: actualCheckout,
-    );
-    if (breakdown.length != actualNights ||
-        breakdown.any((night) => night.baseRate <= 0 || night.finalRate < 0)) {
-      throw StateError('Unable to calculate exact actual stay pricing');
-    }
-    final financials = await calculateFinancials(
-      completedBooking,
-      now: actualCheckout,
-      breakdown: breakdown,
-    );
-    return financials.totalDue;
   }
 }
 

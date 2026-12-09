@@ -15,8 +15,10 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart';
 
-import '../utils/debug_log.dart';
 import 'local_db.dart';
+
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
 import 'sync_constants.dart';
 import 'sync_guard.dart';
 
@@ -38,6 +40,13 @@ class AutoOutboxSyncWatcher {
   /// Sets the push function (call in main.dart after sync manager init).
   static set pushFunction(Future<int> Function() fn) {
     _pushFn = fn;
+  }
+
+  /// ✅ Batch push function — pushes outbox entries in configurable batches.
+  /// Prevents huge API calls that can fail on slow connections.
+  static Future<int> Function()? _pushFnBatched;
+  static set pushFunctionBatched(Future<int> Function() fn) {
+    _pushFnBatched = fn;
   }
 
   /// Starts watching the outbox + connectivity.
@@ -113,9 +122,6 @@ class AutoOutboxSyncWatcher {
     _debounceTimer = Timer(SyncConstants.outboxDebounceWindow, _doPush);
   }
 
-  /// ✅ إعادة جدولة الدفع بعد تنازع القفل — حين يُخطئ _doPush فرصته بسبب
-  /// دفع جارٍ أو مزامنة أخرى نشطة، يُعاد المحاولة بعد مهلة قصيرة حتى لا
-  /// تبقى إدخالات الـ outbox عالقة إلى الأبد بانتظار تغيير جديد.
   void _scheduleRetryAfterContention() {
     if (!_started || !_isOnline) return;
     _debounceTimer?.cancel();
@@ -147,7 +153,9 @@ class AutoOutboxSyncWatcher {
 
     _pushing = true;
     try {
-      final fn = _pushFn;
+      // ✅ يُفضّل الدفع المُجمّع (دفعات أصغر تمنع طلبات API ضخمة تفشل
+      // على الاتصالات البطيئة)، مع الرجوع إلى الدفع العادي إن لم يُضبط.
+      final fn = _pushFnBatched ?? _pushFn;
       if (fn == null) return;
       final result = await fn();
       if (result > 0) {
@@ -164,9 +172,7 @@ class AutoOutboxSyncWatcher {
   }
 
   /// Manually triggers a push (e.g., from a sync button).
-  ///
-  /// لا يكتسب القفل هنا — [_doPush] يكتسبه داخلياً. الاكتساب المزدوج
-  /// السابق كان يُفشل دائماً (القفل محجوز ذاتياً) فيتحول pushNow لـ no-op.
+  /// لا يأخذ القفل هنا؛ [_doPush] هو المالك الوحيد ويحرره في finally.
   Future<void> pushNow() async {
     _debounceTimer?.cancel();
     await _doPush();
@@ -179,11 +185,14 @@ class AutoOutboxSyncWatcher {
   bool get isPushing => _pushing;
 
   void stop() {
-    unawaited(_subscription?.cancel());
-    unawaited(_connectivitySub?.cancel());
+    _subscription?.cancel();
+    _connectivitySub?.cancel();
     _debounceTimer?.cancel();
     _started = false;
   }
+
+  /// إغلاق الموارد (alias لـ [stop]) — متوافق مع نمط dispose() في Flutter.
+  void dispose() => stop();
 
   bool get isRunning => _started;
 }

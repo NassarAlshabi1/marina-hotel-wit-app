@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
-import 'appwrite_logger.dart';
+import 'cloudflare_logger.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_sdk_compat.dart';
 

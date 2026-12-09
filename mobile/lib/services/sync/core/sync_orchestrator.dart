@@ -191,7 +191,7 @@ class SyncOrchestrator {
   }
 
   void dispose() {
-    unawaited(_stateController.close());
+    _stateController.close();
     for (final adapter in _adapters) {
       adapter.dispose();
     }

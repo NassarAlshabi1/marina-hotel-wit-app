@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart' as d;
 
-import '../../utils/debug_log.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
@@ -8,6 +7,7 @@ import 'entity_adapter.dart';
 import 'id_resolver.dart';
 import 'resolve_result.dart';
 import 'source.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class PaymentsAdapter extends EntityAdapter<Payment, PaymentsCompanion> {
   PaymentsAdapter(this.resolver);
@@ -46,10 +46,9 @@ class PaymentsAdapter extends EntityAdapter<Payment, PaymentsCompanion> {
       fromRemote: src == Source.appwrite || src == Source.drive,
     );
 
-    // ✅ (من فرع الأداء) الدفعات المرتبطة بحجز لا يجوز إدراجها كدفعات
-    // عامة عند فشل الحل. في المصادر البعيدة لا نستخدم bookingLocalId كـ
-    // fallback لأنه محلي للجهاز المصدر. تحفظ المزامنة payload في
-    // pending_links حتى يصل الحجز.
+    // الدفعات المرتبطة بحجز لا يجوز إدراجها كدفعات عامة عند فشل الحل.
+    // في المصادر البعيدة لا نستخدم bookingLocalId كـ fallback لأنه محلي للجهاز
+    // المصدر. تحفظ المزامنة payload في pending_links حتى يصل الحجز.
     final hasBookingReference =
         bookingUuid != null || serverBookingId != null || localId != null;
     final remoteSource = src == Source.appwrite || src == Source.drive;
@@ -207,9 +206,21 @@ class PaymentsAdapter extends EntityAdapter<Payment, PaymentsCompanion> {
       // Cloud schema و filterPayload و Drift table لكنهما لم يُقرآ من adapter.
       // بدون هذا الإصلاح، الدفعات الملغاة تفقد سبب الإلغاء عند السحب،
       // والدفعات المثبتة مالياً يمكن تعديلها عن طريق الخطأ.
-      // انظر appwrite_schema_verifier.dart:264-265 (Cloud) و
+      // انظر cloudflare_schema_verifier.dart:264-265 (Cloud) و
       // local_db.dart:256-257 (Drift columns).
       voidReason: _vStr(json, 'voidReason', src, altKey: 'void_reason'),
+      deletedByDevice: _vStr(
+        json,
+        'deletedByDevice',
+        src,
+        altKey: 'deleted_by_device',
+      ),
+      deletedByName: _vStr(
+        json,
+        'deletedByName',
+        src,
+        altKey: 'deleted_by_name',
+      ),
       isImmutable: _vBool(json, 'isImmutable', src, fallback: false),
       receivedByUserId: _vInt(
         json,
@@ -294,6 +305,8 @@ class PaymentsAdapter extends EntityAdapter<Payment, PaymentsCompanion> {
           model.receivedSessionUuid,
       _k(src, 'receivedByCloudId', 'received_by_cloud_id'):
           model.receivedByCloudId,
+      _k(src, 'deletedByDevice', 'deleted_by_device'): model.deletedByDevice,
+      _k(src, 'deletedByName', 'deleted_by_name'): model.deletedByName,
     };
   }
 }

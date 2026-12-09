@@ -172,11 +172,8 @@ class CloudflareQuery {
   static String isNotNull(String attribute) =>
       _build('isNotNull', attribute: attribute);
 
-  static String between(
-    String attribute,
-    Object start,
-    Object end,
-  ) => _build('between', attribute: attribute, values: [start, end]);
+  static String between(String attribute, Object start, Object end) =>
+      _build('between', attribute: attribute, values: [start, end]);
 
   static String startsWith(String attribute, String value) =>
       _build('startsWith', attribute: attribute, values: [value]);
@@ -279,10 +276,9 @@ class CloudflareDatabases {
 
   http.Client get _http => http.Client();
 
-  Uri _uri(String path, [Map<String, String>? query]) =>
-      Uri.parse('${client.endPoint}$path').replace(
-        queryParameters: query == null || query.isEmpty ? null : query,
-      );
+  Uri _uri(String path, [Map<String, String>? query]) => Uri.parse(
+    '${client.endPoint}$path',
+  ).replace(queryParameters: query == null || query.isEmpty ? null : query);
 
   Never _throwForStatus(http.Response res) {
     String? type;
@@ -337,9 +333,8 @@ class CloudflareDatabases {
           : docs.length,
       documents: docs
           .map(
-            (d) => CloudflareDocument.fromMap(
-              Map<String, dynamic>.from(d as Map),
-            ),
+            (d) =>
+                CloudflareDocument.fromMap(Map<String, dynamic>.from(d as Map)),
           )
           .toList(),
     );

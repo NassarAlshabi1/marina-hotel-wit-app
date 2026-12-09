@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'appwrite_logger.dart';
+import 'cloudflare_logger.dart';
 import 'cloudflare_sdk_compat.dart';
 
 class AppwriteError {

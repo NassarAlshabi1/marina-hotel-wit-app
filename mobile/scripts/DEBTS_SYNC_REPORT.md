@@ -225,8 +225,8 @@
 |-------|--------|---------|
 | Debts Adapter | `lib/services/adapters/debts_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `Debts` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
-| Sync Manager | `lib/services/appwrite_sync_manager.dart` | `_processDebtEntry` + `_debtToRemote` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Manager | `lib/services/cloudflare_sync_manager.dart` | `_processDebtEntry` + `_debtToRemote` |
 
 ---
 

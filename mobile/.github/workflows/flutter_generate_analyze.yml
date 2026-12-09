@@ -34,10 +34,10 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.7'
+          flutter-version: '3.44.6'
           channel: 'stable'
           cache: true
-          cache-key: 'flutter-3.35.7-buildrunner'
+          cache-key: 'flutter-3.44.6-buildrunner'
       
       - name: Cache Pub dependencies
         uses: actions/cache@v3
@@ -62,7 +62,7 @@ jobs:
         run: flutter analyze .
       
       - name: Check Code Formatting
-        run: flutter format --set-exit-if-changed .
+        run: dart format --set-exit-if-changed .
       
       - name: Run Linter
         run: flutter analyze .
@@ -101,7 +101,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.35.7'
+          flutter-version: '3.44.6'
           channel: 'stable'
           cache: true
       
@@ -118,7 +118,7 @@ jobs:
         run: flutter analyze .
       
       - name: Check Code Formatting
-        run: flutter format --set-exit-if-changed .
+        run: dart format --set-exit-if-changed .
       
       - name: Run Linter
         run: flutter analyze .

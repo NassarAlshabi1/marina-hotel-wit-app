@@ -152,9 +152,9 @@ class ConnectivityService {
   }
 
   void dispose() {
-    unawaited(_subscription?.cancel());
+    _subscription?.cancel();
     _subscription = null;
-    unawaited(_statusController.close());
+    _statusController.close();
     _initialized = false;
     _instance = null;
   }

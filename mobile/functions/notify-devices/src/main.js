@@ -12,7 +12,7 @@ const DATABASE_ID = process.env.DATABASE_ID || 'hotel_db';
 const FCM_SERVER_KEY = process.env.FCM_SERVER_KEY;
 const FCM_URL = 'https://fcm.googleapis.com/fcm/send';
 
-// المجموعات التي نراقبها (محددة في appwrite.json)
+// المجموعات التي نراقبها (محددة في cloudflare.json)
 const WATCHED_COLLECTIONS = [
   'rooms', 'bookings', 'payments', 'expenses', 'employees',
   'shift_notes', 'debts', 'guest_infos'

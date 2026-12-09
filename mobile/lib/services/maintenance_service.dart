@@ -32,9 +32,7 @@ class MaintenanceService {
         await resetOutboxErrors();
       }
 
-      final success = await orchestrator.syncNow(
-        reason: 'maintenance_reset',
-      );
+      final success = await orchestrator.syncNow(reason: 'maintenance_reset');
       if (!success) {
         throw StateError('فشلت دورة Cloudflare بعد إعادة تعيين المؤشرات');
       }

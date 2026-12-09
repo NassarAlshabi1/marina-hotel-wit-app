@@ -27,8 +27,8 @@ import 'adapters/debts_adapter.dart' show DebtsAdapter;
 import 'adapters/id_resolver.dart';
 import 'adapters/salary_withdrawals_adapter.dart';
 import 'adapters/source.dart';
-import 'appwrite_logger.dart';
-import 'appwrite_sync_utils.dart';
+import 'cloudflare_logger.dart';
+import 'cloudflare_sync_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_sdk_compat.dart';
@@ -39,8 +39,8 @@ import 'daos/ancestor_cache_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
 import 'remote_change_notification_service.dart';
-import 'repositories/bookings_repository.dart';
-import 'repositories/rooms_repository.dart';
+import '../repositories/bookings_repository.dart';
+import '../repositories/rooms_repository.dart';
 import 'sync/payload_mapper.dart';
 import 'sync_constants.dart';
 import 'sync_core/pending_links_service.dart';
@@ -110,7 +110,7 @@ mixin CloudflareLegacyDocumentSync {
   }
 
   /// حمولة السحابة لسجل قائمة سوداء — يبني الشكل الكامل (ISO timestamps).
-  Map<String, dynamic> _blacklistToRemote(BlacklistEntryRow item) {
+  Map<String, dynamic> _blacklistToRemote(BlacklistData item) {
     return <String, dynamic>{
       ...item.toJson(),
       'createdAtIso': DateTime.fromMillisecondsSinceEpoch(
@@ -160,10 +160,7 @@ mixin CloudflareLegacyDocumentSync {
   void legacyBindDeviceIdentity(String? deviceId) {
     if (deviceId == null || deviceId.trim().isEmpty) return;
     _currentDeviceId = deviceId;
-    _pullService?.setAncestorCacheDao(
-      _ancestorCacheDao,
-      deviceId: deviceId,
-    );
+    _pullService?.setAncestorCacheDao(_ancestorCacheDao, deviceId: deviceId);
   }
 
   /// ✅ فحص: هل البيانات البعيدة أحدث من المحلية؟
@@ -3464,8 +3461,8 @@ mixin CloudflareLegacyDocumentSync {
         .getSingleOrNull();
   }
 
-  Future<BlacklistEntryRow?> _getBlacklistEntryByLocalUuid(String uuid) {
-    return (database.select(database.blacklistEntries)
+  Future<BlacklistData?> _getBlacklistEntryByLocalUuid(String uuid) {
+    return (database.select(database.blacklist)
           ..where((t) => t.localUuid.equals(uuid))
           ..limit(1))
         .getSingleOrNull();
@@ -3528,7 +3525,7 @@ mixin CloudflareLegacyDocumentSync {
   /// ✅ جسر يثبت فلتر المُلقٍ المخصص — يرى صفوف
   /// القائمة السوداء فقط، ويمنع سقوط الرفع في مسار الحذف.
   @visibleForTesting
-  Future<BlacklistEntryRow?> blacklistEntryByLocalUuidForTesting(String uuid) =>
+  Future<BlacklistData?> blacklistEntryByLocalUuidForTesting(String uuid) =>
       _getBlacklistEntryByLocalUuid(uuid);
 
   Future<int> _syncBlacklist(List<CloudflareDocument> documents) async {
@@ -3586,11 +3583,11 @@ mixin CloudflareLegacyDocumentSync {
         // إذا كان السجل محذوفاً، نحذفه محلياً
         if (deletedAtEpoch != null && deletedAtEpoch > 0) {
           final existing = await (database.select(
-            database.blacklistEntries,
+            database.blacklist,
           )..where((t) => t.localUuid.equals(localUuid))).getSingleOrNull();
           if (existing != null) {
             await (database.delete(
-              database.blacklistEntries,
+              database.blacklist,
             )..where((t) => t.localUuid.equals(localUuid))).go();
           }
           processed++;
@@ -3601,7 +3598,7 @@ mixin CloudflareLegacyDocumentSync {
         // المنطق السابق كان يستبدل السجل المحلي بغض النظر عن lastModified.
         // الآن نفحص أولاً: إذا كان المحلي أحدث، نتخطى (نحمي تعديلات المستخدم).
         final existingForCheck = await (database.select(
-          database.blacklistEntries,
+          database.blacklist,
         )..where((t) => t.localUuid.equals(localUuid))).getSingleOrNull();
         if (!(await _isRemoteDataNewer(
           data,
@@ -3623,7 +3620,7 @@ mixin CloudflareLegacyDocumentSync {
           continue;
         }
 
-        final companion = BlacklistEntriesCompanion(
+        final companion = BlacklistCompanion(
           name: drift.Value(name),
           nationality: drift.Value((data['nationality'] as String?) ?? ''),
           nationalId: drift.Value((data['nationalId'] as String?) ?? ''),
@@ -3665,10 +3662,10 @@ mixin CloudflareLegacyDocumentSync {
         // upsert: البحث عن سجل موجود بنفس localUuid
         if (existingForCheck != null) {
           await (database.update(
-            database.blacklistEntries,
+            database.blacklist,
           )..where((t) => t.localUuid.equals(localUuid))).write(companion);
         } else {
-          await database.into(database.blacklistEntries).insert(companion);
+          await database.into(database.blacklist).insert(companion);
         }
 
         processed++;
@@ -4204,9 +4201,7 @@ mixin CloudflareLegacyDocumentSync {
           // تطبيق الدفعة سيؤدي إلى كتابة جزئية قبل رمي StateError لاحقاً.
           // أعد رمي التعارض فوراً كي لا تُستدعى _applyNightBatchEntries.
           if (e is StateError &&
-              e.message.startsWith(
-                'conflicting booking_nights UUIDs for ',
-              )) {
+              e.message.startsWith('conflicting booking_nights UUIDs for ')) {
             rethrow;
           }
           // تأجيل فقط لأخطاء القيود (نفس منطق المسار القديم).

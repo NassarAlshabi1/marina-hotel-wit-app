@@ -214,14 +214,14 @@ class StayBalanceCalculator {
   /// [booking] - بيانات الحجز من قاعدة البيانات
   /// [roomRate] - سعر الليلة الفعلي (من جدول الغرف)
   /// [priceAdjustments] - تعديلات الأسعار النشطة (من booking_price_adjustments)
-  /// [now] - الوقت الحالي (للاختبار، يُستخدم DateTime.now() تلقائياً)
+  /// [now] - لحظة الحساب الموحدة (توقيت الفندق). إن لم تمرر تُلتقط
+  /// لحظة فندقية موحدة واحدة تلقائياً — لا تُستخدم ساعة الجهاز أبداً.
   static StayBalanceResult calculate(
     Booking booking, {
     double? roomRate,
     List<BookingPriceAdjustment>? priceAdjustments,
     DateTime? now,
   }) {
-    // لحظة الحساب الموحدة بتوقيت الفندق — لا ساعة الجهاز أبداً (عقد refactor).
     final moment = now ?? HotelTimeEngine.calculationMoment();
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final checkinDateOnly = DateTime(checkin.year, checkin.month, checkin.day);

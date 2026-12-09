@@ -164,7 +164,7 @@
 |-------|--------|---------|
 | Guest Infos Adapter | `lib/services/adapters/guest_infos_adapter.dart` | تحويل البيانات |
 | Local DB Schema | `lib/services/local_db.dart` | تعريف جدول `GuestInfos` |
-| Sync Utils | `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` |
+| Sync Utils | `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` |
 
 ---
 

@@ -1,204 +1,190 @@
-// ═══════════════════════════════════════════════════════════════
-//  sync_indicator.dart — مؤشر حالة المزامنة الحيّ في شريط التطبيق
-//  ✅ (2026-09-10) إصلاح «مؤشرات المزامنة لا تعمل» + مؤشر السحب الكامل:
-//
-//  الجذر الأول: النسخة القديمة كانت تستمع إلى `syncStateProvider` من
-//  SyncOrchestrator — مكوّن لا يُهيّأ في التطبيق أبداً (لا adapters
-//  تُسجَّل ولا أحد يستدعي initialize) فبقي المؤشر فارغاً إلى الأبد،
-//  بينما التدفق الحقيقي (CloudflareSyncManager.syncStatusStream الذي
-//  يبثّ syncing/success/failed/idle من دورة sync() الفعلية) لم يكن
-//  يستمعه أحد.
-//
-//  الجديد (طلب المستخدم): «مؤشر السحب الكامل يجب أن أعرف مسار حجم
-//  السحب والمتبقي ويجب أن لا يعيق الانتقال الى الشاشات الاخرى»:
-//   • أثناء السحب الكامل: حلقة تقدّم دقيقة (pulled/remaining الخادمي)
-//     وتلميح «تم X / المتبقي Y» — من cloudflarePullProgressProvider.
-//   • نقرة أثناء السحب تفتح لوحة التقدم (غير حاجبة — قابلة للإغلاق
-//     والتنقل حر تماماً)؛ نقرة في غيره تفتح شاشة تسجيل الدخول.
-//
-//  ✅ (2026-09-17) طلب المستخدم: «عند فتح التطبيق يفترض يفحص تلقائيا
-//  الاتصال مع cloudflare worker d1» — المؤشر يعكس الآن نتيجة فحص
-//  الاتصال التلقائي (connectionStatusProvider الذي يملؤه مراقب الإقلاع):
-//   • فحص مكتمل والـ Worker غير قابل للوصول → سحابة حمراء معلّقة.
-//   • الـ Worker حي لكن قاعدة D1 لا تستجيب → سحابة برتقالية.
-//   • لم يُنفّذ فحص بعد (lastCheckedAt == null) → السلوك السابق كما هو
-//     (لا وميض أحمر قبل اكتمال أول فحص عند الإقلاع).
-// ═══════════════════════════════════════════════════════════════
-
-import 'dart:async';
-
-import 'package:flutter/material.dart' hide ConnectionState;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
-import '../../providers/appwrite_providers.dart';
-import '../../screens/auth/cloudflare_login_screen.dart';
-import '../../services/appwrite_sync_manager.dart'
-    show SyncPullProgress, SyncStatus;
-import '../../services/sync/sync_gate.dart';
-import 'full_pull_progress_sheet.dart';
+import '../../services/sync/core/sync_orchestrator.dart';
+import '../../services/sync/models/sync_state.dart';
 
-/// مؤشر حالة المزامنة الحيّ — يُعرض في AppBar الرئيسي.
-///
-/// حالة العرض (بالأولوية):
-///  1. مزامنة جارية (syncing) → حلقة تقدّم (دقيقة عند توفر remaining)
-///  2. فحص اتصال مكتمل والسحابة غير قابلة للوصول → سحابة حمراء معلّقة
-///  3. فشل آخر دورة (failed) → أيقونة تحذير برتقالية — نقرة تفتح شاشة
-///     تسجيل الدخول/التشخيص
-///  4. السحابة حية لكن D1 لا يستجيب → سحابة برتقالية
-///  5. تغييرات محلية معلّقة (outbox > 0) → شارة عدّاد زرقاء
-///  6. آخر دورة نجحت (success) → صحّة خضراء
-///  7. خامل (idle) → سحابة خضراء «متصل» (التلميح يذكر زمن D1 إن توفر)
+/// مؤشر حالة المزامنة في شريط التطبيق
 class SyncIndicator extends ConsumerWidget {
   const SyncIndicator({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final statusAsync = ref.watch(cloudflareSyncStatusProvider);
-    final pendingAsync = ref.watch(outboxCountProvider);
-    final progressAsync = ref.watch(cloudflarePullProgressProvider);
-    final connection = ref.watch(connectionStatusProvider);
+    final syncStateAsync = ref.watch(syncStateProvider);
 
-    final status = statusAsync.when(
-      data: (s) => s,
-      loading: () => SyncStatus.idle,
-      error: (_, __) => SyncStatus.failed,
+    return syncStateAsync.when(
+      data: (state) => _buildIndicator(context, state),
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const Icon(Icons.error_outline, color: Colors.red),
     );
-    final pending = pendingAsync.asData?.value ?? 0;
-    final gateBusy = SyncGate.instance.state.isBusy;
-    final progress =
-        progressAsync.valueOrNull ??
-        ref.read(appwriteSyncManagerProvider).lastPullProgress;
-    final pulling = status == SyncStatus.syncing || gateBusy;
+  }
 
-    // نتيجة فحص الاتصال التلقائي (startup watcher). null = لم يُفحص بعد.
-    final checked = connection.lastCheckedAt != null;
-    final cloudUnreachable = checked && !connection.isConnected;
-    final d1Down =
-        checked && connection.isConnected && connection.isD1Connected == false;
+  Widget _buildIndicator(BuildContext context, SyncState state) {
+    if (state.isSyncing) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              value: state.progress > 0 ? state.progress / 100 : null,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            state.message ?? 'جاري المزامنة...',
+            style: const TextStyle(fontSize: 12),
+          ),
+        ],
+      );
+    }
+
+    if (state.hasError) {
+      return const Tooltip(
+        message: 'خطأ في المزامنة',
+        child: Icon(Icons.sync_problem, color: Colors.orange),
+      );
+    }
+
+    if (state.isOffline) {
+      return const Tooltip(
+        message: 'وضع عدم الاتصال',
+        child: Icon(Icons.offline_bolt, color: Colors.grey),
+      );
+    }
+
+    if (state.pendingChanges > 0) {
+      return Badge(
+        label: Text('${state.pendingChanges}'),
+        child: const Icon(Icons.sync, color: Colors.blue),
+      );
+    }
+
+    return const Tooltip(
+      message: 'تمت المزامنة',
+      child: Icon(Icons.sync, color: Colors.green),
+    );
+  }
+}
+
+/// زر المزامنة المحسن
+class EnhancedSyncButton extends ConsumerWidget {
+  const EnhancedSyncButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final syncStateAsync = ref.watch(syncStateProvider);
+    final orchestrator = ref.read(syncOrchestratorProvider);
+
+    return syncStateAsync.when(
+      data: (state) {
+        return _SyncButtonContent(
+          state: state,
+          onPressed: state.isSyncing
+              ? null
+              : () => _showSyncOptions(context, orchestrator),
+        );
+      },
+      loading: () => const _SyncButtonContent(),
+      error: (_, __) => _SyncButtonContent(
+        onPressed: () => _showSyncOptions(context, orchestrator),
+        isError: true,
+      ),
+    );
+  }
+
+  void _showSyncOptions(BuildContext context, SyncOrchestrator orchestrator) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('مزامنة كاملة'),
+              subtitle: const Text('دفع + سحب'),
+              onTap: () {
+                Navigator.pop(context);
+                orchestrator.syncNow();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.upload),
+              title: const Text('رفع التغييرات فقط'),
+              subtitle: const Text('Push Only'),
+              onTap: () {
+                Navigator.pop(context);
+                orchestrator.pushOnly();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.download),
+              title: const Text('سحب التغييرات فقط'),
+              subtitle: const Text('Pull Only'),
+              onTap: () {
+                Navigator.pop(context);
+                orchestrator.pullOnly();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncButtonContent extends StatelessWidget {
+  const _SyncButtonContent({this.state, this.onPressed, this.isError = false});
+  final SyncState? state;
+  final VoidCallback? onPressed;
+  final bool isError;
+
+  @override
+  Widget build(BuildContext context) {
+    IconData icon;
+    Color color;
+    String tooltip;
+
+    if (isError) {
+      icon = Icons.sync_problem;
+      color = Colors.orange;
+      tooltip = 'خطأ في المزامنة';
+    } else if (state?.isSyncing ?? false) {
+      icon = Icons.sync;
+      color = Colors.blue;
+      tooltip = 'جاري المزامنة...';
+    } else if (state?.pendingChanges != null && state!.pendingChanges > 0) {
+      icon = Icons.sync;
+      color = Colors.orange;
+      tooltip = '${state!.pendingChanges} تغييرات معلقة';
+    } else if (state?.isOffline ?? false) {
+      icon = Icons.offline_bolt;
+      color = Colors.grey;
+      tooltip = 'وضع عدم الاتصال';
+    } else {
+      icon = Icons.sync;
+      color = Colors.green;
+      tooltip = 'النقر للمزامنة';
+    }
 
     return Tooltip(
-      message: _tooltipFor(
-        status,
-        pending,
-        gateBusy,
-        progress,
-        connection,
-        checked,
-      ),
+      message: tooltip,
       child: IconButton(
-        visualDensity: VisualDensity.compact,
-        onPressed: () => _handleTap(context, pulling),
-        icon: _iconFor(
-          context,
-          status,
-          pending,
-          gateBusy,
-          progress,
-          cloudUnreachable,
-          d1Down,
-        ),
+        icon: state?.isSyncing ?? false
+            ? SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(color),
+                ),
+              )
+            : Icon(icon, color: color),
+        onPressed: onPressed,
       ),
     );
-  }
-
-  /// ✅ «لا يعيق الانتقال» — النقرة تفتح لوحة غير حاجبة أثناء السحب،
-  /// وشاشة تسجيل الدخول في باقي الحالات. لا حالة قفل ولا انتظار.
-  void _handleTap(BuildContext context, bool pulling) {
-    if (pulling) {
-      showFullPullProgressSheet(context);
-    } else {
-      unawaited(
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const CloudflareLoginScreen(),
-          ),
-        ),
-      );
-    }
-  }
-
-  String _tooltipFor(
-    SyncStatus status,
-    int pending,
-    bool gateBusy,
-    SyncPullProgress progress,
-    ConnectionState connection,
-    bool checked,
-  ) {
-    if (status == SyncStatus.syncing || gateBusy) {
-      final buf = StringBuffer('جاري السحب — تم ${progress.pulledRows} سجل');
-      final remaining = progress.remainingRows;
-      if (!progress.isDone && remaining != null) {
-        buf.write(' / المتبقي $remaining');
-      }
-      return buf.toString();
-    }
-    if (checked && !connection.isConnected) {
-      final when = connection.lastCheckedAt;
-      final hhmm = when == null ? '' : ' — ${DateFormat.Hm().format(when)}';
-      return 'تعذر الوصول لخادم Cloudflare$hhmm — اضغط للتفاصيل والتشخيص';
-    }
-    if (status == SyncStatus.failed) {
-      return 'فشلت آخر مزامنة — اضغط للتفاصيل وتسجيل الدخول';
-    }
-    if (checked && connection.isD1Connected == false) {
-      return '${d1FailureHeadline(connection.d1Failure)} '
-          '(${connection.d1Error ?? 'غير معروف'}) — اضغط للتفاصيل';
-    }
-    if (pending > 0) return '$pending تغييراً معلقاً — اضغط للمزامنة';
-    if (status == SyncStatus.success) return 'تمت المزامنة بنجاح';
-    if (checked && connection.isD1Connected == true) {
-      final ms = connection.d1LatencyMs;
-      return 'اتصال Cloudflare سليم — D1 يستجيب'
-          '${ms == null ? '' : ' ($ms ms)'} — اضغط لإدارة تسجيل الدخول';
-    }
-    return 'اتصال Cloudflare — اضغط لإدارة تسجيل الدخول';
-  }
-
-  Widget _iconFor(
-    BuildContext context,
-    SyncStatus status,
-    int pending,
-    bool gateBusy,
-    SyncPullProgress progress,
-    bool cloudUnreachable,
-    bool d1Down,
-  ) {
-    final theme = Theme.of(context);
-    if (status == SyncStatus.syncing || gateBusy) {
-      // ✅ مؤشر السحب الكامل: حلقة دقيقة (pulled/remaining) عند توفر
-      // remaining من الخادم، وإلا حلقة عادية — والعدّاد في التلميح.
-      final fraction = progress.isDone ? null : progress.fraction;
-      return SizedBox(
-        width: 20,
-        height: 20,
-        child: CircularProgressIndicator(
-          strokeWidth: 2.5,
-          value: fraction,
-        ),
-      );
-    }
-    // ✅ فحص الإقلاع مكتمل والسحابة غير قابلة للوصول — أعلى أولوية بعد
-    // المزامنة الجارية: كل ما بعده معلومات قديمة على أي حال.
-    if (cloudUnreachable) {
-      return const Icon(Icons.cloud_off, color: Colors.red, size: 22);
-    }
-    if (status == SyncStatus.failed) {
-      return const Icon(Icons.cloud_off, color: Colors.orange, size: 22);
-    }
-    if (d1Down) {
-      return const Icon(Icons.cloud, color: Colors.orange, size: 22);
-    }
-    if (pending > 0) {
-      return Badge(
-        label: Text('$pending'),
-        child: Icon(Icons.cloud_sync, color: theme.colorScheme.primary),
-      );
-    }
-    if (status == SyncStatus.success) {
-      return const Icon(Icons.cloud_done, color: Colors.green, size: 22);
-    }
-    return Icon(Icons.cloud_done_outlined, color: Colors.green.shade400);
   }
 }

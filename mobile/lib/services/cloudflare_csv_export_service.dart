@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
+import 'package:appwrite/models.dart' as models;
+
+import 'cloudflare_legacy_service.dart';
 import 'cloudflare_xlsx_export_service.dart';
 
 /// نتيجة تصدير جدول واحد من Appwrite إلى CSV.
@@ -22,13 +23,13 @@ class CsvExportResult {
 
 /// تصدير مجموعة واحدة يحددها المستخدم من Appwrite Cloud إلى ملف CSV.
 /// القراءة من السحابة فقط؛ لا تُنشأ أو تُعدّل أي بيانات عن بُعد.
-class CloudflareCsvExportService {
-  CloudflareCsvExportService({required CollectionFetcher fetcher})
+class AppwriteCsvExportService {
+  AppwriteCsvExportService({required CollectionFetcher fetcher})
     : _fetcher = fetcher;
 
   final CollectionFetcher _fetcher;
 
-  static CollectionFetcher fetcherOf(CloudflareService service) =>
+  static CollectionFetcher fetcherOf(AppwriteService service) =>
       (collectionId) =>
           service.listAllDocuments(collectionId: collectionId, useCache: false);
 
@@ -45,7 +46,7 @@ class CloudflareCsvExportService {
       );
     }
 
-    final List<CloudflareDocument> documents = await _fetcher(collectionId);
+    final List<models.Document> documents = await _fetcher(collectionId);
     final table = AppwriteXlsxExportService.buildTable(documents);
     final contents = encodeTable(table);
     final file = File(targetPath);
@@ -70,7 +71,9 @@ class CloudflareCsvExportService {
     }
 
     writeRow(table.columns);
-    table.rows.forEach(writeRow);
+    for (final row in table.rows) {
+      writeRow(row);
+    }
     return output.toString();
   }
 
@@ -83,6 +86,3 @@ class CloudflareCsvExportService {
     return '"${text.replaceAll('"', '""')}"';
   }
 }
-
-/// ✅ اسم توافق لشاشات فرع perf.
-typedef AppwriteCsvExportService = CloudflareCsvExportService;

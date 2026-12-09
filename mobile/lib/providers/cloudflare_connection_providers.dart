@@ -9,7 +9,7 @@ import '../services/cloudflare_sync_manager.dart';
 import '../services/connectivity_service.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/local_db.dart';
-import 'appwrite_providers.dart' show connectionStatusProvider;
+import 'cloudflare_providers.dart' show connectionStatusProvider;
 import 'repository_providers.dart' show databaseProvider;
 
 // ✅ (2026-09-06) مزودات «بيانات الاتصال التلقائي مع Cloudflare».

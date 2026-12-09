@@ -1,4 +1,4 @@
-// lib/services/appwrite_messaging_service.dart
+// lib/services/cloudflare_messaging_service.dart
 //
 // ✅ خدمة Appwrite Messaging — بديل/مكمّل لـ FCM المباشر.
 //
@@ -11,7 +11,7 @@
 //
 // الاستخدام في main.dart:
 // ```dart
-// final messagingService = CloudflareMessagingService();
+// final messagingService = AppwriteMessagingService();
 // await messagingService.initialize();
 // await messagingService.registerDevice(fcmToken: fcmToken);
 // await messagingService.subscribeToTopics(['bookings_updates', 'sync_events']);
@@ -23,14 +23,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:appwrite/appwrite.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
-import '../utils/debug_log.dart';
-import 'cloudflare_app_config.dart';
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
+import 'cloudflare_legacy_config.dart';
+import 'cloudflare_legacy_service.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// Topics المتاحة في Appwrite Messaging
 class MessagingTopics {
@@ -59,18 +59,18 @@ class MessagingTopics {
 /// - اشتراك في Topics
 /// - استقبال الإشعارات عبر Realtime
 /// - عرض إشعارات محلية في الـ foreground
-class CloudflareMessagingService {
-  factory CloudflareMessagingService() => _instance;
-  CloudflareMessagingService._internal();
-  static final CloudflareMessagingService _instance =
-      CloudflareMessagingService._internal();
+class AppwriteMessagingService {
+  factory AppwriteMessagingService() => _instance;
+  AppwriteMessagingService._internal();
+  static final AppwriteMessagingService _instance =
+      AppwriteMessagingService._internal();
 
   // ✅ إصلاح شاشة إعدادات Appwrite Cloud: ليست final — تُعاد تهيئتها
   // في reconfigure() عند تغيير إعدادات الاتصال وقت التشغيل حتى لا تبقى
   // خدمة الإشعارات مرتبطة بعميل المشروع القديم.
   late Account _account;
-  late CloudflareClient _client;
-  late CloudflareDatabases _databases;
+  late Client _client;
+  late Databases _databases;
 
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
@@ -99,10 +99,10 @@ class CloudflareMessagingService {
     if (_isInitialized) return;
 
     try {
-      // نستخدم نفس CloudflareClient من CloudflareService
-      _client = CloudflareService().client;
+      // نستخدم نفس Client من AppwriteService
+      _client = AppwriteService().client;
       _account = Account(_client);
-      _databases = CloudflareDatabases(_client);
+      _databases = Databases(_client);
 
       // تهيئة الإشعارات المحلية
       await _initLocalNotifications();
@@ -147,12 +147,12 @@ class CloudflareMessagingService {
           'device_${DateTime.now().millisecondsSinceEpoch}';
 
       // تسجيل/تحديث في collection "devices" (لا يستخدم Messaging Targets API
-      // لأن CloudflareClient SDK 21.x لا يدعم createTarget/updateTarget)
+      // لأن Client SDK 21.x لا يدعم createTarget/updateTarget)
       try {
         // ignore: deprecated_member_use
         await _databases.updateDocument(
-          databaseId: CloudflareAppConfig.databaseId,
-          collectionId: CloudflareAppConfig.devicesCollectionId,
+          databaseId: AppwriteConfig.databaseId,
+          collectionId: AppwriteConfig.devicesCollectionId,
           documentId: deviceId,
           data: {
             'fcmToken': fcmToken,
@@ -162,12 +162,12 @@ class CloudflareMessagingService {
           },
         );
         dlog(() => '✅ Messaging device updated: $deviceId');
-      } on CloudflareException catch (e) {
+      } on AppwriteException catch (e) {
         if (e.code == 404) {
           // ignore: deprecated_member_use
           await _databases.createDocument(
-            databaseId: CloudflareAppConfig.databaseId,
-            collectionId: CloudflareAppConfig.devicesCollectionId,
+            databaseId: AppwriteConfig.databaseId,
+            collectionId: AppwriteConfig.devicesCollectionId,
             documentId: deviceId,
             data: {
               'localUuid': deviceId,
@@ -293,10 +293,9 @@ class CloudflareMessagingService {
 
       _realtimeSubscription = subscription.stream.listen(
         (event) {
-          final msg = event is RealtimeMessage ? event : RealtimeMessage();
-          if (msg.events.contains('messages.create') ||
-              msg.events.contains('messages.update')) {
-            _handleIncomingMessage(msg.payload);
+          if (event.events.contains('messages.create') ||
+              event.events.contains('messages.update')) {
+            _handleIncomingMessage(event.payload);
           }
         },
         onError: (Object e) {
@@ -338,19 +337,17 @@ class CloudflareMessagingService {
       // استبعاد رسائل من نفس الجهاز
       final senderDeviceId = data['senderDeviceId'] as String?;
       if (senderDeviceId != null) {
-        unawaited(
-          _getMyDeviceId().then((myId) {
-            if (myId == senderDeviceId) {
-              dlog('📩 Messaging: ignoring message from same device');
-              return;
-            }
-            unawaited(_showLocalNotification(title, body, data));
-            unawaited(_triggerSync());
-          }),
-        );
+        _getMyDeviceId().then((myId) {
+          if (myId == senderDeviceId) {
+            dlog('📩 Messaging: ignoring message from same device');
+            return;
+          }
+          _showLocalNotification(title, body, data);
+          _triggerSync();
+        });
       } else {
-        unawaited(_showLocalNotification(title, body, data));
-        unawaited(_triggerSync());
+        _showLocalNotification(title, body, data);
+        _triggerSync();
       }
     } catch (e) {
       dlog(() => '⚠️ Messaging: failed to handle message: $e');
@@ -400,7 +397,7 @@ class CloudflareMessagingService {
       // يتم حقنها من main.dart عبر injectDependencies()
       final syncManager = _syncManagerInstance;
       if (syncManager != null) {
-        await (syncManager as dynamic).sync(push: false);
+        await syncManager.sync(push: false);
         dlog('✅ Messaging: sync completed');
       }
     } catch (e) {
@@ -471,7 +468,7 @@ class CloudflareMessagingService {
 
   /// تنظيف الموارد
   void dispose() {
-    unawaited(_realtimeSubscription?.cancel());
+    _realtimeSubscription?.cancel();
     _realtimeSubscription = null;
     _currentTargetId = null;
     _currentUserId = null;
@@ -488,9 +485,9 @@ class CloudflareMessagingService {
     if (!_isInitialized) {
       return; // لم تُهيأ بعد — ستلتقط العميل الصحيح في initialize()
     }
-    _client = CloudflareService().client;
+    _client = AppwriteService().client;
     _account = Account(_client);
-    _databases = CloudflareDatabases(_client);
+    _databases = Databases(_client);
     dlog('🔄 Appwrite Messaging Service rebound to current client');
   }
 

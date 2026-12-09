@@ -149,9 +149,6 @@ class VectorClock {
   /// هل الساعة فارغة؟
   bool get isEmpty => _counters.isEmpty;
 
-  /// ✅ P0-F: هل الساعة غير فارغة؟ (متمم لـ isEmpty)
-  bool get isNotEmpty => _counters.isNotEmpty;
-
   /// إجمالي كل الأحداث
   int get totalEvents => _counters.values.fold(0, (a, b) => a + b);
 

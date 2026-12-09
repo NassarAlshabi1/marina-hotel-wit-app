@@ -14,7 +14,7 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../components/app_scaffold.dart';
-import '../../services/appwrite_logger.dart';
+import '../../services/cloudflare_logger.dart';
 import '../../services/logging/log_models.dart';
 
 /// نوع الخطأ للفلترة

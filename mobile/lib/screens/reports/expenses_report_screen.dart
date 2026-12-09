@@ -4,20 +4,19 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-
 import '../../components/widgets/empty_state.dart';
-import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/daos/expenses_dao.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/local_db.dart';
+import '../../services/salary_expense_classifier.dart';
 import '../../services/salary_mirror_matcher.dart';
+import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../src/pdf/report_templates/expenses_report_pdf.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/sql_date_range.dart';
 import '../../widgets/report_date_filter.dart';
 import 'report_page_scaffold.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// أيقونات وألوان لأنواع المصروفات
 const _typeConfig = <String, _ExpenseTypeConfig>{
@@ -128,7 +127,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     super.didChangeDependencies();
     if (!_initialized) {
       _initialized = true;
-      unawaited(_initializeDefaults());
+      _initializeDefaults();
     }
   }
 
@@ -254,9 +253,11 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     final showAll = selectedType == null;
 
     // ✅ فلترة بحقل hotelDayKey بدلاً من date التقويمي
-    // ✅ (2026-09-14) العقد النقدي: السلفة نقد خرج فعلاً فتُعرض وتُحسب
-    // مرة واحدة — إزالة التكرار مع السحوبات عبر UUID المستقر.
-    // أدناه، وأقساط «خصم من الراتب» تظهر كسجلات معلوماتية في مجموعتها الخاصة.
+    // ✅ إصلاح المعادلة «مصروفات الرواتب = استحقاقات الموظف»:
+    // أُزيل excludeAdvance — السلفة نقد استلمه الموظف فعلاً وتظهر الآن
+    // مرة واحدة فقط (مرايا سحبها تُطابَق بها ولا تُكرَّر)، بينما الخصوم
+    // (خصم من الراتب / خصم راتب / خصم / غياب) تسويات بلا نقد وتُستبعد
+    // كلياً من هذا التقرير النقدي أدناه.
     var expenses = await expensesDao.listFilteredByHotelDay(
       fromHotelDay: fromHotelDay,
       toHotelDay: toHotelDay,
@@ -273,15 +274,9 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
 
     // ─── سحب أسماء الموظفين من جدول expenses ───
     final employeeMap = <int, Employee>{};
-    final employeeMapByUuid = <String, Employee>{};
     final employeeIds = expenses
         .map((e) => e.relatedId)
         .whereType<int>()
-        .toSet();
-    final employeeUuids = expenses
-        .map((e) => e.employeeUuid?.trim())
-        .whereType<String>()
-        .where((uuid) => uuid.isNotEmpty)
         .toSet();
 
     // ─── سحب سحوبات الرواتب من salary_withdrawals ───
@@ -301,97 +296,38 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             ..where(
               (tbl) =>
                   (tbl.hotelDayKey.isNotNull() &
-                      tbl.hotelDayKey.equals('').not() &
                       tbl.hotelDayKey.isBiggerOrEqualValue(fromHotelDay)) |
-                  ((tbl.hotelDayKey.isNull() | tbl.hotelDayKey.equals('')) &
+                  (tbl.hotelDayKey.isNull() &
                       tbl.withdrawDate.isBiggerOrEqualValue(fromHotelDay)),
             );
         }
         if (toHotelDay != null) {
-          final endRange = SqlDateRange.forDay(toHotelDay);
           swQuery = swQuery
             ..where(
               (tbl) =>
                   (tbl.hotelDayKey.isNotNull() &
-                      tbl.hotelDayKey.equals('').not() &
                       tbl.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
-                  ((tbl.hotelDayKey.isNull() | tbl.hotelDayKey.equals('')) &
-                      (endRange == null
-                          ? tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)
-                          : tbl.withdrawDate.isSmallerThanValue(
-                              endRange.endExclusive,
-                            ))),
+                  (tbl.hotelDayKey.isNull() &
+                      tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)),
             );
         }
         salaryWithdrawals = await swQuery.get();
         // إضافة أرقام الموظفين من salary_withdrawals
         for (final sw in salaryWithdrawals) {
           employeeIds.add(sw.employeeId);
-          final uuid = sw.employeeUuid?.trim();
-          if (uuid != null && uuid.isNotEmpty) employeeUuids.add(uuid);
         }
       } catch (_) {
         // في حال عدم وجود الجدول أو خطأ آخر
       }
     }
 
-    // اقرأ الروابط العكسية الثابتة خارج نطاق التاريخ أيضاً: قد يقع المصروف
-    // في يوم مختلف عن السحوبة، ويجب ألا نرجع عندها إلى مطابقة IDs رقمية.
-    final reverseExpensesByWithdrawalUuid = <String, List<Expense>>{};
-    var reverseExpenseLookupComplete = true;
-    final withdrawalUuids = salaryWithdrawals
-        .map((sw) => sw.localUuid.trim())
-        .where((uuid) => uuid.isNotEmpty)
-        .toSet()
-        .toList();
-    try {
-      for (var offset = 0; offset < withdrawalUuids.length; offset += 500) {
-        final end = offset + 500 < withdrawalUuids.length
-            ? offset + 500
-            : withdrawalUuids.length;
-        final chunk = withdrawalUuids.sublist(offset, end);
-        final linkedExpenses =
-            await (db.select(db.expenses)..where(
-                  (expense) =>
-                      expense.withdrawalUuid.isIn(chunk) &
-                      expense.deletedAt.isNull(),
-                ))
-                .get();
-        for (final expense in linkedExpenses) {
-          final withdrawalUuid = expense.withdrawalUuid?.trim();
-          if (withdrawalUuid == null || withdrawalUuid.isEmpty) continue;
-          reverseExpensesByWithdrawalUuid
-              .putIfAbsent(withdrawalUuid, () => [])
-              .add(expense);
-        }
-      }
-    } catch (_) {
-      // لا نستخدم أي fallback رقمي إذا تعذر التأكد من الروابط الثابتة.
-      reverseExpenseLookupComplete = false;
-    }
-
     // جلب بيانات الموظفين دفعة واحدة
-    if (employeeIds.isNotEmpty || employeeUuids.isNotEmpty) {
-      final employeeQuery = db.select(db.employees)
-        ..where((tbl) => tbl.deletedAt.isNull());
-      if (employeeIds.isNotEmpty && employeeUuids.isNotEmpty) {
-        employeeQuery.where(
-          (tbl) =>
-              tbl.id.isIn(employeeIds.toList()) |
-              tbl.localUuid.isIn(employeeUuids.toList()),
-        );
-      } else if (employeeIds.isNotEmpty) {
-        employeeQuery.where((tbl) => tbl.id.isIn(employeeIds.toList()));
-      } else {
-        employeeQuery.where(
-          (tbl) => tbl.localUuid.isIn(employeeUuids.toList()),
-        );
-      }
-      final employees = await employeeQuery.get();
+    if (employeeIds.isNotEmpty) {
+      final employees = await (db.select(
+        db.employees,
+      )..where((tbl) => tbl.id.isIn(employeeIds.toList()))).get();
       for (final employee in employees) {
         employeeMap[employee.id] = employee;
-        final uuid = employee.localUuid.trim();
-        if (uuid.isNotEmpty) employeeMapByUuid[uuid] = employee;
       }
     }
 
@@ -405,35 +341,61 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     // المشكلة الجذرية: تقرير المصروفات يعرض نفس المعاملة مرتين
     //   مرة من جدول expenses ومرة من جدول salary_withdrawals
     //
-    // السبب: السجلات القديمة قد تفتقد روابط UUID المباشرة.
+    // السبب: السجلات القديمة (قبل إضافة عمود expense_id أو تنسيق exp_XX)
     //   لا تحتوي على رابط مباشر → تُعتبر يتيماً → تُضاف مكررة
     //
-    // طرق المطابقة (مرتبة بالأولوية):
+    // ثلاث طرق مطابقة (مرتبة بالأولوية):
     //
-    //   1) expense_uuid / withdrawal_uuid عبر local_uuid.
-    //   2) expense_id وexp_XX كمسار توافق للصفوف المحلية القديمة فقط.
-    //   3) مطابقة احتياطية تتطلب employee_uuid واليوم الفندقي والمبلغ.
+    //   الطريقة 1: عمود expense_id (FK مباشر) — الأكثر موثوقية
+    //   الطريقة 2: نمط exp_XX في reason — مُضمون من saveFromExpense()
+    //   الطريقة 3: مطابقة بيانات احتياطية (hotelDayKey + employeeId + amount)
+    //              → شبكة أمان للسجلات القديمة بدون expense_id أو exp_XX
+    //              → احتمال false positive منخفض جداً (ثلاثة حقول متطابقة)
+    //              → حتى لو حدث false positive: إخفاء مكرر أفضل من عرض مكرر
     //
     //   السحوبات المباشرة (reason يبدأ بـ "direct_withdrawal_") لا تُطابق أبداً
     //   لأنها لا تحتوي على مصروف مقابل أصلاً.
     // ═══════════════════════════════════════════════════════════════════════
 
-    // ─── فهارس محلية للمطابقة: local_uuid هو هوية الصف ───
-    final expensesByLocalId = {for (final e in expenses) e.id: e};
-    final expensesByUuid = {for (final e in expenses) e.localUuid: e};
-    final addedExpenseUuids = expenses.map((e) => e.localUuid).toSet();
-    final Set<String> addedWithdrawalUuids = {};
+    // ─── قراءة expense_id من جدول salary_withdrawals عبر SQL خام ───
+    // (أُلغيت: عمود expense_id مُعلن في Drift منذ Migration 42 وسوّقه
+    // SalaryMirrorMatcher مباشرة من sw.expenseId — مصدر الحقيقة الموحّد)
+
+    // ─── بناء مجموعة من المصروفات التي تمت إضافتها بالفعل ───
+    final Set<int> addedExpenseIds = {}; // معرفات المصروفات المضافة
+    final Set<int> addedWithdrawalIds =
+        {}; // معرفات السحوبات المضافة (لتجنب التكرار)
+
+    // مرشحو SalaryMirrorMatcher: كل المصروفات المقروءة (ضمن النطاق)
+    final expenseCandidates = expenses
+        .map(
+          (e) => MirrorExpenseCandidate(
+            id: e.id,
+            serverId: e.serverId,
+            expenseType: e.expenseType,
+            amount: e.amount,
+            date: e.date,
+            hotelDayKey: e.hotelDayKey,
+            relatedId: e.relatedId,
+            // ✅ (هجرة 68) حقول الهوية — المستوى 0 في المطابِق
+            localUuid: e.localUuid,
+            withdrawalUuid: e.withdrawalUuid,
+          ),
+        )
+        .toList(growable: false);
 
     // ─── أولاً: إضافة جميع المصروفات من جدول expenses ───
-    // ✅ (2026-09-14) العقد النقدي: السلفة تُعرض وتُحسب مرة واحدة —
-    // سجل السلفة المقترن بسحب يُطابق عبر UUID (أدناه) فلا يتكرر،
-    // بينما أقساط «خصم من الراتب» تظهر كسجلات في مجموعتها
-    // الخاصة دون دخول ملخص سحوبات الرواتب النقدي.
     for (final expense in expenses) {
-      final employeeUuid = expense.employeeUuid?.trim();
-      final employee = employeeUuid != null && employeeUuid.isNotEmpty
-          ? employeeMapByUuid[employeeUuid]
-          : expense.employeeLinkCleared == 0 && expense.relatedId != null
+      // ✅ إصلاح المعادلة: الخصوم تسويات استحقاق بلا تدفق نقدي (تُقرأ من
+      // شاشة استحقاقات الرواتب فقط) — كانت تُحسب مصروفات وتضخّم المجموع.
+      // أما السلفة فنقد خارج فعلاً وتُدرج هنا (كانت تُستبعد ظلماً).
+      // ✅ (2026-11-04) تسديد السلفة ليس خرجاً نقدياً — سداد رصيد سلفة
+      // (نقدي أو من استحقاق الراتب) ولا يدخل في مصروفات الصندوق.
+      if (SalaryExpenseClassifier.isSalaryDeduction(expense.expenseType) ||
+          SalaryExpenseClassifier.isLoanRepayment(expense.expenseType)) {
+        continue;
+      }
+      final employee = expense.relatedId != null
           ? employeeMap[expense.relatedId!]
           : null;
       // ✅ إصلاح: عرض تاريخ اليوم الفندقي بدلاً من التاريخ التقويمي
@@ -457,6 +419,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           relatedId: expense.relatedId,
         ),
       );
+      addedExpenseIds.add(expense.id);
     }
 
     // ─── ثانياً: معالجة سحوبات الرواتب – إضافة اليتيمة فقط ───
@@ -465,100 +428,31 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
 
       for (final sw in salaryWithdrawals) {
         // تجنب إضافة نفس السحب مرتين (أمان)
-        if (!addedWithdrawalUuids.add(sw.localUuid)) {
+        if (addedWithdrawalIds.contains(sw.id)) {
           continue;
         }
 
-        bool hasMatchingExpense = false;
-
-        // ─── السحوبات المباشرة لا تُطابق أبداً (ليس لها مصروف مقابل) ───
-        final isDirectWithdrawal =
-            sw.reason != null && sw.reason!.startsWith('direct_withdrawal_');
-
-        if (!isDirectWithdrawal) {
-          final expenseUuid = sw.expenseUuid?.trim();
-          final reverseLinkedExpenses =
-              reverseExpensesByWithdrawalUuid[sw.localUuid.trim()] ?? const [];
-          final reverseCandidates = reverseLinkedExpenses
-              .where((e) => _isSalaryType(e.expenseType))
-              .toList();
-          final hasStableReference =
-              (expenseUuid != null && expenseUuid.isNotEmpty) ||
-              reverseLinkedExpenses.isNotEmpty ||
-              !reverseExpenseLookupComplete;
-
-          // العقد الأساسي: روابط UUID، لا IDs محلية.
-          if (expenseUuid != null && expenseUuid.isNotEmpty) {
-            final linkedExpense = expensesByUuid[expenseUuid];
-            hasMatchingExpense =
-                linkedExpense != null &&
-                addedExpenseUuids.contains(expenseUuid) &&
-                _isSalaryType(linkedExpense.expenseType) &&
-                SalaryMirrorMatcher.hasStableExpenseLink(linkedExpense, sw);
-          } else if (reverseCandidates.length == 1) {
-            final linkedExpense =
-                expensesByUuid[reverseCandidates.single.localUuid];
-            hasMatchingExpense =
-                linkedExpense != null &&
-                SalaryMirrorMatcher.hasStableExpenseLink(linkedExpense, sw);
-          }
-
-          // توافق محدود للسجلات المحلية القديمة فقط: تُحوّل المراجع
-          // الرقمية إلى local_uuid أولاً ولا تُستخدم كهوية للمزامنة.
-          if (!hasMatchingExpense && !hasStableReference) {
-            final legacyIds = <int>{
-              if (sw.expenseId != null && sw.expenseId! > 0) sw.expenseId!,
-              if (sw.reason != null)
-                ...RegExp(r'exp_(\d+)')
-                    .allMatches(sw.reason!)
-                    .map((m) => int.tryParse(m.group(1)!))
-                    .whereType<int>(),
-            };
-            final legacyCandidates = legacyIds
-                .map((id) => expensesByLocalId[id])
-                .whereType<Expense>()
-                .where((e) => _isSalaryType(e.expenseType))
-                .where(
-                  (e) =>
-                      e.withdrawalUuid == null ||
-                      e.withdrawalUuid!.trim().isEmpty ||
-                      e.withdrawalUuid == sw.localUuid,
-                )
-                .where((e) => SalaryMirrorMatcher.employeesMatch(e, sw))
-                .toSet();
-            hasMatchingExpense = legacyCandidates.length == 1;
-          }
-
-          // شبكة أمان للبيانات التاريخية التي لا تحمل أي مرجع ثابت.
-          // لا نخمن إذا ظهر UUID صريح لكنه غير متطابق أو غير مكتمل.
-          if (!hasMatchingExpense && !hasStableReference) {
-            for (final expense in expenses) {
-              if (_isSalaryType(expense.expenseType) &&
-                  SalaryMirrorMatcher.employeesMatch(expense, sw) &&
-                  _hotelDayKeysMatch(
-                    expense.hotelDayKey,
-                    sw.hotelDayKey,
-                    expense.date,
-                    sw.withdrawDate,
-                  ) &&
-                  expense.amount.abs() == sw.amount.abs()) {
-                hasMatchingExpense = true;
-                dlog(
-                  () =>
-                      '⚠️ تم ربط سحب راتب قديم (id=${sw.id}) بمصروف (id=${expense.id}) عبر المطابقة بالبيانات',
-                );
-                break;
-              }
-            }
-          }
-        }
+        // ✅ dedup موحّد عبر SalaryMirrorMatcher (مصدر الحقيقة الموحّد):
+        // expense_id / exp_N (id أو serverId) / مطابقة بيانات حتمية
+        // (موظف + نقدي + مبلغ + يوم) — مع حارس direct_withdrawal_ داخلي.
+        // يُغلق ثغرة العد المزدوج عبر الأجهزة (حالة «الاورمو محمد» 2026-09-14).
+        final isMirror = SalaryMirrorMatcher.isMirrorOfReadExpense(
+          // ✅ (هجرة 68) المستوى 0: التمييز بهوية العملية (UUID) —
+          // الإضافة المستقلة تُعَد مرة واحدة والتعديل لا يكرر العملية.
+          expenseUuid: sw.expenseUuid,
+          withdrawalLocalUuid: sw.localUuid,
+          expenseId: sw.expenseId,
+          reason: sw.reason,
+          amount: sw.amount,
+          hotelDayKey: sw.hotelDayKey,
+          withdrawDate: sw.withdrawDate,
+          employeeId: sw.employeeId,
+          expenses: expenseCandidates,
+        );
 
         // إذا لم يتم العثور على مصروف مقابل، فهذا السحب يتيم – أضفه
-        if (!hasMatchingExpense) {
-          final employeeUuid = sw.employeeUuid?.trim();
-          final employee = employeeUuid != null && employeeUuid.isNotEmpty
-              ? employeeMapByUuid[employeeUuid]
-              : employeeMap[sw.employeeId];
+        if (!isMirror) {
+          final employee = employeeMap[sw.employeeId];
           // ✅ إصلاح: عرض تاريخ اليوم الفندقي بدلاً من التاريخ التقويمي
           final swDisplayDate =
               (sw.hotelDayKey != null && sw.hotelDayKey!.isNotEmpty)
@@ -568,7 +462,16 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           final wType = sw.withdrawalType ?? 'سحب راتب';
           final isDeduction =
               wType.contains('خصم') || wType.contains('deduction');
-          final displayType = isDeduction ? 'خصم من الراتب' : 'سحب راتب';
+
+          // ✅ إصلاح المعادلة: مرايا الخصوم (سحوبات سالبة أو نوع خصم)
+          // تسويات استحقاق بلا تدفق نقدي — تُستبعد من التقرير النقدي
+          if (isDeduction || sw.amount <= 0) {
+            continue;
+          }
+
+          final displayType = SalaryExpenseClassifier.isAdvanceWithdrawal(wType)
+              ? 'سلفة'
+              : 'سحب راتب';
 
           final descParts = <String>[];
           if (sw.reason != null &&
@@ -593,6 +496,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
               isSalaryWithdrawal: true,
             ),
           );
+          addedWithdrawalIds.add(sw.id);
         }
       }
     }
@@ -659,7 +563,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           _fromDate = range.from;
           _toDate = range.to;
         });
-        unawaited(_fetchReport());
+        _fetchReport();
       },
       onExportPdf: _exportPdf,
       onSearch: _fetchReport,
@@ -1270,25 +1174,9 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     );
   }
 
-  /// مطابقة مفتاحي اليوم الفندقي بين مصروف وسحب راتب
-  /// تأخذ بعين الاعتبار أن البيانات القديمة قد لا تحتوي على hotelDayKey
-  /// في هذه الحالة نلجأ لمقارنة جزء التاريخ فقط (yyyy-MM-dd)
-  static bool _hotelDayKeysMatch(
-    String? expenseHotelDayKey,
-    String? swHotelDayKey,
-    String expenseDate,
-    String swDate,
-  ) {
-    // أفضل حالة: كلاهما يحتوي على hotelDayKey
-    if (expenseHotelDayKey != null &&
-        expenseHotelDayKey.isNotEmpty &&
-        swHotelDayKey != null &&
-        swHotelDayKey.isNotEmpty) {
-      return expenseHotelDayKey == swHotelDayKey;
-    }
-    // حالة احتياطية: مقارنة جزء التاريخ فقط (للسجلات القديمة بدون hotelDayKey)
-    return _extractDatePart(expenseDate) == _extractDatePart(swDate);
-  }
+  // (أُزيلت _readNullableInt و _hotelDayKeysMatch: منطقهما انتقل إلى
+  // SalaryMirrorMatcher الموحّد — sw.expenseId صار متاحاً في Drift منذ
+  // Migration 42، والمطابقة اليومية تعمل داخل المطابِق المشترك)
 
   DateTime _parseExpenseDate(String value) {
     final trimmed = value.trim();
@@ -1307,16 +1195,8 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     }
   }
 
-  /// استخراج جزء التاريخ فقط (yyyy-MM-dd) من سلسلة نصية
-  /// قد تحتوي على وقت مثل "2025-06-03 14:30" → "2025-06-03"
-  /// يُستخدم لمقارنة الأيام بدلاً من مقارنة نص التاريخ الكامل
-  static String _extractDatePart(String dateStr) {
-    final trimmed = dateStr.trim();
-    if (trimmed.length >= 10) {
-      return trimmed.substring(0, 10);
-    }
-    return trimmed;
-  }
+  // (أُزيلت _extractDatePart مع _hotelDayKeysMatch — منطقه في
+  // SalaryMirrorMatcher الموحّد)
 }
 
 class _ExpenseReportRow {

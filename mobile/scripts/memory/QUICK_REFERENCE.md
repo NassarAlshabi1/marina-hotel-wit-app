@@ -22,9 +22,9 @@ Dart:        3.9.2
 
 | الملف | الوظيفة |
 |------|--------|
-| `lib/services/appwrite_sync_utils.dart` | `validFieldsPerCollection` ← مصدر الحقيقة للحقول |
-| `lib/services/appwrite_sync_manager.dart` | مدير المزامنة الرئيسي (VC + SmartConflictResolver) |
-| `lib/services/appwrite_service.dart` | عميل Appwrite + Failover + upsert retry |
+| `lib/services/cloudflare_sync_utils.dart` | `validFieldsPerCollection` ← مصدر الحقيقة للحقول |
+| `lib/services/cloudflare_sync_manager.dart` | مدير المزامنة الرئيسي (VC + SmartConflictResolver) |
+| `lib/services/cloudflare_legacy_service.dart` | عميل Appwrite + Failover + upsert retry |
 | `lib/services/daos/outbox_dao.dart` | إدارة outbox (parameterized queries) |
 | `lib/services/local_db.dart` | تعريف قاعدة البيانات (schema v45) |
 | `lib/services/vector_clock_service.dart` | ✅ التنفيذ الكنزي الوحيد لـ VectorClock |
@@ -34,7 +34,7 @@ Dart:        3.9.2
 | `lib/services/sync_core/smart_conflict_resolver.dart` | ✅ محلّل التعارضات (18 سياسة كيان) |
 | `lib/services/daos/ancestor_cache_dao.dart` | ✅ ancestor cache لـ 3-way merge |
 | `lib/services/secondary_sync_manager.dart` | مدير المزامنة الثانوية |
-| `lib/services/appwrite_health_checker.dart` | فحص صحة الوجهتين |
+| `lib/services/cloudflare_legacy_health_checker.dart` | فحص صحة الوجهتين |
 
 ---
 

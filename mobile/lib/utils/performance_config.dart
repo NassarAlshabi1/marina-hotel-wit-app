@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
-import '../services/appwrite_cache_manager.dart';
+import '../services/cloudflare_cache_manager.dart';
 import 'debug_log.dart';
 import 'weak_device_optimizer.dart';
 

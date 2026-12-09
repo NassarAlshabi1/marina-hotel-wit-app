@@ -5,7 +5,7 @@
 //  (كانت stub فارغاً في cloudflare_sync_manager.dart:54-60).
 //
 //  المسار الوحيد المقبول لـ Remote → Local (نفس عقد Appwrite:
-//  appwrite_realtime_sync.dart على فرع perf):
+//  cloudflare_legacy_realtime_sync.dart على فرع perf):
 //    WS event 'change' → طابور الأحداث المُجدول أدناه → Delta Pull
 //    → merge → Drift. لا تطبيق مباشر من الحمولة أبداً — الحدث إشارة
 //    فقط، والبيانات تأتي من مسار السحب الموثوق (P0-C checkpoint).
@@ -169,7 +169,7 @@ class CloudflareRealtimeSync {
   DateTime? _lastFireAt;
   bool _recoveryPullPending = false;
 
-  // ثوابت مثبتة من فرع perf (appwrite_realtime_sync.dart:
+  // ثوابت مثبتة من فرع perf (cloudflare_legacy_realtime_sync.dart:
   // debounce 500ms موثق في ترويسة الملف؛ cooldown 15s =
   // SyncConstants.realtimeEventPullCooldown:168).
   static const Duration _debounceInterval = Duration(milliseconds: 500);
@@ -177,7 +177,7 @@ class CloudflareRealtimeSync {
   static const Duration _baseBackoff = Duration(seconds: 1);
   static const Duration _maxBackoff = Duration(seconds: 60);
 
-  /// نفس سقف فرع perf (appwrite_realtime_sync.dart:610).
+  /// نفس سقف فرع perf (cloudflare_legacy_realtime_sync.dart:610).
   static const int _maxReconnectAttempts = 6;
 
   /// ✅ (مراجعة #17) فترة إعادة التسليح الدورية بعد الاستسلام —
@@ -339,7 +339,7 @@ class CloudflareRealtimeSync {
   }
 
   /// تصفير شارة الـ UI بعد نجاح السحب — نفس عقد فرع perf
-  /// (appwrite_realtime_sync.dart:602-607).
+  /// (cloudflare_legacy_realtime_sync.dart:602-607).
   void resetRemoteChangesFlag() {
     hasRemoteChanges.value = false;
     pendingRemoteChangesCount.value = 0;

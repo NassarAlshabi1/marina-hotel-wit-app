@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:drift/drift.dart' hide Column;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
@@ -17,12 +19,16 @@ import '../../services/daos/employees_dao.dart';
 import '../../services/daos/expenses_dao.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
+import '../../services/local_db.dart';
+import '../../services/salary_expense_classifier.dart';
+import '../../services/salary_mirror_matcher.dart';
 import '../../src/pdf/report_templates/income_expense_report_pdf.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
-import '../../utils/salary_expense_classification.dart';
+import '../../utils/sql_date_range.dart';
 import '../../utils/status_utils.dart';
 import '../../widgets/report_date_filter.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class IncomeExpenseReportScreen extends ConsumerStatefulWidget {
   const IncomeExpenseReportScreen({super.key});
@@ -43,10 +49,9 @@ class _IncomeExpenseReportScreenState
 
   bool _loading = false;
   bool _detailedMode = false;
-  bool _exporting = false;
 
-  List<IncomeExpenseIncomeEntry> _incomeEntries = [];
-  List<IncomeExpenseExpenseEntry> _expenseEntries = [];
+  List<_IncomeEntry> _incomeEntries = [];
+  List<_ExpenseEntry> _expenseEntries = [];
 
   double _incomeTotal = 0;
   double _expenseTotal = 0;
@@ -54,8 +59,6 @@ class _IncomeExpenseReportScreenState
   double _net = 0;
 
   // بيانات إضافية للدورة المالية
-  // ✅ (2026-09-27) تقرير الدخل والخرج تقرير نقدي خالص — لا يشمل الديون
-  // على أنها مدفوعات: الديون مستحقات غير نقدية ولها تقرير مستقل خاص بها.
   int _bookingsCount = 0;
   int _activeBookingsCount = 0;
   int _checkoutBookingsCount = 0;
@@ -70,7 +73,7 @@ class _IncomeExpenseReportScreenState
     final range = DateFilterController.getDefaultHotelDayRange();
     _fromDate = range.from;
     _toDate = range.to;
-    unawaited(_fetchReport());
+    _fetchReport();
   }
 
   Future<void> _fetchReport() async {
@@ -119,13 +122,23 @@ class _IncomeExpenseReportScreenState
         excludePendingBalance: true,
       );
 
-      // ✅ (2026-09-14) العقد النقدي «مصروفات الرواتب = استحقاقات الموظف»:
-      // السلفة نقد خرج فعلاً فتُجلب وتُحسب مصروف رواتب. الازدواج القديم
-      // (سلفة + أقساطها) محلول في _processReportData: صفوف الخصوم
-      // والأقساط غير النقدية تُستبعد من التقرير النقدي كلياً.
+      // ✅ إصلاح المعادلة «مصروفات الرواتب = استحقاقات الموظف»:
+      // أُزيل excludeAdvance — السلفة نقد استلمه الموظف فعلاً ويجب أن تظهر
+      // ضمن مصروفات الرواتب (وكانت تُستبعد هنا بينما تُخصم من الاستحقاق)
       final expenses = await expensesDao.listFilteredByHotelDay(
         fromHotelDay: fromHotelDay,
         toHotelDay: toHotelDay,
+      );
+
+      // ✅ إدخال السحوبات المباشرة (بلا مصروف مقابل) في التقرير:
+      // السحب من شاشة الموظفين يُنشأ في salary_withdrawals فقط، لذلك كان
+      // يظهر في تقرير المصروفات كمصروف يتيم لكنه مفقود من هذا التقرير.
+      final directWithdrawalRows = await _loadDirectWithdrawalRows(
+        db,
+        fromHotelDay: fromHotelDay,
+        toHotelDay: toHotelDay,
+        linkedExpenseIds: expenses.map((e) => e.id).toSet(),
+        readExpenses: expenses,
       );
 
       // بيانات إضافية للتقرير التفصيلي للدورة المالية
@@ -139,10 +152,6 @@ class _IncomeExpenseReportScreenState
         from: bookingFromStr,
         to: bookingToStr,
       );
-
-      // ✅ (2026-09-27) لا نقرأ جدول الديون هنا إطلاقاً — تقرير الدخل
-      // والخرج تقرير نقدي: الديون ليست مدفوعات (لم يدخل منها نقد) ولها
-      // تقرير مستقل (شاشة تقرير الديون).
 
       final allEmployees = await employeesDao.list();
       final employees = allEmployees
@@ -185,16 +194,17 @@ class _IncomeExpenseReportScreenState
                 },
               )
               .toList(),
-          expenses: expenses
-              .map(
-                (e) => {
-                  'date': e.date,
-                  'type': e.expenseType,
-                  'description': e.description,
-                  'amount': e.amount,
-                },
-              )
-              .toList(),
+          expenses: [
+            ...expenses.map(
+              (e) => {
+                'date': e.date,
+                'type': e.expenseType,
+                'description': e.description,
+                'amount': e.amount,
+              },
+            ),
+            ...directWithdrawalRows,
+          ],
           fromDate: _fromDate!,
           toDate: _toDate!,
           bookingsCount: bookings.length,
@@ -231,23 +241,152 @@ class _IncomeExpenseReportScreenState
         });
       }
     } catch (e) {
+      dlog(() => '⚠️ فشل بناء تقرير الدخل والمصروفات: $e');
       if (mounted) {
         setState(() => _loading = false);
+        // ✅ إصلاح: الفشل الصامت كان يعرض «لا توجد بيانات» وكأن الفترة
+        // فارغة فعلاً — الآن يظهر سبب واضح للمستخدم. الالتقاط هنا بعد
+        // اكتمال initState فلا يتعارض مع قيود dependOnInheritedWidget.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('تعذر تحميل بيانات التقرير: $e'),
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     }
   }
 
-  // ===== تصدير PDF عبر القالب المستقل (lib/src/pdf) =====
-  //
-  // ✅ (2026-09-27) بناء PDF كله انتقل إلى IncomeExpenseReportPdf —
-  // الشاشة تُمرّر بيانات فقط. تقرير نقدي خالص: لا يشمل الديون المستحقة
-  // ولا أي تحليل لها — الديون ليست مدفوعات (تقرير الديون مستقل).
+  // ===== جلب السحوبات المباشرة للتقرير =====
 
-  /// تجميع بيانات الشاشة الحالية في كائن بيانات القالب.
+  /// جلب السحوبات المباشرة (بلا مصروف مقابل) ضمن النطاق الفندقي.
+  ///
+  /// مصدرها زر «سحب راتب» في شاشة الموظفين — سجلات salary_withdrawals فقط
+  /// (expenseId = 0). تُدرَج هنا ضمن مصروفات الرواتب حتى تتطابق مصروفات
+  /// التقرير مع ما يُخصم من استحقاق الموظف. dedup عبر SalaryMirrorMatcher
+  /// (مصدر الحقيقة الموحّد):
+  ///   1. عمود expense_id الخام — إن أشار لمصروف مقروء ضمن النطاق.
+  ///   2. نمط reason القديم "exp_N" (id المحلي أو serverId جهاز المصدر).
+  ///   3. مطابقة بيانات حتمية (موظف + نقدي + مبلغ + يوم) — تُغلق ثغرة العد
+  ///      المزدوج عبر الأجهزة (حالة «الاورمو محمد» 2026-09-14).
+  /// المرايا السالبة (خصوم) تُهمل — الخصوم ليست تدفق نقدي.
+  Future<List<Map<String, dynamic>>> _loadDirectWithdrawalRows(
+    AppDatabase db, {
+    required String fromHotelDay,
+    required String toHotelDay,
+    required Set<int> linkedExpenseIds,
+    List<Expense> readExpenses = const [],
+  }) async {
+    final rows = <Map<String, dynamic>>[];
+    try {
+      var q = db.select(db.salaryWithdrawals)
+        ..where((tbl) => tbl.deletedAt.isNull());
+      // ✅ الصفوف القديمة بلا hotelDayKey تُفلتر بتاريخ السحب بالنصف المفتوح
+      // [بداية اليوم، بداية اليوم التالي) عبر SqlDateRange — نفس نمط
+      // ExpensesDao، فتُحتسب سحوبات آخر يوم حتى لو خُزّن تاريخها بوقت.
+      final endRange = SqlDateRange.forDay(toHotelDay);
+      q = q
+        ..where(
+          (tbl) =>
+              (tbl.hotelDayKey.isNotNull() &
+                  tbl.hotelDayKey.isBiggerOrEqualValue(fromHotelDay)) |
+              (tbl.hotelDayKey.isNull() &
+                  tbl.withdrawDate.isBiggerOrEqualValue(fromHotelDay)),
+        )
+        ..where(
+          (tbl) =>
+              (tbl.hotelDayKey.isNotNull() &
+                  tbl.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
+              (tbl.hotelDayKey.isNull() &
+                  (endRange == null
+                      ? tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)
+                      : tbl.withdrawDate.isSmallerThanValue(
+                          endRange.endExclusive,
+                        ))),
+        );
+      final withdrawals = await q.get();
+      if (withdrawals.isEmpty) return rows;
+
+      for (final sw in withdrawals) {
+        // الخصوم ليست تدفق نقدي — تُقرأ من جدول المصروفات كتسويات استحقاق
+        if (sw.amount <= 0) continue;
+
+        final isMirror = SalaryMirrorMatcher.isMirrorOfReadExpense(
+          // ✅ (هجرة 68) المستوى 0: التمييز بهوية العملية (UUID)
+          expenseUuid: sw.expenseUuid,
+          withdrawalLocalUuid: sw.localUuid,
+          expenseId: sw.expenseId,
+          reason: sw.reason,
+          amount: sw.amount,
+          hotelDayKey: sw.hotelDayKey,
+          withdrawDate: sw.withdrawDate,
+          employeeId: sw.employeeId,
+          expenses: readExpenses.map(
+            (e) => MirrorExpenseCandidate(
+              id: e.id,
+              serverId: e.serverId,
+              expenseType: e.expenseType,
+              amount: e.amount,
+              date: e.date,
+              hotelDayKey: e.hotelDayKey,
+              relatedId: e.relatedId,
+              localUuid: e.localUuid,
+              withdrawalUuid: e.withdrawalUuid,
+            ),
+          ),
+        );
+        if (isMirror) continue;
+
+        final type = (sw.withdrawalType ?? '').trim();
+        rows.add({
+          'date': sw.withdrawDate,
+          'type': type.contains('سلفة') ? 'سلفة' : 'سحب راتب',
+          'description': sw.description ?? 'سحب مباشر من شاشة الموظفين',
+          'amount': sw.amount,
+        });
+      }
+    } catch (e) {
+      dlog(() => '⚠️ تعذر جلب السحوبات المباشرة للتقرير: $e');
+    }
+    return rows;
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  // بناء PDF داخل isolate منفصل (إصلاح توقف التطبيق عند التصدير):
+  // كان بناء المستند + doc.save() يُنفَّذان على الخيط الرئيسي فتتجمد
+  // الواجهة ثم يظهر ANR. الآن تُبنى كل التخطيطات في الخلفية عبر compute
+  // والخطوط تُمرَّر كبايتات خام قابلة للإرسال بين isolates.
+  // ═══════════════════════════════════════════════════════════════
+
+  // ===== تصدير =====
+  /// تجميع بيانات الشاشة الحالية في كائن بيانات القالب المستقل
+  /// (lib/src/pdf/report_templates/income_expense_report_pdf.dart).
   IncomeExpenseReportData _buildReportData() {
     return IncomeExpenseReportData(
-      incomeEntries: _incomeEntries,
-      expenseEntries: _expenseEntries,
+      incomeEntries: _incomeEntries
+          .map(
+            (e) => IncomeExpenseIncomeEntry(
+              date: e.date,
+              description: e.description,
+              amount: e.amount,
+              roomNumber: e.roomNumber,
+              guestName: e.guestName,
+              paymentMethod: e.paymentMethod,
+              revenueType: e.revenueType,
+            ),
+          )
+          .toList(),
+      expenseEntries: _expenseEntries
+          .map(
+            (e) => IncomeExpenseExpenseEntry(
+              date: e.date,
+              type: e.type,
+              description: e.description,
+              amount: e.amount,
+              isSalary: e.isSalary,
+            ),
+          )
+          .toList(),
       fromDate: _fromDate,
       toDate: _toDate,
       activeEmployeesCount: _activeEmployeesCount,
@@ -271,40 +410,49 @@ class _IncomeExpenseReportScreenState
     }
   }
 
-  /// ينفّذ عملية تصدير/طباعة PDF مع حماية من:
-  /// - التنفيذ المتزامن المتكرر (ضغط المستخدم على الزر أكثر من مرة أثناء
-  ///   بناء تقرير ثقيل).
-  /// - الأخطاء غير المُعالجة (كانت أي استثناء أثناء بناء المستند يتسبب في
-  ///   تجميد الواجهة دون أي رسالة، لأن الدوال كانت تُستدعى عبر `unawaited`
-  ///   بدون `try/catch`).
-  Future<void> _runProtectedExport(
-    Future<void> Function(ScaffoldMessengerState messenger) action,
-  ) async {
-    if (_exporting) {
-      return;
-    }
+  /// غلاف موحد لأعمال التصدير الطويلة: حوار انتظار غير قابل للإغلاق
+  /// + معالجة أي خطأ برسالة واضحة بدل انهيار صامت للتطبيق.
+  Future<void> _runLongExport(Future<void> Function() job) async {
+    final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _exporting = true);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('جاري تجهيز التقرير...'),
-        duration: Duration(seconds: 2),
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const Dialog(
+          backgroundColor: Colors.transparent,
+          child: Center(
+            child: Card(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(),
+                    SizedBox(height: 16),
+                    Text('جاري تجهيز ملف PDF...'),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
     try {
-      await action(messenger);
+      await job();
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text('تعذر تصدير التقرير: $e'),
-            duration: const Duration(seconds: 3),
+            content: Text('تعذر إنشاء التقرير: $e'),
+            duration: const Duration(seconds: 4),
           ),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _exporting = false);
+      if (navigator.canPop()) {
+        navigator.pop();
       }
     }
   }
@@ -313,7 +461,7 @@ class _IncomeExpenseReportScreenState
     if (_incomeEntries.isEmpty && _expenseEntries.isEmpty) {
       return;
     }
-    await _runProtectedExport((_) async {
+    await _runLongExport(() async {
       await IncomeExpenseReportPdf.share(_buildReportData());
     });
   }
@@ -322,7 +470,7 @@ class _IncomeExpenseReportScreenState
     if (_incomeEntries.isEmpty && _expenseEntries.isEmpty) {
       return;
     }
-    await _runProtectedExport((_) async {
+    await _runLongExport(() async {
       await IncomeExpenseReportPdf.shareGrouped(
         _buildReportData(),
         mode: _groupModeOf(groupBy),
@@ -334,7 +482,7 @@ class _IncomeExpenseReportScreenState
     if (_incomeEntries.isEmpty && _expenseEntries.isEmpty) {
       return;
     }
-    await _runProtectedExport((_) async {
+    await _runLongExport(() async {
       await IncomeExpenseReportPdf.print(_buildReportData());
     });
   }
@@ -343,7 +491,8 @@ class _IncomeExpenseReportScreenState
     if (_incomeEntries.isEmpty && _expenseEntries.isEmpty) {
       return;
     }
-    await _runProtectedExport((messenger) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await _runLongExport(() async {
       final path = await IncomeExpenseReportPdf.save(_buildReportData());
       if (mounted) {
         messenger.showSnackBar(
@@ -392,8 +541,9 @@ class _IncomeExpenseReportScreenState
       );
 
       for (final entry in allEntries) {
+        // ✅ تهريب علامات التنصيص وفق معيار CSV حتى لا تكسر الأعمدة
         buffer.writeln(
-          '${entry["type"]},${entry["date"]},"${entry["desc"]}",${entry["amount"]},${entry["category"]}',
+          '${csvEscape(entry["type"])},${entry["date"]},"${csvEscape(entry["desc"])}",${entry["amount"]},${csvEscape(entry["category"])}',
         );
       }
 
@@ -404,7 +554,10 @@ class _IncomeExpenseReportScreenState
       buffer.writeln('مصروفات الرواتب,$_salaryTotal');
       buffer.writeln('صافي الربح,$_net');
 
-      final csvBytes = buffer.toString().codeUnits;
+      // ✅ إصلاح: الترميز UTF-8 لا codeUnits — codeUnits كانت تقتطع وحدات
+      // UTF-16 العربية (0x0600+) إلى بايت واحد فيتلف النص العربي كاملاً
+      // في الملف المُصدَّر، بينما UTF-8 يحفظ العربية وعلامة BOM صحيحين.
+      final csvBytes = utf8.encode(buffer.toString());
       final dir = await getTemporaryDirectory();
       final filename =
           'تقرير-${DateFormat('yyyyMMdd').format(DateTime.now())}.csv';
@@ -430,170 +583,168 @@ class _IncomeExpenseReportScreenState
 
   // ===== نافذة خيارات التصدير =====
   void _showExportOptions() {
-    unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
-        isScrollControlled: true,
-        builder: (context) => DraggableScrollableSheet(
-          initialChildSize: 0.75,
-          minChildSize: 0.5,
-          maxChildSize: 0.9,
-          expand: false,
-          builder: (context, scrollController) => Padding(
-            padding: const EdgeInsets.all(16),
-            child: ListView(
-              controller: scrollController,
-              children: [
-                // مقبض السحب
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.grey[300],
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+    showModalBottomSheet<void>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      isScrollControlled: true,
+      builder: (context) => DraggableScrollableSheet(
+        initialChildSize: 0.75,
+        minChildSize: 0.5,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (context, scrollController) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: ListView(
+            controller: scrollController,
+            children: [
+              // مقبض السحب
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: Colors.grey[300],
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                const Text(
-                  'تصدير التقرير',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 16),
+              ),
+              const Text(
+                'تصدير التقرير',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
 
-                // ===== قسم التقرير التفصيلي =====
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
+              // ===== قسم التقرير التفصيلي =====
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
                     color: Theme.of(
                       context,
-                    ).colorScheme.primary.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Theme.of(
-                        context,
-                      ).colorScheme.primary.withValues(alpha: 0.2),
+                    ).colorScheme.primary.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.summarize_rounded,
+                          color: Theme.of(context).colorScheme.primary,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        const Text(
+                          'تقرير تفصيلي',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.summarize_rounded,
-                            color: Theme.of(context).colorScheme.primary,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'تقرير تفصيلي',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'تقرير PDF مفصل مع تجميع حسب الفترة وملخص نهائي شامل',
-                        style: TextStyle(fontSize: 11, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 10),
-                      _buildExportOption(
-                        icon: Icons.calendar_today_rounded,
-                        iconColor: Colors.blue,
-                        iconBg: const Color(0x1A2196F3),
-                        title: 'تقرير يومي',
-                        subtitle: 'تجميع حسب كل يوم (مع اسم اليوم بالعربي)',
-                        onTap: () {
-                          Navigator.pop(context);
-                          unawaited(_exportDetailedGroupedPdf('daily'));
-                        },
-                      ),
-                      _buildExportOption(
-                        icon: Icons.calendar_month_rounded,
-                        iconColor: Colors.teal,
-                        iconBg: const Color(0x1A009688),
-                        title: 'تقرير شهري',
-                        subtitle: 'تجميع حسب كل شهر (بالأسماء العربية)',
-                        onTap: () {
-                          Navigator.pop(context);
-                          unawaited(_exportDetailedGroupedPdf('monthly'));
-                        },
-                      ),
-                      _buildExportOption(
-                        icon: Icons.date_range_rounded,
-                        iconColor: Colors.purple,
-                        iconBg: const Color(0x1A9C27B0),
-                        title: 'تقرير سنوي',
-                        subtitle: 'تجميع حسب كل سنة',
-                        onTap: () {
-                          Navigator.pop(context);
-                          unawaited(_exportDetailedGroupedPdf('yearly'));
-                        },
-                      ),
-                    ],
-                  ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'تقرير PDF مفصل مع تجميع حسب الفترة وملخص نهائي شامل',
+                      style: TextStyle(fontSize: 11, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildExportOption(
+                      icon: Icons.calendar_today_rounded,
+                      iconColor: Colors.blue,
+                      iconBg: const Color(0x1A2196F3),
+                      title: 'تقرير يومي',
+                      subtitle: 'تجميع حسب كل يوم (مع اسم اليوم بالعربي)',
+                      onTap: () {
+                        Navigator.pop(context);
+                        _exportDetailedGroupedPdf('daily');
+                      },
+                    ),
+                    _buildExportOption(
+                      icon: Icons.calendar_month_rounded,
+                      iconColor: Colors.teal,
+                      iconBg: const Color(0x1A009688),
+                      title: 'تقرير شهري',
+                      subtitle: 'تجميع حسب كل شهر (بالأسماء العربية)',
+                      onTap: () {
+                        Navigator.pop(context);
+                        _exportDetailedGroupedPdf('monthly');
+                      },
+                    ),
+                    _buildExportOption(
+                      icon: Icons.date_range_rounded,
+                      iconColor: Colors.purple,
+                      iconBg: const Color(0x1A9C27B0),
+                      title: 'تقرير سنوي',
+                      subtitle: 'تجميع حسب كل سنة',
+                      onTap: () {
+                        Navigator.pop(context);
+                        _exportDetailedGroupedPdf('yearly');
+                      },
+                    ),
+                  ],
                 ),
+              ),
 
-                const SizedBox(height: 12),
+              const SizedBox(height: 12),
 
-                // ===== قسم التصدير العام =====
-                _buildExportOption(
-                  icon: Icons.share,
-                  iconColor: Colors.blue,
-                  iconBg: const Color(0x1A2196F3),
-                  title: 'مشاركة PDF',
-                  subtitle: 'إرسال التقرير العام عبر التطبيقات',
-                  onTap: () {
-                    Navigator.pop(context);
-                    unawaited(_exportPdf());
-                  },
-                ),
-                _buildExportOption(
-                  icon: Icons.print,
-                  iconColor: Colors.green,
-                  iconBg: const Color(0x1A4CAF50),
-                  title: 'طباعة',
-                  subtitle: 'طباعة التقرير مباشرة',
-                  onTap: () {
-                    Navigator.pop(context);
-                    unawaited(_printPdf());
-                  },
-                ),
-                _buildExportOption(
-                  icon: Icons.save_alt,
-                  iconColor: Colors.orange,
-                  iconBg: const Color(0x1AFF9800),
-                  title: 'حفظ في الجهاز',
-                  subtitle: 'حفظ كملف PDF',
-                  onTap: () {
-                    Navigator.pop(context);
-                    unawaited(_savePdf());
-                  },
-                ),
-                _buildExportOption(
-                  icon: Icons.table_chart,
-                  iconColor: Colors.indigo,
-                  iconBg: const Color(0x1A3F51B5),
-                  title: 'تصدير CSV',
-                  subtitle: 'ملف جدول بيانات لفتحه في Excel',
-                  onTap: () {
-                    Navigator.pop(context);
-                    unawaited(_exportCsv());
-                  },
-                ),
+              // ===== قسم التصدير العام =====
+              _buildExportOption(
+                icon: Icons.share,
+                iconColor: Colors.blue,
+                iconBg: const Color(0x1A2196F3),
+                title: 'مشاركة PDF',
+                subtitle: 'إرسال التقرير العام عبر التطبيقات',
+                onTap: () {
+                  Navigator.pop(context);
+                  _exportPdf();
+                },
+              ),
+              _buildExportOption(
+                icon: Icons.print,
+                iconColor: Colors.green,
+                iconBg: const Color(0x1A4CAF50),
+                title: 'طباعة',
+                subtitle: 'طباعة التقرير مباشرة',
+                onTap: () {
+                  Navigator.pop(context);
+                  _printPdf();
+                },
+              ),
+              _buildExportOption(
+                icon: Icons.save_alt,
+                iconColor: Colors.orange,
+                iconBg: const Color(0x1AFF9800),
+                title: 'حفظ في الجهاز',
+                subtitle: 'حفظ كملف PDF',
+                onTap: () {
+                  Navigator.pop(context);
+                  _savePdf();
+                },
+              ),
+              _buildExportOption(
+                icon: Icons.table_chart,
+                iconColor: Colors.indigo,
+                iconBg: const Color(0x1A3F51B5),
+                title: 'تصدير CSV',
+                subtitle: 'ملف جدول بيانات لفتحه في Excel',
+                onTap: () {
+                  Navigator.pop(context);
+                  _exportCsv();
+                },
+              ),
 
-                const SizedBox(height: 16),
-              ],
-            ),
+              const SizedBox(height: 16),
+            ],
           ),
         ),
       ),
@@ -634,9 +785,7 @@ class _IncomeExpenseReportScreenState
         IconButton(
           icon: const Icon(Icons.picture_as_pdf),
           tooltip: 'تصدير PDF',
-          onPressed: !hasData || _loading || _exporting
-              ? null
-              : _showExportOptions,
+          onPressed: !hasData || _loading ? null : _showExportOptions,
         ),
       ],
       body: Padding(
@@ -683,7 +832,7 @@ class _IncomeExpenseReportScreenState
                         _fromDate = range.from;
                         _toDate = range.to;
                       });
-                      unawaited(_fetchReport());
+                      _fetchReport();
                     },
                     dateButtonsFirst: true,
                     dateButtonsBuilder: (context, onPickFrom, onPickTo) => [
@@ -974,6 +1123,42 @@ class _IncomeExpenseReportScreenState
 
 // ===== نماذج البيانات =====
 
+class _IncomeEntry {
+  _IncomeEntry({
+    required this.date,
+    required this.description,
+    required this.amount,
+    this.roomNumber = '',
+    this.guestName = '',
+    this.paymentMethod = '',
+    this.revenueType = '',
+  });
+
+  final DateTime date;
+  final String description;
+  final double amount;
+  final String roomNumber;
+  final String guestName;
+  final String paymentMethod;
+  final String revenueType;
+}
+
+class _ExpenseEntry {
+  _ExpenseEntry({
+    required this.date,
+    required this.type,
+    required this.description,
+    required this.amount,
+    required this.isSalary,
+  });
+
+  final DateTime date;
+  final String type;
+  final String description;
+  final double amount;
+  final bool isSalary;
+}
+
 class _CombinedEntry {
   _CombinedEntry({
     required this.date,
@@ -1032,8 +1217,8 @@ class _ReportResult {
     this.terminatedEmployeesCount = 0,
     this.totalSalaryObligation = 0,
   });
-  final List<IncomeExpenseIncomeEntry> incomeEntries;
-  final List<IncomeExpenseExpenseEntry> expenseEntries;
+  final List<_IncomeEntry> incomeEntries;
+  final List<_ExpenseEntry> expenseEntries;
   final double incomeTotal;
   final double expenseTotal;
   final double salaryTotal;
@@ -1046,21 +1231,24 @@ class _ReportResult {
   final double totalSalaryObligation;
 }
 
+/// تهريب حقل نصي وفق معيار CSV: علامة التنصيص المزدوجة تُضاعف داخل
+/// الحقل المقتبس حتى لا تكسر حدود الأعمدة عند فتح الملف في Excel.
+String csvEscape(Object? value) =>
+    (value?.toString() ?? '').replaceAll('"', '""');
+
 _ReportResult _processReportData(_ReportParams params) {
-  // ✅ إصلاح: إزالة الفلترة المزدوجة — البيانات مُفلترة مسبقاً من SQL
-  // المدفوعات: مُفلترة بنطاق زمني كامل من paymentsDao.list()
+  // ✅ إزالة الفلترة المزدوجة: المدفوعات مُفلترة حسب اليوم الفندقي
+  // ويُمرّر تاريخها إلى التجميع كمفتاح يوم فندقي، لا كتاريخ تقويمي.
   // المصروفات: مُفلترة بـ hotelDayKey من expensesDao.listFilteredByHotelDay()
   // لا حاجة لإعادة الفلترة في Dart — كان يسبب استبعاد بيانات صحيحة
 
-  // ✅ (2026-09-14) توحيد التصنيف عبر SalaryExpenseClassification:
-  // مصروفات الرواتب = النقد الخارج فعلاً (رواتب/سحب راتب/سحب من الراتب/سلفة)
-  // حُذف wildcard ‏contains('راتب') الذي كان يحسب الخصوم (خصم راتب/خصم من
-  // الراتب) مصروفات رغم أنه لا يخرج منها نقد — وهي الآن مستبعدة من
-  // القائمة أدناه كلياً (تُخصم من الاستحقاق فقط).
-  bool isSalaryExpense(String type) =>
-      SalaryExpenseClassification.isCashSalaryExpense(type);
+  bool isSalaryExpense(String type) {
+    // ✅ توحيد التعريف مع خدمة استحقاقات الموظف (SalaryExpenseClassifier):
+    // مصروفات الرواتب = النقد الخارج للموظف فعلاً (سحب + سلفة).
+    return SalaryExpenseClassifier.isSalaryCashOut(type);
+  }
 
-  final incomeList = <IncomeExpenseIncomeEntry>[];
+  final incomeList = <_IncomeEntry>[];
   for (final p in params.payments) {
     final dateStr = (p['date'] ?? '').toString().trim();
     if (dateStr.isEmpty) {
@@ -1078,7 +1266,7 @@ _ReportResult _processReportData(_ReportParams params) {
     final room = (p['roomNumber'] ?? '').toString().trim();
     final desc = room.isNotEmpty ? 'دفعة من حجز رقم $room' : 'دفعة من حجز';
     incomeList.add(
-      IncomeExpenseIncomeEntry(
+      _IncomeEntry(
         date: dt,
         description: desc,
         amount: ((p['amount'] ?? 0) as num).toDouble(),
@@ -1090,16 +1278,8 @@ _ReportResult _processReportData(_ReportParams params) {
     );
   }
 
-  final expenseList = <IncomeExpenseExpenseEntry>[];
+  final expenseList = <_ExpenseEntry>[];
   for (final e in params.expenses) {
-    final type = (e['type'] ?? '').toString();
-    // ✅ (2026-09-14) العقد النقدي: الخصوم والأقساط (خصم راتب / خصم من
-    // الراتب / خصم / غياب) لا يخرج منها نقد — تُخصم من استحقاق الموظف
-    // فقط (شاشة الاستحقاقات) ولا تُحسب مصروفات هنا. هذا يمنع أيضاً
-    // ازدواج السلفة: السلفة تُحسب عند خروج النقد وأقساطها لا تُحسب.
-    if (SalaryExpenseClassification.isNonCashDeduction(type)) {
-      continue;
-    }
     final dateStr = (e['date'] ?? '').toString().trim();
     if (dateStr.isEmpty) {
       continue;
@@ -1113,8 +1293,25 @@ _ReportResult _processReportData(_ReportParams params) {
       continue;
     }
     // ✅ إزالة isWithinRange — البيانات مُفلترة مسبقاً من SQL
+    final type = (e['type'] ?? '').toString();
+
+    // ✅ إصلاح المعادلة: الخصوم (خصم من الراتب / خصم راتب / خصم / غياب)
+    // تسويات استحقاق بلا تدفق نقدي — لا تدخل قائمة المصروفات النقدية
+    // إطلاقاً (كانت تُحسب مصروفات رواتب وتضخّم إجمالي المصروفات بلا نقد خارج).
+    if (SalaryExpenseClassifier.isSalaryDeduction(type)) {
+      continue;
+    }
+
+    // ✅ توحيد مع تقرير المصروفات (expenses_report_screen): «تسديد سلفة»
+    // سداد لرصيد السلفة لا نقد خارج للموظف (مرآة سالبة بلا مصروف نقدي /
+    // تعديل استحقاق من الراتب) — احتسابه مصروفاً كان يضخّم إجمالي
+    // المصروفات ويخفض صافي الربح بمبالغ لم تخرج من الصندوق.
+    if (SalaryExpenseClassifier.isLoanRepayment(type)) {
+      continue;
+    }
+
     expenseList.add(
-      IncomeExpenseExpenseEntry(
+      _ExpenseEntry(
         date: dt,
         type: type,
         description: (e['description'] ?? '').toString(),
