@@ -12,7 +12,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -74,7 +73,6 @@ class PaymentHistoryViewModel @Inject constructor(
 
     init {
         bookingFilter
-            .distinctUntilChanged()
             .flatMapLatest { bookingId ->
                 if (bookingId == null) {
                     // Global history includes voided payments, matching the original screen.
