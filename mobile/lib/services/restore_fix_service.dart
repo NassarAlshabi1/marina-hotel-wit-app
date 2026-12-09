@@ -808,11 +808,7 @@ class RestoreFixService {
     if (nightRows.isNotEmpty) {
       await db.batch((batch) {
         for (final row in nightRows) {
-          batch.insert(
-            db.bookingNights,
-            row,
-            mode: InsertMode.insertOrReplace,
-          );
+          batch.insert(db.bookingNights, row, mode: InsertMode.insertOrReplace);
         }
       });
     }
@@ -1077,10 +1073,7 @@ class RestoreFixService {
     if (ledgerRows.isNotEmpty) {
       await db.batch((batch) {
         for (final row in ledgerRows) {
-          batch.insert(
-            db.hotelDayLedger,
-            row,
-          );
+          batch.insert(db.hotelDayLedger, row);
         }
       });
     }

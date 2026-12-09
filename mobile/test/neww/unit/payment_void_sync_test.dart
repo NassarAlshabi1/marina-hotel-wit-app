@@ -151,40 +151,37 @@ void main() {
     },
   );
 
-  test(
-    'D1: إلغاء دفعة بلا دين مرتبط لا يمس جدول الديون إطلاقاً',
-    () async {
-      await database
-          .into(database.payments)
-          .insert(
-            PaymentsCompanion.insert(
-              localUuid: 'payment-d1-unlinked',
-              createdAt: 1723564800,
-              updatedAt: 1723564800,
-              lastModified: 1723564800,
-              amount: 300.0,
-              paymentDate: '2026-08-13',
-              paymentMethod: 'نقدي',
-              revenueType: 'إقامة',
-              bookingUuidCache: const drift.Value('booking-void-sync-uuid'),
-              hotelDayKey: const drift.Value('2026-08-13'),
-            ),
-          );
+  test('D1: إلغاء دفعة بلا دين مرتبط لا يمس جدول الديون إطلاقاً', () async {
+    await database
+        .into(database.payments)
+        .insert(
+          PaymentsCompanion.insert(
+            localUuid: 'payment-d1-unlinked',
+            createdAt: 1723564800,
+            updatedAt: 1723564800,
+            lastModified: 1723564800,
+            amount: 300.0,
+            paymentDate: '2026-08-13',
+            paymentMethod: 'نقدي',
+            revenueType: 'إقامة',
+            bookingUuidCache: const drift.Value('booking-void-sync-uuid'),
+            hotelDayKey: const drift.Value('2026-08-13'),
+          ),
+        );
 
-      final completed = await service.voidPayment(
-        paymentUuid: 'payment-d1-unlinked',
-        voidReason: 'دفعة عادية بلا دين',
-        voidedBy: 'manager-1',
-      );
+    final completed = await service.voidPayment(
+      paymentUuid: 'payment-d1-unlinked',
+      voidReason: 'دفعة عادية بلا دين',
+      voidedBy: 'manager-1',
+    );
 
-      expect(completed, isTrue);
-      expect(await database.select(database.debts).get(), isEmpty);
-      final debtOutbox = await (database.select(
-        database.outbox,
-      )..where((row) => row.entity.equals('debts'))).get();
-      expect(debtOutbox, isEmpty, reason: 'لا يُلمس الدين عند دفعة غير مرتبطة');
-    },
-  );
+    expect(completed, isTrue);
+    expect(await database.select(database.debts).get(), isEmpty);
+    final debtOutbox = await (database.select(
+      database.outbox,
+    )..where((row) => row.entity.equals('debts'))).get();
+    expect(debtOutbox, isEmpty, reason: 'لا يُلمس الدين عند دفعة غير مرتبطة');
+  });
 
   test(
     'يحفظ إلغاء الدفعة وسبب الإلغاء ويضع سجلَي payment_voids وpayments في Outbox',
@@ -376,8 +373,7 @@ void main() {
       final rows =
           await (database.select(database.outbox)..where(
                 (row) =>
-                    row.entity.equals('debts') &
-                    row.localUuid.equals(debtUuid),
+                    row.entity.equals('debts') & row.localUuid.equals(debtUuid),
               ))
               .get();
       return rows.map((row) => row.id).toList();

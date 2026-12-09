@@ -287,9 +287,8 @@ class StayBalanceCalculator {
     // على ليالي الإقامة الفعلية داخل النطاق — حتى نهاية الإقامة القانونية
     // (المغادرة الفعلية الماضية أو الآن للحجز النشط) — لا على أيام النطاق
     // التقويمي للتعديل نفسه الذي كان يمتد التغطية زوراً حتى +365 يوماً.
-    DateTime hotelDayDate(DateTime instant) => DateTime.parse(
-      HotelTimeEngine.getHotelDayKey(dateTime: instant),
-    );
+    DateTime hotelDayDate(DateTime instant) =>
+        DateTime.parse(HotelTimeEngine.getHotelDayKey(dateTime: instant));
     final distributionEnd =
         recordedCheckout != null && !recordedCheckout.isAfter(moment)
         ? hotelDayDate(recordedCheckout)

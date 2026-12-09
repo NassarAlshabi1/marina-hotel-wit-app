@@ -426,10 +426,7 @@ class EnhancedBookingCalculationService {
       final adjustmentTotal = hasCurrentAdjustmentSource
           ? nightAdjustments.total
           : night.adjustment.round();
-      final finalRate = (baseRate + adjustmentTotal).clamp(
-        0,
-        baseRate * 100,
-      );
+      final finalRate = (baseRate + adjustmentTotal).clamp(0, baseRate * 100);
       breakdown.add(
         NightlyBreakdown(
           hotelDayKey: night.hotelDayKey,
