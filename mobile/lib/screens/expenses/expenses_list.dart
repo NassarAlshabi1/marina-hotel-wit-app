@@ -855,14 +855,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (confirmed != true) return;
 
     try {
-      final repo = ref.read(expensesRepoProvider);
-      final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
-
-      // ✅ إصلاح: حذف سحب الراتب أولاً ثم المصروف — لحماية تكامل البيانات
-      // إذا فشل حذف المصروف، سحب الراتب يبقى مرتبطاً (آمن)
-      // إذا فشل حذف سحب الراتب بعد حذف المصروف، نحاول مرة أخرى
-      await salaryRepo.deleteByExpenseId(expense.id);
-      await repo.delete(expense.id);
+      // حذف المصروف ومرآة الراتب والـoutbox في معاملة واحدة.
+      // الخدمة تستخدم مستودعات Cloudflare-backed الموجودة في providers.
+      final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
+      await salaryExpenseService.deleteSalaryExpense(expense);
 
       markDataChanged();
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
@@ -1319,38 +1315,32 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             return;
           }
 
-          final newId = await repo.create(
-            expenseType: savedType,
-            relatedId: isSalaryExpense ? selectedEmployeeId : null,
-            description: trimmedDescription,
-            amount: parsedAmount,
-            date: trimmedDate,
-            hotelDayKey: newHotelDayKey,
-            // ✅ التوصية 1: اكتب employeeUuid وقت الإنشاء — مصدر الحقيقة المحمول.
-            employeeUuid: (isSalaryExpense && resolvedEmployee != null)
-                ? resolvedEmployee.localUuid
-                : null,
-          );
-
-          if (isSalaryExpense && resolvedEmployee != null) {
-            // ✅ الإشارة الموقّعة: خصم/تسديد → سالب، سحب/سلفة → موجب
-            // (عقد الإشارة الموحد من refactor/performance-fixes-v2).
-            final signedAmount =
-                savedType == _salaryDeductionAction ||
-                    savedType == _salaryRepayAction
-                ? -parsedAmount
-                : parsedAmount;
-
-            await salaryRepo.saveFromExpense(
-              expenseId: newId,
-              employeeId:
-                  resolvedEmployee.id, // استخدام employee.id كـ EmployeeID
-              action: savedType,
-              amount: signedAmount,
+          if (isSalaryExpense) {
+            if (resolvedEmployee == null) {
+              throw StateError(
+                'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
+              );
+            }
+            await salaryExpenseService.saveSalaryExpense(
+              SalaryExpenseDraft(
+                expenseType: savedType,
+                amount: parsedAmount,
+                date: trimmedDate,
+                hotelDayKey: newHotelDayKey,
+                description: trimmedDescription,
+                isSalaryFamily: true,
+                employeeUuid: resolvedEmployee.localUuid,
+              ),
+            );
+          } else {
+            await repo.create(
+              expenseType: savedType,
+              relatedId: null,
+              description: trimmedDescription,
+              amount: parsedAmount,
               date: trimmedDate,
-              note: trimmedDescription,
-              // ✅ hotelDayKey مطابق لليوم الفندقي من التاريخ المختار
               hotelDayKey: newHotelDayKey,
+              employeeUuid: null,
             );
           }
         } else {
@@ -1385,46 +1375,23 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             resolvedEmployee ??= archivedEmployee;
           }
 
-          await repo.update(
-            existing.id,
-            expenseType: savedType,
-            relatedId: isSalaryExpense ? selectedEmployeeId : null,
-            description: trimmedDescription,
-            amount: parsedAmount,
-            date: trimmedDate,
-            hotelDayKey: updatedHotelDayKey,
-            // ✅ التوصية 1: اكتب employeeUuid وقت التعديل.
-            // - لمصروف الراتب: localUuid للموظف المختار.
-            // - لغير الراتب: '' لمسح أي رابط قديم (يمنع بقاء رابط يتيم عند
-            //   التحويل من راتب إلى نوع آخر).
-            employeeUuid: (isSalaryExpense && resolvedEmployee != null)
-                ? resolvedEmployee.localUuid
-                : '',
-          );
-
-          if (isSalaryExpense && resolvedEmployee != null) {
-            // ✅ الإشارة الموقّعة: خصم/تسديد → سالب، سحب/سلفة → موجب
-            // (عقد الإشارة الموحد من refactor/performance-fixes-v2).
-            final signedAmount =
-                savedType == _salaryDeductionAction ||
-                    savedType == _salaryRepayAction
-                ? -parsedAmount
-                : parsedAmount;
-
-            await salaryRepo.saveFromExpense(
-              expenseId: existing.id,
-              employeeId:
-                  resolvedEmployee.id, // استخدام employee.id كـ EmployeeID
-              action: savedType,
-              amount: signedAmount,
-              date: trimmedDate,
-              note: trimmedDescription,
-              // ✅ hotelDayKey مطابق للمصروف المُحدّث
-              hotelDayKey: updatedHotelDayKey,
+          if (isSalaryExpense && resolvedEmployee == null) {
+            throw StateError(
+              'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
             );
-          } else {
-            await salaryRepo.deleteByExpenseId(existing.id);
           }
+          await salaryExpenseService.saveSalaryExpense(
+            SalaryExpenseDraft(
+              existing: existing,
+              expenseType: savedType,
+              amount: parsedAmount,
+              date: trimmedDate,
+              hotelDayKey: updatedHotelDayKey,
+              description: trimmedDescription,
+              isSalaryFamily: isSalaryExpense,
+              employeeUuid: isSalaryExpense ? resolvedEmployee!.localUuid : null,
+            ),
+          );
         }
 
         markDataChanged();
