@@ -741,22 +741,32 @@ class RestoreFixService {
     // ومضغوط بلا شرطات) لأن الحجز المستعاد قد يربط بأي منهما.
     final existingNights = await db.select(db.bookingNights).get();
     final existingNightByKey = <String, BookingNight>{};
-    for (final n in existingNights) {
+    void addIdentityDonor(BookingNight night) {
       existingNightByKey.putIfAbsent(
-        'id:${n.bookingLocalId}|${n.hotelDayKey}',
-        () => n,
+        'id:${night.bookingLocalId}|${night.hotelDayKey}',
+        () => night,
       );
-      final cachedUuid = (n.bookingUuidCache ?? '').trim().toLowerCase();
+      final cachedUuid = (night.bookingUuidCache ?? '').trim().toLowerCase();
       if (cachedUuid.isNotEmpty) {
         existingNightByKey.putIfAbsent(
-          'uuid:$cachedUuid|${n.hotelDayKey}',
-          () => n,
+          'uuid:$cachedUuid|${night.hotelDayKey}',
+          () => night,
         );
         existingNightByKey.putIfAbsent(
-          'uuid:${cachedUuid.replaceAll('-', '')}|${n.hotelDayKey}',
-          () => n,
+          'uuid:${cachedUuid.replaceAll('-', '')}|${night.hotelDayKey}',
+          () => night,
         );
       }
+    }
+
+    // الصف الحي فقط هو المتبرع الأول للهوية. الصفوف المحذوفة ناعماً تبقى
+    // ملاذاً أخيراً للبيانات القديمة، لكنها لا يجوز أن تتقدم على صف نشط
+    // وتحمل إليه serverId/طوابع/version قديمة.
+    for (final night in existingNights) {
+      if (night.deletedAt == null) addIdentityDonor(night);
+    }
+    for (final night in existingNights) {
+      if (night.deletedAt != null) addIdentityDonor(night);
     }
 
     // ✅ (2026-11-26) حذف محلي فقط — بقرار المالك «لا حذف من السحابة»:
@@ -872,6 +882,9 @@ class RestoreFixService {
               : const Value.absent(),
           createdAt: Value(existingNight?.createdAt ?? rowEpoch),
           updatedAt: Value(rowEpoch),
+          // إعادة البناء مسار اشتقاق محلي: نحافظ على lastModified/version
+          // كي لا يبدو كل صف كتعديل مستخدم جديد ولا تُنشأ عاصفة outbox
+          // بعد كل استعادة. الهوية وserverId محفوظان لأي رفع لاحق حقيقي.
           lastModified: Value(existingNight?.lastModified ?? rowEpoch),
           createdAtIso: Value(existingNight?.createdAtIso ?? rowIso),
           updatedAtIso: Value(rowIso),

@@ -5,7 +5,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/sync/payload_normalizer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -125,9 +124,13 @@ void main() {
                   (item) => item.localUuid.equals('night-deleted-contract'),
                 ))
               .getSingle();
+      expect(outboxItem.op, 'delete');
       final payload = jsonDecode(outboxItem.payload) as Map<String, dynamic>;
-      expect(payload['deletedAt'], deletedNight.deletedAt);
-      expect(payload['lastModified'], deletedNight.lastModified);
+      // عقد tombstone الموحّد: صف كامل قبل الحذف الناعم، لا update جزئي.
+      expect(payload['localUuid'], 'night-deleted-contract');
+      expect(payload['hotelDayKey'], isNotEmpty);
+      expect(payload['nightStart'], isNotEmpty);
+      expect(payload['nightEnd'], isNotEmpty);
 
       final operation = await buildPushOperation(
         outboxItem,
@@ -136,19 +139,11 @@ void main() {
       final data = operation['data'] as Map<String, dynamic>;
 
       expect(operation['entity'], 'booking_nights');
-      expect(operation['operation'], 'update');
+      expect(operation['operation'], 'delete');
       expect(data['local_uuid'], 'night-deleted-contract');
-      expect(data['deleted_at'], deletedNight.deletedAt);
-      expect(data['deleted_at_iso'], deletedNight.deletedAtIso);
-      expect(data['last_modified'], deletedNight.lastModified);
-      expect(data['last_modified_epoch'], deletedNight.lastModifiedEpoch);
-      // Service and adapter store these sync epochs in seconds; normalizing
-      // camelCase keys must not alter those already-second-based timestamps.
-      expect(data['deleted_at'], lessThan(PayloadNormalizer.millisThreshold));
-      expect(
-        data['last_modified'],
-        lessThan(PayloadNormalizer.millisThreshold),
-      );
+      expect(data['hotel_day_key'], payload['hotelDayKey']);
+      expect(data['night_start'], payload['nightStart']);
+      expect(data['night_end'], payload['nightEnd']);
       expect(data.containsKey('deletedAt'), isFalse);
       expect(data.containsKey('lastModified'), isFalse);
     },

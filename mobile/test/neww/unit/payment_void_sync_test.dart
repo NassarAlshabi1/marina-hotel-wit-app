@@ -326,4 +326,80 @@ void main() {
       );
     },
   );
+
+  for (final invalidAmount in <double>[0.0, -125.0]) {
+    test('rejects non-positive void amount $invalidAmount', () async {
+      final paymentUuid = 'invalid-amount-$invalidAmount';
+      await database
+          .into(database.payments)
+          .insert(
+            PaymentsCompanion.insert(
+              localUuid: paymentUuid,
+              createdAt: 1723564800,
+              updatedAt: 1723564800,
+              lastModified: 1723564800,
+              amount: invalidAmount,
+              paymentDate: '2026-08-13',
+              paymentMethod: 'نقدي',
+              revenueType: 'إقامة',
+              bookingUuidCache: const drift.Value('booking-void-sync-uuid'),
+            ),
+          );
+
+      expect(
+        await service.voidPayment(
+          paymentUuid: paymentUuid,
+          voidReason: 'invalid amount guard',
+          voidedBy: 'manager-1',
+        ),
+        isFalse,
+      );
+      expect(await database.select(database.paymentVoids).get(), isEmpty);
+      expect(await database.select(database.auditLogs).get(), isEmpty);
+      expect(await database.select(database.outbox).get(), isEmpty);
+      expect(
+        (await database.select(database.payments).get()).single.isVoided,
+        isFalse,
+      );
+    });
+  }
+
+  test('does not revive or re-enqueue a soft-deleted linked debt', () async {
+    final debtUuid = await settleDebt(
+      paymentUuid: 'payment-d1-deleted-debt',
+      settleAmount: 20000,
+    );
+    final debt = await debtByUuid(debtUuid);
+    await DebtsRepository(database).delete(debt.id);
+
+    Future<List<int>> debtOutboxIds() async {
+      final rows =
+          await (database.select(database.outbox)..where(
+                (row) =>
+                    row.entity.equals('debts') &
+                    row.localUuid.equals(debtUuid),
+              ))
+              .get();
+      return rows.map((row) => row.id).toList();
+    }
+
+    final before = await debtOutboxIds();
+    expect(before, isNotEmpty);
+
+    expect(
+      await service.voidPayment(
+        paymentUuid: 'payment-d1-deleted-debt',
+        voidReason: 'إلغاء إيصال مرتبط بدين محذوف',
+        voidedBy: 'manager-1',
+      ),
+      isTrue,
+    );
+
+    expect(await debtOutboxIds(), before);
+    final frozenDebt = await debtByUuid(debtUuid);
+    expect(frozenDebt.deletedAt, isNotNull);
+    expect(frozenDebt.paidAmount, 20000);
+    expect(frozenDebt.remainingAmount, 0);
+    expect(frozenDebt.isSettled, 1);
+  });
 }

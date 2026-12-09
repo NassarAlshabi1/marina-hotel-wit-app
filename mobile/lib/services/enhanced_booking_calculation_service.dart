@@ -358,19 +358,17 @@ class EnhancedBookingCalculationService {
           );
         }
         if (enqueueOutbox) {
+          // نفس عقد tombstone المستخدم في _replaceBookingNights: عملية
+          // delete بحمولة صف كاملة. الخادم يطبّق deletedAt/server timestamp
+          // ويحفظ النسخة HISTORY بدل تحويلها إلى update جزئي قد يفقد الحقول.
           await _outboxDao.mergeBatch([
             for (final night in beyond)
               <String, dynamic>{
                 'entity': 'booking_nights',
-                'op': 'update',
+                'op': 'delete',
                 'localUuid': night.localUuid,
-                'payload': <String, dynamic>{
-                  'localUuid': night.localUuid,
-                  'deletedAt': cutStamp,
-                  'deletedAtIso': cutStampIso,
-                  'lastModified': cutStamp,
-                  'lastModifiedEpoch': cutStamp,
-                },
+                'serverId': night.serverId,
+                'payload': <String, dynamic>{...night.toJson()},
                 'clientTs': cutStamp,
               },
           ]);

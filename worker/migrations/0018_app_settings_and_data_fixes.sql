@@ -83,8 +83,15 @@ CREATE INDEX IF NOT EXISTS idx_app_settings_deleted ON app_settings(deleted_at);
 -- ─── إصلاح بيانات: employee_i_d → employee_id ─────────────────
 -- 9 سجلات من 17 تحمل القيمة في العمود القديم فقط.
 -- العمود القديم يبقى (legacy) للتوافق والرجوع.
+-- نرفع updated_at/last_modified/version للصفوف التي تغيّرت فعلاً حتى
+-- يلتقطها السحب الدلتا بدلاً من أن تبقى التصحيحات محلية على الخادم فقط.
 UPDATE employees
-   SET employee_id = employee_i_d
+   SET employee_id = employee_i_d,
+       updated_at = CAST(strftime('%s', 'now') AS INTEGER),
+       updated_at_iso = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+       last_modified = CAST(strftime('%s', 'now') AS INTEGER),
+       last_modified_epoch = CAST(strftime('%s', 'now') AS INTEGER),
+       version = COALESCE(version, 1) + 1
  WHERE (employee_id IS NULL OR employee_id = '')
    AND employee_i_d IS NOT NULL
    AND employee_i_d != '';
@@ -93,7 +100,12 @@ UPDATE employees
 -- 4 سجلات لها operation_type ممتلئ و action فارغ.
 -- action هو العمود التوافقي المستخدم من عملاء الإبلاغ.
 UPDATE audit_logs
-   SET action = operation_type
+   SET action = operation_type,
+       updated_at = CAST(strftime('%s', 'now') AS INTEGER),
+       updated_at_iso = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+       last_modified = CAST(strftime('%s', 'now') AS INTEGER),
+       last_modified_epoch = CAST(strftime('%s', 'now') AS INTEGER),
+       version = COALESCE(version, 1) + 1
  WHERE (action IS NULL OR action = '')
    AND operation_type IS NOT NULL
    AND operation_type != '';

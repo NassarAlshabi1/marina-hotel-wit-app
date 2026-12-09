@@ -810,10 +810,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
     // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
     // (منطق refactor/performance-fixes-v2).
-    final amountNow = (debt.totalAmount - debt.paidAmount).clamp(
-      0.0,
-      double.infinity,
-    );
+    final amountNow = (debt.totalAmount - debt.paidAmount)
+        .clamp(0.0, double.infinity)
+        .toDouble();
     var selectedMethod = _kDebtPaymentMethods.first;
 
     final confirmed = await showDialog<bool>(

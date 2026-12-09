@@ -92,9 +92,13 @@ class PaymentVoidService {
 
         // No currency scale is declared: do not silently round REAL amounts
         // into the integer voidedAmount schema. Reject unrepresentable values.
+        // Non-positive amounts are invalid financial events and must never be
+        // voided: subtracting a negative amount would increase a linked debt's
+        // paid balance instead of reversing the receipt.
         if (!payment.amount.isFinite ||
+            payment.amount <= 0 ||
             payment.amount != payment.amount.roundToDouble()) {
-          dlog(() => 'PaymentVoid refused: amount requires rounding');
+          dlog(() => 'PaymentVoid refused: invalid amount ${payment.amount}');
           return false;
         }
 
@@ -304,9 +308,18 @@ class PaymentVoidService {
     required String debtUuid,
     required double voidedAmount,
   }) async {
+    if (!voidedAmount.isFinite || voidedAmount <= 0) {
+      throw ArgumentError.value(
+        voidedAmount,
+        'voidedAmount',
+        'must be finite and positive',
+      );
+    }
+
     final debt =
         await (_db.select(_db.debts)
               ..where((t) => t.localUuid.equals(debtUuid))
+              ..where((t) => t.deletedAt.isNull())
               ..limit(1))
             .getSingleOrNull();
     if (debt == null) {
@@ -318,14 +331,12 @@ class PaymentVoidService {
       return;
     }
 
-    final newPaid = (debt.paidAmount - voidedAmount).clamp(
-      0.0,
-      debt.totalAmount,
-    );
-    final remaining = (debt.totalAmount - newPaid).clamp(
-      0.0,
-      double.infinity,
-    );
+    final newPaid = (debt.paidAmount - voidedAmount)
+        .clamp(0.0, debt.totalAmount)
+        .toDouble();
+    final remaining = (debt.totalAmount - newPaid)
+        .clamp(0.0, double.infinity)
+        .toDouble();
     final settled = remaining <= 0 ? 1 : 0;
 
     final updatedRows = await DebtsRepository(_db).update(
