@@ -710,12 +710,14 @@ class AuthLocalStore {
 
     // 1️⃣ البحث في الحسابات المحلية (hardcoded + custom)
     Map<String, dynamic>? account = _fixedAccounts[normalized];
-    account ??= await _getCustomAccount(normalized);
 
-    // 2️⃣ البحث في Appwrite Cloud
+    // 2️⃣ الحساب المخصص قد يكون رُفّع إلى D1. في هذه الحالة تكون نسخة
+    // السحابة هي المرجع (بما فيها active/is_locked)، وإلا سيسمح دخول من
+    // الجهاز المنشئ بتجاوز تعطيل أو حذف تم من جهاز آخر.
     if (account == null) {
-      final cloudAccounts = await loadCloudAccounts();
-      account = cloudAccounts[normalized];
+      final cloudAccounts = await loadCloudAccounts(includeInactive: true);
+      account =
+          cloudAccounts[normalized] ?? await _getCustomAccount(normalized);
     }
 
     if (account == null) {

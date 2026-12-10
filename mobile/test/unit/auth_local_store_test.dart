@@ -355,6 +355,32 @@ void main() {
       expect(cache.values, contains('cached_cloud_accounts_v1'));
     });
 
+    test('الحساب المخصص المرفوع يخضع لحالة التعطيل السحابية', () async {
+      await seedCustomAccount(
+        'managed-local',
+        password: PasswordHasher.hash('local-pass'),
+      );
+      final store = makeStore(
+        cloudAccounts: {
+          'managed-local': {
+            'password': PasswordHasher.hash('cloud-pass'),
+            'is_cloud': true,
+            'active': false,
+            'is_locked': false,
+          },
+        },
+      );
+
+      expect(
+        await store.validateCredentials('managed-local', 'local-pass'),
+        isNull,
+      );
+      expect(
+        await store.validateCredentials('managed-local', 'cloud-pass'),
+        isNull,
+      );
+    });
+
     test('حساب سحابي معطل أو مقفل يُرفض', () async {
       final store = makeStore(
         cloudAccounts: {

@@ -31,20 +31,22 @@ jobs:
         shell: bash
         run: |
           set +e
-          dart analyze --format machine --no-fatal-warnings --no-fatal-infos . > /tmp/dart-analyze.log 2>&1
+          dart analyze --no-fatal-warnings --no-fatal-infos . > /tmp/dart-analyze.log 2>&1
           status=$?
           set -e
           python3 - <<'PY'
+          import re
           from pathlib import Path
 
           def escape(value: str) -> str:
               return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
 
+          pattern = re.compile(r'^\s*error\s+•\s+(.*?)\s+•\s+(.+?):(\d+):(\d+)\s+•\s+(\S+)\s*$')
           for raw in Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines():
-              parts = raw.split('|', 7)
-              if len(parts) != 8 or parts[0] != 'ERROR':
+              match = pattern.match(raw)
+              if not match:
                   continue
-              _severity, _kind, code, file, line, column, _length, message = parts
+              message, file, line, column, code = match.groups()
               print(f'::error file={file},line={line},col={column},title={code}::{escape(message)}')
           PY
           exit "$status"
