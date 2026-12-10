@@ -45,7 +45,7 @@ jobs:
           lines = Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines()
           errors = [line for line in lines if re.match(r'^\s*error\s*[-•]', line)]
           if errors:
-              report = '\n'.join(errors)
+              report = '\n'.join(re.sub(r' Try .*$', '', error.strip()) for error in errors)
               chunks = [report[index:index + 3500] for index in range(0, len(report), 3500)]
               for index, chunk in enumerate(chunks[:10], start=1):
                   print(f'::error title=Analyzer errors {index}/{len(chunks)}::{escape(chunk)}')
