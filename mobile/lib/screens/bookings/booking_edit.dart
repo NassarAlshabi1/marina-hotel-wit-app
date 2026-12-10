@@ -9,6 +9,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/custom_list_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart';
@@ -599,6 +600,28 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                   onPressed: _isSaving
                       ? null
                       : () async {
+                          // ✅ (منزولة من فرع الأداء) بوابة الصلاحيات قبل
+                          // الحفظ — نفس طريقة عمل مصفوفة الصلاحيات: الفعل
+                          // الدقيق على الوحدة (bookings.create/update).
+                          final permissionAction = widget.existing == null
+                              ? 'create'
+                              : 'update';
+                          if (!(ref
+                                  .read(authProvider)
+                                  .currentUser
+                                  ?.canPerform('bookings', permissionAction) ??
+                              false)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  widget.existing == null
+                                      ? 'ليست لديك صلاحية إضافة الحجوزات'
+                                      : 'ليست لديك صلاحية تعديل الحجوزات',
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           if (_formKey.currentState == null ||
                               !_formKey.currentState!.validate()) {
                             ScaffoldMessenger.of(context).showSnackBar(

@@ -108,13 +108,19 @@ class _SettingsMaintenanceScreenState
   _SystemInfo? _info;
   bool _isLoadingInfo = true;
   bool _isWorking = false;
+
+  /// ✅ (منزولة من فرع الأداء — نهج الدرجتين):
+  /// أدوات الصيانة للأدوار الإدارية (admin/manager/supervisor)،
+  /// وإعادة تعيين التطبيق للمدير وحده.
   bool _canManageMaintenance = false;
+  bool _isAdminMaintenance = false;
 
   @override
   void initState() {
     super.initState();
     _canManageMaintenance =
-        ref.read(authProvider).currentUser?.isAdmin ?? false;
+        ref.read(authProvider).currentUser?.canManageRecords ?? false;
+    _isAdminMaintenance = ref.read(authProvider).currentUser?.isAdmin ?? false;
     if (_canManageMaintenance) {
       unawaited(_loadSystemInfo());
     }
@@ -280,8 +286,9 @@ class _SettingsMaintenanceScreenState
 
   @override
   Widget build(BuildContext context) {
-    _canManageMaintenance =
-        ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    final user = ref.watch(authProvider).currentUser;
+    _canManageMaintenance = user?.canManageRecords ?? false;
+    _isAdminMaintenance = user?.isAdmin ?? false;
     if (!_canManageMaintenance) {
       return _buildPermissionDenied();
     }
@@ -406,13 +413,13 @@ class _SettingsMaintenanceScreenState
               const Icon(Icons.lock_outline, size: 48, color: Colors.red),
               const SizedBox(height: 12),
               const Text(
-                'يتطلب هذا القسم صلاحية مدير النظام',
+                'أدوات الصيانة متاحة للمدير والمشرف فقط',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
               Text(
-                'لا تُعرض أدوات الصيانة أو إعادة تعيين البيانات إلا للمدير.',
+                'تُعرض أدوات الصيانة للأدوار الإدارية (مدير/مدير نظام/مشرف)،\nوإعادة تعيين التطبيق للمدير وحده.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.grey.shade600),
               ),
@@ -1378,6 +1385,17 @@ class _SettingsMaintenanceScreenState
   // ─── إعادة تعيين التطبيق ─────────────────────────────
 
   void _showResetAppDialog(BuildContext context) {
+    // ✅ (منزولة من فرع الأداء) إعادة تعيين التطبيق للمدير وحده
+    // (نهج _requireAdmin في المرجع) — حارس صريح حتى لو وصل الحدث من مسار آخر.
+    if (!_isAdminMaintenance) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ إعادة تعيين التطبيق متاحة للمدير فقط'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     unawaited(
       showDialog<void>(
         context: context,
@@ -1463,7 +1481,7 @@ class _SettingsMaintenanceScreenState
   }
 
   Future<void> _confirmResetApp(BuildContext dialogContext) async {
-    if (!_canManageMaintenance || !mounted) {
+    if (!_isAdminMaintenance || !mounted) {
       return;
     }
 
