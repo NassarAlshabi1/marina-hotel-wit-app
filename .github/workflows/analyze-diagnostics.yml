@@ -42,17 +42,12 @@ jobs:
           def escape(value: str) -> str:
               return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
 
-          pattern = re.compile(r'^\s*error\s+•\s+(.*?)\s+•\s+(.+?):(\d+):(\d+)\s+•\s+(\S+)\s*$')
-          found = False
-          for raw in Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines():
-              match = pattern.match(raw)
-              if not match:
-                  continue
-              found = True
-              message, file, line, column, code = match.groups()
-              print(f'::error file={file},line={line},col={column},title={code}::{escape(message)}')
-          if not found and os.environ.get('ANALYZE_STATUS') != '0':
-              tail = Path('/tmp/dart-analyze.log').read_text(errors='replace')[-6000:]
-              print(f'::error title=Analyzer diagnostics::exit={os.environ.get("ANALYZE_STATUS")}; no parsed errors; {escape(tail)}')
+          lines = Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines()
+          errors = [line for line in lines if re.match(r'^\s*error\s*[-•]', line)]
+          if errors:
+              print(f'::error title=Analyzer errors::{escape(chr(10).join(errors))}')
+          elif os.environ.get('ANALYZE_STATUS') != '0':
+              tail = '\n'.join(lines[-200:])
+              print(f'::error title=Analyzer diagnostics::exit={os.environ.get("ANALYZE_STATUS")}; {escape(tail)}')
           PY
           exit "$status"
