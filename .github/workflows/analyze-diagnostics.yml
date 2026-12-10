@@ -45,7 +45,8 @@ jobs:
           lines = Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines()
           errors = [line for line in lines if re.match(r'^\s*error\s*[-•]', line)]
           if errors:
-              print(f'::error title=Analyzer errors::{escape(chr(10).join(errors))}')
+              for error in errors:
+                  print(f'::error title=Analyzer error::{escape(error.strip())}')
           elif os.environ.get('ANALYZE_STATUS') != '0':
               tail = '\n'.join(lines[-200:])
               print(f'::error title=Analyzer diagnostics::exit={os.environ.get("ANALYZE_STATUS")}; {escape(tail)}')
