@@ -121,13 +121,16 @@ class CloudflareD1Service {
           // قد يعيد Cloudflare صفحة نصية/HTML عند أخطاء البوابة؛ لا نعاملها
           // كعطل شبكة ولا نكرر طلباً غير قابل للتحليل بلا داعٍ.
         }
-        if (resp.statusCode < 200 || resp.statusCode >= 300 ||
-            decoded == null || decoded['success'] != true) {
+        if (resp.statusCode < 200 ||
+            resp.statusCode >= 300 ||
+            decoded == null ||
+            decoded['success'] != true) {
           final responseText = utf8.decode(
             resp.bodyBytes,
             allowMalformed: true,
           );
-          final errors = decoded?['errors']?.toString() ??
+          final errors =
+              decoded?['errors']?.toString() ??
               (responseText.length > 1200
                   ? responseText.substring(0, 1200)
                   : responseText);
@@ -386,10 +389,11 @@ class CloudflareD1Service {
     final emitted = <String>{};
     var pending = names.toSet();
     while (pending.isNotEmpty) {
-      final ready = pending
-          .where((name) => parentsOf[name]!.every(emitted.contains))
-          .toList()
-        ..sort();
+      final ready =
+          pending
+              .where((name) => parentsOf[name]!.every(emitted.contains))
+              .toList()
+            ..sort();
       if (ready.isEmpty) {
         // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
         final cycleBreak = pending.toList()..sort();
@@ -443,10 +447,11 @@ class CloudflareD1Service {
       }
     }
     final selectedNames = tables.map((t) => t.name.toLowerCase()).toSet();
-    final missingParents = parentsNeedingIdMap
-        .where((name) => !selectedNames.contains(name))
-        .toList()
-      ..sort();
+    final missingParents =
+        parentsNeedingIdMap
+            .where((name) => !selectedNames.contains(name))
+            .toList()
+          ..sort();
     if (missingParents.isNotEmpty) {
       warnings.add(
         'لم تُحدد بعض جداول الأب (${missingParents.join(', ')}). '
@@ -594,25 +599,29 @@ class CloudflareD1Service {
           final statements = <String>[];
           final fkColumns = _foreignKeyIdColumns(t);
           for (final row in chunk) {
-            final values = columns.map((c) {
-              final relation = fkColumns[c.toLowerCase()];
-              final raw = row[c];
-              if (relation != null &&
-                  relation.parentColumn.toLowerCase() == 'id' &&
-                  raw is num) {
-                final parentName = relation.parentTable.toLowerCase();
-                final parentMap = remoteIdsByTable[parentName];
-                if (parentMap != null && !parentMap.containsKey(raw.toInt())) {
-                  throw CloudflareD1Exception(
-                    'تعذر مطابقة المفتاح الأجنبي ${t.name}.$c',
-                    details: 'لم يُعثر على معرّف D1 المقابل للسجل المحلي '
-                        '${raw.toInt()} في جدول $parentName.',
-                  );
-                }
-                return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
-              }
-              return _sqlLiteral(raw);
-            }).join(',');
+            final values = columns
+                .map((c) {
+                  final relation = fkColumns[c.toLowerCase()];
+                  final raw = row[c];
+                  if (relation != null &&
+                      relation.parentColumn.toLowerCase() == 'id' &&
+                      raw is num) {
+                    final parentName = relation.parentTable.toLowerCase();
+                    final parentMap = remoteIdsByTable[parentName];
+                    if (parentMap != null &&
+                        !parentMap.containsKey(raw.toInt())) {
+                      throw CloudflareD1Exception(
+                        'تعذر مطابقة المفتاح الأجنبي ${t.name}.$c',
+                        details:
+                            'لم يُعثر على معرّف D1 المقابل للسجل المحلي '
+                            '${raw.toInt()} في جدول $parentName.',
+                      );
+                    }
+                    return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
+                  }
+                  return _sqlLiteral(raw);
+                })
+                .join(',');
             statements.add(
               'INSERT INTO ${_quotedIdent(t.name)} '
               '(${columns.map(_quotedIdent).join(',')}) VALUES ($values) '
@@ -638,10 +647,7 @@ class CloudflareD1Service {
                 // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
                 // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
                 // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
-                await executeStatements(<String>[
-                  _deferFkPragma,
-                  ...batch,
-                ]);
+                await executeStatements(<String>[_deferFkPragma, ...batch]);
               } catch (e) {
                 // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
                 // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
@@ -822,7 +828,8 @@ class CloudflareD1Service {
       if (uuidToLocalId.length != rows.length) {
         throw CloudflareD1Exception(
           'تعذر بناء خريطة هوية كاملة للجدول ${table.name}',
-          details: 'يوجد صف بلا local_uuid أو id صالح؛ لن نرفع الجداول التابعة '
+          details:
+              'يوجد صف بلا local_uuid أو id صالح؛ لن نرفع الجداول التابعة '
               'حتى لا تتلف علاقات المفاتيح الأجنبية.',
         );
       }
@@ -850,7 +857,8 @@ class CloudflareD1Service {
       offset += rows.length;
     }
     if (!_cancelled &&
-        (sourceRowsRead != table.rowCount || mapping.length != expectedMappings)) {
+        (sourceRowsRead != table.rowCount ||
+            mapping.length != expectedMappings)) {
       onWarning?.call(
         'تعذر مطابقة كل معرّفات D1 في ${table.name}: '
         '$sourceRowsRead/${table.rowCount} صفاً، '
@@ -862,13 +870,14 @@ class CloudflareD1Service {
   }
 
   /// هل id مفتاح INTEGER PRIMARY KEY AUTOINCREMENT في DDL المحلي؟
-  static bool _hasAutoIncrementId(CloudflareD1SourceTable table) =>
-      table.createSqlList.any(
-        (sql) => RegExp(
-          r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
-          caseSensitive: false,
-        ).hasMatch(sql),
-      );
+  static bool _hasAutoIncrementId(
+    CloudflareD1SourceTable table,
+  ) => table.createSqlList.any(
+    (sql) => RegExp(
+      r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
+      caseSensitive: false,
+    ).hasMatch(sql),
+  );
 
   /// هل local_uuid مفتاح فريد منفرد في DDL المحلي (وليس جزءاً من مفتاح
   /// مركّب)؟ إن لم يكن، نحتفظ بـid ونستخدم ON CONFLICT DO NOTHING للمفاتيح
@@ -927,10 +936,12 @@ class CloudflareD1Service {
     List<String> warnings,
   ) async {
     final indexes = table.createSqlList
-        .where((sql) => RegExp(
-              r'^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b',
-              caseSensitive: false,
-            ).hasMatch(sql))
+        .where(
+          (sql) => RegExp(
+            r'^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b',
+            caseSensitive: false,
+          ).hasMatch(sql),
+        )
         .map(_toIfNotExists)
         .whereType<String>()
         .toList();
@@ -1272,6 +1283,7 @@ class CloudflareD1Settings {
   static const _accountKey = 'cf_d1_account_id';
   static const _databaseKey = 'cf_d1_database_id';
   static const _deviceLabelKey = 'cf_d1_device_label';
+  static const _watermarkPrefix = 'cf_d1_table_watermark_v1_';
 
   /// القيم المعروفة من الحساب (تُستخدم كقيم ابتدائية للحقول فقط).
   static const String knownAccountId = '81a73bba9acc1de5693ff929d0a372ce';
@@ -1309,5 +1321,28 @@ class CloudflareD1Settings {
   static Future<String> deviceLabel() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(_deviceLabelKey) ?? '';
+  }
+
+  static String _watermarkKey(CloudflareD1Config config, String table) {
+    final scope = '${config.accountId.trim()}_${config.databaseId.trim()}';
+    final safeTable = table.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+    return '$_watermarkPrefix${scope}_$safeTable';
+  }
+
+  static Future<int> tableWatermark(
+    CloudflareD1Config config,
+    String table,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_watermarkKey(config, table)) ?? 0;
+  }
+
+  static Future<void> saveTableWatermark(
+    CloudflareD1Config config,
+    String table,
+    int epochSeconds,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_watermarkKey(config, table), epochSeconds);
   }
 }

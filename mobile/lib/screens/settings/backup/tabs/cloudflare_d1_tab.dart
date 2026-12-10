@@ -185,6 +185,12 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       );
       return;
     }
+    // حفظ التوكن والمعرفات قبل الفحص حتى لا تضيع الإعدادات عند الضغط
+    // على «فحص الاتصال» مباشرة دون الضغط على زر «حفظ».
+    await CloudflareD1Settings.save(
+      _config,
+      deviceLabel: _deviceLabelCtrl.text.trim(),
+    );
     setState(() {
       _probing = true;
       _probeResult = null;
@@ -274,12 +280,14 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       // المحلية + Appwrite Cloud + user_permissions قبل عرض الجداول.
       final authInputs = await AuthLocalStore().loadD1BackupInputs();
       final appUsersRows = buildAppUsersBackupRows(authInputs);
-      tables.add(_LocalTableInfo(
-        name: 'app_users',
-        rowCount: appUsersRows.length,
-        createSqlList: const <String>[kAppUsersD1CreateSql],
-        syntheticRows: appUsersRows,
-      ));
+      tables.add(
+        _LocalTableInfo(
+          name: 'app_users',
+          rowCount: appUsersRows.length,
+          createSqlList: const <String>[kAppUsersD1CreateSql],
+          syntheticRows: appUsersRows,
+        ),
+      );
 
       if (!mounted) return;
       setState(() {
@@ -303,9 +311,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   /// app_users جدول تركيبي يعرض الحسابات وصلاحياتها ضمن مرآة D1.
   List<_LocalTableInfo> get _visibleTables {
     if (!_appwriteOnly) {
-      return _localTables
-          .where((t) => !_isD1ExcludedTable(t.name))
-          .toList();
+      return _localTables.where((t) => !_isD1ExcludedTable(t.name)).toList();
     }
     return _localTables
         .where(
@@ -325,6 +331,14 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   }
 
   Future<void> _confirmAndUpload() async {
+    await _confirmAndUploadMode(changesOnly: false);
+  }
+
+  Future<void> _confirmAndUploadChangesOnly() async {
+    await _confirmAndUploadMode(changesOnly: true);
+  }
+
+  Future<void> _confirmAndUploadMode({required bool changesOnly}) async {
     _selected.removeWhere(_isD1ExcludedTable);
     if (_selected.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -338,14 +352,21 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('تأكيد الرفع إلى Cloudflare D1'),
+        title: Text(
+          changesOnly
+              ? 'تأكيد رفع التغييرات إلى Cloudflare D1'
+              : 'تأكيد الرفع إلى Cloudflare D1',
+        ),
         content: Text(
-          'سيتم رفع ${_selected.length} جدولاً ($totalRows صفاً) إلى قاعدة '
-          'D1 المحددة. ${_overwriteOnConflict ? 'عند تعارض المفتاح الفريد (سجل مشابه موجود مسبقاً) ستتم الكتابة فوق السجل القديم بأحدث القيم من هذا الجهاز.' : 'سيتم تجاهل الصفوف الموجودة مسبقاً عند تعارض المفتاح الفريد؛ لن تُحدّث أو تُستبدل.'}\n\n'
-          '• لا يُحذف أي سجل موجود في D1 (لا حذف، فقط إضافة${_overwriteOnConflict ? ' أو تحديث المتطابق' : ''}).\n'
-          '• تُرفع الجداول أبأً قبل أبناءها وفق المفاتيح الأجنبية (D1 يفرضها ولا يمكن إيقافها) — يُنصح باختيار كل الجداول المتزامنة معاً حتى توجد صفوف الأب عند رفع الأبناء.\n'
-          '• يتضمن app_users أسماء الحسابات والأدوار وصلاحيات كل مستخدم؛ كلمات المرور لا تُصدّر كنص صريح، بل تجزئات PBKDF2 فقط للحسابات التي لديها تجزئة.\n'
-          '• قد تظهر تحذيرات للسجلات التاريخية التي تحتاج مراجعة.',
+          changesOnly
+              ? 'سيتم رفع الصفوف التي تغيرت منذ آخر رفع ناجح لكل جدول. '
+                    'العدد التقديري الحالي: $totalRows صفاً.\n\n'
+              : 'سيتم رفع ${_selected.length} جدولاً ($totalRows صفاً) إلى قاعدة '
+                    'D1 المحددة.\n\n'
+                    '• لا يُحذف أي سجل موجود في D1 (لا حذف، فقط إضافة${changesOnly || _overwriteOnConflict ? ' أو تحديث المتطابق' : ''}).\n'
+                    '• تُرفع الجداول أبأً قبل أبناءها وفق المفاتيح الأجنبية (D1 يفرضها ولا يمكن إيقافها) — يُنصح باختيار كل الجداول المتزامنة معاً حتى توجد صفوف الأب عند رفع الأبناء.\n'
+                    '• يتضمن app_users أسماء الحسابات والأدوار وصلاحيات كل مستخدم؛ كلمات المرور لا تُصدّر كنص صريح، بل تجزئات PBKDF2 فقط للحسابات التي لديها تجزئة.\n'
+                    '• قد تظهر تحذيرات للسجلات التاريخية التي تحتاج مراجعة.',
         ),
         actions: [
           TextButton(
@@ -360,13 +381,20 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       ),
     );
     if (!mounted || confirmed != true) return;
-    await _upload();
+    await _upload(changesOnly: changesOnly);
   }
 
-  Future<void> _upload() async {
+  Future<void> _upload({required bool changesOnly}) async {
+    // الحفظ التلقائي يضمن بقاء التوكن محفوظاً عند بدء الرفع مباشرة.
+    await CloudflareD1Settings.save(
+      _config,
+      deviceLabel: _deviceLabelCtrl.text.trim(),
+    );
     final db = ref.read(databaseProvider);
     final service = CloudflareD1Service(_config);
     _activeService = service;
+    final uploadCutoff = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final watermarks = <String, int>{};
 
     final sources = <CloudflareD1SourceTable>[];
 
@@ -380,22 +408,61 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       final table = t;
       if (table.name == 'app_users') {
         final rows = _appUsersRows;
-        sources.add(CloudflareD1SourceTable(
-          name: 'app_users',
-          rowCount: rows.length,
-          createSqlList: const <String>[kAppUsersD1CreateSql],
-          readChunk: (limit, offset) async => sliceRows(rows, limit, offset),
-        ));
+        sources.add(
+          CloudflareD1SourceTable(
+            name: 'app_users',
+            rowCount: rows.length,
+            createSqlList: const <String>[kAppUsersD1CreateSql],
+            readChunk: (limit, offset) async => sliceRows(rows, limit, offset),
+          ),
+        );
         continue;
       }
-      // استبعاد صفوف blacklist القديمة من shift_notes.
-      final uploadWhere = table.name == 'shift_notes'
-          ? 'WHERE $kShiftNotesD1ExclusionWhere'
-          : '';
+      final quotedTable = table.name.replaceAll('"', '""');
+      final infoRows = await db
+          .customSelect('PRAGMA table_info("$quotedTable")')
+          .get();
+      final columns = infoRows
+          .map((r) => r.data['name']?.toString().toLowerCase())
+          .whereType<String>()
+          .toSet();
+      final hasUpdatedAt = columns.contains('updated_at');
+      if (changesOnly && !hasUpdatedAt) {
+        _logs.add('تخطي ${table.name}: لا يحتوي updated_at لتحديد التغييرات');
+        continue;
+      }
+      final watermark = changesOnly
+          ? await CloudflareD1Settings.tableWatermark(_config, table.name)
+          : 0;
+      if (changesOnly) watermarks[table.name] = uploadCutoff;
+
+      final filters = <String>[];
+      if (table.name == 'shift_notes') {
+        filters.add(kShiftNotesD1ExclusionWhere);
+      }
+      if (changesOnly) {
+        filters.add('updated_at > ? AND updated_at <= ?');
+      }
+      final uploadWhere = filters.isEmpty
+          ? ''
+          : 'WHERE ${filters.join(' AND ')}';
+      final filterVariables = changesOnly
+          ? <Variable>[
+              Variable.withInt(watermark),
+              Variable.withInt(uploadCutoff),
+            ]
+          : <Variable>[];
+      final countRows = await db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM "$quotedTable" $uploadWhere',
+            variables: filterVariables,
+          )
+          .get();
+      final filteredRowCount = (countRows.first.data['n'] as int?) ?? 0;
       sources.add(
         CloudflareD1SourceTable(
           name: table.name,
-          rowCount: table.rowCount,
+          rowCount: changesOnly ? filteredRowCount : table.rowCount,
           createSqlList: table.createSqlList,
           readChunk: (limit, offset) async {
             // ORDER BY rowid يثبّت ترتيب الصفوف بين دفعات LIMIT/OFFSET —
@@ -403,9 +470,10 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
             // الاستعلامات فتتكرر صفوف أو تُتخطى في الترقيم الصفحي.
             final rows = await db
                 .customSelect(
-                  'SELECT * FROM "${table.name.replaceAll('"', '""')}" '
+                  'SELECT * FROM "$quotedTable" '
                   '$uploadWhere ORDER BY rowid LIMIT ? OFFSET ?',
                   variables: [
+                    ...filterVariables,
                     Variable.withInt(limit),
                     Variable.withInt(offset),
                   ],
@@ -430,7 +498,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       final result = await service.uploadData(
         tables: sources,
         deviceLabel: label.isEmpty ? null : label,
-        overwrite: _overwriteOnConflict,
+        overwrite: changesOnly || _overwriteOnConflict,
         onProgress: (p) {
           if (!mounted) return;
           setState(() {
@@ -448,6 +516,15 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         _uploading = false;
         _stage = result.cancelled ? 'أُوقف الرفع' : 'اكتمل الرفع';
       });
+      if (result.ok && changesOnly) {
+        for (final entry in watermarks.entries) {
+          await CloudflareD1Settings.saveTableWatermark(
+            _config,
+            entry.key,
+            entry.value,
+          );
+        }
+      }
       if (result.errors.isNotEmpty) {
         setState(() {
           _logs
@@ -813,30 +890,49 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
           Text(_stage, textAlign: TextAlign.center),
           const SizedBox(height: 12),
         ],
-        Row(
+        Column(
           children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed:
-                    (_uploading ||
-                        _localTables.isEmpty ||
-                        !(_probeResult?.dmlAllowed ?? false))
-                    ? null
-                    : _confirmAndUpload,
-                icon: _uploading
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cloud_upload),
-                label: Text(
-                  _uploading ? 'جاري الرفع...' : 'رفع البيانات المحددة الآن',
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed:
+                        (_uploading ||
+                            _localTables.isEmpty ||
+                            !(_probeResult?.dmlAllowed ?? false))
+                        ? null
+                        : _confirmAndUpload,
+                    icon: _uploading
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.cloud_upload),
+                    label: Text(
+                      _uploading
+                          ? 'جاري الرفع...'
+                          : 'رفع البيانات المحددة الآن',
+                    ),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        (_uploading ||
+                            _localTables.isEmpty ||
+                            !(_probeResult?.dmlAllowed ?? false))
+                        ? null
+                        : _confirmAndUploadChangesOnly,
+                    icon: const Icon(Icons.sync),
+                    label: const Text('رفع التغييرات فقط'),
+                  ),
+                ),
+              ],
             ),
             if (_uploading) ...[
-              const SizedBox(width: 10),
+              const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: () => _activeService?.cancel(),
                 icon: const Icon(Icons.stop),
