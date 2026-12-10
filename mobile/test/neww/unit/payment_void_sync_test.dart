@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -148,6 +150,95 @@ void main() {
       expect(debt.paidAmount, 5000);
       expect(debt.remainingAmount, 15000);
       expect(debt.isSettled, 0);
+    },
+  );
+
+  test(
+    'D1: إلغاء إيصال جزئي يحذف إدخاله من سجل الدين ويحفظ السابق',
+    () async {
+      final debtsRepo = DebtsRepository(database);
+      final debtId = await debtsRepo.create(
+        guestName: 'ضيف سجل الدفعات',
+        checkinDate: '2026-12-01',
+        checkoutDate: '2026-12-05',
+        totalAmount: 20000,
+        paidAmount: 10000,
+        paymentDate: '2026-12-06',
+        note: jsonEncode({
+          'original_note': 'دين اختبار',
+          'payments': [
+            {
+              'payment_uuid': 'payment-d1-voided-partial',
+              'amount': 5000,
+              'date': '2026-12-06',
+            },
+            {
+              'payment_uuid': 'payment-d1-previous-partial',
+              'amount': 5000,
+              'date': '2026-12-05',
+            },
+          ],
+        }),
+      );
+      final debt = await (database.select(
+        database.debts,
+      )..where((row) => row.id.equals(debtId))).getSingle();
+
+      await database
+          .into(database.payments)
+          .insert(
+            PaymentsCompanion.insert(
+              localUuid: 'payment-d1-voided-partial',
+              createdAt: 1764972000,
+              updatedAt: 1764972000,
+              lastModified: 1764972000,
+              amount: 5000,
+              paymentDate: '2026-12-06',
+              paymentMethod: 'نقدي',
+              revenueType: 'other',
+              bookingUuidCache: const drift.Value('booking-d1-uuid'),
+              hotelDayKey: const drift.Value('2026-12-05'),
+              linkedDebtUuid: drift.Value(debt.localUuid),
+            ),
+          );
+
+      final completed = await service.voidPayment(
+        paymentUuid: 'payment-d1-voided-partial',
+        voidReason: 'إلغاء إيصال جزئي',
+        voidedBy: 'manager-1',
+      );
+      expect(completed, isTrue);
+
+      final updatedDebt = await debtByUuid(debt.localUuid);
+      final note = jsonDecode(updatedDebt.note!) as Map<String, dynamic>;
+      final history = note['payments'] as List<dynamic>;
+      expect(history, hasLength(1));
+      expect(
+        (history.single as Map<String, dynamic>)['payment_uuid'],
+        'payment-d1-previous-partial',
+      );
+      expect(note['original_note'], 'دين اختبار');
+      expect(updatedDebt.paidAmount, 5000);
+      expect(updatedDebt.remainingAmount, 15000);
+
+      final debtOutbox =
+          await (database.select(database.outbox)..where(
+                (row) =>
+                    row.entity.equals('debts') &
+                    row.localUuid.equals(debt.localUuid),
+              ))
+              .get();
+      expect(debtOutbox, isNotEmpty);
+      final payload =
+          jsonDecode(debtOutbox.last.payload) as Map<String, dynamic>;
+      final syncedNote =
+          jsonDecode(payload['note'] as String) as Map<String, dynamic>;
+      final syncedHistory = syncedNote['payments'] as List<dynamic>;
+      expect(syncedHistory, hasLength(1));
+      expect(
+        (syncedHistory.single as Map<String, dynamic>)['payment_uuid'],
+        'payment-d1-previous-partial',
+      );
     },
   );
 

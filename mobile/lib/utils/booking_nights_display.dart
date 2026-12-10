@@ -52,8 +52,11 @@ class BookingNightsDisplay {
     if (checkin == null) {
       expectedNights = storedExpectedNights > 0 ? storedExpectedNights : 1;
     } else if (plannedCheckout == null && actualCheckout == null) {
-      // حجز مفتوح بلا أي موعد خروج → احتساب ديناميكي من «الآن».
-      expectedNights = Time.nightsWithCutoff(checkin, checkout: moment);
+      // الحجز النشط المفتوح فقط يتقدم ديناميكياً؛ أما السجل غير النشط
+      // بلا تواريخ فيحافظ على القيمة المحفوظة أو يعرض ليلة كحد أدنى.
+      expectedNights = activeStay
+          ? Time.nightsWithCutoff(checkin, checkout: moment)
+          : (storedExpectedNights > 0 ? storedExpectedNights : 1);
     } else if (storedExpectedNights > 0) {
       expectedNights = storedExpectedNights;
     } else {
@@ -79,7 +82,7 @@ class BookingNightsDisplay {
       effectiveStayEnd = plannedCheckout;
     }
 
-    final int actualNights = checkin == null
+    final int actualNights = checkin == null || effectiveStayEnd == null
         ? expectedNights
         : Time.nightsWithCutoff(checkin, checkout: effectiveStayEnd);
 

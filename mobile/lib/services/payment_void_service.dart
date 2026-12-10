@@ -1,5 +1,7 @@
 // ignore_for_file: sort_constructors_first
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' as drift;
 
 import '../utils/debug_log.dart';
@@ -276,6 +278,7 @@ class PaymentVoidService {
           await _recomputeDebtAfterVoid(
             debtUuid: linkedDebtUuid,
             voidedAmount: payment.amount,
+            paymentUuid: paymentUuid,
           );
         }
 
@@ -289,13 +292,32 @@ class PaymentVoidService {
     }
   }
 
+  /// يُرجع note محدثاً فقط إذا وُجد عنصر سجل يحمل UUID الإيصال المُلغى.
+  /// النص الحر/JSON القديم بلا payment_uuid يبقى كما هو.
+  String? _removeVoidedPaymentFromHistory(String? note, String paymentUuid) {
+    if (note == null || !note.startsWith('{')) return null;
+    try {
+      final decoded = jsonDecode(note);
+      if (decoded is! Map<String, dynamic>) return null;
+      final payments = decoded['payments'];
+      if (payments is! List<dynamic>) return null;
+      final remaining = payments.where((entry) {
+        if (entry is! Map) return true;
+        return entry['payment_uuid'] != paymentUuid;
+      }).toList();
+      if (remaining.length == payments.length) return null;
+      return jsonEncode({...decoded, 'payments': remaining});
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// ✅ (D1) عكس أثر إلغاء إيصال سداد الدين على صف الدين نفسه.
   ///
-  /// الطرح لا الجمع: الدفعات الجزئية للدين تُسجَّل على صف الدين وحده
-  /// (سجل الدفعات في note كـ JSON بلا سجل مدفوعات مرتبط)، والمسدَّد
-  /// المبدئي عند إنشاء الدين كذلك — لذا مصدر الحقيقة للمبلغ المسدد هو
-  /// صف الدين: الجديد = الحالي − مبلغ الإيصال الملغى (مقيداً بـ
-  /// [0, totalAmount])، والمتبقي وحالة التسديد تُشتقان منه.
+  /// الطرح لا الجمع: مصدر حقيقة المبلغ المسدد هو صف الدين، بما يشمل
+  /// الدفعات اليدوية السابقة أو المسدد المبدئي الذي قد لا يحمل إيصالاً.
+  /// الإيصالات الجزئية الجديدة تُربط بعنصر سجل JSON عبر payment_uuid؛
+  /// عند إلغاء الإيصال يُحذف ذلك العنصر وحده داخل المعاملة نفسها.
   ///
   /// الكتابة تمر عبر [DebtsRepository.update] — نفس مسار تحديث الديون
   /// المعتمد (bump version + outbox للمزامنة + نسخ احتياطي) — فترى بقية
@@ -303,6 +325,7 @@ class PaymentVoidService {
   Future<void> _recomputeDebtAfterVoid({
     required String debtUuid,
     required double voidedAmount,
+    required String paymentUuid,
   }) async {
     final debt =
         await (_db.select(_db.debts)
@@ -333,6 +356,7 @@ class PaymentVoidService {
       paidAmount: newPaid,
       remainingAmount: remaining,
       isSettled: settled,
+      note: _removeVoidedPaymentFromHistory(debt.note, paymentUuid),
     );
     if (updatedRows != 1) {
       // داخل معاملة الإلغاء: الفشل هنا يُرجع كل شيء (الدفع، سجل الإلغاء،

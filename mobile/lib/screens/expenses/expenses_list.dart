@@ -19,6 +19,7 @@ import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/performance_config.dart';
 
 class ExpensesListScreen extends ConsumerStatefulWidget {
   const ExpensesListScreen({super.key});
@@ -137,6 +138,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             final employeeNames = {
               for (final emp in employees) emp.id: emp.name,
             };
+            final employeeNamesByUuid = {
+              for (final emp in employees) emp.localUuid: emp.name,
+            };
             return StreamBuilder<List<Expense>>(
               key: ValueKey(_streamVersion),
               stream: _expensesStream,
@@ -166,6 +170,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                     _refreshExpensesStream();
                   },
                   child: CustomScrollView(
+                    scrollCacheExtent: optimizedScrollCacheExtent,
                     slivers: [
                       SliverToBoxAdapter(
                         child: Padding(
@@ -204,10 +209,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                             index,
                           ) {
                             final expense = filteredExpenses[index];
+                            final employeeName =
+                                employeeNamesByUuid[expense.employeeUuid] ??
+                                employeeNames[expense.relatedId];
                             return RepaintBoundary(
                               child: _buildExpenseCard(
                                 expense,
-                                employeeNames[expense.relatedId],
+                                employeeName,
                                 employees,
                               ),
                             );

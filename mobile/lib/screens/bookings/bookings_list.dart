@@ -11,18 +11,13 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
+import '../../utils/booking_nights_display.dart';
 import '../../utils/manual_sync_trigger.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
-import '../../utils/time.dart';
 import '../payments/booking_payment_screen.dart';
 import '../payments/payments_main_screen.dart';
 import 'booking_edit.dart';
-
-DateTime _effectiveStayEnd({
-  required DateTime? actualCheckout,
-  required DateTime now,
-}) => Time.effectiveStayEnd(actualCheckout: actualCheckout, now: now);
 
 class BookingsListScreen extends ConsumerStatefulWidget {
   const BookingsListScreen({super.key});
@@ -194,24 +189,16 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                                 : null;
                             final price = room?.price ?? 0;
                             final now = DateTime.now();
-                            final effectiveCheckout = _effectiveStayEnd(
+                            final nights = BookingNightsDisplay.forList(
+                              status: booking.status,
+                              storedExpectedNights: booking.expectedNights,
+                              checkin: checkin,
+                              plannedCheckout: plannedCheckout,
                               actualCheckout: actualCheckout,
                               now: now,
                             );
-                            final expectedNights = booking.expectedNights > 0
-                                ? booking.expectedNights
-                                : (checkin == null
-                                      ? 1
-                                      : Time.nightsWithCutoff(
-                                          checkin,
-                                          checkout: plannedCheckout,
-                                        ));
-                            final actualNights = checkin == null
-                                ? expectedNights
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: effectiveCheckout,
-                                  );
+                            final expectedNights = nights.expectedNights;
+                            final actualNights = nights.actualNights;
                             final totalAmount = actualNights * price;
                             return RepaintBoundary(
                               child: _BookingRow(
@@ -255,24 +242,16 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                           : null;
                       final price = room?.price ?? 0;
                       final now = DateTime.now();
-                      final effectiveCheckout = _effectiveStayEnd(
+                      final nights = BookingNightsDisplay.forList(
+                        status: booking.status,
+                        storedExpectedNights: booking.expectedNights,
+                        checkin: checkin,
+                        plannedCheckout: plannedCheckout,
                         actualCheckout: actualCheckout,
                         now: now,
                       );
-                      final expectedNights = booking.expectedNights > 0
-                          ? booking.expectedNights
-                          : (checkin == null
-                                ? 1
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: plannedCheckout,
-                                  ));
-                      final actualNights = checkin == null
-                          ? expectedNights
-                          : Time.nightsWithCutoff(
-                              checkin,
-                              checkout: effectiveCheckout,
-                            );
+                      final expectedNights = nights.expectedNights;
+                      final actualNights = nights.actualNights;
                       final totalAmount = actualNights * price;
                       return RepaintBoundary(
                         child: _BookingRow(
@@ -566,11 +545,17 @@ class _BookingRow extends ConsumerWidget {
     final guestTooltip = guestTooltipLines.join('\n');
 
     final paid = paidAsync.maybeWhen(data: (total) => total, orElse: () => 0.0);
-    final remaining = (totalAmount - paid).clamp(0.0, totalAmount);
-    final Color statusColor = remaining <= 0.0
+    final remaining = totalAmount - paid;
+    final isCredit = remaining < -0.005;
+    final isSettled = remaining <= 0.005;
+    final Color statusColor = isCredit
+        ? Colors.blue
+        : isSettled
         ? Colors.green
         : (paid > 0 ? Colors.orange : Colors.red);
-    final String statusText = remaining <= 0.0
+    final String statusText = isCredit
+        ? 'دائن'
+        : isSettled
         ? 'مسددة'
         : (paid > 0 ? 'جزئياً' : 'غير مسددة');
 
