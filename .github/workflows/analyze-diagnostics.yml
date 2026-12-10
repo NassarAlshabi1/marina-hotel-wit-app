@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '.github/workflows/analyze-diagnostics.yml'
+      - 'mobile/**'
 
 permissions:
   contents: read
