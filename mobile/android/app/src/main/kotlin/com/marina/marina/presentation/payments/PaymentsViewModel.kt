@@ -43,8 +43,8 @@ data class PaymentsUiState(
 
     val todayTotal: Double get() = todayPayments.sumOf { it.amount }
 
-    /** Dart l.160 quirk: the grand-total stat card sums ALL payments (voided included). */
-    val grandTotal: Double get() = payments.sumOf { it.amount }
+    /** إجمالي المقبوضات فقط؛ سجلات الإلغاء تبقى في البيانات لأغراض التدقيق. */
+    val grandTotal: Double get() = payments.filterNot { it.isVoided }.sumOf { it.amount }
 
     /** Dart l.181-192: month stat keeps payments at/after the current month start. */
     val monthTotal: Double
@@ -56,7 +56,7 @@ data class PaymentsUiState(
             cal.set(java.util.Calendar.SECOND, 0)
             cal.set(java.util.Calendar.MILLISECOND, 0)
             val monthStart = cal.timeInMillis
-            return payments.filter {
+            return payments.filter { !it.isVoided }.filter {
                 HotelTimeEngine.parseDate(it.paymentDate)?.let { t -> t >= monthStart } ?: false
             }.sumOf { it.amount }
         }

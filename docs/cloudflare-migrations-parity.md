@@ -126,3 +126,21 @@ def norm(text):
   `npx wrangler d1 execute marina-hotel-db --remote --command "SELECT name FROM sqlite_master WHERE type='table'"`.
 - قرار «فرع واحد للترحيلات» قرار نشر (Ops) وليس قرار كود: دمج الفرعين
   يتطلب توحيد ترقيم `0011` قبل أي `db:migrate` مشترك.
+
+
+## 7) متابعة فرع `agent/android-cloudflare` (2026-12-11)
+
+- لم يظهر فرع بعيد باسم `dart` في المستودع. نُقلت الترحيلات المتاحة من
+  `origin/feat/cloudflare-payments-performance-merge` لأنها النسخة السابقة
+  المعروفة في سياق العمل، مع إبقاء هذا النقل محصوراً في ملفات Worker اللازمة.
+- أضيف `0017_guest_infos_entry_date.sql` لإضافة `guest_infos.entry_date`
+  كحقل nullable، و`0018_app_settings_and_data_fixes.sql` لإنشاء
+  `app_settings` وإصلاح القيم الناقصة من `employees.employee_i_d` إلى
+  `employee_id` ومن `audit_logs.operation_type` إلى `action` مع تحديث
+  حقول المزامنة/الإصدار.
+- حُدّثت سكربتات التشغيل المحلية والبعيدة في `worker/package.json`، ومخططا
+  D1/PostgreSQL واختبارات تماثل المخطط لتتوافق مع الحقول والجداول الجديدة.
+  يتضمن `worker/schema.sql` أيضاً توافق المخطط الذي كان موجوداً في نسخة
+  المصدر لإعادة إنشاء D1 على نحو يطابق الحقول المتوافقة.
+- هذه إضافة ملفات ومخططات واختبارات فقط؛ لم يُشغّل أي أمر Wrangler بعيد، ولم
+  تُطبّق ترحيلات على D1 الإنتاجية، ولم يُنشر Worker.

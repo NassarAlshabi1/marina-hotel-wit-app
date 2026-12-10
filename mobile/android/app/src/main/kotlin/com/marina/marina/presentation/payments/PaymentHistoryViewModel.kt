@@ -51,8 +51,11 @@ data class PaymentHistoryUiState(
             return list.sortedByDescending { it.paymentDate }
         }
 
-    /** Dart l.180-218 — total banner sums the visible (filtered) list. */
-    val totalAmount: Double get() = visible.sumOf { it.amount }
+    /** تُعرض الملغاة للمراجعة، لكنها ليست ضمن المقبوضات المحتسبة. */
+    val nonVoidedVisible: List<Payment> get() = visible.filterNot { it.isVoided }
+
+    val totalAmount: Double get() = nonVoidedVisible.sumOf { it.amount }
+    val paymentCount: Int get() = nonVoidedVisible.size
 
     val hasActiveFilters: Boolean
         get() = selectedRevenueType != null || selectedPaymentMethod != null ||

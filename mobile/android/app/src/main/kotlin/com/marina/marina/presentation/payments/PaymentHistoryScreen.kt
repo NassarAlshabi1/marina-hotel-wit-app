@@ -134,7 +134,7 @@ fun PaymentHistoryScreen(
                                         )
                                     }
                                     Text(
-                                        "عدد المدفوعات: ${state.visible.size}",
+                                        "عدد المدفوعات: ${state.paymentCount}",
                                         color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )

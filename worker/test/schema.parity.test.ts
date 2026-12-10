@@ -16,6 +16,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { env } from 'cloudflare:test';
 import migrationSql0005 from '../migrations/0005_schema_parity.sql?raw';
+import migrationSql0017 from '../migrations/0017_guest_infos_entry_date.sql?raw';
+import migrationSql0018 from '../migrations/0018_app_settings_and_data_fixes.sql?raw';
 import { resetDb, schemaStatements } from './helpers';
 
 interface ColumnInfo {
@@ -107,6 +109,27 @@ describe('schema parity: fresh install (schema.sql)', () => {
     expect(actual.get('adjustment_mode')!.type).toBe('TEXT');
     expect(actual.get('booking_uuid')!.type).toBe('TEXT');
     expect(actual.get('applied_at')!.type).toBe('INTEGER');
+  });
+
+  it('guest_infos.entry_date is nullable for legacy compatibility', async () => {
+    const actual = await columnsOf('guest_infos');
+    expect(actual.get('entry_date')?.type).toBe('TEXT');
+    expect(actual.get('entry_date')?.notnull).toBe(0);
+  });
+
+  it('includes migration 0017 and 0018 additions in the fresh schema', async () => {
+    const employees = await columnsOf('employees');
+    expect(employees.get('employee_i_d')?.type).toBe('TEXT');
+    expect(employees.get('sync_timestamp')?.type).toBe('INTEGER');
+
+    const auditLogs = await columnsOf('audit_logs');
+    expect(auditLogs.get('action')?.type).toBe('TEXT');
+    expect(auditLogs.get('sync_timestamp')?.type).toBe('INTEGER');
+
+    const settings = await columnsOf('app_settings');
+    expect(settings.get('key')?.type).toBe('TEXT');
+    expect(settings.get('value')?.type).toBe('TEXT');
+    expect(settings.get('sync_origin')?.type).toBe('TEXT');
   });
 });
 
@@ -450,5 +473,84 @@ describe('migration 0011: portable financial relationship identities', () => {
         expect(row?.value).toBeNull();
       }
     }
+  });
+});
+
+describe('migration 0017: guest entry date', () => {
+  it('preserves legacy rows without a date and accepts a new ISO date', async () => {
+    await resetDb();
+    await env.DB.prepare('DROP TABLE IF EXISTS guest_infos').run();
+    await env.DB.prepare(
+      'CREATE TABLE guest_infos (id INTEGER PRIMARY KEY, room_number TEXT)',
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO guest_infos (id, room_number) VALUES (1, '101')",
+    ).run();
+
+    for (const stmt of schemaStatements(migrationSql0017)) {
+      await env.DB.prepare(stmt).run();
+    }
+
+    const legacy = await env.DB.prepare(
+      'SELECT entry_date FROM guest_infos WHERE id = 1',
+    ).first<{ entry_date: string | null }>();
+    expect(legacy?.entry_date).toBeNull();
+
+    await env.DB.prepare(
+      "INSERT INTO guest_infos (id, room_number, entry_date) VALUES (2, '102', '2026-10-21')",
+    ).run();
+    const added = await env.DB.prepare(
+      'SELECT entry_date FROM guest_infos WHERE id = 2',
+    ).first<{ entry_date: string | null }>();
+    expect(added?.entry_date).toBe('2026-10-21');
+  });
+});
+
+describe('migration 0018: app settings and data fixes', () => {
+  it('creates app_settings and repairs legacy values once while updating sync versions', async () => {
+    await resetDb();
+    await env.DB.prepare('DROP TABLE IF EXISTS app_settings').run();
+    await env.DB.prepare(
+      `INSERT INTO employees
+        (name, basic_salary, status, local_uuid, created_at, updated_at, employee_i_d, employee_id, version)
+       VALUES ('Legacy employee', 0, 'active', 'employee-legacy', 1, 1, 'EMP-001', NULL, 1)`,
+    ).run();
+    await env.DB.prepare(
+      `INSERT INTO audit_logs
+        (operation_type, action, entity_type, entity_uuid, performed_by, hotel_day_key,
+         timestamp, timestamp_iso, local_uuid, created_at, updated_at, version)
+       VALUES ('update', '', 'employee', 'employee-legacy', 'test', '2026-12-10',
+         1, '2026-12-10T00:00:00Z', 'audit-legacy', 1, 1, 1)`,
+    ).run();
+
+    const applyMigration = async () => {
+      for (const stmt of schemaStatements(migrationSql0018)) {
+        await env.DB.prepare(stmt).run();
+      }
+    };
+    await applyMigration();
+
+    const employee = await env.DB.prepare(
+      "SELECT employee_id, version FROM employees WHERE local_uuid = 'employee-legacy'",
+    ).first<{ employee_id: string | null; version: number }>();
+    expect(employee?.employee_id).toBe('EMP-001');
+    expect(employee?.version).toBe(2);
+
+    const audit = await env.DB.prepare(
+      "SELECT action, version FROM audit_logs WHERE local_uuid = 'audit-legacy'",
+    ).first<{ action: string | null; version: number }>();
+    expect(audit?.action).toBe('update');
+    expect(audit?.version).toBe(2);
+
+    const appSettings = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'",
+    ).first<{ name: string }>();
+    expect(appSettings?.name).toBe('app_settings');
+
+    await applyMigration();
+    const employeeAfterRepeat = await env.DB.prepare(
+      "SELECT version FROM employees WHERE local_uuid = 'employee-legacy'",
+    ).first<{ version: number }>();
+    expect(employeeAfterRepeat?.version).toBe(2);
   });
 });
