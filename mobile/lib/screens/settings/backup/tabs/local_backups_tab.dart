@@ -1,14 +1,9 @@
-import 'dart:async';
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../../../core/core.dart';
 import '../../../../providers/backup_provider.dart';
-import '../../../../services/export_service.dart';
 import '../../../../services/local_backup_service.dart';
-import '../../../../services/local_db.dart';
+import '../widgets/restart_required_dialog.dart';
 
 /// Local Backups Tab - إدارة النسخ المحلية
 ///
@@ -21,18 +16,14 @@ class LocalBackupsTab extends ConsumerStatefulWidget {
 }
 
 class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
-  bool _exportingExcel = false;
-
   @override
   void initState() {
     super.initState();
     // التحقق من الأذونات عند فتح التبويب
-    unawaited(
-      Future.microtask(() {
-        final notifier = ref.read(backupStatusProvider.notifier);
-        unawaited(notifier.checkStoragePermissions());
-      }),
-    );
+    Future.microtask(() {
+      final notifier = ref.read(backupStatusProvider.notifier);
+      notifier.checkStoragePermissions();
+    });
   }
 
   @override
@@ -158,62 +149,35 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
   }
 
   Widget _buildQuickActionsRow(BackupState backupState) {
-    final busy = backupState.isWorking || _exportingExcel;
-    return Column(
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: busy ? null : _createLocalBackup,
-                icon: backupState.isWorking
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.backup),
-                label: const Text('نسخ الآن'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: UIConstants.backupColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.all(UIConstants.spacingMD),
-                ),
-              ),
-            ),
-            const SizedBox(width: UIConstants.spacingMD),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: busy ? null : _importBackup,
-                icon: const Icon(Icons.file_download),
-                label: const Text('استيراد نسخة'),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.all(UIConstants.spacingMD),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: UIConstants.spacingMD),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: busy ? null : _exportDatabaseToExcel,
-            icon: _exportingExcel
+        Expanded(
+          child: ElevatedButton.icon(
+            onPressed: backupState.isWorking ? null : _createLocalBackup,
+            icon: backupState.isWorking
                 ? const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
                   )
-                : const Icon(Icons.grid_on),
-            label: Text(
-              _exportingExcel
-                  ? 'جاري التصدير...'
-                  : 'تصدير قاعدة البيانات إلى Excel',
+                : const Icon(Icons.backup),
+            label: const Text('نسخ الآن'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: UIConstants.backupColor,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.all(UIConstants.spacingMD),
             ),
+          ),
+        ),
+        const SizedBox(width: UIConstants.spacingMD),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: backupState.isWorking ? null : _importBackup,
+            icon: const Icon(Icons.file_download),
+            label: const Text('استيراد نسخة'),
             style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.all(UIConstants.spacingMD),
             ),
@@ -490,48 +454,14 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
     }
   }
 
-  /// تصدير قاعدة البيانات كاملة إلى ملف Excel ثم مشاركته
-  Future<void> _exportDatabaseToExcel() async {
-    setState(() => _exportingExcel = true);
-    File? file;
-    try {
-      file = await ExportService.instance.exportFullDatabase(
-        DatabaseManager.instance,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم إنشاء الملف: ${file.uri.pathSegments.last} — اختر مكان المشاركة',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-      await ExportService.instance.shareFile(
-        file,
-        subject: 'قاعدة بيانات فندق مارينا',
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل التصدير: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _exportingExcel = false);
-      }
-    }
-  }
-
   Future<void> _importBackup() async {
     await ref.read(backupStatusProvider.notifier).importBackupFromFile();
     if (mounted) {
       final state = ref.read(backupStatusProvider);
+      if (state.restartRequired) {
+        await showRestartRequiredDialog(context);
+        return;
+      }
       if (state.status == BackupStatus.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -567,35 +497,33 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
   }
 
   void _confirmRestore(LocalBackupFile backup) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('تأكيد الاستعادة'),
-          content: Text(
-            'سيتم استبدال جميع البيانات الحالية ببيانات النسخة الاحتياطية.\n\n'
-            'الملف: ${backup.fileName}\n'
-            'التاريخ: ${DateTimeFormatter.formatDateTime(backup.createdTime.toIso8601String())}\n'
-            'الحجم: ${FileSizeFormatter.formatBytes(backup.sizeBytes)}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                unawaited(_restoreBackup(backup));
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('استعادة'),
-            ),
-          ],
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تأكيد الاستعادة'),
+        content: Text(
+          'سيتم استبدال جميع البيانات الحالية ببيانات النسخة الاحتياطية.\n\n'
+          'الملف: ${backup.fileName}\n'
+          'التاريخ: ${DateTimeFormatter.formatDateTime(backup.createdTime.toIso8601String())}\n'
+          'الحجم: ${FileSizeFormatter.formatBytes(backup.sizeBytes)}',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _restoreBackup(backup);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('استعادة'),
+          ),
+        ],
       ),
     );
   }
@@ -607,6 +535,10 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
 
     if (mounted) {
       final state = ref.read(backupStatusProvider);
+      if (state.restartRequired) {
+        await showRestartRequiredDialog(context);
+        return;
+      }
       if (state.status == BackupStatus.success) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -626,30 +558,28 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
   }
 
   void _confirmDelete(LocalBackupFile backup) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('حذف نسخة احتياطية'),
-          content: Text(
-            'هل أنت متأكد من حذف:\n${backup.fileName}؟\n\n'
-            'لا يمكن التراجع عن هذا الإجراء.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                unawaited(_deleteBackup(backup));
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('حذف', style: TextStyle(color: Colors.white)),
-            ),
-          ],
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('حذف نسخة احتياطية'),
+        content: Text(
+          'هل أنت متأكد من حذف:\n${backup.fileName}؟\n\n'
+          'لا يمكن التراجع عن هذا الإجراء.',
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              _deleteBackup(backup);
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('حذف', style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
@@ -670,8 +600,6 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
   }
 
   void _refreshLocalBackups() {
-    unawaited(
-      ref.read(backupStatusProvider.notifier).checkStoragePermissions(),
-    );
+    ref.read(backupStatusProvider.notifier).checkStoragePermissions();
   }
 }

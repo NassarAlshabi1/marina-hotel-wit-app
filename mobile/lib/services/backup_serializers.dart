@@ -24,6 +24,10 @@ import 'local_db.dart'
         SalaryPayment,
         SalaryWithdrawal,
         ShiftNote;
+/// صيغة النسخة الاحتياطية — التعريف الموحّد الوحيد (كان مكرراً في
+/// backup_data_service و google_drive_backup_service فسبّب ambiguous_import).
+enum BackupFormat { json, sqlite }
+
 
 /// Serializer يسمح بالتعامل مع قيم null أو أنواع غير متوقعة أثناء تحويل JSON
 /// لضمان التوافق مع النسخ الاحتياطية الأقدم.

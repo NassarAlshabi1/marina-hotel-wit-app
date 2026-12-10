@@ -8,8 +8,6 @@
 /// ============================================================
 library;
 
-import 'dart:async';
-
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -96,7 +94,7 @@ class LayeredCacheService {
   /// Invalidate single key
   static void invalidate(String key) {
     _memoryCache.remove(key);
-    unawaited(_removeFromDisk(key));
+    _removeFromDisk(key);
   }
 
   /// Clear all cache

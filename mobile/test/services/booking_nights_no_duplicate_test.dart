@@ -18,6 +18,8 @@
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_service.dart';
@@ -27,7 +29,6 @@ import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart'
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -78,9 +79,9 @@ void main() {
     );
     // قد يعيد مسار إنشاء الحجز بناء ليالي مشتقة تلقائياً. اختبارات هذا الملف
     // تزرع الليالي بنفسها، لذا نبدأ كل حالة من سجل حجز بلا ليالٍ مخزنة.
-    await (db.delete(
-      db.bookingNights,
-    )..where((n) => n.bookingLocalId.equals(bookingId))).go();
+    await (db.delete(db.bookingNights)
+          ..where((n) => n.bookingLocalId.equals(bookingId)))
+        .go();
     return bookingId;
   }
 
@@ -92,51 +93,44 @@ void main() {
   }
 
   group('لا تكرار للّيالي عبر مسارات الكتابة', () {
-    test(
-      '① إعادة الحساب مرتين لا تُنشئ صفوفاً مكرّرة ولا هويات جديدة',
-      () async {
-        // دخول 15:00 ومغادرة بعد يومين ظهراً ⇒ ليلتان بمفتاحين مختلفين.
-        final bookingId = await seedBooking(
-          checkin: '2026-03-01T15:00:00',
-          checkout: '2026-03-03T12:00:00',
-        );
-        final booking = await (db.select(
-          db.bookings,
-        )..where((b) => b.id.equals(bookingId))).getSingle();
+    test('① إعادة الحساب مرتين لا تُنشئ صفوفاً مكرّرة ولا هويات جديدة', () async {
+      // دخول 15:00 ومغادرة بعد يومين ظهراً ⇒ ليلتان بمفتاحين مختلفين.
+      final bookingId = await seedBooking(
+        checkin: '2026-03-01T15:00:00',
+        checkout: '2026-03-03T12:00:00',
+      );
+      final booking = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingId))).getSingle();
 
-        await engine.updateNightlyRecords(
-          booking,
-          now: DateTime(2026, 3, 3, 12),
-          enqueueOutbox: false,
-        );
-        final first = await nightsOf(bookingId);
+      await engine.updateNightlyRecords(
+        booking,
+        now: DateTime(2026, 3, 3, 12),
+        enqueueOutbox: false,
+      );
+      final first = await nightsOf(bookingId);
 
-        await engine.updateNightlyRecords(
-          booking,
-          now: DateTime(2026, 3, 3, 12),
-          enqueueOutbox: false,
-        );
-        final second = await nightsOf(bookingId);
+      await engine.updateNightlyRecords(
+        booking,
+        now: DateTime(2026, 3, 3, 12),
+        enqueueOutbox: false,
+      );
+      final second = await nightsOf(bookingId);
 
-        expect(first, isNotEmpty, reason: 'يجب أن تُولَّد ليالٍ للحجز');
-        expect(
-          second.length,
-          first.length,
-          reason: 'إعادة الحساب لا تضيف صفوفاً',
-        );
-        expect(
-          second.map((n) => n.localUuid).toList(),
-          first.map((n) => n.localUuid).toList(),
-          reason: 'الهوية مستقرة بين دورتي حساب',
-        );
-        final dayKeys = second.map((n) => n.hotelDayKey).toList();
-        expect(
-          dayKeys.toSet().length,
-          dayKeys.length,
-          reason: 'لا مفتاح يوم فندقي مكرّر داخل الحجز نفسه',
-        );
-      },
-    );
+      expect(first, isNotEmpty, reason: 'يجب أن تُولَّد ليالٍ للحجز');
+      expect(second.length, first.length, reason: 'إعادة الحساب لا تضيف صفوفاً');
+      expect(
+        second.map((n) => n.localUuid).toList(),
+        first.map((n) => n.localUuid).toList(),
+        reason: 'الهوية مستقرة بين دورتي حساب',
+      );
+      final dayKeys = second.map((n) => n.hotelDayKey).toList();
+      expect(
+        dayKeys.toSet().length,
+        dayKeys.length,
+        reason: 'لا مفتاح يوم فندقي مكرّر داخل الحجز نفسه',
+      );
+    });
 
     test('② مزامنة بمعرّف بعيد بديل تُحدّث الصف القائم لا تُكرّره', () async {
       final bookingId = await seedBooking(
@@ -200,10 +194,7 @@ void main() {
       )..where((b) => b.id.equals(bookingId))).getSingle();
 
       final payload = <String, dynamic>{
-        'localUuid': IdGen.bookingNightUuid(
-          bookingUuid: booking.localUuid,
-          hotelDayKey: '2026-05-01',
-        ),
+        'localUuid': IdGen.bookingNightUuid(booking.localUuid, '2026-05-01'),
         'bookingUuidCache': booking.localUuid,
         'bookingLocalId': bookingId,
         'hotelDayKey': '2026-05-01',
@@ -232,76 +223,69 @@ void main() {
       expect(rows.length, 1, reason: 'نفس المستند مرتين = صف واحد فقط');
     });
 
-    test(
-      '④ قيد UNIQUE(booking, day) يمنع أي زوج مكرّر على مستوى القاعدة',
-      () async {
-        final bookingId = await seedBooking(
-          checkin: '2026-06-01T15:00:00',
-          checkout: '2026-06-02T12:00:00',
-        );
-        final now = Time.nowEpoch();
-        Future<void> insert(String uuid) => db
-            .into(db.bookingNights)
-            .insert(
-              BookingNightsCompanion(
-                localUuid: d.Value(uuid),
-                bookingLocalId: d.Value(bookingId),
-                hotelDayKey: const d.Value('2026-06-01'),
-                nightStart: const d.Value('2026-06-01T15:00:00'),
-                nightEnd: const d.Value('2026-06-02T12:00:00'),
-                createdAt: d.Value(now),
-                updatedAt: d.Value(now),
-                lastModified: d.Value(now),
-              ),
-            );
+    test('④ قيد UNIQUE(booking, day) يمنع أي زوج مكرّر على مستوى القاعدة', () async {
+      final bookingId = await seedBooking(
+        checkin: '2026-06-01T15:00:00',
+        checkout: '2026-06-02T12:00:00',
+      );
+      final now = Time.nowEpoch();
+      Future<void> insert(String uuid) => db
+          .into(db.bookingNights)
+          .insert(
+            BookingNightsCompanion(
+              localUuid: d.Value(uuid),
+              bookingLocalId: d.Value(bookingId),
+              hotelDayKey: const d.Value('2026-06-01'),
+              nightStart: const d.Value('2026-06-01T15:00:00'),
+              nightEnd: const d.Value('2026-06-02T12:00:00'),
+              createdAt: d.Value(now),
+              updatedAt: d.Value(now),
+              lastModified: d.Value(now),
+            ),
+          );
 
-        await insert('night-a');
-        await expectLater(
-          insert('night-b'),
-          throwsA(anything),
-          reason: 'القاعدة ترفض ليلتين لنفس الحجز واليوم الفندقي',
-        );
-        expect((await nightsOf(bookingId)).length, 1);
-      },
-    );
+      await insert('night-a');
+      await expectLater(
+        insert('night-b'),
+        throwsA(anything),
+        reason: 'القاعدة ترفض ليلتين لنفس الحجز واليوم الفندقي',
+      );
+      expect((await nightsOf(bookingId)).length, 1);
+    });
 
-    test(
-      '⑤ مفاتيح الإصلاح تطابق مفاتيح المحرك (لا يوم محيّد قبل 14:01)',
-      () async {
-        // دخول 13:59 → اليوم الفندقي هو اليوم السابق؛ المغادرة 10:30 ⇒ ليلة واحدة.
-        final checkin = DateTime(2026, 7, 2, 13, 59);
-        final checkout = DateTime(2026, 7, 3, 10, 30);
+    test('⑤ مفاتيح الإصلاح تطابق مفاتيح المحرك (لا يوم محيّد قبل 14:01)', () async {
+      // دخول 13:59 → اليوم الفندقي هو اليوم السابق؛ المغادرة 10:30 ⇒ ليلة واحدة.
+      final checkin = DateTime(2026, 7, 2, 13, 59);
+      final checkout = DateTime(2026, 7, 3, 10, 30);
 
-        final expectedKey = HotelTimeEngine.getHotelDayKey(dateTime: checkin);
-        final expectedNights = Time.nightsWithCutoff(
-          checkin,
-          checkout: checkout,
-        );
+      final expectedKey = HotelTimeEngine.getHotelDayKey(dateTime: checkin);
+      final expectedNights = Time.nightsWithCutoff(
+        checkin,
+        checkout: checkout,
+      );
 
-        final bookingId = await seedBooking(
-          checkin: '2026-07-02T13:59:00',
-          checkout: '2026-07-03T10:30:00',
-        );
-        final booking = await (db.select(
-          db.bookings,
-        )..where((b) => b.id.equals(bookingId))).getSingle();
-        await engine.updateNightlyRecords(
-          booking,
-          now: DateTime(2026, 7, 3, 10, 30),
-          enqueueOutbox: false,
-        );
+      final bookingId = await seedBooking(
+        checkin: '2026-07-02T13:59:00',
+        checkout: '2026-07-03T10:30:00',
+      );
+      final booking = await (db.select(
+        db.bookings,
+      )..where((b) => b.id.equals(bookingId))).getSingle();
+      await engine.updateNightlyRecords(
+        booking,
+        now: DateTime(2026, 7, 3, 10, 30),
+        enqueueOutbox: false,
+      );
 
-        final rows = await nightsOf(bookingId);
-        expect(rows.length, expectedNights);
-        expect(
-          rows.first.hotelDayKey,
-          expectedKey,
-          reason:
-              'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
-        );
-        final dayKeys = rows.map((n) => n.hotelDayKey).toList();
-        expect(dayKeys.toSet().length, dayKeys.length);
-      },
-    );
+      final rows = await nightsOf(bookingId);
+      expect(rows.length, expectedNights);
+      expect(
+        rows.first.hotelDayKey,
+        expectedKey,
+        reason: 'مفتاح الليلة الأولى يجب أن يطابق مفتاح اليوم الفندقي الموحّد',
+      );
+      final dayKeys = rows.map((n) => n.hotelDayKey).toList();
+      expect(dayKeys.toSet().length, dayKeys.length);
+    });
   });
 }

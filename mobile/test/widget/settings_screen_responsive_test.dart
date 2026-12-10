@@ -15,11 +15,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          // ✅ (2026-09-17) بطاقة الإحصائيات تعتمد الآن على عدّادات SQL
-          // تفاعلية بدل القوائم المحدودة بحد الترقيم.
-          roomsCountProvider.overrideWith((ref) => Stream.value(0)),
-          activeBookingsCountProvider.overrideWith((ref) => Stream.value(0)),
-          employeesCountProvider.overrideWith((ref) => Stream.value(0)),
+          roomsListProvider.overrideWith((ref) => Stream.value(const [])),
+          bookingsListProvider.overrideWith((ref) => Stream.value(const [])),
+          employeesListProvider.overrideWith((ref) => Stream.value(const [])),
           usersCountProvider.overrideWith((ref) async => 0),
           simpleNotesUnreadCountProvider.overrideWith((ref) => Stream.value(0)),
         ],
@@ -81,13 +79,7 @@ void main() {
         findsOneWidget,
         reason: 'size=$size',
       );
-      expect(
-        // ✅ (2026-09-17) دُمج البندان المكرران في «المزامنة السحابية بين
-        // الأجهزة» — كلاهما كان يفتح UnifiedSyncSettingsScreen.
-        find.text('المزامنة السحابية بين الأجهزة'),
-        findsOneWidget,
-        reason: 'size=$size',
-      );
+      expect(find.text('Appwrite'), findsOneWidget, reason: 'size=$size');
       expect(tester.takeException(), isNull, reason: 'size=$size');
     }
   });

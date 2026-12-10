@@ -2,7 +2,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-
 import '../../../models/payment_models.dart';
 import '../../../services/local_db.dart' as db;
 import '../../../services/stay_balance_calculator.dart';
@@ -228,9 +227,9 @@ class PaymentSummaryCard extends StatelessWidget {
                           color: Colors.grey,
                         ),
                       ),
-                      // ✅ قاعدة «لا ليالٍ مجانية» (محاذاة refactor — تأكيد
-                      // المالك 2026-11-23): شذوذ السعر الصفري يُعلن صريحاً
-                      // ولا يُكسر العدّ بصمت.
+                      // ✅ قاعدة «لا ليالٍ مجانية» (تأكيد المالك
+                      // 2026-11-23): شذوذ السعر الصفري يُعلن صريحاً ولا
+                      // يُكسر العدّ بصمت.
                       if (balanceResult.hasAnomaly)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),

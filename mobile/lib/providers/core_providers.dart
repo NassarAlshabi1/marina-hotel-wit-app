@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../services/local_db.dart';
+import '../services/sync_service.dart';
 
-// ✅ (2026-09-17) syncProvider أُزيل — كان غلافاً مكرراً لـ SyncService
-// (المعرّف في sync_service.dart كـ syncServiceProvider). كل أزرار المزامنة
-// اليدوية الآن تستدعي triggerManualCloudflareSync (utils/manual_sync_trigger.dart)
-// مباشرة — syncServiceProvider يبقى معرَّفاً لتوافق الاختبارات فقط.
+final syncProvider = Provider<SyncService>(
+  (ref) => SyncService(DatabaseManager.instance),
+);
 
 /// ✅ إصدار التطبيق الكامل (version+buildNumber) — يُقرأ من package_info_plus.
 ///

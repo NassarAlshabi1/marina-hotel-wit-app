@@ -7,7 +7,7 @@ void main() {
 
   test('يحوّل الأرقام العربية والفارسية إلى أرقام إنجليزية', () {
     final result = formatter.formatEditUpdate(
-      TextEditingValue.empty,
+      const TextEditingValue(),
       const TextEditingValue(text: '١٢۳٤'),
     );
 
@@ -16,7 +16,7 @@ void main() {
 
   test('يحذف الحروف والفواصل والكسور من حقول الأعداد الصحيحة', () {
     final result = formatter.formatEditUpdate(
-      TextEditingValue.empty,
+      const TextEditingValue(),
       const TextEditingValue(text: '12.5 ريالabc,٣'),
     );
 
@@ -25,7 +25,7 @@ void main() {
 
   test('يحافظ على الأرقام الإنجليزية الصالحة كما هي', () {
     final result = formatter.formatEditUpdate(
-      TextEditingValue.empty,
+      const TextEditingValue(),
       const TextEditingValue(text: '42,900'),
     );
 

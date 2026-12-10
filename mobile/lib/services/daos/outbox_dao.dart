@@ -37,6 +37,50 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return query.map((row) => row.read(countExp) ?? 0).watchSingle();
   }
 
+  /// مشاهدة عدد عناصر outbox المعلقة/الفاشلة لكيان محدد (مثل 'payments').
+  ///
+  /// تُستخدم في بطاقة الاستلامات بالداشبورد لإظهار مؤشر «بانتظار الرفع
+  /// التلقائي» — يحدّث لحظياً عبر drift stream عند كل تغيير في الجدول.
+  /// ✅ (من فرع الأداء) — جسر توافق مع مستهلكات الواجهة القائمة.
+  Stream<int> watchEntityCount(String entity) {
+    final countExp = outbox.id.count();
+    final query = selectOnly(outbox)
+      ..addColumns([countExp])
+      ..where(outbox.processingStatus.isIn(['pending', 'failed']))
+      ..where(outbox.entity.equals(entity));
+    return query.map((row) => row.read(countExp) ?? 0).watchSingle();
+  }
+
+  /// ينقل أخطاء التحقق المعروفة بأنها دائمة إلى `dead` قبل إعادة المحاولة.
+  /// لا نعدّل payload ولا نحذف السجل؛ العزل يمنع إعادة إرسال حمولة غير
+  /// قابلة للقبول إلى ما لا نهاية، مع إبقائها متاحة للمراجعة اليدوية.
+  /// ✅ (من فرع الأداء) — جسر توافق.
+  Future<int> quarantinePermanentValidationFailures({
+    List<String>? sources,
+    bool undeliveredToPrimaryOnly = false,
+  }) async {
+    final query = update(outbox)
+      ..where(
+        (t) =>
+            t.processingStatus.equals('failed') &
+            (t.lastError.like('%string length%') |
+                t.lastError.like('%exceeds the configured limit%')),
+      );
+    if (sources != null && sources.isNotEmpty) {
+      query.where((t) => t.source.isIn(sources));
+    }
+    if (undeliveredToPrimaryOnly) {
+      query.where((t) => t.deliveredToPrimary.equals(false));
+    }
+    return query.write(
+      const OutboxCompanion(
+        processingStatus: Value('dead'),
+        processingStartedAt: Value(null),
+        processingWorker: Value(null),
+      ),
+    );
+  }
+
   /// عدد عناصر outbox المعلقة/الفاشلة
   /// [sources] — إذا حُدد، يقتصر العد على هذه المصادر فقط
   Future<int> count({List<String>? sources}) async {

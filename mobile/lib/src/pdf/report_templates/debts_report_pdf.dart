@@ -171,12 +171,7 @@ class DebtsReportPdf {
             ],
           );
 
-          final guestHeaders = [
-            'النزيل',
-            'إجمالي الدين',
-            'المدفوع',
-            'المتبقي',
-          ];
+          final guestHeaders = ['النزيل', 'إجمالي الدين', 'المدفوع', 'المتبقي'];
           final guestColWidths = [140.0, 100.0, 100.0, 100.0];
           final guestData = data.guestSummaries
               .map(
@@ -302,19 +297,11 @@ class DebtsReportPdf {
           children: [
             pw.Text(
               title,
-              style: pw.TextStyle(
-                font: fonts.bold,
-                fontSize: 12,
-                color: color,
-              ),
+              style: pw.TextStyle(font: fonts.bold, fontSize: 12, color: color),
             ),
             pw.Text(
               value,
-              style: pw.TextStyle(
-                font: fonts.bold,
-                fontSize: 13,
-                color: color,
-              ),
+              style: pw.TextStyle(font: fonts.bold, fontSize: 13, color: color),
             ),
           ],
         ),
@@ -337,11 +324,7 @@ class DebtsReportPdf {
             PdfColors.danger,
           ),
           pw.Divider(color: PdfColors.textLight),
-          buildTotalLine(
-            'المدفوع',
-            fmt(data.totalPaid),
-            PdfColors.success,
-          ),
+          buildTotalLine('المدفوع', fmt(data.totalPaid), PdfColors.success),
           pw.Divider(color: PdfColors.textLight),
           buildTotalLine(
             'المتبقي',

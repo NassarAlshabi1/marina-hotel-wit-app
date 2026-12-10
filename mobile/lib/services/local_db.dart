@@ -342,6 +342,12 @@ class Payments extends Table with SyncFields {
   // معرّف مستخدم Appwrite Cloud الثابت بين الأجهزة.
   TextColumn get receivedByCloudId => text().nullable()();
 
+  // ✅ الحفاظ على الحذف الناعم بهوية الحاذف (من فرع الأداء —
+  // migration 73): من حذف الدفعة ومن أي جهاز. تُكتب في softDelete
+  // وتُرفع مع الحمولة لعرض «حذف بواسطة» على الأجهزة الأخرى.
+  TextColumn get deletedByDevice => text().nullable()();
+  TextColumn get deletedByName => text().nullable()();
+
   List<Index> get indexes => [
     Index(
       'idx_payments_booking',
@@ -1499,7 +1505,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : this._internal(executor);
 
   @override
-  int get schemaVersion => 76;
+  int get schemaVersion => 77;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1608,6 +1614,13 @@ class AppDatabase extends _$AppDatabase {
       // ✅ Migration 76 (من فرع الأداء): عمود إسناد المسجّل في سحوبات
       // الرواتب + جدول الروابط المعلقة (pending_links). إضافات آمنة
       // للتكرار — try/catch لكل عبارة.
+      // ✅ schema 77: هوية الحاذف للمدفوعات (من فرع الأداء —
+      // migration 73): الحفاظ على الحذف الناعم بهوية من حذف.
+      if (from < 77) {
+        await m.addColumn(payments, payments.deletedByDevice);
+        await m.addColumn(payments, payments.deletedByName);
+      }
+
       if (from < 76) {
         try {
           await m.database.customStatement(

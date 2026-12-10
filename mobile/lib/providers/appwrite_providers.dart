@@ -15,6 +15,7 @@ import '../services/providers.dart';
 import '../services/unified_sync_orchestrator.dart';
 import '../services/worker_endpoints.dart';
 import '../utils/env.dart';
+import '../services/appwrite_service.dart';
 
 /// مزود مدير المزامنة
 /// ✅ (2026-09-05) Cloudflare-only: AppwriteSyncManager هو
@@ -472,4 +473,18 @@ final projectInfoProvider = Provider<Map<String, String>>((ref) {
 final devicesListProvider = FutureProvider.autoDispose((ref) async {
   final syncManager = ref.watch(appwriteSyncManagerProvider);
   return syncManager.getRegisteredDevices();
+});
+
+/// ✅ جسور توافق فرع الأداء — مزودات v2 القائمة المستخدمة من شاشات
+/// الإعدادات القديمة (appwrite_settings/error_center) دون تعديلها.
+/// مزودات سجل التطبيق.
+final logsProvider = Provider<List<LogEntry>>((ref) {
+  final logger = ref.watch(appwriteLoggerProvider);
+  return logger.getLogs();
+});
+
+/// خدمة Appwrite التراثية (v2) — تُبنى lazily عند استخدام مسارات التصدير/
+/// النسخ القديمة فقط؛ طبقة المزامنة الفعّالة هي Cloudflare.
+final legacyAppwriteServiceProvider = Provider<AppwriteService>((ref) {
+  return AppwriteService();
 });

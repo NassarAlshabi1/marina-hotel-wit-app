@@ -39,13 +39,18 @@ import '../services/data_usage_manager.dart';
 import '../services/gemini_service.dart';
 import '../services/maintenance_service.dart';
 import '../services/night_audit_service.dart';
+import '../services/secondary_backup_service.dart';
 import '../services/sync_health_monitor.dart';
 import '../services/sync_orchestrator.dart';
 import '../services/sync_performance_optimizer.dart';
 import 'repository_providers.dart';
 
-// ✅ (2026-09-17) أُزيل إعادة تصدير googleDriveBackupServiceProvider —
-// نظام Google Drive محذوف بالكامل بطلب المستخدم.
+// إعادة تصدير appwriteServiceProvider من appwrite_providers لتجنب التعارض
+// لأنه مُعرَّف هناك بالفعل مع مزودات أخرى تعتمد عليه.
+export 'appwrite_providers.dart' show appwriteServiceProvider;
+// إعادة تصدير googleDriveBackupServiceProvider من backup_provider
+// لأنه مُعرَّف هناك بالفعل مع ref.keepAlive() ويُستخدم في مزودات أخرى.
+export 'backup_provider.dart' show googleDriveBackupServiceProvider;
 // إعادة تصدير diagnosticsLoggerProvider من repository_providers
 // لأنه مُعرَّف هناك بالفعل كـ ChangeNotifierProvider.
 export 'repository_providers.dart' show diagnosticsLoggerProvider;
@@ -135,6 +140,12 @@ final syncHealthMonitorProvider = Provider<SyncHealthMonitor>((ref) {
 // ============================================================================
 // مزود خدمة النسخ الاحتياطي الثانوي
 // ============================================================================
+final secondaryBackupServiceProvider = Provider<SecondaryBackupService>((ref) {
+  final service = SecondaryBackupService.instance;
+  ref.onDispose(service.dispose);
+  return service;
+});
+
 // ============================================================================
 // مزود خدمة الصيانة
 // ============================================================================
@@ -148,7 +159,7 @@ final maintenanceServiceProvider = Provider<MaintenanceService>((ref) {
 final syncHealthReportProvider = FutureProvider.autoDispose<SyncHealthReport>((
   ref,
 ) async {
-  final db = ref.watch(databaseProvider);
+  final db = ref.read(databaseProvider);
   final monitor = ref.read(syncHealthMonitorProvider);
   return monitor.getHealthReport(db);
 });

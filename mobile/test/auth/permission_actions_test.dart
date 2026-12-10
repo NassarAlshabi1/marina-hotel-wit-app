@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/providers/auth_provider.dart';
-import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 
 void main() {
   test('granular permissions allow create without delete', () {
@@ -19,9 +18,32 @@ void main() {
     expect(user.canPerform('inventory', 'delete'), isFalse);
   });
 
+  test(
+    'explicit update permission grants editing without granting deletion',
+    () {
+      for (final module in ['expenses', 'rooms', 'inventory', 'bookings']) {
+        final user = AuthUser(
+          id: 20,
+          username: 'editor',
+          fullName: 'مستخدم تعديل',
+          userType: 'employee',
+          permissions: ['$module.update'],
+        );
+
+        expect(user.canAccessModule(module), isTrue);
+        expect(
+          user.canPerform(module, 'update'),
+          isTrue,
+          reason: 'يجب أن تعمل صلاحية $module.update التي فُعّلت صراحةً',
+        );
+        expect(user.canPerform(module, 'delete'), isFalse);
+      }
+    },
+  );
+
   test('view-only permission allows access and create but not mutations', () {
-    // قاعدة 2026-10-15: العرض والإضافة لكل من يملك دخول الوحدة؛
-    // التعديل والحذف مقيّدان بالدور الإداري.
+    // العرض والإضافة متاحان لدخول الوحدة؛ ومفتاح العرض وحده لا يمنح
+    // التعديل أو الحذف ما لم يكن الدور إدارياً أو يُمنح الفعل صراحةً.
     const user = AuthUser(
       id: 12,
       username: 'viewer',
@@ -43,6 +65,7 @@ void main() {
       username: 'admin-user',
       fullName: 'مدير النظام',
       userType: 'admin',
+      permissions: [],
     );
     const allPermissions = AuthUser(
       id: 14,
@@ -64,8 +87,8 @@ void main() {
   test(
     'legacy module permissions remain backward compatible for access and create',
     () {
-      // مفتاح الوحدة القديم يمنح دخول الوحدة والإضافة كما كان،
-      // لكن التعديل والحذف يتطلبان دوراً إدارياً (قاعدة 2026-10-15).
+      // مفتاح الوحدة القديم يمنح دخول الوحدة والإضافة كما كان، لكنه لا يمنح
+      // التعديل أو الحذف وحده؛ يلزم الدور الإداري أو المفتاح الدقيق للفعل.
       const user = AuthUser(
         id: 11,
         username: 'legacy-user',
@@ -80,77 +103,4 @@ void main() {
       expect(user.canPerform('inventory', 'delete'), isFalse);
     },
   );
-
-  group('module grant helpers (grouped editor)', () {
-    test('moduleFullyGranted detects legacy key or all four operations', () {
-      expect(AuthLocalStore.moduleFullyGranted(['rooms'], 'rooms'), isTrue);
-      expect(
-        AuthLocalStore.moduleFullyGranted(
-          ['rooms.view', 'rooms.create', 'rooms.update', 'rooms.delete'],
-          'rooms',
-        ),
-        isTrue,
-      );
-      expect(
-        AuthLocalStore.moduleFullyGranted(['rooms.view'], 'rooms'),
-        isFalse,
-      );
-      expect(AuthLocalStore.moduleFullyGranted([], 'rooms'), isFalse);
-    });
-
-    test('withModuleGranted normalizes to a single legacy key', () {
-      final granted = AuthLocalStore.withModuleGranted(
-        ['rooms.view', 'payments'],
-        'rooms',
-        true,
-      );
-      expect(granted, contains('rooms'));
-      expect(granted.where((k) => k.startsWith('rooms.')), isEmpty);
-      expect(granted, contains('payments'));
-
-      final revoked = AuthLocalStore.withModuleGranted(
-        ['rooms', 'rooms.view', 'payments'],
-        'rooms',
-        false,
-      );
-      expect(revoked, isNot(contains('rooms')));
-      expect(revoked.where((k) => k.startsWith('rooms.')), isEmpty);
-      expect(revoked, contains('payments'));
-    });
-
-    test(
-      'withOperationToggled folds complete sets and expands legacy keys',
-      () {
-        // إكمال الرابعة يطوي الكل في المفتاح القديم وحده.
-        final folded = AuthLocalStore.withOperationToggled(
-          ['rooms.view', 'rooms.create', 'rooms.update'],
-          'rooms',
-          'delete',
-          true,
-        );
-        expect(folded, contains('rooms'));
-        expect(folded.where((k) => k.startsWith('rooms.')), isEmpty);
-
-        // إسقاط عملية من مفتاح قديم يُبقي الثلاث الباقية (لا ضياع).
-        final expanded = AuthLocalStore.withOperationToggled(
-          ['rooms'],
-          'rooms',
-          'delete',
-          false,
-        );
-        expect(expanded, isNot(contains('rooms')));
-        expect(
-          expanded,
-          containsAll(['rooms.view', 'rooms.create', 'rooms.update']),
-        );
-        expect(expanded, isNot(contains('rooms.delete')));
-
-        // منح عملية مغطاة بالمفتاح القديم أصلاً = بلا تغيير.
-        expect(
-          AuthLocalStore.withOperationToggled(['rooms'], 'rooms', 'view', true),
-          ['rooms'],
-        );
-      },
-    );
-  });
 }

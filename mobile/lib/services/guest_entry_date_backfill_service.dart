@@ -1,7 +1,8 @@
-import 'cloudflare_app_config.dart';
-import 'cloudflare_sdk_compat.dart';
-import 'cloudflare_service.dart';
-import 'secondary_cloudflare_config.dart';
+import 'package:appwrite/appwrite.dart';
+
+import 'appwrite_config.dart';
+import 'appwrite_service.dart';
+import 'secondary_appwrite_config.dart';
 
 /// تقدم عملية تعبئة entryDate في سجلات الضيوف على Appwrite Cloud.
 class GuestEntryDateBackfillProgress {
@@ -38,9 +39,9 @@ class GuestEntryDateBackfillResult extends GuestEntryDateBackfillProgress {
 class GuestEntryDateBackfillService {
   GuestEntryDateBackfillService(this._appwriteService);
 
-  static const int pageSize = CloudflareAppConfig.batchSize;
+  static const int pageSize = AppwriteConfig.batchSize;
 
-  final CloudflareService _appwriteService;
+  final AppwriteService _appwriteService;
 
   Future<GuestEntryDateBackfillResult> fillMissingEntryDates({
     void Function(GuestEntryDateBackfillProgress progress)? onProgress,
@@ -72,13 +73,12 @@ class GuestEntryDateBackfillService {
 
     while (true) {
       final queries = <String>[
-        CloudflareQuery.orderAsc(r'$id'),
-        CloudflareQuery.limit(pageSize),
-        if (cursor != null && cursor.isNotEmpty)
-          CloudflareQuery.cursorAfter(cursor),
+        Query.orderAsc(r'$id'),
+        Query.limit(pageSize),
+        if (cursor != null && cursor.isNotEmpty) Query.cursorAfter(cursor),
       ];
       final documents = await _appwriteService.listDocumentsPage(
-        collectionId: CloudflareAppConfig.guestInfosCollectionId,
+        collectionId: AppwriteConfig.guestInfosCollectionId,
         queries: queries,
       );
 
@@ -103,7 +103,7 @@ class GuestEntryDateBackfillService {
           // إعادة القراءة قرب الكتابة تمنع استبدال قيمة ملأها جهاز آخر
           // بعد جلب صفحة المستندات.
           final latestDocument = await _appwriteService.getDocument(
-            collectionId: CloudflareAppConfig.guestInfosCollectionId,
+            collectionId: AppwriteConfig.guestInfosCollectionId,
             documentId: document.$id,
             suppressErrorLog: true,
           );
@@ -124,7 +124,7 @@ class GuestEntryDateBackfillService {
 
           // إرسال الحقل المستهدف وحده يحافظ على بقية بيانات المستند.
           await _appwriteService.updateDocument(
-            collectionId: CloudflareAppConfig.guestInfosCollectionId,
+            collectionId: AppwriteConfig.guestInfosCollectionId,
             documentId: document.$id,
             data: {'entryDate': entryDate},
           );
@@ -200,8 +200,8 @@ class GuestEntryDateBackfillService {
   static final RegExp _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   static bool get _isSecondaryPullFailoverActive =>
-      SecondaryCloudflareConfig.isFailoverActive &&
-      SecondaryCloudflareConfig.isPullEnabled &&
-      SecondaryCloudflareConfig.isEnabled &&
-      SecondaryCloudflareConfig.isConfigured;
+      SecondaryAppwriteConfig.isFailoverActive &&
+      SecondaryAppwriteConfig.isPullEnabled &&
+      SecondaryAppwriteConfig.isEnabled &&
+      SecondaryAppwriteConfig.isConfigured;
 }

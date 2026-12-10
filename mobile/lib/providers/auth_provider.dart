@@ -1,11 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../services/appwrite_realtime_sync.dart';
 import '../services/auth_local_store.dart' show AuthLocalStore, AuthType;
 import '../services/payment_session_context.dart';
 import '../utils/app_logger.dart';
-import '../utils/debug_log.dart';
+
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class AuthUser {
   const AuthUser({
@@ -50,8 +53,8 @@ class AuthUser {
 
   bool get isAdmin => userType == 'admin' || permissions.contains('all');
 
-  /// تعديل/حذف سجلات موجودة (وإلغاء الدفعات) مقيّد بالدور —
-  /// admin أو manager أو supervisor أو صلاحية 'all'.
+  /// بوابة احتياطية للوظائف العامة المقيدة بالدور (مثل إلغاء الدفعات)،
+  /// ولا تستبدل [canPerform] عند فحص فعل مرتبط بوحدة محددة.
   bool get canManageRecords =>
       AuthLocalStore.isManagerialRole(userType) || permissions.contains('all');
 
@@ -133,15 +136,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     : _store = store ?? AuthLocalStore(),
       super(const AuthState(isAuthenticated: false, isRestoring: true)) {
     if (restoreSessionOnCreate) {
-      unawaited(restoreSession());
+      restoreSession();
     }
   }
 
   final AuthLocalStore _store;
+  Timer? _sessionCheckTimer;
   static const _localAdminCredentialVersionKey =
       'local_admin_credential_version';
   static const _localAdminCredentialVersion = 2;
-  Timer? _sessionCheckTimer;
 
   /// فحص دوري لصلاحية الجلسة — كل 30 ثانية
   void _startSessionCheck() {
@@ -228,9 +231,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     final user = AuthUser.fromJson(json);
     final authType = await _store.getAuthType();
 
-    // ✅ (v2 من فرع الأداء) حارس إبطال الجلسات القديمة للمدير الافتراضي:
-    // تحديث بيانات دخول المدير يرفع نسخة الاعتماد — أي جلسة محفوظة قبل
-    // التحديث تُبطل ويُطلب تسجيل دخول جديد.
     if (user.username == 'admin' && _store.isFixedAccount(user.username)) {
       final prefs = await SharedPreferences.getInstance();
       final savedCredentialVersion =
@@ -281,9 +281,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // يبدأ للمستخدمين السحابيين فقط؛ الحسابات المحلية لا تتصل بالشبكة.
     await _startCloudSessionCheckIfNeeded(user);
 
-    // ✅ V-4 (perf 014cc156): استئناف مستمع Realtime بعد الدخول/الاستعادة
-    // (أُوقف في logout). Idempotent: start() تعود مبكراً إن كان الاستماع
-    // جارياً.
+    // ✅ V-4: استئناف مستمع Realtime بعد الدخول/الاستعادة (أُوقف في
+    // logout). Idempotent: start() تعود مبكراً إن كان الاستماع جارياً.
     unawaited(_resumeCloudSyncAfterLogin());
   }
 
@@ -308,8 +307,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
     await _store.saveCurrentUser(user.toJson());
     await _store.setRememberMe(rememberMe);
     await _store.setAuthType(AuthType.local);
-    // ✅ (v2) ختم نسخة اعتماد المدير عند الدخول — الجلسة المحفوظة بعدها
-    // تعتبر حديثة ولا تُبطل عند الاستعادة.
     if (user.username == 'admin' && _store.isFixedAccount(user.username)) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(
@@ -332,9 +329,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // يبدأ للمستخدمين السحابيين فقط؛ الحسابات المحلية لا تتصل بالشبكة.
     await _startCloudSessionCheckIfNeeded(user);
 
-    // ✅ V-4 (perf 014cc156): استئناف مستمع Realtime بعد الدخول/الاستعادة
-    // (أُوقف في logout). Idempotent: start() تعود مبكراً إن كان الاستماع
-    // جارياً.
+    // ✅ V-4: استئناف مستمع Realtime بعد الدخول/الاستعادة (أُوقف في
+    // logout). Idempotent: start() تعود مبكراً إن كان الاستماع جارياً.
     unawaited(_resumeCloudSyncAfterLogin());
   }
 
@@ -342,41 +338,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
     _stopSessionCheck();
     PaymentSessionContext.clear();
 
-    // ✅ V-4 (تدقيق معماري — perf 014cc156): إيقاف مستمع Realtime عند
-    // الخروج — stop() تغلق الاشتراك وتفرّغ طابور الأحداث وتمنع إعادة
-    // الاتصال الإرادية. الاستئناف عند تسجيل الدخول التالي
-    // (_resumeCloudSyncAfterLogin).
+    // ✅ V-4 (تدقيق معماري): إيقاف مستمع Realtime عند الخروج — stop()
+    // تغلق الاشتراك وتفرّغ طابور الأحداث وتمنع إعادة الاتصال الإرادية.
+    // الاستئناف عند تسجيل الدخول التالي (_resumeCloudSyncAfterLogin).
     await AppwriteRealtimeSync().stop();
 
     await _store.clearSession();
     state = const AuthState(isAuthenticated: false);
   }
 
-  /// استئناف مستمع Realtime بعد الدخول/الاستعادة (V-4 — perf 014cc156).
+  /// استئناف مستمع Realtime بعد الدخول/الاستعادة.
   ///
   /// قاعدة البيانات لا تُعاد إنشاؤها عند تسجيل الدخول
   /// (DatabaseManager.instance ثابت) لذا لا توجد نقطة إعادة تشغيل
   /// أخرى في دورة الحياة. العملية idempotent بالكامل:
-  /// - initialize() تضمن جاهزية قناة Realtime.
-  /// - start() تعود مبكراً إذا كان الاستماع جارياً (_isListening)، وتحترم
-  ///   مفتاح Dual-Run البعيد (بوابة kill-switch).
+  /// - initialize() تضمن جاهزية Appwrite client وقناة Realtime.
+  /// - start() تعود مبكراً إذا كان الاستماع جارياً (_isListening).
   /// - بلا deviceId محفوظ (تثبيت أول) نتخطى — مسار main.dart يسجّل
   ///   الجهاز لاحقاً ويشغّل الاستماع من مساره الأساسي.
   Future<void> _resumeCloudSyncAfterLogin() async {
     try {
-      // ✅ (2026-09-16) ردّم الحسابات المحلية المخصصة إلى السحابة قبل
-      // استئناف المزامنة — أي حساب أُنشئ محلياً ولم يصل إلى app_users/D1
-      // يُحجز في Outbox ليُرفع مع أول دفعة مزامنة (idempotent: المتزامن
-      // مسبقاً يُتخطى، وفشله لا يُعطّل استئناف المزامنة). يغطي مساري
-      // login وrestoreSession — كلاهما يستدعي هذه الدالة.
-      final backfilled = await _store.backfillLocalAccountsToCloud();
-      if (backfilled > 0) {
-        AppLogger.info(
-          'Backfilled $backfilled local account(s) to cloud after login',
-          tag: 'AUTH',
-        );
-      }
-
       final prefs = await SharedPreferences.getInstance();
       final deviceId =
           prefs.getString('appwrite_device_id') ??

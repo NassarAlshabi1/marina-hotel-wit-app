@@ -40,6 +40,13 @@ class AutoOutboxSyncWatcher {
     _pushFn = fn;
   }
 
+  /// ✅ Batch push (من فرع الأداء) — دفعات أصغر تمنع استدعاءات API
+  /// عملاقة قد تفشل على الاتصالات البطيئة. يُفضَّل عند توفره.
+  static Future<int> Function()? _pushFnBatched;
+  static set pushFunctionBatched(Future<int> Function() fn) {
+    _pushFnBatched = fn;
+  }
+
   /// Starts watching the outbox + connectivity.
   ///
   /// ✅ Code Review Fix (2026-08-06): تحويل لـ async + await connectivity check.
@@ -147,7 +154,7 @@ class AutoOutboxSyncWatcher {
 
     _pushing = true;
     try {
-      final fn = _pushFn;
+      final fn = _pushFnBatched ?? _pushFn;
       if (fn == null) return;
       final result = await fn();
       if (result > 0) {

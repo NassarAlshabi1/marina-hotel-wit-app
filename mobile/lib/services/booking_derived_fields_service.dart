@@ -1,8 +1,7 @@
 import 'package:drift/drift.dart' as d;
-
-import '../services/daos/bookings_dao.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 import '../services/daos/outbox_dao.dart';
-import '../utils/debug_log.dart';
+import '../services/daos/bookings_dao.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -13,33 +12,16 @@ class BookingDerivedFieldsService {
   BookingDerivedFieldsService(this.db, [OutboxDao? outboxDao])
     : _outboxDao = outboxDao ?? OutboxDao(db);
 
-  /// حجز أنهى إقامته فعلاً (actualCheckout في الماضي) — أسعار لياليه
-  /// التاريخية مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي.
+  final AppDatabase db;
+  final OutboxDao _outboxDao;
+
+  /// A stay whose actual checkout has passed. Its nights are never rebuilt
+  /// from the room's current price; refreshes only re-total them.
   static bool isFrozenCompletedStay(Booking booking, {DateTime? now}) {
-    final actualCheckout = _parseDateTimeStatic(booking.actualCheckout);
+    final actualCheckout = _parseDateTime(booking.actualCheckout);
     return actualCheckout != null &&
         !actualCheckout.isAfter(now ?? HotelTimeEngine.calculationMoment());
   }
-
-  static DateTime? _parseDateTimeStatic(String? value) {
-    if (value == null) {
-      return null;
-    }
-    final v = value.trim();
-    if (v.isEmpty) {
-      return null;
-    }
-    final normalized = v.contains('T') ? v : v.replaceFirst(' ', 'T');
-    final withSeconds = normalized.length == 16 ? '$normalized:00' : normalized;
-    try {
-      return DateTime.parse(withSeconds);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  final AppDatabase db;
-  final OutboxDao _outboxDao;
 
   Future<void> refreshForBookingId(
     int bookingId, {
@@ -94,6 +76,7 @@ class BookingDerivedFieldsService {
   }) async {
     final moment = now ?? HotelTimeEngine.calculationMoment();
     final calcService = EnhancedBookingCalculationService(db);
+    final actualCheckout = _parseDateTime(booking.actualCheckout);
     final preserveCompletedStay =
         !forceRebuild && isFrozenCompletedStay(booking, now: moment);
 
@@ -126,7 +109,6 @@ class BookingDerivedFieldsService {
       );
 
       final plannedCheckout = _parseDateTime(booking.checkoutDate);
-      final actualCheckout = _parseDateTime(booking.actualCheckout);
 
       // For active bookings (no actual checkout), expectedNights should dynamically
       // grow with the current time (totalNights from calculation which uses moment).
@@ -202,9 +184,10 @@ class BookingDerivedFieldsService {
     }
   }
 
-  /// إجمالي الإقامة المنتهية يُعاد بناؤه من الليالي المخزنة (مع تعديلاتها
-  /// الحالية) لا بسعر الغرفة الحالي. لا يُوثَّق بـ totalDueCached لأن
-  /// المزامنة لا تحمله، فالحجز المسحوب أو المستعاد يبدأ بصفر.
+  /// Checked-out stays keep their historical nightly base rates: the total is
+  /// rebuilt from the stored nights (plus current adjustments), never from the
+  /// room's current price. `totalDueCached` is not trusted because Appwrite
+  /// does not carry it, so a pulled or restored booking starts at 0.
   Future<void> _refreshCompletedStay(
     Booking booking, {
     required EnhancedBookingCalculationService calcService,
@@ -226,14 +209,14 @@ class BookingDerivedFieldsService {
       totalPaid = summary.totalPaid;
       totalNights = summary.totalNights;
     } else if (booking.totalDueCached > 0) {
-      // لا ليالٍ على هذا الجهاز بعد؛ الإجمالي المحسوب محلياً هو أفضل
-      // قيمة تاريخية متاحة.
+      // No nights on this device yet; the locally computed total is the best
+      // historical figure available.
       totalDue = booking.totalDueCached.round();
       totalPaid = await calcService.totalPaymentsForBooking(booking);
     } else {
-      // لا ليالٍ ولا إجمالي موثوق (جهاز جديد أو استعادة). تقدير مؤقت
-      // بسعر الغرفة الحالي دون تخزين ليالٍ، حتى لا يُبلَّغ الحجز
-      // كمدفوع بالكامل؛ الليالي المتزامنة تستبدل التقدير لاحقاً.
+      // No nights and no trusted total (fresh device or restore). Estimate
+      // from the current rate without persisting nights, so the stay is not
+      // reported as fully paid; synced nights replace this estimate.
       final calculation = await calcService.calculateForBooking(
         booking,
         now: moment,
@@ -248,9 +231,7 @@ class BookingDerivedFieldsService {
       );
     }
 
-    // الرصيد الموقّع (منطق refactor/performance-fixes-v2): السالب رصيد
-    // دائن للنزيل ولا يجوز قصّه إلى صفر — القصّ كان يخفي الفائض المدفوع
-    // عن شاشات الدفع والتقارير.
+    // الرصيد الموقع: السالب رصيد دائن للنزيل ولا يجوز قصّه إلى صفر.
     final remainingBalance = totalDue - totalPaid;
 
     await (db.update(db.bookings)..where((b) => b.id.equals(booking.id))).write(
@@ -288,21 +269,6 @@ class BookingDerivedFieldsService {
 
     final active = activeBookings.where(StatusUtils.isBookingActive).toList();
 
-    // الحجوزات المنتهية فعلاً: مسحوبة بدون ليالٍ/إجمالي تبدأ بصفر، فتُعاد
-    // حساب أرصدتها من لياليها المخزنة بدل إعادة تسعيرها بسعر اليوم.
-    final completedBookings =
-        await (db.select(db.bookings)
-              ..where(
-                (b) =>
-                    b.actualCheckout.isNotNull() &
-                    b.actualCheckout.isNotIn(const ['']),
-              )
-              ..where((b) => b.deletedAt.isNull()))
-            .get();
-    final frozen = completedBookings
-        .where((b) => isFrozenCompletedStay(b, now: moment))
-        .toList();
-
     int refreshed = 0;
     int promoted = 0;
 
@@ -314,7 +280,10 @@ class BookingDerivedFieldsService {
           if (promoteProvisional &&
               StatusUtils.isBookingProvisional(booking) &&
               HotelTimeEngine.isAfterCutoff(moment)) {
-            await _promoteProvisionalBooking(booking.id);
+            await _promoteProvisionalBooking(
+              booking.id,
+              enqueueOutbox: enqueueOutbox,
+            );
             promoted++;
           }
           await _refreshForBookingInTransaction(
@@ -328,18 +297,6 @@ class BookingDerivedFieldsService {
           dlog(() => '⚠️ خطأ في تحديث حجز ${booking.id}: $e');
         }
       }
-      for (final booking in frozen) {
-        try {
-          await _refreshForBookingInTransaction(
-            booking,
-            now: moment,
-            enqueueOutbox: enqueueOutbox,
-          );
-          refreshed++;
-        } catch (e) {
-          dlog(() => '⚠️ خطأ في تحديث حجز منتهٍ ${booking.id}: $e');
-        }
-      }
     });
 
     if (promoted > 0) {
@@ -351,7 +308,10 @@ class BookingDerivedFieldsService {
     return refreshed;
   }
 
-  Future<void> _promoteProvisionalBooking(int bookingId) async {
+  Future<void> _promoteProvisionalBooking(
+    int bookingId, {
+    required bool enqueueOutbox,
+  }) async {
     final booking = await (db.select(
       db.bookings,
     )..where((b) => b.id.equals(bookingId))).getSingleOrNull();
@@ -365,6 +325,8 @@ class BookingDerivedFieldsService {
       db.bookings,
     )..where((b) => b.id.equals(bookingId))).getSingleOrNull();
     if (updated == null) return;
+
+    if (!enqueueOutbox) return;
 
     final bookingsDao = BookingsDao(db, _outboxDao);
     final payload = await bookingsDao.payloadForLocalUuid(updated.localUuid);
@@ -431,7 +393,7 @@ class BookingDerivedFieldsService {
     return end.millisecondsSinceEpoch ~/ 1000;
   }
 
-  DateTime? _parseDateTime(String? value) {
+  static DateTime? _parseDateTime(String? value) {
     if (value == null) {
       return null;
     }

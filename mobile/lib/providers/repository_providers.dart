@@ -1,19 +1,23 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/adapters/adapter_registry.dart';
 import '../services/auth_local_store.dart';
+import 'appwrite_providers.dart' as ap;
+import 'auth_provider.dart';
 import '../services/daos/bookings_dao.dart';
 import '../services/daos/debts_dao.dart';
 import '../services/daos/employees_dao.dart';
 import '../services/daos/expenses_dao.dart';
 import '../services/daos/outbox_dao.dart';
+// ✅ P2 Performance Fix (2026-08-10): استيراد WeakDeviceOptimizer
+// لاستخدام maxListItemsBeforePagination في تقييد القوائم على الأجهزة الضعيفة.
+import '../utils/weak_device_optimizer.dart';
 import '../services/daos/payments_dao.dart';
 import '../services/diagnostics/diagnostics_logger.dart';
 import '../services/local_db.dart';
-import '../services/payment_session_context.dart';
 import '../services/repositories/blacklist_repository.dart';
 import '../services/repositories/bookings_repository.dart';
 import '../services/repositories/cash_repository.dart';
@@ -24,28 +28,29 @@ import '../services/repositories/guest_infos_repository.dart';
 import '../services/repositories/inventory_repository.dart';
 import '../services/repositories/notes_repository.dart';
 import '../services/repositories/payments_repository.dart';
+import '../services/payment_session_context.dart';
 import '../services/repositories/rooms_repository.dart';
 import '../services/repositories/salary_withdrawals_repository.dart';
 import '../services/repositories/shift_notes_repository.dart';
 import '../services/repositories/simple_notes_repository.dart';
 import '../services/salary_advance_installments_service.dart';
 import '../services/salary_expense_service.dart';
+import '../services/shift_receipts_cloud_service.dart';
 import '../services/sync_guardian.dart';
 import '../services/whatsapp_service.dart';
 import '../utils/env.dart';
+import '../utils/debug_log.dart';
+import '../utils/dashboard_provider_timing.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/stream_helpers.dart';
-// ✅ P2 Performance Fix (2026-08-10): استيراد WeakDeviceOptimizer
-// لاستخدام maxListItemsBeforePagination في تقييد القوائم على الأجهزة الضعيفة.
-import '../utils/weak_device_optimizer.dart';
-import 'auth_provider.dart';
 
 // إضافة Auto Backup Providers
+export '../providers/auto_backup_provider.dart';
 // إضافة Backup Providers
 export '../providers/backup_provider.dart';
-// ✅ (2026-09-17) أُزيلت تصديرات auto_backup_provider و smart_sync_provider
-// — نظام Google Drive محذوف بالكامل بطلب المستخدم.
+// إضافة Smart Sync Providers
+export '../providers/smart_sync_provider.dart';
 
 final syncGuardianProvider = Provider<SyncGuardian>(
   (ref) => SyncGuardian.instance,
@@ -58,83 +63,79 @@ final diagnosticsLoggerProvider = ChangeNotifierProvider<DiagnosticsLogger>(
   (ref) => DiagnosticsLogger.instance,
 );
 
-/// يُستخدم بعد إعادة فتح قاعدة البيانات لبناء كل المزودات المرتبطة بها من جديد.
-final databaseGenerationProvider = StateProvider<int>((_) => 0);
-
-final databaseProvider = Provider<AppDatabase>((ref) {
-  ref.watch(databaseGenerationProvider);
-  return DatabaseManager.instance;
-});
+final databaseProvider = Provider<AppDatabase>(
+  (ref) => DatabaseManager.instance,
+);
 final adapterRegistryProvider = Provider<AdapterRegistry>(
   (ref) => AdapterRegistry.instance,
 );
 
 final outboxDaoProvider = Provider<OutboxDao>(
   (ref) =>
-      OutboxDao(ref.watch(databaseProvider), ref.read(adapterRegistryProvider)),
+      OutboxDao(ref.read(databaseProvider), ref.read(adapterRegistryProvider)),
 );
 final bookingsDaoProvider = Provider<BookingsDao>(
   (ref) => BookingsDao(
-    ref.watch(databaseProvider),
-    ref.watch(outboxDaoProvider),
+    ref.read(databaseProvider),
+    ref.read(outboxDaoProvider),
     ref.read(adapterRegistryProvider),
   ),
 );
 final paymentsDaoProvider = Provider<PaymentsDao>(
   (ref) => PaymentsDao(
-    ref.watch(databaseProvider),
-    ref.watch(outboxDaoProvider),
+    ref.read(databaseProvider),
+    ref.read(outboxDaoProvider),
     ref.read(adapterRegistryProvider),
   ),
 );
 final expensesDaoProvider = Provider<ExpensesDao>(
   (ref) => ExpensesDao(
-    ref.watch(databaseProvider),
-    ref.watch(outboxDaoProvider),
+    ref.read(databaseProvider),
+    ref.read(outboxDaoProvider),
     ref.read(adapterRegistryProvider),
   ),
 );
 final debtsDaoProvider = Provider<DebtsDao>(
   (ref) => DebtsDao(
-    ref.watch(databaseProvider),
-    ref.watch(outboxDaoProvider),
+    ref.read(databaseProvider),
+    ref.read(outboxDaoProvider),
     ref.read(adapterRegistryProvider),
   ),
 );
 final employeesDaoProvider = Provider<EmployeesDao>(
   (ref) => EmployeesDao(
-    ref.watch(databaseProvider),
-    ref.watch(outboxDaoProvider),
+    ref.read(databaseProvider),
+    ref.read(outboxDaoProvider),
     ref.read(adapterRegistryProvider),
   ),
 );
 
 final roomsRepoProvider = Provider<RoomsRepository>(
-  (ref) => RoomsRepository(ref.watch(databaseProvider)),
+  (ref) => RoomsRepository(ref.read(databaseProvider)),
 );
 final bookingsRepoProvider = Provider<BookingsRepository>(
-  (ref) => BookingsRepository(ref.watch(databaseProvider)),
+  (ref) => BookingsRepository(ref.read(databaseProvider)),
 );
 final employeesRepoProvider = Provider<EmployeesRepository>(
-  (ref) => EmployeesRepository(ref.watch(databaseProvider)),
+  (ref) => EmployeesRepository(ref.read(databaseProvider)),
 );
 final guestInfoRepoProvider = Provider<GuestInfosRepository>(
-  (ref) => GuestInfosRepository(ref.watch(databaseProvider)),
+  (ref) => GuestInfosRepository(ref.read(databaseProvider)),
 );
 final expensesRepoProvider = Provider<ExpensesRepository>(
-  (ref) => ExpensesRepository(ref.watch(databaseProvider)),
+  (ref) => ExpensesRepository(ref.read(databaseProvider)),
 );
 final cashRepoProvider = Provider<CashRepository>(
-  (ref) => CashRepository(ref.watch(databaseProvider)),
+  (ref) => CashRepository(ref.read(databaseProvider)),
 );
 final paymentsRepoProvider = Provider<PaymentsRepository>(
-  (ref) => PaymentsRepository(ref.watch(databaseProvider)),
+  (ref) => PaymentsRepository(ref.read(databaseProvider)),
 );
 final debtsRepoProvider = Provider<DebtsRepository>(
-  (ref) => DebtsRepository(ref.watch(databaseProvider)),
+  (ref) => DebtsRepository(ref.read(databaseProvider)),
 );
 final inventoryRepoProvider = Provider<InventoryRepository>(
-  (ref) => InventoryRepository(ref.watch(databaseProvider)),
+  (ref) => InventoryRepository(ref.read(databaseProvider)),
 );
 
 final inventoryItemsProvider = StreamProvider.autoDispose<List<InventoryItem>>(
@@ -142,38 +143,38 @@ final inventoryItemsProvider = StreamProvider.autoDispose<List<InventoryItem>>(
 );
 
 final notesRepoProvider = Provider<NotesRepository>(
-  (ref) => NotesRepository(ref.watch(databaseProvider)),
+  (ref) => NotesRepository(ref.read(databaseProvider)),
 );
 final salaryWithdrawalsRepoProvider = Provider<SalaryWithdrawalsRepository>(
-  (ref) => SalaryWithdrawalsRepository(ref.watch(databaseProvider)),
+  (ref) => SalaryWithdrawalsRepository(ref.read(databaseProvider)),
 );
 
-/// ✅ الخدمة الذرية لمصروفات عائلة الرواتب (§6.1) — المسار الوحيد
-/// لعمليات مصروف + مرآة في transaction واحدة
-/// (منطق refactor/performance-fixes-v2).
+/// ✅ (وثيقة §6.1) SalaryExpenseService — المسار الوحيد الذري لعمليات
+/// مصروفات عائلة الرواتب (حفظ/تعديل/حذف/إعادة إسناد: مصروف + مرآة
+/// في transaction واحدة).
 final salaryExpenseServiceProvider = Provider<SalaryExpenseService>(
   (ref) => SalaryExpenseService(
-    ref.watch(databaseProvider),
-    expensesRepo: ref.watch(expensesRepoProvider),
-    salaryRepo: ref.watch(salaryWithdrawalsRepoProvider),
+    ref.read(databaseProvider),
+    expensesRepo: ref.read(expensesRepoProvider),
+    salaryRepo: ref.read(salaryWithdrawalsRepoProvider),
   ),
 );
 final salaryAdvanceInstallmentsServiceProvider =
     Provider<SalaryAdvanceInstallmentsService>(
       (ref) => SalaryAdvanceInstallmentsService(
-        ref.watch(databaseProvider),
-        ref.watch(expensesRepoProvider),
-        ref.watch(salaryWithdrawalsRepoProvider),
+        ref.read(databaseProvider),
+        ref.read(expensesRepoProvider),
+        ref.read(salaryWithdrawalsRepoProvider),
       ),
     );
 final simpleNotesRepoProvider = Provider<SimpleNotesRepository>(
-  (ref) => SimpleNotesRepository(ref.watch(databaseProvider)),
+  (ref) => SimpleNotesRepository(ref.read(databaseProvider)),
 );
 final shiftNotesRepoProvider = Provider<ShiftNotesRepository>(
-  (ref) => ShiftNotesRepository(ref.watch(databaseProvider)),
+  (ref) => ShiftNotesRepository(ref.read(databaseProvider)),
 );
 final blacklistRepoProvider = Provider<BlacklistRepository>(
-  (ref) => BlacklistRepository(ref.watch(databaseProvider)),
+  (ref) => BlacklistRepository(ref.read(databaseProvider)),
 );
 final whatsappSettingsProvider = FutureProvider<Map<String, String>>((
   ref,
@@ -226,7 +227,7 @@ final roomsListProvider = StreamProvider.autoDispose<List<Room>>(
         .watchAll(
           limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
         ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 final availableRoomsProvider = StreamProvider.autoDispose(
@@ -237,7 +238,7 @@ final availableRoomsProvider = StreamProvider.autoDispose(
             .watchAll(
               limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
             ),
-        WeakDeviceOptimizer.instance.debounceDuration,
+        const Duration(milliseconds: 150),
       ).map(
         (rooms) => rooms
             .where((room) => StatusUtils.isRoomAvailable(room.status))
@@ -255,7 +256,7 @@ final bookingsListProvider = StreamProvider.autoDispose<List<Booking>>(
     ).watchList(
       limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
     ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 
@@ -269,7 +270,7 @@ final activeBookingsForGuestsProvider =
           ref.watch(databaseProvider),
           ref.watch(outboxDaoProvider),
         ).watchList(statuses: StatusUtils.activeBookingStatuses),
-        WeakDeviceOptimizer.instance.debounceDuration,
+        const Duration(milliseconds: 150),
       ),
     );
 final activeNotesProvider = FutureProvider.autoDispose(
@@ -280,13 +281,13 @@ final activeNotesProvider = FutureProvider.autoDispose(
 final simpleNotesListProvider = StreamProvider.autoDispose(
   (ref) => debounceStream(
     ref.watch(simpleNotesRepoProvider).watchAllNotes(),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 final simpleNotesUnreadCountProvider = StreamProvider.autoDispose(
   (ref) => debounceStream(
     ref.watch(simpleNotesRepoProvider).watchUnreadCount(),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 final allSimpleNotesProvider = FutureProvider.autoDispose(
@@ -306,18 +307,21 @@ final employeesListProvider = StreamProvider.autoDispose<List<Employee>>(
         .watchAll(
           limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
         ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 
+// ✅ إصلاح (2026-09-13): إزالة حد SQL من قائمة guest infos.
+// الحد القديم (maxListItemsBeforePagination = 15/20/50/100 حسب مستوى الجهاز)
+// كان يقصّ السجلات بصمت على مستوى SQLite — بعد سحب ناجح كان المستخدم يرى
+// أول 15 سجلاً فقط (أجهزة 1GB) وتبدو باقي البيانات "مفقودة" رغم أنها
+// موجودة كاملة في القاعدة. سجلات guest infos نصية صغيرة (~1KB)، وتحميل
+// الكل آمن ذاكرياً؛ حماية الأداء انتقلت للشاشة عبر PaginatedDataTable
+// (يبني صفوف الصفحة المرئية فقط).
 final guestInfoListProvider = StreamProvider.autoDispose(
   (ref) => debounceStream(
-    ref
-        .watch(guestInfoRepoProvider)
-        .watchAll(
-          limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
-        ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    ref.watch(guestInfoRepoProvider).watchAll(),
+    const Duration(milliseconds: 150),
   ),
 );
 
@@ -330,7 +334,7 @@ final expensesListProvider = StreamProvider.autoDispose(
     ).watchList(
       limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
     ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 
@@ -349,7 +353,7 @@ final cashTransactionsListProvider = StreamProvider.autoDispose(
         .watchAll(
           limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
         ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 
@@ -357,60 +361,6 @@ final cashTransactionsListProvider = StreamProvider.autoDispose(
 final usersCountProvider = FutureProvider.autoDispose<int>((ref) async {
   final store = AuthLocalStore();
   return store.getUsersCount();
-});
-
-// ═══════════════════════════════════════════════════════════════
-// ✅ (2026-09-17) عدّادات صحيحة لبطاقة «إحصائيات سريعة» في الإعدادات
-//
-// كانت البطاقة تعدّ عناصر القوائم المعروضة (roomsListProvider /
-// bookingsListProvider / employeesListProvider) — وهذه مقيّدة بحد
-// الترقيم maxListItemsBeforePagination (150..500 حسب قوة الجهاز بعد
-// رفعه في 2026-09-30 — كان 15..100 فيبتُر العرض نفسه لا العدّادات فقط).
-// هذه الـ providers تعدّ في SQL مباشرة (COUNT) وتتفاعل
-// مع أي تغيير في الجداول عبر readsFrom — بدون تحميل أي صفوف، وبدون
-// تجاهل الحذف الناعم (deleted_at IS NULL) مثل قوائم العرض تماماً.
-// ═══════════════════════════════════════════════════════════════
-
-/// عدد الغرف الكلي — COUNT تفاعلي من جدول rooms.
-final roomsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db
-      .customSelect(
-        'SELECT COUNT(*) AS c FROM rooms WHERE deleted_at IS NULL',
-        readsFrom: {db.rooms},
-      )
-      .watchSingle()
-      .map((row) => row.read<int>('c'));
-});
-
-/// عدد الحجوزات النشطة — بنفس تعريف StatusUtils.isActiveBooking
-/// (القائمة الخام activeBookingStatuses مُعدّة أصلاً للاستخدام في SQL).
-final activeBookingsCountProvider = StreamProvider.autoDispose<int>((ref) {
-  final db = ref.watch(databaseProvider);
-  // قيم ثابتة من StatusUtils — تُهرَّب دفاعياً فقط (لا مدخلات مستخدم).
-  final statuses = StatusUtils.activeBookingStatuses
-      .map((s) => "'${s.replaceAll("'", "''")}'")
-      .join(',');
-  return db
-      .customSelect(
-        'SELECT COUNT(*) AS c FROM bookings '
-        'WHERE deleted_at IS NULL AND status IN ($statuses)',
-        readsFrom: {db.bookings},
-      )
-      .watchSingle()
-      .map((row) => row.read<int>('c'));
-});
-
-/// عدد الموظفين الكلي — COUNT تفاعلي من جدول employees.
-final employeesCountProvider = StreamProvider.autoDispose<int>((ref) {
-  final db = ref.watch(databaseProvider);
-  return db
-      .customSelect(
-        'SELECT COUNT(*) AS c FROM employees WHERE deleted_at IS NULL',
-        readsFrom: {db.employees},
-      )
-      .watchSingle()
-      .map((row) => row.read<int>('c'));
 });
 
 /// يبث مفتاح اليوم الفندقي عند عبور وقت بداية اليوم الفندقي.
@@ -428,7 +378,7 @@ final hotelDayTickerProvider = StreamProvider<String>((ref) {
 
   ref.onDispose(() {
     timer.cancel();
-    unawaited(controller.close());
+    controller.close();
   });
 
   return controller.stream;
@@ -437,16 +387,22 @@ final hotelDayTickerProvider = StreamProvider<String>((ref) {
 // Daily Statistics Providers — تحديث فوري عبر Stream من قاعدة البيانات
 final todayPaymentsProvider = StreamProvider.autoDispose<double>((ref) {
   final paymentsRepo = ref.watch(paymentsRepoProvider);
+  // ✅ إعادة البناء عند عبور بداية اليوم الفندقي (14:01) — بدون هذا
+  // الاستماع تبقى البطاقة على إجمالي اليوم الفندقي السابق إذا بقي
+  // الداشبورد مفتوحاً عند انقلاب اليوم الفندقي.
+  ref.watch(hotelDayTickerProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
   // الفلتر على مستوى قاعدة البيانات بدلاً من تحميل كل المدفوعات
-  return paymentsRepo.watchTotalByHotelDayKey(hotelDay);
+  return measureDashboardProvider(
+    'todayPaymentsProvider',
+    paymentsRepo.watchTotalByHotelDayKey(hotelDay),
+  );
 });
 
-/// ✅ (2026-09-05) إجمالي ما استلمه المستخدم الحالي في نوبته الحالية
-/// (جلسة الدخول — الخيار A) بلا فلتر يوم فندقي: النوبة قد تعبر حد
-/// 14:01 والإجمالي الصحيح = كل ما استُلم في الجلسة منذ بدايتها.
-/// السجلات القديمة التي لا تحمل session UUID لا تُنسب بأثر رجعي.
+/// إجمالي ما استلمه المستخدم الحالي منذ بداية جلسة تسجيل الدخول
+/// ضمن اليوم الفندقي الحالي. السجلات القديمة التي لا تحمل session UUID
+/// لا تُنسب للمستخدم بأثر رجعي.
 final currentUserSessionPaymentsProvider = StreamProvider.autoDispose<double>((
   ref,
 ) {
@@ -461,51 +417,170 @@ final currentUserSessionPaymentsProvider = StreamProvider.autoDispose<double>((
   return paymentsRepo.watchTotalByCurrentPaymentSession(hotelDay);
 });
 
-final otherUsersHotelDayReceiptsProvider =
-    StreamProvider.autoDispose<List<PaymentUserHotelDaySummary>>((ref) {
+final employeeShiftPaymentSummariesProvider =
+    StreamProvider.autoDispose<List<PaymentShiftSummary>>((ref) {
       final user = ref.watch(authProvider).currentUser;
-      // كل مستخدم مسجل يرى استلامات الآخرين بحسب اليوم الفندقي.
+      // كل مستخدم مسجل يرى استلامات المستخدمين الآخرين في النوبات.
       // لا نعرض إجمالي جلسة المستخدم الحالي هنا؛ المدير يرى بقية المستخدمين
       // والموظفين بالطريقة نفسها، دون بطاقة منفصلة لاستلامه الشخصي.
       if (user == null) {
-        return Stream.value(const <PaymentUserHotelDaySummary>[]);
+        return Stream.value(const <PaymentShiftSummary>[]);
       }
 
       ref.watch(hotelDayTickerProvider);
       final hotelDay = HotelTimeEngine.getHotelDayKey();
-      // ✅ (2026-09-14) الاستبعاد بهوية ثابتة (تقرير التشخيص): cloud_id
-      // هو الأساس للصفوف السحابية، والمعرّف المحلي للصفوف الإرثية بلا
-      // cloud_id، والاسم احتياط أخير للإرث — لا يستبعد صفاً سحابياً.
       return ref
           .watch(paymentsRepoProvider)
-          .watchPaymentUserHotelDaySummaries(
+          .watchPaymentShiftSummaries(
             hotelDay,
-            excludedUserId: user.id,
             excludedUserName: user.name,
             excludedUserCloudId: user.cloudUserId,
           );
     });
 
+/// عدّاد التحديث اليدوي لبطاقة الاستلامات السحابية — يزيده زر التحديث
+/// في البطاقة لإعادة السحب الفوري من Appwrite.
+final shiftReceiptsManualRefreshProvider = StateProvider<int>((ref) => 0);
+
+/// ✅ الاستلامات السحابية للمستخدمين الآخرين في النوبات — قراءة مباشرة
+/// من Appwrite (وليس من القاعدة المحلية فقط).
+///
+/// السلوك:
+/// - بوابة أدوار: لا بيانات إلا للمدير/المشرف/الأدمن (حماية مزدوجة مع
+///   البوابة في شاشة الداشبورد — المبالغ لا تُعرض لمستخدمين آخرين).
+/// - لا يسحب تلقائياً عند فتح Dashboard أو تبديل المسارات؛ يعرض ملخصات
+///   قاعدة البيانات المحلية، ولا ينفذ قراءة Appwrite إلا بطلب يدوي صريح.
+/// - عند فشل السحاب (انقطاع شبكة) يتحول تلقائياً إلى آخر القيم
+///   المحلية حتى لا تظهر البطاقة فارغة.
+final cloudEmployeeShiftPaymentSummariesProvider =
+    StreamProvider.autoDispose<List<PaymentShiftSummary>>((ref) {
+      final user = ref.watch(authProvider).currentUser;
+      final canViewOthers =
+          user != null &&
+          (user.isAdmin ||
+              user.userType == 'manager' ||
+              user.userType == 'supervisor');
+      if (!canViewOthers) {
+        return Stream.value(const <PaymentShiftSummary>[]);
+      }
+
+      ref.watch(hotelDayTickerProvider);
+      final hotelDay = HotelTimeEngine.getHotelDayKey();
+
+      final cloud = ShiftReceiptsCloudService(
+        fetcher: ShiftReceiptsCloudService.fetcherOf(
+          ref.watch(ap.appwriteServiceProvider),
+        ),
+      );
+      final localStream = ref
+          .watch(paymentsRepoProvider)
+          .watchPaymentShiftSummaries(
+            hotelDay,
+            excludedUserName: user.name,
+            excludedUserCloudId: user.cloudUserId,
+          );
+
+      final controller =
+          StreamController<List<PaymentShiftSummary>>.broadcast();
+      var lastEmitted = const <PaymentShiftSummary>[];
+      var lastLocal = const <PaymentShiftSummary>[];
+
+      Future<void> pullCloud() async {
+        try {
+          final rows = await cloud.fetchTodaySummaries(
+            hotelDayKey: hotelDay,
+            excludedUserName: user.name,
+            excludedUserCloudId: user.cloudUserId,
+          );
+          // بعض سجلات Cloud القديمة (أو التي رُفعت قبل إضافة حقول المستلم)
+          // تحتوي payments صحيحة لكن حقول receivedBy* فيها null. عندها
+          // تكون نتيجة التجميع السحابية فارغة رغم أن القاعدة المحلية تحمل
+          // إجمالي الاستلام الحقيقي، لذلك لا نمسح البطاقة بقيمة فارغة.
+          final effectiveRows = rows.isEmpty && lastLocal.isNotEmpty
+              ? lastLocal
+              : rows;
+          lastEmitted = effectiveRows;
+          if (!controller.isClosed) {
+            controller.add(effectiveRows);
+          }
+        } catch (e) {
+          dlog(() => '☁️ [ShiftReceipts] فشل السحب السحابي: $e — احتياط محلي');
+          // عند غياب أي قيمة سحابية سابقة نعرض المحلي؛ أما إن وُجدت
+          // فنُبقي آخر قيمة سحابية (أصدق من قديمة محلية).
+          if (lastEmitted.isEmpty && !controller.isClosed) {
+            controller.add(lastLocal);
+          }
+        }
+      }
+
+      final localSub = localStream.listen((rows) {
+        lastLocal = rows;
+        lastEmitted = rows;
+        if (!controller.isClosed) {
+          controller.add(rows);
+        }
+      });
+
+      // Appwrite read يحدث فقط نتيجة ضغط المستخدم على زر التحديث؛ لا نربط
+      // قراءة السحابة بإنشاء Dashboard أو بالبث المحلي الأولي من Drift.
+      ref.listen<int>(shiftReceiptsManualRefreshProvider, (previous, next) {
+        if (previous != null && next != previous) {
+          unawaited(pullCloud());
+        }
+      });
+
+      ref.onDispose(() {
+        unawaited(localSub.cancel());
+        unawaited(controller.close());
+      });
+
+      return measureDashboardProvider(
+        'cloudEmployeeShiftPaymentSummariesProvider',
+        controller.stream,
+        itemCount: (items) => items.length,
+      );
+    });
+
+/// ✅ ربط البطاقة بـ Outbox: عدد دفعات هذا الجهاز التي لم تُرفع إلى
+/// السحابة بعد (pending/failed لكيان 'payments').
+///
+/// يتحدّث لحظياً عبر drift stream — يظهر على البطاقة كمؤشر «بانتظار
+/// الرفع التلقائي» ويختفي بمجرد أن يستلم AutoOutboxSyncWatcher الرفع
+/// (debounce ثانيتين + إعادة محاولة فورية عند عودة الشبكة).
+final paymentsOutboxPendingProvider = StreamProvider.autoDispose<int>((ref) {
+  final repo = ref.watch(paymentsRepoProvider);
+  return measureDashboardProvider(
+    'paymentsOutboxPendingProvider',
+    repo.outbox.watchEntityCount('payments'),
+  );
+});
+
 final todayExpensesProvider = StreamProvider.autoDispose<double>((ref) {
   final expensesRepo = ref.watch(expensesRepoProvider);
+  // ✅ إعادة البناء عند عبور بداية اليوم الفندقي (14:01) — مطابق
+  // لسلوك todayPaymentsProvider لتفادي عرض يوم فندقي قديم.
+  ref.watch(hotelDayTickerProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
   // ✅ SQL SUM() على مستوى قاعدة البيانات بدلاً من تحميل جميع المصروفات
   // وجمعها في Dart. أداء أفضل بشكل ملحوظ خاصةً مع نمو البيانات.
-  return expensesRepo.watchTotalByHotelDayKey(hotelDay);
+  return measureDashboardProvider(
+    'todayExpensesProvider',
+    expensesRepo.watchTotalByHotelDayKey(hotelDay),
+  );
 });
 
 final todayExpensesSummaryProvider = FutureProvider.autoDispose((ref) async {
+  // ✅ إعادة البناء عند عبور بداية اليوم الفندقي (14:01)
+  ref.watch(hotelDayTickerProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
   final repo = ref.watch(expensesRepoProvider);
-  // ✅ (2026-09-14) العقد النقدي: السلفة نقد خرج فعلاً — تُحسب ضمن
-  // مصروفات اليوم بدلاً من استبعادها (يتطابق سلوكها هنا مع
-  // todayExpensesProvider). ملاحظة: أقساط «خصم من الراتب» المؤرخة بمستقبل
-  // تُحسب عند استحقاقها كسجلات — هي خارج نطاق هذا المزود التاريخي.
+  // ✅ استبعاد السلفة — تسبب تكرار بيانات
   final expenses = await repo.listFilteredByHotelDay(
     fromHotelDay: hotelDay,
     toHotelDay: hotelDay,
+    excludeAdvance: true,
   );
   final total = expenses.fold<double>(0, (sum, e) => sum + e.amount);
   return (count: expenses.length, total: total);
@@ -515,7 +590,7 @@ final bookingPaymentsProvider = StreamProvider.family
       final paymentsRepo = ref.watch(paymentsRepoProvider);
       return debounceStream(
         paymentsRepo.paymentsByBooking(bookingId),
-        WeakDeviceOptimizer.instance.debounceDuration,
+        const Duration(milliseconds: 150),
       );
     });
 
@@ -524,12 +599,9 @@ final bookingPaymentsProvider = StreamProvider.family
 /// جميع صفوف المدفوعات (38 عمود لكل صف) وفك تشفيرها فقط لجمع `amount`.
 /// استخدم [bookingPaymentsProvider] إذا كنت تحتاج لتفاصيل كل دفعة.
 final bookingPaidAmountProvider = StreamProvider.family
-    .autoDispose<double, ({int bookingId, String bookingUuid})>((ref, booking) {
+    .autoDispose<double, int>((ref, bookingId) {
       final paymentsRepo = ref.watch(paymentsRepoProvider);
-      return paymentsRepo.watchTotalPaidForBooking(
-        booking.bookingId,
-        bookingUuid: booking.bookingUuid,
-      );
+      return paymentsRepo.watchTotalPaidForBooking(bookingId);
     });
 
 final debtsListProvider = StreamProvider.autoDispose(
@@ -541,7 +613,7 @@ final debtsListProvider = StreamProvider.autoDispose(
     ).watchList(
       limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
     ),
-    WeakDeviceOptimizer.instance.debounceDuration,
+    const Duration(milliseconds: 150),
   ),
 );
 final pendingDebtsProvider = Provider.autoDispose<List<Debt>>((ref) {

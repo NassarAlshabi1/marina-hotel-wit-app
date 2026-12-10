@@ -45,8 +45,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
   double _totalRemaining = 0;
   double _totalDue = 0;
 
-  // دفعات غير منسوبة لحجز معروف — تقرير استثناءات (المرحلة 2.3 —
-  // منطق refactor/performance-fixes-v2).
+  // دفعات غير منسوبة لحجز معروف — تقرير استثناءات (المرحلة 2.3)
   int _unattributedCount = 0;
   double _unattributedTotal = 0;
 
@@ -176,28 +175,29 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     // ✅ إزالة فلترة الغرفة في الذاكرة — يتم الآن على مستوى قاعدة البيانات
     final filteredPayments = payments;
 
+    // ✅ حل الحجز بالمعرف المحلي أولاً ثم بالـ UUID — قاعدة المحرك الموحد.
+    // الدفعات المسحوبة من السحابة قد تحمل bookingUuidCache فقط بلا
+    // bookingLocalId (نمط الإنتاج الموثق: 98/172 دفعة لحجز غرفة 203)،
+    // فكانت تظهر بلا نزيل ولا غرفة وتذوب في الإجماليات.
     final bookingIds = filteredPayments
         .map((p) => p.bookingLocalId)
         .whereType<int>()
         .toSet();
+    final bookingUuids = filteredPayments
+        .map((p) => p.bookingUuidCache)
+        .whereType<String>()
+        .where((u) => u.trim().isNotEmpty)
+        .toSet();
+    // نطابق الصيغتين (بشرطات وبلا شرطات) — نفس تطبيع BaseRepository.
+    final uuidVariants = <String>{
+      ...bookingUuids,
+      ...bookingUuids.map((u) => u.replaceAll('-', '')),
+    };
     final bookingsByIds = bookingIds.isEmpty
         ? <Booking>[]
         : await (db.select(
             db.bookings,
           )..where((tbl) => tbl.id.isIn(bookingIds))).get();
-    // ✅ الحل بالهوية العابرة (منطق refactor/performance-fixes-v2):
-    // دفعات مزامنة من جهاز آخر قد تحمل bookingUuidCache بلا معرف محلي
-    // صالح على هذا الجهاز — تُحل بالـ UUID بصيغتيه (بشرطات + مطبّع).
-    final uuidVariants = <String>{};
-    for (final p in filteredPayments) {
-      final uuid = (p.bookingUuidCache ?? '').trim();
-      if (uuid.isEmpty) {
-        continue;
-      }
-      uuidVariants
-        ..add(uuid)
-        ..add(uuid.replaceAll('-', ''));
-    }
     final bookingsByUuids = uuidVariants.isEmpty
         ? <Booking>[]
         : await (db.select(
@@ -223,8 +223,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     final relevantBookingIds = <int>{};
 
     for (final payment in filteredPayments) {
-      // تاريخ الصف والتصدير يعتمدان اليوم الفندقي، والساعة تبقى ساعة القبض
-      // (منطق refactor/performance-fixes-v2).
+      // تاريخ الصف والتصدير يعتمدان اليوم الفندقي، والساعة تبقى ساعة القبض.
       final paymentDate =
           HotelTimeEngine.paymentHotelDateTime(
             storedHotelDayKey: payment.hotelDayKey,
@@ -249,7 +248,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
               : null);
       if (booking == null) {
         // دفعة غير منسوبة لأي حجز معروف — تُحصى في تقرير الاستثناءات
-        // بدل أن تذوب بلا نزيل/غرفة (قاعدة المرحلة 2.3).
+        // بدل أن تذوب بلا نزيل/غرفة (قاعدة المرحلة 2.3 من خطة الإصلاح).
         unattributedCount++;
         unattributedTotal += payment.amount;
       }
@@ -437,11 +436,10 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
               message: 'لم يتم العثور على دفوعات ضمن النطاق المحدد.',
               icon: Icons.receipt_long,
             )
-          : ListView.separated(
+          : ListView.builder(
               padding: const EdgeInsets.only(bottom: 8),
               // +1 لصف بانر الاستثناءات إن وُجدت دفعات غير منسوبة
               itemCount: _rows.length + (_unattributedCount > 0 ? 1 : 0),
-              separatorBuilder: (_, _) => const SizedBox(height: 5),
               itemBuilder: (context, index) {
                 if (_unattributedCount > 0 && index == 0) {
                   return Padding(
@@ -462,8 +460,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
   }
 
   /// بانر تقرير الاستثناءات: دفعات دخلت الإجماليات لكنها غير منسوبة
-  /// لأي حجز معروف (لا معرف محلي ولا UUID قابل للحل) — تُعلن ولا تذوب
-  /// (منطق refactor/performance-fixes-v2 — المرحلة 2.3).
+  /// لأي حجز معروف (لا معرف محلي ولا UUID قابل للحل) — تُعلن ولا تذوب.
   Widget _buildUnattributedBanner() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

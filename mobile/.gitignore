@@ -228,6 +228,7 @@ Thumbs.db
 /results/**
 *.xml
 *.json
+!/.dart_sentinel/baseline.json
 
 # Test coverage HTML reports
 coverage/html/**

@@ -38,6 +38,7 @@ import 'sync_enums.dart';
 import 'sync_locks.dart';
 import 'vector_clock_service.dart';
 import 'worker_endpoints.dart';
+import 'sync/outbox_pull_policy.dart';
 
 // ✅ المرحلة 3: التنفيذ الكامل للـ Realtime في cloudflare_realtime_sync.dart
 // (WebSocket على SyncLockDO) — الاستيراد أعلاه + هذا الـ export يحفظان
@@ -172,6 +173,133 @@ class PullApplyReport {
 // ─── CloudflareSyncManager ─────────────────────────────────────
 
 class CloudflareSyncManager with CloudflareLegacyDocumentSync {
+  // ─── ✅ جسور توافق فرع الأداء (إحصاءات السحب للواجهة) ───
+  /// مفتاح وقت آخر سحب ناجح — نفس القيمة التاريخية للحفاظ على
+  /// استمرارية التفضيلات على الأجهزة القائمة.
+  static const String lastSuccessfulPullPreferenceKey =
+      'appwrite_last_successful_pull_time';
+  static const Duration foregroundPullInterval = Duration(hours: 1);
+
+  /// Reads the persisted completion time as epoch milliseconds.
+  /// ✅ جسور توافق فرع الأداء — بوابة السحب عند فتح التطبيق (تحتفظ بمفاتيح
+  /// التفضيلات التاريخية نفسها حتى لا تفقد الأجهزة القائمة حالتها).
+  static int? readLastSuccessfulPullEpoch(dynamic preferences) =>
+      preferences.getInt(lastSuccessfulPullPreferenceKey) as int?;
+
+  /// Persists a completed pull time as epoch milliseconds (not an attempt time).
+  static Future<void> saveLastSuccessfulPullTime(
+    dynamic preferences,
+    DateTime completedAt,
+  ) async {
+    await preferences.setInt(
+      lastSuccessfulPullPreferenceKey,
+      completedAt.millisecondsSinceEpoch,
+    );
+  }
+
+  /// True when no fully successful pull is recorded, or the interval elapsed.
+  /// A future timestamp (for example, after a device clock correction) is
+  /// treated as due rather than suppressing pulls indefinitely.
+  static bool isForegroundPullDue({
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (lastSuccessfulPullEpoch == null) return true;
+    final lastSuccessfulPull = DateTime.fromMillisecondsSinceEpoch(
+      lastSuccessfulPullEpoch,
+    );
+    return lastSuccessfulPull.isAfter(now) ||
+        now.difference(lastSuccessfulPull) >= foregroundPullInterval;
+  }
+
+  /// مفتاح تخزين آخر وقت فتح للتطبيق (epoch milliseconds).
+  static const String lastAppOpenPreferenceKey = 'appwrite_last_app_open_time';
+
+  /// Reads the persisted last app-open time as epoch milliseconds.
+  static int? readLastAppOpenEpoch(dynamic preferences) =>
+      preferences.getInt(lastAppOpenPreferenceKey) as int?;
+
+  /// Persists an app-open time as epoch milliseconds.
+  static Future<void> saveLastAppOpenTime(
+    dynamic preferences,
+    DateTime openedAt,
+  ) async {
+    await preferences.setInt(
+      lastAppOpenPreferenceKey,
+      openedAt.millisecondsSinceEpoch,
+    );
+  }
+
+  /// True when the previous app open is unknown, lies in the future (device
+  /// clock moved behind), or is at least [foregroundPullInterval] old — i.e.
+  /// the app has been closed for over an hour since the previous open.
+  static bool isAppOpenPullDue({
+    required int? lastAppOpenEpoch,
+    required DateTime now,
+  }) {
+    if (lastAppOpenEpoch == null) return true;
+    final lastAppOpen = DateTime.fromMillisecondsSinceEpoch(lastAppOpenEpoch);
+    return lastAppOpen.isAfter(now) ||
+        now.difference(lastAppOpen) >= foregroundPullInterval;
+  }
+
+  /// Combined foreground-pull decision: pull is due when the app itself was
+  /// closed for over an hour since the previous open (fresh-open trigger),
+  /// or when no fully successful pull happened within the last hour.
+  static bool isForegroundPullRequired({
+    required int? lastAppOpenEpoch,
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (isAppOpenPullDue(lastAppOpenEpoch: lastAppOpenEpoch, now: now)) {
+      return true;
+    }
+    return isForegroundPullDue(
+      lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+      now: now,
+    );
+  }
+
+  /// Additional local safeguards before a foreground pull; the pull engine
+  /// repeats the Outbox and lock checks as the final source of truth.
+  static bool canAttemptForegroundPull({
+    required bool isOnline,
+    required bool syncInProgress,
+    required int undeliveredOutboxCount,
+  }) =>
+      isOnline &&
+      !syncInProgress &&
+      OutboxPullPolicy.canPull(undeliveredOutboxCount: undeliveredOutboxCount);
+
+  /// ✅ جسر توافق فرع الأداء: كتالوج الرفع الشامل — نفس محتوى كتالوج السحب
+  /// (SyncPullScope.catalogNames عدا app_settings المحلية فقط) بترتيب
+  /// «الأب قبل الابن» وفق قيود FK. مغطى بـ
+  /// test/unit/full_push_collection_coverage_test.dart.
+  static const List<String> fullPushCollections = [
+    'rooms',
+    'employees',
+    'blacklist',
+    'bookings',
+    'expenses',
+    'payments',
+    'payment_voids',
+    'debts',
+    'price_adjustments',
+    'booking_notes',
+    'booking_nights',
+    'cash_transactions',
+    'salary_cycles',
+    'salary_payments',
+    'shift_notes',
+    'booking_price_adjustments',
+    'guest_infos',
+    'salary_withdrawals',
+    'salary_carry_over_logs',
+    'inventory_items',
+    'inventory_transactions',
+    'audit_logs',
+  ];
+
   factory CloudflareSyncManager({
     // ✅ توافق Drop-in مع مواقع استدعاء AppwriteSyncManager القديمة
     // (perf providers/backup services تمرّرها) — تُتجاهل: خدمة Appwrite
@@ -192,6 +320,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
   /// ✅ توافق: كود perf يستدعي `AppwriteSyncManager.instance`.
   static CloudflareSyncManager get instance => _instance;
+
+  /// عدد السجلات التي طبّقتها آخر دورة سحب مكتملة (0 = لا تغييرات).
+  int get lastPullRecordsCount => _lastPullRecords;
+
+  /// وقت اكتمال آخر دورة سحب (null = لم تكتمل دورة بعد في هذه الجلسة).
+  DateTime? get lastPullAt => _lastPullAt;
+
   static final CloudflareSyncManager _instance =
       CloudflareSyncManager._internal();
 
@@ -4337,7 +4472,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// الآن: ترمي [StateError] عند أي حالة غير `success`، وتُرجع العدد
   /// عند نجاح فعلي فقط. المستدعي dashboard_sync_button يلتقط الاستثناء
   /// في try/catch لكل هدف (:539-546) فيُظهر snackbar أحمر مع «إعادة».
-  Future<int> pushLocalChanges() async {
+  int _lastPullRecords = 0;
+  DateTime? _lastPullAt;
+
+  /// ✅ جسر توافق: retryProcessingImmediately (فرع الأداء) — محرك
+  /// Cloudflare يعالج الصفوف الدائمة فوراً؛ المعامل يُقبل للتوافق
+  /// الاستدعائي مع الواجهات القائمة دون تغيير السلوك.
+  Future<int> pushLocalChanges({
+    bool retryProcessingImmediately = false,
+  }) => pushLocalChangesImpl();
+
+  Future<int> pushLocalChangesImpl() async {
     // ✅ (2026-09-13) forcePull: الرفع اليدوي طلب مستخدم صريح — يتجاوز
     // تبريد الدخول الكسول في sync() فيجرّب admin/admin المدمجة فوراً
     // بدل StateError('Not initialized') رغم أن الشبكة سليمة (نفس عقد
@@ -4460,6 +4605,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   // ─── Pull remote changes (delta) — used by UnifiedSyncOrchestrator ──
   Future<bool> pullRemoteChanges() async {
     final result = await sync();
+    // ✅ جسور توافق فرع الأداء: إحصاءات آخر دورة سحب للواجهة.
+    if (result.isSuccess) {
+      _lastPullRecords = result.recordsPulled;
+      _lastPullAt = DateTime.now();
+    }
     return result.isSuccess;
   }
 

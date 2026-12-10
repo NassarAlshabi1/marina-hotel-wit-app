@@ -1,7 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sync_checkpoint_store.dart';
-import 'sync_pull_service.dart' show SyncPullService;
 
 /// ✅ إصلاح تسليم الآباء المحذوفين (2026-09-13):
 ///

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -116,7 +115,7 @@ class SyncNotificationManager {
 
     overlayEntry = OverlayEntry(
       builder: (context) => Positioned(
-        top: MediaQuery.of(context).padding.top + 10,
+        top: MediaQuery.paddingOf(context).top + 10,
         left: 16,
         right: 16,
         child: Material(
@@ -200,7 +199,7 @@ class SyncNotificationManager {
     });
 
     // اهتزاز خفيف للإشعار
-    unawaited(HapticFeedback.lightImpact());
+    HapticFeedback.lightImpact();
   }
 
   /// إشعار فشل المزامنة
@@ -214,7 +213,7 @@ class SyncNotificationManager {
 
     overlayEntry = OverlayEntry(
       builder: (context) => Positioned(
-        top: MediaQuery.of(context).padding.top + 10,
+        top: MediaQuery.paddingOf(context).top + 10,
         left: 16,
         right: 16,
         child: Material(
@@ -328,7 +327,7 @@ class SyncNotificationManager {
     });
 
     // اهتزاز للتنبيه
-    unawaited(HapticFeedback.heavyImpact());
+    HapticFeedback.heavyImpact();
   }
 
   /// إشعار بدء المزامنة
@@ -370,7 +369,7 @@ class SyncNotificationManager {
 
     overlayEntry = OverlayEntry(
       builder: (context) => Positioned(
-        top: MediaQuery.of(context).padding.top + 10,
+        top: MediaQuery.paddingOf(context).top + 10,
         left: 16,
         right: 16,
         child: Material(
@@ -501,7 +500,7 @@ class SyncNotificationManager {
     });
 
     // اهتزاز للإشعار
-    unawaited(HapticFeedback.selectionClick());
+    HapticFeedback.selectionClick();
   }
 
   /// إشعار بوجود تضارب في البيانات تم حله تلقائياً
@@ -560,22 +559,17 @@ class SyncNotificationManager {
                 label: 'تفاصيل',
                 textColor: Colors.white,
                 onPressed: () {
-                  unawaited(
-                    showDialog<void>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('تفاصيل التضارب'),
-                        content: Text(
-                          details,
-                          textDirection: TextDirection.rtl,
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: const Text('تفاصيل التضارب'),
+                      content: Text(details, textDirection: TextDirection.rtl),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('فهمت'),
                         ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('فهمت'),
-                          ),
-                        ],
-                      ),
+                      ],
                     ),
                   );
                 },
@@ -584,6 +578,6 @@ class SyncNotificationManager {
       ),
     );
 
-    unawaited(HapticFeedback.mediumImpact());
+    HapticFeedback.mediumImpact();
   }
 }

@@ -239,7 +239,7 @@ class KpiEngine {
       ),
     ];
 
-    final fmt = (DateTime d) => '${d.day}/${d.month}';
+    String fmt(DateTime d) => '${d.day}/${d.month}';
     return KpiSnapshot(
       rows: rows,
       generatedAt: ref,

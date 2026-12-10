@@ -1,11 +1,10 @@
 import 'package:drift/drift.dart' as d;
 import 'package:intl/intl.dart';
-import '../utils/booking_payment_matcher.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
-import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
+import 'enhanced_booking_calculation_service.dart';
 
 /// نموذج تفصيلي لحسابات المدفوعات والأيام للنزيل الواحد
 class GuestPaymentCalculation {
@@ -119,30 +118,30 @@ class GuestPaymentCalculationService {
               ..where((r) => r.deletedAt.isNull()))
             .getSingleOrNull();
 
-    // جلب المدفوعات الفعلية للحجز (استبعاد الملغاة والمعلّقة وغير المتعلقة بالغرف)
-    final rawPayments =
+    final compactUuid = booking.localUuid.replaceAll('-', '');
+    final uuidVariants = <String>{
+      booking.localUuid,
+      if (compactUuid.isNotEmpty) compactUuid,
+    }.toList(growable: false);
+
+    // جلب المدفوعات الفعلية للحجز (استبعاد الملغاة والمعلّقة فقط)
+    final payments =
         await (db.select(db.payments)
-              // الربط بـ UUID الثابت + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
+              // الربط بـ UUID الثابت (مع صيغتيه) + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
               ..where(
                 (p) =>
                     p.bookingLocalId.equals(booking.id) |
-                    p.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    ),
+                    p.bookingUuidCache.isIn(uuidVariants),
               )
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
               ..where((p) => p.isPendingBalance.equals(false))
+              // الرصيد الفعلي: كل الدفعات المرتبطة بالحجز تُحتسب (deposit/
+              // service/other أموال حقيقية) — الفلترة على الحالة لا النوع.
               ..orderBy([(p) => d.OrderingTerm(expression: p.paymentDate)]))
             .get();
-    final payments = rawPayments
-        .where((payment) => BookingPaymentMatcher.matches(payment, booking))
-        .toList();
 
-    // حساب الأيام المقضية بناءً على قاعدة الساعة 14:00 مع سقف زمن المغادرة
-    // الفعلي ومراعاة الحجوزات المغلقة (محاذاة refactor): حجز مغلق بلا
-    // مغادرة فعلية مسجلة يتوقف تراكم لياليه عند المغادرة المخططة — لا
-    // يستمر إلى «الآن» إلى ما لا نهاية.
+    // حساب الأيام المقضية بناءً على قاعدة الساعة 14:00 مع سقف زمن المغادرة الفعلي ومراعاة الحجوزات المغلقة
     final checkin = DateTime.tryParse(booking.checkinDate) ?? moment;
     final actualCheckout =
         booking.actualCheckout != null && booking.actualCheckout!.isNotEmpty
@@ -159,6 +158,7 @@ class GuestPaymentCalculationService {
     } else {
       effectiveStayEnd = moment;
     }
+
     final actualDaysSpent = Time.nightsWithCutoff(
       checkin,
       checkout: effectiveStayEnd,
@@ -176,9 +176,8 @@ class GuestPaymentCalculationService {
     // حساب سعر الليلة الواحدة بناءً على السعر المخزن في الغرفة
     final nightlyRate = room?.price ?? 0;
 
-    // ✅ (محاذاة refactor) استخدم نفس محرك التسعير المعتمد في شاشة
-    // المدفوعات والتقارير؛ فهو يطبق تعديلات الأسعار والخصومات القديمة
-    // والخصم الإجمالي مرة واحدة.
+    // استخدم نفس محرك التسعير المعتمد في شاشة المدفوعات والتقارير؛
+    // فهو يطبق تعديلات الأسعار والخصومات القديمة والخصم الإجمالي مرة واحدة.
     final enhanced = EnhancedBookingCalculationService(db);
     final financials = await enhanced.calculateFinancials(booking, now: moment);
     final totalPlannedDays = financials.totalNights > 0
@@ -188,18 +187,15 @@ class GuestPaymentCalculationService {
               : actualDaysSpent);
     final totalPlannedCost = financials.totalDue.toDouble();
 
-    // ✅ (محاذاة refactor) تكلفة الليالي المستهلكة: الأولوية لسجلات الليالي
-    // الفعلية التي تحمل finalRate (وتتضمن الخصومات/الزيادات لكل ليلة).
-    // لا نستخدم سعر الغرفة الحالي لإعادة تسعير ليالٍ تاريخية إذا كانت
-    // السجلات متوفرة.
+    // تكلفة الليالي المستهلكة: الأفضلية لسجلات الليالي الفعلية التي تحمل
+    // finalRate (وتتضمن الخصومات/الزيادات لكل ليلة). لا نستخدم سعر الغرفة
+    // الحالي لإعادة تسعير ليالٍ تاريخية إذا كانت السجلات متوفرة.
     final storedNights =
         await (db.select(db.bookingNights)
               ..where(
                 (n) =>
                     n.bookingLocalId.equals(booking.id) |
-                    n.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    ),
+                    n.bookingUuidCache.isIn(uuidVariants),
               )
               ..where((n) => n.deletedAt.isNull())
               ..orderBy([(n) => d.OrderingTerm.asc(n.hotelDayKey)]))

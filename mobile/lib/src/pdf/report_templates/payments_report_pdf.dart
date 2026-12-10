@@ -98,10 +98,7 @@ class PaymentsReportPdf {
             : null,
         buildContent: (fonts) => [
           pw.SizedBox(height: 8),
-          pw.Text(
-            'تفاصيل المدفوعات',
-            style: PdfTextStyles.sectionTitle(fonts),
-          ),
+          pw.Text('تفاصيل المدفوعات', style: PdfTextStyles.sectionTitle(fonts)),
           pw.SizedBox(height: 6),
           ...EnhancedPdfUtils.buildChunkedTable(
             headers: _headers,

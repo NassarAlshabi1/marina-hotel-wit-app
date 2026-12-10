@@ -400,7 +400,7 @@ class _WeekCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final statusColor = _colorOf(week.status);
-    final fmt = (DateTime d) => '${d.day}/${d.month}';
+    String fmt(DateTime d) => '${d.day}/${d.month}';
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Theme(

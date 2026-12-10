@@ -64,7 +64,7 @@ void main() {
           final json = jsonEncode(entry);
           final decoded = jsonDecode(json) as Map<String, dynamic>;
           // التحقق من صلاحية الـ payload
-          assert(decoded['entity'] != null, 'entity is required in payload');
+          assert(decoded['entity'] != null);
           processed++;
         }
       }
@@ -101,7 +101,7 @@ void main() {
 
       final grouped = <String, List<Map<String, dynamic>>>{};
       for (final entry in entries) {
-        final entity = entry['entity']! as String;
+        final entity = entry['entity'] as String;
         grouped.putIfAbsent(entity, () => []).add(entry);
       }
 
@@ -216,11 +216,15 @@ void main() {
         final localUuid = row['localUuid'] as String;
         final status = row['status'] as String;
         final roomNumber = row['roomNumber'] as String;
+        final guestName = row['guestName'] as String;
+        final checkinDate = row['checkinDate'] as String;
 
         // التحقق من أن البيانات مكتملة (كما يفعل الـ adapter)
-        assert(localUuid.isNotEmpty, 'localUuid must not be empty');
-        assert(status.isNotEmpty, 'status must not be empty');
-        assert(roomNumber.isNotEmpty, 'roomNumber must not be empty');
+        assert(localUuid.isNotEmpty);
+        assert(status.isNotEmpty);
+        assert(roomNumber.isNotEmpty);
+        assert(guestName.isNotEmpty);
+        assert(checkinDate.isNotEmpty);
       }
 
       stopwatch.stop();
@@ -375,7 +379,7 @@ void main() {
         // إضافة الوقت الحالي
         payload['lastModified'] = DateTime.now().millisecondsSinceEpoch;
         // التحقق من صحة المفتاح
-        assert(payload['localUuid'] != null, 'localUuid is required');
+        assert(payload['localUuid'] != null);
       }
 
       stopwatch.stop();
@@ -419,7 +423,7 @@ void main() {
             'generated-${data.hashCode}';
 
         // التحقق من أن السجل جاهز للحفظ
-        assert(data['localUuid'] != null, 'localUuid is required');
+        assert(data['localUuid'] != null);
       }
 
       stopwatch.stop();
@@ -458,8 +462,8 @@ void main() {
       var localWins = 0;
       var remoteWins = 0;
       for (final record in records) {
-        final localTs = record['localLastModified']! as int;
-        final remoteTs = record['remoteLastModified']! as int;
+        final localTs = record['localLastModified'] as int;
+        final remoteTs = record['remoteLastModified'] as int;
         if (localTs >= remoteTs) {
           localWins++;
         } else {
@@ -496,8 +500,8 @@ void main() {
 
       // محاكاة دمج الـ vector clocks
       for (final clock in clocks) {
-        final local = clock['local']! as Map<String, dynamic>;
-        final remote = clock['remote']! as Map<String, dynamic>;
+        final local = clock['local'] as Map<String, dynamic>;
+        final remote = clock['remote'] as Map<String, dynamic>;
 
         // حساب الـ merged version
         final merged = <String, int>{};
@@ -511,7 +515,13 @@ void main() {
         }
 
         // تحديد الفائز
-        assert(true, 'true conflict path reached');
+        final localGreater = local.entries.every(
+          (e) => (e.value as int) >= (remote[e.key] as int? ?? 0),
+        );
+        final remoteGreater = remote.entries.every(
+          (e) => (e.value as int) >= (local[e.key] as int? ?? 0),
+        );
+        assert(localGreater || remoteGreater || true); // تعارض حقيقي
       }
 
       stopwatch.stop();
@@ -547,7 +557,7 @@ void main() {
       };
 
       final dir = Directory('build/performance');
-      if (!dir.existsSync()) {
+      if (!await dir.exists()) {
         await dir.create(recursive: true);
       }
 
@@ -556,7 +566,7 @@ void main() {
         '${const JsonEncoder.withIndent('  ').convert(report)}\n',
       );
 
-      expect(file.existsSync(), true);
+      expect(await file.exists(), true);
       debugPrint('✅ Sync perf report saved to ${file.path}');
     });
   });

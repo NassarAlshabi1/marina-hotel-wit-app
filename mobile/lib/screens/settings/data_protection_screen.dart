@@ -1,18 +1,18 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/appwrite_providers.dart' as ap;
+import '../../providers/auto_backup_provider.dart';
 import '../../providers/backup_provider.dart';
+import '../../providers/smart_sync_provider.dart';
 import '../../services/alarm_backup.dart';
+import '../../services/smart_sync_manager.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/performance_monitor.dart';
-import 'sync/unified_sync_settings_screen.dart';
+import 'appwrite_settings_screen.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
-/// ✅ (2026-09-17) Cloudflare + نسخ محلي فقط: أُزيلت أقسام Google Drive
-/// (المزامنة الذكية/تفعيل Drive/الرفع إلى Drive/تعطيل Drive عند التشغيل)
-/// وأُعيد بناء قسم النسخ الاحتياطي على مزود النسخ المحلي الحقيقي بعد
-/// حذف AutoBackupManager (كان قلب نظام Drive) بطلب المستخدم.
 class DataProtectionScreen extends ConsumerStatefulWidget {
   const DataProtectionScreen({super.key});
 
@@ -22,62 +22,113 @@ class DataProtectionScreen extends ConsumerStatefulWidget {
 }
 
 class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
+  late TextEditingController _maxBackupsController;
+  late TextEditingController _retentionDaysController;
   bool _backupBusy = false;
+  bool _syncBusy = false;
   bool _appwriteBusy = false;
   bool _scheduledEnabled = false;
-  bool _localAutoBackupEnabled = false;
+  bool _googleDriveSyncEnabled = false;
+  bool _googleDriveSyncDisableOnStart = false;
+  bool _googleDrivePushEnabled = false;
   TimeOfDay _scheduledTime = const TimeOfDay(hour: 21, minute: 0);
+  final List<int> _intervalOptions = [1, 2, 5, 10, 15, 30, 60];
+  final Map<ConflictResolution, String> _conflictDescriptions = {
+    ConflictResolution.newerWins: 'الأحدث يفوز (موصى به)',
+    ConflictResolution.manualResolve: 'حل يدوي عند الكشف عن تضارب',
+    ConflictResolution.devicePriority: 'أولوية للجهاز الحالي',
+  };
 
   @override
   void initState() {
     super.initState();
-    unawaited(_loadBackupForm());
+    _maxBackupsController = TextEditingController();
+    _retentionDaysController = TextEditingController();
+    _loadBackupForm();
+  }
+
+  @override
+  void dispose() {
+    _maxBackupsController.dispose();
+    _retentionDaysController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadBackupForm() async {
+    final manager = ref.read(autoBackupManagerProvider);
+    final maxBackups = await manager.getMaxBackupCount();
+    final retentionDays = await manager.getRetentionDays();
     final prefs = await SharedPreferences.getInstance();
     final timeString = prefs.getString('auto_backup_time') ?? '21:0';
     final parts = timeString.split(':');
     final scheduled = prefs.getBool('scheduled_backup_enabled') ?? false;
-    final localAuto = prefs.getBool('auto_local_backup_enabled') ?? true;
+    final googleDriveSyncEnabled =
+        prefs.getBool('google_drive_sync_enabled') ?? false;
+    final googleDriveSyncDisableOnStart =
+        prefs.getBool('google_drive_sync_disable_on_start') ?? false;
+    final googleDrivePushEnabled =
+        prefs.getBool('gd_unified_push_enabled') ?? false;
     if (!mounted) {
       return;
     }
     setState(() {
+      _maxBackupsController.text = maxBackups.toString();
+      _retentionDaysController.text = retentionDays.toString();
       _scheduledTime = TimeOfDay(
-        hour: int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 21,
-        minute: int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0,
+        hour: int.tryParse(parts[0]) ?? 0,
+        minute: int.tryParse(parts[1]) ?? 0,
       );
       _scheduledEnabled = scheduled;
-      _localAutoBackupEnabled = localAuto;
+      _googleDriveSyncEnabled = googleDriveSyncEnabled;
+      _googleDriveSyncDisableOnStart = googleDriveSyncDisableOnStart;
+      _googleDrivePushEnabled = googleDrivePushEnabled;
     });
   }
 
-  Future<void> _toggleLocalAutoBackup(bool enabled) async {
+  Future<void> _saveBackupSettings() async {
     setState(() => _backupBusy = true);
     try {
-      await ref
-          .read(backupStatusProvider.notifier)
-          .updateAutoBackupSettings(
-            ref
-                .read(backupStatusProvider)
-                .autoSettings
-                .copyWith(
-                  isEnabled: enabled,
-                  enableLocalBackup: enabled,
-                  time: '${_scheduledTime.hour}:${_scheduledTime.minute}',
-                ),
-          );
+      final manager = ref.read(autoBackupManagerProvider);
+      final maxBackups = int.tryParse(_maxBackupsController.text) ?? 25;
+      final retentionDays = int.tryParse(_retentionDaysController.text) ?? 45;
+      await manager.setMaxBackupCount(maxBackups);
+      await manager.setRetentionDays(retentionDays);
       if (!mounted) {
         return;
       }
-      setState(() => _localAutoBackupEnabled = enabled);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم حفظ إعدادات النسخ الاحتياطي')),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('فشل حفظ الإعدادات: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _backupBusy = false);
+      }
+    }
+  }
+
+  Future<void> _toggleAutoBackup(bool enabled) async {
+    setState(() => _backupBusy = true);
+    try {
+      final manager = ref.read(autoBackupManagerProvider);
+      await manager.setEnabled(enabled);
+      ref.invalidate(autoBackupStatusProvider);
+      if (!mounted) {
+        return;
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            enabled
-                ? 'تم تفعيل النسخ المحلي التلقائي'
-                : 'تم إيقاف النسخ المحلي التلقائي',
+            enabled ? 'تم تفعيل النسخ التلقائي' : 'تم إيقاف النسخ التلقائي',
           ),
         ),
       );
@@ -101,7 +152,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
   Future<void> _cleanupBackups() async {
     setState(() => _backupBusy = true);
     try {
-      await ref.read(backupStatusProvider.notifier).cleanOldLocalBackups();
+      await ref.read(autoBackupManagerProvider).cleanupNow();
       if (!mounted) {
         return;
       }
@@ -192,11 +243,243 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     }
   }
 
+  Future<void> _toggleGoogleDriveSyncEnabled(bool enabled) async {
+    setState(() => _syncBusy = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('google_drive_sync_enabled', enabled);
+      // منسق Google Drive مزوفوض — المزامنة عبر Appwrite فقط
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _googleDriveSyncEnabled = enabled;
+        if (!enabled) {
+          _googleDrivePushEnabled = false;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled
+                ? 'تم تفعيل مزامنة Google Drive'
+                : 'تم إيقاف مزامنة Google Drive',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('خطأ في تغيير حالة مزامنة Google Drive: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _toggleGoogleDriveSyncDisableOnStart(bool enabled) async {
+    setState(() => _syncBusy = true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('google_drive_sync_disable_on_start', enabled);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _googleDriveSyncDisableOnStart = enabled);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled
+                ? 'سيتم تعطيل مزامنة Google Drive عند بدء التشغيل'
+                : 'تم إيقاف التعطيل التلقائي عند بدء التشغيل',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('خطأ في تغيير إعداد بدء التشغيل: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _toggleGoogleDrivePushEnabled(bool enabled) async {
+    if (!_googleDriveSyncEnabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('فعّل مزامنة Google Drive أولاً'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    setState(() => _syncBusy = true);
+    try {
+      // منسق Google Drive مزوفوض — المزامنة عبر Appwrite فقط
+      dlog(() => '🔧 Google Drive push معطّل (النسخ الاحتياطي فقط)');
+      if (!mounted) {
+        return;
+      }
+      setState(() => _googleDrivePushEnabled = enabled);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled ? 'تم تفعيل الرفع إلى Google Drive' : 'تم إيقاف الرفع',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('خطأ في تغيير إعداد الرفع: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _toggleSmartSync(bool enabled) async {
+    setState(() => _syncBusy = true);
+    try {
+      await ref.read(smartSyncManagerProvider).setEnabled(enabled);
+      ref.invalidate(smartSyncStatusProvider);
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(enabled ? 'تم تفعيل المزامنة' : 'تم إيقاف المزامنة'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('خطأ في تغيير حالة المزامنة: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _changeSyncInterval(int minutes) async {
+    setState(() => _syncBusy = true);
+    try {
+      await ref.read(smartSyncManagerProvider).setSyncInterval(minutes);
+      ref.invalidate(smartSyncStatusProvider);
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تم ضبط الفحص على كل $minutes دقيقة')),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر تعديل الفترة: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _changeConflictResolution(ConflictResolution strategy) async {
+    setState(() => _syncBusy = true);
+    try {
+      await ref.read(smartSyncManagerProvider).setConflictResolution(strategy);
+      ref.invalidate(smartSyncStatusProvider);
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم تحديث استراتيجية حل التضارب')),
+      );
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تعذر تحديث الاستراتيجية: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
+  Future<void> _manualSync() async {
+    setState(() => _syncBusy = true);
+    try {
+      await ref.read(smartSyncManagerProvider).forceSyncNow();
+      ref.invalidate(smartSyncStatusProvider);
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
+    } catch (e) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('فشلت المزامنة اليدوية: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _syncBusy = false);
+      }
+    }
+  }
+
   Future<void> _runComprehensiveBackup() async {
     setState(() => _backupBusy = true);
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(backupStatusProvider.notifier).createComprehensiveBackup();
+      ref.invalidate(autoBackupStatusProvider);
       if (!mounted) {
         return;
       }
@@ -235,8 +518,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
       final pushed = result.recordsPushed;
       final pulled = result.recordsPulled;
       final label = triggeredByBackup
-          ? 'تمت مزامنة Cloudflare بعد النسخة الاحتياطية'
-          : 'تمت مزامنة Cloudflare بنجاح';
+          ? 'تمت مزامنة Appwrite بعد النسخة الاحتياطية'
+          : 'تمت مزامنة Appwrite بنجاح';
       messenger.showSnackBar(
         SnackBar(content: Text('$label (رفع $pushed / استقبل $pulled)')),
       );
@@ -247,7 +530,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
       }
       messenger.showSnackBar(
         SnackBar(
-          content: Text('فشلت مزامنة Cloudflare: $e'),
+          content: Text('فشلت مزامنة Appwrite: $e'),
           backgroundColor: Colors.red,
         ),
       );
@@ -264,6 +547,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final autoBackupStatus = ref.watch(autoBackupStatusProvider);
+    final syncStatus = ref.watch(smartSyncStatusProvider);
     final backupState = ref.watch(backupStatusProvider);
     final appwriteConnection = ref.watch(ap.connectionStatusProvider);
     final appwriteStats = ref.watch(ap.syncStatsProvider);
@@ -277,21 +562,24 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildSummaryRow(
+                autoBackupStatus,
+                syncStatus,
                 backupState,
                 appwriteConnection,
                 appwriteStats,
               ),
               const SizedBox(height: 24),
-              _buildSectionTitle(
-                'مزامنة Cloudflare السحابية',
-                Icons.cloud_sync,
-              ),
+              _buildSectionTitle('مزامنة Appwrite السحابية', Icons.cloud_sync),
               const SizedBox(height: 12),
               _buildAppwriteSection(appwriteConnection, appwriteStats),
               const SizedBox(height: 32),
-              _buildSectionTitle('النسخ الاحتياطي المحلي', Icons.backup),
+              _buildSectionTitle('المزامنة الذكية', Icons.sync_alt),
               const SizedBox(height: 12),
-              _buildBackupSection(backupState),
+              _buildSyncSection(syncStatus),
+              const SizedBox(height: 32),
+              _buildSectionTitle('النسخ الاحتياطي الذكي', Icons.backup),
+              const SizedBox(height: 12),
+              _buildBackupSection(autoBackupStatus, backupState),
             ],
           ),
         ),
@@ -300,6 +588,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
   }
 
   Widget _buildSummaryRow(
+    AsyncValue<Map<String, dynamic>> autoBackupStatus,
+    AsyncValue<Map<String, dynamic>> syncStatus,
     BackupState backupState,
     ap.ConnectionState appwriteConnection,
     AsyncValue<Map<String, dynamic>> appwriteStats,
@@ -321,14 +611,29 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
           children: [
             SizedBox(
               width: cardWidth,
-              child: _buildAppwriteSummaryTile(
-                appwriteConnection,
-                appwriteStats,
+              child: _buildAsyncSummaryTile(
+                title: 'المزامنة بين الأجهزة',
+                color: Colors.teal,
+                status: syncStatus,
+                primaryTimeKey: 'last_sync_check',
               ),
             ),
             SizedBox(
               width: cardWidth,
-              child: _buildLocalBackupSummaryTile(backupState),
+              child: _buildAsyncSummaryTile(
+                title: 'النسخ الاحتياطي',
+                color: Colors.indigo,
+                status: autoBackupStatus,
+                primaryTimeKey: 'last_auto_backup',
+                overrideSubtitle: backupState.lastBackupTime?.toIso8601String(),
+              ),
+            ),
+            SizedBox(
+              width: cardWidth,
+              child: _buildAppwriteSummaryTile(
+                appwriteConnection,
+                appwriteStats,
+              ),
             ),
           ],
         );
@@ -336,44 +641,61 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     );
   }
 
-  Widget _buildLocalBackupSummaryTile(BackupState state) {
-    final active = state.autoSettings.isEnabled;
-    final last = state.lastLocalBackupTime;
-    final subtitle = last == null ? null : _formatDateTime(last);
-    return Card(
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'النسخ الاحتياطي المحلي',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Colors.indigo,
-              ),
+  Widget _buildAsyncSummaryTile({
+    required String title,
+    required AsyncValue<Map<String, dynamic>> status,
+    required Color color,
+    String? primaryTimeKey,
+    String? secondaryTimeKey,
+    String? overrideSubtitle,
+  }) {
+    return status.when(
+      loading: () => _buildSummarySkeleton(title),
+      error: (error, stack) => _buildSummaryError(title),
+      data: (data) {
+        final active = (data['enabled'] as bool?) ?? false;
+        String? iso = overrideSubtitle;
+        if (iso == null && primaryTimeKey != null) {
+          final raw = data[primaryTimeKey];
+          if (raw is String) {
+            iso = raw;
+          }
+        }
+        if (iso == null && secondaryTimeKey != null) {
+          final raw = data[secondaryTimeKey];
+          if (raw is String) {
+            iso = raw;
+          }
+        }
+        final subtitle = _formatOptionalDate(iso);
+        return Card(
+          elevation: 2,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  active ? 'مفعل' : 'معطل',
+                  style: TextStyle(color: active ? Colors.green : Colors.red),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              active ? 'مفعل' : 'معطل',
-              style: TextStyle(color: active ? Colors.green : Colors.red),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                'آخر نسخة: $subtitle',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ],
-            const SizedBox(height: 4),
-            Text(
-              '${state.localBackups.length} نسخة محفوظة',
-              style: const TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -382,8 +704,8 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     AsyncValue<Map<String, dynamic>> statsAsync,
   ) {
     return statsAsync.when(
-      loading: () => _buildSummarySkeleton('Cloudflare'),
-      error: (error, stack) => _buildSummaryError('Cloudflare'),
+      loading: () => _buildSummarySkeleton('Appwrite'),
+      error: (error, stack) => _buildSummaryError('Appwrite'),
       data: (stats) {
         final subtitle = _formatOptionalDate(stats['lastSyncTime'] as String?);
         final successRate = stats['successRate'];
@@ -398,7 +720,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Cloudflare',
+                  'Appwrite',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     color: Colors.blueGrey,
@@ -495,7 +817,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
               statsAsync.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, stack) => const Text(
-                  'تعذر تحميل إحصائيات Cloudflare',
+                  'تعذر تحميل إحصائيات Appwrite',
                   style: TextStyle(color: Colors.red),
                 ),
                 data: (stats) {
@@ -543,7 +865,7 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
                       )
                     : const Icon(Icons.cloud_sync),
                 label: Text(
-                  _appwriteBusy ? 'جارٍ المزامنة...' : 'مزامنة Cloudflare الآن',
+                  _appwriteBusy ? 'جارٍ المزامنة...' : 'مزامنة Appwrite الآن',
                 ),
               ),
             ),
@@ -573,17 +895,15 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
           alignment: Alignment.centerRight,
           child: TextButton.icon(
             onPressed: () {
-              unawaited(
-                Navigator.push<void>(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (context) => const UnifiedSyncSettingsScreen(),
-                  ),
+              Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const AppwriteSettingsScreen(),
                 ),
               );
             },
             icon: const Icon(Icons.settings),
-            label: const Text('إعدادات المزامنة المتقدمة'),
+            label: const Text('إعدادات Appwrite المتقدمة'),
           ),
         ),
       ],
@@ -603,7 +923,240 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     );
   }
 
-  Widget _buildBackupSection(BackupState backupState) {
+  Widget _buildSyncSection(AsyncValue<Map<String, dynamic>> statusAsync) {
+    return statusAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => _buildErrorCard('تعذر تحميل إعدادات المزامنة'),
+      data: _buildSyncContent,
+    );
+  }
+
+  Widget _buildSyncContent(Map<String, dynamic> status) {
+    final isEnabled = status['enabled'] as bool;
+    final monitoringActive = status['monitoring_active'] as bool;
+    final isSyncing = status['is_syncing'] as bool;
+    final isSignedIn = status['signed_in'] as bool;
+    final lastSync = status['last_sync_check'] as String?;
+    final deviceId = status['device_id'] as String?;
+    final syncInterval = status['sync_interval_minutes'] as int;
+    final conflictKey = status['conflict_resolution'] as String;
+    final resolution = ConflictResolution.values.firstWhere(
+      (e) => e.name == conflictKey,
+      orElse: () => ConflictResolution.newerWins,
+    );
+    return Column(
+      children: [
+        _buildCard(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildStatusRow(
+                'الحالة',
+                isEnabled
+                    ? (monitoringActive ? 'مفعلة ونشطة' : 'مفعلة لكن متوقفة')
+                    : 'معطلة',
+              ),
+              _buildStatusRow(
+                'تسجيل الدخول',
+                isSignedIn ? 'متصل بـ Google Drive' : 'غير متصل',
+              ),
+              if (isSyncing) _buildStatusRow('النشاط الحالي', 'جارٍ المزامنة'),
+              if (lastSync != null)
+                _buildStatusRow(
+                  'آخر فحص',
+                  _formatDateTime(DateTime.parse(lastSync)),
+                ),
+              if (deviceId != null)
+                _buildStatusRow(
+                  'معرف الجهاز',
+                  '${deviceId.substring(0, 8)}...',
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildCard(
+          SwitchListTile(
+            title: const Text('تفعيل مزامنة Google Drive'),
+            subtitle: Text(
+              _googleDriveSyncEnabled
+                  ? 'مفعلة - المزامنة تعمل عند الحاجة'
+                  : 'معطلة - لن يتم أي رفع أو سحب',
+            ),
+            value: _googleDriveSyncEnabled,
+            onChanged: _syncBusy ? null : _toggleGoogleDriveSyncEnabled,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildCard(
+          SwitchListTile(
+            title: const Text('تفعيل الرفع إلى Google Drive'),
+            subtitle: Text(
+              _googleDrivePushEnabled
+                  ? 'سيرفع التغييرات والنسخ عند الحاجة'
+                  : 'الرفع معطل بشكل كامل',
+            ),
+            value: _googleDrivePushEnabled,
+            onChanged: (!_googleDriveSyncEnabled || _syncBusy)
+                ? null
+                : _toggleGoogleDrivePushEnabled,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildCard(
+          SwitchListTile(
+            title: const Text('تعطيل مزامنة Google Drive عند بدء التشغيل'),
+            subtitle: Text(
+              _googleDriveSyncDisableOnStart
+                  ? 'ستتعطل تلقائياً عند فتح التطبيق'
+                  : 'لن يتم التعطيل تلقائياً',
+            ),
+            value: _googleDriveSyncDisableOnStart,
+            onChanged: _syncBusy ? null : _toggleGoogleDriveSyncDisableOnStart,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildCard(
+          Column(
+            children: [
+              SwitchListTile(
+                title: const Text('تفعيل المزامنة التلقائية بين الأجهزة'),
+                subtitle: Text(
+                  isEnabled
+                      ? 'التحقق جارٍ بشكل دوري'
+                      : 'لن يتم فحص النسخ الجديدة',
+                ),
+                value: isEnabled,
+                onChanged: isSignedIn && !_syncBusy ? _toggleSmartSync : null,
+              ),
+              if (!isSignedIn)
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    'يتطلب تسجيل الدخول في Google Drive',
+                    style: TextStyle(color: Colors.orange, fontSize: 12),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (isEnabled) ...[
+          const SizedBox(height: 12),
+          _buildCard(
+            DropdownButtonFormField<int>(
+              initialValue: _intervalOptions.contains(syncInterval)
+                  ? syncInterval
+                  : _intervalOptions.first,
+              decoration: const InputDecoration(
+                labelText: 'فترة الفحص بالدقائق',
+                prefixIcon: Icon(Icons.timer),
+              ),
+              items: _intervalOptions
+                  .map(
+                    (minutes) => DropdownMenuItem(
+                      value: minutes,
+                      child: Text(_intervalLabel(minutes)),
+                    ),
+                  )
+                  .toList(),
+              onChanged: _syncBusy
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        _changeSyncInterval(value);
+                      }
+                    },
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildCard(
+            Column(
+              children: [
+                DropdownButtonFormField<ConflictResolution>(
+                  initialValue: resolution,
+                  decoration: const InputDecoration(
+                    labelText: 'استراتيجية حل التضارب',
+                    prefixIcon: Icon(Icons.merge_type),
+                  ),
+                  items: _conflictDescriptions.entries
+                      .map(
+                        (entry) => DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: _syncBusy
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            _changeConflictResolution(value);
+                          }
+                        },
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _conflictDescriptions[resolution] ?? '',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _syncBusy || !isSignedIn ? null : _manualSync,
+                icon: _syncBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.sync),
+                label: const Text('مزامنة الآن'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBackupSection(
+    AsyncValue<Map<String, dynamic>> statusAsync,
+    BackupState backupState,
+  ) {
+    return statusAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) =>
+          _buildErrorCard('تعذر تحميل إعدادات النسخ الاحتياطي'),
+      data: (status) => _buildBackupContent(status, backupState),
+    );
+  }
+
+  Widget _buildBackupContent(
+    Map<String, dynamic> status,
+    BackupState backupState,
+  ) {
+    final isEnabled = status['enabled'] as bool;
+    final isBackingUp = status['is_backing_up'] as bool;
+    final isSignedIn = status['signed_in'] as bool;
+    final pendingChanges = status['pending_changes'] as int;
+    final lastBackup = status['last_auto_backup'] as String?;
+    final maxBackups = status['max_backups'] as int;
+    final retentionDays = status['retention_days'] as int;
+    if (_maxBackupsController.text.isEmpty) {
+      _maxBackupsController.text = maxBackups.toString();
+    }
+    if (_retentionDaysController.text.isEmpty) {
+      _retentionDaysController.text = retentionDays.toString();
+    }
     final statusMessage = backupState.message;
     final double? progress = backupState.progress?.clamp(0.0, 1.0);
     final bool isErrorMessage = backupState.status == BackupStatus.error;
@@ -648,23 +1201,19 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _buildStatusRow('الحالة', isEnabled ? 'مفعلة' : 'معطلة'),
               _buildStatusRow(
-                'الحالة',
-                _localAutoBackupEnabled ? 'مفعلة' : 'معطلة',
+                'تسجيل الدخول',
+                isSignedIn ? 'متصل بـ Google Drive' : 'غير متصل',
               ),
-              _buildStatusRow(
-                'أذونات التخزين',
-                backupState.hasStoragePermission ? 'ممنوحة' : 'غير ممنوحة',
-              ),
-              if (backupState.databaseSizeBytes != null)
+              if (isBackingUp)
+                _buildStatusRow('النشاط الحالي', 'جارٍ إنشاء نسخة'),
+              if (pendingChanges > 0)
+                _buildStatusRow('تغييرات معلقة', pendingChanges.toString()),
+              if (lastBackup != null)
                 _buildStatusRow(
-                  'حجم قاعدة البيانات',
-                  '${(backupState.databaseSizeBytes! / 1024).toStringAsFixed(0)} KB',
-                ),
-              if (backupState.localBackups.isNotEmpty)
-                _buildStatusRow(
-                  'النسخ المحفوظة',
-                  '${backupState.localBackups.length} نسخة',
+                  'آخر نسخة تلقائية',
+                  _formatDateTime(DateTime.parse(lastBackup)),
                 ),
               if (lastLocalBackup != null)
                 _buildStatusRow(
@@ -679,14 +1228,40 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
           SwitchListTile(
             title: const Text('تفعيل النسخ الاحتياطي التلقائي بعد التغييرات'),
             subtitle: Text(
-              _localAutoBackupEnabled
-                  ? 'سيتم إنشاء نسخة محلية بعد كل تعديل'
+              isEnabled
+                  ? 'سيتم إنشاء نسخة بعد كل تعديل'
                   : 'لن يتم إنشاء نسخ تلقائية',
             ),
-            value: _localAutoBackupEnabled,
-            onChanged: !_backupBusy && backupState.hasStoragePermission
-                ? _toggleLocalAutoBackup
-                : null,
+            value: isEnabled,
+            onChanged: !_backupBusy ? _toggleAutoBackup : null,
+          ),
+        ),
+        const SizedBox(height: 12),
+        _buildCard(
+          Column(
+            children: [
+              TextFormField(
+                controller: _maxBackupsController,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [englishIntegerInputFormatter],
+                decoration: const InputDecoration(
+                  labelText: 'عدد النسخ القصوى',
+                  suffixIcon: Icon(Icons.numbers),
+                ),
+                enabled: !_backupBusy,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _retentionDaysController,
+                keyboardType: TextInputType.number,
+                inputFormatters: const [englishIntegerInputFormatter],
+                decoration: const InputDecoration(
+                  labelText: 'فترة الاحتفاظ بالأيام',
+                  suffixIcon: Icon(Icons.calendar_today),
+                ),
+                enabled: !_backupBusy,
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -715,13 +1290,30 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _backupBusy ? null : _cleanupBackups,
-            icon: const Icon(Icons.cleaning_services),
-            label: const Text('تنظيف النسخ القديمة'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: ElevatedButton.icon(
+                onPressed: _backupBusy ? null : _saveBackupSettings,
+                icon: _backupBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.save),
+                label: const Text('حفظ الإعدادات'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _backupBusy || !isSignedIn ? null : _cleanupBackups,
+                icon: const Icon(Icons.cleaning_services),
+                label: const Text('تنظيف النسخ القديمة'),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         SizedBox(
@@ -738,10 +1330,18 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
             label: Text(
               _backupBusy
                   ? 'جارٍ تجهيز النسخة...'
-                  : 'نسخة شاملة + مزامنة Cloudflare',
+                  : 'نسخة شاملة + مزامنة Appwrite',
             ),
           ),
         ),
+        if (!isSignedIn)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'يتطلب تسجيل الدخول في Google Drive لتنفيذ الإجراءات',
+              style: TextStyle(color: Colors.orange, fontSize: 12),
+            ),
+          ),
       ],
     );
   }
@@ -767,6 +1367,22 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     );
   }
 
+  Widget _buildErrorCard(String message) {
+    return Card(
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            const Icon(Icons.error, color: Colors.red, size: 32),
+            const SizedBox(height: 8),
+            Text(message, style: const TextStyle(color: Colors.red)),
+          ],
+        ),
+      ),
+    );
+  }
+
   String? _formatOptionalDate(String? iso) {
     if (iso == null) {
       return null;
@@ -782,5 +1398,13 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
     return '${dt.day}/${dt.month}/${dt.year} $h:$m';
+  }
+
+  String _intervalLabel(int minutes) {
+    if (minutes < 60) {
+      return '$minutes دقيقة';
+    }
+    final hours = (minutes / 60).round();
+    return '$hours ساعة';
   }
 }

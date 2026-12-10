@@ -1,3 +1,4 @@
+// ignore_for_file: use_build_context_synchronously
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide Column;
@@ -11,12 +12,11 @@ import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
 import '../../services/local_db.dart' hide GuestInfo;
 import '../../services/repositories/payments_repository.dart';
-import '../../utils/booking_payment_matcher.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/status_utils.dart';
 import 'guest_info.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class GuestEditScreen extends ConsumerStatefulWidget {
   const GuestEditScreen({required this.guest, super.key});
@@ -387,21 +387,16 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       totalAdjustments += adjustments.length;
 
       // عد المدفوعات
-      final rawPayments =
+      final payments =
           await (db.select(db.payments)
                 // الربط بـ UUID الثابت + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
                 ..where(
                   (p) =>
                       p.bookingLocalId.equals(booking.id) |
-                      p.bookingUuidCache.isIn(
-                        BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                      ),
+                      p.bookingUuidCache.equals(booking.localUuid),
                 )
                 ..where((p) => p.deletedAt.isNull()))
               .get();
-      final payments = rawPayments
-          .where((payment) => BookingPaymentMatcher.matches(payment, booking))
-          .toList();
       totalPayments += payments.length;
 
       // مقارنة أسعار الغرف
@@ -429,8 +424,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         }
       }
     }
-
-    if (!mounted) return null;
 
     return showDialog<bool>(
       context: context,
@@ -788,28 +781,26 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
   }
 
   void _showDiscardDialog(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('تغييرات غير محفوظة'),
-            content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('إلغاء'),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  Navigator.of(context).pop();
-                },
-                child: const Text('مغادرة'),
-              ),
-            ],
-          ),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Text('تغييرات غير محفوظة'),
+          content: const Text('هل تريد المغادرة بدون حفظ التغييرات؟'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).pop();
+              },
+              child: const Text('مغادرة'),
+            ),
+          ],
         ),
       ),
     );
@@ -1006,7 +997,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         if (controller != null) {
                           await _pickDate(controller);
                         }
-                        if (!mounted) return;
                         setState(() {});
                       },
                     ),
@@ -1428,8 +1418,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     }
   }
 
-  /// تعديل تعديل سعري نشط: زيادة أو تخفيض. الزيادة التفاوضية (المتولدة
-  /// من شاشة الدفع) تظل محصورة في الحساب لكل ليلة ضمن السقف المعتمد.
   Future<void> _editPriceAdjustment(BookingPriceAdjustment adjustment) async {
     final isNegotiatedRateSurcharge =
         adjustment.reason ==
@@ -1459,7 +1447,9 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                 children: [
                   TextFormField(
                     controller: amountController,
-                    keyboardType: TextInputType.number,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: false,
+                    ),
                     decoration: const InputDecoration(
                       labelText: 'قيمة التعديل',
                     ),

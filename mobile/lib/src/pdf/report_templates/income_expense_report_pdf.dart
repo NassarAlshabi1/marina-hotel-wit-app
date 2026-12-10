@@ -498,10 +498,7 @@ class IncomeExpenseReportPdf {
         data: [
           ['إيرادات الغرف', EnhancedPdfUtils.formatNumber(roomRevenue)],
           ['إيرادات أخرى', EnhancedPdfUtils.formatNumber(otherRevenue)],
-          [
-            'إجمالي الإيرادات',
-            EnhancedPdfUtils.formatNumber(data.incomeTotal),
-          ],
+          ['إجمالي الإيرادات', EnhancedPdfUtils.formatNumber(data.incomeTotal)],
           [
             '(-) مصروفات تشغيلية',
             EnhancedPdfUtils.formatNumber(data.nonSalaryTotal),
@@ -900,9 +897,7 @@ class IncomeExpenseReportPdf {
             pw.TableRow(
               decoration: pw.BoxDecoration(color: headerColor),
               children: headers
-                  .map(
-                    (h) => _miniCell(h, fonts.bold, PdfColors.textWhite),
-                  )
+                  .map((h) => _miniCell(h, fonts.bold, PdfColors.textWhite))
                   .toList(),
             ),
             ...rows.asMap().entries.map((entry) {
@@ -910,9 +905,7 @@ class IncomeExpenseReportPdf {
               return pw.TableRow(
                 decoration: isEven
                     ? const pw.BoxDecoration(color: PdfColors.tableStripe)
-                    : const pw.BoxDecoration(
-                        color: PdfColors.cardBackground,
-                      ),
+                    : const pw.BoxDecoration(color: PdfColors.cardBackground),
                 children: entry.value
                     .map(
                       (cell) =>

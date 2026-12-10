@@ -305,10 +305,7 @@ class FinancialLinkRelinkService {
     for (final w in rows) {
       final eu = _canonicalUuidKey(w.expenseUuid);
       if (eu.isEmpty || w.deletedAt != null) continue;
-      claimOwnerByExpenseUuid.putIfAbsent(
-        eu,
-        () => _canonicalUuidKey(w.localUuid),
-      );
+      claimOwnerByExpenseUuid.putIfAbsent(eu, () => _canonicalUuidKey(w.localUuid));
     }
     for (final w in rows) {
       var changed = false;
@@ -331,13 +328,13 @@ class FinancialLinkRelinkService {
             (claimedByAnother == null ||
                 claimedByAnother == _canonicalUuidKey(w.localUuid));
         if (canClaim) {
-          await (db.update(
-            db.salaryWithdrawals,
-          )..where((t) => t.id.equals(w.id))).write(
-            SalaryWithdrawalsCompanion(
-              expenseUuid: d.Value(stampExpenseUuid),
-            ),
-          );
+          await (db.update(db.salaryWithdrawals)
+                ..where((t) => t.id.equals(w.id)))
+              .write(
+                SalaryWithdrawalsCompanion(
+                  expenseUuid: d.Value(stampExpenseUuid),
+                ),
+              );
           effectiveExpenseUuid = stampExpenseUuid;
           claimOwnerByExpenseUuid[stampKey] = _canonicalUuidKey(w.localUuid);
           report.withdrawalsExpenseUuidBackfilled++;
@@ -354,11 +351,9 @@ class FinancialLinkRelinkService {
         final derived =
             expenseToEmployeeUuid[_canonicalUuidKey(effectiveExpenseUuid)];
         if (derived != null) {
-          await (db.update(
-            db.salaryWithdrawals,
-          )..where((t) => t.id.equals(w.id))).write(
-            SalaryWithdrawalsCompanion(employeeUuid: d.Value(derived)),
-          );
+          await (db.update(db.salaryWithdrawals)
+                ..where((t) => t.id.equals(w.id)))
+              .write(SalaryWithdrawalsCompanion(employeeUuid: d.Value(derived)));
           effectiveEmployeeUuid = derived;
           report.withdrawalsEmployeeUuidBackfilled++;
           changed = true;
@@ -438,11 +433,10 @@ class FinancialLinkRelinkService {
           p.cycleUuid?.trim().isNotEmpty == true) {
         final derived = cycleToEmployeeUuid[_canonicalUuidKey(p.cycleUuid)];
         if (derived != null && derived.trim().isNotEmpty) {
-          await (db.update(
-            db.salaryPayments,
-          )..where((t) => t.id.equals(p.id))).write(
-            SalaryPaymentsCompanion(employeeUuid: d.Value(derived.trim())),
-          );
+          await (db.update(db.salaryPayments)..where((t) => t.id.equals(p.id)))
+              .write(
+                SalaryPaymentsCompanion(employeeUuid: d.Value(derived.trim())),
+              );
           effectiveEmployeeUuid = derived;
           report.paymentsEmployeeUuidBackfilled++;
         }

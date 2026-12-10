@@ -473,13 +473,13 @@ class EnhancedPdfUtils {
         borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
         border: pw.Border.all(color: PdfColors.border, width: 0.5),
       ),
-      // ✅ (2026-11-01، من فرع الأداء) إصلاح «Widget won't fit … height
-      // (Infinity)»: Row + crossAxisAlignment.stretch داخل MultiPage يفرض
-      // على الأبناء minHeight = maxHeight الوارد = ∞ (سلوك RenderFlex في
-      // حزمة pdf) — البطاقة كلها تصبح بارتفاع لا نهائي فيرتفع استثناء أثناء
-      // بناء المستند. البديل: جدول من صف واحد مع TableCellVerticalAlignment.full
-      // يمدّد الخليتين لارتفاع الصف بقيود محدودة — نفس الشكل البصري تماماً
-      // (شريط جانبي 4pt + المحتوى).
+      // ✅ (2026-11-01) إصلاح «Widget won't fit … height (Infinity)»:
+      // Row + crossAxisAlignment.stretch داخل MultiPage يفرض على الأبناء
+      // minHeight = maxHeight الوارد = ∞ (سلوك RenderFlex في حزمة pdf) —
+      // البطاقة كلها تصبح بارتفاع لا نهائي فيرتفع استثناء أثناء بناء
+      // المستند. البديل: جدول من صف واحد مع TableCellVerticalAlignment.full
+      // يمدّد الخليتين لارتفاع الصف بقيود محدودة — نفس الشكل البصري
+      // تماماً (شريط جانبي 4pt + المحتوى).
       child: pw.Table(
         columnWidths: const {
           0: pw.FixedColumnWidth(4),

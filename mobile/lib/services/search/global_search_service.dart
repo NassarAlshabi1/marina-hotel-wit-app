@@ -23,7 +23,7 @@ import 'package:drift/drift.dart';
 
 import '../../utils/arabic_query.dart';
 import '../local_db.dart';
-import '../repositories/blacklist_repository.dart';
+import '../../services/repositories/blacklist_repository.dart';
 
 /// أنواع الكيانات القابلة للبحث.
 enum SearchEntityKind {

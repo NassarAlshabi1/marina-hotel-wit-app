@@ -6,11 +6,12 @@ import 'dart:typed_data';
 
 /// Mock لـ Hive Box
 class MockHiveBox<T> {
-  MockHiveBox(this.name);
   final Map<String, T> _data = {};
   final String name;
   final StreamController<String> _changeController =
       StreamController<String>.broadcast();
+
+  MockHiveBox(this.name);
 
   T? get(String key) => _data[key];
 
@@ -21,7 +22,9 @@ class MockHiveBox<T> {
 
   Future<void> putAll(Map<String, T> entries) async {
     _data.addAll(entries);
-    entries.keys.forEach(_changeController.add);
+    for (final key in entries.keys) {
+      _changeController.add(key);
+    }
   }
 
   Future<void> delete(String key) async {
@@ -30,7 +33,9 @@ class MockHiveBox<T> {
   }
 
   Future<void> deleteAll(Iterable<String> keys) async {
-    keys.forEach(_data.remove);
+    for (final key in keys) {
+      _data.remove(key);
+    }
     _changeController.add('batch_delete');
   }
 
@@ -73,9 +78,9 @@ class MockHiveLazyBox<T> extends MockHiveBox<T> {
 
 /// Mock لـ Hive
 class MockHive {
+  static final MockHive _instance = MockHive._internal();
   factory MockHive() => _instance;
   MockHive._internal();
-  static final MockHive _instance = MockHive._internal();
 
   final Map<String, MockHiveBox<dynamic>> _boxes = {};
   final Map<String, MockHiveLazyBox<dynamic>> _lazyBoxes = {};
@@ -112,10 +117,10 @@ class MockHive {
 
   void reset() {
     for (final box in _boxes.values) {
-      unawaited(box.close());
+      box.close();
     }
     for (final box in _lazyBoxes.values) {
-      unawaited(box.close());
+      box.close();
     }
     _boxes.clear();
     _lazyBoxes.clear();
@@ -130,8 +135,9 @@ class MockHiveCipher {
 
 /// Mock للـ Hive AES Cipher
 class MockHiveAesCipher implements MockHiveCipher {
-  MockHiveAesCipher(this.key);
   final List<int> key;
+
+  MockHiveAesCipher(this.key);
 
   @override
   Uint8List encrypt(Uint8List data) {
@@ -148,8 +154,9 @@ class MockHiveAesCipher implements MockHiveCipher {
 
 /// Mock للـ Hive Reader
 class MockHiveReader {
-  MockHiveReader(this._data);
   final Map<String, dynamic> _data;
+
+  MockHiveReader(this._data);
 
   dynamic read() => _data;
 }

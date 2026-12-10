@@ -1,10 +1,10 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/auth_local_store.dart';
 import '../../utils/snackbar_helper.dart';
+import '../../widgets/permission_matrix_editor.dart';
 
 class SettingsUsersScreen extends ConsumerStatefulWidget {
   const SettingsUsersScreen({super.key});
@@ -52,7 +52,7 @@ class _SettingsUsersScreenState extends ConsumerState<SettingsUsersScreen> {
               const SizedBox(height: 16),
               const Text(
                 'تم تغيير بيانات الدخول من جهاز آخر',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
@@ -67,72 +67,41 @@ class _SettingsUsersScreenState extends ConsumerState<SettingsUsersScreen> {
       );
     }
 
-    // ✅ (2026-09-17) إعادة تصميم مدمجة واحترافية: شريط هوية المستخدم
-    // الحالي بعنوان أصغر (15px) وبطاقات صلاحيات مضغوطة — نفس المنطق
-    // والبيانات تماماً (بلا أي بيانات وهمية).
     return AppScaffold(
       title: 'إدارة المستخدمين والصلاحيات',
-      titleFontSize: 15,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        padding: const EdgeInsets.all(16),
         children: [
-          // ── المستخدم الحالي ──
           Card(
-            elevation: 0,
-            margin: EdgeInsets.zero,
-            color: Theme.of(context).colorScheme.primaryContainer.withValues(
-              alpha: 0.35,
-            ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 17,
-                    backgroundColor: Theme.of(
-                      context,
-                    ).colorScheme.primary,
-                    foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                    child: Text(
-                      _initials(
-                        auth.currentUser?.name ?? auth.currentUser?.username,
-                      ),
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                  const Icon(
+                    Icons.account_circle,
+                    size: 32,
+                    color: Colors.blue,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           auth.currentUser?.name ?? 'غير معروف',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: 12,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                         Text(
                           isAdmin
-                              ? 'مدير النظام — هذا الحساب'
+                              ? 'مدير النظام'
                               : (auth.currentUser?.userType ?? ''),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: Theme.of(context).hintColor,
-                          ),
                         ),
                       ],
                     ),
                   ),
-                  if (isAdmin)
-                    const Icon(Icons.verified, size: 18, color: Colors.blue)
-                  else
-                    const Icon(Icons.person, size: 18, color: Colors.grey),
                 ],
               ),
             ),
@@ -155,36 +124,21 @@ class _SettingsUsersScreenState extends ConsumerState<SettingsUsersScreen> {
               ),
             )
           else ...[
-            // ── رأس قسم الصلاحيات + زر إضافة مدمج ──
             Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Icon(
-                  Icons.admin_panel_settings,
-                  size: 18,
-                  color: Colors.blue,
+                const Text(
+                  'صلاحيات المستخدمين',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
-                const SizedBox(width: 6),
-                const Expanded(
-                  child: Text(
-                    'صلاحيات المستخدمين',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                  ),
-                ),
-                FilledButton.tonalIcon(
+                ElevatedButton.icon(
                   onPressed: _openAddUserDialog,
-                  style: FilledButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                  ),
-                  icon: const Icon(Icons.person_add_alt, size: 16),
-                  label: const Text(
-                    'إضافة',
-                    style: TextStyle(fontSize: 12.5),
-                  ),
+                  icon: const Icon(Icons.person_add),
+                  label: const Text('إضافة مستخدم'),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             FutureBuilder<List<_UserAccountSummary>>(
               future: _accountsFuture,
               builder: (context, snapshot) {
@@ -195,56 +149,16 @@ class _SettingsUsersScreenState extends ConsumerState<SettingsUsersScreen> {
                   );
                 }
                 if (snapshot.hasError) {
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        const Icon(
-                          Icons.cloud_off,
-                          size: 36,
-                          color: Colors.grey,
-                        ),
-                        const SizedBox(height: 8),
-                        const Text('تعذر تحميل المستخدمين'),
-                        const SizedBox(height: 4),
-                        TextButton.icon(
-                          onPressed: _refreshAccounts,
-                          icon: const Icon(Icons.refresh, size: 16),
-                          label: const Text('إعادة المحاولة'),
-                        ),
-                      ],
-                    ),
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('تعذر تحميل المستخدمين'),
                   );
                 }
                 final accounts = snapshot.data ?? [];
                 if (accounts.isEmpty) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.group_add,
-                          size: 40,
-                          color: Colors.grey.shade400,
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'لا يوجد مستخدمون بعد',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'اضغط «إضافة» بالأعلى لإنشاء أول مستخدم',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context).hintColor,
-                          ),
-                        ),
-                      ],
-                    ),
+                  return const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('لا يوجد مستخدمون مسجلون'),
                   );
                 }
                 return Column(
@@ -381,13 +295,17 @@ class _SettingsUsersScreenState extends ConsumerState<SettingsUsersScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      _PermissionModuleEditor(
-                        permissions: selectedPerms.toList(),
-                        onChanged: (next) => setStateDialog(() {
-                          selectedPerms
-                            ..clear()
-                            ..addAll(next);
-                        }),
+                      PermissionMatrixEditor(
+                        selected: selectedPerms,
+                        onToggle: (key, value) {
+                          setStateDialog(() {
+                            if (value) {
+                              selectedPerms.add(key);
+                            } else if (selectedPerms.length > 1) {
+                              selectedPerms.remove(key);
+                            }
+                          });
+                        },
                       ),
                       if (localError != null)
                         Padding(
@@ -545,7 +463,7 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    _load();
   }
 
   Future<void> _load() async {
@@ -733,13 +651,17 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        _PermissionModuleEditor(
-                          permissions: selectedPerms.toList(),
-                          onChanged: (next) => setDialog(() {
-                            selectedPerms
-                              ..clear()
-                              ..addAll(next);
-                          }),
+                        PermissionMatrixEditor(
+                          selected: selectedPerms.toSet(),
+                          onToggle: (k, v) {
+                            setDialog(() {
+                              if (v) {
+                                selectedPerms.add(k);
+                              } else if (selectedPerms.length > 1) {
+                                selectedPerms.remove(k);
+                              }
+                            });
+                          },
                         ),
                       ],
                       const SizedBox(height: 12),
@@ -840,18 +762,6 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
                             context,
                             'تم حذف المستخدم ${widget.username}',
                           );
-                        } else if (mounted && context.mounted) {
-                          // ✅ (2026-09-07) failure path صريح — سابقاً كانت
-                          // success=false (docId مفقود أو فشل كتابة محلي
-                          // يُبتلع داخل deleteCloudUser) تُبقي saving=true
-                          // والأزرار معطلة بلا أي رسالة = حوار متجمد.
-                          setDialog(() {
-                            saving = false;
-                            deleteRequested = false;
-                            localError =
-                                'فشل حذف المستخدم — تحقق من الاتصال '
-                                'وأعد المحاولة';
-                          });
                         }
                       } catch (e) {
                         setDialog(() {
@@ -980,383 +890,133 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
   Widget build(BuildContext context) {
     final isAdminUser =
         widget.username == 'admin' || widget.userType.toLowerCase() == 'admin';
-    final hintColor = Theme.of(context).hintColor;
+    final allKeys = AuthLocalStore.permissionEditorKeys;
 
-    // ✅ (2026-09-17) بطاقة مدمجة: رأس (صورة رمزية + هوية + شارات) ثم
-    // فاصل ثم صلاحيات مضغوطة — نفس منطق التحميل/الحفظ حرفياً.
     return Card(
-      elevation: 1,
-      margin: const EdgeInsets.only(bottom: 10),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 15,
-                  backgroundColor: Theme.of(
-                    context,
-                  ).colorScheme.primaryContainer,
-                  foregroundColor: Theme.of(
-                    context,
-                  ).colorScheme.onPrimaryContainer,
-                  child: Text(
-                    _initials(widget.displayName),
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
+                const Icon(Icons.person),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         widget.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       Text(
                         '@${widget.username}',
-                        style: TextStyle(fontSize: 11.5, color: hintColor),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.grey,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 if (widget.isCloudUser)
-                  const _MiniBadge(
-                    icon: Icons.cloud_done_outlined,
-                    label: 'سحابي',
-                    color: Colors.blue,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.blue.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.blue),
+                    ),
+                    child: const Text(
+                      'سحابي',
+                      style: TextStyle(color: Colors.blue, fontSize: 11),
+                    ),
                   ),
-                _MiniBadge(
-                  icon: widget.isLocked
-                      ? Icons.lock
-                      : widget.isActive
-                      ? Icons.check_circle
-                      : Icons.block,
-                  label: widget.isLocked
-                      ? 'مقفل'
-                      : widget.isActive
-                      ? 'نشط'
-                      : 'معطل',
-                  color: widget.isLocked
-                      ? Colors.orange
-                      : widget.isActive
-                      ? Colors.green
-                      : Colors.red,
+                const SizedBox(width: 6),
+                Chip(
+                  avatar: Icon(
+                    widget.isLocked
+                        ? Icons.lock
+                        : widget.isActive
+                        ? Icons.check_circle
+                        : Icons.block,
+                    size: 15,
+                    color: widget.isLocked
+                        ? Colors.orange
+                        : widget.isActive
+                        ? Colors.green
+                        : Colors.red,
+                  ),
+                  label: Text(
+                    widget.isLocked
+                        ? 'مقفل'
+                        : widget.isActive
+                        ? 'نشط'
+                        : 'معطل',
+                  ),
                 ),
-                _MiniBadge(
-                  label: widget.userType.isEmpty
-                      ? 'مستخدم'
-                      : _typeLabel(widget.userType),
-                  color: Colors.blueGrey,
+                const SizedBox(width: 6),
+                Chip(
+                  label: Text(
+                    widget.userType.isEmpty
+                        ? 'مستخدم'
+                        : _typeLabel(widget.userType),
+                  ),
                 ),
                 if (widget.isFixedAccount)
                   const Padding(
-                    padding: EdgeInsets.only(right: 4),
-                    child: Icon(
-                      Icons.push_pin,
-                      size: 13,
-                      color: Colors.grey,
-                    ),
+                    padding: EdgeInsets.only(right: 8),
+                    child: Icon(Icons.lock, size: 16),
                   ),
                 // زر التعديل للمستخدمين غير الثابتين
                 if (!widget.isFixedAccount)
                   IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 17),
+                    icon: const Icon(Icons.edit, size: 20),
                     tooltip: 'تعديل',
-                    visualDensity: VisualDensity.compact,
                     onPressed: _openEditDialog,
                   ),
               ],
             ),
-            const Divider(height: 14),
+            const SizedBox(height: 8),
             if (_loading || _savingPermissions)
               const Padding(
-                padding: EdgeInsets.all(8),
-                child: SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                padding: EdgeInsets.all(8.0),
+                child: CircularProgressIndicator(),
               )
             else ...[
-              _PermissionModuleEditor(
-                // المدير: عرض الأقسام كاملة وممنوحة (معطّلة) كما كان.
-                permissions: isAdminUser
-                    ? AuthLocalStore.permissionKeys
-                    : _perms,
+              PermissionMatrixEditor(
+                selected: isAdminUser ? allKeys.toSet() : _perms.toSet(),
                 enabled: !isAdminUser && !_savingPermissions,
-                onChanged: (next) => unawaited(_savePermissions(next)),
+                onToggle: (k, v) {
+                  final next = List<String>.from(_perms);
+                  if (v) {
+                    if (!next.contains(k)) next.add(k);
+                  } else {
+                    next.remove(k);
+                  }
+                  _savePermissions(next);
+                },
               ),
               if (!isAdminUser)
-                Row(
-                  children: [
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 11.5),
-                      ),
-                      onPressed: _savingPermissions
-                          ? null
-                          : () => _savePermissions(
-                              AuthLocalStore.permissionKeys,
-                            ),
-                      icon: const Icon(Icons.done_all, size: 14),
-                      label: const Text('تحديد الكل'),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: Colors.red.shade700,
-                        textStyle: const TextStyle(fontSize: 11.5),
-                      ),
-                      onPressed: _savingPermissions
-                          ? null
-                          : () => _savePermissions(const <String>[]),
-                      icon: const Icon(Icons.clear, size: 14),
-                      label: const Text('إزالة الكل'),
-                    ),
-                  ],
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _savingPermissions
+                        ? null
+                        : () => _savePermissions(const <String>[]),
+                    icon: const Icon(Icons.clear),
+                    label: const Text('إزالة جميع الصلاحيات'),
+                  ),
                 ),
             ],
           ],
         ),
       ),
     );
-  }
-}
-
-/// ✅ (2026-09-30) محرر صلاحيات مجمّع حسب القسم — بديل العرض المسطح
-/// (65 شريحة مختلطة بلا ترتيب): كل قسم صف مستقل بأيقونة + زر «الكل»
-/// + 4 عمليات دقيقة. التخزين مطابق تماماً (نفس المفاتيح النصية —
-/// مطبّعة عبر withModuleGranted/withOperationToggled) — بلا أي ترحيل.
-/// يُستخدم في بطاقة المستخدم وحِواري الإضافة والتعديل معاً.
-class _PermissionModuleEditor extends StatelessWidget {
-  const _PermissionModuleEditor({
-    required this.permissions,
-    required this.onChanged,
-    this.enabled = true,
-  });
-
-  /// قائمة المفاتيح الحالية (قديمة «rooms» أو دقيقة «rooms.view»).
-  final List<String> permissions;
-  final ValueChanged<List<String>> onChanged;
-  final bool enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        for (final module in AuthLocalStore.permissionKeys)
-          Container(
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(
-                alpha: 0.35,
-              ),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      _moduleIcon(module),
-                      size: 16,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _moduleLabel(module),
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const Spacer(),
-                    FilterChip(
-                      label: const Text(
-                        'الكل',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      selected: AuthLocalStore.moduleFullyGranted(
-                        permissions,
-                        module,
-                      ),
-                      onSelected: enabled
-                          ? (v) => onChanged(
-                              AuthLocalStore.withModuleGranted(
-                                permissions,
-                                module,
-                                v,
-                              ),
-                            )
-                          : null,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    for (final action in AuthLocalStore.operationPermissionKeys)
-                      FilterChip(
-                        label: Text(
-                          AuthLocalStore.operationLabel(action),
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        selected:
-                            permissions.contains(module) ||
-                            permissions.contains('$module.$action'),
-                        onSelected: enabled
-                            ? (v) => onChanged(
-                                AuthLocalStore.withOperationToggled(
-                                  permissions,
-                                  module,
-                                  action,
-                                  v,
-                                ),
-                              )
-                            : null,
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-/// أيقونة كل قسم (filled classics — أسماء مستقرة عبر إصدارات Flutter).
-IconData _moduleIcon(String key) {
-  switch (key) {
-    case 'dashboard':
-      return Icons.dashboard;
-    case 'rooms':
-      return Icons.hotel;
-    case 'bookings':
-      return Icons.book_online;
-    case 'payments':
-      return Icons.payments;
-    case 'debts':
-      return Icons.credit_card;
-    case 'employees':
-      return Icons.people;
-    case 'expenses':
-      return Icons.receipt_long;
-    case 'finance':
-      return Icons.account_balance;
-    case 'reports':
-      return Icons.assessment;
-    case 'notes':
-      return Icons.note;
-    case 'information':
-      return Icons.info;
-    case 'settings':
-      return Icons.settings;
-    case 'inventory':
-      return Icons.inventory_2;
-    default:
-      return Icons.key;
-  }
-}
-
-/// شارة مدمجة (بديل Chip الأقل كثافة) — أيقونة اختيارية + نص 10.5px.
-class _MiniBadge extends StatelessWidget {
-  const _MiniBadge({required this.label, required this.color, this.icon});
-
-  final String label;
-  final Color color;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(left: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 10.5, color: color),
-            const SizedBox(width: 2),
-          ],
-          Text(
-            label,
-            style: TextStyle(fontSize: 10.5, color: color),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// الأحرف الأولى من الاسم (آمن للعربية عبر حزم characters — مجموعة
-/// الكتابة الأولى من أول كلمة).
-String _initials(String? name) {
-  final trimmed = name?.trim() ?? '';
-  if (trimmed.isEmpty) return '؟';
-  final firstWord = trimmed.split(RegExp(r'\s+')).first;
-  final chars = firstWord.characters.toList();
-  return chars.isEmpty ? '؟' : chars.first;
-}
-
-String _moduleLabel(String key) {
-  switch (key) {
-    case 'dashboard':
-      return 'لوحة التحكم';
-    case 'rooms':
-      return 'الغرف';
-    case 'bookings':
-      return 'الحجوزات';
-    case 'payments':
-      return 'المدفوعات';
-    case 'debts':
-      return 'الديون';
-    case 'employees':
-      return 'الموظفون';
-    case 'expenses':
-      return 'المصروفات';
-    case 'finance':
-      return 'المالية';
-    case 'reports':
-      return 'التقارير';
-    case 'notes':
-      return 'الملاحظات';
-    case 'information':
-      return 'المعلومية';
-    case 'settings':
-      return 'الإعدادات';
-    case 'inventory':
-      return 'المخزون';
-    default:
-      return key;
   }
 }
 

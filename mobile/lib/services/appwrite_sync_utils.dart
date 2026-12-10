@@ -1,6 +1,5 @@
-import 'dart:convert';
-
 import '../utils/hotel_date_helper.dart';
+import 'dart:convert';
 
 /// فئة أدوات موحدة لمعالجة البيانات قبل إرسالها أو بعد سحبها من Appwrite
 class AppwriteSyncUtils {
@@ -12,6 +11,38 @@ class AppwriteSyncUtils {
   // 🔒 ملاحظة أمنية: لا تُضِف 'api_key' هنا — رفعه للسحابة يُخزّن مفتاح الوصول
   //    داخل النظام الذي يحميه (ثغرة أمنية). ولا 'appwrite_log_level' (إعداد محلي).
   // ══════════════════════════════════════════════════════════════════════════
+  /// يقبل deviceId كمعرّف نصي فقط؛ لا يحوّل Map/JSON object إلى نص كما
+  /// نفعل عمداً مع الحقول النصية التي تحمل JSON مثل vectorClock.
+  static String? normalizeDeviceId(dynamic value) {
+    if (value is! String) return null;
+    final normalized = value.trim();
+    if (normalized.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(normalized);
+      if (decoded is Map || decoded is List) return null;
+    } on FormatException {
+      // معرفات الأجهزة العادية ليست JSON.
+    }
+    return normalized;
+  }
+
+  /// يملأ معرّف الجهاز الفارغ أو غير الصالح بمعرّف فعّال عند توفره.
+  static Map<String, dynamic> normalizeDeviceIdInPayload(
+    Map<String, dynamic> payload, {
+    String? fallbackDeviceId,
+  }) {
+    final normalized = Map<String, dynamic>.from(payload);
+    final deviceId =
+        normalizeDeviceId(normalized['deviceId']) ??
+        normalizeDeviceId(fallbackDeviceId);
+    if (deviceId == null) {
+      normalized.remove('deviceId');
+    } else {
+      normalized['deviceId'] = deviceId;
+    }
+    return normalized;
+  }
+
   static const List<String> appSettingsConfigKeys = [
     'wa_api_type',
     'wa_api_base_url',
@@ -74,6 +105,11 @@ class AppwriteSyncUtils {
       'scheduled_backup_enabled',
       'secondary_appwrite_config',
       'serverId',
+      // ✅ تناسق الرفع/السحب (2026-12): vectorClock موجود فعلاً على Cloud
+      //    (تقرير حي 2026-06-27) وكلا مساري الرفع (_appSettingsToMap
+      //    في Secondary والمسار الأساسي) يكتبه — كان يُسقط هنا فلا يصل
+      //    للسحابة بينما تُرفع بقية حقول SyncFields.
+      'vectorClock',
       'syncTimestamp',
       'sync_origin',
       'sync_performance_profile',
@@ -115,6 +151,21 @@ class AppwriteSyncUtils {
       'lastModified',
       'vectorClock',
       'deviceId',
+      // ✅ تناسق الرفع/السحب (2026-12): باقي حقول SyncFields الموجودة فعلاً
+      //    على Cloud (المُحقق: includeSyncFields=true يبنيها من _syncFields).
+      //    كانت مفقودة هنا فكان filterPayload يُسقطها بعد أن يكتبها مسار
+      //    الرفع صراحةً — createdAtEpoch في _processAppUserEntry و
+      //    idempotencyKey في _addIdempotencyKey (يمنع تكرار العمليات
+      //    عبر الأجهزة). ملاحظة: sync_origin غير موجود في مخطط app_users
+      //    على Cloud فلا يجوز إضافته هنا.
+      'serverId',
+      'createdAtEpoch',
+      'createdAtIso',
+      'updatedAtIso',
+      'deletedAt',
+      'deletedAtIso',
+      'origin',
+      'idempotencyKey',
     },
     'audit_logs': {
       'action',
@@ -1638,24 +1689,22 @@ class AppwriteSyncUtils {
       'cancelledBy': 'string',
     },
     'audit_logs': {
+      // ✅ تناسق الرفع/السحب (2026-12): مواءمة مع مخطط Cloud الفعلي
+      //    (appwrite_schema_verifier.dart: 'includeSyncFields': false +
+      //    وثيقة الإنشاء APPWRITE_SCHEMA_AUDIT.md). على Cloud تملك
+      //    audit_logs حقلاً مزامنةً ثلاثة فقط: localUuid/createdAt/deviceId
+      //    (مضمنة في قائمة سماتها الصريحة) ولا تملك
+      //    serverId/createdAtEpoch/createdAtIso/updatedAt/updatedAtIso/
+      //    deletedAt/deletedAtIso/lastModified/lastModifiedEpoch/version/
+      //    origin/vectorClock/idempotencyKey/syncTimestamp/sync_origin.
+      //    إبقاؤها هنا كان يسمح بمرورها إلى Cloud ثم رفض Appwrite للحمولة
+      //    بـ "Unknown attribute" (خاصة idempotencyKey التي يضيفها
+      //    _addIdempotencyKey لكل عملية رفع عبر Outbox) فتُعزل السجلات.
+      //    انظر أيضًا AuditLogsAdapter.toJson — عدم كتابة حقول المزامنة
+      //    مقصود ومطابق لهذه القائمة.
       'localUuid': 'string',
-      'serverId': 'integer',
       'createdAt': 'integer',
-      'createdAtEpoch': 'integer',
-      'createdAtIso': 'string',
-      'updatedAt': 'integer',
-      'updatedAtIso': 'string',
-      'deletedAt': 'integer',
-      'deletedAtIso': 'string',
-      'lastModified': 'integer',
-      'lastModifiedEpoch': 'integer',
-      'version': 'integer',
-      'origin': 'string',
-      'vectorClock': 'string',
       'deviceId': 'string',
-      'idempotencyKey': 'string',
-      'syncTimestamp': 'integer',
-      'sync_origin': 'string',
       'operationType': 'string',
       'entityType': 'string',
       'entityUuid': 'string',
@@ -1739,7 +1788,7 @@ class AppwriteSyncUtils {
     },
   };
 
-  /// حدود string المعتمدة في مخطط Appwrite الفعلي؛ لا نخمّن بقية الحقول.
+  /// حدود string المعتمدة في مخطط الإنشاء المحلي؛ لا نخمّن بقية الحقول.
   ///
   /// ✅ 2026-11-24: حُدّثت من التحقق الحي للقراءة فقط من Appwrite Cloud
   /// (GET /attributes). أي حقل يتجاوز حده يُرفض محليًا بـ ArgumentError
@@ -1763,23 +1812,6 @@ class AppwriteSyncUtils {
     'booking_price_adjustments': {'localUuid': 36, 'cancelledAt': 30},
     'salary_withdrawals': {'localUuid': 36},
     'guest_infos': {'localUuid': 36},
-    'booking_nights': {
-      'localUuid': 36,
-      'createdAtIso': 50,
-      'updatedAtIso': 50,
-      'deletedAtIso': 50,
-      'origin': 50,
-      'vectorClock': 1000,
-      'deviceId': 100,
-      'idempotencyKey': 100,
-      'sync_origin': 50,
-      'bookingUuidCache': 36,
-      'hotelDayKey': 64,
-      'nightStart': 255,
-      'nightEnd': 255,
-      'appliedAdjustmentUuid': 36,
-      'appliedAdjustmentsJson': 5000,
-    },
     // ✅ (2026-11-26) حدود السحابة الحية لحقول الترحيل الجديدة المرفوعة
     // (تدقيق cloud_gap_analysis 2026-11-24): carryDate 64 / hotelDayKey 64 /
     // performedBy 512 — حمولة أكبر تفشل محلياً بـ ArgumentError مع بقاء
@@ -1849,13 +1881,14 @@ class AppwriteSyncUtils {
     String collectionId,
     Map<String, dynamic> payload,
   ) {
+    final safePayload = normalizeDeviceIdInPayload(payload);
     final schema = collectionSchema[collectionId];
     if (schema == null) {
       // fallback to old behavior for backward compatibility
       final validFields = validFieldsPerCollection[collectionId];
-      if (validFields == null) return payload;
+      if (validFields == null) return safePayload;
       final result = <String, dynamic>{};
-      for (final entry in payload.entries) {
+      for (final entry in safePayload.entries) {
         if (validFields.contains(entry.key)) {
           result[entry.key] = entry.value;
         }
@@ -1863,7 +1896,7 @@ class AppwriteSyncUtils {
       return result;
     }
 
-    final normalizedPayload = normalizeVectorClockInPayload(payload);
+    final normalizedPayload = normalizeVectorClockInPayload(safePayload);
     final result = <String, dynamic>{};
     final stringLimits = maxStringLengthPerCollection[collectionId] ?? const {};
     for (final entry in normalizedPayload.entries) {

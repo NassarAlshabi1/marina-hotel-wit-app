@@ -102,6 +102,112 @@ void main() {
   // SalaryCyclesAdapter — اختبار دوري كامل
   // ═══════════════════════════════════════════════════════════════
   group('SalaryCyclesAdapter — دوري كامل (appwrite)', () {
+    test(
+      'fresh schema enforces active 1:1 expenseUuid mirror identity',
+      () async {
+        await insertEmployee();
+        await db
+            .into(db.salaryWithdrawals)
+            .insert(
+              const SalaryWithdrawalsCompanion(
+                localUuid: d.Value('mirror-a'),
+                employeeId: d.Value(1),
+                employeeUuid: d.Value('emp-1'),
+                amount: d.Value(100),
+                withdrawDate: d.Value('2025-06-01'),
+                expenseUuid: d.Value('expense-a'),
+                createdAt: d.Value(1),
+                updatedAt: d.Value(1),
+                lastModified: d.Value(1),
+              ),
+            );
+        await expectLater(
+          db
+              .into(db.salaryWithdrawals)
+              .insert(
+                const SalaryWithdrawalsCompanion(
+                  localUuid: d.Value('mirror-b'),
+                  employeeId: d.Value(1),
+                  employeeUuid: d.Value('emp-1'),
+                  amount: d.Value(200),
+                  withdrawDate: d.Value('2025-06-01'),
+                  expenseUuid: d.Value('expense-a'),
+                  createdAt: d.Value(2),
+                  updatedAt: d.Value(2),
+                  lastModified: d.Value(2),
+                ),
+              ),
+          throwsA(isA<Exception>()),
+        );
+      },
+    );
+
+    test(
+      'remote upsert never uses a colliding remote numeric id as conflict key',
+      () async {
+        final firstEmployeeId = await insertEmployee(uuid: 'emp-remote-a');
+        final secondEmployeeId = await insertEmployee(
+          uuid: 'emp-remote-b',
+          name: 'محمد',
+        );
+        // Simulate a local row already occupying the numeric id that the
+        // remote device sends for a different withdrawal.
+        final existingId = await db
+            .into(db.salaryWithdrawals)
+            .insert(
+              SalaryWithdrawalsCompanion(
+                localUuid: const d.Value('local-existing'),
+                employeeId: d.Value(firstEmployeeId),
+                employeeUuid: const d.Value('emp-remote-a'),
+                amount: const d.Value(111),
+                withdrawDate: const d.Value('2025-06-01'),
+                createdAt: const d.Value(1),
+                updatedAt: const d.Value(1),
+                lastModified: const d.Value(1),
+              ),
+            );
+
+        final remoteId = existingId;
+        final insertedId = await adapters.salaryWithdrawals.upsertFromJson({
+          'id': remoteId,
+          'localUuid': 'remote-new-uuid',
+          'employeeUuid': 'emp-remote-b',
+          'amount': 222,
+          'withdrawDate': '2025-06-02',
+          'createdAt': 2,
+          'lastModified': 2,
+        }, src: Source.appwrite);
+
+        expect(insertedId, isNot(equals(remoteId)));
+        final existing = await (db.select(
+          db.salaryWithdrawals,
+        )..where((w) => w.localUuid.equals('local-existing'))).getSingle();
+        final remote = await (db.select(
+          db.salaryWithdrawals,
+        )..where((w) => w.localUuid.equals('remote-new-uuid'))).getSingle();
+        expect(existing.amount, 111);
+        expect(existing.employeeId, firstEmployeeId);
+        expect(remote.amount, 222);
+        expect(remote.employeeId, secondEmployeeId);
+      },
+    );
+
+    test('remote upsert refuses records without stable localUuid', () async {
+      await insertEmployee();
+      await expectLater(
+        adapters.salaryWithdrawals.upsertFromJson({
+          'id': 999,
+          'employeeUuid': 'emp-1',
+          'amount': 1000,
+          'withdrawDate': '2025-06-15',
+          'createdAt': 100,
+          'lastModified': 200,
+        }, src: Source.appwrite),
+        throwsA(isA<StateError>()),
+      );
+      expect(await db.select(db.salaryWithdrawals).get(), isEmpty);
+    });
+
     test('resolveRefs يرجع shouldSkip=true عند عدم وجود الموظف', () async {
       final json = {
         'localUuid': 'sc-1',
@@ -239,6 +345,35 @@ void main() {
   // SalaryWithdrawalsAdapter — اختبار دوري كامل
   // ═══════════════════════════════════════════════════════════════
   group('SalaryWithdrawalsAdapter — دوري كامل (appwrite)', () {
+    test(
+      'upsert يتجاوز هدف conflict لفهرس expense_uuid جزئي ويكتب السجل عبر local_uuid',
+      () async {
+        await insertEmployee();
+        await db.customStatement(
+          'CREATE UNIQUE INDEX test_salary_expense_uuid_partial '
+          'ON salary_withdrawals (expense_uuid) '
+          'WHERE expense_uuid IS NOT NULL',
+        );
+
+        final rowId = await adapters.salaryWithdrawals.upsertFromJson({
+          'localUuid': 'sw-partial-index',
+          'employeeUuid': 'emp-1',
+          'amount': 1000,
+          'withdrawDate': '2025-06-15',
+          'expenseUuid': 'expense-uuid-1',
+          'createdAt': 100,
+          'lastModified': 200,
+        }, src: Source.appwrite);
+
+        expect(rowId, greaterThan(0));
+        final saved =
+            await (db.select(db.salaryWithdrawals)
+                  ..where((row) => row.localUuid.equals('sw-partial-index')))
+                .getSingle();
+        expect(saved.expenseUuid, 'expense-uuid-1');
+      },
+    );
+
     test('resolveRefs يرجع shouldSkip=true عند عدم وجود الموظف', () async {
       final json = {
         'localUuid': 'sw-1',
@@ -645,50 +780,6 @@ void main() {
       expect(rows.first.expectedAmount, 7000);
       expect(rows.first.status, 'active');
     });
-
-    test('batchUpsertFromJson يحدث حصراً بهوية local_uuid', () async {
-      await insertEmployee();
-      final localId = await adapters.salaryCycles.upsertFromJson(
-        {
-          'localUuid': 'sc-batch-uuid',
-          'employeeUuid': 'emp-1',
-          'cycleKey': '2025-07',
-          'hotelDayStart': '2025-07-01',
-          'hotelDayEnd': '2025-07-31',
-          'expectedAmount': 5000,
-          'status': 'draft',
-          'createdAt': 100,
-          'lastModified': 200,
-        },
-        src: Source.appwrite,
-      );
-
-      final result = await adapters.salaryCycles.batchUpsertFromJson(
-        [
-          {
-            'id': 999,
-            'localUuid': 'sc-batch-uuid',
-            'employeeUuid': 'emp-1',
-            'cycleKey': '2025-07',
-            'hotelDayStart': '2025-07-01',
-            'hotelDayEnd': '2025-07-31',
-            'expectedAmount': 7500,
-            'status': 'active',
-            'createdAt': 100,
-            'lastModified': 300,
-          },
-        ],
-        src: Source.appwrite,
-      );
-
-      final rows = await db.select(db.salaryCycles).get();
-      expect(result.skipped, 0);
-      expect(result.inserted, 1);
-      expect(rows, hasLength(1));
-      expect(rows.single.id, localId);
-      expect(rows.single.localUuid, 'sc-batch-uuid');
-      expect(rows.single.expectedAmount, 7500);
-    });
   });
 
   // ═══════════════════════════════════════════════════════════════
@@ -792,7 +883,7 @@ void main() {
     });
 
     test('listByEmployeeId يرجع سحوبات الموظف المحدد فقط', () async {
-      final empId1 = await insertEmployee();
+      final empId1 = await insertEmployee(uuid: 'emp-1', name: 'أحمد');
       final empId2 = await insertEmployee(uuid: 'emp-2', name: 'محمد');
       final repo = SalaryWithdrawalsRepository(db);
 

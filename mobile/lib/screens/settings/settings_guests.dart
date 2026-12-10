@@ -5,13 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../utils/performance_config.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/local_db.dart' hide GuestInfo;
+import '../../services/sync_service.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/manual_sync_trigger.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import '../bookings/booking_edit.dart';
@@ -45,7 +46,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
       title: 'إدارة الضيوف',
       actions: [
         IconButton(
-          onPressed: () => triggerManualCloudflareSync(context, ref),
+          onPressed: () => ref.read(syncServiceProvider).runSync(),
           icon: const Icon(Icons.sync),
           tooltip: 'مزامنة',
         ),
@@ -114,6 +115,8 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
                         ref.invalidate(roomsListProvider);
                       },
                       child: ListView.builder(
+                        // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة.
+                        scrollCacheExtent: optimizedScrollCacheExtent,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         itemCount: filteredGuests.length,
                         itemBuilder: (context, index) {
@@ -578,99 +581,106 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
   }
 
   void _showGuestHistory(BuildContext context, GuestInfo guest) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: Text('تاريخ حجوزات ${guest.name}'),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: guest.bookings.length,
-                itemBuilder: (context, index) {
-                  final booking = guest.bookings[index];
-                  return Card(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    child: Column(
-                      children: [
-                        ListTile(
-                          leading: CircleAvatar(
-                            backgroundColor:
-                                StatusUtils.isActiveBooking(booking.status)
-                                ? Colors.green
-                                : Colors.blue,
-                            child: Text((index + 1).toString()),
-                          ),
-                          title: Text('غرفة ${booking.roomNumber}'),
-                          subtitle: Text(
-                            'من ${_formatDate(booking.checkinDate)}\n'
-                            'الحالة: ${booking.status}',
-                          ),
-                          trailing: Text(
-                            '${booking.calculatedNights} ليلة',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          isThreeLine: true,
+    final canUpdate =
+        ref.read(authProvider).currentUser?.canPerform('bookings', 'update') ??
+        false;
+    final canDelete =
+        ref.read(authProvider).currentUser?.canPerform('bookings', 'delete') ??
+        false;
+    showDialog<void>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('تاريخ حجوزات ${guest.name}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: guest.bookings.length,
+              itemBuilder: (context, index) {
+                final booking = guest.bookings[index];
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: CircleAvatar(
+                          backgroundColor:
+                              StatusUtils.isActiveBooking(booking.status)
+                              ? Colors.green
+                              : Colors.blue,
+                          child: Text((index + 1).toString()),
                         ),
-                        // ✅ أزرار تعديل وحذف لكل حجز فردي
+                        title: Text('غرفة ${booking.roomNumber}'),
+                        subtitle: Text(
+                          'من ${_formatDate(booking.checkinDate)}\n'
+                          'الحالة: ${booking.status}',
+                        ),
+                        trailing: Text(
+                          '${booking.calculatedNights} ليلة',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        isThreeLine: true,
+                      ),
+                      // ✅ أزرار تعديل وحذف لكل حجز فردي
+                      if (canUpdate || canDelete)
                         OverflowBar(
                           alignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            TextButton.icon(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                unawaited(_editBooking(context, booking));
-                              },
-                              icon: const Icon(Icons.edit, size: 16),
-                              label: const Text('تعديل الحجز'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Colors.blue,
+                            if (canUpdate)
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  _editBooking(context, booking);
+                                },
+                                icon: const Icon(Icons.edit, size: 16),
+                                label: const Text('تعديل الحجز'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.blue,
+                                ),
                               ),
-                            ),
-                            TextButton.icon(
-                              onPressed: () {
-                                Navigator.pop(context);
-                                unawaited(
-                                  _deleteBooking(context, booking, guest),
-                                );
-                              },
-                              icon: const Icon(Icons.delete_outline, size: 16),
-                              label: const Text('حذف الحجز'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: Colors.red,
+                            if (canDelete)
+                              TextButton.icon(
+                                onPressed: () {
+                                  Navigator.pop(context);
+                                  _deleteBooking(context, booking, guest);
+                                },
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                ),
+                                label: const Text('حذف الحجز'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.red,
+                                ),
                               ),
-                            ),
                           ],
                         ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                    ],
+                  ),
+                );
+              },
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('إغلاق'),
-              ),
-            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق'),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  /// ✅ تعديل حجز فردي — يفتح BookingEditScreen مع `existing: booking`
-  /// التعديل/الحذف على سجلات الحجوزات مقيّد بالدور — مدير/مشرف فقط.
-  bool _canManageRecords() {
+  /// يتحقق من الفعل الدقيق على الحجوزات، كما تعرضه مصفوفة الصلاحيات.
+  bool _canPerformBookingAction(String action) {
     final user = ref.read(authProvider).currentUser;
-    if (user?.canManageRecords ?? false) return true;
+    if (user?.canPerform('bookings', action) ?? false) return true;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('⚠️ التعديل والحذف متاحان للمدير والمشرف فقط'),
+        content: Text('ليست لديك صلاحية لتنفيذ هذا الإجراء على الحجوزات'),
         backgroundColor: Colors.red,
       ),
     );
@@ -678,7 +688,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
   }
 
   Future<void> _editBooking(BuildContext context, Booking booking) async {
-    if (!_canManageRecords()) return;
+    if (!_canPerformBookingAction('update')) return;
     final result = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BookingEditScreen(existing: booking),
@@ -699,7 +709,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
     Booking booking,
     GuestInfo guest,
   ) async {
-    if (!_canManageRecords()) return;
+    if (!_canPerformBookingAction('delete')) return;
     final isActive = StatusUtils.isActiveBooking(booking.status);
 
     final confirmed = await showDialog<bool>(
@@ -796,54 +806,51 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
   }
 
   void _showGuestDetails(BuildContext context, GuestInfo guest) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            title: Text('تفاصيل الضيف - ${guest.name}'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildInfoRow('الاسم:', guest.name),
-                _buildInfoRow('الهاتف:', guest.phone),
-                if (guest.email.isNotEmpty)
-                  _buildInfoRow('البريد:', guest.email),
-                _buildInfoRow('الجنسية:', guest.nationality),
-                const Divider(),
-                _buildInfoRow(
-                  'إجمالي الحجوزات:',
-                  guest.bookings.length.toString(),
-                ),
-                _buildInfoRow(
-                  'الحجوزات النشطة:',
-                  guest.bookings
-                      .where((b) => StatusUtils.isActiveBooking(b.status))
-                      .length
-                      .toString(),
-                ),
-                _buildInfoRow(
-                  'آخر زيارة:',
-                  guest.bookings.isNotEmpty
-                      ? _formatDate(guest.bookings.first.checkinDate)
-                      : '-',
-                ),
-                if (guest.bookings.length > 1)
-                  _buildInfoRow(
-                    'أول زيارة:',
-                    _formatDate(guest.bookings.last.checkinDate),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('إغلاق'),
+    showDialog<void>(
+      context: context,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('تفاصيل الضيف - ${guest.name}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildInfoRow('الاسم:', guest.name),
+              _buildInfoRow('الهاتف:', guest.phone),
+              if (guest.email.isNotEmpty) _buildInfoRow('البريد:', guest.email),
+              _buildInfoRow('الجنسية:', guest.nationality),
+              const Divider(),
+              _buildInfoRow(
+                'إجمالي الحجوزات:',
+                guest.bookings.length.toString(),
               ),
+              _buildInfoRow(
+                'الحجوزات النشطة:',
+                guest.bookings
+                    .where((b) => StatusUtils.isActiveBooking(b.status))
+                    .length
+                    .toString(),
+              ),
+              _buildInfoRow(
+                'آخر زيارة:',
+                guest.bookings.isNotEmpty
+                    ? _formatDate(guest.bookings.first.checkinDate)
+                    : '-',
+              ),
+              if (guest.bookings.length > 1)
+                _buildInfoRow(
+                  'أول زيارة:',
+                  _formatDate(guest.bookings.last.checkinDate),
+                ),
             ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إغلاق'),
+            ),
+          ],
         ),
       ),
     );

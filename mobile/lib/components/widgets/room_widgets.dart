@@ -1,7 +1,4 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../providers/room_payment_status_provider.dart'
-    show RoomWithPaymentStatus;
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/status_utils.dart';
@@ -305,12 +302,12 @@ class RoomsGrid extends StatelessWidget {
         bool isPaymentOverdue = false;
 
         // التحقق مما إذا كانت البيانات مدمجة مع حالة الدفع
-        if (roomData is RoomWithPaymentStatus) {
-          // البيانات مدمجة: RoomWithPaymentStatus
-          room = roomData.room;
-          customColor = roomData.roomColor;
-          isPaymentOverdue = roomData.isPaymentOverdue;
-        } else {
+        try {
+          // محاولة التعامل معها كـ RoomWithPaymentStatus
+          room = roomData.room as Room;
+          customColor = roomData.roomColor as Color?;
+          isPaymentOverdue = roomData.isPaymentOverdue as bool;
+        } catch (_) {
           room = roomData as Room;
         }
 
@@ -366,7 +363,7 @@ class _FloorSectionState extends State<FloorSection>
     );
 
     if (_isExpanded) {
-      unawaited(_animationController.forward());
+      _animationController.forward();
     }
   }
 
@@ -380,9 +377,9 @@ class _FloorSectionState extends State<FloorSection>
     setState(() {
       _isExpanded = !_isExpanded;
       if (_isExpanded) {
-        unawaited(_animationController.forward());
+        _animationController.forward();
       } else {
-        unawaited(_animationController.reverse());
+        _animationController.reverse();
       }
     });
   }
@@ -395,9 +392,12 @@ class _FloorSectionState extends State<FloorSection>
     int available = 0;
 
     for (final roomData in widget.rooms) {
-      final Room room = roomData is RoomWithPaymentStatus
-          ? roomData.room
-          : roomData as Room;
+      Room room;
+      try {
+        room = roomData.room as Room;
+      } catch (_) {
+        room = roomData as Room;
+      }
       if (StatusUtils.isRoomAvailable(room.status)) {
         available++;
       } else {

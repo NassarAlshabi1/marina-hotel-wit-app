@@ -390,20 +390,6 @@ class SmartConflictResolver {
       );
     }
 
-    // ✅ (2026-11-02 فرع الأداء — مطابقة بيانات المزامنة 2026-11-29)
-    // درع دوران ping-pong: بعد استبعاد الحقول المحلية لكل جهاز
-    // (ConflictDetector._deviceLocalIdFields)، قد يظهر تعارض «متزامن»
-    // لا يحمل أي تغيير فعلي قابل للدمج (حالتا changed فارغتان). الدمج
-    // حينها كان يرفع version+1 وlastModified ويعيد الرفع بلا أي تغيير
-    // حقيقي — وقود دوراني لا ينتهي. القرار الصحيح: المحلي يفوز بلا رفع.
-    if (detection.localChangedFields.isEmpty &&
-        detection.remoteChangedFields.isEmpty) {
-      return ResolutionResult(
-        mergedData: localData!,
-        strategy: ResolutionStrategy.localWins,
-      );
-    }
-
     // جميع التعارضات المتزامنة تُحل تلقائياً على مستوى الحقل
     return _autoMerge(
       entity: entity,
@@ -420,6 +406,19 @@ class SmartConflictResolver {
     required Map<String, dynamic> remoteData,
     required ConflictDetectionResult detection,
   }) {
+    // ✅ (2026-11-02) درع دوران ping-pong: بعد استبعاد الحقول المحلية لكل
+    // جهاز (ConflictDetector._deviceLocalIdFields)، قد يظهر تعارض «متزامن»
+    // لا يحمل أي تغيير فعلي قابل للدمج (حالتا changed فارغتان). الدمج
+    // حينها كان يرفع version+1 وlastModified ويعيد الرفع بلا أي تغيير
+    // حقيقي — وقود دوراني لا ينتهي. القرار الصحيح: المحلي يفوز بلا رفع.
+    if (detection.localChangedFields.isEmpty &&
+        detection.remoteChangedFields.isEmpty) {
+      return ResolutionResult(
+        mergedData: localData,
+        strategy: ResolutionStrategy.localWins,
+      );
+    }
+
     final policy = _entityPolicies[entity] ?? _defaultPolicy;
     final merged = Map<String, dynamic>.from(localData);
 
@@ -432,8 +431,7 @@ class SmartConflictResolver {
     final warnings = <String>[];
 
     for (final field in detection.conflictingFields) {
-      // ✅ (2026-09-17) استرجاع القاعدة بأي اصطلاح — انظر _ruleFor.
-      final rule = _ruleFor(policy, field);
+      final rule = policy.rules[field] ?? policy.defaultRule;
       final result = _resolveField(
         field: field,
         rule: rule,
@@ -447,33 +445,19 @@ class SmartConflictResolver {
       }
     }
 
-    // ✅ (2026-09-17) عقد snake_case: القراءة تقبل camelCase القديم
-    // (إرث Appwrite) لكن الكتابة snake_case فقط — أعمدة Drift الفعلية.
-    // الكتابة camelCase السابقة كانت تُدخل في UPDATE خام مفاتيح
-    // vectorClock/lastModified غير موجودة فيزيائياً → SqliteException(1)
-    // «no such column: vectorClock» تُفشل دورة السحب كاملة
-    // (تقرير الإنتاج 2026-09-16: app_users/user_1).
     final localVc = VectorClock.fromString(
-      (localData['vector_clock'] as String?) ??
-          (localData['vectorClock'] as String?) ??
-          '{}',
+      (localData['vectorClock'] as String?) ?? '{}',
     );
     final remoteVc = VectorClock.fromString(
-      (remoteData['vector_clock'] as String?) ??
-          (remoteData['vectorClock'] as String?) ??
-          '{}',
+      (remoteData['vectorClock'] as String?) ?? '{}',
     );
     final mergedVc = localVc.copy();
     mergedVc.merge(remoteVc);
-    // ساعة متجهة مدمجة فعلياً (كانت تُدمج من '{}' حين لا توجد
-    // المفاتيح camelCase — فتُفقد تاريخ كلا الجهازين في الرفع اللاحق).
-    merged.remove('vectorClock'); // إزالة أي مفتاح قديم مكرر
-    merged['vector_clock'] = mergedVc.toString();
+    merged['vectorClock'] = mergedVc.toString();
 
     final localTs = _extractTs(localData);
     final remoteTs = _extractTs(remoteData);
-    merged.remove('lastModified'); // إزالة أي مفتاح قديم مكرر
-    merged['last_modified'] = localTs > remoteTs ? localTs : remoteTs;
+    merged['lastModified'] = localTs > remoteTs ? localTs : remoteTs;
     merged['version'] = ((merged['version'] as int?) ?? 0) + 1;
 
     return ResolutionResult(
@@ -482,34 +466,6 @@ class SmartConflictResolver {
       warnings: warnings,
       pushedToRemote: true,
     );
-  }
-
-  /// ✅ (2026-09-17) استرجاع قاعدة السياسة بأي اصطلاح: القواعد كُتبت
-  /// بإرث Appwrite (camelCase) بينما حقول صفوف Drift الإنتاجية
-  /// snake_case — البحث المباشر وحده لم يكن يصيب شيئاً فتسقط كل الحقول
-  /// إلى defaultRule (newerWins) ويفقد concat لحقول الملاحظات خصائصه.
-  static FieldResolutionRule _ruleFor(
-    EntityResolutionPolicy policy,
-    String field,
-  ) {
-    final direct = policy.rules[field];
-    if (direct != null) return direct;
-    final camel = _snakeToCamel(field);
-    return policy.rules[camel] ?? policy.defaultRule;
-  }
-
-  /// snake_case → camelCase (note_text → noteText). لا يغير المفاتيح
-  /// الخالية من الشرطة السفلية.
-  static String _snakeToCamel(String key) {
-    if (!key.contains('_')) return key;
-    final parts = key.split('_');
-    final buf = StringBuffer(parts.first);
-    for (final part in parts.skip(1)) {
-      if (part.isEmpty) continue;
-      buf.write(part[0].toUpperCase());
-      buf.write(part.substring(1));
-    }
-    return buf.toString();
   }
 
   /// حل حقل واحد حسب قاعدة السياسة
@@ -537,17 +493,8 @@ class SmartConflictResolver {
         } else if (remoteTs < localTs) {
           remoteWins = false;
         } else {
-          // ✅ (2026-09-17) قراءة device_id بأي اصطلاح (إرث Appwrite
-          // camelCase ↔ عمود Drift snake_case) — وإلا يصبح التعادل غير
-          // حتمي على بيانات الإنتاج.
-          final remoteDev =
-              (remoteData['device_id'] as String?) ??
-              (remoteData['deviceId'] as String?) ??
-              '';
-          final localDev =
-              (localData['device_id'] as String?) ??
-              (localData['deviceId'] as String?) ??
-              '';
+          final remoteDev = (remoteData['deviceId'] as String?) ?? '';
+          final localDev = (localData['deviceId'] as String?) ?? '';
           remoteWins = remoteDev.compareTo(localDev) < 0;
         }
         return _FieldResolution(
@@ -601,7 +548,6 @@ class SmartConflictResolver {
     return (data['lastModified'] as int?) ??
         (data['last_modified'] as int?) ??
         (data['lastModifiedEpoch'] as int?) ??
-        (data['last_modified_epoch'] as int?) ??
         0;
   }
 

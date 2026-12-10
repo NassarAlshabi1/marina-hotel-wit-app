@@ -5,18 +5,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../utils/performance_config.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
-import '../../services/repositories/employees_repository.dart';
+import '../../services/sync_service.dart';
+import '../expenses/expenses_list.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/english_digits_input_formatter.dart';
-import '../../utils/manual_sync_trigger.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/stream_helpers.dart';
 import '../../utils/theme.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class EmployeesListScreen extends ConsumerStatefulWidget {
   const EmployeesListScreen({super.key});
@@ -35,6 +36,13 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
   int _refreshCounter = 0;
   bool _isLoading = false;
 
+  /// ✅ سياسة الفصل (2026-09-21): المنتهية خدمتهم مخفيون من القائمة
+  /// افتراضياً — «إنهاء الخدمة» (تغيير حالة فقط) هو مسار الفصل الصحيح
+  /// لأنه يوقف الرواتب/السلف ويحفظ التاريخ المالي كاملاً على بقية
+  /// الأجهزة، بينما الحذف يتيّم التاريخ المالي. المفتاح يبقي الوصول
+  /// إليهم متاحاً لإعادة التفعيل ومشاهدة تاريخ الإنهاء.
+  bool _showTerminated = false;
+
   @override
   Widget build(BuildContext context) {
     super.build(context); // ✅ AutomaticKeepAlive
@@ -48,7 +56,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
         title: 'الموظفون',
         actions: [
           IconButton(
-            onPressed: () => triggerManualCloudflareSync(context, ref),
+            onPressed: () => ref.read(syncServiceProvider).runSync(),
             icon: const Icon(Icons.sync),
             tooltip: 'مزامنة',
           ),
@@ -60,6 +68,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
         ],
         body: Stack(
           children: [
+            // ✅ (وثيقة §3.1.1) حالات مزامنة الموظفين معروضة للمستخدم:
+            // pending_sync («بانتظار المزامنة») وsuperseded_by_cloud
+            // («استُبدلت بالسحابة») — فصل نتيجة الحفظ المحلي عن المزامنة.
+            const _EmployeeSyncStateBanner(),
             StreamBuilder(
               stream: debounceStream(
                 repo.watchAll(),
@@ -93,13 +105,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                         // ✅ زر إعادة محاولة يُشغّل مزامنة فعلية ويُعيد بناء الـ stream
                         ElevatedButton.icon(
                           onPressed: () {
-                            unawaited(
-                              triggerManualCloudflareSync(
-                                context,
-                                ref,
-                                showSuccessSnackbar: false,
-                              ),
-                            );
+                            ref.read(syncServiceProvider).runSync();
                             setState(() => _refreshCounter++);
                           },
                           icon: const Icon(Icons.refresh),
@@ -114,46 +120,196 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                 }
                 final list = snapshot.data ?? <Employee>[];
 
+                // ✅ سياسة الفصل: النشطون افتراضياً، المنتهية خدمتهم
+                // خلف مفتاح — التصنيف عبر StatusUtils (يتعامل مع كل
+                // الصيغ: مفصول/terminated/استقالة/resigned/استغناء/laid_off).
+                final terminatedCount = list
+                    .where((e) => StatusUtils.isEmployeeTerminated(e.status))
+                    .length;
+                final visibleList = _showTerminated
+                    ? list
+                    : list
+                          .where(
+                            (e) => !StatusUtils.isEmployeeTerminated(e.status),
+                          )
+                          .toList();
+
                 if (list.isEmpty) {
                   return _buildEmptyState();
                 }
 
-                return RefreshIndicator(
-                  onRefresh: () async {
-                    setState(() => _refreshCounter++);
-                  },
-                  child: ListView.builder(
-                    key: ValueKey(_refreshCounter),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
+                // ✅ كل الموظفين منتهون لكن المخفيون لا يُعرضون — رسالة
+                // توضيحية بدل قائمة فارغة صامتة (إمكانية الوصول لإعادة التفعيل).
+                if (visibleList.isEmpty) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.person_off,
+                            size: 56,
+                            color: Colors.grey.shade400,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'كل الموظفين منتهية خدمتهم ومخفيون من القائمة',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'أنتقل لإعادة تفعيل موظف أو إضافة موظف جديد',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          TextButton.icon(
+                            onPressed: () =>
+                                setState(() => _showTerminated = true),
+                            icon: const Icon(Icons.visibility, size: 18),
+                            label: Text(
+                              'إظهار المنتهية خدمتهم ($terminatedCount)',
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    itemCount: list.length,
-                    itemBuilder: (c, i) {
-                      final e = list[i];
-                      return RepaintBoundary(
-                        child: _EmployeeCard(
-                          employee: e,
-                          onTap: canUpdate
-                              ? () => _edit(context, ref, existing: e)
-                              : null,
-                          onDelete: canDelete
-                              ? () => _deleteEmployee(context, ref, e)
-                              : null,
-                          onTerminate:
-                              canUpdate &&
-                                  StatusUtils.isEmployeeActive(e.status)
-                              ? () => _showTerminateDialog(context, ref, e)
-                              : null,
-                          onReactivate:
-                              canUpdate &&
-                                  StatusUtils.isEmployeeTerminated(e.status)
-                              ? () => _reactivateEmployee(context, ref, e)
-                              : null,
+                  );
+                }
+
+                return Column(
+                  children: [
+                    // ✅ مفتاح إظهار المنتهية خدمتهم — يظهر فقط عند وجودهم
+                    if (terminatedCount > 0)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: InkWell(
+                                onTap: () => setState(
+                                  () => _showTerminated = !_showTerminated,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (_showTerminated
+                                                ? Colors.red
+                                                : AppColors.primaryColor)
+                                            .withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color:
+                                          (_showTerminated
+                                                  ? Colors.red
+                                                  : AppColors.primaryColor)
+                                              .withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _showTerminated
+                                            ? Icons.visibility_off
+                                            : Icons.visibility,
+                                        size: 14,
+                                        color: _showTerminated
+                                            ? Colors.red
+                                            : AppColors.primaryColor,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Expanded(
+                                        child: Text(
+                                          _showTerminated
+                                              ? 'إخفاء المنتهية خدمتهم'
+                                              : 'إظهار المنتهية خدمتهم ($terminatedCount)',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: _showTerminated
+                                                ? Colors.red
+                                                : AppColors.primaryColor,
+                                          ),
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: () async {
+                          setState(() => _refreshCounter++);
+                        },
+                        child: ListView.builder(
+                          key: ValueKey(_refreshCounter),
+                          // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة.
+                          scrollCacheExtent: optimizedScrollCacheExtent,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          itemCount: visibleList.length,
+                          itemBuilder: (c, i) {
+                            final e = visibleList[i];
+                            return RepaintBoundary(
+                              child: _EmployeeCard(
+                                employee: e,
+                                onTap: canUpdate
+                                    ? () => _edit(context, ref, existing: e)
+                                    : null,
+                                onDelete: canDelete
+                                    ? () => _deleteEmployee(context, ref, e)
+                                    : null,
+                                onTerminate:
+                                    canUpdate &&
+                                        StatusUtils.isEmployeeActive(e.status)
+                                    ? () =>
+                                          _showTerminateDialog(context, ref, e)
+                                    : null,
+                                onReactivate:
+                                    canUpdate &&
+                                        StatusUtils.isEmployeeTerminated(
+                                          e.status,
+                                        )
+                                    ? () => _reactivateEmployee(context, ref, e)
+                                    : null,
+                                // ✅ (2026-11-04) زر «سحب» — يفتح شاشة
+                                // المصروفات الحالية مباشرة مع تحديد تصنيف
+                                // «رواتب» ونوع العملية «سحب من الراتب»
+                                // تلقائياً وتمرير employeeUuid (متطلب 1).
+                                // لا يظهر للمنتهية خدمتهم (سياسة الفصل).
+                                onWithdraw:
+                                    StatusUtils.isEmployeeActive(e.status) &&
+                                        e.localUuid.trim().isNotEmpty
+                                    ? () => _openWithdrawalScreen(context, e)
+                                    : null,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 );
               },
             ),
@@ -222,264 +378,256 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     DateTime? terminationDate = DateTime.now();
     final reasonController = TextEditingController();
 
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.red.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.person_off, color: Colors.red),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.red.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'إنهاء خدمة موظف',
-                    overflow: TextOverflow.ellipsis,
+                child: const Icon(Icons.person_off, color: Colors.red),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('إنهاء خدمة موظف', overflow: TextOverflow.ellipsis),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'الموظف: ${employee.name}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // نوع الإنهاء
+                const Text(
+                  'نوع الإنهاء *',
+                  style: TextStyle(fontWeight: FontWeight.w500),
+                ),
+                const SizedBox(height: 8),
+                StatefulBuilder(
+                  builder: (context, setDialogState) {
+                    return Column(
+                      children: [
+                        RadioListTile<String>(
+                          title: const Row(
+                            children: [
+                              Icon(Icons.cancel, color: Colors.red, size: 20),
+                              SizedBox(width: 8),
+                              Text('فصل'),
+                            ],
+                          ),
+                          value: 'مفصول',
+                          // ignore: deprecated_member_use
+                          groupValue: terminationType,
+                          // ignore: deprecated_member_use
+                          onChanged: (v) =>
+                              setDialogState(() => terminationType = v!),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        RadioListTile<String>(
+                          title: const Row(
+                            children: [
+                              Icon(
+                                Icons.logout,
+                                color: Colors.orange,
+                                size: 20,
+                              ),
+                              SizedBox(width: 8),
+                              Text('استقالة'),
+                            ],
+                          ),
+                          value: 'استقالة',
+                          // ignore: deprecated_member_use
+                          groupValue: terminationType,
+                          // ignore: deprecated_member_use
+                          onChanged: (v) =>
+                              setDialogState(() => terminationType = v!),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        RadioListTile<String>(
+                          title: const Row(
+                            children: [
+                              Icon(
+                                Icons.business_center,
+                                color: Colors.grey,
+                                size: 20,
+                              ),
+                              SizedBox(width: 8),
+                              Text('استغناء'),
+                            ],
+                          ),
+                          value: 'استغناء',
+                          // ignore: deprecated_member_use
+                          groupValue: terminationType,
+                          // ignore: deprecated_member_use
+                          onChanged: (v) =>
+                              setDialogState(() => terminationType = v!),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ],
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 16),
+
+                // تاريخ الإنهاء
+                StatefulBuilder(
+                  builder: (context, setDialogState) {
+                    return InkWell(
+                      onTap: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: terminationDate ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365),
+                          ),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => terminationDate = picked);
+                        }
+                      },
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: 'تاريخ الإنهاء',
+                          prefixIcon: const Icon(Icons.calendar_today),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Text(
+                          terminationDate != null
+                              ? '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}'
+                              : 'اختر التاريخ',
+                          style: TextStyle(
+                            color: terminationDate != null
+                                ? Colors.black
+                                : Colors.grey,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+
+                const SizedBox(height: 16),
+
+                // سبب الإنهاء
+                TextField(
+                  controller: reasonController,
+                  decoration: InputDecoration(
+                    labelText: 'سبب الإنهاء (اختياري)',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    prefixIcon: const Icon(Icons.info_outline),
+                  ),
+                  maxLines: 2,
+                ),
+
+                const SizedBox(height: 16),
+
+                // تحذير
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.orange.shade200),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.warning, color: Colors.orange, size: 20),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'سيتم إيقاف صرف السلف والرواتب تلقائياً لهذا الموظف',
+                          style: TextStyle(fontSize: 12, color: Colors.orange),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'الموظف: ${employee.name}',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // نوع الإنهاء
-                  const Text(
-                    'نوع الإنهاء *',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 8),
-                  StatefulBuilder(
-                    builder: (context, setDialogState) {
-                      return Column(
-                        children: [
-                          RadioListTile<String>(
-                            title: const Row(
-                              children: [
-                                Icon(Icons.cancel, color: Colors.red, size: 20),
-                                SizedBox(width: 8),
-                                Text('فصل'),
-                              ],
-                            ),
-                            value: 'مفصول',
-                            // ignore: deprecated_member_use
-                            groupValue: terminationType,
-                            // ignore: deprecated_member_use
-                            onChanged: (v) =>
-                                setDialogState(() => terminationType = v!),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          RadioListTile<String>(
-                            title: const Row(
-                              children: [
-                                Icon(
-                                  Icons.logout,
-                                  color: Colors.orange,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 8),
-                                Text('استقالة'),
-                              ],
-                            ),
-                            value: 'استقالة',
-                            // ignore: deprecated_member_use
-                            groupValue: terminationType,
-                            // ignore: deprecated_member_use
-                            onChanged: (v) =>
-                                setDialogState(() => terminationType = v!),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          RadioListTile<String>(
-                            title: const Row(
-                              children: [
-                                Icon(
-                                  Icons.business_center,
-                                  color: Colors.grey,
-                                  size: 20,
-                                ),
-                                SizedBox(width: 8),
-                                Text('استغناء'),
-                              ],
-                            ),
-                            value: 'استغناء',
-                            // ignore: deprecated_member_use
-                            groupValue: terminationType,
-                            // ignore: deprecated_member_use
-                            onChanged: (v) =>
-                                setDialogState(() => terminationType = v!),
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // تاريخ الإنهاء
-                  StatefulBuilder(
-                    builder: (context, setDialogState) {
-                      return InkWell(
-                        onTap: () async {
-                          final picked = await showDatePicker(
-                            context: context,
-                            initialDate: terminationDate ?? DateTime.now(),
-                            firstDate: DateTime(2000),
-                            lastDate: DateTime.now().add(
-                              const Duration(days: 365),
-                            ),
-                          );
-                          if (picked != null) {
-                            setDialogState(() => terminationDate = picked);
-                          }
-                        },
-                        child: InputDecorator(
-                          decoration: InputDecoration(
-                            labelText: 'تاريخ الإنهاء',
-                            prefixIcon: const Icon(Icons.calendar_today),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                          child: Text(
-                            terminationDate != null
-                                ? '${terminationDate!.year}/${terminationDate!.month.toString().padLeft(2, '0')}/${terminationDate!.day.toString().padLeft(2, '0')}'
-                                : 'اختر التاريخ',
-                            style: TextStyle(
-                              color: terminationDate != null
-                                  ? Colors.black
-                                  : Colors.grey,
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // سبب الإنهاء
-                  TextField(
-                    controller: reasonController,
-                    decoration: InputDecoration(
-                      labelText: 'سبب الإنهاء (اختياري)',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      prefixIcon: const Icon(Icons.info_outline),
-                    ),
-                    maxLines: 2,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  // تحذير
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.orange.shade200),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.warning, color: Colors.orange, size: 20),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'سيتم إيقاف صرف السلف والرواتب تلقائياً لهذا الموظف',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.orange,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('إلغاء'),
-              ),
-              FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: Colors.red),
-                onPressed: () async {
-                  final dateStr = terminationDate != null
-                      ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
-                      : DateTime.now().toString().split(' ')[0];
-
-                  try {
-                    final repo = ref.read(employeesRepoProvider);
-                    await repo.terminate(
-                      id: employee.id,
-                      terminationType: terminationType,
-                      terminationDate: dateStr,
-                      terminationReason: reasonController.text.trim(),
-                    );
-
-                    if (ctx.mounted) {
-                      Navigator.pop(ctx);
-                    }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'تم إنهاء خدمة ${employee.name} ($terminationType)',
-                          ),
-                          backgroundColor: Colors.orange,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('فشل إنهاء الخدمة: $e'),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
-                  }
-                },
-                icon: const Icon(Icons.person_off, size: 18),
-                label: const Text('إنهاء الخدمة'),
-              ),
-            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () async {
+                final dateStr = terminationDate != null
+                    ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
+                    : DateTime.now().toString().split(' ')[0];
+
+                try {
+                  final repo = ref.read(employeesRepoProvider);
+                  await repo.terminate(
+                    id: employee.id,
+                    terminationType: terminationType,
+                    terminationDate: dateStr,
+                    terminationReason: reasonController.text.trim(),
+                  );
+
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'تم إنهاء خدمة ${employee.name} ($terminationType)',
+                        ),
+                        backgroundColor: Colors.orange,
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  }
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('فشل إنهاء الخدمة: $e'),
+                        backgroundColor: Colors.red,
+                      ),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.person_off, size: 18),
+              label: const Text('إنهاء الخدمة'),
+            ),
+          ],
         ),
-      ).then((_) {
-        reasonController.dispose();
-      }),
-    );
+      ),
+    ).then((_) {
+      reasonController.dispose();
+    });
   }
 
   /// إعادة تفعيل موظف مفصول
@@ -530,7 +678,6 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     );
 
     if (confirm != true) return;
-    if (!mounted) return;
 
     setState(() => _isLoading = true);
     try {
@@ -565,37 +712,30 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     }
   }
 
+  /// ✅ حارس حذف الموظف (سياسة الفصل 2026-09-21):
+  /// الحذف soft-delete يُخفي الموظف من كل الأجهزة بعد المزامنة ويجعل
+  /// تاريخه المالي يتيمًا (يظهر "(محذوف)" في التقارير). لذلك عند وجود
+  /// سجلات مالية مرتبطة: تحذير صريح + التوجيه إلى «إنهاء الخدمة»
+  /// (تغيير حالة فقط — يوقف الرواتب/السلف ويحفظ التاريخ المالي).
+  /// الموظف بلا سجلات مالية (مثال: أُنشئ خطأً) يُحذف بتأكيد بسيط.
   Future<void> _deleteEmployee(
     BuildContext context,
     WidgetRef ref,
     Employee employee,
   ) async {
-    // ✅ (2026-09-21) حارس التاريخ المالي — «لفصل موظف استخدم «إنهاء
-    // الخدمة» من التطبيق (تغيّر الحالة فقط)؛ أما الحذف فيتيّم تاريخه
-    // المالي على بقية الأجهزة». خط الدفاع الأول في التطبيق (الرفض
-    // النهائي عند worker/sync.ts — عقد الربط نفسه): موظف بلا أي تاريخ
-    // مالي يبقى قابلاً للحذف (تنظيف إدخال خاطئ حديث).
-    final repo = ref.read(employeesRepoProvider);
-    final history = await repo.financialHistoryCount(
-      id: employee.id,
-      localUuid: employee.localUuid,
-    );
-    if (!mounted) return;
-    if (history.blocksDeletion) {
-      final goTerminate = await _showDeleteBlockedDialog(
-        context: context,
-        employee: employee,
-        history: history,
-      );
-      if (goTerminate &&
-          mounted &&
-          StatusUtils.isEmployeeActive(employee.status)) {
-        _showTerminateDialog(context, ref, employee);
-      }
-      return;
+    // عدّ السجلات المالية المرتبطة قبل عرض الحوار — قرار قائم على
+    // بيانات فعلية لا تخمين.
+    var financialRecords = 0;
+    try {
+      financialRecords = await ref
+          .read(employeesRepoProvider)
+          .financialRecordsCount(employee.id);
+    } catch (_) {
+      // فشل العدّ لا يمنع الحوار — يُعرض التحذير العام (الأكثر أماناً).
+      financialRecords = -1;
     }
 
-    final confirm = await showDialog<bool>(
+    final action = await showDialog<String>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: TextDirection.rtl,
@@ -620,30 +760,139 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
               const Text('حذف الموظف'),
             ],
           ),
-          content: Text('هل أنت متأكد من حذف الموظف "${employee.name}"؟'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'الموظف: "${employee.name}"',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 12),
+                if (financialRecords != 0) ...[
+                  // ⚠ تحذير التاريخ المالي — الحذف يتيّمه على بقية الأجهزة
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.shade200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.warning,
+                              color: Colors.orange,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                financialRecords > 0
+                                    ? 'له $financialRecords سجل مالي مرتبط (سحوبات ومصروفات رواتب)'
+                                    : 'قد يكون له سجلات مالية مرتبطة',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.orange,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'الحذف يُخفي الموظف من كل الأجهزة بعد المزامنة، '
+                          'ويفقد تاريخه المالي الربط باسمه في التقارير '
+                          '(يظهر "(محذوف)") — لا يمكن التراجع عملياً.',
+                          style: TextStyle(fontSize: 12, color: Colors.orange),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // ✅ البديل الصحيح: إنهاء الخدمة
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.green.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.green.shade200),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.person_off, color: Colors.green, size: 20),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'البديل الصحيح: «إنهاء الخدمة» — يوقف صرف '
+                            'الرواتب والسلف، ويحفظ التاريخ المالي كاملاً '
+                            'على كل الأجهزة.',
+                            style: TextStyle(fontSize: 12, color: Colors.green),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    'هل أنت متأكد من حذف الموظف "${employee.name}"؟\n'
+                    'لا توجد سجلات مالية مرتبطة به.',
+                  ),
+                ],
+              ],
+            ),
+          ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('إلغاء'),
             ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.dangerColor,
+            if (financialRecords != 0)
+              // الحذف متاح لكنه ثانوي/تدميري — البديل هو المسار الموصى به
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'delete'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.dangerColor,
+                ),
+                child: const Text('حذف رغم ذلك'),
               ),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('حذف'),
-            ),
+            if (financialRecords != 0)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.green),
+                onPressed: () => Navigator.pop(ctx, 'terminate'),
+                icon: const Icon(Icons.person_off, size: 18),
+                label: const Text('إنهاء الخدمة'),
+              )
+            else
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.dangerColor,
+                ),
+                onPressed: () => Navigator.pop(ctx, 'delete'),
+                child: const Text('حذف'),
+              ),
           ],
         ),
       ),
     );
 
-    if (confirm != true) {
+    // التوجيه إلى حوار إنهاء الخدمة بدل الحذف
+    if (action == 'terminate') {
+      _showTerminateDialog(context, ref, employee);
+      return;
+    }
+    if (action != 'delete') {
       return;
     }
 
     setState(() => _isLoading = true);
     try {
+      final repo = ref.read(employeesRepoProvider);
       await repo.delete(employee.id);
       markDataChanged();
       // ✅ رفع فوري لحذف موظف إلى Appwrite Cloud.
@@ -674,95 +923,22 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     }
   }
 
-  /// ✅ (2026-09-21) حوار منع حذف موظف له تاريخ مالي — يوجّه إلى
-  /// «إنهاء الخدمة» (تغيير الحالة فقط). يعيد true إن طلب المستخدم فتح
-  /// حوار الإنهاء مباشرة.
-  Future<bool> _showDeleteBlockedDialog({
-    required BuildContext context,
-    required Employee employee,
-    required EmployeeFinancialHistory history,
-  }) async {
-    final details = <Widget>[
-      if (history.isKnown) ...[
-        Text(
-          'لدى "${employee.name}" تاريخ مالي مرتبط '
-          '(${history.total} سجل):',
-          style: const TextStyle(fontWeight: FontWeight.bold),
+  /// ✅ (2026-11-04) زر «سحب» — يفتح شاشة المصروفات الحالية مباشرة
+  /// (لا شاشة سحب مستقلة) مع:
+  /// - تحديد تصنيف «رواتب» ونوع العملية «سحب من الراتب» تلقائياً.
+  /// - تمرير employeeUuid وتحديد الموظف تلقائياً.
+  /// - بطاقة الأرصدة (الاستحقاق/المتبقي/رصيد السلف/الصافي) داخل شاشة
+  ///   المصروفات (متطلب 1 — بدون تغيير تصميم شاشة الموظفين).
+  void _openWithdrawalScreen(BuildContext context, Employee employee) {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => ExpensesListScreen(
+          preselectedEmployeeUuid: employee.localUuid.trim(),
+          preselectedSalaryAction: 'سحب من الراتب',
         ),
-        const SizedBox(height: 8),
-        if (history.withdrawals > 0)
-          Text('• سحوبات رواتب: ${history.withdrawals}'),
-        if (history.cycles > 0) Text('• دورات رواتب: ${history.cycles}'),
-        if (history.payments > 0) Text('• مدفوعات رواتب: ${history.payments}'),
-        if (history.carryOvers > 0)
-          Text('• ترحيلات راتب: ${history.carryOvers}'),
-        if (history.expenses > 0) Text('• مصروفات مرتبطة: ${history.expenses}'),
-        const SizedBox(height: 12),
-      ],
-      const Text(
-        'حذف الموظف يتيّم تاريخه المالي على بقية الأجهزة ويُعلّق '
-        'مزامنة سحوباته إلى الأبد.\n\n'
-        'لفصل الموظف استخدم «إنهاء الخدمة» — يغيّر الحالة فقط ويحفظ '
-        'كامل سجله المالي واستحقاقاته.',
-        style: TextStyle(fontSize: 13),
       ),
-    ];
-
-    return await showDialog<bool>(
-          context: context,
-          builder: (ctx) => Directionality(
-            textDirection: TextDirection.rtl,
-            child: AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              title: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.dangerColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.verified_user_outlined,
-                      color: AppColors.dangerColor,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'لا يمكن حذف الموظف',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: details,
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('إلغاء'),
-                ),
-                if (StatusUtils.isEmployeeActive(employee.status))
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.dangerColor,
-                    ),
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('إنهاء الخدمة'),
-                  ),
-              ],
-            ),
-          ),
-        ) ??
-        false;
+    );
   }
 
   Future<void> _edit(
@@ -1143,12 +1319,16 @@ class _EmployeeCard extends StatelessWidget {
     this.onDelete,
     this.onTerminate,
     this.onReactivate,
+    // ✅ (2026-11-04) زر «سحب» — يفتح شاشة المصروفات مع تحديد الموظف
+    // تلقائياً (متطلب 1: المحافظة على تصميم الشاشة والأزرار الحالية).
+    this.onWithdraw,
   });
   final Employee employee;
   final VoidCallback? onTap;
   final VoidCallback? onDelete;
   final VoidCallback? onTerminate;
   final VoidCallback? onReactivate;
+  final VoidCallback? onWithdraw;
 
   @override
   Widget build(BuildContext context) {
@@ -1158,7 +1338,7 @@ class _EmployeeCard extends StatelessWidget {
     final statusColor = Color(StatusUtils.employeeStatusColor(employee.status));
 
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 1),
+      margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(6),
         side: BorderSide(color: statusColor.withValues(alpha: 0.15)),
@@ -1167,13 +1347,13 @@ class _EmployeeCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           child: Row(
             children: [
               // صورة رمزية للموظف
               Container(
-                width: 26,
-                height: 26,
+                width: 24,
+                height: 24,
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(5),
@@ -1182,10 +1362,10 @@ class _EmployeeCard extends StatelessWidget {
                 child: Icon(
                   isTerminated ? Icons.person_off : Icons.person,
                   color: statusColor,
-                  size: 14,
+                  size: 12,
                 ),
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 4),
 
               // بيانات الموظف
               Expanded(
@@ -1199,7 +1379,7 @@ class _EmployeeCard extends StatelessWidget {
                             employee.name,
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 11,
+                              fontSize: 10,
                               decoration: isTerminated
                                   ? TextDecoration.lineThrough
                                   : null,
@@ -1331,6 +1511,23 @@ class _EmployeeCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // ✅ (2026-11-04) زر «سحب» — يفتح شاشة المصروفات الحالية
+                  // مباشرة (لا شاشة سحب مستقلة) — أول زر في الصف.
+                  if (onWithdraw != null)
+                    SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: IconButton(
+                        onPressed: onWithdraw,
+                        icon: const Icon(Icons.payments_outlined, size: 12),
+                        color: Colors.indigo,
+                        padding: EdgeInsets.zero,
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.indigo.withValues(alpha: 0.1),
+                        ),
+                        tooltip: 'سحب / سلفة / تسديد سلفة',
+                      ),
+                    ),
                   if (onTerminate != null)
                     SizedBox(
                       width: 24,
@@ -1385,6 +1582,106 @@ class _EmployeeCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// ✅ (وثيقة الربط §3.1.1 — 2026-11-05) شريط حالات مزامنة الموظفين —
+/// عرض فقط بلا أي كتابة. يفصل نتيجة الحفظ المحلي عن نتيجة المزامنة
+/// («saved_local لا تعني synced») ويترجم حالات outbox للموظفين:
+/// - pending/failed → «بانتظار المزامنة» (سيُرفع تلقائياً عند الاتصال)
+/// - superseded_by_cloud → «استُبدلت بالسحابة» (Cloud Wins §7.5 —
+///   أثر تشخيصي لا يُعاد رفعه)
+/// يتحدث لحظياً عبر drift streams؛ لا يظهر شيئاً عند اكتمال المزامنة.
+class _EmployeeSyncStateBanner extends ConsumerWidget {
+  const _EmployeeSyncStateBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final db = ref.watch(databaseProvider);
+    final outboxDao = ref.watch(outboxDaoProvider);
+    return Positioned(
+      top: 8,
+      left: 16,
+      right: 16,
+      child: StreamBuilder<int>(
+        stream: outboxDao.watchEntityCount('employees'),
+        builder: (context, pendingSnap) {
+          final pending = pendingSnap.data ?? 0;
+          return StreamBuilder<int>(
+            stream: db
+                .customSelect(
+                  "SELECT COUNT(*) AS c FROM outbox WHERE entity = 'employees' "
+                  "AND processing_status = 'superseded_by_cloud'",
+                  readsFrom: {db.outbox},
+                )
+                .watchSingle()
+                .map((row) => row.data['c'] as int? ?? 0),
+            builder: (context, supSnap) {
+              final superseded = supSnap.data ?? 0;
+              if (pending == 0 && superseded == 0) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (pending > 0)
+                    _SyncBannerCard(
+                      color: Colors.amber.shade700,
+                      icon: Icons.cloud_upload_outlined,
+                      text:
+                          'بانتظار المزامنة: $pending — سيُرفع تلقائياً '
+                          'عند توفر الاتصال (الحفظ المحلي مكتمل)',
+                    ),
+                  if (superseded > 0)
+                    _SyncBannerCard(
+                      color: Colors.blueGrey,
+                      icon: Icons.cloud_done_outlined,
+                      text:
+                          'استُبدلت بالسحابة: $superseded — نسخة Appwrite '
+                          'هي المعتمدة (Cloud Wins)',
+                    ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SyncBannerCard extends StatelessWidget {
+  const _SyncBannerCard({
+    required this.color,
+    required this.icon,
+    required this.text,
+  });
+
+  final Color color;
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 12.5, color: color)),
+          ),
+        ],
       ),
     );
   }

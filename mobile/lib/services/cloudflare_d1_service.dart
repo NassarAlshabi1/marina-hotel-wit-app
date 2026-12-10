@@ -233,6 +233,69 @@ class CloudflareD1Service {
   /// يستطيع استبدال صف أحدث وحذف معلومات الساعة المتجهة/الإصدار. الكتابة
   /// السحابية المسموحة تمر حصراً عبر CloudflareD1PushMirror وWorker sync.
   /// يفشل هذا الأسلوب قبل قراءة الجداول أو توليد SQL أو إجراء أي طلب HTTP.
+  // ✅ جسر توافق فرع الأداء: أداة ترتيب FK نقية (تُستخدم في الاختبارات
+  // ومسار الرفع المباشر المعطّل حالياً لحماية السلامة).
+  static final RegExp _fkReferencesRegExp = RegExp(
+    r'\bREFERENCES\s+"?([A-Za-z_][A-Za-z0-9_]*)"?',
+    caseSensitive: false,
+  );
+
+  static List<CloudflareD1SourceTable> orderForForeignKeyConstraints(
+    List<CloudflareD1SourceTable> tables,
+  ) {
+    if (tables.length <= 1) return List.of(tables);
+
+    final byName = <String, CloudflareD1SourceTable>{
+      for (final t in tables) t.name: t,
+    };
+    final names = byName.keys.toSet();
+    // child → مجموعة الآباء داخل المجموعة نفسها فقط.
+    final parentsOf = <String, Set<String>>{};
+    for (final t in tables) {
+      final self = t.name.toLowerCase();
+      final parents = <String>{};
+      for (final sql in t.createSqlList) {
+        for (final m in _fkReferencesRegExp.allMatches(sql)) {
+          final parent = m.group(1)!.toLowerCase();
+          if (parent != self && names.contains(parent)) {
+            parents.add(parent);
+          }
+        }
+      }
+      parentsOf[t.name] = parents;
+    }
+
+    // Kahn: نأخذ في كل دورة كل الجداول الجاهزة (كل آبائها صدرت) مرتبة
+    // أبجدياً، فيضمن الترتيب المستقر بين المستويات المستقلة.
+    final ordered = <CloudflareD1SourceTable>[];
+    final emitted = <String>{};
+    var pending = names.toSet();
+    while (pending.isNotEmpty) {
+      final ready = pending
+          .where(
+            (name) => parentsOf[name]!.every(emitted.contains),
+          )
+          .toList()
+        ..sort();
+      if (ready.isEmpty) {
+        // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
+        final cycleBreak = pending.toList()..sort();
+        for (final name in cycleBreak) {
+          ordered.add(byName[name]!);
+          emitted.add(name);
+        }
+        pending = const <String>{};
+        break;
+      }
+      for (final name in ready) {
+        ordered.add(byName[name]!);
+        emitted.add(name);
+        pending.remove(name);
+      }
+    }
+    return ordered;
+  }
+
   Future<CloudflareD1UploadResult> uploadData({
     required List<CloudflareD1SourceTable> tables,
     String? deviceLabel,

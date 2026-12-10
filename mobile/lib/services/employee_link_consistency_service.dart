@@ -2,7 +2,7 @@ import 'package:drift/drift.dart' as d;
 
 import '../utils/time.dart';
 import 'local_db.dart';
-import 'repositories/expenses_repository.dart';
+import '../services/repositories/expenses_repository.dart';
 
 /// نتيجة فحص/إصلاح روابط موظف واحد.
 class EmployeeLinkRepairReport {

@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -8,7 +7,6 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
-import '../../services/local_db.dart' show Payment;
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
@@ -117,7 +115,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
             _buildFilterChips(),
             // ─── قائمة المدفوعات ───
             Expanded(
-              child: StreamBuilder<List<Payment>>(
+              child: StreamBuilder(
                 stream: debounceStream(
                   repo.watchAll(),
                   const Duration(milliseconds: 150),
@@ -158,15 +156,9 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                     );
                   }
 
-                  final payments = (snapshot.data ?? <Payment>[])
-                      .where(
-                        (payment) =>
-                            !payment.isVoided && !payment.isPendingBalance,
-                      )
-                      .toList(growable: false);
+                  final payments = snapshot.data ?? [];
 
-                  // تُعرض الدفعات الفعلية فقط؛ سجلات الإلغاء تبقى محفوظة
-                  // للتدقيق والمزامنة ولا تدخل في إجماليات التحصيل.
+                  // تطبيق الفلاتر
                   final filtered = _applyFilters(payments);
 
                   if (payments.isEmpty) {
@@ -200,6 +192,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                         // ─── القائمة ───
                         Expanded(
                           child: ListView.separated(
+                            // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة.
                             scrollCacheExtent: optimizedScrollCacheExtent,
                             padding: const EdgeInsets.only(
                               top: 8,
@@ -362,26 +355,33 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   //  شريط الإحصائيات
   // ═══════════════════════════════════════════
 
-  Widget _buildStatsBar(List<Payment> payments) {
-    final activePayments = payments.where(
-      (payment) => !payment.isVoided && !payment.isPendingBalance,
+  Widget _buildStatsBar(List<dynamic> payments) {
+    final total = payments.fold<double>(
+      0,
+      (s, p) => s + (p.amount as num).toDouble(),
     );
-    final total = activePayments.fold<double>(0, (s, p) => s + p.amount);
     final hotelDayKey = HotelTimeEngine.getHotelDayKey();
-    final today = activePayments.where((payment) {
-      return HotelTimeEngine.paymentBelongsToHotelDay(
-        storedHotelDayKey: payment.hotelDayKey,
-        paymentDate: payment.paymentDate,
-        hotelDayKey: hotelDayKey,
-      );
+    final today = payments.where((p) {
+      try {
+        return HotelTimeEngine.paymentBelongsToHotelDay(
+          storedHotelDayKey: p.hotelDayKey as String?,
+          paymentDate: p.paymentDate as String,
+          hotelDayKey: hotelDayKey,
+        );
+      } catch (_) {
+        return false;
+      }
     });
-    final todayTotal = today.fold<double>(0, (s, p) => s + p.amount);
+    final todayTotal = today.fold<double>(
+      0,
+      (s, p) => s + (p.amount as num).toDouble(),
+    );
     final cashTotal = payments
         .where((p) => p.paymentMethod == 'نقدي')
-        .fold<double>(0, (s, p) => s + p.amount);
+        .fold<double>(0, (s, p) => s + (p.amount as num).toDouble());
     final transferTotal = payments
         .where((p) => p.paymentMethod == 'تحويل')
-        .fold<double>(0, (s, p) => s + p.amount);
+        .fold<double>(0, (s, p) => s + (p.amount as num).toDouble());
 
     return Container(
       margin: const EdgeInsets.all(12),
@@ -443,7 +443,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   //  عداد النتائج
   // ═══════════════════════════════════════════
 
-  Widget _buildResultsCount(List<Payment> payments) {
+  Widget _buildResultsCount(List<dynamic> payments) {
     final hasFilters =
         _filterMethod != null || _filterType != null || _searchQuery.isNotEmpty;
     return Padding(
@@ -477,10 +477,10 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   //  بطاقة الدفعة
   // ═══════════════════════════════════════════
 
-  Widget _buildPaymentCard(Payment payment) {
-    final methodColor = _getMethodColor(payment.paymentMethod);
-    final methodIcon = _getMethodIcon(payment.paymentMethod);
-    final revenueLabel = _getRevenueLabel(payment.revenueType);
+  Widget _buildPaymentCard(dynamic payment) {
+    final methodColor = _getMethodColor(payment.paymentMethod as String);
+    final methodIcon = _getMethodIcon(payment.paymentMethod as String);
+    final revenueLabel = _getRevenueLabel(payment.revenueType as String);
     final formattedDate = _formatDate(payment);
     final isToday = _isToday(payment);
 
@@ -518,7 +518,9 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                     Row(
                       children: [
                         Text(
-                          CurrencyFormatter.formatAmount(payment.amount),
+                          CurrencyFormatter.formatAmount(
+                            (payment.amount as num).toDouble(),
+                          ),
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.bold,
@@ -579,7 +581,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                         ),
                         const SizedBox(width: 3),
                         Text(
-                          payment.paymentMethod,
+                          payment.paymentMethod as String,
                           style: TextStyle(
                             fontSize: 11,
                             color: Colors.grey.shade600,
@@ -608,7 +610,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                     ),
                     // الصف الثالث: ملاحظات
                     if (payment.notes != null &&
-                        payment.notes!.trim().isNotEmpty) ...[
+                        (payment.notes as String).trim().isNotEmpty) ...[
                       const SizedBox(height: 3),
                       Row(
                         children: [
@@ -620,7 +622,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                           const SizedBox(width: 3),
                           Expanded(
                             child: Text(
-                              payment.notes!,
+                              payment.notes as String,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -639,7 +641,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
               const SizedBox(width: 8),
               // رقم الغرفة
               if (payment.roomNumber != null &&
-                  payment.roomNumber!.trim().isNotEmpty)
+                  (payment.roomNumber as String).trim().isNotEmpty)
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -656,7 +658,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                       Icon(Icons.hotel, size: 12, color: Colors.blue.shade400),
                       const SizedBox(height: 1),
                       Text(
-                        payment.roomNumber!,
+                        payment.roomNumber as String,
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -668,7 +670,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                 ),
               // سهم التنقل
               if (payment.roomNumber == null ||
-                  payment.roomNumber!.trim().isEmpty)
+                  (payment.roomNumber as String).trim().isEmpty)
                 Icon(Icons.chevron_left, color: Colors.grey.shade400, size: 20),
             ],
           ),
@@ -681,100 +683,101 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   //  حوار تفاصيل الدفعة
   // ═══════════════════════════════════════════
 
-  void _showPaymentDetails(Payment payment) {
-    final methodColor = _getMethodColor(payment.paymentMethod);
-    final revenueLabel = _getRevenueLabel(payment.revenueType);
+  void _showPaymentDetails(dynamic payment) {
+    final methodColor = _getMethodColor(payment.paymentMethod as String);
+    final revenueLabel = _getRevenueLabel(payment.revenueType as String);
     final formattedDate = _formatDate(payment);
     final isToday = _isToday(payment);
 
-    unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: ui.TextDirection.rtl,
-          child: AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            title: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: methodColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Icon(
-                    _getMethodIcon(payment.paymentMethod),
-                    color: methodColor,
-                    size: 18,
-                  ),
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: ui.TextDirection.rtl,
+        child: AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: methodColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                const SizedBox(width: 10),
-                const Text('تفاصيل الدفعة'),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _detailDivider(
-                  'المبلغ',
-                  CurrencyFormatter.formatAmount(payment.amount),
-                  icon: Icons.payments_outlined,
-                  color: Colors.green,
-                ),
-                _detailDivider(
-                  'طريقة الدفع',
-                  payment.paymentMethod,
-                  icon: _getMethodIcon(payment.paymentMethod),
+                child: Icon(
+                  _getMethodIcon(payment.paymentMethod as String),
                   color: methodColor,
+                  size: 18,
                 ),
-                _detailDivider(
-                  'نوع الإيراد',
-                  revenueLabel,
-                  icon: Icons.category,
-                  color: Colors.amber.shade700,
-                ),
-                _detailDivider(
-                  'التاريخ',
-                  isToday ? '$formattedDate (اليوم)' : formattedDate,
-                  icon: Icons.event,
-                  color: isToday ? Colors.green : Colors.blue,
-                ),
-                if (payment.roomNumber != null &&
-                    payment.roomNumber!.trim().isNotEmpty)
-                  _detailDivider(
-                    'رقم الغرفة',
-                    payment.roomNumber!,
-                    icon: Icons.hotel,
-                    color: Colors.indigo,
-                  ),
-                if (payment.referenceNumber != null &&
-                    payment.referenceNumber!.trim().isNotEmpty)
-                  _detailDivider(
-                    'رقم المرجع',
-                    payment.referenceNumber!,
-                    icon: Icons.numbers,
-                    color: Colors.purple,
-                  ),
-                if (payment.notes != null && payment.notes!.trim().isNotEmpty)
-                  _detailDivider(
-                    'ملاحظات',
-                    payment.notes!,
-                    icon: Icons.notes,
-                    color: Colors.grey,
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('إغلاق'),
               ),
+              const SizedBox(width: 10),
+              const Text('تفاصيل الدفعة'),
             ],
           ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _detailDivider(
+                'المبلغ',
+                CurrencyFormatter.formatAmount(
+                  (payment.amount as num).toDouble(),
+                ),
+                icon: Icons.payments_outlined,
+                color: Colors.green,
+              ),
+              _detailDivider(
+                'طريقة الدفع',
+                payment.paymentMethod as String,
+                icon: _getMethodIcon(payment.paymentMethod as String),
+                color: methodColor,
+              ),
+              _detailDivider(
+                'نوع الإيراد',
+                revenueLabel,
+                icon: Icons.category,
+                color: Colors.amber.shade700,
+              ),
+              _detailDivider(
+                'التاريخ',
+                isToday ? '$formattedDate (اليوم)' : formattedDate,
+                icon: Icons.event,
+                color: isToday ? Colors.green : Colors.blue,
+              ),
+              if (payment.roomNumber != null &&
+                  (payment.roomNumber as String).trim().isNotEmpty)
+                _detailDivider(
+                  'رقم الغرفة',
+                  payment.roomNumber as String,
+                  icon: Icons.hotel,
+                  color: Colors.indigo,
+                ),
+              if (payment.referenceNumber != null &&
+                  (payment.referenceNumber as String).trim().isNotEmpty)
+                _detailDivider(
+                  'رقم المرجع',
+                  payment.referenceNumber as String,
+                  icon: Icons.numbers,
+                  color: Colors.purple,
+                ),
+              if (payment.notes != null &&
+                  (payment.notes as String).trim().isNotEmpty)
+                _detailDivider(
+                  'ملاحظات',
+                  payment.notes as String,
+                  icon: Icons.notes,
+                  color: Colors.grey,
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('إغلاق'),
+            ),
+          ],
         ),
       ),
     );
@@ -855,27 +858,34 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   //  فلاتر وترتيب
   // ═══════════════════════════════════════════
 
-  List<Payment> _applyFilters(List<Payment> payments) {
+  List<dynamic> _applyFilters(List<dynamic> payments) {
     final result = payments.where((p) {
       // فلتر البحث
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final amountMatch = CurrencyFormatter.formatAmount(
-          p.amount,
+          (p.amount as num).toDouble(),
         ).contains(q);
-        final methodMatch = p.paymentMethod.toLowerCase().contains(q);
-        final roomMatch = (p.roomNumber ?? '').toLowerCase().contains(q);
-        final notesMatch = (p.notes ?? '').toLowerCase().contains(q);
+        final methodMatch = (p.paymentMethod as String).toLowerCase().contains(
+          q,
+        );
+        final roomMatch = ((p.roomNumber as String?) ?? '')
+            .toLowerCase()
+            .contains(q);
+        final notesMatch = ((p.notes as String?) ?? '').toLowerCase().contains(
+          q,
+        );
         if (!amountMatch && !methodMatch && !roomMatch && !notesMatch) {
           return false;
         }
       }
       // فلتر طريقة الدفع
-      if (_filterMethod != null && p.paymentMethod != _filterMethod) {
+      if (_filterMethod != null &&
+          (p.paymentMethod as String) != _filterMethod) {
         return false;
       }
       // فلتر نوع الإيراد
-      if (_filterType != null && p.revenueType != _filterType) {
+      if (_filterType != null && (p.revenueType as String) != _filterType) {
         return false;
       }
       return true;
@@ -884,8 +894,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     // ترتيب حسب التاريخ
     result.sort((a, b) {
       try {
-        final dateA = DateTime.parse(a.paymentDate);
-        final dateB = DateTime.parse(b.paymentDate);
+        final dateA = DateTime.parse(a.paymentDate as String);
+        final dateB = DateTime.parse(b.paymentDate as String);
         return _sortOrder == 'desc'
             ? dateB.compareTo(dateA)
             : dateA.compareTo(dateB);
@@ -950,21 +960,25 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     }
   }
 
-  String _formatDate(Payment payment) {
+  String _formatDate(dynamic payment) {
     final date = HotelTimeEngine.paymentHotelDateTime(
-      storedHotelDayKey: payment.hotelDayKey,
-      paymentDate: payment.paymentDate,
+      storedHotelDayKey: payment.hotelDayKey as String?,
+      paymentDate: payment.paymentDate as String,
     );
     return date == null
-        ? payment.paymentDate
+        ? payment.paymentDate as String
         : DateFormat('yyyy/MM/dd HH:mm').format(date);
   }
 
-  bool _isToday(Payment payment) {
-    return HotelTimeEngine.paymentBelongsToHotelDay(
-      storedHotelDayKey: payment.hotelDayKey,
-      paymentDate: payment.paymentDate,
-      hotelDayKey: HotelTimeEngine.getHotelDayKey(),
-    );
+  bool _isToday(dynamic payment) {
+    try {
+      return HotelTimeEngine.paymentBelongsToHotelDay(
+        storedHotelDayKey: payment.hotelDayKey as String?,
+        paymentDate: payment.paymentDate as String,
+        hotelDayKey: HotelTimeEngine.getHotelDayKey(),
+      );
+    } catch (_) {
+      return false;
+    }
   }
 }

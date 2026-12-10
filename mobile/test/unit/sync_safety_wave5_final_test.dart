@@ -16,8 +16,11 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marina_hotel_mobile/services/appwrite_service.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/sync_constants.dart';
+import 'package:marina_hotel_mobile/services/sync_core/sync_pull_service.dart';
 import 'package:marina_hotel_mobile/services/sync_guard.dart';
 
 void main() {
@@ -64,6 +67,7 @@ void main() {
           localUuid: 'room-1',
           payload: {'roomNumber': '101'},
           clientTs: 1000,
+          source: 'local',
         );
         // السجل يُلتقط عادي بدون secondary
         final batch = await outboxDao.takeBatch(
@@ -83,6 +87,99 @@ void main() {
   // ═══════════════════════════════════════════════════════════════════════
   // المجموعة 2: Tombstone Durability
   // ═══════════════════════════════════════════════════════════════════════
+  group('2. Tombstone Durability (SyncPullService)', () {
+    late SyncPullService pullService;
+
+    setUp(() {
+      pullService = SyncPullService(
+        appwriteService: AppwriteService(),
+        database: db,
+        outboxDao: outboxDao,
+      );
+    });
+
+    test(
+      '2a. سجل نشط محلياً + remote deletedAt → تطبيق tombstone (لا resurrection)',
+      () async {
+        // ✅ السيناريو: جهاز-A حذف softly ورفع tombstone.
+        // جهاز-B لديه السجل نشطاً محلياً. عند سحب tombstone، يجب تطبيقه
+        // (تجاوز VC وtimestamp) — لا resurrection.
+
+        final result = await pullService.checkAndResolveConflict(
+          {
+            'localUuid': 'room-tomb-1',
+            'deletedAt': 2000, // remote has tombstone
+            'lastModified': 2000,
+          },
+          1000, // localLastModified (نشط محلياً)
+          localDeletedAt: null, // غير محذوف محلياً
+          remoteUpdatedAtSec: 2000,
+          localVectorClock: '{"A": 1}',
+          entityName: 'rooms',
+          localUuid: 'room-tomb-1',
+        );
+
+        expect(
+          result.shouldApplyRemote,
+          isTrue,
+          reason: 'تطبيق tombstone من remote على السجل النشط محلياً',
+        );
+      },
+    );
+
+    test(
+      '2b. soft delete محلي محمي ضد resurrection من remote بدون deletedAt',
+      () async {
+        // ✅ السيناريو: جهاز-A حذف softly. جهاز-B لديه update بدون deletedAt
+        // (لا يعرف بالحذف). يجب أن يُرفض update (لا نُحيي السجل).
+
+        final result = await pullService.checkAndResolveConflict(
+          {
+            'localUuid': 'room-tomb-2',
+            'status': 'updated',
+            'lastModified': 2000,
+            // لا deletedAt في remote
+          },
+          1000,
+          localDeletedAt: 1500, // محذوف محلياً
+          remoteUpdatedAtSec: 2000,
+          localVectorClock: '{"A": 2}',
+          entityName: 'rooms',
+          localUuid: 'room-tomb-2',
+        );
+
+        expect(
+          result.shouldApplyRemote,
+          isFalse,
+          reason: 'لا نُحيي السجل المحذوف محلياً',
+        );
+      },
+    );
+
+    test(
+      '2c. soft delete محلي + remote deletedAt → تطبيق (كلاهما محذوف)',
+      () async {
+        // ✅ السيناريو: الجهاز-A حذف softly، السحابة حذفت (tombstone from another device)
+        // → تطبيق remote (تحديث طابع الحذف).
+
+        final result = await pullService.checkAndResolveConflict(
+          {'localUuid': 'room-tomb-3', 'deletedAt': 2000, 'lastModified': 2000},
+          1000,
+          localDeletedAt: 1500,
+          remoteUpdatedAtSec: 2000,
+          localVectorClock: '{"A": 2}',
+          entityName: 'rooms',
+          localUuid: 'room-tomb-3',
+        );
+
+        expect(
+          result.shouldApplyRemote,
+          isTrue,
+          reason: 'كلاهما محذوف → تطبيق remote للتحديث',
+        );
+      },
+    );
+  });
 
   // ═══════════════════════════════════════════════════════════════════════
   // المجموعة 3: Ownership-Safe SyncGuard
@@ -160,22 +257,35 @@ void main() {
       SyncGuard.release(token1!);
     });
 
-    test('3f. stale lock (تجاوز timeout) يُمسح تلقائياً', () {
-      // ✅ Wave 5: stale lock handling
-      SyncGuard.configureTimeouts(
-        staleLockTimeout: const Duration(milliseconds: 100),
-      );
-      final token1 = SyncGuard.tryAcquire(label: 'stale_test');
-      expect(token1, isNotNull);
-      // ننتظر حتى يصبح stale (محاكاة بـ fakeAsync غير متوفرة، نكتفي بالتحقق)
-      // في الحقيقة، الـ lock يصبح stale بعد 100ms لكن نحتاج وقت فعلي
-      // نتحقق فقط أن canStart يعمل بشكل صحيح
-      SyncGuard.configureTimeouts(
-        staleLockTimeout: const Duration(minutes: 10),
-      );
-      // تنظيف
-      SyncGuard.release(token1!);
-    });
+    test(
+      '3f. طلب إعادة المحاولة يحرر stale lock ويسمح بمحاولة جديدة',
+      () async {
+        SyncGuard.configureTimeouts(
+          staleLockTimeout: const Duration(milliseconds: 100),
+        );
+        try {
+          final token1 = SyncGuard.tryAcquire(label: 'auto_outbox_push');
+          expect(token1, isNotNull);
+
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+
+          // tryAcquire يفحص صلاحية القفل القديم ويستبدله ذرياً بقفل المحاولة
+          // اليدوية؛ قراءة isActive وحدها كانت ستُبقي الطلب منتظراً.
+          final retryToken = SyncGuard.tryAcquire(
+            label: 'dashboard_manual_push',
+          );
+          expect(retryToken, isNotNull);
+          expect(SyncGuard.activeLabel, 'dashboard_manual_push');
+          SyncGuard.release(retryToken!);
+          expect(SyncGuard.isActive, isFalse);
+        } finally {
+          SyncGuard.markFinished();
+          SyncGuard.configureTimeouts(
+            staleLockTimeout: SyncConstants.syncGuardMaxHoldDuration,
+          );
+        }
+      },
+    );
   });
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -189,6 +299,7 @@ void main() {
         localUuid: 'room-ack-1',
         payload: {'value': 'v1'},
         clientTs: 1000,
+        source: 'local',
       );
       // قراءة payload_version الأولي
       var record = await (db.select(
@@ -203,6 +314,7 @@ void main() {
         localUuid: 'room-ack-1',
         payload: {'value': 'v2'},
         clientTs: 2000,
+        source: 'local',
       );
       record = await (db.select(
         db.outbox,
@@ -221,6 +333,7 @@ void main() {
         localUuid: 'room-ack-2',
         payload: {'value': 'v1'},
         clientTs: 1000,
+        source: 'local',
       );
       final batch = await outboxDao.takeBatch(
         10,
@@ -254,6 +367,7 @@ void main() {
         localUuid: 'room-ack-3',
         payload: {'value': 'v1'},
         clientTs: 1000,
+        source: 'local',
       );
 
       // 1. worker-A يلتقط السجل
@@ -274,6 +388,7 @@ void main() {
         localUuid: 'room-ack-3',
         payload: {'value': 'v2'},
         clientTs: 2000,
+        source: 'local',
       );
 
       // تحقق أن payloadVersion زاد
@@ -317,6 +432,7 @@ void main() {
         localUuid: 'room-ack-4',
         payload: {'value': 'v1'},
         clientTs: 1000,
+        source: 'local',
       );
 
       // worker يلتقط
@@ -354,6 +470,7 @@ void main() {
           localUuid: 'missing-pending',
           payload: {'data': 'important'},
           clientTs: 100,
+          source: 'local',
         );
 
         final cleaned = await outboxDao.cleanupForMissingEntities([
@@ -376,6 +493,7 @@ void main() {
           localUuid: 'missing-failed',
           payload: {'data': 'failed'},
           clientTs: 100,
+          source: 'local',
         );
         await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
           const OutboxCompanion(processingStatus: drift.Value('failed')),
@@ -398,6 +516,7 @@ void main() {
         localUuid: 'missing-completed',
         payload: {},
         clientTs: 100,
+        source: 'local',
       );
       await (db.update(db.outbox)..where((t) => t.id.equals(id))).write(
         const OutboxCompanion(processingStatus: drift.Value('completed')),
@@ -423,6 +542,7 @@ void main() {
         localUuid: 'room-delete-1',
         payload: {},
         clientTs: 1000,
+        source: 'local',
       );
 
       // محاولة تحديث payload بـ op='update'
@@ -432,6 +552,7 @@ void main() {
         localUuid: 'room-delete-1',
         payload: {'extra': 'data'},
         clientTs: 2000,
+        source: 'local',
       );
 
       final record = await (db.select(
@@ -453,6 +574,7 @@ void main() {
         localUuid: 'room-restore-1',
         payload: {'v': 1},
         clientTs: 1000,
+        source: 'local',
       );
 
       // محاكاة تسليم للرئيسي
@@ -467,6 +589,7 @@ void main() {
         localUuid: 'room-restore-1',
         payload: {'v': 2},
         clientTs: 2000,
+        source: 'local',
       );
 
       final record = await (db.select(

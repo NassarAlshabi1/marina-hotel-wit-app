@@ -18,17 +18,18 @@ library marina_hotel_mobile.test.integration_critical_flows_test;
 
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
+import 'package:marina_hotel_mobile/utils/time.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
-import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
+
 import 'package:marina_hotel_mobile/services/daos/bookings_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/expenses_dao.dart';
+import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/payments_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/rooms_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/utils/time.dart';
 
 /// Helper: ينشئ DB مع بيانات حقيقية شاملة.
 Future<AppDatabase> _seedFullDatabase() async {
@@ -333,9 +334,7 @@ String _nowIso() => DateTime.now().toIso8601String().replaceFirst('T', ' ');
 /// Helper: يحمل خط PDF للاختبار عبر rootBundle (آمن على الأجهزة الحقيقية).
 Future<List<int>?> _loadTestFont() async {
   try {
-    final byteData = await rootBundle.load(
-      'assets/fonts/NotoNaskhArabic-Regular.ttf',
-    );
+    final byteData = await rootBundle.load('assets/fonts/Tajawal-Regular.ttf');
     return byteData.buffer.asUint8List();
   } catch (_) {
     // في CI قد لا تكون الـ fonts متاحة

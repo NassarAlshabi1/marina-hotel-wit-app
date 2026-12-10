@@ -32,7 +32,7 @@ import 'restore_fix_service.dart';
 import 'sqlite_backup_restore.dart';
 import 'sync_core/financial_link_relink_service.dart';
 
-enum BackupFormat { json, sqlite }
+export 'backup_serializers.dart' show BackupFormat;
 
 class DriveBackupFile {
   DriveBackupFile({

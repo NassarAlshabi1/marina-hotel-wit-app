@@ -14,13 +14,13 @@
 
 library marina_hotel_mobile.test.booking_price_adjustment_test;
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:drift/drift.dart' hide isNotNull;
 import 'package:drift/native.dart';
-import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/utils/id.dart';
+import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
+import 'package:marina_hotel_mobile/utils/id.dart';
 
 AppDatabase _createTestDb() {
   return AppDatabase.forTesting(NativeDatabase.memory());
@@ -83,7 +83,7 @@ void main() {
         );
 
     // تاريخ دخول في الماضي ليكون الحجز "نشطاً" ومحسوباً للفترة المعنية
-    final checkinDate = _dayFromNow(-(nightCount - 1));
+    final checkinDate = _dayFromNow(-(nightCount - 1), hour: 15);
     await db
         .into(db.bookings)
         .insert(
@@ -215,8 +215,6 @@ void main() {
     });
   });
 
-  // ✅ يقابل إصلاح 78faa5c6 (offer edit or end for active price adjustments)
-  // من فرع guest-adjustment-edit-end.
   group('تعديل سجل تخفيض/زيادة نشط (updateAdjustment)', () {
     test(
       'يحدّث التخفيض الحالي في مكانه ويعيد احتساب الحجز دون إنشاء سجل مكرر',
@@ -234,6 +232,7 @@ void main() {
           bookingLocalUuid: seed.bookingUuid,
           amount: 2000,
           type: AdjustmentType.discount,
+          mode: AdjustmentMode.perNight,
           effectiveHotelDay: effectiveDay,
           reason: 'تخفيض قابل للتعديل',
           appliedBy: 'المدير',
@@ -584,7 +583,7 @@ void main() {
       );
 
       final longStays = await adjustmentService
-          .getLongStayBookingsWithoutSurcharge();
+          .getLongStayBookingsWithoutSurcharge(minimumNights: 30);
 
       expect(longStays.length, greaterThanOrEqualTo(1));
       expect(longStays.any((b) => b.id == seed.booking.id), isTrue);
@@ -612,7 +611,7 @@ void main() {
       );
 
       final longStays = await adjustmentService
-          .getLongStayBookingsWithoutSurcharge();
+          .getLongStayBookingsWithoutSurcharge(minimumNights: 30);
 
       expect(
         longStays.any((b) => b.id == seed.booking.id),
@@ -637,7 +636,7 @@ void main() {
       final stream = adjustmentService.watchActiveAdjustments(seed.bookingUuid);
 
       // لا توجد تعديلات في البداية
-      final firstEmission = await stream.first;
+      var firstEmission = await stream.first;
       expect(firstEmission, isEmpty);
 
       // إضافة تعديل
@@ -654,5 +653,80 @@ void main() {
       final secondEmission = await stream.first;
       expect(secondEmission.length, equals(1));
     });
+  });
+
+  group('UUID fallback & No-Free-Nights floor in preview/reports', () {
+    test(
+      'previewAdjustment يطبق حد 0.01 الأدنى ويدعم المطابقة عبر bookingUuidCache',
+      () async {
+        final seed = await seedBookingWithNights(
+          roomNumber: '115',
+          roomUuid: IdGen.uuid(),
+          bookingUuid: IdGen.uuid(),
+          guestName: 'ضيف المعاينة',
+          nightCount: 2,
+          nightlyRate: 10000,
+          roomPrice: 10000,
+        );
+
+        final preview = await adjustmentService.previewAdjustment(
+          bookingId: seed.booking.id,
+          amount: 10000,
+          type: AdjustmentType.discount,
+          effectiveHotelDay: _hotelDayKey(_dayFromNow(-1)),
+        );
+
+        expect(preview.nightsAffected, greaterThanOrEqualTo(1));
+        for (final row in preview.nightlyBreakdown) {
+          expect(
+            row.finalRate,
+            greaterThanOrEqualTo(0.01),
+            reason: 'معاينة التعديل لا يجوز أن تعرض ليلة بسعر 0.0',
+          );
+        }
+      },
+    );
+
+    test(
+      'transferAdjustmentsToRoom يدعم الربط عبر bookingLocalUuid عند اختلاف bookingLocalId',
+      () async {
+        final seed = await seedBookingWithNights(
+          roomNumber: '116',
+          roomUuid: IdGen.uuid(),
+          bookingUuid: IdGen.uuid(),
+          guestName: 'ضيف النقل عبر UUID',
+          nightCount: 3,
+          nightlyRate: 15000,
+          roomPrice: 15000,
+        );
+
+        final adj = await adjustmentService.applyTemporaryAdjustment(
+          bookingLocalUuid: seed.bookingUuid,
+          amount: 2000,
+          type: AdjustmentType.discount,
+          effectiveHotelDay: _hotelDayKey(_dayFromNow(-2)),
+          reason: 'خصم عبر UUID',
+          appliedBy: 'المدير',
+        );
+
+        // محاكاة فك ارتباط bookingLocalId المحلي مع بقاء bookingLocalUuid
+        await (db.update(
+          db.bookingPriceAdjustments,
+        )..where((a) => a.localUuid.equals(adj.localUuid))).write(
+          const BookingPriceAdjustmentsCompanion(bookingLocalId: Value(null)),
+        );
+
+        await adjustmentService.transferAdjustmentsToRoom(
+          bookingId: seed.booking.id,
+          newRoomNumber: '117',
+        );
+
+        final updatedAdj = await (db.select(
+          db.bookingPriceAdjustments,
+        )..where((a) => a.localUuid.equals(adj.localUuid))).getSingle();
+        expect(updatedAdj.roomNumber, equals('117'));
+        expect(updatedAdj.bookingLocalId, equals(seed.booking.id));
+      },
+    );
   });
 }

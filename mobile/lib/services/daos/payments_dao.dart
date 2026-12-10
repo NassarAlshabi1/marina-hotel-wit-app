@@ -493,9 +493,14 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
               deletedAt: Value(now),
               updatedAt: Value(now),
               lastModified: Value(now),
-              // ملاحظة: عمداويا هوية الحاذف
-              // (deletedByDevice/deletedByName — migration 73 فرع الأداء) لم
-              // تُضف إلى مخطط فرع Cloudflare بعد.
+              // ✅ الحفاظ على الحذف الناعم بهوية الحاذف (schema 77 —
+              // مقتبس من migration 73 فرع الأداء): من حذف ومن أي جهاز.
+              deletedByDevice: deletedByDevice == null
+                  ? const Value.absent()
+                  : Value(deletedByDevice),
+              deletedByName: deletedByName == null
+                  ? const Value.absent()
+                  : Value(deletedByName),
             ),
           );
       if (rows > 0 && !originIsServer) {

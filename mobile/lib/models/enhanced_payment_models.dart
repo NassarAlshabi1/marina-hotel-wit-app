@@ -106,9 +106,7 @@ class EnhancedPaymentReceipt {
             title: '📝 ملاحظات إضافية',
             fonts: fonts,
             color: PdfColors.info,
-            content: [
-              pw.Text(notes!, style: PdfTextStyles.body(fonts)),
-            ],
+            content: [pw.Text(notes!, style: PdfTextStyles.body(fonts))],
           ),
         ],
 
@@ -287,10 +285,7 @@ class EnhancedPaymentReceipt {
           pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(
-                'المحاسب:',
-                style: PdfTextStyles.small(fonts),
-              ),
+              pw.Text('المحاسب:', style: PdfTextStyles.small(fonts)),
               pw.SizedBox(height: 8),
               pw.Text(receivedBy, style: PdfTextStyles.bodyBold(fonts)),
               pw.SizedBox(height: 16),
@@ -308,10 +303,7 @@ class EnhancedPaymentReceipt {
                 fonts: fonts,
               ),
               pw.SizedBox(height: 4),
-              pw.Text(
-                'كود التحقق',
-                style: PdfTextStyles.small(fonts),
-              ),
+              pw.Text('كود التحقق', style: PdfTextStyles.small(fonts)),
             ],
           ),
 
@@ -319,10 +311,7 @@ class EnhancedPaymentReceipt {
           pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Text(
-                'ختم الفندق:',
-                style: PdfTextStyles.small(fonts),
-              ),
+              pw.Text('ختم الفندق:', style: PdfTextStyles.small(fonts)),
               pw.SizedBox(height: 20),
               pw.Container(
                 width: 60,
@@ -729,10 +718,7 @@ class EnhancedInvoice {
       child: pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
-          pw.Text(
-            'الشروط والأحكام:',
-            style: PdfTextStyles.bodyBold(fonts),
-          ),
+          pw.Text('الشروط والأحكام:', style: PdfTextStyles.bodyBold(fonts)),
           pw.SizedBox(height: 6),
           pw.Text(
             '• يجب سداد الفاتورة خلال 30 يوماً من تاريخ الإصدار\n• في حالة التأخير في السداد، يُطبق غرامة 2% شهرياً\n• جميع الأسعار تشمل ضريبة القيمة المضافة\n• للاستفسارات يرجى الاتصال بالمحاسبة',

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../utils/performance_config.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
@@ -14,14 +15,29 @@ import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_entitlement_service.dart';
+import '../../services/salary_expense_classifier.dart';
 import '../../services/salary_expense_service.dart';
 import '../../utils/currency_formatter.dart';
-import '../../utils/debug_log.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/status_utils.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../../utils/english_digits_input_formatter.dart';
 
 class ExpensesListScreen extends ConsumerStatefulWidget {
-  const ExpensesListScreen({super.key});
+  const ExpensesListScreen({
+    super.key,
+    // ✅ (2026-11-04) تطوير الحسابات المالية للموظفين — فتح الشاشة من زر
+    // «سحب» في شاشة الموظفين: الموظف محدد مسبقاً + تصنيف «رواتب» +
+    // نوع العملية «سحب من الراتب» تلقائياً + بطاقة أرصدة الموظف.
+    this.preselectedEmployeeUuid,
+    this.preselectedSalaryAction,
+  });
+
+  /// UUID الموظف المحدد مسبقاً (تمرير من شاشة الموظفين)
+  final String? preselectedEmployeeUuid;
+
+  /// نوع العملية المحدد مسبقاً (افتراضياً «سحب من الراتب»)
+  final String? preselectedSalaryAction;
 
   @override
   ConsumerState<ExpensesListScreen> createState() => _ExpensesListScreenState();
@@ -78,15 +94,15 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   static const String _salaryWithdrawAction = 'سحب من الراتب';
   static const String _salaryDeductionAction = 'خصم من الراتب';
   static const String _salaryAdvanceAction = 'سلفة';
-  // ✅ (2026-11-04 — منطق refactor/performance-fixes-v2) تسديد السلفة:
+  // ✅ (2026-11-04) تسديد السلفة — سداد رصيد لا سحباً جديداً:
   // نقدي (مرآة سالبة بلا مصروف) أو من استحقاق الراتب (مصروف + مرآة سالبة).
   static const String _salaryRepayAction = 'تسديد سلفة';
   static const String _repayModeCash = 'نقدي';
   static const String _repayModeFromSalary = 'من الراتب';
   static const List<String> _salaryActions = [
-    _salaryAdvanceAction,
     _salaryWithdrawAction,
     _salaryDeductionAction,
+    _salaryAdvanceAction,
     _salaryRepayAction,
   ];
   @override
@@ -101,14 +117,32 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       ),
     );
     _expensesStream = _buildExpensesStream();
+
+    // ✅ (2026-11-04) فتح من زر «سحب» بشاشة الموظفين: فتح حوار الإضافة
+    // تلقائياً بعد أول إطار — الموظف والتصنيف ونوع العملية محددة سلفاً.
+    if (widget.preselectedEmployeeUuid != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _edit(
+          initialEmployeeUuid: widget.preselectedEmployeeUuid,
+          initialSalaryAction:
+              widget.preselectedSalaryAction ?? _salaryWithdrawAction,
+        );
+      });
+    }
   }
 
   /// أنواع المصروفات تُقرأ من القائمة الديناميكية (مباشرة من Provider)
-  /// ✅ استبعاد السلفة — تسبب تكرار بيانات لأن مبالغها تظهر أيضاً كأقساط خصم من الراتب
+  /// ✅ استبعاد السلفة وتسديد السلفة — عمليات الرواتب تُدار من «نوع
+  /// المعاملة» تحت تصنيف «رواتب» لمنع تكرار العرض والحساب.
   List<String> get _expenseTypes {
     final asyncTypes = ref.watch(customListNamesProvider(kListKeyExpenseType));
     final types = asyncTypes.valueOrNull ?? kDefaultExpenseTypes;
-    return types.where((t) => t != 'سلفة').toList();
+    return types
+        .where(
+          (t) => t != 'سلفة' && !SalaryExpenseClassifier.isLoanRepayment(t),
+        )
+        .toList();
   }
 
   @override
@@ -134,7 +168,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         ],
         body: employeesAsync.when(
           data: (employees) {
-            final employeeNames = {
+            final employeeNamesByUuid = {
+              for (final emp in employees)
+                emp.localUuid.trim().toLowerCase(): emp.name,
+            };
+            final employeeNamesById = {
               for (final emp in employees) emp.id: emp.name,
             };
             return StreamBuilder<List<Expense>>(
@@ -150,8 +188,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 if (expensesData == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
-                // ✅ (2026-09-14) العقد النقدي: السلفة نقد خرج فعلاً — تُعرض
-                // في القائمة وتُحسب مع مصروفات اليوم (بلا استبعاد)
+                // ✅ السلفة مُستبعدة من قاعدة البيانات (excludeAdvance: true)
                 final filteredExpenses = expensesData;
                 // ✅ إصلاح: حساب الإحصائيات من القائمة المفلترة فعلياً
                 // بدلاً من todayExpensesSummaryProvider الذي يعرض بيانات اليوم الحالي فقط
@@ -161,12 +198,43 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 );
                 final filteredCount = filteredExpenses.length;
 
+                // ✅ (2026-11-04) بطاقة أرصدة الموظف عند الفتح من شاشة
+                // الموظفين: الاستحقاق + المتبقي + رصيد السلف + الصافي
+                // (معادلة المالك: 2026-11-04) — حساب مباشر من
+                // SalaryEntitlementService بدون تغيير نظام الاستحقاق.
+                final preEmployeeUuid = widget.preselectedEmployeeUuid
+                    ?.trim()
+                    .toLowerCase();
+                Employee? preEmployee;
+                if (preEmployeeUuid != null && preEmployeeUuid.isNotEmpty) {
+                  preEmployee = employees
+                      .where(
+                        (e) =>
+                            e.localUuid.trim().toLowerCase() == preEmployeeUuid,
+                      )
+                      .firstOrNull;
+                }
+
                 return RefreshIndicator(
                   onRefresh: () async {
                     _refreshExpensesStream();
                   },
                   child: CustomScrollView(
+                    // ✅ أجهزة 1GB: مجال إنشاء عناصر أصغر خارج الشاشة.
+                    scrollCacheExtent: optimizedScrollCacheExtent,
                     slivers: [
+                      if (preEmployee != null)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                            child: _EmployeeBalanceCard(
+                              employee: preEmployee,
+                              entitlementService: SalaryEntitlementService(
+                                ref.read(databaseProvider),
+                              ),
+                            ),
+                          ),
+                        ),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.all(12),
@@ -207,7 +275,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                             return RepaintBoundary(
                               child: _buildExpenseCard(
                                 expense,
-                                employeeNames[expense.relatedId],
+                                _employeeNameForExpense(
+                                  expense,
+                                  employeeNamesByUuid,
+                                  employeeNamesById,
+                                ),
                                 employees,
                               ),
                             );
@@ -276,6 +348,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           toHotelDay: hotelDay,
           expenseType: _selectedFilterType,
           search: _searchQuery.isNotEmpty ? _searchQuery : null,
+          excludeAdvance: true,
         ),
       );
     }
@@ -289,6 +362,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         toHotelDay: toHotelDay,
         expenseType: _selectedFilterType,
         search: _searchQuery.isNotEmpty ? _searchQuery : null,
+        excludeAdvance: true,
       ),
     );
   }
@@ -689,6 +763,21 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     );
   }
 
+  String? _employeeNameForExpense(
+    Expense expense,
+    Map<String, String> byUuid,
+    Map<int, String> byId,
+  ) {
+    final uuid = expense.employeeUuid?.trim().toLowerCase();
+    if (uuid != null && uuid.isNotEmpty) {
+      final name = byUuid[uuid];
+      if (name != null) return name;
+    }
+    // Legacy-only rows may not have employee_uuid. This fallback is local-only
+    // and must never be used as a sync identity.
+    return byId[expense.relatedId];
+  }
+
   Widget _buildExpenseCard(
     Expense expense,
     String? employeeName,
@@ -855,9 +944,12 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (confirmed != true) return;
 
     try {
-      // حذف المصروف ومرآة الراتب والـoutbox في معاملة واحدة.
-      // الخدمة تستخدم مستودعات Cloudflare-backed الموجودة في providers.
       final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
+
+      // ✅ (وثيقة §6.3) حذف ذري: المرآة والمصروف soft-delete في معاملة
+      // واحدة + tombstones/outbox لكليهما — فشل أي طرف يُلغي الطرفين.
+      // ✅ (المرحلة 0 — P0.3) تمرير موظف المصروف كي لا يُحذف مسحوب جهاز/موظف
+      // آخر تصادم expense_id/reason رقمياً مع هذا المصروف (R3).
       await salaryExpenseService.deleteSalaryExpense(expense);
 
       markDataChanged();
@@ -887,7 +979,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     }
   }
 
-  Future<void> _edit({Expense? existing, List<Employee>? employees}) async {
+  Future<void> _edit({
+    Expense? existing,
+    List<Employee>? employees,
+    // ✅ (2026-11-04) فتح من زر «سحب» بشاشة الموظفين — تحديد مسبق
+    String? initialEmployeeUuid,
+    String? initialSalaryAction,
+  }) async {
     final action = existing == null ? 'create' : 'update';
     if (!(ref.read(authProvider).currentUser?.canPerform('expenses', action) ??
         false)) {
@@ -929,12 +1027,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     }
 
     try {
-      String dialogSalaryAction = _salaryWithdrawAction;
-      // ✅ (منطق refactor/performance-fixes-v2) وضع التسديد — يسأل فقط
-      // لنوع «تسديد سلفة»: نقدي (مرآة سالبة بلا مصروف) أو من استحقاق
-      // الراتب (مصروف + مرآة سالبة). افتراضياً نقدي: الموظف يعيد المبلغ
-      // للصندوق دون مسّ الاستحقاق.
-      String repayMode = _repayModeCash;
+      // ✅ (2026-11-04) فتح من زر «سحب» بشاشة الموظفين: التصنيف «رواتب»
+      // ونوع العملية المحدد مسبقاً (افتراضياً «سحب من الراتب») تلقائياً.
+      final hasPreselection =
+          initialEmployeeUuid != null && initialEmployeeUuid.isNotEmpty;
+      String dialogSalaryAction = hasPreselection
+          ? (initialSalaryAction ?? _salaryWithdrawAction)
+          : _salaryWithdrawAction;
       String selectedType = existing?.expenseType ?? 'اخرى';
 
       if (existing != null && _isSalaryAction(existing.expenseType)) {
@@ -942,7 +1041,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         dialogSalaryAction = _mapExpenseTypeToSalaryAction(
           existing.expenseType,
         );
+      } else if (existing == null && hasPreselection) {
+        selectedType = _salaryType;
       }
+
+      // ✅ وضع التسديد (نقدي / من الراتب) — يظهر فقط لنوع «تسديد سلفة».
+      // افتراضياً نقدي: الموظف يعيد المبلغ للصندوق دون مسّ الاستحقاق.
+      String repayMode = _repayModeCash;
 
       final List<Employee> allEmployees =
           employees ?? await ref.read(employeesRepoProvider).watchAll().first;
@@ -955,6 +1060,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       final seenUuids = <String>{};
       final seenNames = <String>{};
       final List<Employee> availableEmployees = allEmployees.where((emp) {
+        // ✅ سياسة الفصل (2026-09-21): المنتهية خدمتهم لا يُصرف لهم
+        // رواتب/سلف جديدة — تنفيذ وعد حوار «إنهاء الخدمة»
+        // ("سيتم إيقاف صرف السلف والرواتب تلقائياً"). الاستثناء: الموظف
+        // المرتبط بالسجل الحالي عند التعديل — لعرضه في المنتقي دون كسر.
+        if (StatusUtils.isEmployeeTerminated(emp.status) &&
+            emp.id != existing?.relatedId) {
+          return false;
+        }
         // 1. إزالة التكرار بـ localUuid
         final uuid = emp.localUuid.trim();
         if (uuid.isNotEmpty && seenUuids.contains(uuid)) {
@@ -973,20 +1086,30 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         }
         return true;
       }).toList();
-      int? selectedEmployeeId = existing?.relatedId;
-
-      // ✅ (2026-09-30) حماية عرض وحفظ: موظف مرجعي (محذوف) لا يظهر في
-      // availableEmployees — نجيبه بالاستعلام الخام (يشمل المؤرشفين)
-      // ليُعرض بعلامة (مؤرشف) وتنجو عملية الحفظ من StateError.
-      Employee? archivedEmployee;
-      final missingEmployeeId = selectedEmployeeId;
-      if (missingEmployeeId != null &&
-          !availableEmployees.any((e) => e.id == missingEmployeeId)) {
-        final db = ref.read(databaseProvider);
-        archivedEmployee = await (db.select(
-          db.employees,
-        )..where((tbl) => tbl.id.equals(missingEmployeeId))).getSingleOrNull();
+      String? selectedEmployeeUuid = existing?.employeeUuid
+          ?.trim()
+          .toLowerCase();
+      if ((selectedEmployeeUuid == null || selectedEmployeeUuid.isEmpty) &&
+          existing?.relatedId != null) {
+        selectedEmployeeUuid = allEmployees
+            .where((e) => e.id == existing!.relatedId)
+            .map((e) => e.localUuid.trim().toLowerCase())
+            .firstOrNull;
       }
+      // ✅ التحديد المسبق من شاشة الموظفين — الموظف محدد تلقائياً
+      if ((selectedEmployeeUuid == null || selectedEmployeeUuid.isEmpty) &&
+          hasPreselection) {
+        selectedEmployeeUuid = initialEmployeeUuid.trim().toLowerCase();
+      }
+      int? selectedEmployeeId = selectedEmployeeUuid == null
+          ? null
+          : availableEmployees
+                .where(
+                  (e) =>
+                      e.localUuid.trim().toLowerCase() == selectedEmployeeUuid,
+                )
+                .map((e) => e.id)
+                .firstOrNull;
 
       final ok = await showDialog<bool>(
         context: context,
@@ -1012,24 +1135,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                         labelText: 'نوع المصروف',
                       ),
                       style: dropdownTextStyle,
-                      items:
-                          [
-                                // ✅ (2026-09-30) حماية عرض: نوع قديم/مخصص من
-                                // القاعدة لا يطابق عناصر القائمة فيظهر الحقل فارغاً
-                                // (عائلة خطأ حالة الموظف) — نضيفه ديناميكياً حفظاً
-                                // للبيانات بدل إسكات نوع المستخدم.
-                                ..._expenseTypes,
-                                if (!_isSalaryAction(selectedType) &&
-                                    !_expenseTypes.contains(selectedType))
-                                  selectedType,
-                              ]
-                              .map(
-                                (type) => DropdownMenuItem<String>(
-                                  value: type,
-                                  child: Text(type, style: dropdownTextStyle),
-                                ),
-                              )
-                              .toList(),
+                      items: _expenseTypes
+                          .map(
+                            (type) => DropdownMenuItem<String>(
+                              value: type,
+                              child: Text(type, style: dropdownTextStyle),
+                            ),
+                          )
+                          .toList(),
                       onChanged: (value) {
                         if (value == null) {
                           return;
@@ -1038,8 +1151,12 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                           selectedType = value;
                           if (selectedType == _salaryType) {
                             if (availableEmployees.isNotEmpty) {
-                              selectedEmployeeId ??=
-                                  availableEmployees.first.id;
+                              selectedEmployeeUuid ??= availableEmployees
+                                  .first
+                                  .localUuid
+                                  .trim()
+                                  .toLowerCase();
+                              selectedEmployeeId = availableEmployees.first.id;
                             }
                           } else {
                             selectedEmployeeId = null;
@@ -1053,36 +1170,35 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                       if (availableEmployees.isEmpty)
                         const Text('لا يوجد موظفين مسجلين حالياً.'),
                       if (availableEmployees.isNotEmpty) ...[
-                        DropdownButtonFormField<int>(
-                          initialValue: selectedEmployeeId,
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedEmployeeUuid,
                           style: dropdownTextStyle,
                           decoration: const InputDecoration(
                             labelText: 'اسم الموظف',
                           ),
-                          items: [
-                            // ✅ (2026-09-30) حماية عرض وحفظ: موظف مؤرشف
-                            // (محذوف) لا يظهر في availableEmployees — يُعرض
-                            // بعلامة (مؤرشف) بدل حقل فارغ وانهيار الحفظ.
-                            if (archivedEmployee != null)
-                              DropdownMenuItem<int>(
-                                value: archivedEmployee.id,
-                                child: Text(
-                                  '${archivedEmployee.name} (مؤرشف)',
-                                  style: dropdownTextStyle,
+                          items: availableEmployees
+                              .map(
+                                (employee) => DropdownMenuItem<String>(
+                                  value: employee.localUuid
+                                      .trim()
+                                      .toLowerCase(),
+                                  child: Text(
+                                    employee.name,
+                                    style: dropdownTextStyle,
+                                  ),
                                 ),
-                              ),
-                            ...availableEmployees.map(
-                              (employee) => DropdownMenuItem<int>(
-                                value: employee.id,
-                                child: Text(
-                                  employee.name,
-                                  style: dropdownTextStyle,
-                                ),
-                              ),
-                            ),
-                          ],
-                          onChanged: (value) =>
-                              setState(() => selectedEmployeeId = value),
+                              )
+                              .toList(),
+                          onChanged: (value) => setState(() {
+                            selectedEmployeeUuid = value;
+                            selectedEmployeeId = availableEmployees
+                                .where(
+                                  (e) =>
+                                      e.localUuid.trim().toLowerCase() == value,
+                                )
+                                .map((e) => e.id)
+                                .firstOrNull;
+                          }),
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<String>(
@@ -1105,10 +1221,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                             setState(() => dialogSalaryAction = value);
                           },
                         ),
-                        // ✅ (2026-11-04 — منطق refactor/performance-fixes-v2)
-                        // وضع التسديد — يسأل فقط لنوع «تسديد سلفة»:
-                        // نقدي (مرآة سالبة بلا مصروف) أو من استحقاق الراتب
-                        // (مصروف + مرآة سالبة).
+                        // ✅ (2026-11-04) وضع التسديد — يسأل فقط لنوع
+                        // «تسديد سلفة»: نقدي (مرآة سالبة بلا مصروف) أو
+                        // من استحقاق الراتب (مصروف + مرآة سالبة).
                         if (dialogSalaryAction == _salaryRepayAction) ...[
                           const SizedBox(height: 12),
                           DropdownButtonFormField<String>(
@@ -1230,9 +1345,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       }
 
       final repo = ref.read(expensesRepoProvider);
-      final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
-      // ✅ الخدمة الذرية (§6.1) — المسار الوحيد للتسديد النقدي
-      // (منطق refactor/performance-fixes-v2).
+      // ✅ (وثيقة §6.1) الخدمة الذرية — المسار الوحيد لعمليات مصروفات
+      // عائلة الرواتب: مصروف + مرآة في transaction واحدة.
       final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
       final parsedAmount = CurrencyFormatter.parseAmount(amount.text) ?? 0;
       final trimmedDescription = description.text.trim();
@@ -1263,28 +1377,30 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           // ✅ التوصية 1: حل الموظف مرة واحدة لاستخدام محليUuid في إنشاء المصروف.
           // قبل هذا الإصلاح كان employeeUuid يُحقن فقط وقت الرفع (خطر #1)،
           // الآن يُكتب فورًا فيُصبح المصروف محمولاً عبر الأجهزة حتى قبل المزامنة.
-          // ✅ (2026-09-30) حل بلا استثناء: firstWhere بلا orElse كان يرمي
-          // StateError لموظف مؤرشف — الآن fallback إلى الاستعلام الخام.
-          Employee? resolvedEmployee;
-          if (isSalaryExpense && selectedEmployeeId != null) {
-            for (final e in availableEmployees) {
-              if (e.id == selectedEmployeeId) {
-                resolvedEmployee = e;
-                break;
-              }
-            }
-            resolvedEmployee ??= archivedEmployee;
+          // ملاحظة: نُبقي سلوك firstWhere الأصلي (StateError عند عدم الإيجاد) لأن
+          // الشاشة تتحقق مسبقًا من وجود موظفين ومن اختيار موظف قبل الحفظ.
+          final Employee? resolvedEmployee =
+              isSalaryExpense && selectedEmployeeUuid != null
+              ? availableEmployees
+                    .where(
+                      (e) =>
+                          e.localUuid.trim().toLowerCase() ==
+                          selectedEmployeeUuid,
+                    )
+                    .firstOrNull
+              : null;
+          if (isSalaryExpense && resolvedEmployee == null) {
+            throw StateError(
+              'تعذر حل الموظف بواسطة employeeUuid؛ أُوقف الحفظ لمنع ربط '
+              'المصروف بموظف خاطئ.',
+            );
           }
+          selectedEmployeeId = resolvedEmployee?.id;
 
-          // ✅ تسديد سلفة نقدياً (منطق refactor/performance-fixes-v2 — §6.2):
-          // بلا مصروف — مرآة سالبة مباشرة عبر الخدمة الذرية؛ تخفّض رصيد
-          // السلف فقط ولا تمس المتبقي من الراتب ولا خرج الصندوق.
           if (isCashRepayment) {
-            if (resolvedEmployee == null) {
-              throw StateError(
-                'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
-              );
-            }
+            // ✅ تسديد سلفة نقدياً: بلا مصروف — مرآة سالبة مباشرة (§6.2):
+            // تخفّض رصيد السلف فقط، ولا تمس المتبقي من الراتب ولا خرج الصندوق.
+            // ✅ (وثيقة §6.1) عبر الخدمة الذرية.
             await salaryExpenseService.saveSalaryExpense(
               SalaryExpenseDraft(
                 expenseType: _salaryRepayAction,
@@ -1293,7 +1409,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 hotelDayKey: newHotelDayKey,
                 description: trimmedDescription,
                 isSalaryFamily: true,
-                employeeUuid: resolvedEmployee.localUuid,
+                employeeUuid: resolvedEmployee!.localUuid,
                 cashRepaymentOnly: true,
               ),
             );
@@ -1315,12 +1431,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             return;
           }
 
-          if (isSalaryExpense) {
-            if (resolvedEmployee == null) {
-              throw StateError(
-                'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
-              );
-            }
+          if (isSalaryExpense && resolvedEmployee != null) {
+            // ✅ (وثيقة §6.1) المسار الوحيد الذري: المصروف + المرآة في
+            // transaction واحدة — فشل إنشاء المرآة يلغي حفظ المصروف (§13)،
+            // وتُثبَّت employeeUuid/expenseUuid في الطرفين وقت الكتابة نفسها.
             await salaryExpenseService.saveSalaryExpense(
               SalaryExpenseDraft(
                 expenseType: savedType,
@@ -1333,8 +1447,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
               ),
             );
           } else {
+            // مصروف غير راتبي — خارج نطاق خدمة الرواتب (§6.1).
             await repo.create(
               expenseType: savedType,
+              relatedId: null,
               description: trimmedDescription,
               amount: parsedAmount,
               date: trimmedDate,
@@ -1347,37 +1463,31 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             DateTime.parse(trimmedDate),
           );
 
-          // ✅ (2026-09-25) إصلاح «المصروف المعدّل يتكرر في التقرير»:
-          // تنظيف السحوبات اليتيمة القديمة غير المرتبطة (بلا expense_id
-          // وبلا exp_ في reason) التي كانت تُخفى في التقرير بمطابقة
-          // البيانات — أول تعديل للمبلغ يكسر تطابق المبلغ فتظهر مكررة.
-          // يجب أن يسبق تحديث المصروف لأن المطابقة تحتاج القيم القديمة.
-          await salaryRepo.softDeleteUnlinkedDuplicatesForExpense(
-            expenseId: existing.id,
-            relatedEmployeeId: existing.relatedId,
-            oldAmountAbs: existing.amount,
-            oldDate: existing.date,
-            oldHotelDayKey: existing.hotelDayKey,
-          );
-
           // ✅ التوصية 1: حل الموظف مرة واحدة لاستخدام localUuid في تعديل المصروف.
-          // ✅ (2026-09-30) حل بلا استثناء — نفس حماية مسار الإنشاء أعلاه.
-          Employee? resolvedEmployee;
-          if (isSalaryExpense && selectedEmployeeId != null) {
-            for (final e in availableEmployees) {
-              if (e.id == selectedEmployeeId) {
-                resolvedEmployee = e;
-                break;
-              }
-            }
-            resolvedEmployee ??= archivedEmployee;
-          }
-
+          final Employee? resolvedEmployee =
+              isSalaryExpense && selectedEmployeeUuid != null
+              ? availableEmployees
+                    .where(
+                      (e) =>
+                          e.localUuid.trim().toLowerCase() ==
+                          selectedEmployeeUuid,
+                    )
+                    .firstOrNull
+              : null;
           if (isSalaryExpense && resolvedEmployee == null) {
             throw StateError(
-              'تعذر حل الموظف؛ أُوقف الحفظ لمنع ربط العملية بموظف خاطئ.',
+              'تعذر حل الموظف بواسطة employeeUuid؛ أُوقف الحفظ لمنع ربط '
+              'المصروف بموظف خاطئ.',
             );
           }
+          selectedEmployeeId = resolvedEmployee?.id;
+
+          // ✅ (وثيقة §6.1) المسار الوحيد الذري للتعديل: المصروف + المرآة
+          // (أو حذف مرآته عند التحويل لغير الراتب) في transaction واحدة.
+          // - المبلغ الموقّع القديم وموظف المصروف السابق يُشتقان داخل
+          //   الخدمة من existing (التبنّي بهوية العملية لا الاستدلال).
+          // - لغير الراتب: مسح employeeUuid يمنع بقاء رابط يتيم عند
+          //   التحويل من راتب إلى نوع آخر.
           await salaryExpenseService.saveSalaryExpense(
             SalaryExpenseDraft(
               existing: existing,
@@ -1490,10 +1600,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       // تنظيف وتنسيق رقم الهاتف — البادئة الافتراضية 967 (اليمن)
       final String cleanedPhone = _cleanAndFormatPhone(phone);
 
+      // ✅ (2026-11-04) نص النوع يشمل تسديد السلفة
       final actionText = action == _salaryDeductionAction
           ? 'خصم'
           : action == _salaryAdvanceAction
           ? 'سلفة'
+          : SalaryExpenseClassifier.isLoanRepayment(action)
+          ? 'تسديد سلفة'
           : 'سحب';
 
       // حساب الراتب المتبقي
@@ -1576,13 +1689,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         normalized == 'سحب راتب' ||
         normalized == _salaryWithdrawAction ||
         normalized == _salaryDeductionAction ||
-        // ✅ (2026-09-30) إضافة السلفة — كانت مفقودة رغم أن المصوّف
-        // _mapExpenseTypeToSalaryAction يتعامل معها (تناقض داخلي):
-        // مصروف «سلفة» (تولّده خدمة أقساط السلف) كان يفتح بحقل نوع فارغ
-        // لأن القيمة مستبعدة من _expenseTypes وغير معترف بها كإجراء راتب.
         normalized == _salaryAdvanceAction ||
-        // ✅ تسديد السلفة (نقدي/من الراتب) — يفتح المصروف السابق بالوضع
-        // الصحيح بدل حقل نوع فارغ (منطق refactor/performance-fixes-v2).
         normalized == _salaryRepayAction ||
         normalized == 'خصم راتب';
   }
@@ -1595,9 +1702,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (normalized == _salaryAdvanceAction) {
       return _salaryAdvanceAction;
     }
-    if (normalized == _salaryRepayAction ||
-        normalized == 'تسديد سلفة نقدي' ||
-        normalized == 'تسديد سلفة من الراتب') {
+    if (normalized == _salaryRepayAction) {
       return _salaryRepayAction;
     }
     return _salaryWithdrawAction;
@@ -1614,5 +1719,171 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       return _salaryRepayAction;
     }
     return 'سحب راتب';
+  }
+}
+
+/// ✅ (2026-11-04) بطاقة أرصدة الموظف — تعرض عند فتح شاشة المصروفات من
+/// زر «سحب» بشاشة الموظفين (متطلب 1: عرض استحقاق الموظف والمتبقي من
+/// راتبه ورصيد السلف). الحساب عبر SalaryEntitlementService (نظام
+/// الاستحقاق الحالي دون تغيير) وفق معادلة المالك:
+/// - المتبقي من الراتب = الاستحقاق − السحوبات − الخصومات − تسديد السلف من الراتب
+/// - رصيد السلف = إجمالي السلف − إجمالي تسديد السلف
+/// - صافي الوضع المالي = المتبقي من الراتب − رصيد السلف
+class _EmployeeBalanceCard extends StatefulWidget {
+  const _EmployeeBalanceCard({
+    required this.employee,
+    required this.entitlementService,
+  });
+
+  final Employee employee;
+  final SalaryEntitlementService entitlementService;
+
+  @override
+  State<_EmployeeBalanceCard> createState() => _EmployeeBalanceCardState();
+}
+
+class _EmployeeBalanceCardState extends State<_EmployeeBalanceCard> {
+  SalaryEntitlement? _entitlement;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EmployeeBalanceCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.employee.localUuid != widget.employee.localUuid) {
+      _entitlement = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final entitlement = await widget.entitlementService
+          .calculateEmployeeEntitlement(widget.employee);
+      if (!mounted) return;
+      setState(() => _entitlement = entitlement);
+    } catch (_) {
+      // الفشل لا يعطل الشاشة — البطاقة تبقى بحالة التحميل/فارغة
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = _entitlement;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.indigo.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.indigo.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.account_balance_wallet,
+                size: 14,
+                color: Colors.indigo.shade700,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'الحساب المالي: ${widget.employee.name}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.indigo.shade700,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (e == null)
+            const Center(
+              child: Padding(
+                padding: EdgeInsets.all(4),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          else
+            Row(
+              children: [
+                _balanceCell(
+                  'الاستحقاق',
+                  e.totalEntitlement,
+                  Colors.indigo.shade700,
+                ),
+                const SizedBox(width: 8),
+                _balanceCell(
+                  'المتبقي من الراتب',
+                  e.remainingSalary,
+                  Colors.green.shade700,
+                ),
+                const SizedBox(width: 8),
+                _balanceCell(
+                  'رصيد السلف',
+                  e.advanceBalance,
+                  Colors.orange.shade800,
+                ),
+                const SizedBox(width: 8),
+                _balanceCell(
+                  'الصافي',
+                  e.netFinancialPosition,
+                  e.netFinancialPosition >= 0
+                      ? Colors.teal.shade700
+                      : Colors.red.shade700,
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _balanceCell(String label, double value, Color color) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 9, color: Colors.grey.shade600),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                CurrencyFormatter.formatAmount(value),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

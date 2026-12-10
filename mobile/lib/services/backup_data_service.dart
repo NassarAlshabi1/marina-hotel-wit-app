@@ -24,9 +24,9 @@ import '../utils/debug_log.dart';
 import 'backup_serializers.dart';
 import 'local_db.dart';
 
-/// صيغة النسخة الاحتياطية (نفس القيم التاريخية — توافق بيانات التركيبات).
-enum BackupFormat { json, sqlite }
+export 'backup_serializers.dart' show BackupFormat;
 
+/// صيغة النسخة الاحتياطية (نفس القيم التاريخية — توافق بيانات التركيبات).
 /// البيانات الوصفية للنسخة الاحتياطية (نفس الحقول التاريخية).
 class BackupMetadata {
   BackupMetadata({

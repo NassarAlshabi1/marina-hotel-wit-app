@@ -522,6 +522,20 @@ class EmployeesRepository {
   /// (مصروفات رواتب/سلف + سحوبات غير مكررة). يُستخدم في حوار الحذف
   /// لتحذير صاحب الفندق قبل يتم التاريخ المالي لموظف على بقية الأجهزة.
   /// تُعدّ السجلات حتى لو كان الموظف محذوفاً منطقياً (يتيم أصلاً).
+  /// ✅ جسر توافق فرع الأداء: حذف عبر هوية UUID المستقرة.
+  Future<int> deleteByLocalUuid(String localUuid) async {
+    final employee = await dao.getByLocalUuid(localUuid);
+    if (employee == null) return 0;
+    return delete(employee.id);
+  }
+
+  /// ✅ جسر توافق فرع الأداء: عدد السجلات المالية عبر UUID.
+  Future<int> financialRecordsCountByLocalUuid(String localUuid) async {
+    final employee = await dao.getByLocalUuid(localUuid);
+    if (employee == null) return 0;
+    return dao.countFinancialRecords(employee.id, employee.localUuid);
+  }
+
   Future<int> financialRecordsCount(int id) async {
     final employee = await dao.getById(id);
     if (employee == null) {

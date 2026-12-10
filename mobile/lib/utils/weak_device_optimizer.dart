@@ -9,7 +9,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'debug_log.dart';
+import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// تكوين أداء الجهاز الضعيف.
 ///
@@ -21,7 +21,7 @@ class WeakDeviceOptimizer {
   static final WeakDeviceOptimizer instance = WeakDeviceOptimizer._();
 
   static const MethodChannel _memoryChannel = MethodChannel(
-    'com.marina.marina/device_memory',
+    'com.aden.marina/device_memory',
   );
   static const int _bytesPerMb = 1024 * 1024;
 
@@ -69,20 +69,41 @@ class WeakDeviceOptimizer {
   ///
   /// لا يعرّض `device_info_plus` حجم RAM الفعلي بشكل ثابت على كل إصداراته،
   /// لذلك لا يعتمد التطبيق على عدد الأنوية إلا عند فشل القناة الأصلية.
+  ///
+  /// ✅ Low-RAM: إذا أبلغ أندرويد رسمياً `isLowRamDevice == true`
+  /// (أجهزة 1GB / أندرويد Go)، نفرض سقف 1024MB حتى لو أبلغت الذاكرة
+  /// عن قيمة أعلى — حماية من تهنيج على الأجهزة المستهدفة.
   Future<int> _detectMemoryMB() async {
     if (Platform.isAndroid) {
+      var detected = 0;
       try {
         final totalBytes = await _memoryChannel.invokeMethod<int>(
           'getTotalMemoryBytes',
         );
         if (totalBytes != null && totalBytes > 0) {
-          return totalBytes ~/ _bytesPerMb;
+          detected = totalBytes ~/ _bytesPerMb;
         }
       } on PlatformException catch (error) {
         dlog(() => 'Native RAM probe unavailable: ${error.code}');
       } catch (error) {
         dlog(() => 'Native RAM probe failed: $error');
       }
+
+      try {
+        final lowRam = await _memoryChannel.invokeMethod<bool>(
+          'isLowRamDevice',
+        );
+        if (lowRam == true && (detected == 0 || detected > 1024)) {
+          detected = 1024;
+          dlog(() => 'Android flags this device as isLowRamDevice → cap 1GB');
+        }
+      } on PlatformException catch (error) {
+        dlog(() => 'Low-RAM probe unavailable: ${error.code}');
+      } catch (error) {
+        dlog(() => 'Low-RAM probe failed: $error');
+      }
+
+      if (detected > 0) return detected;
       return _conservativeAndroidFallback(_processorCount);
     }
 
@@ -121,11 +142,16 @@ class WeakDeviceOptimizer {
   bool get shouldLimitListItems => _optimizationLevel >= 2;
   bool get shouldDeferHeavyOps => _optimizationLevel >= 1;
 
+  /// انتقالات صفحات أرخص (FadeUpwards بدل Zoom الثقيل) على الأجهزة الضعيفة —
+  /// Zoom يحرّك كامل الشاشة بمقياس وتحت شجرة الاستهداف، مصدر تعليق واضح
+  /// على معالجات ضعيفة.
+  bool get useCheapPageTransitions => _optimizationLevel >= 2;
+
+  /// تعطيل الحركات المستمرة (shimmer أثناء التحميل) على أجهزة 1GB —
+  /// حركة مستمرة = إعادة رسم دائمة تستنزف CPU/GPU وتمنع الجهاز من الالتقاط.
+  bool get disableContinuousAnimations => _optimizationLevel >= 3;
+
   /// حجم دفعة المزامنة؛ يجب أن يستهلكه منسق المزامنة عند تنفيذ I/O.
-  /// ✅ (2026-11-05) السقف المطلق 100 = MAX_BATCH_SIZE الخادمي
-  /// (worker/src/sync.ts:23 — أي دفعة أكبر تُرفض 400 فيتوقف الدفع
-  /// كله). كان المستوى 0 يعيد 150 فيكسر الدفع على الأجهزة القوية
-  /// (أثبتَه اختبار outbox_500_push_drain).
   int get syncBatchSize {
     switch (_optimizationLevel) {
       case 3:
@@ -133,7 +159,7 @@ class WeakDeviceOptimizer {
       case 2:
         return 20;
       case 1:
-        return 75;
+        return 50;
       default:
         return 100;
     }
@@ -196,56 +222,16 @@ class WeakDeviceOptimizer {
   }
 
   /// حجم الصفحة الافتراضي للقوائم المحمّلة من SQLite.
-  ///
-  /// ✅ (2026-09-30) أرضيات مُصحّحة للدقة: لا توجد في التطبيق واجهة ترقيم
-  /// صفحات حقيقية — كل الشاشات تعرض كامل نتيجة الاستعلام، وبعضها يصفّي
-  /// محلياً (بحث الديون/النزلاء) أو يصدّر PDF من القائمة (سجل المعلومية).
-  /// أي حد أصغر من حجم الجدول الفعلي كان سيُخفي بيانات بلا طريق استرجاع.
-  /// جداول الفندق صغيرة (عشرات/مئات الصفوف) وكائن الصف رخيص (~بضع مئات
-  /// البايت)، فالتوفير الحقيقي للذاكرة يأتي من image/API/DB caches ودفعات
-  /// المزامنة — لا من تقليص القوائم التشغيلية. هذه القيم تحدّ الجداول
-  /// الشاذة فقط (آلاف الصفوف) على الأجهزة الضعيفة.
   int get maxListItemsBeforePagination {
     switch (_optimizationLevel) {
       case 3:
-        return 150;
+        return 15;
       case 2:
-        return 200;
+        return 20;
       case 1:
-        return 300;
+        return 50;
       default:
-        return 500;
-    }
-  }
-
-  /// حجم صفحة السحب الكامل (full pull) من D1.
-  ///
-  /// ✅ (2026-09-30) تحليل JSON يتم على الـ main isolate — صفحة 500 صف
-  /// على جهاز 1GB تعني تجميداً متكرراً (~100-300ms لكل صفحة) وذروة ذاكرة
-  /// عالية. صفحات أصغر على الأجهزة الضعيفة = سلاسة أعلى بكلفة طلبات أكثر
-  /// (مقبولة: السحب الكامل نادر — أول تثبيت/تغيّر epoch).
-  int get syncFullPullPageSize {
-    switch (_optimizationLevel) {
-      case 3:
-      case 2:
         return 100;
-      case 1:
-        return 250;
-      default:
-        return 500;
-    }
-  }
-
-  /// حجم صفحة سحب الدلتا (delta pull) من D1.
-  int get syncDeltaPullPageSize {
-    switch (_optimizationLevel) {
-      case 3:
-      case 2:
-        return 100;
-      case 1:
-        return 200;
-      default:
-        return 300;
     }
   }
 
@@ -286,6 +272,34 @@ class WeakDeviceOptimizer {
         return 2;
       default:
         return 4;
+    }
+  }
+
+  // ✅ طبقة Cloudflare: حجم صفحة السحب الكامل من D1 — صفحات أصغر على
+  // الأجهزة الضعيفة تمنع تجميد الـ main isolate أثناء تحليل JSON
+  // (صفحة 500 صف على جهاز 1GB ≈ تجميد 100-300ms لكل صفحة).
+  int get syncFullPullPageSize {
+    switch (_optimizationLevel) {
+      case 3:
+      case 2:
+        return 100;
+      case 1:
+        return 250;
+      default:
+        return 500;
+    }
+  }
+
+  /// حجم صفحة سحب الدلتا (delta pull) من D1.
+  int get syncDeltaPullPageSize {
+    switch (_optimizationLevel) {
+      case 3:
+      case 2:
+        return 100;
+      case 1:
+        return 200;
+      default:
+        return 300;
     }
   }
 }
