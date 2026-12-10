@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          dart analyze --no-fatal-warnings --no-fatal-infos . > /tmp/dart-analyze.log 2>&1
+          dart analyze --no-fatal-warnings . > /tmp/dart-analyze.log 2>&1
           status=$?
           set -e
           python3 - <<'PY'
@@ -42,11 +42,16 @@ jobs:
               return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
 
           pattern = re.compile(r'^\s*error\s+•\s+(.*?)\s+•\s+(.+?):(\d+):(\d+)\s+•\s+(\S+)\s*$')
+          found = False
           for raw in Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines():
               match = pattern.match(raw)
               if not match:
                   continue
+              found = True
               message, file, line, column, code = match.groups()
               print(f'::error file={file},line={line},col={column},title={code}::{escape(message)}')
+          if not found and status != 0:
+              tail = Path('/tmp/dart-analyze.log').read_text(errors='replace')[-6000:]
+              print(f'::error title=Analyzer diagnostics::exit={status}; no parsed errors\\n{escape(tail)}')
           PY
           exit "$status"
