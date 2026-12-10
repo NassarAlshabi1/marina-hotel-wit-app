@@ -792,7 +792,6 @@ class LocalBackupService {
       // إذا فشل أي جزء → rollback تلقائي → لا قاعدة بيانات ناقصة.
       await db.transaction(() async {
         await _assertSafeRestoreAdmission(db, prefs);
-        await _resetSyncCheckpointsBeforeRestore(prefs);
         // ✅ إصلاح حرج (audit agent-7, agent-10):
         // كانت الاستعادة تحذف وتُدرج فقط 8 جداول، مما يُسبب فقدان صامت
         // لـ 12 جدولاً آخر (booking_nights, shift_notes, salary_cycles, ...).
@@ -993,6 +992,12 @@ class LocalBackupService {
           dlog('🔄 تم مسح sync_state — الجهاز الجديد سيبدأ مزامنة كاملة');
         }
       }); // ✅ نهاية transaction — atomic: إما كل العمليات تنجح أو تفشل معاً
+
+      // لا نمسح تفضيلات المزامنة داخل transaction: Drift يمكنه التراجع عن
+      // قاعدة البيانات لكنه لا يتراجع عن SharedPreferences. نعيد ضبطها فقط
+      // بعد نجاح commit، ثم ننظّف checkpoints ونعيد الربط المالي.
+      await _resetSyncCheckpointsBeforeRestore(prefs);
+      await _postRestoreRelinkAndCheckpoints();
 
       dlog(
         () =>

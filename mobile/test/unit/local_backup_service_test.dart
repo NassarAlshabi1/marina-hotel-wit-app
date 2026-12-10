@@ -10,6 +10,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 
+import 'package:marina_hotel_mobile/services/google_drive_backup_service.dart';
 import 'package:marina_hotel_mobile/services/local_backup_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
@@ -243,7 +244,13 @@ void main() {
         final afterDelete = await db.select(db.rooms).get();
         expect(afterDelete, isEmpty);
 
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('cf_last_pull_cursor', 321);
+        await prefs.setBool('cf_full_sync_completed', true);
         await svc.restoreFromLocalBackup(path);
+        expect(prefs.getInt('cf_last_pull_cursor'), 0);
+        expect(prefs.getBool('cf_full_sync_completed'), isFalse);
+        expect(prefs.getBool('cf_restore_replay_pending'), isTrue);
         final restored = await (db.select(
           db.rooms,
         )..where((t) => t.roomNumber.isIn(['401', '402']))).get();
@@ -252,6 +259,61 @@ void main() {
           hasLength(2),
           reason: 'الاستعادة JSON يجب أن تعيد الغرفتين المحذوفتين',
         );
+      },
+    );
+
+    test(
+      'فشل الاستعادة لا يغيّر تفضيلات المزامنة ولا البيانات القديمة',
+      () async {
+        final svc = LocalBackupService();
+        await seedRoom('501');
+        final path = await svc.createLocalBackup(format: BackupFormat.json);
+        final backup =
+            jsonDecode(
+                  utf8.decode(
+                    GZipCodec().decode(await File(path).readAsBytes()),
+                  ),
+                )
+                as Map<String, dynamic>;
+        // صف غير صالح يجعل الإدراج يفشل بعد أن تكون الغرف قد أُدرجت داخل
+        // transaction، بما يختبر التراجع الكامل عن قاعدة البيانات.
+        backup['payments'] = [
+          {
+            'localUuid': 'invalid-payment',
+            'createdAt': {'invalid': true},
+            'amount': 100,
+            'paymentDate': '2026-12-01',
+          },
+        ];
+        final metadata = Map<String, dynamic>.from(backup['metadata'] as Map);
+        metadata['data_hash'] = GoogleDriveBackupService.computeBackupChecksum(
+          backup,
+        );
+        backup['metadata'] = metadata;
+        await File(
+          path,
+        ).writeAsBytes(GZipCodec().encode(utf8.encode(jsonEncode(backup))));
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('cf_last_pull_cursor', 123);
+        await prefs.setBool('cf_full_sync_completed', true);
+        await prefs.setBool('cf_timestamp_normalization_v1_done', true);
+        await prefs.setBool('cf_restore_replay_pending', false);
+        await prefs.setString('cf_sync_stats_v1', 'keep-me');
+
+        await expectLater(svc.restoreFromLocalBackup(path), throwsA(anything));
+        final db = DatabaseManager.instance;
+        expect(
+          await (db.select(
+            db.rooms,
+          )..where((t) => t.roomNumber.equals('501'))).get(),
+          hasLength(1),
+        );
+        expect(prefs.getInt('cf_last_pull_cursor'), 123);
+        expect(prefs.getBool('cf_full_sync_completed'), isTrue);
+        expect(prefs.getBool('cf_timestamp_normalization_v1_done'), isTrue);
+        expect(prefs.getBool('cf_restore_replay_pending'), isFalse);
+        expect(prefs.getString('cf_sync_stats_v1'), 'keep-me');
       },
     );
   });

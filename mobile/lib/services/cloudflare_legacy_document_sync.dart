@@ -299,18 +299,14 @@ mixin CloudflareLegacyDocumentSync {
   /// 2. إذا كان المحلي يحدث قبل البعيد → البعيد أحدث → طبّق البعيد
   /// 3. إذا كانا متساويين → لا حاجة للتحديث
   /// 4. إذا كانا متزامنين (concurrent) → ⚠️ تعارض حقيقي!
-  ///    → ✅ (وثيقة §7.5 — 2026-11-04) **Cloud Wins**: تُطبَّق نسخة Appwrite
-  ///      كاملة — لا دمج حقول (أُزيل SmartConflictResolver من هذا المسار)
-  ///      ولا LWW بالساعة؛ عمليات Outbox المحلية المتعارضة تُعلَّم
-  ///      `superseded_by_cloud` ولا يُعاد رفعها، ويُسجّل التعارض في
-  ///      sync_conflicts كأثر تشخيصي فقط.
+  ///    → يفحص [SyncPullService] وجود ancestor موثوق. إذا كانت التعديلات
+  ///      على حقول مستقلة وغير مالية يدمجها three-way ويضيف النتيجة إلى
+  ///      Outbox لرفعها؛ وإلا يحتفظ بالنسختين ويُعلّق Outbox للمراجعة.
   ///
   /// Vector Clock يكتشف التعارضات المتزامنة حتى لو كانت ساعات الأجهزة
   /// متطابقة أو متزامنة، لأنه يعتمد على العلاقة السببية وليس الزمن الفيزيائي.
-  ///
-  /// ✅ (2026-11-04) أثر الدمج القديم: كانت نتيجة الدمج تُطبَّق محلياً وتُرفع
-  /// للسحابة (mergedData + pushedToRemote) — أُزيلت من هذا المسار؛ Cloud Wins
-  /// يعني اعتماد السجل السحابي كاملاً دون كتابة مشتقة من نسخة الجهاز.
+  /// لذلك لا تصح إشارة Cloud Wins العامة لهذا المسار: القرار يعتمد على
+  /// إمكانية إثبات الدمج، لا على أولوية السحابة تلقائياً.
   Future<_RemoteNewerResult> _isRemoteDataNewer(
     Map<String, dynamic> remoteData,
     int? localLastModified, {
@@ -547,8 +543,8 @@ mixin CloudflareLegacyDocumentSync {
   /// يعيد بناء CloudflareDocument من صف pending_links المحفوظ دائماً.
   ///
   /// $id = localUuid (هوية Appwrite المنطقية)، وdata = الـ payload الأصلي
-  /// كما ورد من السحابة — تُعاد عبر نفس مسارات التطبيق (Cloud Wins
-  /// داخلها يبقى ساريًا عبر _isRemoteDataNewer).
+  /// كما ورد من السحابة — تُعاد عبر نفس مسارات التطبيق، بما فيها فحص
+  /// التعارض والدمج الثلاثي عبر _isRemoteDataNewer.
   CloudflareDocument _documentFromPendingRow(PendingLinkRow row) {
     final decoded = jsonDecode(row.payloadJson);
     if (decoded is! Map) {

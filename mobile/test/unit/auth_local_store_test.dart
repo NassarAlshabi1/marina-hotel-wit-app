@@ -37,7 +37,14 @@ void main() {
   AuthLocalStore makeStore({
     Map<String, Map<String, dynamic>> cloudAccounts = const {},
     Object? loaderError,
+    AppUsersPuller? appUsersPuller,
   }) {
+    if (appUsersPuller != null) {
+      return AuthLocalStore(
+        accountCache: cache,
+        appUsersPuller: appUsersPuller,
+      );
+    }
     return AuthLocalStore(
       accountCache: cache,
       cloudAccountsLoader: ({bool includeInactive = false}) async {
@@ -60,8 +67,9 @@ void main() {
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('custom_accounts');
-    final accounts =
-        raw == null ? <String, dynamic>{} : jsonDecode(raw) as Map<String, dynamic>;
+    final accounts = raw == null
+        ? <String, dynamic>{}
+        : jsonDecode(raw) as Map<String, dynamic>;
     accounts[username] = {
       'password': password,
       'full_name': fullName,
@@ -196,10 +204,7 @@ void main() {
       expect(AuthLocalStore.permissionKeys, isNotEmpty);
       expect(AuthLocalStore.operationPermissionKeys, isNotEmpty);
       expect(AuthLocalStore.permissionEditorKeys, isNotEmpty);
-      expect(
-        AuthLocalStore.permissionKeysForModule('payments'),
-        isNotEmpty,
-      );
+      expect(AuthLocalStore.permissionKeysForModule('payments'), isNotEmpty);
       expect(AuthLocalStore.operationLabel('view'), isNotEmpty);
     });
   });
@@ -215,10 +220,7 @@ void main() {
       final store = makeStore();
       expect(await store.loadCurrentUser(), isNull);
 
-      await store.saveCurrentUser({
-        'username': 'admin',
-        'user_type': 'admin',
-      });
+      await store.saveCurrentUser({'username': 'admin', 'user_type': 'admin'});
       final user = await store.loadCurrentUser();
       expect(user, isNotNull);
       expect(user!['username'], 'admin');
@@ -238,16 +240,22 @@ void main() {
       expect(await store.getRememberMe(), isTrue);
     });
 
-    test('clearSession بدون remember-me يعيد العلم للقيمة الافتراضية', () async {
-      final store = makeStore();
-      await store.setRememberMe(false);
-      expect(await store.getRememberMe(), isFalse);
-      await store.saveCurrentUser({'username': 'admin'});
-      await store.clearSession();
-      // مفتاح remember_me أُزيل من التخزين → الـ getter يعيد الافتراضي true
-      expect(await store.getRememberMe(), isTrue,
-          reason: 'بعد إزالة المفتاح يعود الافتراضي (true)');
-    });
+    test(
+      'clearSession بدون remember-me يعيد العلم للقيمة الافتراضية',
+      () async {
+        final store = makeStore();
+        await store.setRememberMe(false);
+        expect(await store.getRememberMe(), isFalse);
+        await store.saveCurrentUser({'username': 'admin'});
+        await store.clearSession();
+        // مفتاح remember_me أُزيل من التخزين → الـ getter يعيد الافتراضي true
+        expect(
+          await store.getRememberMe(),
+          isTrue,
+          reason: 'بعد إزالة المفتاح يعود الافتراضي (true)',
+        );
+      },
+    );
 
     test('نوع المصادقة ونسخة بيانات الاعتماد', () async {
       final store = makeStore();
@@ -273,7 +281,9 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         'user_permissions',
-        jsonEncode({'سائد': ['payments', 'payments.update']}),
+        jsonEncode({
+          'سائد': ['payments', 'payments.update'],
+        }),
       );
 
       final user = await store.validateCredentials('سائد', 'سِر123');
@@ -309,7 +319,8 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       final accounts =
-          jsonDecode(prefs.getString('custom_accounts')!) as Map<String, dynamic>;
+          jsonDecode(prefs.getString('custom_accounts')!)
+              as Map<String, dynamic>;
       final stored = accounts['قديم']['password'] as String;
       expect(stored, startsWith('pbkdf2_sha256'));
       // الدخول مرة أخرى بالكلمة الجديدة يعمل بعد الترحيل
@@ -320,18 +331,20 @@ void main() {
 
   group('الحسابات السحابية والذاكرة الاحتياطية', () {
     test('حساب سحابي نشط يدخل بصلاحيات JSON', () async {
-      final store = makeStore(cloudAccounts: {
-        'cloudy': {
-          'password': PasswordHasher.hash('cloudpass'),
-          'full_name': 'سحابي',
-          'user_type': 'admin',
-          'is_cloud': true,
-          'active': true,
-          'is_locked': false,
-          'permissions_json': jsonEncode(['bookings', 'payments']),
-          'credentials_version': 9,
+      final store = makeStore(
+        cloudAccounts: {
+          'cloudy': {
+            'password': PasswordHasher.hash('cloudpass'),
+            'full_name': 'سحابي',
+            'user_type': 'admin',
+            'is_cloud': true,
+            'active': true,
+            'is_locked': false,
+            'permissions_json': jsonEncode(['bookings', 'payments']),
+            'credentials_version': 9,
+          },
         },
-      });
+      );
       final user = await store.validateCredentials('cloudy', 'cloudpass');
       expect(user, isNotNull);
       expect(user!['permissions'], contains('bookings'));
@@ -343,45 +356,49 @@ void main() {
     });
 
     test('حساب سحابي معطل أو مقفل يُرفض', () async {
-      final store = makeStore(cloudAccounts: {
-        'inactive': {
-          'password': PasswordHasher.hash('p1'),
-          'is_cloud': true,
-          'active': false,
-          'is_locked': false,
+      final store = makeStore(
+        cloudAccounts: {
+          'inactive': {
+            'password': PasswordHasher.hash('p1'),
+            'is_cloud': true,
+            'active': false,
+            'is_locked': false,
+          },
+          'locked': {
+            'password': PasswordHasher.hash('p2'),
+            'is_cloud': true,
+            'active': true,
+            'is_locked': true,
+          },
         },
-        'locked': {
-          'password': PasswordHasher.hash('p2'),
-          'is_cloud': true,
-          'active': true,
-          'is_locked': true,
-        },
-      });
+      );
       expect(await store.validateCredentials('inactive', 'p1'), isNull);
       expect(await store.validateCredentials('locked', 'p2'), isNull);
     });
 
     test('فشل محمّل السحابة يرجع إلى الذاكرة الاحتياطية', () async {
       // الخطوة 1: محمّل يعمل → يكتب الذاكرة الاحتياطية
-      final store1 = makeStore(cloudAccounts: {
-        'offline': {
-          'password': PasswordHasher.hash('offlinepass'),
-          'full_name': 'بدون شبكة',
-          'user_type': 'employee',
-          'is_cloud': true,
-          'active': true,
-          'is_locked': false,
-          'permissions_json': '[]',
+      final store1 = makeStore(
+        cloudAccounts: {
+          'offline': {
+            'password': PasswordHasher.hash('offlinepass'),
+            'full_name': 'بدون شبكة',
+            'user_type': 'employee',
+            'is_cloud': true,
+            'active': true,
+            'is_locked': false,
+            'permissions_json': '[]',
+          },
         },
-      });
+      );
       await store1.loadCloudAccounts();
       expect(cache.values['cached_cloud_accounts_v1'], isNotNull);
 
       // الخطوة 2: محمّل يفشل → validateCredentials يعمل من الذاكرة
       final store2 = AuthLocalStore(
         accountCache: cache,
-        cloudAccountsLoader:
-            ({bool includeInactive = false}) async => throw StateError('لا شبكة'),
+        cloudAccountsLoader: ({bool includeInactive = false}) async =>
+            throw StateError('لا شبكة'),
       );
       final user = await store2.validateCredentials('offline', 'offlinepass');
       expect(user, isNotNull);
@@ -389,31 +406,142 @@ void main() {
     });
 
     test('الحسابات السحابية المعطلة لا تُحفظ في ذاكرة عدم الاتصال', () async {
-      final store = makeStore(cloudAccounts: {
-        'active1': {
-          'password': 'x',
-          'active': true,
-          'is_locked': false,
+      final store = makeStore(
+        cloudAccounts: {
+          'active1': {'password': 'x', 'active': true, 'is_locked': false},
+          'inactive1': {'password': 'x', 'active': false, 'is_locked': false},
         },
-        'inactive1': {
-          'password': 'x',
-          'active': false,
-          'is_locked': false,
-        },
-      });
+      );
       await store.loadCloudAccounts();
       final cachedRaw = cache.values['cached_cloud_accounts_v1']!;
       final cached = jsonDecode(cachedRaw) as Map<String, dynamic>;
       expect(cached.keys, contains('active1'));
       expect(cached.keys, isNot(contains('inactive1')));
     });
+
+    test('سحب D1 الناجح الفارغ يمسح الحسابات القديمة من الكاش', () async {
+      await makeStore(
+        appUsersPuller: () async => [
+          {
+            'local_uuid': 'user_old',
+            'username': 'old',
+            'password': PasswordHasher.hash('old-pass'),
+            'active': 1,
+          },
+        ],
+      ).loadCloudAccounts();
+      expect(cache.values['cached_cloud_accounts_v1'], contains('old'));
+
+      final refreshed = await makeStore(
+        appUsersPuller: () async => [],
+      ).loadCloudAccounts();
+      expect(refreshed, isEmpty);
+      final cached =
+          jsonDecode(cache.values['cached_cloud_accounts_v1']!)
+              as Map<String, dynamic>;
+      expect(cached, isEmpty);
+    });
+
+    test('tombstone البعيد يمنع عودة الحساب من الكاش ويُحفظ محلياً', () async {
+      await makeStore(
+        appUsersPuller: () async => [
+          {
+            'local_uuid': 'user_remote',
+            'username': 'remote',
+            'password': PasswordHasher.hash('remote-pass'),
+            'active': 1,
+          },
+        ],
+      ).loadCloudAccounts();
+
+      final store = makeStore(
+        appUsersPuller: () async => [
+          {
+            'local_uuid': 'user_remote',
+            'username': 'remote',
+            'deleted_at': 1760000000,
+          },
+        ],
+      );
+      expect(await store.loadCloudAccounts(), isEmpty);
+      expect(await store.validateCredentials('remote', 'remote-pass'), isNull);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('deleted_cloud_users_v1'), contains('remote'));
+
+      final offline = await makeStore(
+        appUsersPuller: () async => throw StateError('offline'),
+      ).loadCloudAccounts();
+      expect(offline, isEmpty);
+    });
+
+    test('الحساب المحذوف محلياً يبقى محجوباً عند فشل الشبكة', () async {
+      await makeStore(
+        appUsersPuller: () async => [
+          {
+            'local_uuid': 'user_local_delete',
+            'username': 'local-delete',
+            'password': PasswordHasher.hash('delete-pass'),
+            'active': 1,
+          },
+        ],
+      ).loadCloudAccounts();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('deleted_cloud_users_v1', ['local-delete']);
+
+      final store = makeStore(
+        appUsersPuller: () async => throw StateError('offline'),
+      );
+      expect(await store.loadCloudAccounts(), isEmpty);
+      final inactive = await store.loadCloudAccounts(includeInactive: true);
+      expect(inactive['local-delete']?['is_locked'], isTrue);
+      expect(inactive['local-delete']?['deleted_pending'], isTrue);
+      expect(
+        await store.validateCredentials('local-delete', 'delete-pass'),
+        isNull,
+      );
+    });
+
+    test('قيم active النصية من D1 تُفسر بشكل صحيح', () async {
+      final accounts = await makeStore(
+        appUsersPuller: () async => [
+          {
+            'local_uuid': 'user_disabled',
+            'username': 'disabled',
+            'password': PasswordHasher.hash('disabled-pass'),
+            'active': '0',
+          },
+          {
+            'local_uuid': 'user_enabled',
+            'username': 'enabled',
+            'password': PasswordHasher.hash('enabled-pass'),
+            'active': '1',
+          },
+        ],
+      ).loadCloudAccounts();
+      expect(accounts.keys, ['enabled']);
+      expect(
+        await makeStore(
+          appUsersPuller: () async => [
+            {
+              'local_uuid': 'user_enabled',
+              'username': 'enabled',
+              'password': PasswordHasher.hash('enabled-pass'),
+              'active': '1',
+            },
+          ],
+        ).validateCredentials('enabled', 'enabled-pass'),
+        isNotNull,
+      );
+    });
   });
 
   group('قوائم المستخدمين', () {
     test('getAllUsernames يجمع الثابت والمخصص والسحابي مرتباً', () async {
-      final store = makeStore(cloudAccounts: {
-        'zcloud': {'password': 'x', 'active': true},
-      });
+      final store = makeStore(
+        cloudAccounts: {
+          'zcloud': {'password': 'x', 'active': true},
+        },
+      );
       await seedCustomAccount('acustom', password: 'x');
       // صلاحيات مستخدم إضافي بلا حساب
       final prefs = await SharedPreferences.getInstance();
@@ -433,14 +561,16 @@ void main() {
     });
 
     test('getAllAccountsDetailed يميز الأنواع الثلاثة', () async {
-      final store = makeStore(cloudAccounts: {
-        'cloudy2': {
-          'password': 'x',
-          'full_name': 'سحابي2',
-          'user_type': 'manager',
-          'active': true,
+      final store = makeStore(
+        cloudAccounts: {
+          'cloudy2': {
+            'password': 'x',
+            'full_name': 'سحابي2',
+            'user_type': 'manager',
+            'active': true,
+          },
         },
-      });
+      );
       await seedCustomAccount(
         'custom2',
         password: 'x',

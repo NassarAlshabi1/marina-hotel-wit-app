@@ -19,6 +19,8 @@ enum AuthType { local }
 typedef CloudAccountsLoader =
     Future<Map<String, Map<String, dynamic>>> Function({bool includeInactive});
 
+typedef AppUsersPuller = Future<List<Map<String, dynamic>>> Function();
+
 abstract interface class AuthAccountCache {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
@@ -42,15 +44,19 @@ class AuthLocalStore {
     FlutterSecureStorage? secureStorage,
     AuthAccountCache? accountCache,
     CloudAccountsLoader? cloudAccountsLoader,
+    AppUsersPuller? appUsersPuller,
   }) : _accountCache =
            accountCache ??
            _FlutterSecureAuthAccountCache(
              secureStorage ?? _defaultSecureStorage,
            ),
-       _cloudAccountsLoader = cloudAccountsLoader;
+       _cloudAccountsLoader = cloudAccountsLoader {
+    _appUsersPuller = appUsersPuller ?? _pullAppUsersFromWorker;
+  }
 
   final AuthAccountCache _accountCache;
   final CloudAccountsLoader? _cloudAccountsLoader;
+  late final AppUsersPuller _appUsersPuller;
 
   static const FlutterSecureStorage _defaultSecureStorage =
       FlutterSecureStorage(
@@ -144,23 +150,32 @@ class AuthLocalStore {
           throw Exception('app_users pull HTTP ${response.statusCode}');
         }
         final body = jsonDecode(response.body) as Map<String, dynamic>;
+        final errors = body['errors'];
+        if (errors is List && errors.isNotEmpty) {
+          throw StateError('app_users pull failed: ${jsonEncode(errors)}');
+        }
         final changes = body['changes'];
-        if (changes is List) {
-          for (final raw in changes) {
-            if (raw is Map) {
-              rows.add(
-                raw.map((key, value) => MapEntry(key.toString(), value)),
-              );
-            }
+        if (changes is! List) {
+          throw const FormatException('app_users pull response has no changes');
+        }
+        for (final raw in changes) {
+          if (raw is! Map) {
+            throw const FormatException(
+              'app_users pull returned an invalid row',
+            );
           }
+          rows.add(raw.map((key, value) => MapEntry(key.toString(), value)));
         }
         final nextCursor =
             int.tryParse(body['cursor']?.toString() ?? '') ?? cursor;
         final hasMore = body['has_more'] == true;
-        if (!hasMore || nextCursor <= cursor) break;
+        if (!hasMore) return rows;
+        if (nextCursor <= cursor) {
+          throw const StateError('app_users pull cursor did not advance');
+        }
         cursor = nextCursor;
       }
-      return rows;
+      throw const StateError('app_users pull exceeded safety page cap');
     } finally {
       client.close();
     }
@@ -171,9 +186,28 @@ class AuthLocalStore {
     final docId = (row['local_uuid'] ?? row['localUuid'] ?? row['\$id'] ?? '')
         .toString();
     final activeRaw = row['active'] ?? row['isActive'] ?? 1;
-    final active = activeRaw is bool
-        ? activeRaw
-        : (activeRaw is num ? activeRaw != 0 : true);
+    final active = switch (activeRaw) {
+      bool value => value,
+      num value => value != 0,
+      String value => !const {
+        '0',
+        'false',
+        'inactive',
+        'disabled',
+      }.contains(value.trim().toLowerCase()),
+      _ => true,
+    };
+    final lockedRaw = row['is_locked'] ?? row['isLocked'] ?? false;
+    final locked = switch (lockedRaw) {
+      bool value => value,
+      num value => value != 0,
+      String value => const {
+        '1',
+        'true',
+        'locked',
+      }.contains(value.trim().toLowerCase()),
+      _ => false,
+    };
     return <String, dynamic>{
       'password': (row['password'] ?? '').toString(),
       'full_name': (row['full_name'] ?? row['fullName'] ?? username).toString(),
@@ -186,7 +220,7 @@ class AuthLocalStore {
       'is_cloud': true,
       'permissions_json': (row['permissions'] ?? '[]').toString(),
       'active': active,
-      'is_locked': row['is_locked'] == true || row['isLocked'] == true,
+      'is_locked': locked,
       'credentials_version': (row['credentials_version'] as num?)?.toInt() ?? 1,
       'role': (row['role'] ?? row['user_type'] ?? 'employee').toString(),
       'version': (row['version'] as num?)?.toInt() ?? 1,
@@ -479,87 +513,114 @@ class AuthLocalStore {
     }
   }
 
+  /// يطبّق الحالة المحلية الأحدث على حساب سحابي قبل حفظه أو استخدامه.
+  /// تبقى الحذوفات/المعطّلة محلياً محجوبة حتى يصل تحديث صريح يعيد تفعيلها.
+  Map<String, dynamic> _withLocalAccountState(
+    String username,
+    Map<String, dynamic> account,
+    Set<String> deleted,
+    Set<String> inactive,
+  ) {
+    final result = Map<String, dynamic>.from(account);
+    result['is_cloud'] = true;
+    if (deleted.contains(username)) {
+      result['active'] = false;
+      result['is_locked'] = true;
+      result['deleted_pending'] = true;
+    } else if (inactive.contains(username)) {
+      result['active'] = false;
+    }
+    return result;
+  }
+
+  /// يوحّد ترشيح الحسابات وإضافة placeholders للحسابات المحجوبة محلياً.
+  Map<String, Map<String, dynamic>> _finalizeCloudAccounts(
+    Map<String, Map<String, dynamic>> accounts, {
+    required Set<String> deleted,
+    required Set<String> inactive,
+    required bool includeInactive,
+  }) {
+    final result = <String, Map<String, dynamic>>{};
+    for (final entry in accounts.entries) {
+      final username = entry.key.trim();
+      if (username.isEmpty) continue;
+      final account = _withLocalAccountState(
+        username,
+        entry.value,
+        deleted,
+        inactive,
+      );
+      if (!includeInactive &&
+          (account['active'] == false || account['is_locked'] == true)) {
+        continue;
+      }
+      result[username] = account;
+    }
+    if (includeInactive) {
+      for (final username in {...deleted, ...inactive}) {
+        result.putIfAbsent(
+          username,
+          () => <String, dynamic>{
+            'password': '',
+            'full_name': username,
+            'user_type': 'employee',
+            'id': username.hashCode,
+            'cloud_user_id': _cloudDocumentId(username),
+            'doc_id': _cloudDocumentId(username),
+            'is_cloud': true,
+            'permissions_json': '[]',
+            'active': false,
+            'is_locked': deleted.contains(username),
+            'deleted_pending': deleted.contains(username),
+            'credentials_version': 0,
+            'version': 0,
+          },
+        );
+      }
+    }
+    return result;
+  }
+
   /// سحب المستخدمين من كيان app_users على Cloudflare D1.
   /// يعيد Map<username, account_data> أو النسخة الآمنة عند تعذر الشبكة.
   Future<Map<String, Map<String, dynamic>>> loadCloudAccounts({
     bool includeInactive = false,
   }) async {
     try {
-      final cachedAccounts = await _loadCachedCloudAccounts();
+      final deleted = await _loadUserTombstoneSet(_kDeletedCloudUsers);
+      final inactive = await _loadUserTombstoneSet(_kInactiveCloudUsers);
+      final loaded = <String, Map<String, dynamic>>{};
       final injectedLoader = _cloudAccountsLoader;
       if (injectedLoader != null) {
         final accounts = await injectedLoader(includeInactive: includeInactive);
-        if (!includeInactive) {
-          for (final entry in cachedAccounts.entries) {
-            if (entry.value['active'] != false) {
-              accounts.putIfAbsent(entry.key, () => entry.value);
-            }
+        for (final entry in accounts.entries) {
+          loaded[entry.key.trim()] = Map<String, dynamic>.from(entry.value);
+        }
+      } else {
+        final rows = await _appUsersPuller();
+        final remoteDeleted = <String>{};
+        for (final row in rows) {
+          final username = (row['username'] ?? '').toString().trim();
+          if (username.isEmpty) continue;
+          if (row['deleted_at'] != null || row['deletedAt'] != null) {
+            loaded.remove(username);
+            remoteDeleted.add(username);
+            continue;
           }
+          loaded[username] = _cloudAccountFromRow(row);
         }
-        await _saveCachedCloudAccounts(accounts);
-        return accounts;
-      }
-      final deletedLocally = await _loadUserTombstoneSet(_kDeletedCloudUsers);
-      final inactiveLocally = await _loadUserTombstoneSet(_kInactiveCloudUsers);
-      final rows = await _pullAppUsersFromWorker();
-      final cloudAccounts = <String, Map<String, dynamic>>{};
-      for (final row in rows) {
-        final username = (row['username'] ?? '').toString().trim();
-        if (username.isEmpty) continue;
-        if (row['deleted_at'] != null || row['deletedAt'] != null) {
-          cloudAccounts.remove(username);
-          continue;
-        }
-        final account = _cloudAccountFromRow(row);
-        if (deletedLocally.contains(username)) {
-          account['active'] = false;
-          account['is_locked'] = true;
-          account['deleted_pending'] = true;
-        } else if (inactiveLocally.contains(username)) {
-          account['active'] = false;
-        }
-        cloudAccounts[username] = account;
-      }
-      // An empty page is not proof of deletion. Keep the secure last-known
-      // active accounts during a partial/temporarily unavailable pull.
-      for (final entry in cachedAccounts.entries) {
-        if (includeInactive || entry.value['active'] == false) continue;
-        cloudAccounts.putIfAbsent(entry.key, () {
-          final cached = Map<String, dynamic>.from(entry.value);
-          if (deletedLocally.contains(entry.key)) {
-            cached['active'] = false;
-            cached['is_locked'] = true;
-            cached['deleted_pending'] = true;
-          } else if (inactiveLocally.contains(entry.key)) {
-            cached['active'] = false;
-          }
-          return cached;
-        });
-      }
-      if (includeInactive) {
-        for (final username in {...deletedLocally, ...inactiveLocally}) {
-          cloudAccounts.putIfAbsent(
-            username,
-            () => <String, dynamic>{
-              'password': '',
-              'full_name': username,
-              'user_type': 'employee',
-              'id': username.hashCode,
-              'cloud_user_id': _cloudDocumentId(username),
-              'doc_id': _cloudDocumentId(username),
-              'is_cloud': true,
-              'permissions_json': '[]',
-              'active': false,
-              'is_locked': deletedLocally.contains(username),
-              'deleted_pending': deletedLocally.contains(username),
-              'credentials_version': 0,
-              'version': 0,
-            },
-          );
+        // تذكّر حذف الجهاز الآخر أيضاً: يمنع تسجيل الدخول من الكاش القديم
+        // ويمنع backfill الحسابات المحلية من إعادة إنشاء المستخدم محلياً.
+        if (remoteDeleted.any((username) => !deleted.contains(username))) {
+          deleted.addAll(remoteDeleted);
+          await _saveUserTombstoneSet(_kDeletedCloudUsers, deleted);
         }
       }
-      cloudAccounts.removeWhere(
-        (username, account) => !includeInactive && account['active'] == false,
+      final cloudAccounts = _finalizeCloudAccounts(
+        loaded,
+        deleted: deleted,
+        inactive: inactive,
+        includeInactive: includeInactive,
       );
       if (cloudAccounts.isNotEmpty) {
         AppLogger.debug(
@@ -567,6 +628,8 @@ class AuthLocalStore {
           tag: 'AUTH',
         );
       }
+      // السحب الناجح — حتى لو كانت قائمته فارغة — هو المرجع الحالي.
+      // الكاش ليس مصدراً للدمج هنا، وإلا أعاد حساب محذوف أو قديم إلى القائمة.
       await _saveCachedCloudAccounts(cloudAccounts);
       return cloudAccounts;
     } catch (e) {
@@ -575,7 +638,15 @@ class AuthLocalStore {
         tag: 'AUTH',
         error: e,
       );
-      return _loadCachedCloudAccounts();
+      final cached = await _loadCachedCloudAccounts();
+      final deleted = await _loadUserTombstoneSet(_kDeletedCloudUsers);
+      final inactive = await _loadUserTombstoneSet(_kInactiveCloudUsers);
+      return _finalizeCloudAccounts(
+        cached,
+        deleted: deleted,
+        inactive: inactive,
+        includeInactive: includeInactive,
+      );
     }
   }
 
@@ -814,16 +885,7 @@ class AuthLocalStore {
     String hashedPassword,
   ) async {
     try {
-      // 1️⃣ تحديث الحسابات المحلية المخصصة (custom)
-      final accounts = await _loadCustomAccounts();
-      if (accounts.containsKey(username)) {
-        final custom = accounts[username] as Map<String, dynamic>;
-        custom['password'] = hashedPassword;
-        await _saveCustomAccounts(accounts);
-        AppLogger.debug('Local password migrated for $username', tag: 'AUTH');
-      }
-
-      // 2️⃣ تحديث النسخة المحلية إن كان حساباً مخصصاً (بما فيها الحسابات
+      // 1️⃣ تحديث النسخة المحلية إن كان حساباً مخصصاً (بما فيها الحسابات
       // المرفوعة إلى D1): مزامنة Outbox وحدها لا تعدّل SharedPreferences.
       final localAccounts = await _loadCustomAccounts();
       final localRaw = localAccounts[username];
@@ -900,36 +962,18 @@ class AuthLocalStore {
   /// حذف حساب محلي مخصص.
   Future<bool> deleteLocalUser(String username) async {
     if (_fixedAccounts.containsKey(username)) return false;
-    final cloudAccounts = await loadCloudAccounts(includeInactive: true);
-    final cloudDocId = (cloudAccounts[username]?['doc_id'] ?? '').toString();
     final accounts = await _loadCustomAccounts();
     if (!accounts.containsKey(username)) return false;
-    accounts.remove(username);
-    await _saveCustomAccounts(accounts);
 
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kPermissionsMap);
-    if (raw != null) {
-      try {
-        final decoded = await JsonIsolate.decodeAsMap(raw);
-        final permissions = decoded.map(
-          (key, value) => MapEntry(key.toString(), value),
-        );
-        permissions.remove(username);
-        await prefs.setString(_kPermissionsMap, jsonEncode(permissions));
-      } catch (e, st) {
-        AppLogger.warning(
-          'تعذر تنظيف صلاحيات المستخدم المحلي المحذوف $username',
-          tag: 'AUTH',
-          error: e,
-          stackTrace: st,
-        );
-      }
-    }
-    if (cloudDocId.isNotEmpty) {
-      await deleteCloudUser(docId: cloudDocId, username: username);
-    }
-    return true;
+    // كل حساب مخصص مؤهل للـ backfill، لذلك نرسل tombstone دائماً حتى لو
+    // تعذّر سحب السحابي الآن. إذا فشل إدراج Outbox نُبقي النسخة المحلية
+    // بدلاً من إظهار حذف لم يُسجَّل بعد.
+    final cloudAccounts = await loadCloudAccounts(includeInactive: true);
+    final knownDocId = (cloudAccounts[username]?['doc_id'] ?? '').toString();
+    return deleteCloudUser(
+      docId: knownDocId.isEmpty ? _cloudDocumentId(username) : knownDocId,
+      username: username,
+    );
   }
 
   /// تحديث بيانات مستخدم سحابي عبر Outbox.

@@ -1,0 +1,48 @@
+name: Analyze diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.6'
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Generate code
+        run: dart run build_runner build
+      - name: Analyze with annotations
+        shell: bash
+        run: |
+          set +e
+          dart analyze --format machine --no-fatal-warnings --no-fatal-infos . > /tmp/dart-analyze.log 2>&1
+          status=$?
+          set -e
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def escape(value: str) -> str:
+              return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+          for raw in Path('/tmp/dart-analyze.log').read_text(errors='replace').splitlines():
+              parts = raw.split('|', 7)
+              if len(parts) != 8 or parts[0] not in {'ERROR', 'WARNING', 'INFO'}:
+                  continue
+              severity, _kind, code, file, line, column, _length, message = parts
+              level = {'ERROR': 'error', 'WARNING': 'warning', 'INFO': 'notice'}[severity]
+              print(f'::{level} file={file},line={line},col={column},title={code}::{escape(message)}')
+          PY
+          exit "$status"

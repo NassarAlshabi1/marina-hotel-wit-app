@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/cloudflare_dual_run_service.dart';
 import '../services/cloudflare_sync_manager.dart';
 import '../services/auto_backup_task.dart';
 import '../services/file_management_service.dart';
@@ -964,7 +965,7 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
 
       // مزامنة البيانات إلى السحابة إذا طُلب ذلك صراحةً فقط.
       // الاستعادة المحلية لا تكتب إلى Cloud افتراضياً لحماية بيانات Cloud الحالية.
-      // ✅ فصل هندسي: عند طلبها صراحةً، ندفع مباشرة إلى Appwrite وGoogle Drive
+      // ✅ فصل هندسي: عند طلبها صراحةً، ندفع مباشرة إلى Cloudflare وGoogle Drive
       // دون إضافة بيانات إلى outbox — هذا يفصل عملية الاستعادة عن تتبع التغييرات المحلية
       if (syncToCloud) {
         state = state.copyWith(
@@ -973,22 +974,20 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         );
 
         try {
-          // رفع إلى Appwrite مباشرة (بدون outbox) إذا كان مفعّلاً
-          final prefs = await SharedPreferences.getInstance();
-          final appwriteEnabled =
-              prefs.getBool('sync_enabled') ??
-              prefs.getBool('appwrite_sync_enabled') ??
-              true;
-          if (appwriteEnabled) {
+          // مفتاح Cloudflare الفعّال هو Remote Config/override، لا مفاتيح
+          // Appwrite القديمة التي قد تبقى على أجهزة قبل الترحيل.
+          final cloudflareEnabled = await CloudflareDualRunService()
+              .isCloudflareSyncEnabled();
+          if (cloudflareEnabled) {
             state = state.copyWith(
-              message: 'رفع البيانات إلى Appwrite...',
+              message: 'رفع البيانات إلى Cloudflare...',
               progress: 0.8,
             );
             try {
               await _appwriteSyncManager.pushAllLocalData();
-              dlog('✅ تم رفع البيانات إلى Appwrite');
+              dlog('✅ تم رفع البيانات إلى Cloudflare');
             } catch (e) {
-              dlog(() => '⚠️ فشل رفع البيانات إلى Appwrite: $e');
+              dlog(() => '⚠️ فشل رفع البيانات إلى Cloudflare: $e');
             }
           }
 
