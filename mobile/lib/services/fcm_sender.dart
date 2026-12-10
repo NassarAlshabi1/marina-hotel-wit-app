@@ -23,14 +23,13 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:appwrite/appwrite.dart' show Query;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/env.dart';
-import 'cloudflare_legacy_config.dart';
-import 'cloudflare_legacy_service.dart';
+import 'cloudflare_config.dart';
+import 'cloudflare_sync_manager.dart';
 import 'crashlytics_service.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
@@ -223,40 +222,39 @@ class FcmSender {
     }
   }
 
-  /// قراءة جميع fcmToken من Appwrite.devices collection
-  /// (يستثني جهاز المُرسِل تلقائياً عبر senderDeviceId field)
+  /// قراءة جميع رموز FCM من جدول devices على Cloudflare D1.
   ///
-  /// ✅ إصلاح PR review: نستخدم AppwriteService.listAllDocuments() بدلاً من
-  /// Databases.listDocuments() مباشرة. هذا يوفّر:
-  /// 1. Automatic failover إلى secondary Appwrite instance عند فشل primary
-  /// 2. Cursor pagination صحيح (يجلب كل الصفحات، ليس فقط أول 25)
-  /// 3. Caching مدمج لتقليل الـ round-trips
+  /// يستثني جهاز المُرسِل عبر معامل `exclude` في Worker، ولا يعتمد على
+  /// وجود جدول devices في قاعدة Drift المحلية (غير موجود في فرع الأداء).
   Future<List<String>> _getAllDeviceTokens() async {
     try {
       final myDeviceId = await _getMyDeviceId();
+      final manager = CloudflareSyncManager.instance;
+      final token = manager.token;
+      final response = await http
+          .get(
+            Uri.parse(
+              '${CloudflareConfig.workerUrl}/api/devices/tokens'
+              '?exclude=${Uri.encodeQueryComponent(myDeviceId ?? '')}',
+            ),
+            headers: {
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
 
-      final documents = await AppwriteService().listAllDocuments(
-        collectionId: AppwriteConfig.devicesCollectionId,
-        queries: [
-          // فقط الأجهزة النشطة
-          Query.equal('status', 'active'),
-        ],
-      );
-
-      final tokens = <String>[];
-      for (final doc in documents) {
-        final token = doc.data['fcmToken'] as String?;
-        final deviceId = doc.data['localUuid'] as String? ?? doc.$id;
-
-        // استثني جهاز المُرسِل
-        if (myDeviceId != null && deviceId == myDeviceId) continue;
-
-        if (token != null && token.isNotEmpty) {
-          tokens.add(token);
-        }
+      if (response.statusCode != 200) {
+        throw Exception('Device tokens HTTP ${response.statusCode}');
       }
-
-      return tokens;
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final rawTokens = body['tokens'];
+      if (rawTokens is! List) return const <String>[];
+      return rawTokens
+          .map((value) => value.toString().trim())
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList();
     } catch (e) {
       dlog(() => '⚠️ FCM sender: failed to fetch device tokens: $e');
       return [];
@@ -266,10 +264,11 @@ class FcmSender {
   /// الحصول على معرّف الجهاز الحالي (للاستبعاد من الإرسال)
   Future<String?> _getMyDeviceId() async {
     try {
-      // استخدام SharedPreferences عبر AppwriteSyncManager
-      // تجنّباً لـ import cycle
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString('appwrite_device_id') ??
+      return CloudflareSyncManager.currentDeviceIdStatic ??
+          CloudflareSyncManager.instance.currentDeviceId ??
+          prefs.getString('cf_device_id') ??
+          prefs.getString('appwrite_device_id') ??
           prefs.getString('appwrite_realtime_device_id');
     } catch (_) {
       return null;

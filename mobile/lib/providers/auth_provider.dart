@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/cloudflare_legacy_realtime_sync.dart';
+import '../services/cloudflare_sync_manager.dart';
 import '../services/auth_local_store.dart' show AuthLocalStore, AuthType;
 import '../services/payment_session_context.dart';
 import '../utils/app_logger.dart';
@@ -358,8 +359,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
   ///   الجهاز لاحقاً ويشغّل الاستماع من مساره الأساسي.
   Future<void> _resumeCloudSyncAfterLogin() async {
     try {
+      final backfilled = await _store.backfillLocalAccountsToCloud();
+      if (backfilled > 0) {
+        AppLogger.info(
+          'Backfilled $backfilled local account(s) to cloud after login',
+          tag: 'AUTH',
+        );
+      }
       final prefs = await SharedPreferences.getInstance();
       final deviceId =
+          CloudflareSyncManager.currentDeviceIdStatic ??
+          CloudflareSyncManager.instance.currentDeviceId ??
+          prefs.getString('cf_device_id') ??
           prefs.getString('appwrite_device_id') ??
           prefs.getString('appwrite_realtime_device_id');
       if (deviceId == null) {

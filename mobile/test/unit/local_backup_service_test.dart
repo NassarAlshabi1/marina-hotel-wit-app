@@ -30,7 +30,9 @@ void main() {
   Future<Room> seedRoom(String number) async {
     final db = DatabaseManager.instance;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.rooms).insert(
+    await db
+        .into(db.rooms)
+        .insert(
           RoomsCompanion.insert(
             localUuid: 'lb-test-$number',
             createdAt: nowMs,
@@ -42,15 +44,17 @@ void main() {
             status: 'available',
           ),
         );
-    return (db.select(db.rooms)
-          ..where((t) => t.roomNumber.equals(number)))
-        .getSingle();
+    return (db.select(
+      db.rooms,
+    )..where((t) => t.roomNumber.equals(number))).getSingle();
   }
 
   Future<void> seedBooking(String localUuid, String roomNumber) async {
     final db = DatabaseManager.instance;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.bookings).insert(
+    await db
+        .into(db.bookings)
+        .insert(
           BookingsCompanion.insert(
             localUuid: localUuid,
             createdAt: nowMs,
@@ -100,42 +104,53 @@ void main() {
       expect(await svc.checkPermissions(), isTrue);
     });
 
-    test('getBackupDirectory ينشئ مجلد MarinaHotelBackups ويحفظ مساره',
-        () async {
-      final svc = LocalBackupService();
-      final dir = await svc.getBackupDirectory();
-      expect(dir.existsSync(), isTrue);
-      expect(dir.path, tempDir.path,
-          reason: 'على سطح المكتب يكون مجلد النسخ هو مجلد المستندات نفسه');
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('local_backup_path'), dir.path);
-      // الاستدعاء الثاني يعيد نفس المجلد المخزّن.
-      final again = await svc.getBackupDirectory();
-      expect(again.path, dir.path);
-    });
+    test(
+      'getBackupDirectory ينشئ مجلد MarinaHotelBackups ويحفظ مساره',
+      () async {
+        final svc = LocalBackupService();
+        final dir = await svc.getBackupDirectory();
+        expect(dir.existsSync(), isTrue);
+        expect(
+          dir.path,
+          tempDir.path,
+          reason: 'على سطح المكتب يكون مجلد النسخ هو مجلد المستندات نفسه',
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('local_backup_path'), dir.path);
+        // الاستدعاء الثاني يعيد نفس المجلد المخزّن.
+        final again = await svc.getBackupDirectory();
+        expect(again.path, dir.path);
+      },
+    );
   });
 
   group('نسخة JSON كاملة الدورة', () {
-    test('createLocalBackup(json) يكتب ملفاً وبيانات وصفية ويحدّث التفضيلات',
-        () async {
-      final svc = LocalBackupService();
-      await seedRoom('101');
-      await seedBooking('bk-1', '101');
+    test(
+      'createLocalBackup(json) يكتب ملفاً وبيانات وصفية ويحدّث التفضيلات',
+      () async {
+        final svc = LocalBackupService();
+        await seedRoom('101');
+        await seedBooking('bk-1', '101');
 
-      final path = await svc.createLocalBackup(format: BackupFormat.json);
-      expect(File(path).existsSync(), isTrue);
-      expect(path, endsWith('.json.gz'),
-          reason: 'النسخ JSON تُكتب مضغوطة بـ gzip');
+        final path = await svc.createLocalBackup(format: BackupFormat.json);
+        expect(File(path).existsSync(), isTrue);
+        expect(
+          path,
+          endsWith('.json.gz'),
+          reason: 'النسخ JSON تُكتب مضغوطة بـ gzip',
+        );
 
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('last_local_backup_timestamp'), isNotNull);
-      // نسخ JSON تحتوي بياناتها الوصفية داخل الملف المضغوط نفسه
-      // (لا ملف وصفية منفصل كنسخ SQLite).
-      final content = GZipCodec().decode(await File(path).readAsBytes());
-      final backupMap = jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
-      expect(backupMap['metadata'], isNotNull);
-      expect(backupMap['rooms'], isA<List<dynamic>>());
-    });
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('last_local_backup_timestamp'), isNotNull);
+        // نسخ JSON تحتوي بياناتها الوصفية داخل الملف المضغوط نفسه
+        // (لا ملف وصفية منفصل كنسخ SQLite).
+        final content = GZipCodec().decode(await File(path).readAsBytes());
+        final backupMap =
+            jsonDecode(utf8.decode(content)) as Map<String, dynamic>;
+        expect(backupMap['metadata'], isNotNull);
+        expect(backupMap['rooms'], isA<List<dynamic>>());
+      },
+    );
 
     test('listLocalBackups يعرف النسخة الجديدة مع عدد السجلات', () async {
       final svc = LocalBackupService();
@@ -155,82 +170,90 @@ void main() {
     test('deleteLocalBackup يحذف الملف وملف الوصف من القائمة', () async {
       final svc = LocalBackupService();
       final path = await svc.createLocalBackup(format: BackupFormat.json);
-      expect((await svc.listLocalBackups()).where((b) => b.filePath == path),
-          hasLength(1));
+      expect(
+        (await svc.listLocalBackups()).where((b) => b.filePath == path),
+        hasLength(1),
+      );
 
       await svc.deleteLocalBackup(path);
       expect(File(path).existsSync(), isFalse);
-      expect((await svc.listLocalBackups()).where((b) => b.filePath == path),
-          isEmpty);
+      expect(
+        (await svc.listLocalBackups()).where((b) => b.filePath == path),
+        isEmpty,
+      );
     });
   });
 
   group('نسخة SQLite كاملة الدورة', () {
-    test('createLocalBackup(sqlite) ينسخ ملف قاعدة البيانات ويتحقق من سلامته',
-        () async {
-      final svc = LocalBackupService();
-      await seedRoom('201');
-      final path = await svc.createLocalBackup(format: BackupFormat.sqlite);
+    test(
+      'createLocalBackup(sqlite) ينسخ ملف قاعدة البيانات ويتحقق من سلامته',
+      () async {
+        final svc = LocalBackupService();
+        await seedRoom('201');
+        final path = await svc.createLocalBackup(format: BackupFormat.sqlite);
 
-      expect(path, endsWith('.db'));
-      final f = File(path);
-      expect(f.existsSync(), isTrue);
-      expect(f.lengthSync(), greaterThan(4096),
-          reason: 'نسخة قاعدة بيانات حقيقية يجب أن تتجاوز حجم رأس SQLite');
+        expect(path, endsWith('.db'));
+        final f = File(path);
+        expect(f.existsSync(), isTrue);
+        expect(
+          f.lengthSync(),
+          greaterThan(4096),
+          reason: 'نسخة قاعدة بيانات حقيقية يجب أن تتجاوز حجم رأس SQLite',
+        );
 
-      final backups = await svc.listLocalBackups();
-      expect(backups.where((b) => b.filePath == path), hasLength(1));
-      expect(backups.firstWhere((b) => b.filePath == path).format,
-          BackupFormat.sqlite);
-    });
+        final backups = await svc.listLocalBackups();
+        expect(backups.where((b) => b.filePath == path), hasLength(1));
+        expect(
+          backups.firstWhere((b) => b.filePath == path).format,
+          BackupFormat.sqlite,
+        );
+      },
+    );
 
-    test('restoreFromLocalBackup لنسخة SQLite يستعيد البيانات', () async {
+    test('restoreFromLocalBackup يرفض استبدال قاعدة SQLite الحية', () async {
       final svc = LocalBackupService();
       await seedRoom('301');
       final path = await svc.createLocalBackup(format: BackupFormat.sqlite);
 
-      // نحذف الغرفة يدوياً ثم نستعيد النسخة — يجب أن تعود.
+      await expectLater(
+        svc.restoreFromLocalBackup(path),
+        throwsUnsupportedError,
+      );
       final db = DatabaseManager.instance;
-      await (db.delete(db.rooms)
-            ..where((t) => t.roomNumber.equals('301')))
-          .go();
-      final afterDelete =
-          await (db.select(db.rooms)..where((t) => t.roomNumber.equals('301')))
-              .get();
-      expect(afterDelete, isEmpty);
-
-      await svc.restoreFromLocalBackup(path);
-      // الاتصال القديم أُغلق وأُعيد فتحه داخل الاستعادة — نجلب المثال
-      // الجديد من المدير قبل الاستعلام.
-      final dbAfter = DatabaseManager.instance;
-      final restored = await (dbAfter.select(dbAfter.rooms)
-            ..where((t) => t.roomNumber.equals('301')))
-          .get();
-      expect(restored, hasLength(1),
-          reason: 'الاستعادة يجب أن تعيد الغرفة المحذوفة');
+      final restored = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('301'))).get();
+      expect(restored, hasLength(1));
     });
   });
 
   group('الاستعادة من JSON', () {
-    test('restoreFromLocalBackup(json) يعيد الصفوف بعد تفريغ الجداول', () async {
-      final svc = LocalBackupService();
-      await seedRoom('401');
-      await seedRoom('402');
-      final path = await svc.createLocalBackup(format: BackupFormat.json);
+    test(
+      'restoreFromLocalBackup(json) يعيد الصفوف بعد تفريغ الجداول',
+      () async {
+        final svc = LocalBackupService();
+        await seedRoom('401');
+        await seedRoom('402');
+        final path = await svc.createLocalBackup(format: BackupFormat.json);
 
-      final db = DatabaseManager.instance;
-      await (db.delete(db.rooms)..where((t) => t.roomNumber.isIn(['401', '402'])))
-          .go();
-      final afterDelete = await db.select(db.rooms).get();
-      expect(afterDelete, isEmpty);
+        final db = DatabaseManager.instance;
+        await (db.delete(
+          db.rooms,
+        )..where((t) => t.roomNumber.isIn(['401', '402']))).go();
+        final afterDelete = await db.select(db.rooms).get();
+        expect(afterDelete, isEmpty);
 
-      await svc.restoreFromLocalBackup(path);
-      final restored =
-          await (db.select(db.rooms)..where((t) => t.roomNumber.isIn(['401', '402'])))
-              .get();
-      expect(restored, hasLength(2),
-          reason: 'الاستعادة JSON يجب أن تعيد الغرفتين المحذوفتين');
-    });
+        await svc.restoreFromLocalBackup(path);
+        final restored = await (db.select(
+          db.rooms,
+        )..where((t) => t.roomNumber.isIn(['401', '402']))).get();
+        expect(
+          restored,
+          hasLength(2),
+          reason: 'الاستعادة JSON يجب أن تعيد الغرفتين المحذوفتين',
+        );
+      },
+    );
   });
 
   group('حالة عدم وجود نسخ', () {

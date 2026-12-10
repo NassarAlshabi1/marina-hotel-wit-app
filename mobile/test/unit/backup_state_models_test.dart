@@ -67,7 +67,7 @@ void main() {
   });
 
   group('AutoBackupSettings', () {
-    test('القيم الافتراضية: مفعّل يومياً 02:00 بكلا النوعين بصيغة SQLite', () {
+    test('القيم الافتراضية: مفعّل يومياً 02:00 بكلا النوعين بصيغة JSON', () {
       const s = AutoBackupSettings();
       expect(s.isEnabled, isTrue);
       expect(s.frequency, 'daily');
@@ -77,8 +77,7 @@ void main() {
       expect(s.backupType, BackupType.both);
       expect(s.enableLocalBackup, isTrue);
       expect(s.enableGoogleDriveBackup, isTrue);
-      // ✅ إصلاح 2026-06-28: الافتراضي SQLite .db بدلاً من JSON
-      expect(s.backupFormat, BackupFormat.sqlite);
+      expect(s.backupFormat, BackupFormat.json);
     });
 
     test('copyWith يستبدل كل حقل ممرر فقط', () {
@@ -145,7 +144,7 @@ void main() {
       const s0 = AutoBackupSettings();
       final s1 = s0.copyWith(backupType: BackupType.googleDrive);
       expect(s1.backupType, BackupType.googleDrive);
-      expect(s1.backupFormat, BackupFormat.sqlite);
+      expect(s1.backupFormat, BackupFormat.json);
       expect(s1.enableLocalBackup, isTrue);
     });
   });
@@ -164,7 +163,7 @@ void main() {
       expect(state.lastLocalBackupTime, isNull);
       expect(state.autoSettings.isEnabled, isTrue);
       expect(state.autoSettings.frequency, 'daily');
-      expect(state.autoSettings.backupFormat, BackupFormat.sqlite);
+      expect(state.autoSettings.backupFormat, BackupFormat.json);
       expect(state.databaseSizeBytes, isNull);
       expect(state.hasStoragePermission, isFalse);
       expect(state.backupFolderInfo, isNull);
@@ -208,7 +207,9 @@ void main() {
       expect(updated.lastLocalBackupTime, now);
       expect(updated.databaseSizeBytes, 1024);
       expect(updated.hasStoragePermission, isTrue);
-      expect(updated.backupFolderInfo, <String, dynamic>{'path': '/tmp/backup'});
+      expect(updated.backupFolderInfo, <String, dynamic>{
+        'path': '/tmp/backup',
+      });
       expect(updated.lastSqliteBackupPath, '/tmp/backup/marina.db');
       expect(updated.driveLoginSkipped, isTrue);
       expect(updated.googleDriveSyncEnabled, isTrue);
@@ -271,11 +272,14 @@ void main() {
       expect(later.restartRequired, isFalse);
 
       // ويُعاد تعيينه حتى مع تحديث حقل آخر صريح
-      expect(restored.copyWith(status: BackupStatus.idle).restartRequired,
-          isFalse);
+      expect(
+        restored.copyWith(status: BackupStatus.idle).restartRequired,
+        isFalse,
+      );
       // وتعيينه صراحة يُبقيه
       expect(
-        restored.copyWith(status: BackupStatus.success, restartRequired: true)
+        restored
+            .copyWith(status: BackupStatus.success, restartRequired: true)
             .restartRequired,
         isTrue,
       );
@@ -287,8 +291,10 @@ void main() {
         BackupState(driveLoginSkipped: true).isSignedIn,
         isFalse, // العلم لا يصنع دخولاً
       );
-      expect(BackupState(signedInAccount: _FakeGoogleAccount()).isSignedIn,
-          isTrue);
+      expect(
+        BackupState(signedInAccount: _FakeGoogleAccount()).isSignedIn,
+        isTrue,
+      );
     });
 
     test('requiresDriveLogin عبر التوليفات الأربع', () {

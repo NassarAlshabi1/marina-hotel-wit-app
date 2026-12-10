@@ -56,10 +56,8 @@ class AutoBackupSettings {
     this.backupType = BackupType.both,
     this.enableLocalBackup = true,
     this.enableGoogleDriveBackup = true,
-    // ✅ إصلاح (2026-06-28): افتراضي SQLite .db بدلاً من JSON
-    // المستخدم يفضّل النسخة السريعة الخام (.db) على JSON.
-    // .db أسرع في الإنشاء والاستعادة (نسخ ملف بدلاً من serialize/deserialize).
-    this.backupFormat = BackupFormat.sqlite,
+    // JSON هو الافتراضي لأنه مسار الاستعادة المتحقق منه والذري.
+    this.backupFormat = BackupFormat.json,
   });
   final bool isEnabled;
   final String frequency; // daily, weekly, monthly
@@ -315,6 +313,7 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
           enableLocalBackup: enableLocal,
           enableGoogleDriveBackup: autoEnabled,
           backupType: resolvedBackupType,
+          backupFormat: await _localBackupService.getPreferredBackupFormat(),
         ),
         driveLoginSkipped: driveLoginSkipped,
         googleDriveSyncEnabled: gdSyncEnabled,
@@ -699,6 +698,7 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
 
       await _localBackupService.setAutoLocalBackupEnabled(enableLocal);
       await _localBackupService.setAutoLocalBackupFrequency(settings.frequency);
+      await _localBackupService.setPreferredBackupFormat(settings.backupFormat);
 
       if (shouldScheduleTask) {
         switch (settings.frequency) {
@@ -1083,96 +1083,21 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
 
   /// استعادة قاعدة البيانات من ملف .db محدد
   Future<void> restoreFromSqliteFile(String sourcePath) async {
-    try {
-      state = state.copyWith(
-        status: BackupStatus.restoring,
-        message: 'جاري استعادة ملف قاعدة البيانات...',
-        progress: 0.0,
-      );
-
-      await SqliteBackupRestore.restoreDatabase(sourcePath);
-
-      // تشغيل الإصلاح التلقائي
-      state = state.copyWith(
-        status: BackupStatus.restoring,
-        message: 'تشغيل عملية الإصلاح التلقائي...',
-        progress: 0.8,
-      );
-
-      final fixService = RestoreFixService(DatabaseManager.instance);
-      final fixReport = await fixService.runAutoFixAfterRestore();
-
-      if (!fixReport.success) {
-        dlog(() => '⚠️ فشل الإصلاح التلقائي: ${fixReport.error}');
-      } else {
-        dlog(
-          () =>
-              '✅ اكتمل الإصلاح التلقائي: ${fixReport.bookingsFixed} حجز، ${fixReport.roomsUpdated} غرفة',
-        );
-      }
-
-      state = state.copyWith(
-        status: BackupStatus.success,
-        message: 'تمت استعادة قاعدة البيانات بنجاح',
-        restartRequired: true,
-        progress: 1.0,
-      );
-    } catch (e) {
-      dlog(() => '❌ خطأ في استعادة ملف SQLite: $e');
-      state = state.copyWith(
-        status: BackupStatus.error,
-        message: 'فشل استعادة قاعدة البيانات: $e',
-      );
-    }
+    throw UnsupportedError(
+      'استبدال قاعدة SQLite الحية معطّل. استخدم نسخة JSON المتحقّق منها.',
+    );
   }
 
   /// Restore a raw SQLite backup from Google Drive and run post-restore fixes.
   Future<bool> restoreGoogleDriveSqliteBackup(String fileId) async {
-    try {
-      state = state.copyWith(
-        status: BackupStatus.downloading,
-        message: 'جاري تنزيل نسخة .db...',
-        progress: 0.0,
-      );
-
-      await _backupService.restoreDbBackup(fileId);
-
-      state = state.copyWith(
-        status: BackupStatus.restoring,
-        message: 'جاري فحص وإصلاح البيانات بعد الاستعادة...',
-        progress: 0.8,
-      );
-
-      final fixReport = await RestoreFixService(
-        DatabaseManager.instance,
-      ).runAutoFixAfterRestore();
-      if (!fixReport.success) {
-        dlog(
-          () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',
-        );
-      }
-
-      await updateDatabaseSize();
-      state = state.copyWith(
-        status: BackupStatus.success,
-        message: fixReport.success
-            ? 'تمت استعادة قاعدة البيانات وإصلاحها بنجاح'
-            : 'تمت الاستعادة، لكن يلزم فحص الإصلاحات يدوياً',
-        progress: 1.0,
-        restartRequired: true,
-      );
-      return true;
-    } catch (e) {
-      dlog(() => '❌ خطأ في استعادة نسخة .db من Google Drive: $e');
-      state = state.copyWith(
-        status: BackupStatus.error,
-        message: 'فشل استعادة نسخة .db: $e',
-      );
-      return false;
-    }
+    state = state.copyWith(
+      status: BackupStatus.error,
+      message:
+          'استبدال قاعدة SQLite الحية معطّل. استخدم نسخة JSON المتحقّق منها.',
+    );
+    return false;
   }
 
-  /// مشاركة نسخة احتياطية محلية
   Future<void> shareLocalBackup(String filePath) async {
     try {
       await _localBackupService.shareBackup(filePath);

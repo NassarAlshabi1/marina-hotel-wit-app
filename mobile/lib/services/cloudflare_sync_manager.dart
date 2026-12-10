@@ -4480,7 +4480,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// ✅ توافق Drop-in (perf auth_local_store يستخدم manager.outboxDao
   /// لدمج app_users من النسخ الاحتياطية): الوصول لـ OutboxDao على نفس
   /// قاعدة drift الخاصة بالمدير.
-  OutboxDao get outboxDao => OutboxDao(_db!);
+  OutboxDao get outboxDao => OutboxDao(_db ?? DatabaseManager.instance);
 
   // AppwriteService compatibility (some files pass this)
   dynamic get appwriteService => null;
