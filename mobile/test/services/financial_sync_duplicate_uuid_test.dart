@@ -9,13 +9,13 @@ import 'package:marina_hotel_mobile/services/cloudflare_legacy_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
-models.Document _expenseDoc({
+models.CloudflareDocument _expenseDoc({
   required String documentId,
   required int sequence,
   required int lastModified,
   required double amount,
 }) {
-  return models.Document(
+  return models.CloudflareDocument(
     $id: documentId,
     $sequence: sequence,
     $collectionId: 'expenses',
@@ -57,20 +57,21 @@ void main() {
 
     // The canonical Appwrite document ID is retained even if a legacy alias
     // claims a later timestamp; future pushes target this canonical UUID.
-    final applied = await manager.syncExpensesForTesting(<models.Document>[
-      _expenseDoc(
-        documentId: 'salary-expense-uuid-1',
-        sequence: 1,
-        lastModified: 100,
-        amount: 125.0,
-      ),
-      _expenseDoc(
-        documentId: 'legacy-duplicate-document-id',
-        sequence: 2,
-        lastModified: 200,
-        amount: 999.0,
-      ),
-    ]);
+    final applied = await manager
+        .syncExpensesForTesting(<models.CloudflareDocument>[
+          _expenseDoc(
+            documentId: 'salary-expense-uuid-1',
+            sequence: 1,
+            lastModified: 100,
+            amount: 125.0,
+          ),
+          _expenseDoc(
+            documentId: 'legacy-duplicate-document-id',
+            sequence: 2,
+            lastModified: 200,
+            amount: 999.0,
+          ),
+        ]);
 
     final rows = await db.select(db.expenses).get();
     expect(applied, 1);

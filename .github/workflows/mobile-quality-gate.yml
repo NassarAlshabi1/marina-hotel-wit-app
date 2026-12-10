@@ -195,7 +195,7 @@ jobs:
         working-directory: ${{ env.WORKING_DIRECTORY }}
         run: |
           echo "🔍 Running static analysis..."
-          flutter analyze lib --no-fatal-infos 2>&1 | tee analysis_results.log
+          flutter analyze lib 2>&1 | tee analysis_results.log
           
           ANALYSIS_ISSUES=$(grep -c "✗" analysis_results.log || echo "0")
           if [ "$ANALYSIS_ISSUES" -gt 0 ]; then

@@ -8,10 +8,10 @@ import 'package:marina_hotel_mobile/services/cloudflare_legacy_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 
-models.Document _doc({
+models.CloudflareDocument _doc({
   required String id,
   required Map<String, dynamic> data,
-}) => models.Document(
+}) => models.CloudflareDocument(
   $id: id,
   $sequence: 0,
   $collectionId: 'expenses',
@@ -65,7 +65,7 @@ void main() {
         final applied = await manager
             .applyPullDocumentsWithIdentityGuardForTesting(
               entity: 'expenses',
-              documents: <models.Document>[legacy, good],
+              documents: <models.CloudflareDocument>[legacy, good],
               apply: manager.syncExpensesForTesting,
             );
 

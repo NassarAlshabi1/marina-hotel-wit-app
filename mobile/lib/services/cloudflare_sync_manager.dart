@@ -36,6 +36,7 @@ import 'sync/pull_apply_rules.dart';
 import 'sync/pull_quarantine.dart';
 import 'sync_core/smart_conflict_resolver.dart';
 import 'sync_enums.dart';
+import 'sync_pull_scope.dart';
 import 'sync_locks.dart';
 import 'vector_clock_service.dart';
 import 'worker_endpoints.dart';
@@ -237,6 +238,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   SyncStatus _currentStatus = SyncStatus.idle;
   Timer? _autoSyncTimer;
   int _lastPullCursor = 0;
+
+  /// Business collections covered by a full local push, in FK-safe order.
+  static List<String> get fullPushCollections => SyncPullScope.catalog
+      .map((meta) => meta.name)
+      .where((name) => name != 'app_settings')
+      .toList(growable: false);
 
   static const String lastSuccessfulPullPreferenceKey =
       SyncConstants.lastPullWallClockKey;

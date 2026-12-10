@@ -1849,16 +1849,12 @@ class _AppwriteSettingsScreenState
     _safeSetState(() => _isLoading = true);
     try {
       final manager = ref.read(ap.appwriteSyncManagerProvider);
-      final stats = await manager.pushAllLocalData();
+      final uploaded = await manager.pushAllLocalData();
       if (mounted) {
         ref.invalidate(ap.syncStatsProvider);
-        final errors = (stats['errors'] as num?)?.toInt() ?? 0;
-        final uploaded = stats.entries
-            .where((entry) => entry.key != 'errors')
-            .fold<int>(
-              0,
-              (total, entry) => total + ((entry.value as num?)?.toInt() ?? 0),
-            );
+        final errors = await manager.outboxDao.countUndeliveredToPrimary(
+          sources: const ['local'],
+        );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(

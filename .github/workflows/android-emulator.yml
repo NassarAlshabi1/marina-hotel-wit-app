@@ -250,7 +250,7 @@ jobs:
           echo "=== فحص أن ملفات integration_test تُترجم بدون أخطاء ==="
           # استخدام flutter analyze بدلاً من dart analyze — يضمن سياق Flutter الكامل
           # (integration_test تحتاج flutter SDK و لا تُترجم بـ dart وحده)
-          flutter analyze integration_test/ --no-fatal-infos --no-fatal-warnings
+          flutter analyze integration_test/ --no-fatal-warnings
 
       - name: 📊 List integration test files
         run: |

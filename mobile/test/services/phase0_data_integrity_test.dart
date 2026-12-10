@@ -448,11 +448,11 @@ void main() {
   // R2 — _syncSalaryWithdrawals: لا «طريقة 2» (id بعيد = id محلي)
   // ═══════════════════════════════════════════════════════════════════════
   group('R2: سحب المسحوبات يربط عبر UUID/serverId لا id المحلي', () {
-    models.Document withdrawalDoc({
+    models.CloudflareDocument withdrawalDoc({
       required String uuid,
       required int remoteEmployeeId,
     }) {
-      return models.Document(
+      return models.CloudflareDocument(
         $id: uuid,
         $sequence: 1,
         $collectionId: 'salary_withdrawals',

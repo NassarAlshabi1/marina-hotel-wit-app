@@ -59,12 +59,12 @@ const int _kRooms = 5; // غرف 211..251 — نفس صيغة scale harness.
 const int _kBookings = 15; // i ~/ 20 → 15 حجزاً لـ 300 ليلة.
 const int _kBaseEpochSec = 1760000000;
 
-models.Document _nightDoc(int i) {
+models.CloudflareDocument _nightDoc(int i) {
   final booking = i ~/ 20;
   final seq = i % 20;
   final day = DateTime.utc(2026, 1, 1).add(Duration(days: i % 365));
   final nextDay = day.add(const Duration(days: 1));
-  return models.Document(
+  return models.CloudflareDocument(
     $id: 'night-$i',
     $sequence: i,
     $collectionId: 'booking_nights',
@@ -196,7 +196,10 @@ void main() {
       final observer = _openObserver(dbPath);
       addTearDown(observer.close);
 
-      final docs = List<models.Document>.generate(_kTotalNights, _nightDoc);
+      final docs = List<models.CloudflareDocument>.generate(
+        _kTotalNights,
+        _nightDoc,
+      );
 
       // ═══════════════════════════════════════════════════════════════
       // الفصل 1 — العقد A+B للبنية الحالية (بين الصفحتين 1 و 2)

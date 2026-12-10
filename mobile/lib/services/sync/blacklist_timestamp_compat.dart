@@ -25,7 +25,7 @@ class BlacklistTimestampCompat {
   /// يُطبِّع مستندات blacklist: أي طابع رقمي (epoch seconds) في
   /// `doc.data` يُحوَّل إلى ISO string. القيم النصية الأصلية
   /// (وثائق قديمة كُتبت ISO قبل محاية المخطط) تبقى كما هي.
-  static List<T> normalizeDocs<T>(List<T> docs) {
+  static List<T> normalizeDocs<T extends Object>(List<T> docs) {
     if (docs.isEmpty) return docs;
     return [for (final doc in docs) _normalizeDoc(doc) as T];
   }

@@ -179,7 +179,7 @@ void main() {
         );
   }
 
-  models.Document withdrawalDoc({
+  models.CloudflareDocument withdrawalDoc({
     required String uuid,
     String employeeUuid = 'emp-a',
     double amount = 3000,
@@ -187,7 +187,7 @@ void main() {
     String? expenseUuid,
     int? expenseId,
   }) {
-    return models.Document(
+    return models.CloudflareDocument(
       $id: uuid,
       $sequence: 1,
       $collectionId: 'salary_withdrawals',

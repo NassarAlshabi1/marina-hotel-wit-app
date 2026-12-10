@@ -23,7 +23,7 @@
 // كل عتبات الزمن/الذاكرة معايرة من تشغيل فعلي محلي (Flutter 3.44.6)
 // بهامش سخي لمعدّات CI الأبطأ — انظر أسفل الملف.
 //
-// لا شبكة: المستندات models.Document مولَّدة محلياً؛ مُنشئو
+// لا شبكة: المستندات models.CloudflareDocument مولَّدة محلياً؛ مُنشئو
 // AppwriteSyncManager/SyncPullService/UnifiedPullEngine تعيينات حقول فقط
 // (تم التحقق بالفحص قبل كتابة هذا الملف).
 
@@ -78,12 +78,12 @@ const int _kMaxSelectsPerPull = 1000;
 /// إبطاء CI — 300 × (~5-7 عملية DB) دقيقة قليلة حتى على CI بطيء.
 const int _kOldPathSampleSize = 300;
 
-models.Document _nightDoc(int i) {
+models.CloudflareDocument _nightDoc(int i) {
   final booking = i ~/ 20;
   final seq = i % 20;
   final day = DateTime.utc(2026, 1, 1).add(Duration(days: i % 365));
   final nextDay = day.add(const Duration(days: 1));
-  return models.Document(
+  return models.CloudflareDocument(
     $id: 'night-$i',
     $sequence: i,
     $collectionId: 'booking_nights',
@@ -249,7 +249,7 @@ void main() {
         database: db,
       );
 
-      final docs = List<models.Document>.generate(
+      final docs = List<models.CloudflareDocument>.generate(
         _kTotalNights,
         _nightDoc,
         growable: false,
@@ -321,7 +321,7 @@ void main() {
       final originalData = Map<String, dynamic>.from(original.data)
         ..['localUuid'] = 'night-uuid-alias-from-other-device'
         ..['lastModified'] = _kBaseEpochSec + 100;
-      final aliasDoc = models.Document(
+      final aliasDoc = models.CloudflareDocument(
         $id: 'night-alias-document',
         $sequence: original.$sequence,
         $collectionId: original.$collectionId,
@@ -390,7 +390,7 @@ void main() {
       // 300 مستند جديدة (بادئة old-) عبر upsertFromJson — نفس ما كان
       // يحدث لكل ليلة قبل الإصلاح (SELECT + resolveRefs بلا فهرس + INSERT
       // + إشعار لكل سجل).
-      final oldDocs = List<models.Document>.generate(
+      final oldDocs = List<models.CloudflareDocument>.generate(
         _kOldPathSampleSize,
         (i) => _nightDoc(_kTotalNights + i),
         growable: false,

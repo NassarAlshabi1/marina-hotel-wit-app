@@ -48,12 +48,12 @@ import 'package:marina_hotel_mobile/services/local_db.dart';
 
 const int _kBaseEpochSec = 1760000000;
 
-models.Document _bookingDoc({
+models.CloudflareDocument _bookingDoc({
   required String uuid,
   required String roomNumber,
   required int lastModified,
 }) {
-  return models.Document(
+  return models.CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'bookings',
@@ -78,12 +78,12 @@ models.Document _bookingDoc({
   );
 }
 
-models.Document _noteDoc({
+models.CloudflareDocument _noteDoc({
   required String uuid,
   required String bookingUuid,
   required int lastModified,
 }) {
-  return models.Document(
+  return models.CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'booking_notes',
@@ -104,13 +104,13 @@ models.Document _noteDoc({
   );
 }
 
-models.Document _cycleDoc({
+models.CloudflareDocument _cycleDoc({
   required String uuid,
   required String employeeUuid,
   required int employeeId,
   required int lastModified,
 }) {
-  return models.Document(
+  return models.CloudflareDocument(
     $id: uuid,
     $sequence: 0,
     $collectionId: 'salary_cycles',

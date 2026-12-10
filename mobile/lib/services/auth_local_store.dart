@@ -10,7 +10,6 @@ import '../utils/json_isolate.dart';
 import 'cloudflare_config.dart';
 import 'permission_catalog.dart';
 import 'cloudflare_sync_manager.dart';
-import 'daos/outbox_dao.dart';
 import 'password_hasher.dart';
 import 'resilient_http_client.dart';
 
@@ -171,7 +170,7 @@ class AuthLocalStore {
         final hasMore = body['has_more'] == true;
         if (!hasMore) return rows;
         if (nextCursor <= cursor) {
-          throw const StateError('app_users pull cursor did not advance');
+          throw StateError('app_users pull cursor did not advance');
         }
         cursor = nextCursor;
       }
