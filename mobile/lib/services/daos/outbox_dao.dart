@@ -176,7 +176,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return row.read(countExp) ?? 0;
   }
 
-
   /// مراقبة حيّة لعدد العناصر غير المسلّمة إلى الوجهة الرئيسية.
   Stream<int> watchUndeliveredToPrimaryCount({List<String>? sources}) {
     final countExp = outbox.id.count();

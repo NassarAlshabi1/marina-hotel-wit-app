@@ -373,7 +373,10 @@ void main() {
         )).single;
 
         expect(workerB.id, id);
-        expect(workerA.processingPayloadVersion, isNot(workerB.processingPayloadVersion));
+        expect(
+          workerA.processingPayloadVersion,
+          isNot(workerB.processingPayloadVersion),
+        );
         expect(workerB.processingWorker, 'worker-B');
 
         await outboxDao.markDeliveredToPrimary(

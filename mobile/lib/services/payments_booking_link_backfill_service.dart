@@ -86,7 +86,8 @@ class PaymentsBookingLinkBackfillService {
     }
     if (linked > 0) {
       dlog(
-        () => '✅ PaymentsBookingLinkBackfill: ربط $linked دفعة '
+        () =>
+            '✅ PaymentsBookingLinkBackfill: ربط $linked دفعة '
             'غير مرتبطة محلياً بحجوزاتها (عبر UUID)',
       );
     }

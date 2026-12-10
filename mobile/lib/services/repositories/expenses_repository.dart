@@ -187,6 +187,7 @@ class ExpensesRepository {
     // - مرّر سلسلة فارغة '' لمسح employeeUuid (عند التحويل من راتب إلى غير راتب).
     // - مرّر null لترك القيمة الحالية دون تغيير (سلوك التوافق للخلف).
     String? employeeUuid,
+    bool clearRelatedId = false,
     bool originIsServer = false,
   }) async {
     try {
@@ -199,7 +200,9 @@ class ExpensesRepository {
           expenseType: expenseType != null
               ? d.Value(expenseType)
               : const d.Value.absent(),
-          relatedId: relatedId != null
+          relatedId: clearRelatedId
+              ? const d.Value<int?>(null)
+              : relatedId != null
               ? d.Value(relatedId)
               : const d.Value.absent(),
           description: description != null

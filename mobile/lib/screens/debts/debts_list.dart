@@ -810,9 +810,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
     // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
     // (منطق refactor/performance-fixes-v2).
-    final amountNow = (debt.totalAmount - debt.paidAmount)
-        .clamp(0.0, double.infinity)
-        .toDouble();
+    final amountNow = (debt.totalAmount - debt.paidAmount).clamp(
+      0.0,
+      double.infinity,
+    );
     var selectedMethod = _kDebtPaymentMethods.first;
 
     final confirmed = await showDialog<bool>(
@@ -1065,8 +1066,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
   /// ✅ سداد جزئي — يسجّل دفعة بمبلغ وتاريخ محددين.
   ///
-  /// يُحدّث paidAmount + remainingAmount + isSettled في الدين،
-  /// ويضيف الدفعة إلى سجل الدفعات المخزّن في note كـ JSON.
+  /// يُحدّث الدين وينشئ إيصالاً مرتبطاً به؛ يُحفظ UUID الإيصال في
+  /// سجل JSON ليمكن إزالته بدقة عند إلغاء الإيصال لاحقاً.
   /// مثال: دين 20,000 → دفع 5,000 في 1-1-2026 → دفع 4,000 في 10-2-2026.
   Future<void> _showPartialPaymentDialog(Debt debt) async {
     final amountController = TextEditingController();
@@ -1076,6 +1077,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       text: DateFormat('yyyy-MM-dd').format(selectedDate),
     );
     final noteController = TextEditingController();
+    var selectedMethod = _kDebtPaymentMethods.first;
     final fmt = NumberFormat('#,##0', 'en_US');
 
     final confirmed = await showDialog<bool>(
@@ -1136,6 +1138,39 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                         ),
                         prefixIcon: Icon(Icons.attach_money, size: 18),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'طريقة الدفع:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedMethod,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      items: _kDebtPaymentMethods
+                          .map(
+                            (method) => DropdownMenuItem<String>(
+                              value: method,
+                              child: Text(method),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedMethod = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 8),
                     const Text(
@@ -1244,29 +1279,71 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
     try {
       final repo = ref.read(debtsRepoProvider);
-      final newPaidAmount = debt.paidAmount + amount;
-      final newRemaining = (debt.totalAmount - newPaidAmount)
-          .clamp(0, double.infinity)
-          .toDouble();
-      final isSettled = newRemaining <= 0 ? 1 : 0;
+      final paymentsRepo = ref.read(paymentsRepoProvider);
+      final paymentDate = DateFormat('yyyy-MM-dd').format(selectedDate);
+      final paymentNote = noteController.text.trim();
+      late int isSettled;
 
-      // ✅ تحديث سجل الدفعات في note
-      final payments = _parsePaymentHistory(debt);
-      payments.add({
-        'amount': amount,
-        'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-        'note': noteController.text.trim(),
+      // الدين والإيصال وسجل الدفعات عملية واحدة؛ أي فشل بإنشاء الإيصال
+      // يعيد تحديث الدين إلى حالته السابقة. أعد قراءة الرصيد داخل المعاملة
+      // لمنع تداخل دفعتين على نسخة قديمة من الشاشة.
+      await repo.db.transaction(() async {
+        final currentDebt = await repo.getOne(debt.id);
+        if (currentDebt == null || currentDebt.deletedAt != null) {
+          throw StateError('الدين غير موجود أو محذوف');
+        }
+        final currentRemaining =
+            (currentDebt.totalAmount - currentDebt.paidAmount).clamp(
+              0.0,
+              double.infinity,
+            );
+        if (amount > currentRemaining) {
+          throw StateError('المبلغ يتجاوز الرصيد المتبقي للدين');
+        }
+
+        final newPaidAmount = currentDebt.paidAmount + amount;
+        final newRemaining = (currentDebt.totalAmount - newPaidAmount).clamp(
+          0.0,
+          double.infinity,
+        );
+        isSettled = newRemaining <= 0 ? 1 : 0;
+
+        final payments = _parsePaymentHistory(currentDebt);
+        final paymentId = await paymentsRepo.create(
+          amount: amount,
+          paymentDate: paymentDate,
+          paymentMethod: selectedMethod,
+          revenueType: 'other',
+          bookingLocalId: currentDebt.bookingLocalId,
+          notes:
+              'سداد دين — ${currentDebt.guestName}'
+              '${paymentNote.isEmpty ? '' : ' — $paymentNote'}',
+          linkedDebtUuid: currentDebt.localUuid,
+        );
+        final receipt = await (repo.db.select(
+          repo.db.payments,
+        )..where((payment) => payment.id.equals(paymentId))).getSingle();
+        payments.add({
+          'payment_uuid': receipt.localUuid,
+          'amount': amount,
+          'date': paymentDate,
+          'method': selectedMethod,
+          'note': paymentNote,
+        });
+        final newNote = _buildPaymentHistoryNote(currentDebt, payments);
+
+        final updatedRows = await repo.update(
+          id: currentDebt.id,
+          paidAmount: newPaidAmount,
+          remainingAmount: newRemaining,
+          isSettled: isSettled,
+          paymentDate: paymentDate,
+          note: newNote,
+        );
+        if (updatedRows != 1) {
+          throw StateError('تعذر تحديث سجل الدين');
+        }
       });
-      final newNote = _buildPaymentHistoryNote(debt, payments);
-
-      await repo.update(
-        id: debt.id,
-        paidAmount: newPaidAmount,
-        remainingAmount: newRemaining,
-        isSettled: isSettled,
-        paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
-        note: newNote,
-      );
 
       markDataChanged();
 

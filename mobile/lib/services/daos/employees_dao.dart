@@ -358,6 +358,7 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
   Future<void> clearAllData() async {
     await delete(employees).go();
   }
+
   /// ✅ حارس حذف الموظفين: عدد السجلات المالية المرتبطة بالموظف.
   ///
   /// المنطق (منع العدّ المزدوج):
@@ -405,5 +406,4 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
 
     return expensesCount + unlinkedWithdrawalsCount;
   }
-
 }

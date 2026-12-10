@@ -197,5 +197,4 @@ class SyncConstants {
 
   /// ✅ حجم دفعة تطبيق booking_nights المسحوبة (فرع الأداء).
   static const int bookingNightsApplyChunkSize = 250;
-
 }

@@ -170,7 +170,10 @@ void main() {
         service.client.config['project'],
         'project_picked_up_automatically',
       );
-      expect(service.client.endPoint, 'https://marina-hotel-api-relay.pages.dev');
+      expect(
+        service.client.endPoint,
+        'https://marina-hotel-api-relay.pages.dev',
+      );
     },
   );
 

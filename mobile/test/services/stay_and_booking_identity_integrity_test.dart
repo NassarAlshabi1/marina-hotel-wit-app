@@ -92,7 +92,7 @@ void main() {
   }
 
   test(
-    'status and planned checkout never stop accrual without actualCheckout',
+    'completed without actualCheckout: payment screen accrues to now, sync engine bills at planned checkout',
     () async {
       final booking = await createBooking(
         roomNumber: '101',
@@ -103,6 +103,8 @@ void main() {
 
       final computed = await service.buildBookingWithPayments(booking.id);
       expect(computed, isNotNull);
+      // ✅ شاشة الحساب (عقد فرع المدفوعات): لا يوقف التراكم إلا actualCheckout
+      // مسجّل (Time.effectiveStayEnd) — الحالة والمغادرة المخططة لا تحسمان.
       expect(computed!.computedCheckOut, fixedNow);
       expect(
         computed.days,
@@ -112,10 +114,21 @@ void main() {
         ),
       );
 
+      // ✅ محرك المزامنة (مطابقة بيانات المزامنة 2026-11-29 — 0f75e470):
+      // الحجز غير النشط بلا مغادرة فعلية يُحسم على المغادرة المخططة
+      // الماضية؛ الأساس لا يُحسب بليالي التمديد (انحراف فرق 0).
       final breakdown = await EnhancedBookingCalculationService(
         db,
       ).calculateNightlyBreakdown(booking, now: fixedNow);
-      expect(breakdown.length, computed.days);
+      // createBooking يثبت دائماً checkoutDate (تاريخ الدخول + يوم).
+      final plannedCheckout = DateTime.parse(booking.checkoutDate!);
+      expect(
+        breakdown.length,
+        Time.nightsWithCutoff(
+          DateTime.parse(booking.checkinDate),
+          checkout: plannedCheckout,
+        ),
+      );
     },
   );
 

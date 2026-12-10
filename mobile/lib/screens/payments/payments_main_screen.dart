@@ -18,6 +18,7 @@ import '../../services/local_db.dart' as db;
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import 'booking_checkout_screen.dart';
@@ -461,6 +462,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         final isOverdueWindow = hour >= 23 || hour < 5;
 
         return ListView.builder(
+          scrollCacheExtent: optimizedScrollCacheExtent,
           padding: const EdgeInsets.all(12),
           itemCount: activeBookings.length,
           itemBuilder: (context, index) {

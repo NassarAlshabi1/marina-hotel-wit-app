@@ -22,6 +22,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
+import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../services/payment_session_context.dart';
 import '../../services/stay_balance_calculator.dart';
@@ -92,7 +93,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       amount: p.amount,
       method: _mapDbMethodToUi(p.paymentMethod),
       status: PaymentStatus.completed,
-      paymentDate: DateTime.tryParse(p.paymentDate) ?? DateTime.now(),
+      paymentDate:
+          HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: p.hotelDayKey,
+            paymentDate: p.paymentDate,
+          ) ??
+          DateTime.tryParse(p.paymentDate) ??
+          DateTime.now(),
       notes: p.notes,
       receivedBy: 'admin',
       createdAt: DateTime.now(),
@@ -270,6 +277,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required String discountType,
     required DateTime? discountStartDate,
     DateTime? asOf,
+
+    /// ✅ (محاذاة فرع الأداء) سعر مشتق من العقد المخبأ في جدول bookings
+    /// (StayBalanceCalculator.deriveNightlyRateFromBooking) — يُستخدم فقط
+    /// عند غياب سجلات booking_nights وغياب سعر الغرفة معاً، كي تُحسب
+    /// الأيام والمدفوع والمتبقي محلياً بدل الأصفار. خصم العقد مُضمّن
+    /// أصلاً في القيمة المشتقة — لا يُطبّق ثانية.
+    double? derivedContractRate,
   }) {
     // التاريخ المخطط لا يوقف تراكم الليالي. نستخدم actualCheckout إذا
     // سُجّل وكان في الماضي، وإلا نواصل الحساب حتى اللحظة الحالية.
@@ -296,6 +310,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // هذا هو السعر الفعلي لليالٍ، وهو ما يجب أن نعتمد عليه للتمديد.
     double nightTotal;
     double effectiveNightlyRate;
+
+    // ✅ (محاذاة فرع الأداء) حارس «العقد المشتق»: عندما تُشتق التكلفة من
+    // إجمالي الحجز المخبأ في bookings فالخصم/التعديلات مُضمّنة أصلاً —
+    // يمنع الخصم المزدوج في totalAmount وتفصيل الخصومات أدناه.
+    final bool derivedFromCachedContract =
+        !(nightsAreClean && nights.isNotEmpty) &&
+        roomRate <= 0 &&
+        derivedContractRate != null &&
+        derivedContractRate > 0;
+
     if (nightsAreClean && nights.isNotEmpty) {
       nightTotal = nights.fold<double>(
         0,
@@ -304,7 +328,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       effectiveNightlyRate = nightsCount > 0
           ? nightTotal / nightsCount
           : roomRate;
-    } else {
+    } else if (roomRate > 0) {
       // Fallback: حساب من السعر الأساسي مع الخصم إذا وجد
       final checkout = effectiveCheckout;
       if (discount > 0 && discountType == 'per_night') {
@@ -327,9 +351,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         nightTotal = actualNights * roomRate;
         effectiveNightlyRate = roomRate;
       }
+    } else if (derivedFromCachedContract) {
+      // ✅ غياب booking_nights وسعر الغرفة معاً — الحساب المحلي من جدول
+      // bookings: سعر الليلة المشتق × الأيام المحسوبة من التواريخ.
+      // (المدفوع يبقى من جدول payments والمتبقي = الإجمالي − المدفوع.)
+      nightTotal = derivedContractRate * actualNights;
+      effectiveNightlyRate = actualNights > 0 ? derivedContractRate : 0.0;
+    } else {
+      nightTotal = 0;
+      effectiveNightlyRate = 0;
     }
 
-    final double totalAmount = discount > 0 && discountType == 'total'
+    final double totalAmount =
+        !derivedFromCachedContract && discount > 0 && discountType == 'total'
         ? (nightTotal - discount).clamp(0, nightTotal).toDouble()
         : nightTotal;
 
@@ -371,7 +405,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           }
         }
       }
-    } else if (discount > 0 && discountType == 'per_night') {
+    } else if (!derivedFromCachedContract &&
+        discount > 0 &&
+        discountType == 'per_night') {
       discountedNights = _countNightsWithDiscount(
         checkin,
         effectiveCheckout,
@@ -380,7 +416,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       normalNights = nightsCount - discountedNights;
       if (normalNights < 0) normalNights = 0;
       totalDiscount = discountedNights * discount;
-    } else if (discount > 0 && discountType == 'total') {
+    } else if (!derivedFromCachedContract &&
+        discount > 0 &&
+        discountType == 'total') {
       totalDiscount = discount;
     }
 
@@ -546,84 +584,28 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           expectedNights: actualNights,
         ) ??
         const <db.BookingNight>[];
-    final nightsCount = nights.isNotEmpty ? nights.length : actualNights;
-    final double nightTotal = nights.isNotEmpty
-        ? nights.fold<double>(
-            0,
-            (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
-          )
-        : (() {
-            final checkout = effectiveCheckout;
-            if (discount > 0 && discountType == 'per_night') {
-              final discountedNights = _countNightsWithDiscount(
-                checkin,
-                checkout,
-                discountStartDate,
-              );
-              final fullNightsRaw = actualNights - discountedNights;
-              final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-              final discountedRate = (roomRate - discount)
-                  .clamp(0, roomRate)
-                  .toDouble();
-              return (fullNights * roomRate) +
-                  (discountedNights * discountedRate);
-            }
-            return actualNights * roomRate;
-          })();
-
-    final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount).clamp(0, nightTotal).toDouble()
-        : nightTotal;
-
-    int discountedNights = 0;
-    int surchargeNights = 0;
-    int normalNights = nightsCount;
-    double totalDiscount = 0;
-    double totalSurcharge = 0;
-
-    if (nights.isNotEmpty) {
-      discountedNights = nights.where((n) => n.adjustment < 0).length;
-      surchargeNights = nights.where((n) => n.adjustment > 0).length;
-      normalNights = nightsCount - discountedNights - surchargeNights;
-      if (normalNights < 0) normalNights = 0;
-      totalDiscount = nights.fold<double>(
-        0,
-        (sum, n) => sum + (n.adjustment < 0 ? -n.adjustment : 0),
-      );
-      totalSurcharge = nights.fold<double>(
-        0,
-        (sum, n) => sum + (n.adjustment > 0 ? n.adjustment : 0),
-      );
-      if (discount <= 0 && totalDiscount > 0) {
-        final hasValidBaseRates = nights.any((n) => n.baseRate > 0);
-        if (!hasValidBaseRates) {
-          totalDiscount = 0;
-          discountedNights = 0;
-          normalNights = nightsCount;
-        } else {
-          final allRatesMatchBase = nights.every(
-            (n) => (n.finalRate - n.baseRate).abs() < 0.01,
-          );
-          if (allRatesMatchBase) {
-            totalDiscount = 0;
-            discountedNights = 0;
-            normalNights = nightsCount;
-          }
-        }
-      }
-    } else if (discount > 0 && discountType == 'per_night') {
-      final checkout = effectiveCheckout;
-      discountedNights = _countNightsWithDiscount(
-        checkin,
-        checkout,
-        discountStartDate,
-      );
-      normalNights = nightsCount - discountedNights;
-      if (normalNights < 0) normalNights = 0;
-      totalDiscount = discountedNights * discount;
-    } else if (discount > 0 && discountType == 'total') {
-      totalDiscount = discount;
-    }
+    // مصدر موحد لإجمالي الإقامة وتفاصيل الخصومات/الإضافات.
+    // nights لا تصل هنا إلا بعد تحقق التغطية والهوية في BookingNightCoverage.
+    final stayCalculation = _calculateStay(
+      checkin: checkin,
+      actualCheckout: actualCheckout,
+      nights: nights,
+      roomRate: roomRate,
+      discount: discount,
+      discountType: discountType,
+      discountStartDate: discountStartDate,
+      asOf: now,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        booking,
+      ),
+    );
+    final nightsCount = stayCalculation.nightsCount;
+    final double totalAmount = stayCalculation.totalAmount;
+    final int discountedNights = stayCalculation.discountedNights;
+    final int surchargeNights = stayCalculation.surchargeNights;
+    final int normalNights = stayCalculation.normalNights;
+    final double totalDiscount = stayCalculation.totalDiscount;
+    final double totalSurcharge = stayCalculation.totalSurcharge;
 
     // مدفوعات الحجز (provider تم تعريفه في الأعلى)
     // الرصيد الفعلي = مجموع الدفعات الفعلية: غير الملغاة وغير المعلّقة
@@ -857,12 +839,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     );
   }
 
-  /// ✅ بطاقة صغيرة تعرض آخر مبلغ مدفوع — المبلغ فقط، بدون أي زيادات
-  /// (لا طريقة دفع، لا تاريخ، لا أيقونات).
+  /// آخر مبلغ مدفوع مع وقت الاستلام بتوقيت الفندق، المتوافق مع التقارير.
   Widget _buildLastPaymentCard(db.Payment lastPayment) {
+    final displayDate = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: lastPayment.hotelDayKey,
+      paymentDate: lastPayment.paymentDate,
+    );
+    final dateLabel = displayDate != null
+        ? DateFormat('dd/MM/yyyy  HH:mm').format(displayDate)
+        : lastPayment.paymentDate.trim();
+
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.green.shade50,
         borderRadius: BorderRadius.circular(10),
@@ -880,13 +869,23 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ),
             ),
           ),
-          Text(
-            _currencyFmt.format(lastPayment.amount),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: Colors.green.shade800,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                _currencyFmt.format(lastPayment.amount),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade800,
+                ),
+              ),
+              if (dateLabel.isNotEmpty)
+                Text(
+                  dateLabel,
+                  style: TextStyle(fontSize: 9, color: Colors.grey.shade700),
+                ),
+            ],
           ),
         ],
       ),
@@ -1670,17 +1669,36 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ..where((n) => n.deletedAt.isNull())
               ..orderBy([(n) => OrderingTerm.asc(n.hotelDayKey)]))
             .get();
-    // ✅ حساب موحد للإقامة (منطق refactor/performance-fixes-v2): قبل
-    // الإصلاح كان المجموع = عدد الليالي × سعر الغرفة الأساسي فقط، فكان
-    // يتجاهل الليالي المخزّنة بأسعارها الفعلية (تفاوض/خصم/تعديلات).
+    final calculationMoment = DateTime.now();
+    final expectedNights = Time.nightsWithCutoff(
+      checkin,
+      checkout: _effectiveCheckoutDate(
+        actualCheckout: actualCheckout,
+        now: calculationMoment,
+      ),
+    );
+    final completeNights =
+        BookingNightCoverage.completeForStay(
+          nights: storedNights,
+          bookingLocalId: widget.booking.id,
+          bookingUuid: widget.booking.localUuid,
+          checkin: checkin,
+          expectedNights: expectedNights,
+        ) ??
+        const <db.BookingNight>[];
+    // ✅ حساب موحد بعد التحقق من اكتمال السجل وهوية الحجز.
     final stayCalculation = _calculateStay(
       checkin: checkin,
       actualCheckout: actualCheckout,
-      nights: storedNights,
+      nights: completeNights,
       roomRate: roomRate,
       discount: widget.booking.discount,
       discountType: widget.booking.discountType,
       discountStartDate: _parseDateTime(widget.booking.discountStartDate),
+      asOf: calculationMoment,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
     );
     final currentTotal = stayCalculation.totalAmount;
     final allPayments = await paymentsRepo
@@ -1816,33 +1834,20 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final discountType = widget.booking.discountType;
     final discountStartDate = _parseDateTime(widget.booking.discountStartDate);
 
-    final double nightTotal = nights.isNotEmpty
-        ? nights.fold<double>(
-            0,
-            (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
-          )
-        : (() {
-            final checkout = effectiveCheckout;
-            if (discount > 0 && discountType == 'per_night') {
-              final discountedNights = _countNightsWithDiscount(
-                checkin,
-                checkout,
-                discountStartDate,
-              );
-              final fullNightsRaw = actualNights - discountedNights;
-              final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-              final discountedRate = (roomRate - discount)
-                  .clamp(0, roomRate)
-                  .toDouble();
-              return (fullNights * roomRate) +
-                  (discountedNights * discountedRate);
-            }
-            return actualNights * roomRate;
-          })();
-
-    final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount).clamp(0, nightTotal).toDouble()
-        : nightTotal;
+    final stayCalculation = _calculateStay(
+      checkin: checkin,
+      actualCheckout: actualCheckout,
+      nights: nights,
+      roomRate: roomRate,
+      discount: discount,
+      discountType: discountType,
+      discountStartDate: discountStartDate,
+      asOf: calculationMoment,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
+    );
+    final double totalAmount = stayCalculation.totalAmount;
     final payments = await paymentsRepo
         .paymentsByBooking(widget.booking.id)
         .first;
@@ -1966,13 +1971,28 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             widget.booking.discountStartDate,
           );
 
-          final nights =
+          final rawNights =
               await (dbInstance.select(dbInstance.bookingNights)
                     ..where((n) => n.bookingLocalId.equals(widget.booking.id))
                     ..where((n) => n.deletedAt.isNull()))
                   .get();
+          final expectedNights = Time.nightsWithCutoff(
+            checkin,
+            checkout: _effectiveCheckoutDate(
+              actualCheckout: actualCheckout,
+              now: paymentMoment,
+            ),
+          );
+          final nights =
+              BookingNightCoverage.completeForStay(
+                nights: rawNights,
+                bookingLocalId: widget.booking.id,
+                bookingUuid: widget.booking.localUuid,
+                checkin: checkin,
+                expectedNights: expectedNights,
+              ) ??
+              const <db.BookingNight>[];
 
-          // حساب موحد مع forExtensionCalculation=true للحصول على السعر الفعلي
           final stayCalc = _calculateStay(
             checkin: checkin,
             actualCheckout: actualCheckout,
@@ -1981,6 +2001,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             discount: discount,
             discountType: discountType,
             discountStartDate: discountStartDate,
+            asOf: paymentMoment,
+            derivedContractRate:
+                StayBalanceCalculator.deriveNightlyRateFromBooking(
+                  widget.booking,
+                ),
           );
 
           final double effectiveRate = stayCalc.effectiveNightlyRate;
@@ -2344,11 +2369,27 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ? DateTime.tryParse(widget.booking.actualCheckout!)
         : null;
 
-    final nights =
+    final rawNights =
         await (dbInstance.select(dbInstance.bookingNights)
               ..where((n) => n.bookingLocalId.equals(widget.booking.id))
               ..where((n) => n.deletedAt.isNull()))
             .get();
+    final expectedNights = Time.nightsWithCutoff(
+      checkin,
+      checkout: _effectiveCheckoutDate(
+        actualCheckout: actualCheckout,
+        now: asOf,
+      ),
+    );
+    final nights =
+        BookingNightCoverage.completeForStay(
+          nights: rawNights,
+          bookingLocalId: widget.booking.id,
+          bookingUuid: widget.booking.localUuid,
+          checkin: checkin,
+          expectedNights: expectedNights,
+        ) ??
+        const <db.BookingNight>[];
 
     final stayCalc = _calculateStay(
       checkin: checkin,
@@ -2359,6 +2400,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discountType: widget.booking.discountType,
       discountStartDate: _parseDateTime(widget.booking.discountStartDate),
       asOf: asOf,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
     );
 
     final int nightsCount = stayCalc.nightsCount;
@@ -2610,11 +2654,31 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               adjustment.adjustmentMode == AdjustmentMode.perNight.value,
         )
         .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
-    final nights =
+    final rawNights =
         await (database.select(database.bookingNights)
               ..where((night) => night.bookingLocalId.equals(current.id))
               ..where((night) => night.deletedAt.isNull()))
             .get();
+    final checkin = DateTime.tryParse(current.checkinDate) ?? now;
+    final currentCheckout = current.actualCheckout != null
+        ? DateTime.tryParse(current.actualCheckout!)
+        : null;
+    final expectedNights = Time.nightsWithCutoff(
+      checkin,
+      checkout: _effectiveCheckoutDate(
+        actualCheckout: currentCheckout,
+        now: now,
+      ),
+    );
+    final nights =
+        BookingNightCoverage.completeForStay(
+          nights: rawNights,
+          bookingLocalId: current.id,
+          bookingUuid: current.localUuid,
+          checkin: checkin,
+          expectedNights: expectedNights,
+        ) ??
+        const <db.BookingNight>[];
     if (nights.isEmpty) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -5199,16 +5263,40 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // تحديث تاريخ المغادرة المخطط فقط إذا كان موجوداً يدوياً مسبقاً.
       // الحجز بلا checkout_date يبقى بلا تاريخ مخطط؛ التمديد يظهر عبر
       // حساب الليالي/المغادرة التلقائية وليس بكتابة حقل يدوي.
-      final currentCheckout = widget.booking.checkoutDate != null
+      final currentCheckout =
+          widget.booking.checkoutDate?.trim().isNotEmpty == true
           ? DateTime.tryParse(widget.booking.checkoutDate!)
-          : DateTime.now().add(const Duration(days: 1));
-
-      final newCheckout = (currentCheckout ?? DateTime.now()).add(
-        Duration(days: additionalNights),
-      );
+          : null;
+      final extensionStart =
+          currentCheckout ?? DateTime.now().add(const Duration(days: 1));
+      final newCheckout = extensionStart.add(Duration(days: additionalNights));
 
       final newExpectedNights =
           widget.booking.expectedNights + additionalNights;
+      final database = ref.read(databaseProvider);
+      final room =
+          await (database.select(database.rooms)
+                ..where((r) => r.roomNumber.equals(widget.booking.roomNumber))
+                ..where((r) => r.deletedAt.isNull()))
+              .getSingleOrNull();
+      // ✅ (محاذاة فرع الأداء) عند غياب سعر الغرفة يكفي عقد الحجز المخبأ
+      // في جدول bookings (totalDueCached/calculatedNights): المحرك
+      // (EnhancedBookingCalculationService) يشتق سعر الليلة محلياً ويكلف
+      // التمديد بالفرق بين الإجماليين قبل/بعد الإضافة.
+      if ((room == null || room.price <= 0) &&
+          StayBalanceCalculator.deriveNightlyRateFromBooking(
+                widget.booking,
+              ) ==
+              null) {
+        throw StateError('سعر الغرفة غير متوفر لحساب التمديد');
+      }
+      final calculation = EnhancedBookingCalculationService(database);
+      final amount = (await calculation.calculateManualExtensionCharge(
+        widget.booking,
+        currentCheckout: extensionStart,
+        newCheckout: newCheckout,
+        additionalNights: additionalNights,
+      )).toDouble();
 
       // تحديث الحجز
       await bookingsRepo.update(
@@ -5223,7 +5311,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       // تسجيل دفعة الليالي الإضافية
-      final double amount = additionalNights * roomRate;
       await paymentsRepo.create(
         bookingLocalId: widget.booking.id,
         serverBookingId: widget.booking.serverBookingId,

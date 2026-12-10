@@ -194,7 +194,9 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       if (uuid.isEmpty) {
         continue;
       }
-      uuidVariants..add(uuid)..add(uuid.replaceAll('-', ''));
+      uuidVariants
+        ..add(uuid)
+        ..add(uuid.replaceAll('-', ''));
     }
     final bookingsByUuids = uuidVariants.isEmpty
         ? <Booking>[]
@@ -452,8 +454,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                     child: _buildUnattributedBanner(),
                   );
                 }
-                final row =
-                    _rows[_unattributedCount > 0 ? index - 1 : index];
+                final row = _rows[_unattributedCount > 0 ? index - 1 : index];
                 return RepaintBoundary(child: _buildPaymentCard(row));
               },
             ),

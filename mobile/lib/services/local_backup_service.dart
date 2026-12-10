@@ -20,8 +20,8 @@ import 'adapters/source.dart';
 import 'backup_data_service.dart';
 import 'backup_serializers.dart';
 import 'local_db.dart';
-import 'sync_core/financial_link_relink_service.dart';
 import 'sqlite_backup_restore.dart';
+import 'sync_core/financial_link_relink_service.dart';
 import 'sync_locks.dart';
 
 export 'backup_data_service.dart' show BackupFormat;
@@ -1238,11 +1238,11 @@ class LocalBackupService {
   Future<BackupFormat> getPreferredBackupFormat() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_prefsBackupFormatKey);
-    // ✅ الافتراضي: SQLite (.db) — النسخ التلقائي (المنبه/Workmanager)
-    // ينتج نسخ .db خام بدلاً من JSON المضغوط.
+    // ✅ الافتراضي: JSON — الصيغة الوحيدة القابلة للاستعادة والتحقق.
+    // (استعادة .db الخام مرفوضة — راجع cloudflare_d1_hardening_test.)
     return BackupFormat.values.firstWhere(
       (format) => format.name == raw,
-      orElse: () => BackupFormat.sqlite,
+      orElse: () => BackupFormat.json,
     );
   }
 

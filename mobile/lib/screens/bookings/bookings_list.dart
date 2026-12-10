@@ -7,21 +7,17 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../components/widgets/empty_state.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
+import '../../utils/booking_nights_display.dart';
 import '../../utils/manual_sync_trigger.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/status_utils.dart';
-import '../../utils/time.dart';
 import '../payments/booking_payment_screen.dart';
 import '../payments/payments_main_screen.dart';
 import 'booking_edit.dart';
-
-DateTime _effectiveStayEnd({
-  required DateTime? actualCheckout,
-  required DateTime now,
-}) => Time.effectiveStayEnd(actualCheckout: actualCheckout, now: now);
 
 class BookingsListScreen extends ConsumerStatefulWidget {
   const BookingsListScreen({super.key});
@@ -52,6 +48,20 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   }
 
   Future<void> _navigateToAddBooking() async {
+    // ✅ (D3 — ملحق مراجعة النطاق الموسع 2026-12-10) حارس صلاحية إنشاء
+    // الحجز (نقل من refactor/performance-fixes-v2): نفس نمط بقية القوائم
+    // (المصروفات/الغرف/الموظفين) — الرفض برسالة واضحة قبل فتح نموذج
+    // الحجز الجديد.
+    if (!(ref
+            .read(authProvider)
+            .currentUser
+            ?.canPerform('bookings', 'create') ??
+        false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ليست لديك صلاحية إضافة الحجوزات')),
+      );
+      return;
+    }
     // ✅ Analytics: تتبّع محاولة إنشاء حجز جديد
     unawaited(
       AnalyticsService().logCustomEvent(name: 'booking_create_started'),
@@ -67,6 +77,10 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
     super.build(context); // ✅ AutomaticKeepAlive
     final bookingsAsync = ref.watch(bookingsListProvider);
     final roomsAsync = ref.watch(roomsListProvider);
+    // ✅ (D3): إظهار أزرار الإنشاء لذوي الصلاحية فقط — مثل بقية القوائم.
+    final canCreate =
+        ref.watch(authProvider).currentUser?.canPerform('bookings', 'create') ??
+        false;
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -86,16 +100,19 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
             icon: const Icon(Icons.payments),
             tooltip: 'إدارة المدفوعات',
           ),
-          IconButton(
-            onPressed: _navigateToAddBooking,
-            icon: const Icon(Icons.add),
-            tooltip: 'حجز جديد',
-          ),
+          if (canCreate)
+            IconButton(
+              onPressed: _navigateToAddBooking,
+              icon: const Icon(Icons.add),
+              tooltip: 'حجز جديد',
+            ),
         ],
-        fab: FloatingActionButton(
-          onPressed: _navigateToAddBooking,
-          child: const Icon(Icons.add),
-        ),
+        fab: canCreate
+            ? FloatingActionButton(
+                onPressed: _navigateToAddBooking,
+                child: const Icon(Icons.add),
+              )
+            : null,
         body: bookingsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (e, _) => Center(
@@ -172,24 +189,16 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                                 : null;
                             final price = room?.price ?? 0;
                             final now = DateTime.now();
-                            final effectiveCheckout = _effectiveStayEnd(
+                            final nights = BookingNightsDisplay.forList(
+                              status: booking.status,
+                              storedExpectedNights: booking.expectedNights,
+                              checkin: checkin,
+                              plannedCheckout: plannedCheckout,
                               actualCheckout: actualCheckout,
                               now: now,
                             );
-                            final expectedNights = booking.expectedNights > 0
-                                ? booking.expectedNights
-                                : (checkin == null
-                                      ? 1
-                                      : Time.nightsWithCutoff(
-                                          checkin,
-                                          checkout: plannedCheckout,
-                                        ));
-                            final actualNights = checkin == null
-                                ? expectedNights
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: effectiveCheckout,
-                                  );
+                            final expectedNights = nights.expectedNights;
+                            final actualNights = nights.actualNights;
                             final totalAmount = actualNights * price;
                             return RepaintBoundary(
                               child: _BookingRow(
@@ -233,24 +242,16 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                           : null;
                       final price = room?.price ?? 0;
                       final now = DateTime.now();
-                      final effectiveCheckout = _effectiveStayEnd(
+                      final nights = BookingNightsDisplay.forList(
+                        status: booking.status,
+                        storedExpectedNights: booking.expectedNights,
+                        checkin: checkin,
+                        plannedCheckout: plannedCheckout,
                         actualCheckout: actualCheckout,
                         now: now,
                       );
-                      final expectedNights = booking.expectedNights > 0
-                          ? booking.expectedNights
-                          : (checkin == null
-                                ? 1
-                                : Time.nightsWithCutoff(
-                                    checkin,
-                                    checkout: plannedCheckout,
-                                  ));
-                      final actualNights = checkin == null
-                          ? expectedNights
-                          : Time.nightsWithCutoff(
-                              checkin,
-                              checkout: effectiveCheckout,
-                            );
+                      final expectedNights = nights.expectedNights;
+                      final actualNights = nights.actualNights;
                       final totalAmount = actualNights * price;
                       return RepaintBoundary(
                         child: _BookingRow(
@@ -544,11 +545,17 @@ class _BookingRow extends ConsumerWidget {
     final guestTooltip = guestTooltipLines.join('\n');
 
     final paid = paidAsync.maybeWhen(data: (total) => total, orElse: () => 0.0);
-    final remaining = (totalAmount - paid).clamp(0.0, totalAmount);
-    final Color statusColor = remaining <= 0.0
+    final remaining = totalAmount - paid;
+    final isCredit = remaining < -0.005;
+    final isSettled = remaining <= 0.005;
+    final Color statusColor = isCredit
+        ? Colors.blue
+        : isSettled
         ? Colors.green
         : (paid > 0 ? Colors.orange : Colors.red);
-    final String statusText = remaining <= 0.0
+    final String statusText = isCredit
+        ? 'دائن'
+        : isSettled
         ? 'مسددة'
         : (paid > 0 ? 'جزئياً' : 'غير مسددة');
 
