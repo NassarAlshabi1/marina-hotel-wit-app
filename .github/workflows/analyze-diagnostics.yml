@@ -47,8 +47,19 @@ jobs:
           if errors:
               for error in errors:
                   print(f'::error title=Analyzer error::{escape(error.strip())}')
+              Path('/tmp/analyzer-errors.txt').write_text('\n'.join(errors))
           elif os.environ.get('ANALYZE_STATUS') != '0':
               tail = '\n'.join(lines[-200:])
               print(f'::error title=Analyzer diagnostics::exit={os.environ.get("ANALYZE_STATUS")}; {escape(tail)}')
           PY
+          if [ -f /tmp/analyzer-errors.txt ]; then
+            cp /tmp/analyzer-errors.txt "$GITHUB_WORKSPACE/analyzer-errors.txt"
+          fi
           exit "$status"
+      - name: Upload analyzer errors
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analyzer-errors
+          path: analyzer-errors.txt
+          if-no-files-found: ignore
