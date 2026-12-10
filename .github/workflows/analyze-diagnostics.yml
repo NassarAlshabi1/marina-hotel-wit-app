@@ -34,7 +34,8 @@ jobs:
           dart analyze --no-fatal-warnings . > /tmp/dart-analyze.log 2>&1
           status=$?
           set -e
-          python3 - <<'PY'
+          ANALYZE_STATUS="$status" python3 - <<'PY'
+          import os
           import re
           from pathlib import Path
 
@@ -50,8 +51,8 @@ jobs:
               found = True
               message, file, line, column, code = match.groups()
               print(f'::error file={file},line={line},col={column},title={code}::{escape(message)}')
-          if not found and status != 0:
+          if not found and os.environ.get('ANALYZE_STATUS') != '0':
               tail = Path('/tmp/dart-analyze.log').read_text(errors='replace')[-6000:]
-              print(f'::error title=Analyzer diagnostics::exit={status}; no parsed errors\\n{escape(tail)}')
+              print(f'::error title=Analyzer diagnostics::exit={os.environ.get("ANALYZE_STATUS")}; no parsed errors; {escape(tail)}')
           PY
           exit "$status"
