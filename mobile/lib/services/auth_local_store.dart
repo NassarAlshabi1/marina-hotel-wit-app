@@ -10,6 +10,7 @@ import '../utils/app_logger.dart';
 import '../utils/id.dart';
 import '../utils/json_isolate.dart';
 import 'appwrite_service.dart';
+import 'cloudflare_d1_app_users_source.dart';
 import 'permission_catalog.dart';
 import 'appwrite_sync_manager.dart';
 import 'password_hasher.dart';
@@ -155,7 +156,8 @@ class AuthLocalStore {
 
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
-      'password': r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
+      'password':
+          r'pbkdf2_sha256$100000$b1M/nOTsNvDaYSDcqvXqbg==$ToNC4MMLGeMcuEbJZKgB/xib/U1eOOmJm/nrxLw1MJo=',
       'user_type': 'admin',
       'full_name': 'مدير النظام',
       'id': 1,
@@ -316,6 +318,39 @@ class AuthLocalStore {
       );
       return _loadCachedCloudAccounts();
     }
+  }
+
+  /// يجمع مصادر الحسابات المحلية والسحابية والصلاحيات لبناء مرآة `app_users`
+  /// في مسار النسخ الاحتياطي إلى Cloudflare D1.
+  ///
+  /// تحميل الحسابات السحابية Best-effort؛ فـ [loadCloudAccounts] يستخدم
+  /// النسخة الآمنة المحلية عند تعذر الشبكة، لذلك لا يمنع النسخ الاحتياطي
+  /// المحلي عند العمل دون اتصال.
+  Future<AppUsersBackupInputs> loadD1BackupInputs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final permissions = <String, dynamic>{};
+    final rawPermissions = prefs.getString(_kPermissionsMap);
+    if (rawPermissions != null && rawPermissions.isNotEmpty) {
+      try {
+        final decoded = await JsonIsolate.decodeAsMap(rawPermissions);
+        permissions.addAll(decoded);
+      } catch (e, st) {
+        AppLogger.warning(
+          'تعذر قراءة خريطة الصلاحيات لنسخة Cloudflare D1',
+          tag: 'AUTH',
+          error: e,
+          stackTrace: st,
+        );
+      }
+    }
+
+    return AppUsersBackupInputs(
+      localAccounts: await _loadCustomAccounts(),
+      cloudAccounts: await loadCloudAccounts(includeInactive: true),
+      permissionsByUser: permissions,
+      fixedAccounts: _fixedAccounts,
+      exportedAtIso: DateTime.now().toUtc().toIso8601String(),
+    );
   }
 
   Future<void> _saveCachedCloudAccounts(

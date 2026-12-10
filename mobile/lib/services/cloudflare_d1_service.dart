@@ -12,14 +12,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - نقطة /query تقبل عبارات متعددة في نداء واحد لكن **بدون** params
 ///   (خطأ 7400: "params with multiple statements is not supported")؛
 ///   والنمط الحرفي نجح بـ 800 عبارة (187KB) في النداء الواحد (635ms) —
-///   الرفع الموحد الآن عبارات حرفية بدفعة 200 (_statementBatch).
+///   الرفع الموحد الآن عبارات حرفية بدفعة تصل إلى 800 (_statementBatch).
 /// - compound SELECT (UNION) يفشل عند 6 عناصر — نتجنبه كلياً.
 /// - الكتابة تتطلب توكناً بصلاحية كتابة وإلا رُفضت بـ SQLITE_AUTH؛
 ///   ومُثبت أن ALTER TABLE ADD COLUMN يُسمح به أحياناً بينما CREATE
 ///   TABLE يُرفض — لذا تُصالَح أعمدة الجداول الموجودة تلقائياً.
 class CloudflareD1Service {
   CloudflareD1Service(this.config, {http.Client? client})
-    : _client = client ?? http.Client();
+    : _client = client ?? http.Client(),
+      _ownsClient = client == null;
 
   static const String _baseUrl = 'https://api.cloudflare.com/client/v4';
 
@@ -56,18 +57,22 @@ class CloudflareD1Service {
   /// بمهلة تصاعدية تحترم Retry-After. الكتابة idempotent فالإعادة آمنة.
   static const int _statusAttempts = 4;
 
-  /// سقف حجم الدفعة الحرفية بالأحرف (UTF-16؛ عدد الأحرف ≥ بايتات UTF-8
-  /// للنصوص العربية — تقدير متحفظ بالاتجاه الآمن). المثبت تجريبياً على
-  /// هذا الحساب: 187KB نجحت في نداء واحد؛ السقف 128KB يبقي هامشاً
-  /// مؤكداً للصفوف العريضة (JSON payloads) بدل الاعتماد على عدد
-  /// العبارات وحده — الدفعة تُقسم عند تجاوز العدد أو الحجم أيهما أسبق.
+  /// سقف حجم الدفعة الحرفية بالبايتات الفعلية بعد ترميز UTF-8.
+  /// القياس مهم للنص العربي لأن حجمه بالبايت قد يتجاوز String.length.
+  /// الدفعة تُقسم عند تجاوز عدد العبارات أو الحجم أيهما أسبق.
   static const int _maxBatchChars = 128 * 1024;
 
   /// إعدادات الاتصال (الحساب/القاعدة/التوكن).
   CloudflareD1Config config;
 
   final http.Client _client;
+  final bool _ownsClient;
   bool _cancelled = false;
+
+  /// تحرير عميل HTTP إذا أنشأته الخدمة بنفسها.
+  void close() {
+    if (_ownsClient) _client.close();
+  }
 
   /// طلب إيقاف الرفع (يُفحص بين الدفعات).
   void cancel() => _cancelled = true;
@@ -108,10 +113,24 @@ class CloudflareD1Service {
               )
               .timeout(const Duration(seconds: 120));
         }
-        final decoded =
-            jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-        if (decoded['success'] != true) {
-          final errors = decoded['errors']?.toString();
+        Map<String, dynamic>? decoded;
+        try {
+          final value = jsonDecode(utf8.decode(resp.bodyBytes));
+          if (value is Map<String, dynamic>) decoded = value;
+        } on FormatException {
+          // قد يعيد Cloudflare صفحة نصية/HTML عند أخطاء البوابة؛ لا نعاملها
+          // كعطل شبكة ولا نكرر طلباً غير قابل للتحليل بلا داعٍ.
+        }
+        if (resp.statusCode < 200 || resp.statusCode >= 300 ||
+            decoded == null || decoded['success'] != true) {
+          final responseText = utf8.decode(
+            resp.bodyBytes,
+            allowMalformed: true,
+          );
+          final errors = decoded?['errors']?.toString() ??
+              (responseText.length > 1200
+                  ? responseText.substring(0, 1200)
+                  : responseText);
           if (_isTransientStatus(resp.statusCode) &&
               statusAttempt + 1 < _statusAttempts) {
             lastError = 'HTTP ${resp.statusCode}: $errors';
@@ -315,7 +334,7 @@ class CloudflareD1Service {
   static const String _deferFkPragma = 'PRAGMA defer_foreign_keys = on';
 
   /// مساحة البراغما في النداء: نصها + الفاصل ";\n".
-  static const int _deferFkPragmaChars = _deferFkPragma.length + 2;
+  static final int _deferFkPragmaChars = utf8.encode(_deferFkPragma).length + 2;
 
   /// مرجع مركّب لالتقاط `REFERENCES <table>` من DDL الجداول المحلية.
   static final RegExp _fkReferencesRegExp = RegExp(
@@ -342,7 +361,7 @@ class CloudflareD1Service {
     if (tables.length <= 1) return List.of(tables);
 
     final byName = <String, CloudflareD1SourceTable>{
-      for (final t in tables) t.name: t,
+      for (final t in tables) t.name.toLowerCase(): t,
     };
     final names = byName.keys.toSet();
     // child → مجموعة الآباء داخل المجموعة نفسها فقط.
@@ -358,7 +377,7 @@ class CloudflareD1Service {
           }
         }
       }
-      parentsOf[t.name] = parents;
+      parentsOf[self] = parents;
     }
 
     // Kahn: نأخذ في كل دورة كل الجداول الجاهزة (كل آبائها صدرت) مرتبة
@@ -368,9 +387,7 @@ class CloudflareD1Service {
     var pending = names.toSet();
     while (pending.isNotEmpty) {
       final ready = pending
-          .where(
-            (name) => parentsOf[name]!.every(emitted.contains),
-          )
+          .where((name) => parentsOf[name]!.every(emitted.contains))
           .toList()
         ..sort();
       if (ready.isEmpty) {
@@ -414,6 +431,29 @@ class CloudflareD1Service {
     final warnings = <String>[];
     final doneTables = <String>[];
     var callCount = 0;
+    // local integer id -> D1 integer id لكل جدول ذي local_uuid فريد.
+    // يمنع كسر FK عندما يكون D1 قد أنشأ أرقاماً مختلفة عن SQLite.
+    final remoteIdsByTable = <String, Map<int, int>>{};
+    final parentsNeedingIdMap = <String>{};
+    for (final child in tables) {
+      for (final relation in _foreignKeyIdColumns(child).values) {
+        if (relation.parentColumn.toLowerCase() == 'id') {
+          parentsNeedingIdMap.add(relation.parentTable.toLowerCase());
+        }
+      }
+    }
+    final selectedNames = tables.map((t) => t.name.toLowerCase()).toSet();
+    final missingParents = parentsNeedingIdMap
+        .where((name) => !selectedNames.contains(name))
+        .toList()
+      ..sort();
+    if (missingParents.isNotEmpty) {
+      warnings.add(
+        'لم تُحدد بعض جداول الأب (${missingParents.join(', ')}). '
+        'ستبقى مفاتيحها الرقمية كما هي؛ اختر جداول الأب أيضاً إذا لم تكن '
+        'معرّفاتها في D1 مطابقة للمعرّفات المحلية.',
+      );
+    }
 
     // 1) نقل المخطط (CREATE ... IF NOT EXISTS) — قد يُرفض DDL بصلاحية
     //    قراءة فقط؛ هذا ليس قاتلاً لأن مخطط D1 موجود مسبقاً، والجداول
@@ -458,12 +498,30 @@ class CloudflareD1Service {
         ),
       );
 
-      if (t.rowCount == 0) {
-        doneTables.add(t.name);
-        continue;
-      }
-
       try {
+        // استخرج الأعمدة من DDL المحلي حتى للجداول الفارغة؛ لا نعتمد على
+        // وجود صف أول لمعرفة المخطط، وإلا ستبقى أعمدة/فهارس الجداول الفارغة ناقصة.
+        final localColumns = <String>{};
+        for (final ddlSql in t.createSqlList) {
+          if (ddlSql.trimLeft().toUpperCase().startsWith('CREATE TABLE')) {
+            localColumns.addAll(_columnFragments(ddlSql).keys);
+          }
+        }
+        if (localColumns.isNotEmpty) {
+          await _reconcileSchema(t, localColumns.toList(), warnings);
+          await _ensureIndexes(t, warnings);
+        }
+        if (t.rowCount == 0) {
+          if (parentsNeedingIdMap.contains(t.name.toLowerCase()) &&
+              localColumns.contains('local_uuid') &&
+              _hasAutoIncrementId(t) &&
+              _hasUniqueLocalUuid(t)) {
+            remoteIdsByTable[t.name.toLowerCase()] = <int, int>{};
+          }
+          doneTables.add(t.name);
+          continue;
+        }
+
         var offset = 0;
         List<Map<String, Object?>>? firstChunk;
         List<String> columns = const [];
@@ -496,12 +554,7 @@ class CloudflareD1Service {
             // لا نستبعد id إلا عندما يكون local_uuid فريداً في DDL المحلي.
             // في الجداول المحلية/المساعدة غير ذات الهوية الفريدة يبقى id
             // مفتاحاً يمنع تكرار السجل عند تكرار رفع النسخة الاحتياطية.
-            final localIdIsAutoIncrement = t.createSqlList.any(
-              (sql) => RegExp(
-                r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
-                caseSensitive: false,
-              ).hasMatch(sql),
-            );
+            final localIdIsAutoIncrement = _hasAutoIncrementId(t);
             final hasStableLocalUuid =
                 firstChunk.first.containsKey('local_uuid') &&
                 _hasUniqueLocalUuid(t);
@@ -513,9 +566,6 @@ class CloudflareD1Service {
                           hasStableLocalUuid),
                 )
                 .toList();
-            // مصالحة المخطط قبل أول INSERT: أعمدة محلية غائبة عن D1 تُضاف
-            // بـ ALTER (مخطط D1 قد يكون أقدم من المخطط المحلي).
-            await _reconcileSchema(t, columns, warnings);
           }
           final colCount = columns.length;
           if (colCount <= 0) {
@@ -542,8 +592,27 @@ class CloudflareD1Service {
           final conflictClause =
               'ON CONFLICT ${conflictAction == null ? 'DO NOTHING' : 'DO UPDATE SET $conflictAction'}';
           final statements = <String>[];
+          final fkColumns = _foreignKeyIdColumns(t);
           for (final row in chunk) {
-            final values = columns.map((c) => _sqlLiteral(row[c])).join(',');
+            final values = columns.map((c) {
+              final relation = fkColumns[c.toLowerCase()];
+              final raw = row[c];
+              if (relation != null &&
+                  relation.parentColumn.toLowerCase() == 'id' &&
+                  raw is num) {
+                final parentName = relation.parentTable.toLowerCase();
+                final parentMap = remoteIdsByTable[parentName];
+                if (parentMap != null && !parentMap.containsKey(raw.toInt())) {
+                  throw CloudflareD1Exception(
+                    'تعذر مطابقة المفتاح الأجنبي ${t.name}.$c',
+                    details: 'لم يُعثر على معرّف D1 المقابل للسجل المحلي '
+                        '${raw.toInt()} في جدول $parentName.',
+                  );
+                }
+                return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
+              }
+              return _sqlLiteral(raw);
+            }).join(',');
             statements.add(
               'INSERT INTO ${_quotedIdent(t.name)} '
               '(${columns.map(_quotedIdent).join(',')}) VALUES ($values) '
@@ -605,6 +674,19 @@ class CloudflareD1Service {
             details: batchError.toString(),
           );
         }
+        // بعد اكتمال رفع الجدول الأب، اقرأ ربط local_uuid -> id من D1.
+        // الجداول ذات local_uuid الفريد لا نرسل id المحلي فيها لأن D1 قد
+        // يملك تسلسلاً مختلفاً؛ لذلك يجب تحويل FK الرقمية في الجداول الأبناء.
+        if (parentsNeedingIdMap.contains(t.name.toLowerCase()) &&
+            columns.contains('local_uuid') &&
+            !columns.contains('id') &&
+            _hasUniqueLocalUuid(t)) {
+          remoteIdsByTable[t.name.toLowerCase()] = await _loadRemoteIdMap(
+            t,
+            onQuery: () => callCount++,
+            onWarning: warnings.add,
+          );
+        }
         rowsUploaded += rowsForTable;
         doneTables.add(t.name);
       } on CloudflareD1Exception catch (e) {
@@ -658,9 +740,9 @@ class CloudflareD1Service {
   }
 
   /// نهاية الدفعة بدءاً من [start]: حد العدد (_statementBatch) أو حد
-  /// الحجم (_maxBatchChars) — أيهما أسبق. يضمن دفعة واحدة على الأقل
+  /// الحجم بالبايت (_maxBatchChars) — أيهما أسبق. يضمن دفعة واحدة على الأقل
   /// للعبارة الأعرض من السقف (لا يمكن تقسيم عبارة واحدة).
-  /// [reservedChars] مساحة محجوزة لاحقاً في النداء (مثل براغما تأجيل
+  /// [reservedChars] مساحة محجوزة بالبايت لاحقاً في النداء (مثل براغما تأجيل
   /// المفاتيح الأجنبية المسبوقة لكل دفعة بيانات) — تُحسب من السقف منذ
   /// البداية حتى يبقى النداء المجمع تحت _maxBatchChars فعلياً.
   static int _batchEnd(
@@ -668,15 +750,125 @@ class CloudflareD1Service {
     int start, {
     int reservedChars = 0,
   }) {
-    var chars = reservedChars;
+    var bytes = reservedChars;
     var end = start;
     while (end < statements.length && end - start < _statementBatch) {
-      chars += statements[end].length + 2; // + الفاصل ";\n"
-      if (chars > _maxBatchChars && end > start) break;
+      // Cloudflare يستقبل UTF-8؛ النص العربي قد يحتاج بايتات أكثر من
+      // String.length (UTF-16)، لذلك يجب قياس الحجم الفعلي لا عدد المحارف.
+      bytes += utf8.encode(statements[end]).length + 2; // الفاصل ";\n"
+      if (bytes > _maxBatchChars && end > start) break;
       end++;
     }
     return end;
   }
+
+  /// يجمع علاقات FK التي تشير إلى المفتاح الرقمي id في جدول أب.
+  /// يدعم تعريف FK على مستوى الجدول والتعريف inline في SQLite DDL.
+  static Map<String, _D1ForeignKey> _foreignKeyIdColumns(
+    CloudflareD1SourceTable table,
+  ) {
+    final result = <String, _D1ForeignKey>{};
+    final tableLevel = RegExp(
+      r'FOREIGN\s+KEY\s*\(\s*["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s*\)\s*REFERENCES\s+["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s*\(\s*["`\[]?([A-Za-z_][A-Za-z0-9_]*)',
+      caseSensitive: false,
+    );
+    final inline = RegExp(
+      r'(?:^|[,\(\n])\s*["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s+[^,]*?\bREFERENCES\s+["`\[]?([A-Za-z_][A-Za-z0-9_]*)["`\]]?\s*\(\s*["`\[]?([A-Za-z_][A-Za-z0-9_]*)',
+      caseSensitive: false,
+      multiLine: true,
+    );
+    for (final ddl in table.createSqlList) {
+      for (final match in tableLevel.allMatches(ddl)) {
+        result[match.group(1)!.toLowerCase()] = _D1ForeignKey(
+          parentTable: match.group(2)!,
+          parentColumn: match.group(3)!,
+        );
+      }
+      for (final match in inline.allMatches(ddl)) {
+        if (match.group(1)!.toUpperCase() == 'FOREIGN') continue;
+        result[match.group(1)!.toLowerCase()] = _D1ForeignKey(
+          parentTable: match.group(2)!,
+          parentColumn: match.group(3)!,
+        );
+      }
+    }
+    return result;
+  }
+
+  /// يبني خريطة local id -> D1 id اعتماداً على UUID الثابت، على دفعات
+  /// صغيرة لتجنب حدود طول SQL وIN-list في D1.
+  Future<Map<int, int>> _loadRemoteIdMap(
+    CloudflareD1SourceTable table, {
+    void Function()? onQuery,
+    void Function(String warning)? onWarning,
+  }) async {
+    final mapping = <int, int>{};
+    var expectedMappings = 0;
+    var sourceRowsRead = 0;
+    var offset = 0;
+    while (offset < table.rowCount) {
+      if (_cancelled) break;
+      final rows = await table.readChunk(500, offset);
+      if (rows.isEmpty) break;
+      sourceRowsRead += rows.length;
+      final uuidToLocalId = <String, int>{};
+      for (final row in rows) {
+        final uuid = row['local_uuid']?.toString().trim() ?? '';
+        final localId = row['id'];
+        if (uuid.isNotEmpty && localId is num) {
+          uuidToLocalId[uuid] = localId.toInt();
+        }
+      }
+      if (uuidToLocalId.length != rows.length) {
+        throw CloudflareD1Exception(
+          'تعذر بناء خريطة هوية كاملة للجدول ${table.name}',
+          details: 'يوجد صف بلا local_uuid أو id صالح؛ لن نرفع الجداول التابعة '
+              'حتى لا تتلف علاقات المفاتيح الأجنبية.',
+        );
+      }
+      expectedMappings += uuidToLocalId.length;
+      if (uuidToLocalId.isNotEmpty) {
+        final inValues = uuidToLocalId.keys.map(_sqlLiteral).join(',');
+        final sets = await _query(
+          'SELECT "local_uuid", "id" FROM ${_quotedIdent(table.name)} '
+          'WHERE "local_uuid" IN ($inValues)',
+        );
+        onQuery?.call();
+        final remoteRows = sets.isEmpty
+            ? const <dynamic>[]
+            : (sets.first['results'] as List? ?? const <dynamic>[]);
+        for (final value in remoteRows) {
+          if (value is! Map) continue;
+          final uuid = value['local_uuid']?.toString() ?? '';
+          final remoteId = value['id'];
+          final localId = uuidToLocalId[uuid];
+          if (localId != null && remoteId is num) {
+            mapping[localId] = remoteId.toInt();
+          }
+        }
+      }
+      offset += rows.length;
+    }
+    if (!_cancelled &&
+        (sourceRowsRead != table.rowCount || mapping.length != expectedMappings)) {
+      onWarning?.call(
+        'تعذر مطابقة كل معرّفات D1 في ${table.name}: '
+        '$sourceRowsRead/${table.rowCount} صفاً، '
+        '${mapping.length}/$expectedMappings UUID. '
+        'أي سجل تابع يحتاج إلى معرّف غير متاح سيتوقف بدلاً من ربطه خطأً.',
+      );
+    }
+    return mapping;
+  }
+
+  /// هل id مفتاح INTEGER PRIMARY KEY AUTOINCREMENT في DDL المحلي؟
+  static bool _hasAutoIncrementId(CloudflareD1SourceTable table) =>
+      table.createSqlList.any(
+        (sql) => RegExp(
+          r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:id))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY\s+AUTOINCREMENT',
+          caseSensitive: false,
+        ).hasMatch(sql),
+      );
 
   /// هل local_uuid مفتاح فريد منفرد في DDL المحلي (وليس جزءاً من مفتاح
   /// مركّب)؟ إن لم يكن، نحتفظ بـid ونستخدم ON CONFLICT DO NOTHING للمفاتيح
@@ -727,6 +919,33 @@ class CloudflareD1Service {
   // ════════════════════════════════════════════════════════════════
   //  مصالحة المخطط (Schema Reconciliation)
   // ════════════════════════════════════════════════════════════════
+
+  /// يعيد إنشاء فهارس الجدول بعد مصالحة الأعمدة؛ CREATE INDEX IF NOT
+  /// EXISTS يجعل التكرار آمناً إذا نجحت مرحلة DDL الأولى.
+  Future<void> _ensureIndexes(
+    CloudflareD1SourceTable table,
+    List<String> warnings,
+  ) async {
+    final indexes = table.createSqlList
+        .where((sql) => RegExp(
+              r'^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b',
+              caseSensitive: false,
+            ).hasMatch(sql))
+        .map(_toIfNotExists)
+        .whereType<String>()
+        .toList();
+    var offset = 0;
+    while (offset < indexes.length) {
+      final end = _batchEnd(indexes, offset);
+      try {
+        await executeStatements(indexes.sublist(offset, end));
+      } on CloudflareD1Exception catch (e) {
+        warnings.add('تعذر إنشاء بعض فهارس ${table.name}: ${e.message}');
+        return;
+      }
+      offset = end;
+    }
+  }
 
   /// أعمدة جدول في D1 عبر pragma_table_info (مُثبت أنه يعمل على D1).
   Future<List<String>> _d1TableColumns(String table) async {
@@ -903,6 +1122,13 @@ class CloudflareD1Service {
 // ══════════════════════════════════════════════════════════════════
 //  النماذج
 // ══════════════════════════════════════════════════════════════════
+
+class _D1ForeignKey {
+  const _D1ForeignKey({required this.parentTable, required this.parentColumn});
+
+  final String parentTable;
+  final String parentColumn;
+}
 
 class CloudflareD1Config {
   const CloudflareD1Config({
