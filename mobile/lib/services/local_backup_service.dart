@@ -658,6 +658,10 @@ class LocalBackupService {
     for (final key in recognizedTables) {
       if (!backupData.containsKey(key)) continue;
       final rows = backupData[key];
+      // sync_state يُسلسل كصف Map في النسخ المحلية الحديثة، بينما قد
+      // تأتي النسخ القديمة كقائمة صفوف. لا نستعيد محتواه أصلاً (نمسحه
+      // لبدء مزامنة جديدة)، لكن نقبل الشكلين بعد التحقق من نوع الحاوية.
+      if (key == 'sync_state' && rows is Map) continue;
       if (rows is! List || rows.any((row) => row is! Map)) {
         throw FormatException(
           'حقل النسخة الاحتياطية "$key" يجب أن يكون قائمة من الصفوف',

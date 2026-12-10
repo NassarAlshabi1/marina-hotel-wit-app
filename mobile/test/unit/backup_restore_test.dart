@@ -1729,7 +1729,7 @@ void main() {
         final service = LocalBackupService();
         final format = await service.getPreferredBackupFormat();
         expect(format, BackupFormat.json);
-        expect(format.name, 'sqlite');
+        expect(format.name, 'json');
       },
     );
 

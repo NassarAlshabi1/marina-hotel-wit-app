@@ -92,11 +92,25 @@ jobs:
               kind = event.get('type')
               test = event.get('test') or {}
               test_id = event.get('testID')
-              if kind == 'testStart' and test_id is not None:
-                  tests[test_id] = test.get('name', str(test_id))
+              if kind == 'testStart':
+                  tests[test.get('id')] = {
+                      'name': test.get('name', str(test.get('id'))),
+                      'url': test.get('url', ''),
+                  }
               elif kind == 'testDone' and event.get('result') in {'failure', 'error'}:
-                  name = tests.get(test_id, str(test_id))
-                  failures.append(f"{name}: {event.get('error', 'test failed')}")
+                  test_id = event.get('testID')
+                  info = tests.get(test_id, {})
+                  name = info.get('name', str(test_id))
+                  url = info.get('url', '')
+                  error = event.get('error', 'test failed')
+                  stack = event.get('stackTrace', '')
+                  frames = [
+                      line.strip() for line in str(stack).splitlines()
+                      if 'package:marina_hotel_mobile/' in line or '/test/' in line
+                  ]
+                  failures.append(
+                      f"{name}\n{url}\n{error}\n" + '\n'.join(frames[:4])
+                  )
               elif kind == 'error':
                   failures.append(str(event.get('error', 'test runner error')))
           if failures:
