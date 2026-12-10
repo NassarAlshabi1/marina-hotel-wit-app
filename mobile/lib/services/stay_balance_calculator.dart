@@ -172,6 +172,25 @@ class StayBalanceResult {
 class StayBalanceCalculator {
   const StayBalanceCalculator();
 
+  /// ─── اشتقاق سعر الليلة من العقد المخبأ في جدول bookings ───
+  ///
+  /// ✅ (محاذاة طريقة عمل فرع الأداء 2026-12) عند غياب حساب الليالي من
+  /// booking_nights (لم تُسحب / لم تُولَّد / سجلات مكسورة) وسعر الغرفة
+  /// معاً (صف الغرفة مفقود أو سعره صفر)، تعيد شاشات المدفوعات حساب
+  /// الأيام والمدفوع والمتبقي محلياً من جداول bookings وpayments:
+  /// الأيام من تواريخ الحجز، والمدفوع من جدول payments، وسعر الليلة
+  /// يُشتق هنا من totalDueCached/calculatedNights.
+  ///
+  /// نفس قاعدة [calculate] أعلاه (بند 3.2 — منع الاشتقاق المزدوج):
+  /// القيمة الناتجة تشمل أثر التعديلات والخصومات أصلاً، فلا يجوز
+  /// تطبيق خصم آخر فوقها. يعيد null إن تعذّر الاشتقاق.
+  static double? deriveNightlyRateFromBooking(Booking booking) {
+    if (booking.totalDueCached > 0 && booking.calculatedNights > 0) {
+      return booking.totalDueCached / booking.calculatedNights;
+    }
+    return null;
+  }
+
   /// ─── فلترة تعديلات الأسعار النشطة ───
   /// منطق موحد يضمن أن الشاشتين تستخدمان نفس معايير الفلترة
   /// (متوافق مع EnhancedBookingCalculationService._fetchActiveAdjustments)

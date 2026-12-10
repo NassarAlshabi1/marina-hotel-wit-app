@@ -12,6 +12,7 @@ import '../utils/time.dart';
 import 'daos/bookings_dao.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
+import 'stay_balance_calculator.dart';
 
 class BookingCalculationResult {
   const BookingCalculationResult({
@@ -188,43 +189,85 @@ class EnhancedBookingCalculationService {
             .getSingleOrNull();
     final int baseRate = _asInt(room?.price ?? 0);
 
-    final adjustments = await _fetchActiveAdjustments(booking);
-    final legacyDiscount = booking.discountType == 'total'
+    // ✅ (محاذاة فرع الأداء 2026-12) قاعدة «الحساب المحلي عند غياب حساب
+    // الليالي من booking_nights»: عندما يكون سعر الغرفة غائباً (صف الغرفة
+    // مفقود أو سعره صفر) فلا مصدر تسعير من جدول الغرف — يُشتق سعر الليلة
+    // محلياً من العقد المخبأ في جدول bookings
+    // (StayBalanceCalculator.deriveNightlyRateFromBooking:
+    // totalDueCached/calculatedNights). الأيام تُحسب من تواريخ الحجز
+    // (شرائح الإقامة أدناه)، والمدفوع من جدول payments
+    // (_getTotalPayments)، والمتبقي = الإجمالي − المدفوع في
+    // _buildFinancialSummary. القيمة المشتقة تشمل أثر التعديلات
+    // والخصومات أصلاً — لا يُطبَّق أي تعديل فوقها (منع الاشتقاق المزدوج).
+    final bool noRoomRate = baseRate <= 0;
+    final int derivedContractRate = noRoomRate
+        ? (StayBalanceCalculator.deriveNightlyRateFromBooking(
+                booking,
+              )?.round() ??
+              0)
+        : 0;
+    final bool priceFromContract = noRoomRate && derivedContractRate > 0;
+
+    // بلا سعر غرفة لا تعديلات تُطبَّق: إما تسعير من العقد المشتق (تشمل
+    // التعديلات أصلاً) أو ليالٍ صفريّة أصلاً — الاستعلام يُتلف عندما يوجد سعر.
+    final adjustments = noRoomRate
+        ? const <BookingPriceAdjustment>[]
+        : await _fetchActiveAdjustments(booking);
+    final legacyDiscount = priceFromContract
         ? 0
-        : _asInt(booking.discount);
+        : (booking.discountType == 'total' ? 0 : _asInt(booking.discount));
     final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
 
     final segments = _buildNightSegments(context.checkin, context.checkout);
     final breakdown = <NightlyBreakdown>[];
 
-    for (final segment in segments) {
-      final nightKey = segment.hotelDayKey;
-      final nightDate = DateTime.parse(nightKey);
+    if (priceFromContract) {
+      // ✅ الحساب المحلي من جدول bookings: كل ليلة في الإقامة
+      // (من التواريخ) بسعر العقد المشتق، بلا تعديلات إضافية.
+      for (final segment in segments) {
+        breakdown.add(
+          NightlyBreakdown(
+            hotelDayKey: segment.hotelDayKey,
+            nightStart: segment.start,
+            nightEnd: segment.end,
+            baseRate: derivedContractRate,
+            adjustmentAmount: 0,
+            finalRate: derivedContractRate,
+            appliedAdjustments: const [],
+            derivedFromContract: true,
+          ),
+        );
+      }
+    } else {
+      for (final segment in segments) {
+        final nightKey = segment.hotelDayKey;
+        final nightDate = DateTime.parse(nightKey);
 
-      final nightAdjustments = _adjustmentsForNight(
-        nightDate: nightDate,
-        segments: segments,
-        adjustments: adjustments,
-        legacyDiscount: legacyDiscount,
-        legacyDiscountStart: legacyDiscountStart,
-      );
+        final nightAdjustments = _adjustmentsForNight(
+          nightDate: nightDate,
+          segments: segments,
+          adjustments: adjustments,
+          legacyDiscount: legacyDiscount,
+          legacyDiscountStart: legacyDiscountStart,
+        );
 
-      final int finalRate = (baseRate + nightAdjustments.total).clamp(
-        0,
-        baseRate * 100,
-      );
+        final int finalRate = (baseRate + nightAdjustments.total).clamp(
+          0,
+          baseRate * 100,
+        );
 
-      breakdown.add(
-        NightlyBreakdown(
-          hotelDayKey: nightKey,
-          nightStart: segment.start,
-          nightEnd: segment.end,
-          baseRate: baseRate,
-          adjustmentAmount: nightAdjustments.total,
-          finalRate: finalRate,
-          appliedAdjustments: nightAdjustments.applied,
-        ),
-      );
+        breakdown.add(
+          NightlyBreakdown(
+            hotelDayKey: nightKey,
+            nightStart: segment.start,
+            nightEnd: segment.end,
+            baseRate: baseRate,
+            adjustmentAmount: nightAdjustments.total,
+            finalRate: finalRate,
+            appliedAdjustments: nightAdjustments.applied,
+          ),
+        );
+      }
     }
 
     if (breakdown.isEmpty) {
@@ -239,10 +282,11 @@ class EnhancedBookingCalculationService {
           ),
           nightStart: context.checkin,
           nightEnd: context.checkout,
-          baseRate: baseRate,
+          baseRate: priceFromContract ? derivedContractRate : baseRate,
           adjustmentAmount: 0,
-          finalRate: baseRate,
+          finalRate: priceFromContract ? derivedContractRate : baseRate,
           appliedAdjustments: const [],
+          derivedFromContract: priceFromContract,
         ),
       );
     }
@@ -269,9 +313,15 @@ class EnhancedBookingCalculationService {
       (sum, night) => sum + night.finalRate,
     );
 
-    final totalDiscount = booking.discountType == 'total'
-        ? _asInt(booking.discount)
-        : 0;
+    // ✅ (محاذاة فرع الأداء) منع الاشتقاق المزدوج: ليالٍ سُعّرت من العقد
+    // المخبأ في bookings (derivedFromContract) تشمل الخصم الإجمالي
+    // والتعديلات أصلاً — لا يُطرح الخصم فوقها ثانية.
+    final pricedFromContract = breakdown.any(
+      (night) => night.derivedFromContract,
+    );
+    final totalDiscount = pricedFromContract
+        ? 0
+        : (booking.discountType == 'total' ? _asInt(booking.discount) : 0);
     if (totalDiscount > 0) {
       totalDue = (totalDue - totalDiscount).clamp(0, totalDue);
       totalAdjustments -= totalDiscount;

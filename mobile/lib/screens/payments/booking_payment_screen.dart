@@ -277,6 +277,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required String discountType,
     required DateTime? discountStartDate,
     DateTime? asOf,
+
+    /// ✅ (محاذاة فرع الأداء) سعر مشتق من العقد المخبأ في جدول bookings
+    /// (StayBalanceCalculator.deriveNightlyRateFromBooking) — يُستخدم فقط
+    /// عند غياب سجلات booking_nights وغياب سعر الغرفة معاً، كي تُحسب
+    /// الأيام والمدفوع والمتبقي محلياً بدل الأصفار. خصم العقد مُضمّن
+    /// أصلاً في القيمة المشتقة — لا يُطبّق ثانية.
+    double? derivedContractRate,
   }) {
     // التاريخ المخطط لا يوقف تراكم الليالي. نستخدم actualCheckout إذا
     // سُجّل وكان في الماضي، وإلا نواصل الحساب حتى اللحظة الحالية.
@@ -303,6 +310,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // هذا هو السعر الفعلي لليالٍ، وهو ما يجب أن نعتمد عليه للتمديد.
     double nightTotal;
     double effectiveNightlyRate;
+
+    // ✅ (محاذاة فرع الأداء) حارس «العقد المشتق»: عندما تُشتق التكلفة من
+    // إجمالي الحجز المخبأ في bookings فالخصم/التعديلات مُضمّنة أصلاً —
+    // يمنع الخصم المزدوج في totalAmount وتفصيل الخصومات أدناه.
+    final bool derivedFromCachedContract =
+        !(nightsAreClean && nights.isNotEmpty) &&
+        roomRate <= 0 &&
+        derivedContractRate != null &&
+        derivedContractRate > 0;
+
     if (nightsAreClean && nights.isNotEmpty) {
       nightTotal = nights.fold<double>(
         0,
@@ -311,7 +328,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       effectiveNightlyRate = nightsCount > 0
           ? nightTotal / nightsCount
           : roomRate;
-    } else {
+    } else if (roomRate > 0) {
       // Fallback: حساب من السعر الأساسي مع الخصم إذا وجد
       final checkout = effectiveCheckout;
       if (discount > 0 && discountType == 'per_night') {
@@ -334,9 +351,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         nightTotal = actualNights * roomRate;
         effectiveNightlyRate = roomRate;
       }
+    } else if (derivedFromCachedContract) {
+      // ✅ غياب booking_nights وسعر الغرفة معاً — الحساب المحلي من جدول
+      // bookings: سعر الليلة المشتق × الأيام المحسوبة من التواريخ.
+      // (المدفوع يبقى من جدول payments والمتبقي = الإجمالي − المدفوع.)
+      nightTotal = derivedContractRate * actualNights;
+      effectiveNightlyRate = actualNights > 0 ? derivedContractRate : 0.0;
+    } else {
+      nightTotal = 0;
+      effectiveNightlyRate = 0;
     }
 
-    final double totalAmount = discount > 0 && discountType == 'total'
+    final double totalAmount =
+        !derivedFromCachedContract && discount > 0 && discountType == 'total'
         ? (nightTotal - discount).clamp(0, nightTotal).toDouble()
         : nightTotal;
 
@@ -378,7 +405,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           }
         }
       }
-    } else if (discount > 0 && discountType == 'per_night') {
+    } else if (!derivedFromCachedContract &&
+        discount > 0 &&
+        discountType == 'per_night') {
       discountedNights = _countNightsWithDiscount(
         checkin,
         effectiveCheckout,
@@ -387,7 +416,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       normalNights = nightsCount - discountedNights;
       if (normalNights < 0) normalNights = 0;
       totalDiscount = discountedNights * discount;
-    } else if (discount > 0 && discountType == 'total') {
+    } else if (!derivedFromCachedContract &&
+        discount > 0 &&
+        discountType == 'total') {
       totalDiscount = discount;
     }
 
@@ -564,6 +595,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discountType: discountType,
       discountStartDate: discountStartDate,
       asOf: now,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        booking,
+      ),
     );
     final nightsCount = stayCalculation.nightsCount;
     final double totalAmount = stayCalculation.totalAmount;
@@ -1662,6 +1696,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discountType: widget.booking.discountType,
       discountStartDate: _parseDateTime(widget.booking.discountStartDate),
       asOf: calculationMoment,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
     );
     final currentTotal = stayCalculation.totalAmount;
     final allPayments = await paymentsRepo
@@ -1806,6 +1843,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discountType: discountType,
       discountStartDate: discountStartDate,
       asOf: calculationMoment,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
     );
     final double totalAmount = stayCalculation.totalAmount;
     final payments = await paymentsRepo
@@ -1962,6 +2002,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             discountType: discountType,
             discountStartDate: discountStartDate,
             asOf: paymentMoment,
+            derivedContractRate:
+                StayBalanceCalculator.deriveNightlyRateFromBooking(
+                  widget.booking,
+                ),
           );
 
           final double effectiveRate = stayCalc.effectiveNightlyRate;
@@ -2356,6 +2400,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discountType: widget.booking.discountType,
       discountStartDate: _parseDateTime(widget.booking.discountStartDate),
       asOf: asOf,
+      derivedContractRate: StayBalanceCalculator.deriveNightlyRateFromBooking(
+        widget.booking,
+      ),
     );
 
     final int nightsCount = stayCalc.nightsCount;
@@ -5232,7 +5279,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 ..where((r) => r.roomNumber.equals(widget.booking.roomNumber))
                 ..where((r) => r.deletedAt.isNull()))
               .getSingleOrNull();
-      if (room == null || room.price <= 0) {
+      // ✅ (محاذاة فرع الأداء) عند غياب سعر الغرفة يكفي عقد الحجز المخبأ
+      // في جدول bookings (totalDueCached/calculatedNights): المحرك
+      // (EnhancedBookingCalculationService) يشتق سعر الليلة محلياً ويكلف
+      // التمديد بالفرق بين الإجماليين قبل/بعد الإضافة.
+      if ((room == null || room.price <= 0) &&
+          StayBalanceCalculator.deriveNightlyRateFromBooking(
+                widget.booking,
+              ) ==
+              null) {
         throw StateError('سعر الغرفة غير متوفر لحساب التمديد');
       }
       final calculation = EnhancedBookingCalculationService(database);

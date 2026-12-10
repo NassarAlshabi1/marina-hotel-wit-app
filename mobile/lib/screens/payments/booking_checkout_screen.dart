@@ -10,6 +10,7 @@ import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/local_db.dart';
+import '../../services/stay_balance_calculator.dart';
 import '../../utils/booking_night_coverage.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
@@ -240,11 +241,26 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final nightsCount = (nightsAreClean && nights.isNotEmpty)
         ? nights.length
         : actualNights;
+
+    // ✅ (محاذاة فرع الأداء) غياب حساب الليالي من booking_nights وسعر
+    // الغرفة معاً — الحساب المحلي من جدول bookings: اشتقاق سعر الليلة
+    // من إجمالي العقد المخبأ (نفس قاعدة StayBalanceCalculator: خصم
+    // العقد مُضمّن أصلاً — لا يُطبّق ثانية).
+    final double? derivedContractRate =
+        StayBalanceCalculator.deriveNightlyRateFromBooking(widget.booking);
+    final bool derivedFromCachedContract =
+        !(nightsAreClean && nights.isNotEmpty) &&
+        roomPrice <= 0 &&
+        derivedContractRate != null &&
+        derivedContractRate > 0;
+
     final double nightTotal = (nightsAreClean && nights.isNotEmpty)
         ? nights.fold<double>(
             0,
             (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
           )
+        : derivedFromCachedContract
+        ? derivedContractRate * actualNights
         : (() {
             final checkout = effectiveCheckout;
             if (discount > 0 &&
@@ -269,7 +285,8 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
             return actualNights * roomPrice;
           })();
 
-    final totalDue = discount > 0 && discountType == 'total'
+    final totalDue =
+        !derivedFromCachedContract && discount > 0 && discountType == 'total'
         ? (nightTotal - discount).clamp(0.0, nightTotal)
         : nightTotal;
 
