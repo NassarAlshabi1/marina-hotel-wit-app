@@ -66,3 +66,57 @@ jobs:
           name: analyzer-errors
           path: analyzer-errors.txt
           if-no-files-found: ignore
+      - name: Run tests with diagnostics
+        shell: bash
+        run: |
+          set +e
+          flutter test --concurrency=2 --timeout=180s --exclude-tags integration,performance,slow --reporter json > /tmp/flutter-test.jsonl 2>&1
+          status=$?
+          set -e
+          TEST_STATUS="$status" python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          def escape(value: str) -> str:
+              return value.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+
+          lines = Path('/tmp/flutter-test.jsonl').read_text(errors='replace').splitlines()
+          tests = {}
+          failures = []
+          for raw in lines:
+              try:
+                  event = json.loads(raw)
+              except json.JSONDecodeError:
+                  continue
+              kind = event.get('type')
+              test = event.get('test') or {}
+              test_id = event.get('testID')
+              if kind == 'testStart' and test_id is not None:
+                  tests[test_id] = test.get('name', str(test_id))
+              elif kind == 'testDone' and event.get('result') in {'failure', 'error'}:
+                  name = tests.get(test_id, str(test_id))
+                  failures.append(f"{name}: {event.get('error', 'test failed')}")
+              elif kind == 'error':
+                  failures.append(str(event.get('error', 'test runner error')))
+          if failures:
+              report = '\n'.join(failures)
+              chunks = [report[i:i + 3500] for i in range(0, len(report), 3500)]
+              for index, chunk in enumerate(chunks[:10], start=1):
+                  print(f'::error title=Test failures {index}/{len(chunks)}::{escape(chunk)}')
+              Path('/tmp/test-failures.txt').write_text(report)
+          elif os.environ.get('TEST_STATUS') != '0':
+              tail = '\n'.join(lines[-200:])
+              print(f'::error title=Test runner diagnostics::exit={os.environ.get("TEST_STATUS")}; {escape(tail)}')
+          PY
+          if [ -f /tmp/test-failures.txt ]; then
+            cp /tmp/test-failures.txt "$GITHUB_WORKSPACE/test-failures.txt"
+          fi
+          exit "$status"
+      - name: Upload test failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-failures
+          path: test-failures.txt
+          if-no-files-found: ignore
