@@ -64,7 +64,7 @@ jobs:
     name: Flutter CI
     uses: ./.github/workflows/flutter_ci.yml
     with:
-      flutter_version: '3.44.4'
+      flutter_version: '3.44.6'
       working_directory: 'mobile'
       analyze_directories: 'lib'
       format_directories: 'lib test'

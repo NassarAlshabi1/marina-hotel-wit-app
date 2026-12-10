@@ -82,8 +82,8 @@ permissions:
   security-events: write
 
 env:
-  FLUTTER_VERSION: '3.44.4'
-  DART_VERSION: '3.8.0'
+  FLUTTER_VERSION: '3.44.6'
+  DART_VERSION: '3.9.6'
   WORKING_DIRECTORY: 'mobile'
   ANALYSIS_OPTIONS: 'mobile/analysis_options.yaml'
   MIN_COVERAGE: ${{ inputs.min_coverage || 10 }}
