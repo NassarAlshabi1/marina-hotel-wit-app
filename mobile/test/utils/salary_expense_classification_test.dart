@@ -24,10 +24,7 @@ void main() {
     });
 
     test('تتجاهل الفرطف الطرفية (trim)', () {
-      expect(
-        SalaryExpenseClassification.isCashSalaryExpense(' سلفة '),
-        isTrue,
-      );
+      expect(SalaryExpenseClassification.isCashSalaryExpense(' سلفة '), isTrue);
       expect(
         SalaryExpenseClassification.isCashSalaryExpense('سحب راتب '),
         isTrue,
@@ -78,18 +75,12 @@ void main() {
     });
 
     test('ترفض أنواع النقد (السلفة نقد وليست خصماً)', () {
-      expect(
-        SalaryExpenseClassification.isNonCashDeduction('سلفة'),
-        isFalse,
-      );
+      expect(SalaryExpenseClassification.isNonCashDeduction('سلفة'), isFalse);
       expect(
         SalaryExpenseClassification.isNonCashDeduction('سحب راتب'),
         isFalse,
       );
-      expect(
-        SalaryExpenseClassification.isNonCashDeduction('رواتب'),
-        isFalse,
-      );
+      expect(SalaryExpenseClassification.isNonCashDeduction('رواتب'), isFalse);
       expect(
         SalaryExpenseClassification.isNonCashDeduction('سحب من الراتب'),
         isFalse,

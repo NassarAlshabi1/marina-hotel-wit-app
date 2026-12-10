@@ -25,36 +25,38 @@ void sweepRooms() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.rooms).insert(
-      RoomsCompanion.insert(
-          localUuid: 'Rooms_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          roomNumber: 'Rooms_roomNumber',
-          type: 'Rooms_type',
-          price: 7.5,
-          status: 'Rooms_status',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Rooms_createdAtIso'),
-          updatedAtIso: const d.Value('Rooms_updatedAtIso'),
-          deletedAtIso: const d.Value('Rooms_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Rooms_origin'),
-          vectorClock: const d.Value('Rooms_vectorClock'),
-          deviceId: const d.Value('Rooms_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Rooms_idempotencyKey'),
-          imageUrl: const d.Value('Rooms_imageUrl'),
-          cleaningStatus: const d.Value('Rooms_cleaningStatus'),
-          lastCleanedHotelDay: const d.Value('Rooms_lastCleanedHotelDay'),
-          lastOccupiedHotelDay: const d.Value('Rooms_lastOccupiedHotelDay'),
-          requiresMaintenance: const d.Value(true),
-        ),
-      );
+    await db
+        .into(db.rooms)
+        .insert(
+          RoomsCompanion.insert(
+            localUuid: 'Rooms_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            roomNumber: 'Rooms_roomNumber',
+            type: 'Rooms_type',
+            price: 7.5,
+            status: 'Rooms_status',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Rooms_createdAtIso'),
+            updatedAtIso: const d.Value('Rooms_updatedAtIso'),
+            deletedAtIso: const d.Value('Rooms_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Rooms_origin'),
+            vectorClock: const d.Value('Rooms_vectorClock'),
+            deviceId: const d.Value('Rooms_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Rooms_idempotencyKey'),
+            imageUrl: const d.Value('Rooms_imageUrl'),
+            cleaningStatus: const d.Value('Rooms_cleaningStatus'),
+            lastCleanedHotelDay: const d.Value('Rooms_lastCleanedHotelDay'),
+            lastOccupiedHotelDay: const d.Value('Rooms_lastOccupiedHotelDay'),
+            requiresMaintenance: const d.Value(true),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.rooms).get();
@@ -191,124 +193,231 @@ void sweepRooms() {
     expect(await db.managers.rooms.count(), 1);
     expect(await db.managers.rooms.exists(), isTrue);
     await db.managers.rooms.getSingle();
-    await db.managers.rooms.filter((f) =>
-        f.localUuid.equals('Rooms_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Rooms_origin') & f.vectorClock.equals('Rooms_vectorClock') & f.deviceId.equals('Rooms_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.roomNumber.equals('Rooms_roomNumber') & f.type.equals('Rooms_type') & f.price.equals(7.5) & f.status.equals('Rooms_status') & f.imageUrl.isNull() & f.cleaningStatus.equals('Rooms_cleaningStatus') & f.lastCleanedHotelDay.isNull() & f.lastOccupiedHotelDay.isNull() & f.requiresMaintenance.equals(true),
-    ).get();
-    await db.managers.rooms.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Rooms_createdAtIso') & f.updatedAtIso.equals('Rooms_updatedAtIso') & f.deletedAtIso.equals('Rooms_deletedAtIso') & f.idempotencyKey.equals('Rooms_idempotencyKey') & f.imageUrl.equals('Rooms_imageUrl') & f.lastCleanedHotelDay.equals('Rooms_lastCleanedHotelDay') & f.lastOccupiedHotelDay.equals('Rooms_lastOccupiedHotelDay'),
-    ).get();
-    await db.managers.rooms.filter((f) =>
-        f.localUuid.equals('Rooms_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.rooms.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.roomNumber.asc() & o.type.desc() & o.price.asc() & o.status.desc() & o.imageUrl.asc() & o.cleaningStatus.desc() & o.lastCleanedHotelDay.asc() & o.lastOccupiedHotelDay.desc() & o.requiresMaintenance.asc(),
-    ).get();
+    await db.managers.rooms
+        .filter(
+          (f) =>
+              f.localUuid.equals('Rooms_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Rooms_origin') &
+              f.vectorClock.equals('Rooms_vectorClock') &
+              f.deviceId.equals('Rooms_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.roomNumber.equals('Rooms_roomNumber') &
+              f.type.equals('Rooms_type') &
+              f.price.equals(7.5) &
+              f.status.equals('Rooms_status') &
+              f.imageUrl.isNull() &
+              f.cleaningStatus.equals('Rooms_cleaningStatus') &
+              f.lastCleanedHotelDay.isNull() &
+              f.lastOccupiedHotelDay.isNull() &
+              f.requiresMaintenance.equals(true),
+        )
+        .get();
+    await db.managers.rooms
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Rooms_createdAtIso') &
+              f.updatedAtIso.equals('Rooms_updatedAtIso') &
+              f.deletedAtIso.equals('Rooms_deletedAtIso') &
+              f.idempotencyKey.equals('Rooms_idempotencyKey') &
+              f.imageUrl.equals('Rooms_imageUrl') &
+              f.lastCleanedHotelDay.equals('Rooms_lastCleanedHotelDay') &
+              f.lastOccupiedHotelDay.equals('Rooms_lastOccupiedHotelDay'),
+        )
+        .get();
+    await db.managers.rooms
+        .filter(
+          (f) => f.localUuid.equals('Rooms_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.rooms
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.roomNumber.asc() &
+              o.type.desc() &
+              o.price.asc() &
+              o.status.desc() &
+              o.imageUrl.asc() &
+              o.cleaningStatus.desc() &
+              o.lastCleanedHotelDay.asc() &
+              o.lastOccupiedHotelDay.desc() &
+              o.requiresMaintenance.asc(),
+        )
+        .get();
     await db.managers.rooms.watch().first;
     await db.managers.rooms.watchSingle().first;
-    final withRefs = await db.managers.rooms.withReferences((p) => p(
-      bookingsRefs: true,
-    )).get();
+    final withRefs = await db.managers.rooms
+        .withReferences((p) => p(bookingsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.rooms.filter((f) => f.localUuid.not.equals('Rooms_localUuid')).get();
-    await db.managers.rooms.filter((f) => f.localUuid.isIn(['Rooms_localUuid'])).get();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.not.equals('Rooms_localUuid'))
+        .get();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.isIn(['Rooms_localUuid']))
+        .get();
     await db.managers.rooms.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.rooms.filter((f) => f.localUuid.contains('Rooms_localUuid')).get();
-    await db.managers.rooms.filter((f) => f.localUuid.contains('Rooms_localUuid', caseInsensitive: false)).get();
-    await db.managers.rooms.filter((f) => f.localUuid.startsWith('Rooms_localUuid')).get();
-    await db.managers.rooms.filter((f) => f.localUuid.endsWith('Rooms_localUuid')).get();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.contains('Rooms_localUuid'))
+        .get();
+    await db.managers.rooms
+        .filter(
+          (f) =>
+              f.localUuid.contains('Rooms_localUuid', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.startsWith('Rooms_localUuid'))
+        .get();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.endsWith('Rooms_localUuid'))
+        .get();
     await db.managers.rooms.filter((f) => f.requiresMaintenance.isTrue()).get();
-    await db.managers.rooms.filter((f) => f.requiresMaintenance.isFalse()).get();
+    await db.managers.rooms
+        .filter((f) => f.requiresMaintenance.isFalse())
+        .get();
     await db.managers.rooms.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.rooms.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.rooms.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.rooms.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.rooms
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.rooms
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.rooms.filter((f) => f.serverId.isBetween(7, 7)).get();
     await db.managers.rooms.filter((f) => f.price.isBiggerThan(7.5)).get();
     await db.managers.rooms.filter((f) => f.price.isSmallerThan(7.5)).get();
     await db.managers.rooms.filter((f) => f.price.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.rooms.filter((f) => f.price.isSmallerOrEqualTo(7.5)).get();
+    await db.managers.rooms
+        .filter((f) => f.price.isSmallerOrEqualTo(7.5))
+        .get();
     await db.managers.rooms.filter((f) => f.price.isBetween(7.5, 7.5)).get();
     await db.managers.rooms.limit(1).get();
-    await db.managers.rooms.filter((f) => f.localUuid.equals('Rooms_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.rooms.filter((f) => f.localUuid.equals('Rooms_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.rooms
+        .filter((f) => f.localUuid.equals('Rooms_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.rooms
+        .filter((f) => f.localUuid.equals('Rooms_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.rooms.withReferences((p) => p()).get();
     await db.managers.rooms.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.rooms.filter((f) =>
-        f.bookingsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.rooms.update((o) => o(
-      localUuid: const d.Value('Rooms_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.rooms
+        .filter((f) => f.bookingsRefs((nested) => nested.localUuid.isNull()))
+        .get();
+    await db.managers.rooms.update(
+      (o) => o(
+        localUuid: const d.Value('Rooms_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.rooms).write(
-      const RoomsCompanion(
-          localUuid: d.Value('Rooms_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Rooms_origin'),
-          vectorClock: d.Value('Rooms_vectorClock'),
-          deviceId: d.Value('Rooms_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          roomNumber: d.Value('Rooms_roomNumber'),
-          type: d.Value('Rooms_type'),
-          price: d.Value(7.5),
-          status: d.Value('Rooms_status'),
-          imageUrl: d.Value(null),
-          cleaningStatus: d.Value('Rooms_cleaningStatus'),
-          lastCleanedHotelDay: d.Value(null),
-          lastOccupiedHotelDay: d.Value(null),
-          requiresMaintenance: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.rooms)
+        .write(
+          const RoomsCompanion(
+            localUuid: d.Value('Rooms_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Rooms_origin'),
+            vectorClock: d.Value('Rooms_vectorClock'),
+            deviceId: d.Value('Rooms_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            roomNumber: d.Value('Rooms_roomNumber'),
+            type: d.Value('Rooms_type'),
+            price: d.Value(7.5),
+            status: d.Value('Rooms_status'),
+            imageUrl: d.Value(null),
+            cleaningStatus: d.Value('Rooms_cleaningStatus'),
+            lastCleanedHotelDay: d.Value(null),
+            lastOccupiedHotelDay: d.Value(null),
+            requiresMaintenance: d.Value(true),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.rooms).write(
-      const RoomsCompanion(
-          localUuid: d.Value('Rooms_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Rooms_createdAtIso'),
-          updatedAtIso: d.Value('Rooms_updatedAtIso'),
-          deletedAtIso: d.Value('Rooms_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Rooms_origin'),
-          vectorClock: d.Value('Rooms_vectorClock'),
-          deviceId: d.Value('Rooms_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Rooms_idempotencyKey'),
-          id: d.Value(7),
-          roomNumber: d.Value('Rooms_roomNumber'),
-          type: d.Value('Rooms_type'),
-          price: d.Value(7.5),
-          status: d.Value('Rooms_status'),
-          imageUrl: d.Value('Rooms_imageUrl'),
-          cleaningStatus: d.Value('Rooms_cleaningStatus'),
-          lastCleanedHotelDay: d.Value('Rooms_lastCleanedHotelDay'),
-          lastOccupiedHotelDay: d.Value('Rooms_lastOccupiedHotelDay'),
-          requiresMaintenance: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.rooms)
+        .write(
+          const RoomsCompanion(
+            localUuid: d.Value('Rooms_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Rooms_createdAtIso'),
+            updatedAtIso: d.Value('Rooms_updatedAtIso'),
+            deletedAtIso: d.Value('Rooms_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Rooms_origin'),
+            vectorClock: d.Value('Rooms_vectorClock'),
+            deviceId: d.Value('Rooms_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Rooms_idempotencyKey'),
+            id: d.Value(7),
+            roomNumber: d.Value('Rooms_roomNumber'),
+            type: d.Value('Rooms_type'),
+            price: d.Value(7.5),
+            status: d.Value('Rooms_status'),
+            imageUrl: d.Value('Rooms_imageUrl'),
+            cleaningStatus: d.Value('Rooms_cleaningStatus'),
+            lastCleanedHotelDay: d.Value('Rooms_lastCleanedHotelDay'),
+            lastOccupiedHotelDay: d.Value('Rooms_lastOccupiedHotelDay'),
+            requiresMaintenance: d.Value(true),
+          ),
+        );
 
     final updated = await db.select(db.rooms).get();
     expect(updated, hasLength(1));
@@ -337,61 +446,63 @@ void sweepBookings() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.bookings).insert(
-      BookingsCompanion.insert(
-          localUuid: 'Bookings_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          roomNumber: 'Bookings_roomNumber',
-          guestName: 'Bookings_guestName',
-          guestPhone: 'Bookings_guestPhone',
-          guestNationality: 'Bookings_guestNationality',
-          checkinDate: 'Bookings_checkinDate',
-          status: 'Bookings_status',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Bookings_createdAtIso'),
-          updatedAtIso: const d.Value('Bookings_updatedAtIso'),
-          deletedAtIso: const d.Value('Bookings_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Bookings_origin'),
-          vectorClock: const d.Value('Bookings_vectorClock'),
-          deviceId: const d.Value('Bookings_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Bookings_idempotencyKey'),
-          serverBookingId: const d.Value(7),
-          guestIdType: const d.Value('Bookings_guestIdType'),
-          guestIdNumber: const d.Value('Bookings_guestIdNumber'),
-          guestIdIssueDate: const d.Value('Bookings_guestIdIssueDate'),
-          guestIdIssuePlace: const d.Value('Bookings_guestIdIssuePlace'),
-          guestEmail: const d.Value('Bookings_guestEmail'),
-          guestAddress: const d.Value('Bookings_guestAddress'),
-          checkoutDate: const d.Value('Bookings_checkoutDate'),
-          actualCheckout: const d.Value('Bookings_actualCheckout'),
-          notes: const d.Value('Bookings_notes'),
-          discount: const d.Value(7.5),
-          discountType: const d.Value('Bookings_discountType'),
-          discountStartDate: const d.Value('Bookings_discountStartDate'),
-          expectedNights: const d.Value(7),
-          calculatedNights: const d.Value(7),
-          totalNightsCached: const d.Value(7),
-          stayDurationIso: const d.Value('Bookings_stayDurationIso'),
-          lastNightEpoch: const d.Value(7),
-          isOverdue: const d.Value(true),
-          needsCheckoutReview: const d.Value(true),
-          totalDueCached: const d.Value(7.5),
-          totalPaidCached: const d.Value(7.5),
-          remainingBalanceCached: const d.Value(7.5),
-          isFullyPaid: const d.Value(true),
-          hotelDayCheckin: const d.Value('Bookings_hotelDayCheckin'),
-          hotelDayCheckout: const d.Value('Bookings_hotelDayCheckout'),
-          financialFrozenAt: const d.Value(7),
-          financialHash: const d.Value('Bookings_financialHash'),
-        ),
-      );
+    await db
+        .into(db.bookings)
+        .insert(
+          BookingsCompanion.insert(
+            localUuid: 'Bookings_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            roomNumber: 'Bookings_roomNumber',
+            guestName: 'Bookings_guestName',
+            guestPhone: 'Bookings_guestPhone',
+            guestNationality: 'Bookings_guestNationality',
+            checkinDate: 'Bookings_checkinDate',
+            status: 'Bookings_status',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Bookings_createdAtIso'),
+            updatedAtIso: const d.Value('Bookings_updatedAtIso'),
+            deletedAtIso: const d.Value('Bookings_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Bookings_origin'),
+            vectorClock: const d.Value('Bookings_vectorClock'),
+            deviceId: const d.Value('Bookings_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Bookings_idempotencyKey'),
+            serverBookingId: const d.Value(7),
+            guestIdType: const d.Value('Bookings_guestIdType'),
+            guestIdNumber: const d.Value('Bookings_guestIdNumber'),
+            guestIdIssueDate: const d.Value('Bookings_guestIdIssueDate'),
+            guestIdIssuePlace: const d.Value('Bookings_guestIdIssuePlace'),
+            guestEmail: const d.Value('Bookings_guestEmail'),
+            guestAddress: const d.Value('Bookings_guestAddress'),
+            checkoutDate: const d.Value('Bookings_checkoutDate'),
+            actualCheckout: const d.Value('Bookings_actualCheckout'),
+            notes: const d.Value('Bookings_notes'),
+            discount: const d.Value(7.5),
+            discountType: const d.Value('Bookings_discountType'),
+            discountStartDate: const d.Value('Bookings_discountStartDate'),
+            expectedNights: const d.Value(7),
+            calculatedNights: const d.Value(7),
+            totalNightsCached: const d.Value(7),
+            stayDurationIso: const d.Value('Bookings_stayDurationIso'),
+            lastNightEpoch: const d.Value(7),
+            isOverdue: const d.Value(true),
+            needsCheckoutReview: const d.Value(true),
+            totalDueCached: const d.Value(7.5),
+            totalPaidCached: const d.Value(7.5),
+            remainingBalanceCached: const d.Value(7.5),
+            isFullyPaid: const d.Value(true),
+            hotelDayCheckin: const d.Value('Bookings_hotelDayCheckin'),
+            hotelDayCheckout: const d.Value('Bookings_hotelDayCheckout'),
+            financialFrozenAt: const d.Value(7),
+            financialHash: const d.Value('Bookings_financialHash'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.bookings).get();
@@ -603,189 +714,373 @@ void sweepBookings() {
     expect(await db.managers.bookings.count(), 1);
     expect(await db.managers.bookings.exists(), isTrue);
     await db.managers.bookings.getSingle();
-    await db.managers.bookings.filter((f) =>
-        f.localUuid.equals('Bookings_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Bookings_origin') & f.vectorClock.equals('Bookings_vectorClock') & f.deviceId.equals('Bookings_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.serverBookingId.isNull() & f.guestName.equals('Bookings_guestName') & f.guestPhone.equals('Bookings_guestPhone') & f.guestIdType.equals('Bookings_guestIdType') & f.guestIdNumber.equals('Bookings_guestIdNumber') & f.guestIdIssueDate.isNull() & f.guestIdIssuePlace.isNull() & f.guestNationality.equals('Bookings_guestNationality') & f.guestEmail.isNull() & f.guestAddress.isNull() & f.checkinDate.equals('Bookings_checkinDate') & f.checkoutDate.isNull() & f.actualCheckout.isNull() & f.status.equals('Bookings_status') & f.notes.isNull() & f.discount.equals(7.5) & f.discountType.equals('Bookings_discountType') & f.discountStartDate.isNull() & f.expectedNights.equals(7) & f.calculatedNights.equals(7) & f.totalNightsCached.equals(7) & f.stayDurationIso.isNull() & f.lastNightEpoch.isNull() & f.isOverdue.equals(true) & f.needsCheckoutReview.equals(true) & f.totalDueCached.equals(7.5) & f.totalPaidCached.equals(7.5) & f.remainingBalanceCached.equals(7.5) & f.isFullyPaid.equals(true) & f.hotelDayCheckin.isNull() & f.hotelDayCheckout.isNull() & f.financialFrozenAt.isNull() & f.financialHash.isNull(),
-    ).get();
-    await db.managers.bookings.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Bookings_createdAtIso') & f.updatedAtIso.equals('Bookings_updatedAtIso') & f.deletedAtIso.equals('Bookings_deletedAtIso') & f.idempotencyKey.equals('Bookings_idempotencyKey') & f.serverBookingId.equals(7) & f.guestIdIssueDate.equals('Bookings_guestIdIssueDate') & f.guestIdIssuePlace.equals('Bookings_guestIdIssuePlace') & f.guestEmail.equals('Bookings_guestEmail') & f.guestAddress.equals('Bookings_guestAddress') & f.checkoutDate.equals('Bookings_checkoutDate') & f.actualCheckout.equals('Bookings_actualCheckout') & f.notes.equals('Bookings_notes') & f.discountStartDate.equals('Bookings_discountStartDate') & f.stayDurationIso.equals('Bookings_stayDurationIso') & f.lastNightEpoch.equals(7) & f.hotelDayCheckin.equals('Bookings_hotelDayCheckin') & f.hotelDayCheckout.equals('Bookings_hotelDayCheckout') & f.financialFrozenAt.equals(7) & f.financialHash.equals('Bookings_financialHash'),
-    ).get();
-    await db.managers.bookings.filter((f) =>
-        f.localUuid.equals('Bookings_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.bookings.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.serverBookingId.asc() & o.guestName.desc() & o.guestPhone.asc() & o.guestIdType.desc() & o.guestIdNumber.asc() & o.guestIdIssueDate.desc() & o.guestIdIssuePlace.asc() & o.guestNationality.desc() & o.guestEmail.asc() & o.guestAddress.desc() & o.checkinDate.asc() & o.checkoutDate.desc() & o.actualCheckout.asc() & o.status.desc() & o.notes.asc() & o.discount.desc() & o.discountType.asc() & o.discountStartDate.desc() & o.expectedNights.asc() & o.calculatedNights.desc() & o.totalNightsCached.asc() & o.stayDurationIso.desc() & o.lastNightEpoch.asc() & o.isOverdue.desc() & o.needsCheckoutReview.asc() & o.totalDueCached.desc() & o.totalPaidCached.asc() & o.remainingBalanceCached.desc() & o.isFullyPaid.asc() & o.hotelDayCheckin.desc() & o.hotelDayCheckout.asc() & o.financialFrozenAt.desc() & o.financialHash.asc(),
-    ).get();
+    await db.managers.bookings
+        .filter(
+          (f) =>
+              f.localUuid.equals('Bookings_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Bookings_origin') &
+              f.vectorClock.equals('Bookings_vectorClock') &
+              f.deviceId.equals('Bookings_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.serverBookingId.isNull() &
+              f.guestName.equals('Bookings_guestName') &
+              f.guestPhone.equals('Bookings_guestPhone') &
+              f.guestIdType.equals('Bookings_guestIdType') &
+              f.guestIdNumber.equals('Bookings_guestIdNumber') &
+              f.guestIdIssueDate.isNull() &
+              f.guestIdIssuePlace.isNull() &
+              f.guestNationality.equals('Bookings_guestNationality') &
+              f.guestEmail.isNull() &
+              f.guestAddress.isNull() &
+              f.checkinDate.equals('Bookings_checkinDate') &
+              f.checkoutDate.isNull() &
+              f.actualCheckout.isNull() &
+              f.status.equals('Bookings_status') &
+              f.notes.isNull() &
+              f.discount.equals(7.5) &
+              f.discountType.equals('Bookings_discountType') &
+              f.discountStartDate.isNull() &
+              f.expectedNights.equals(7) &
+              f.calculatedNights.equals(7) &
+              f.totalNightsCached.equals(7) &
+              f.stayDurationIso.isNull() &
+              f.lastNightEpoch.isNull() &
+              f.isOverdue.equals(true) &
+              f.needsCheckoutReview.equals(true) &
+              f.totalDueCached.equals(7.5) &
+              f.totalPaidCached.equals(7.5) &
+              f.remainingBalanceCached.equals(7.5) &
+              f.isFullyPaid.equals(true) &
+              f.hotelDayCheckin.isNull() &
+              f.hotelDayCheckout.isNull() &
+              f.financialFrozenAt.isNull() &
+              f.financialHash.isNull(),
+        )
+        .get();
+    await db.managers.bookings
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Bookings_createdAtIso') &
+              f.updatedAtIso.equals('Bookings_updatedAtIso') &
+              f.deletedAtIso.equals('Bookings_deletedAtIso') &
+              f.idempotencyKey.equals('Bookings_idempotencyKey') &
+              f.serverBookingId.equals(7) &
+              f.guestIdIssueDate.equals('Bookings_guestIdIssueDate') &
+              f.guestIdIssuePlace.equals('Bookings_guestIdIssuePlace') &
+              f.guestEmail.equals('Bookings_guestEmail') &
+              f.guestAddress.equals('Bookings_guestAddress') &
+              f.checkoutDate.equals('Bookings_checkoutDate') &
+              f.actualCheckout.equals('Bookings_actualCheckout') &
+              f.notes.equals('Bookings_notes') &
+              f.discountStartDate.equals('Bookings_discountStartDate') &
+              f.stayDurationIso.equals('Bookings_stayDurationIso') &
+              f.lastNightEpoch.equals(7) &
+              f.hotelDayCheckin.equals('Bookings_hotelDayCheckin') &
+              f.hotelDayCheckout.equals('Bookings_hotelDayCheckout') &
+              f.financialFrozenAt.equals(7) &
+              f.financialHash.equals('Bookings_financialHash'),
+        )
+        .get();
+    await db.managers.bookings
+        .filter(
+          (f) =>
+              f.localUuid.equals('Bookings_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.bookings
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.serverBookingId.asc() &
+              o.guestName.desc() &
+              o.guestPhone.asc() &
+              o.guestIdType.desc() &
+              o.guestIdNumber.asc() &
+              o.guestIdIssueDate.desc() &
+              o.guestIdIssuePlace.asc() &
+              o.guestNationality.desc() &
+              o.guestEmail.asc() &
+              o.guestAddress.desc() &
+              o.checkinDate.asc() &
+              o.checkoutDate.desc() &
+              o.actualCheckout.asc() &
+              o.status.desc() &
+              o.notes.asc() &
+              o.discount.desc() &
+              o.discountType.asc() &
+              o.discountStartDate.desc() &
+              o.expectedNights.asc() &
+              o.calculatedNights.desc() &
+              o.totalNightsCached.asc() &
+              o.stayDurationIso.desc() &
+              o.lastNightEpoch.asc() &
+              o.isOverdue.desc() &
+              o.needsCheckoutReview.asc() &
+              o.totalDueCached.desc() &
+              o.totalPaidCached.asc() &
+              o.remainingBalanceCached.desc() &
+              o.isFullyPaid.asc() &
+              o.hotelDayCheckin.desc() &
+              o.hotelDayCheckout.asc() &
+              o.financialFrozenAt.desc() &
+              o.financialHash.asc(),
+        )
+        .get();
     await db.managers.bookings.watch().first;
     await db.managers.bookings.watchSingle().first;
-    final withRefs = await db.managers.bookings.withReferences((p) => p(
-      roomNumber: true,
-      bookingNotesRefs: true,
-      paymentsRefs: true,
-      debtsRefs: true,
-      bookingNightsRefs: true,
-      bookingPriceAdjustmentsByUuid: true,
-      bookingPriceAdjustmentsById: true,
-    )).get();
+    final withRefs = await db.managers.bookings
+        .withReferences(
+          (p) => p(
+            roomNumber: true,
+            bookingNotesRefs: true,
+            paymentsRefs: true,
+            debtsRefs: true,
+            bookingNightsRefs: true,
+            bookingPriceAdjustmentsByUuid: true,
+            bookingPriceAdjustmentsById: true,
+          ),
+        )
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.bookings.filter((f) => f.localUuid.not.equals('Bookings_localUuid')).get();
-    await db.managers.bookings.filter((f) => f.localUuid.isIn(['Bookings_localUuid'])).get();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.not.equals('Bookings_localUuid'))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.isIn(['Bookings_localUuid']))
+        .get();
     await db.managers.bookings.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.bookings.filter((f) => f.localUuid.contains('Bookings_localUuid')).get();
-    await db.managers.bookings.filter((f) => f.localUuid.contains('Bookings_localUuid', caseInsensitive: false)).get();
-    await db.managers.bookings.filter((f) => f.localUuid.startsWith('Bookings_localUuid')).get();
-    await db.managers.bookings.filter((f) => f.localUuid.endsWith('Bookings_localUuid')).get();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.contains('Bookings_localUuid'))
+        .get();
+    await db.managers.bookings
+        .filter(
+          (f) => f.localUuid.contains(
+            'Bookings_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.startsWith('Bookings_localUuid'))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.endsWith('Bookings_localUuid'))
+        .get();
     await db.managers.bookings.filter((f) => f.isOverdue.isTrue()).get();
     await db.managers.bookings.filter((f) => f.isOverdue.isFalse()).get();
     await db.managers.bookings.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.bookings.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.bookings.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.bookings.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.bookings
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.bookings.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.bookings.filter((f) => f.discount.isBiggerThan(7.5)).get();
-    await db.managers.bookings.filter((f) => f.discount.isSmallerThan(7.5)).get();
-    await db.managers.bookings.filter((f) => f.discount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.bookings.filter((f) => f.discount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.bookings.filter((f) => f.discount.isBetween(7.5, 7.5)).get();
+    await db.managers.bookings
+        .filter((f) => f.discount.isBiggerThan(7.5))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.discount.isSmallerThan(7.5))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.discount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.discount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.discount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.bookings.limit(1).get();
-    await db.managers.bookings.filter((f) => f.localUuid.equals('Bookings_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.bookings.filter((f) => f.localUuid.equals('Bookings_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookings
+        .filter((f) => f.localUuid.equals('Bookings_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.bookings
+        .filter((f) => f.localUuid.equals('Bookings_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.bookings.withReferences((p) => p()).get();
     await db.managers.bookings.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.bookings.filter((f) =>
-        f.bookingNotesRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.bookings.filter((f) =>
-        f.paymentsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.bookings.filter((f) =>
-        f.debtsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.bookings.filter((f) =>
-        f.bookingNightsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.bookings.update((o) => o(
-      localUuid: const d.Value('Bookings_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.bookings
+        .filter(
+          (f) => f.bookingNotesRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.paymentsRefs((nested) => nested.localUuid.isNull()))
+        .get();
+    await db.managers.bookings
+        .filter((f) => f.debtsRefs((nested) => nested.localUuid.isNull()))
+        .get();
+    await db.managers.bookings
+        .filter(
+          (f) => f.bookingNightsRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.bookings.update(
+      (o) => o(
+        localUuid: const d.Value('Bookings_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.bookings).write(
-      const BookingsCompanion(
-          localUuid: d.Value('Bookings_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Bookings_origin'),
-          vectorClock: d.Value('Bookings_vectorClock'),
-          deviceId: d.Value('Bookings_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          serverBookingId: d.Value(null),
-          roomNumber: d.Value('Bookings_roomNumber'),
-          guestName: d.Value('Bookings_guestName'),
-          guestPhone: d.Value('Bookings_guestPhone'),
-          guestIdType: d.Value('Bookings_guestIdType'),
-          guestIdNumber: d.Value('Bookings_guestIdNumber'),
-          guestIdIssueDate: d.Value(null),
-          guestIdIssuePlace: d.Value(null),
-          guestNationality: d.Value('Bookings_guestNationality'),
-          guestEmail: d.Value(null),
-          guestAddress: d.Value(null),
-          checkinDate: d.Value('Bookings_checkinDate'),
-          checkoutDate: d.Value(null),
-          actualCheckout: d.Value(null),
-          status: d.Value('Bookings_status'),
-          notes: d.Value(null),
-          discount: d.Value(7.5),
-          discountType: d.Value('Bookings_discountType'),
-          discountStartDate: d.Value(null),
-          expectedNights: d.Value(7),
-          calculatedNights: d.Value(7),
-          totalNightsCached: d.Value(7),
-          stayDurationIso: d.Value(null),
-          lastNightEpoch: d.Value(null),
-          isOverdue: d.Value(true),
-          needsCheckoutReview: d.Value(true),
-          totalDueCached: d.Value(7.5),
-          totalPaidCached: d.Value(7.5),
-          remainingBalanceCached: d.Value(7.5),
-          isFullyPaid: d.Value(true),
-          hotelDayCheckin: d.Value(null),
-          hotelDayCheckout: d.Value(null),
-          financialFrozenAt: d.Value(null),
-          financialHash: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.bookings)
+        .write(
+          const BookingsCompanion(
+            localUuid: d.Value('Bookings_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Bookings_origin'),
+            vectorClock: d.Value('Bookings_vectorClock'),
+            deviceId: d.Value('Bookings_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            serverBookingId: d.Value(null),
+            roomNumber: d.Value('Bookings_roomNumber'),
+            guestName: d.Value('Bookings_guestName'),
+            guestPhone: d.Value('Bookings_guestPhone'),
+            guestIdType: d.Value('Bookings_guestIdType'),
+            guestIdNumber: d.Value('Bookings_guestIdNumber'),
+            guestIdIssueDate: d.Value(null),
+            guestIdIssuePlace: d.Value(null),
+            guestNationality: d.Value('Bookings_guestNationality'),
+            guestEmail: d.Value(null),
+            guestAddress: d.Value(null),
+            checkinDate: d.Value('Bookings_checkinDate'),
+            checkoutDate: d.Value(null),
+            actualCheckout: d.Value(null),
+            status: d.Value('Bookings_status'),
+            notes: d.Value(null),
+            discount: d.Value(7.5),
+            discountType: d.Value('Bookings_discountType'),
+            discountStartDate: d.Value(null),
+            expectedNights: d.Value(7),
+            calculatedNights: d.Value(7),
+            totalNightsCached: d.Value(7),
+            stayDurationIso: d.Value(null),
+            lastNightEpoch: d.Value(null),
+            isOverdue: d.Value(true),
+            needsCheckoutReview: d.Value(true),
+            totalDueCached: d.Value(7.5),
+            totalPaidCached: d.Value(7.5),
+            remainingBalanceCached: d.Value(7.5),
+            isFullyPaid: d.Value(true),
+            hotelDayCheckin: d.Value(null),
+            hotelDayCheckout: d.Value(null),
+            financialFrozenAt: d.Value(null),
+            financialHash: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.bookings).write(
-      const BookingsCompanion(
-          localUuid: d.Value('Bookings_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Bookings_createdAtIso'),
-          updatedAtIso: d.Value('Bookings_updatedAtIso'),
-          deletedAtIso: d.Value('Bookings_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Bookings_origin'),
-          vectorClock: d.Value('Bookings_vectorClock'),
-          deviceId: d.Value('Bookings_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Bookings_idempotencyKey'),
-          id: d.Value(7),
-          serverBookingId: d.Value(7),
-          roomNumber: d.Value('Bookings_roomNumber'),
-          guestName: d.Value('Bookings_guestName'),
-          guestPhone: d.Value('Bookings_guestPhone'),
-          guestIdType: d.Value('Bookings_guestIdType'),
-          guestIdNumber: d.Value('Bookings_guestIdNumber'),
-          guestIdIssueDate: d.Value('Bookings_guestIdIssueDate'),
-          guestIdIssuePlace: d.Value('Bookings_guestIdIssuePlace'),
-          guestNationality: d.Value('Bookings_guestNationality'),
-          guestEmail: d.Value('Bookings_guestEmail'),
-          guestAddress: d.Value('Bookings_guestAddress'),
-          checkinDate: d.Value('Bookings_checkinDate'),
-          checkoutDate: d.Value('Bookings_checkoutDate'),
-          actualCheckout: d.Value('Bookings_actualCheckout'),
-          status: d.Value('Bookings_status'),
-          notes: d.Value('Bookings_notes'),
-          discount: d.Value(7.5),
-          discountType: d.Value('Bookings_discountType'),
-          discountStartDate: d.Value('Bookings_discountStartDate'),
-          expectedNights: d.Value(7),
-          calculatedNights: d.Value(7),
-          totalNightsCached: d.Value(7),
-          stayDurationIso: d.Value('Bookings_stayDurationIso'),
-          lastNightEpoch: d.Value(7),
-          isOverdue: d.Value(true),
-          needsCheckoutReview: d.Value(true),
-          totalDueCached: d.Value(7.5),
-          totalPaidCached: d.Value(7.5),
-          remainingBalanceCached: d.Value(7.5),
-          isFullyPaid: d.Value(true),
-          hotelDayCheckin: d.Value('Bookings_hotelDayCheckin'),
-          hotelDayCheckout: d.Value('Bookings_hotelDayCheckout'),
-          financialFrozenAt: d.Value(7),
-          financialHash: d.Value('Bookings_financialHash'),
-        ),
-    );
+    await db
+        .update(db.bookings)
+        .write(
+          const BookingsCompanion(
+            localUuid: d.Value('Bookings_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Bookings_createdAtIso'),
+            updatedAtIso: d.Value('Bookings_updatedAtIso'),
+            deletedAtIso: d.Value('Bookings_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Bookings_origin'),
+            vectorClock: d.Value('Bookings_vectorClock'),
+            deviceId: d.Value('Bookings_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Bookings_idempotencyKey'),
+            id: d.Value(7),
+            serverBookingId: d.Value(7),
+            roomNumber: d.Value('Bookings_roomNumber'),
+            guestName: d.Value('Bookings_guestName'),
+            guestPhone: d.Value('Bookings_guestPhone'),
+            guestIdType: d.Value('Bookings_guestIdType'),
+            guestIdNumber: d.Value('Bookings_guestIdNumber'),
+            guestIdIssueDate: d.Value('Bookings_guestIdIssueDate'),
+            guestIdIssuePlace: d.Value('Bookings_guestIdIssuePlace'),
+            guestNationality: d.Value('Bookings_guestNationality'),
+            guestEmail: d.Value('Bookings_guestEmail'),
+            guestAddress: d.Value('Bookings_guestAddress'),
+            checkinDate: d.Value('Bookings_checkinDate'),
+            checkoutDate: d.Value('Bookings_checkoutDate'),
+            actualCheckout: d.Value('Bookings_actualCheckout'),
+            status: d.Value('Bookings_status'),
+            notes: d.Value('Bookings_notes'),
+            discount: d.Value(7.5),
+            discountType: d.Value('Bookings_discountType'),
+            discountStartDate: d.Value('Bookings_discountStartDate'),
+            expectedNights: d.Value(7),
+            calculatedNights: d.Value(7),
+            totalNightsCached: d.Value(7),
+            stayDurationIso: d.Value('Bookings_stayDurationIso'),
+            lastNightEpoch: d.Value(7),
+            isOverdue: d.Value(true),
+            needsCheckoutReview: d.Value(true),
+            totalDueCached: d.Value(7.5),
+            totalPaidCached: d.Value(7.5),
+            remainingBalanceCached: d.Value(7.5),
+            isFullyPaid: d.Value(true),
+            hotelDayCheckin: d.Value('Bookings_hotelDayCheckin'),
+            hotelDayCheckout: d.Value('Bookings_hotelDayCheckout'),
+            financialFrozenAt: d.Value(7),
+            financialHash: d.Value('Bookings_financialHash'),
+          ),
+        );
 
     final updated = await db.select(db.bookings).get();
     expect(updated, hasLength(1));
@@ -814,32 +1109,34 @@ void sweepBookingNotes() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.bookingNotes).insert(
-      BookingNotesCompanion.insert(
-          localUuid: 'BookingNotes_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          bookingId: 7,
-          noteText: 'BookingNotes_noteText',
-          alertType: 'BookingNotes_alertType',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('BookingNotes_createdAtIso'),
-          updatedAtIso: const d.Value('BookingNotes_updatedAtIso'),
-          deletedAtIso: const d.Value('BookingNotes_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('BookingNotes_origin'),
-          vectorClock: const d.Value('BookingNotes_vectorClock'),
-          deviceId: const d.Value('BookingNotes_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('BookingNotes_idempotencyKey'),
-          alertUntil: const d.Value('BookingNotes_alertUntil'),
-          isActive: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.bookingNotes)
+        .insert(
+          BookingNotesCompanion.insert(
+            localUuid: 'BookingNotes_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            bookingId: 7,
+            noteText: 'BookingNotes_noteText',
+            alertType: 'BookingNotes_alertType',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('BookingNotes_createdAtIso'),
+            updatedAtIso: const d.Value('BookingNotes_updatedAtIso'),
+            deletedAtIso: const d.Value('BookingNotes_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('BookingNotes_origin'),
+            vectorClock: const d.Value('BookingNotes_vectorClock'),
+            deviceId: const d.Value('BookingNotes_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('BookingNotes_idempotencyKey'),
+            alertUntil: const d.Value('BookingNotes_alertUntil'),
+            isActive: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.bookingNotes).get();
@@ -964,106 +1261,207 @@ void sweepBookingNotes() {
     expect(await db.managers.bookingNotes.count(), 1);
     expect(await db.managers.bookingNotes.exists(), isTrue);
     await db.managers.bookingNotes.getSingle();
-    await db.managers.bookingNotes.filter((f) =>
-        f.localUuid.equals('BookingNotes_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('BookingNotes_origin') & f.vectorClock.equals('BookingNotes_vectorClock') & f.deviceId.equals('BookingNotes_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.noteText.equals('BookingNotes_noteText') & f.alertType.equals('BookingNotes_alertType') & f.alertUntil.isNull() & f.isActive.equals(7),
-    ).get();
-    await db.managers.bookingNotes.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('BookingNotes_createdAtIso') & f.updatedAtIso.equals('BookingNotes_updatedAtIso') & f.deletedAtIso.equals('BookingNotes_deletedAtIso') & f.idempotencyKey.equals('BookingNotes_idempotencyKey') & f.alertUntil.equals('BookingNotes_alertUntil'),
-    ).get();
-    await db.managers.bookingNotes.filter((f) =>
-        f.localUuid.equals('BookingNotes_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.bookingNotes.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.noteText.asc() & o.alertType.desc() & o.alertUntil.asc() & o.isActive.desc(),
-    ).get();
+    await db.managers.bookingNotes
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingNotes_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('BookingNotes_origin') &
+              f.vectorClock.equals('BookingNotes_vectorClock') &
+              f.deviceId.equals('BookingNotes_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.noteText.equals('BookingNotes_noteText') &
+              f.alertType.equals('BookingNotes_alertType') &
+              f.alertUntil.isNull() &
+              f.isActive.equals(7),
+        )
+        .get();
+    await db.managers.bookingNotes
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('BookingNotes_createdAtIso') &
+              f.updatedAtIso.equals('BookingNotes_updatedAtIso') &
+              f.deletedAtIso.equals('BookingNotes_deletedAtIso') &
+              f.idempotencyKey.equals('BookingNotes_idempotencyKey') &
+              f.alertUntil.equals('BookingNotes_alertUntil'),
+        )
+        .get();
+    await db.managers.bookingNotes
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingNotes_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.bookingNotes
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.noteText.asc() &
+              o.alertType.desc() &
+              o.alertUntil.asc() &
+              o.isActive.desc(),
+        )
+        .get();
     await db.managers.bookingNotes.watch().first;
     await db.managers.bookingNotes.watchSingle().first;
-    final withRefs = await db.managers.bookingNotes.withReferences((p) => p(
-      bookingId: true,
-    )).get();
+    final withRefs = await db.managers.bookingNotes
+        .withReferences((p) => p(bookingId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.bookingNotes.filter((f) => f.localUuid.not.equals('BookingNotes_localUuid')).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.isIn(['BookingNotes_localUuid'])).get();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.not.equals('BookingNotes_localUuid'))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.isIn(['BookingNotes_localUuid']))
+        .get();
     await db.managers.bookingNotes.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.contains('BookingNotes_localUuid')).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.contains('BookingNotes_localUuid', caseInsensitive: false)).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.startsWith('BookingNotes_localUuid')).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.endsWith('BookingNotes_localUuid')).get();
-    await db.managers.bookingNotes.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.bookingNotes.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.bookingNotes.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.bookingNotes.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.bookingNotes.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.contains('BookingNotes_localUuid'))
+        .get();
+    await db.managers.bookingNotes
+        .filter(
+          (f) => f.localUuid.contains(
+            'BookingNotes_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.startsWith('BookingNotes_localUuid'))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.endsWith('BookingNotes_localUuid'))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.bookingNotes
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.bookingNotes.limit(1).get();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.equals('BookingNotes_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.bookingNotes.filter((f) => f.localUuid.equals('BookingNotes_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.equals('BookingNotes_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.bookingNotes
+        .filter((f) => f.localUuid.equals('BookingNotes_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.bookingNotes.withReferences((p) => p()).get();
     await db.managers.bookingNotes.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.bookingNotes.update((o) => o(
-      localUuid: const d.Value('BookingNotes_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.bookingNotes.update(
+      (o) => o(
+        localUuid: const d.Value('BookingNotes_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.bookingNotes).write(
-      const BookingNotesCompanion(
-          localUuid: d.Value('BookingNotes_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingNotes_origin'),
-          vectorClock: d.Value('BookingNotes_vectorClock'),
-          deviceId: d.Value('BookingNotes_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          bookingId: d.Value(7),
-          noteText: d.Value('BookingNotes_noteText'),
-          alertType: d.Value('BookingNotes_alertType'),
-          alertUntil: d.Value(null),
-          isActive: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.bookingNotes)
+        .write(
+          const BookingNotesCompanion(
+            localUuid: d.Value('BookingNotes_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingNotes_origin'),
+            vectorClock: d.Value('BookingNotes_vectorClock'),
+            deviceId: d.Value('BookingNotes_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            bookingId: d.Value(7),
+            noteText: d.Value('BookingNotes_noteText'),
+            alertType: d.Value('BookingNotes_alertType'),
+            alertUntil: d.Value(null),
+            isActive: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.bookingNotes).write(
-      const BookingNotesCompanion(
-          localUuid: d.Value('BookingNotes_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('BookingNotes_createdAtIso'),
-          updatedAtIso: d.Value('BookingNotes_updatedAtIso'),
-          deletedAtIso: d.Value('BookingNotes_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingNotes_origin'),
-          vectorClock: d.Value('BookingNotes_vectorClock'),
-          deviceId: d.Value('BookingNotes_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('BookingNotes_idempotencyKey'),
-          id: d.Value(7),
-          bookingId: d.Value(7),
-          noteText: d.Value('BookingNotes_noteText'),
-          alertType: d.Value('BookingNotes_alertType'),
-          alertUntil: d.Value('BookingNotes_alertUntil'),
-          isActive: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.bookingNotes)
+        .write(
+          const BookingNotesCompanion(
+            localUuid: d.Value('BookingNotes_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('BookingNotes_createdAtIso'),
+            updatedAtIso: d.Value('BookingNotes_updatedAtIso'),
+            deletedAtIso: d.Value('BookingNotes_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingNotes_origin'),
+            vectorClock: d.Value('BookingNotes_vectorClock'),
+            deviceId: d.Value('BookingNotes_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('BookingNotes_idempotencyKey'),
+            id: d.Value(7),
+            bookingId: d.Value(7),
+            noteText: d.Value('BookingNotes_noteText'),
+            alertType: d.Value('BookingNotes_alertType'),
+            alertUntil: d.Value('BookingNotes_alertUntil'),
+            isActive: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.bookingNotes).get();
     expect(updated, hasLength(1));
@@ -1092,36 +1490,38 @@ void sweepEmployees() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.employees).insert(
-      EmployeesCompanion.insert(
-          localUuid: 'Employees_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          name: 'Employees_name',
-          basicSalary: 7.5,
-          status: 'Employees_status',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Employees_createdAtIso'),
-          updatedAtIso: const d.Value('Employees_updatedAtIso'),
-          deletedAtIso: const d.Value('Employees_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Employees_origin'),
-          vectorClock: const d.Value('Employees_vectorClock'),
-          deviceId: const d.Value('Employees_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Employees_idempotencyKey'),
-          position: const d.Value('Employees_position'),
-          phone: const d.Value('Employees_phone'),
-          hireDate: const d.Value('Employees_hireDate'),
-          terminationDate: const d.Value('Employees_terminationDate'),
-          terminationReason: const d.Value('Employees_terminationReason'),
-          employeeID: const d.Value('Employees_employeeID'),
-        ),
-      );
+    await db
+        .into(db.employees)
+        .insert(
+          EmployeesCompanion.insert(
+            localUuid: 'Employees_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            name: 'Employees_name',
+            basicSalary: 7.5,
+            status: 'Employees_status',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Employees_createdAtIso'),
+            updatedAtIso: const d.Value('Employees_updatedAtIso'),
+            deletedAtIso: const d.Value('Employees_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Employees_origin'),
+            vectorClock: const d.Value('Employees_vectorClock'),
+            deviceId: const d.Value('Employees_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Employees_idempotencyKey'),
+            position: const d.Value('Employees_position'),
+            phone: const d.Value('Employees_phone'),
+            hireDate: const d.Value('Employees_hireDate'),
+            terminationDate: const d.Value('Employees_terminationDate'),
+            terminationReason: const d.Value('Employees_terminationReason'),
+            employeeID: const d.Value('Employees_employeeID'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.employees).get();
@@ -1258,130 +1658,259 @@ void sweepEmployees() {
     expect(await db.managers.employees.count(), 1);
     expect(await db.managers.employees.exists(), isTrue);
     await db.managers.employees.getSingle();
-    await db.managers.employees.filter((f) =>
-        f.localUuid.equals('Employees_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Employees_origin') & f.vectorClock.equals('Employees_vectorClock') & f.deviceId.equals('Employees_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.name.equals('Employees_name') & f.basicSalary.equals(7.5) & f.position.equals('Employees_position') & f.phone.equals('Employees_phone') & f.hireDate.equals('Employees_hireDate') & f.status.equals('Employees_status') & f.terminationDate.isNull() & f.terminationReason.isNull() & f.employeeID.isNull(),
-    ).get();
-    await db.managers.employees.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Employees_createdAtIso') & f.updatedAtIso.equals('Employees_updatedAtIso') & f.deletedAtIso.equals('Employees_deletedAtIso') & f.idempotencyKey.equals('Employees_idempotencyKey') & f.terminationDate.equals('Employees_terminationDate') & f.terminationReason.equals('Employees_terminationReason') & f.employeeID.equals('Employees_employeeID'),
-    ).get();
-    await db.managers.employees.filter((f) =>
-        f.localUuid.equals('Employees_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.employees.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.name.asc() & o.basicSalary.desc() & o.position.asc() & o.phone.desc() & o.hireDate.asc() & o.status.desc() & o.terminationDate.asc() & o.terminationReason.desc() & o.employeeID.asc(),
-    ).get();
+    await db.managers.employees
+        .filter(
+          (f) =>
+              f.localUuid.equals('Employees_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Employees_origin') &
+              f.vectorClock.equals('Employees_vectorClock') &
+              f.deviceId.equals('Employees_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.name.equals('Employees_name') &
+              f.basicSalary.equals(7.5) &
+              f.position.equals('Employees_position') &
+              f.phone.equals('Employees_phone') &
+              f.hireDate.equals('Employees_hireDate') &
+              f.status.equals('Employees_status') &
+              f.terminationDate.isNull() &
+              f.terminationReason.isNull() &
+              f.employeeID.isNull(),
+        )
+        .get();
+    await db.managers.employees
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Employees_createdAtIso') &
+              f.updatedAtIso.equals('Employees_updatedAtIso') &
+              f.deletedAtIso.equals('Employees_deletedAtIso') &
+              f.idempotencyKey.equals('Employees_idempotencyKey') &
+              f.terminationDate.equals('Employees_terminationDate') &
+              f.terminationReason.equals('Employees_terminationReason') &
+              f.employeeID.equals('Employees_employeeID'),
+        )
+        .get();
+    await db.managers.employees
+        .filter(
+          (f) =>
+              f.localUuid.equals('Employees_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.employees
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.name.asc() &
+              o.basicSalary.desc() &
+              o.position.asc() &
+              o.phone.desc() &
+              o.hireDate.asc() &
+              o.status.desc() &
+              o.terminationDate.asc() &
+              o.terminationReason.desc() &
+              o.employeeID.asc(),
+        )
+        .get();
     await db.managers.employees.watch().first;
     await db.managers.employees.watchSingle().first;
-    final withRefs = await db.managers.employees.withReferences((p) => p(
-      salaryCyclesRefs: true,
-      salaryWithdrawalsRefs: true,
-      salaryCarryOverLogsRefs: true,
-    )).get();
+    final withRefs = await db.managers.employees
+        .withReferences(
+          (p) => p(
+            salaryCyclesRefs: true,
+            salaryWithdrawalsRefs: true,
+            salaryCarryOverLogsRefs: true,
+          ),
+        )
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.employees.filter((f) => f.localUuid.not.equals('Employees_localUuid')).get();
-    await db.managers.employees.filter((f) => f.localUuid.isIn(['Employees_localUuid'])).get();
+    await db.managers.employees
+        .filter((f) => f.localUuid.not.equals('Employees_localUuid'))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.localUuid.isIn(['Employees_localUuid']))
+        .get();
     await db.managers.employees.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.employees.filter((f) => f.localUuid.contains('Employees_localUuid')).get();
-    await db.managers.employees.filter((f) => f.localUuid.contains('Employees_localUuid', caseInsensitive: false)).get();
-    await db.managers.employees.filter((f) => f.localUuid.startsWith('Employees_localUuid')).get();
-    await db.managers.employees.filter((f) => f.localUuid.endsWith('Employees_localUuid')).get();
+    await db.managers.employees
+        .filter((f) => f.localUuid.contains('Employees_localUuid'))
+        .get();
+    await db.managers.employees
+        .filter(
+          (f) => f.localUuid.contains(
+            'Employees_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.employees
+        .filter((f) => f.localUuid.startsWith('Employees_localUuid'))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.localUuid.endsWith('Employees_localUuid'))
+        .get();
     await db.managers.employees.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.employees.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.employees.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.employees.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.employees
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.employees.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.employees.filter((f) => f.basicSalary.isBiggerThan(7.5)).get();
-    await db.managers.employees.filter((f) => f.basicSalary.isSmallerThan(7.5)).get();
-    await db.managers.employees.filter((f) => f.basicSalary.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.employees.filter((f) => f.basicSalary.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.employees.filter((f) => f.basicSalary.isBetween(7.5, 7.5)).get();
+    await db.managers.employees
+        .filter((f) => f.basicSalary.isBiggerThan(7.5))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.basicSalary.isSmallerThan(7.5))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.basicSalary.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.basicSalary.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.employees
+        .filter((f) => f.basicSalary.isBetween(7.5, 7.5))
+        .get();
     await db.managers.employees.limit(1).get();
-    await db.managers.employees.filter((f) => f.localUuid.equals('Employees_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.employees.filter((f) => f.localUuid.equals('Employees_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.employees
+        .filter((f) => f.localUuid.equals('Employees_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.employees
+        .filter((f) => f.localUuid.equals('Employees_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.employees.withReferences((p) => p()).get();
     await db.managers.employees.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.employees.filter((f) =>
-        f.salaryCyclesRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.employees.filter((f) =>
-        f.salaryWithdrawalsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.employees.filter((f) =>
-        f.salaryCarryOverLogsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.employees.update((o) => o(
-      localUuid: const d.Value('Employees_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.employees
+        .filter(
+          (f) => f.salaryCyclesRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.employees
+        .filter(
+          (f) => f.salaryWithdrawalsRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.employees
+        .filter(
+          (f) =>
+              f.salaryCarryOverLogsRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.employees.update(
+      (o) => o(
+        localUuid: const d.Value('Employees_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.employees).write(
-      const EmployeesCompanion(
-          localUuid: d.Value('Employees_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Employees_origin'),
-          vectorClock: d.Value('Employees_vectorClock'),
-          deviceId: d.Value('Employees_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          name: d.Value('Employees_name'),
-          basicSalary: d.Value(7.5),
-          position: d.Value('Employees_position'),
-          phone: d.Value('Employees_phone'),
-          hireDate: d.Value('Employees_hireDate'),
-          status: d.Value('Employees_status'),
-          terminationDate: d.Value(null),
-          terminationReason: d.Value(null),
-          employeeID: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.employees)
+        .write(
+          const EmployeesCompanion(
+            localUuid: d.Value('Employees_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Employees_origin'),
+            vectorClock: d.Value('Employees_vectorClock'),
+            deviceId: d.Value('Employees_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            name: d.Value('Employees_name'),
+            basicSalary: d.Value(7.5),
+            position: d.Value('Employees_position'),
+            phone: d.Value('Employees_phone'),
+            hireDate: d.Value('Employees_hireDate'),
+            status: d.Value('Employees_status'),
+            terminationDate: d.Value(null),
+            terminationReason: d.Value(null),
+            employeeID: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.employees).write(
-      const EmployeesCompanion(
-          localUuid: d.Value('Employees_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Employees_createdAtIso'),
-          updatedAtIso: d.Value('Employees_updatedAtIso'),
-          deletedAtIso: d.Value('Employees_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Employees_origin'),
-          vectorClock: d.Value('Employees_vectorClock'),
-          deviceId: d.Value('Employees_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Employees_idempotencyKey'),
-          id: d.Value(7),
-          name: d.Value('Employees_name'),
-          basicSalary: d.Value(7.5),
-          position: d.Value('Employees_position'),
-          phone: d.Value('Employees_phone'),
-          hireDate: d.Value('Employees_hireDate'),
-          status: d.Value('Employees_status'),
-          terminationDate: d.Value('Employees_terminationDate'),
-          terminationReason: d.Value('Employees_terminationReason'),
-          employeeID: d.Value('Employees_employeeID'),
-        ),
-    );
+    await db
+        .update(db.employees)
+        .write(
+          const EmployeesCompanion(
+            localUuid: d.Value('Employees_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Employees_createdAtIso'),
+            updatedAtIso: d.Value('Employees_updatedAtIso'),
+            deletedAtIso: d.Value('Employees_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Employees_origin'),
+            vectorClock: d.Value('Employees_vectorClock'),
+            deviceId: d.Value('Employees_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Employees_idempotencyKey'),
+            id: d.Value(7),
+            name: d.Value('Employees_name'),
+            basicSalary: d.Value(7.5),
+            position: d.Value('Employees_position'),
+            phone: d.Value('Employees_phone'),
+            hireDate: d.Value('Employees_hireDate'),
+            status: d.Value('Employees_status'),
+            terminationDate: d.Value('Employees_terminationDate'),
+            terminationReason: d.Value('Employees_terminationReason'),
+            employeeID: d.Value('Employees_employeeID'),
+          ),
+        );
 
     final updated = await db.select(db.employees).get();
     expect(updated, hasLength(1));
@@ -1410,39 +1939,41 @@ void sweepExpenses() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.expenses).insert(
-      ExpensesCompanion.insert(
-          localUuid: 'Expenses_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          expenseType: 'Expenses_expenseType',
-          description: 'Expenses_description',
-          amount: 7.5,
-          date: 'Expenses_date',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Expenses_createdAtIso'),
-          updatedAtIso: const d.Value('Expenses_updatedAtIso'),
-          deletedAtIso: const d.Value('Expenses_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Expenses_origin'),
-          vectorClock: const d.Value('Expenses_vectorClock'),
-          deviceId: const d.Value('Expenses_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Expenses_idempotencyKey'),
-          relatedId: const d.Value(7),
-          cashTransactionId: const d.Value(7),
-          hotelDayKey: const d.Value('Expenses_hotelDayKey'),
-          categoryUuid: const d.Value('Expenses_categoryUuid'),
-          cashFlowUuid: const d.Value('Expenses_cashFlowUuid'),
-          isAutoGenerated: const d.Value(true),
-          employeeUuid: const d.Value('Expenses_employeeUuid'),
-          withdrawalUuid: const d.Value('Expenses_withdrawalUuid'),
-        ),
-      );
+    await db
+        .into(db.expenses)
+        .insert(
+          ExpensesCompanion.insert(
+            localUuid: 'Expenses_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            expenseType: 'Expenses_expenseType',
+            description: 'Expenses_description',
+            amount: 7.5,
+            date: 'Expenses_date',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Expenses_createdAtIso'),
+            updatedAtIso: const d.Value('Expenses_updatedAtIso'),
+            deletedAtIso: const d.Value('Expenses_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Expenses_origin'),
+            vectorClock: const d.Value('Expenses_vectorClock'),
+            deviceId: const d.Value('Expenses_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Expenses_idempotencyKey'),
+            relatedId: const d.Value(7),
+            cashTransactionId: const d.Value(7),
+            hotelDayKey: const d.Value('Expenses_hotelDayKey'),
+            categoryUuid: const d.Value('Expenses_categoryUuid'),
+            cashFlowUuid: const d.Value('Expenses_cashFlowUuid'),
+            isAutoGenerated: const d.Value(true),
+            employeeUuid: const d.Value('Expenses_employeeUuid'),
+            withdrawalUuid: const d.Value('Expenses_withdrawalUuid'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.expenses).get();
@@ -1588,126 +2119,249 @@ void sweepExpenses() {
     expect(await db.managers.expenses.count(), 1);
     expect(await db.managers.expenses.exists(), isTrue);
     await db.managers.expenses.getSingle();
-    await db.managers.expenses.filter((f) =>
-        f.localUuid.equals('Expenses_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Expenses_origin') & f.vectorClock.equals('Expenses_vectorClock') & f.deviceId.equals('Expenses_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.expenseType.equals('Expenses_expenseType') & f.relatedId.isNull() & f.description.equals('Expenses_description') & f.amount.equals(7.5) & f.date.equals('Expenses_date') & f.cashTransactionId.isNull() & f.hotelDayKey.isNull() & f.categoryUuid.isNull() & f.cashFlowUuid.isNull() & f.isAutoGenerated.equals(true) & f.employeeUuid.isNull() & f.withdrawalUuid.isNull(),
-    ).get();
-    await db.managers.expenses.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Expenses_createdAtIso') & f.updatedAtIso.equals('Expenses_updatedAtIso') & f.deletedAtIso.equals('Expenses_deletedAtIso') & f.idempotencyKey.equals('Expenses_idempotencyKey') & f.relatedId.equals(7) & f.cashTransactionId.equals(7) & f.hotelDayKey.equals('Expenses_hotelDayKey') & f.categoryUuid.equals('Expenses_categoryUuid') & f.cashFlowUuid.equals('Expenses_cashFlowUuid') & f.employeeUuid.equals('Expenses_employeeUuid') & f.withdrawalUuid.equals('Expenses_withdrawalUuid'),
-    ).get();
-    await db.managers.expenses.filter((f) =>
-        f.localUuid.equals('Expenses_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.expenses.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.expenseType.asc() & o.relatedId.desc() & o.description.asc() & o.amount.desc() & o.date.asc() & o.cashTransactionId.desc() & o.hotelDayKey.asc() & o.categoryUuid.desc() & o.cashFlowUuid.asc() & o.isAutoGenerated.desc() & o.employeeUuid.asc() & o.withdrawalUuid.desc(),
-    ).get();
+    await db.managers.expenses
+        .filter(
+          (f) =>
+              f.localUuid.equals('Expenses_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Expenses_origin') &
+              f.vectorClock.equals('Expenses_vectorClock') &
+              f.deviceId.equals('Expenses_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.expenseType.equals('Expenses_expenseType') &
+              f.relatedId.isNull() &
+              f.description.equals('Expenses_description') &
+              f.amount.equals(7.5) &
+              f.date.equals('Expenses_date') &
+              f.cashTransactionId.isNull() &
+              f.hotelDayKey.isNull() &
+              f.categoryUuid.isNull() &
+              f.cashFlowUuid.isNull() &
+              f.isAutoGenerated.equals(true) &
+              f.employeeUuid.isNull() &
+              f.withdrawalUuid.isNull(),
+        )
+        .get();
+    await db.managers.expenses
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Expenses_createdAtIso') &
+              f.updatedAtIso.equals('Expenses_updatedAtIso') &
+              f.deletedAtIso.equals('Expenses_deletedAtIso') &
+              f.idempotencyKey.equals('Expenses_idempotencyKey') &
+              f.relatedId.equals(7) &
+              f.cashTransactionId.equals(7) &
+              f.hotelDayKey.equals('Expenses_hotelDayKey') &
+              f.categoryUuid.equals('Expenses_categoryUuid') &
+              f.cashFlowUuid.equals('Expenses_cashFlowUuid') &
+              f.employeeUuid.equals('Expenses_employeeUuid') &
+              f.withdrawalUuid.equals('Expenses_withdrawalUuid'),
+        )
+        .get();
+    await db.managers.expenses
+        .filter(
+          (f) =>
+              f.localUuid.equals('Expenses_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.expenses
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.expenseType.asc() &
+              o.relatedId.desc() &
+              o.description.asc() &
+              o.amount.desc() &
+              o.date.asc() &
+              o.cashTransactionId.desc() &
+              o.hotelDayKey.asc() &
+              o.categoryUuid.desc() &
+              o.cashFlowUuid.asc() &
+              o.isAutoGenerated.desc() &
+              o.employeeUuid.asc() &
+              o.withdrawalUuid.desc(),
+        )
+        .get();
     await db.managers.expenses.watch().first;
     await db.managers.expenses.watchSingle().first;
-    final withRefs = await db.managers.expenses.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.expenses
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.expenses.filter((f) => f.localUuid.not.equals('Expenses_localUuid')).get();
-    await db.managers.expenses.filter((f) => f.localUuid.isIn(['Expenses_localUuid'])).get();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.not.equals('Expenses_localUuid'))
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.isIn(['Expenses_localUuid']))
+        .get();
     await db.managers.expenses.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.expenses.filter((f) => f.localUuid.contains('Expenses_localUuid')).get();
-    await db.managers.expenses.filter((f) => f.localUuid.contains('Expenses_localUuid', caseInsensitive: false)).get();
-    await db.managers.expenses.filter((f) => f.localUuid.startsWith('Expenses_localUuid')).get();
-    await db.managers.expenses.filter((f) => f.localUuid.endsWith('Expenses_localUuid')).get();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.contains('Expenses_localUuid'))
+        .get();
+    await db.managers.expenses
+        .filter(
+          (f) => f.localUuid.contains(
+            'Expenses_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.startsWith('Expenses_localUuid'))
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.endsWith('Expenses_localUuid'))
+        .get();
     await db.managers.expenses.filter((f) => f.isAutoGenerated.isTrue()).get();
     await db.managers.expenses.filter((f) => f.isAutoGenerated.isFalse()).get();
     await db.managers.expenses.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.expenses.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.expenses.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.expenses.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.expenses
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.expenses.filter((f) => f.serverId.isBetween(7, 7)).get();
     await db.managers.expenses.filter((f) => f.amount.isBiggerThan(7.5)).get();
     await db.managers.expenses.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.expenses.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.expenses.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.expenses.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.expenses
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.expenses
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.expenses.limit(1).get();
-    await db.managers.expenses.filter((f) => f.localUuid.equals('Expenses_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.expenses.filter((f) => f.localUuid.equals('Expenses_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.expenses
+        .filter((f) => f.localUuid.equals('Expenses_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.expenses
+        .filter((f) => f.localUuid.equals('Expenses_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.expenses.withReferences((p) => p()).get();
     await db.managers.expenses.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.expenses.update((o) => o(
-      localUuid: const d.Value('Expenses_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.expenses.update(
+      (o) => o(
+        localUuid: const d.Value('Expenses_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.expenses).write(
-      const ExpensesCompanion(
-          localUuid: d.Value('Expenses_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Expenses_origin'),
-          vectorClock: d.Value('Expenses_vectorClock'),
-          deviceId: d.Value('Expenses_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          expenseType: d.Value('Expenses_expenseType'),
-          relatedId: d.Value(null),
-          description: d.Value('Expenses_description'),
-          amount: d.Value(7.5),
-          date: d.Value('Expenses_date'),
-          cashTransactionId: d.Value(null),
-          hotelDayKey: d.Value(null),
-          categoryUuid: d.Value(null),
-          cashFlowUuid: d.Value(null),
-          isAutoGenerated: d.Value(true),
-          employeeUuid: d.Value(null),
-          withdrawalUuid: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.expenses)
+        .write(
+          const ExpensesCompanion(
+            localUuid: d.Value('Expenses_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Expenses_origin'),
+            vectorClock: d.Value('Expenses_vectorClock'),
+            deviceId: d.Value('Expenses_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            expenseType: d.Value('Expenses_expenseType'),
+            relatedId: d.Value(null),
+            description: d.Value('Expenses_description'),
+            amount: d.Value(7.5),
+            date: d.Value('Expenses_date'),
+            cashTransactionId: d.Value(null),
+            hotelDayKey: d.Value(null),
+            categoryUuid: d.Value(null),
+            cashFlowUuid: d.Value(null),
+            isAutoGenerated: d.Value(true),
+            employeeUuid: d.Value(null),
+            withdrawalUuid: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.expenses).write(
-      const ExpensesCompanion(
-          localUuid: d.Value('Expenses_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Expenses_createdAtIso'),
-          updatedAtIso: d.Value('Expenses_updatedAtIso'),
-          deletedAtIso: d.Value('Expenses_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Expenses_origin'),
-          vectorClock: d.Value('Expenses_vectorClock'),
-          deviceId: d.Value('Expenses_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Expenses_idempotencyKey'),
-          id: d.Value(7),
-          expenseType: d.Value('Expenses_expenseType'),
-          relatedId: d.Value(7),
-          description: d.Value('Expenses_description'),
-          amount: d.Value(7.5),
-          date: d.Value('Expenses_date'),
-          cashTransactionId: d.Value(7),
-          hotelDayKey: d.Value('Expenses_hotelDayKey'),
-          categoryUuid: d.Value('Expenses_categoryUuid'),
-          cashFlowUuid: d.Value('Expenses_cashFlowUuid'),
-          isAutoGenerated: d.Value(true),
-          employeeUuid: d.Value('Expenses_employeeUuid'),
-          withdrawalUuid: d.Value('Expenses_withdrawalUuid'),
-        ),
-    );
+    await db
+        .update(db.expenses)
+        .write(
+          const ExpensesCompanion(
+            localUuid: d.Value('Expenses_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Expenses_createdAtIso'),
+            updatedAtIso: d.Value('Expenses_updatedAtIso'),
+            deletedAtIso: d.Value('Expenses_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Expenses_origin'),
+            vectorClock: d.Value('Expenses_vectorClock'),
+            deviceId: d.Value('Expenses_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Expenses_idempotencyKey'),
+            id: d.Value(7),
+            expenseType: d.Value('Expenses_expenseType'),
+            relatedId: d.Value(7),
+            description: d.Value('Expenses_description'),
+            amount: d.Value(7.5),
+            date: d.Value('Expenses_date'),
+            cashTransactionId: d.Value(7),
+            hotelDayKey: d.Value('Expenses_hotelDayKey'),
+            categoryUuid: d.Value('Expenses_categoryUuid'),
+            cashFlowUuid: d.Value('Expenses_cashFlowUuid'),
+            isAutoGenerated: d.Value(true),
+            employeeUuid: d.Value('Expenses_employeeUuid'),
+            withdrawalUuid: d.Value('Expenses_withdrawalUuid'),
+          ),
+        );
 
     final updated = await db.select(db.expenses).get();
     expect(updated, hasLength(1));
@@ -1736,35 +2390,37 @@ void sweepCashTransactions() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.cashTransactions).insert(
-      CashTransactionsCompanion.insert(
-          localUuid: 'CashTransactions_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          transactionType: 'CashTransactions_transactionType',
-          amount: 7.5,
-          transactionTime: 'CashTransactions_transactionTime',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('CashTransactions_createdAtIso'),
-          updatedAtIso: const d.Value('CashTransactions_updatedAtIso'),
-          deletedAtIso: const d.Value('CashTransactions_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('CashTransactions_origin'),
-          vectorClock: const d.Value('CashTransactions_vectorClock'),
-          deviceId: const d.Value('CashTransactions_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('CashTransactions_idempotencyKey'),
-          registerId: const d.Value(7),
-          referenceType: const d.Value('CashTransactions_referenceType'),
-          referenceId: const d.Value(7),
-          description: const d.Value('CashTransactions_description'),
-          createdBy: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.cashTransactions)
+        .insert(
+          CashTransactionsCompanion.insert(
+            localUuid: 'CashTransactions_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            transactionType: 'CashTransactions_transactionType',
+            amount: 7.5,
+            transactionTime: 'CashTransactions_transactionTime',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('CashTransactions_createdAtIso'),
+            updatedAtIso: const d.Value('CashTransactions_updatedAtIso'),
+            deletedAtIso: const d.Value('CashTransactions_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('CashTransactions_origin'),
+            vectorClock: const d.Value('CashTransactions_vectorClock'),
+            deviceId: const d.Value('CashTransactions_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('CashTransactions_idempotencyKey'),
+            registerId: const d.Value(7),
+            referenceType: const d.Value('CashTransactions_referenceType'),
+            referenceId: const d.Value(7),
+            description: const d.Value('CashTransactions_description'),
+            createdBy: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.cashTransactions).get();
@@ -1888,7 +2544,10 @@ void sweepCashTransactions() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.cashTransactions, 'cashTransactions_alias');
+    final aliasedTable = db.alias(
+      db.cashTransactions,
+      'cashTransactions_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -1898,120 +2557,245 @@ void sweepCashTransactions() {
     expect(await db.managers.cashTransactions.count(), 1);
     expect(await db.managers.cashTransactions.exists(), isTrue);
     await db.managers.cashTransactions.getSingle();
-    await db.managers.cashTransactions.filter((f) =>
-        f.localUuid.equals('CashTransactions_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('CashTransactions_origin') & f.vectorClock.equals('CashTransactions_vectorClock') & f.deviceId.equals('CashTransactions_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.registerId.isNull() & f.transactionType.equals('CashTransactions_transactionType') & f.amount.equals(7.5) & f.referenceType.isNull() & f.referenceId.isNull() & f.description.isNull() & f.transactionTime.equals('CashTransactions_transactionTime') & f.createdBy.isNull(),
-    ).get();
-    await db.managers.cashTransactions.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('CashTransactions_createdAtIso') & f.updatedAtIso.equals('CashTransactions_updatedAtIso') & f.deletedAtIso.equals('CashTransactions_deletedAtIso') & f.idempotencyKey.equals('CashTransactions_idempotencyKey') & f.registerId.equals(7) & f.referenceType.equals('CashTransactions_referenceType') & f.referenceId.equals(7) & f.description.equals('CashTransactions_description') & f.createdBy.equals(7),
-    ).get();
-    await db.managers.cashTransactions.filter((f) =>
-        f.localUuid.equals('CashTransactions_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.cashTransactions.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.registerId.asc() & o.transactionType.desc() & o.amount.asc() & o.referenceType.desc() & o.referenceId.asc() & o.description.desc() & o.transactionTime.asc() & o.createdBy.desc(),
-    ).get();
+    await db.managers.cashTransactions
+        .filter(
+          (f) =>
+              f.localUuid.equals('CashTransactions_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('CashTransactions_origin') &
+              f.vectorClock.equals('CashTransactions_vectorClock') &
+              f.deviceId.equals('CashTransactions_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.registerId.isNull() &
+              f.transactionType.equals('CashTransactions_transactionType') &
+              f.amount.equals(7.5) &
+              f.referenceType.isNull() &
+              f.referenceId.isNull() &
+              f.description.isNull() &
+              f.transactionTime.equals('CashTransactions_transactionTime') &
+              f.createdBy.isNull(),
+        )
+        .get();
+    await db.managers.cashTransactions
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('CashTransactions_createdAtIso') &
+              f.updatedAtIso.equals('CashTransactions_updatedAtIso') &
+              f.deletedAtIso.equals('CashTransactions_deletedAtIso') &
+              f.idempotencyKey.equals('CashTransactions_idempotencyKey') &
+              f.registerId.equals(7) &
+              f.referenceType.equals('CashTransactions_referenceType') &
+              f.referenceId.equals(7) &
+              f.description.equals('CashTransactions_description') &
+              f.createdBy.equals(7),
+        )
+        .get();
+    await db.managers.cashTransactions
+        .filter(
+          (f) =>
+              f.localUuid.equals('CashTransactions_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.cashTransactions
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.registerId.asc() &
+              o.transactionType.desc() &
+              o.amount.asc() &
+              o.referenceType.desc() &
+              o.referenceId.asc() &
+              o.description.desc() &
+              o.transactionTime.asc() &
+              o.createdBy.desc(),
+        )
+        .get();
     await db.managers.cashTransactions.watch().first;
     await db.managers.cashTransactions.watchSingle().first;
-    final withRefs = await db.managers.cashTransactions.withReferences((p) => p(
-      paymentsRefs: true,
-    )).get();
+    final withRefs = await db.managers.cashTransactions
+        .withReferences((p) => p(paymentsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.cashTransactions.filter((f) => f.localUuid.not.equals('CashTransactions_localUuid')).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.isIn(['CashTransactions_localUuid'])).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.contains('CashTransactions_localUuid')).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.contains('CashTransactions_localUuid', caseInsensitive: false)).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.startsWith('CashTransactions_localUuid')).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.endsWith('CashTransactions_localUuid')).get();
-    await db.managers.cashTransactions.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.cashTransactions.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.cashTransactions.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.cashTransactions.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.cashTransactions.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.cashTransactions.filter((f) => f.amount.isBiggerThan(7.5)).get();
-    await db.managers.cashTransactions.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.cashTransactions.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.cashTransactions.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.cashTransactions.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.not.equals('CashTransactions_localUuid'))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.isIn(['CashTransactions_localUuid']))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.contains('CashTransactions_localUuid'))
+        .get();
+    await db.managers.cashTransactions
+        .filter(
+          (f) => f.localUuid.contains(
+            'CashTransactions_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.startsWith('CashTransactions_localUuid'))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.endsWith('CashTransactions_localUuid'))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.amount.isBiggerThan(7.5))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.amount.isSmallerThan(7.5))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.cashTransactions
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.cashTransactions.limit(1).get();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.equals('CashTransactions_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.cashTransactions.filter((f) => f.localUuid.equals('CashTransactions_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.equals('CashTransactions_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.cashTransactions
+        .filter((f) => f.localUuid.equals('CashTransactions_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.cashTransactions.withReferences((p) => p()).get();
     await db.managers.cashTransactions.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.cashTransactions.filter((f) =>
-        f.paymentsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.cashTransactions.update((o) => o(
-      localUuid: const d.Value('CashTransactions_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.cashTransactions
+        .filter((f) => f.paymentsRefs((nested) => nested.localUuid.isNull()))
+        .get();
+    await db.managers.cashTransactions.update(
+      (o) => o(
+        localUuid: const d.Value('CashTransactions_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.cashTransactions).write(
-      const CashTransactionsCompanion(
-          localUuid: d.Value('CashTransactions_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('CashTransactions_origin'),
-          vectorClock: d.Value('CashTransactions_vectorClock'),
-          deviceId: d.Value('CashTransactions_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          registerId: d.Value(null),
-          transactionType: d.Value('CashTransactions_transactionType'),
-          amount: d.Value(7.5),
-          referenceType: d.Value(null),
-          referenceId: d.Value(null),
-          description: d.Value(null),
-          transactionTime: d.Value('CashTransactions_transactionTime'),
-          createdBy: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.cashTransactions)
+        .write(
+          const CashTransactionsCompanion(
+            localUuid: d.Value('CashTransactions_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('CashTransactions_origin'),
+            vectorClock: d.Value('CashTransactions_vectorClock'),
+            deviceId: d.Value('CashTransactions_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            registerId: d.Value(null),
+            transactionType: d.Value('CashTransactions_transactionType'),
+            amount: d.Value(7.5),
+            referenceType: d.Value(null),
+            referenceId: d.Value(null),
+            description: d.Value(null),
+            transactionTime: d.Value('CashTransactions_transactionTime'),
+            createdBy: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.cashTransactions).write(
-      const CashTransactionsCompanion(
-          localUuid: d.Value('CashTransactions_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('CashTransactions_createdAtIso'),
-          updatedAtIso: d.Value('CashTransactions_updatedAtIso'),
-          deletedAtIso: d.Value('CashTransactions_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('CashTransactions_origin'),
-          vectorClock: d.Value('CashTransactions_vectorClock'),
-          deviceId: d.Value('CashTransactions_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('CashTransactions_idempotencyKey'),
-          id: d.Value(7),
-          registerId: d.Value(7),
-          transactionType: d.Value('CashTransactions_transactionType'),
-          amount: d.Value(7.5),
-          referenceType: d.Value('CashTransactions_referenceType'),
-          referenceId: d.Value(7),
-          description: d.Value('CashTransactions_description'),
-          transactionTime: d.Value('CashTransactions_transactionTime'),
-          createdBy: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.cashTransactions)
+        .write(
+          const CashTransactionsCompanion(
+            localUuid: d.Value('CashTransactions_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('CashTransactions_createdAtIso'),
+            updatedAtIso: d.Value('CashTransactions_updatedAtIso'),
+            deletedAtIso: d.Value('CashTransactions_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('CashTransactions_origin'),
+            vectorClock: d.Value('CashTransactions_vectorClock'),
+            deviceId: d.Value('CashTransactions_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('CashTransactions_idempotencyKey'),
+            id: d.Value(7),
+            registerId: d.Value(7),
+            transactionType: d.Value('CashTransactions_transactionType'),
+            amount: d.Value(7.5),
+            referenceType: d.Value('CashTransactions_referenceType'),
+            referenceId: d.Value(7),
+            description: d.Value('CashTransactions_description'),
+            transactionTime: d.Value('CashTransactions_transactionTime'),
+            createdBy: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.cashTransactions).get();
     expect(updated, hasLength(1));
@@ -2040,56 +2824,58 @@ void sweepPayments() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.payments).insert(
-      PaymentsCompanion.insert(
-          localUuid: 'Payments_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          amount: 7.5,
-          paymentDate: 'Payments_paymentDate',
-          paymentMethod: 'Payments_paymentMethod',
-          revenueType: 'Payments_revenueType',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Payments_createdAtIso'),
-          updatedAtIso: const d.Value('Payments_updatedAtIso'),
-          deletedAtIso: const d.Value('Payments_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Payments_origin'),
-          vectorClock: const d.Value('Payments_vectorClock'),
-          deviceId: const d.Value('Payments_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Payments_idempotencyKey'),
-          serverPaymentId: const d.Value(7),
-          bookingLocalId: const d.Value(7),
-          serverBookingId: const d.Value(7),
-          roomNumber: const d.Value('Payments_roomNumber'),
-          notes: const d.Value('Payments_notes'),
-          cashTransactionLocalId: const d.Value(7),
-          cashTransactionServerId: const d.Value(7),
-          referenceNumber: const d.Value('Payments_referenceNumber'),
-          hotelDayKey: const d.Value('Payments_hotelDayKey'),
-          isPendingBalance: const d.Value(true),
-          linkedDebtUuid: const d.Value('Payments_linkedDebtUuid'),
-          bookingUuidCache: const d.Value('Payments_bookingUuidCache'),
-          discountAmount: const d.Value(7.5),
-          discountStartDate: const d.Value('Payments_discountStartDate'),
-          isVoided: const d.Value(true),
-          voidedAt: const d.Value(7),
-          voidedBy: const d.Value('Payments_voidedBy'),
-          voidReason: const d.Value('Payments_voidReason'),
-          isImmutable: const d.Value(true),
-          receivedByUserId: const d.Value(7),
-          receivedByName: const d.Value('Payments_receivedByName'),
-          receivedSessionUuid: const d.Value('Payments_receivedSessionUuid'),
-          receivedByCloudId: const d.Value('Payments_receivedByCloudId'),
-          deletedByDevice: const d.Value('Payments_deletedByDevice'),
-          deletedByName: const d.Value('Payments_deletedByName'),
-        ),
-      );
+    await db
+        .into(db.payments)
+        .insert(
+          PaymentsCompanion.insert(
+            localUuid: 'Payments_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            amount: 7.5,
+            paymentDate: 'Payments_paymentDate',
+            paymentMethod: 'Payments_paymentMethod',
+            revenueType: 'Payments_revenueType',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Payments_createdAtIso'),
+            updatedAtIso: const d.Value('Payments_updatedAtIso'),
+            deletedAtIso: const d.Value('Payments_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Payments_origin'),
+            vectorClock: const d.Value('Payments_vectorClock'),
+            deviceId: const d.Value('Payments_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Payments_idempotencyKey'),
+            serverPaymentId: const d.Value(7),
+            bookingLocalId: const d.Value(7),
+            serverBookingId: const d.Value(7),
+            roomNumber: const d.Value('Payments_roomNumber'),
+            notes: const d.Value('Payments_notes'),
+            cashTransactionLocalId: const d.Value(7),
+            cashTransactionServerId: const d.Value(7),
+            referenceNumber: const d.Value('Payments_referenceNumber'),
+            hotelDayKey: const d.Value('Payments_hotelDayKey'),
+            isPendingBalance: const d.Value(true),
+            linkedDebtUuid: const d.Value('Payments_linkedDebtUuid'),
+            bookingUuidCache: const d.Value('Payments_bookingUuidCache'),
+            discountAmount: const d.Value(7.5),
+            discountStartDate: const d.Value('Payments_discountStartDate'),
+            isVoided: const d.Value(true),
+            voidedAt: const d.Value(7),
+            voidedBy: const d.Value('Payments_voidedBy'),
+            voidReason: const d.Value('Payments_voidReason'),
+            isImmutable: const d.Value(true),
+            receivedByUserId: const d.Value(7),
+            receivedByName: const d.Value('Payments_receivedByName'),
+            receivedSessionUuid: const d.Value('Payments_receivedSessionUuid'),
+            receivedByCloudId: const d.Value('Payments_receivedByCloudId'),
+            deletedByDevice: const d.Value('Payments_deletedByDevice'),
+            deletedByName: const d.Value('Payments_deletedByName'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.payments).get();
@@ -2286,162 +3072,330 @@ void sweepPayments() {
     expect(await db.managers.payments.count(), 1);
     expect(await db.managers.payments.exists(), isTrue);
     await db.managers.payments.getSingle();
-    await db.managers.payments.filter((f) =>
-        f.localUuid.equals('Payments_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Payments_origin') & f.vectorClock.equals('Payments_vectorClock') & f.deviceId.equals('Payments_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.serverPaymentId.isNull() & f.serverBookingId.isNull() & f.roomNumber.isNull() & f.amount.equals(7.5) & f.paymentDate.equals('Payments_paymentDate') & f.notes.isNull() & f.paymentMethod.equals('Payments_paymentMethod') & f.revenueType.equals('Payments_revenueType') & f.cashTransactionServerId.isNull() & f.referenceNumber.isNull() & f.hotelDayKey.isNull() & f.isPendingBalance.equals(true) & f.linkedDebtUuid.isNull() & f.bookingUuidCache.isNull() & f.discountAmount.isNull() & f.discountStartDate.isNull() & f.isVoided.equals(true) & f.voidedAt.isNull() & f.voidedBy.isNull() & f.voidReason.isNull() & f.isImmutable.equals(true) & f.receivedByUserId.isNull() & f.receivedByName.isNull() & f.receivedSessionUuid.isNull() & f.receivedByCloudId.isNull() & f.deletedByDevice.isNull() & f.deletedByName.isNull(),
-    ).get();
-    await db.managers.payments.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Payments_createdAtIso') & f.updatedAtIso.equals('Payments_updatedAtIso') & f.deletedAtIso.equals('Payments_deletedAtIso') & f.idempotencyKey.equals('Payments_idempotencyKey') & f.serverPaymentId.equals(7) & f.serverBookingId.equals(7) & f.roomNumber.equals('Payments_roomNumber') & f.notes.equals('Payments_notes') & f.cashTransactionServerId.equals(7) & f.referenceNumber.equals('Payments_referenceNumber') & f.hotelDayKey.equals('Payments_hotelDayKey') & f.linkedDebtUuid.equals('Payments_linkedDebtUuid') & f.bookingUuidCache.equals('Payments_bookingUuidCache') & f.discountAmount.equals(7.5) & f.discountStartDate.equals('Payments_discountStartDate') & f.voidedAt.equals(7) & f.voidedBy.equals('Payments_voidedBy') & f.voidReason.equals('Payments_voidReason') & f.receivedByUserId.equals(7) & f.receivedByName.equals('Payments_receivedByName') & f.receivedSessionUuid.equals('Payments_receivedSessionUuid') & f.receivedByCloudId.equals('Payments_receivedByCloudId') & f.deletedByDevice.equals('Payments_deletedByDevice') & f.deletedByName.equals('Payments_deletedByName'),
-    ).get();
-    await db.managers.payments.filter((f) =>
-        f.localUuid.equals('Payments_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.payments.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.serverPaymentId.asc() & o.serverBookingId.desc() & o.roomNumber.asc() & o.amount.desc() & o.paymentDate.asc() & o.notes.desc() & o.paymentMethod.asc() & o.revenueType.desc() & o.cashTransactionServerId.asc() & o.referenceNumber.desc() & o.hotelDayKey.asc() & o.isPendingBalance.desc() & o.linkedDebtUuid.asc() & o.bookingUuidCache.desc() & o.discountAmount.asc() & o.discountStartDate.desc() & o.isVoided.asc() & o.voidedAt.desc() & o.voidedBy.asc() & o.voidReason.desc() & o.isImmutable.asc() & o.receivedByUserId.desc() & o.receivedByName.asc() & o.receivedSessionUuid.desc() & o.receivedByCloudId.asc() & o.deletedByDevice.desc() & o.deletedByName.asc(),
-    ).get();
+    await db.managers.payments
+        .filter(
+          (f) =>
+              f.localUuid.equals('Payments_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Payments_origin') &
+              f.vectorClock.equals('Payments_vectorClock') &
+              f.deviceId.equals('Payments_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.serverPaymentId.isNull() &
+              f.serverBookingId.isNull() &
+              f.roomNumber.isNull() &
+              f.amount.equals(7.5) &
+              f.paymentDate.equals('Payments_paymentDate') &
+              f.notes.isNull() &
+              f.paymentMethod.equals('Payments_paymentMethod') &
+              f.revenueType.equals('Payments_revenueType') &
+              f.cashTransactionServerId.isNull() &
+              f.referenceNumber.isNull() &
+              f.hotelDayKey.isNull() &
+              f.isPendingBalance.equals(true) &
+              f.linkedDebtUuid.isNull() &
+              f.bookingUuidCache.isNull() &
+              f.discountAmount.isNull() &
+              f.discountStartDate.isNull() &
+              f.isVoided.equals(true) &
+              f.voidedAt.isNull() &
+              f.voidedBy.isNull() &
+              f.voidReason.isNull() &
+              f.isImmutable.equals(true) &
+              f.receivedByUserId.isNull() &
+              f.receivedByName.isNull() &
+              f.receivedSessionUuid.isNull() &
+              f.receivedByCloudId.isNull() &
+              f.deletedByDevice.isNull() &
+              f.deletedByName.isNull(),
+        )
+        .get();
+    await db.managers.payments
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Payments_createdAtIso') &
+              f.updatedAtIso.equals('Payments_updatedAtIso') &
+              f.deletedAtIso.equals('Payments_deletedAtIso') &
+              f.idempotencyKey.equals('Payments_idempotencyKey') &
+              f.serverPaymentId.equals(7) &
+              f.serverBookingId.equals(7) &
+              f.roomNumber.equals('Payments_roomNumber') &
+              f.notes.equals('Payments_notes') &
+              f.cashTransactionServerId.equals(7) &
+              f.referenceNumber.equals('Payments_referenceNumber') &
+              f.hotelDayKey.equals('Payments_hotelDayKey') &
+              f.linkedDebtUuid.equals('Payments_linkedDebtUuid') &
+              f.bookingUuidCache.equals('Payments_bookingUuidCache') &
+              f.discountAmount.equals(7.5) &
+              f.discountStartDate.equals('Payments_discountStartDate') &
+              f.voidedAt.equals(7) &
+              f.voidedBy.equals('Payments_voidedBy') &
+              f.voidReason.equals('Payments_voidReason') &
+              f.receivedByUserId.equals(7) &
+              f.receivedByName.equals('Payments_receivedByName') &
+              f.receivedSessionUuid.equals('Payments_receivedSessionUuid') &
+              f.receivedByCloudId.equals('Payments_receivedByCloudId') &
+              f.deletedByDevice.equals('Payments_deletedByDevice') &
+              f.deletedByName.equals('Payments_deletedByName'),
+        )
+        .get();
+    await db.managers.payments
+        .filter(
+          (f) =>
+              f.localUuid.equals('Payments_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.payments
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.serverPaymentId.asc() &
+              o.serverBookingId.desc() &
+              o.roomNumber.asc() &
+              o.amount.desc() &
+              o.paymentDate.asc() &
+              o.notes.desc() &
+              o.paymentMethod.asc() &
+              o.revenueType.desc() &
+              o.cashTransactionServerId.asc() &
+              o.referenceNumber.desc() &
+              o.hotelDayKey.asc() &
+              o.isPendingBalance.desc() &
+              o.linkedDebtUuid.asc() &
+              o.bookingUuidCache.desc() &
+              o.discountAmount.asc() &
+              o.discountStartDate.desc() &
+              o.isVoided.asc() &
+              o.voidedAt.desc() &
+              o.voidedBy.asc() &
+              o.voidReason.desc() &
+              o.isImmutable.asc() &
+              o.receivedByUserId.desc() &
+              o.receivedByName.asc() &
+              o.receivedSessionUuid.desc() &
+              o.receivedByCloudId.asc() &
+              o.deletedByDevice.desc() &
+              o.deletedByName.asc(),
+        )
+        .get();
     await db.managers.payments.watch().first;
     await db.managers.payments.watchSingle().first;
-    final withRefs = await db.managers.payments.withReferences((p) => p(
-      bookingLocalId: true,
-      cashTransactionLocalId: true,
-    )).get();
+    final withRefs = await db.managers.payments
+        .withReferences(
+          (p) => p(bookingLocalId: true, cashTransactionLocalId: true),
+        )
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.payments.filter((f) => f.localUuid.not.equals('Payments_localUuid')).get();
-    await db.managers.payments.filter((f) => f.localUuid.isIn(['Payments_localUuid'])).get();
+    await db.managers.payments
+        .filter((f) => f.localUuid.not.equals('Payments_localUuid'))
+        .get();
+    await db.managers.payments
+        .filter((f) => f.localUuid.isIn(['Payments_localUuid']))
+        .get();
     await db.managers.payments.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.payments.filter((f) => f.localUuid.contains('Payments_localUuid')).get();
-    await db.managers.payments.filter((f) => f.localUuid.contains('Payments_localUuid', caseInsensitive: false)).get();
-    await db.managers.payments.filter((f) => f.localUuid.startsWith('Payments_localUuid')).get();
-    await db.managers.payments.filter((f) => f.localUuid.endsWith('Payments_localUuid')).get();
+    await db.managers.payments
+        .filter((f) => f.localUuid.contains('Payments_localUuid'))
+        .get();
+    await db.managers.payments
+        .filter(
+          (f) => f.localUuid.contains(
+            'Payments_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.payments
+        .filter((f) => f.localUuid.startsWith('Payments_localUuid'))
+        .get();
+    await db.managers.payments
+        .filter((f) => f.localUuid.endsWith('Payments_localUuid'))
+        .get();
     await db.managers.payments.filter((f) => f.isPendingBalance.isTrue()).get();
-    await db.managers.payments.filter((f) => f.isPendingBalance.isFalse()).get();
+    await db.managers.payments
+        .filter((f) => f.isPendingBalance.isFalse())
+        .get();
     await db.managers.payments.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.payments.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.payments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.payments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.payments
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.payments
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.payments.filter((f) => f.serverId.isBetween(7, 7)).get();
     await db.managers.payments.filter((f) => f.amount.isBiggerThan(7.5)).get();
     await db.managers.payments.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.payments.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.payments.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.payments.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.payments
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.payments
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.payments
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.payments.limit(1).get();
-    await db.managers.payments.filter((f) => f.localUuid.equals('Payments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.payments.filter((f) => f.localUuid.equals('Payments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.payments
+        .filter((f) => f.localUuid.equals('Payments_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.payments
+        .filter((f) => f.localUuid.equals('Payments_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.payments.withReferences((p) => p()).get();
     await db.managers.payments.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.payments.update((o) => o(
-      localUuid: const d.Value('Payments_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.payments.update(
+      (o) => o(
+        localUuid: const d.Value('Payments_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.payments).write(
-      const PaymentsCompanion(
-          localUuid: d.Value('Payments_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Payments_origin'),
-          vectorClock: d.Value('Payments_vectorClock'),
-          deviceId: d.Value('Payments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          serverPaymentId: d.Value(null),
-          bookingLocalId: d.Value(null),
-          serverBookingId: d.Value(null),
-          roomNumber: d.Value(null),
-          amount: d.Value(7.5),
-          paymentDate: d.Value('Payments_paymentDate'),
-          notes: d.Value(null),
-          paymentMethod: d.Value('Payments_paymentMethod'),
-          revenueType: d.Value('Payments_revenueType'),
-          cashTransactionLocalId: d.Value(null),
-          cashTransactionServerId: d.Value(null),
-          referenceNumber: d.Value(null),
-          hotelDayKey: d.Value(null),
-          isPendingBalance: d.Value(true),
-          linkedDebtUuid: d.Value(null),
-          bookingUuidCache: d.Value(null),
-          discountAmount: d.Value(null),
-          discountStartDate: d.Value(null),
-          isVoided: d.Value(true),
-          voidedAt: d.Value(null),
-          voidedBy: d.Value(null),
-          voidReason: d.Value(null),
-          isImmutable: d.Value(true),
-          receivedByUserId: d.Value(null),
-          receivedByName: d.Value(null),
-          receivedSessionUuid: d.Value(null),
-          receivedByCloudId: d.Value(null),
-          deletedByDevice: d.Value(null),
-          deletedByName: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.payments)
+        .write(
+          const PaymentsCompanion(
+            localUuid: d.Value('Payments_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Payments_origin'),
+            vectorClock: d.Value('Payments_vectorClock'),
+            deviceId: d.Value('Payments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            serverPaymentId: d.Value(null),
+            bookingLocalId: d.Value(null),
+            serverBookingId: d.Value(null),
+            roomNumber: d.Value(null),
+            amount: d.Value(7.5),
+            paymentDate: d.Value('Payments_paymentDate'),
+            notes: d.Value(null),
+            paymentMethod: d.Value('Payments_paymentMethod'),
+            revenueType: d.Value('Payments_revenueType'),
+            cashTransactionLocalId: d.Value(null),
+            cashTransactionServerId: d.Value(null),
+            referenceNumber: d.Value(null),
+            hotelDayKey: d.Value(null),
+            isPendingBalance: d.Value(true),
+            linkedDebtUuid: d.Value(null),
+            bookingUuidCache: d.Value(null),
+            discountAmount: d.Value(null),
+            discountStartDate: d.Value(null),
+            isVoided: d.Value(true),
+            voidedAt: d.Value(null),
+            voidedBy: d.Value(null),
+            voidReason: d.Value(null),
+            isImmutable: d.Value(true),
+            receivedByUserId: d.Value(null),
+            receivedByName: d.Value(null),
+            receivedSessionUuid: d.Value(null),
+            receivedByCloudId: d.Value(null),
+            deletedByDevice: d.Value(null),
+            deletedByName: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.payments).write(
-      const PaymentsCompanion(
-          localUuid: d.Value('Payments_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Payments_createdAtIso'),
-          updatedAtIso: d.Value('Payments_updatedAtIso'),
-          deletedAtIso: d.Value('Payments_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Payments_origin'),
-          vectorClock: d.Value('Payments_vectorClock'),
-          deviceId: d.Value('Payments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Payments_idempotencyKey'),
-          id: d.Value(7),
-          serverPaymentId: d.Value(7),
-          bookingLocalId: d.Value(7),
-          serverBookingId: d.Value(7),
-          roomNumber: d.Value('Payments_roomNumber'),
-          amount: d.Value(7.5),
-          paymentDate: d.Value('Payments_paymentDate'),
-          notes: d.Value('Payments_notes'),
-          paymentMethod: d.Value('Payments_paymentMethod'),
-          revenueType: d.Value('Payments_revenueType'),
-          cashTransactionLocalId: d.Value(7),
-          cashTransactionServerId: d.Value(7),
-          referenceNumber: d.Value('Payments_referenceNumber'),
-          hotelDayKey: d.Value('Payments_hotelDayKey'),
-          isPendingBalance: d.Value(true),
-          linkedDebtUuid: d.Value('Payments_linkedDebtUuid'),
-          bookingUuidCache: d.Value('Payments_bookingUuidCache'),
-          discountAmount: d.Value(7.5),
-          discountStartDate: d.Value('Payments_discountStartDate'),
-          isVoided: d.Value(true),
-          voidedAt: d.Value(7),
-          voidedBy: d.Value('Payments_voidedBy'),
-          voidReason: d.Value('Payments_voidReason'),
-          isImmutable: d.Value(true),
-          receivedByUserId: d.Value(7),
-          receivedByName: d.Value('Payments_receivedByName'),
-          receivedSessionUuid: d.Value('Payments_receivedSessionUuid'),
-          receivedByCloudId: d.Value('Payments_receivedByCloudId'),
-          deletedByDevice: d.Value('Payments_deletedByDevice'),
-          deletedByName: d.Value('Payments_deletedByName'),
-        ),
-    );
+    await db
+        .update(db.payments)
+        .write(
+          const PaymentsCompanion(
+            localUuid: d.Value('Payments_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Payments_createdAtIso'),
+            updatedAtIso: d.Value('Payments_updatedAtIso'),
+            deletedAtIso: d.Value('Payments_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Payments_origin'),
+            vectorClock: d.Value('Payments_vectorClock'),
+            deviceId: d.Value('Payments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Payments_idempotencyKey'),
+            id: d.Value(7),
+            serverPaymentId: d.Value(7),
+            bookingLocalId: d.Value(7),
+            serverBookingId: d.Value(7),
+            roomNumber: d.Value('Payments_roomNumber'),
+            amount: d.Value(7.5),
+            paymentDate: d.Value('Payments_paymentDate'),
+            notes: d.Value('Payments_notes'),
+            paymentMethod: d.Value('Payments_paymentMethod'),
+            revenueType: d.Value('Payments_revenueType'),
+            cashTransactionLocalId: d.Value(7),
+            cashTransactionServerId: d.Value(7),
+            referenceNumber: d.Value('Payments_referenceNumber'),
+            hotelDayKey: d.Value('Payments_hotelDayKey'),
+            isPendingBalance: d.Value(true),
+            linkedDebtUuid: d.Value('Payments_linkedDebtUuid'),
+            bookingUuidCache: d.Value('Payments_bookingUuidCache'),
+            discountAmount: d.Value(7.5),
+            discountStartDate: d.Value('Payments_discountStartDate'),
+            isVoided: d.Value(true),
+            voidedAt: d.Value(7),
+            voidedBy: d.Value('Payments_voidedBy'),
+            voidReason: d.Value('Payments_voidReason'),
+            isImmutable: d.Value(true),
+            receivedByUserId: d.Value(7),
+            receivedByName: d.Value('Payments_receivedByName'),
+            receivedSessionUuid: d.Value('Payments_receivedSessionUuid'),
+            receivedByCloudId: d.Value('Payments_receivedByCloudId'),
+            deletedByDevice: d.Value('Payments_deletedByDevice'),
+            deletedByName: d.Value('Payments_deletedByName'),
+          ),
+        );
 
     final updated = await db.select(db.payments).get();
     expect(updated, hasLength(1));
@@ -2470,54 +3424,56 @@ void sweepDebts() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.debts).insert(
-      DebtsCompanion.insert(
-          localUuid: 'Debts_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          guestName: 'Debts_guestName',
-          checkinDate: 'Debts_checkinDate',
-          checkoutDate: 'Debts_checkoutDate',
-          totalAmount: 7.5,
-          paidAmount: 7.5,
-          remainingAmount: 7.5,
-          paymentDate: 'Debts_paymentDate',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Debts_createdAtIso'),
-          updatedAtIso: const d.Value('Debts_updatedAtIso'),
-          deletedAtIso: const d.Value('Debts_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Debts_origin'),
-          vectorClock: const d.Value('Debts_vectorClock'),
-          deviceId: const d.Value('Debts_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Debts_idempotencyKey'),
-          bookingLocalId: const d.Value(7),
-          dateRecorded: const d.Value('Debts_dateRecorded'),
-          debtReason: const d.Value('Debts_debtReason'),
-          isSettled: const d.Value(7),
-          pledge: const d.Value('Debts_pledge'),
-          pledgeType: const d.Value('Debts_pledgeType'),
-          note: const d.Value('Debts_note'),
-          debtUuid: const d.Value('Debts_debtUuid'),
-          hotelDayOpened: const d.Value('Debts_hotelDayOpened'),
-          hotelDayClosed: const d.Value('Debts_hotelDayClosed'),
-          isFromAutoFix: const d.Value(true),
-          settlementConfirmed: const d.Value(true),
-          guestPhone: const d.Value('Debts_guestPhone'),
-          description: const d.Value('Debts_description'),
-          status: const d.Value('Debts_status'),
-          dueDate: const d.Value('Debts_dueDate'),
-          bookingUuidCache: const d.Value('Debts_bookingUuidCache'),
-          debtorName: const d.Value('Debts_debtorName'),
-          amount: const d.Value(7.5),
-          date: const d.Value('Debts_date'),
-        ),
-      );
+    await db
+        .into(db.debts)
+        .insert(
+          DebtsCompanion.insert(
+            localUuid: 'Debts_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            guestName: 'Debts_guestName',
+            checkinDate: 'Debts_checkinDate',
+            checkoutDate: 'Debts_checkoutDate',
+            totalAmount: 7.5,
+            paidAmount: 7.5,
+            remainingAmount: 7.5,
+            paymentDate: 'Debts_paymentDate',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Debts_createdAtIso'),
+            updatedAtIso: const d.Value('Debts_updatedAtIso'),
+            deletedAtIso: const d.Value('Debts_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Debts_origin'),
+            vectorClock: const d.Value('Debts_vectorClock'),
+            deviceId: const d.Value('Debts_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Debts_idempotencyKey'),
+            bookingLocalId: const d.Value(7),
+            dateRecorded: const d.Value('Debts_dateRecorded'),
+            debtReason: const d.Value('Debts_debtReason'),
+            isSettled: const d.Value(7),
+            pledge: const d.Value('Debts_pledge'),
+            pledgeType: const d.Value('Debts_pledgeType'),
+            note: const d.Value('Debts_note'),
+            debtUuid: const d.Value('Debts_debtUuid'),
+            hotelDayOpened: const d.Value('Debts_hotelDayOpened'),
+            hotelDayClosed: const d.Value('Debts_hotelDayClosed'),
+            isFromAutoFix: const d.Value(true),
+            settlementConfirmed: const d.Value(true),
+            guestPhone: const d.Value('Debts_guestPhone'),
+            description: const d.Value('Debts_description'),
+            status: const d.Value('Debts_status'),
+            dueDate: const d.Value('Debts_dueDate'),
+            bookingUuidCache: const d.Value('Debts_bookingUuidCache'),
+            debtorName: const d.Value('Debts_debtorName'),
+            amount: const d.Value(7.5),
+            date: const d.Value('Debts_date'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.debts).get();
@@ -2708,157 +3664,315 @@ void sweepDebts() {
     expect(await db.managers.debts.count(), 1);
     expect(await db.managers.debts.exists(), isTrue);
     await db.managers.debts.getSingle();
-    await db.managers.debts.filter((f) =>
-        f.localUuid.equals('Debts_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Debts_origin') & f.vectorClock.equals('Debts_vectorClock') & f.deviceId.equals('Debts_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.guestName.equals('Debts_guestName') & f.checkinDate.equals('Debts_checkinDate') & f.checkoutDate.equals('Debts_checkoutDate') & f.dateRecorded.equals('Debts_dateRecorded') & f.debtReason.equals('Debts_debtReason') & f.totalAmount.equals(7.5) & f.paidAmount.equals(7.5) & f.remainingAmount.equals(7.5) & f.paymentDate.equals('Debts_paymentDate') & f.isSettled.equals(7) & f.pledge.isNull() & f.pledgeType.isNull() & f.note.isNull() & f.debtUuid.isNull() & f.hotelDayOpened.isNull() & f.hotelDayClosed.isNull() & f.isFromAutoFix.equals(true) & f.settlementConfirmed.equals(true) & f.guestPhone.isNull() & f.description.isNull() & f.status.isNull() & f.dueDate.isNull() & f.bookingUuidCache.isNull() & f.debtorName.isNull() & f.amount.isNull() & f.date.isNull(),
-    ).get();
-    await db.managers.debts.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Debts_createdAtIso') & f.updatedAtIso.equals('Debts_updatedAtIso') & f.deletedAtIso.equals('Debts_deletedAtIso') & f.idempotencyKey.equals('Debts_idempotencyKey') & f.pledge.equals('Debts_pledge') & f.pledgeType.equals('Debts_pledgeType') & f.note.equals('Debts_note') & f.debtUuid.equals('Debts_debtUuid') & f.hotelDayOpened.equals('Debts_hotelDayOpened') & f.hotelDayClosed.equals('Debts_hotelDayClosed') & f.guestPhone.equals('Debts_guestPhone') & f.description.equals('Debts_description') & f.status.equals('Debts_status') & f.dueDate.equals('Debts_dueDate') & f.bookingUuidCache.equals('Debts_bookingUuidCache') & f.debtorName.equals('Debts_debtorName') & f.amount.equals(7.5) & f.date.equals('Debts_date'),
-    ).get();
-    await db.managers.debts.filter((f) =>
-        f.localUuid.equals('Debts_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.debts.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.guestName.asc() & o.checkinDate.desc() & o.checkoutDate.asc() & o.dateRecorded.desc() & o.debtReason.asc() & o.totalAmount.desc() & o.paidAmount.asc() & o.remainingAmount.desc() & o.paymentDate.asc() & o.isSettled.desc() & o.pledge.asc() & o.pledgeType.desc() & o.note.asc() & o.debtUuid.desc() & o.hotelDayOpened.asc() & o.hotelDayClosed.desc() & o.isFromAutoFix.asc() & o.settlementConfirmed.desc() & o.guestPhone.asc() & o.description.desc() & o.status.asc() & o.dueDate.desc() & o.bookingUuidCache.asc() & o.debtorName.desc() & o.amount.asc() & o.date.desc(),
-    ).get();
+    await db.managers.debts
+        .filter(
+          (f) =>
+              f.localUuid.equals('Debts_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Debts_origin') &
+              f.vectorClock.equals('Debts_vectorClock') &
+              f.deviceId.equals('Debts_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.guestName.equals('Debts_guestName') &
+              f.checkinDate.equals('Debts_checkinDate') &
+              f.checkoutDate.equals('Debts_checkoutDate') &
+              f.dateRecorded.equals('Debts_dateRecorded') &
+              f.debtReason.equals('Debts_debtReason') &
+              f.totalAmount.equals(7.5) &
+              f.paidAmount.equals(7.5) &
+              f.remainingAmount.equals(7.5) &
+              f.paymentDate.equals('Debts_paymentDate') &
+              f.isSettled.equals(7) &
+              f.pledge.isNull() &
+              f.pledgeType.isNull() &
+              f.note.isNull() &
+              f.debtUuid.isNull() &
+              f.hotelDayOpened.isNull() &
+              f.hotelDayClosed.isNull() &
+              f.isFromAutoFix.equals(true) &
+              f.settlementConfirmed.equals(true) &
+              f.guestPhone.isNull() &
+              f.description.isNull() &
+              f.status.isNull() &
+              f.dueDate.isNull() &
+              f.bookingUuidCache.isNull() &
+              f.debtorName.isNull() &
+              f.amount.isNull() &
+              f.date.isNull(),
+        )
+        .get();
+    await db.managers.debts
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Debts_createdAtIso') &
+              f.updatedAtIso.equals('Debts_updatedAtIso') &
+              f.deletedAtIso.equals('Debts_deletedAtIso') &
+              f.idempotencyKey.equals('Debts_idempotencyKey') &
+              f.pledge.equals('Debts_pledge') &
+              f.pledgeType.equals('Debts_pledgeType') &
+              f.note.equals('Debts_note') &
+              f.debtUuid.equals('Debts_debtUuid') &
+              f.hotelDayOpened.equals('Debts_hotelDayOpened') &
+              f.hotelDayClosed.equals('Debts_hotelDayClosed') &
+              f.guestPhone.equals('Debts_guestPhone') &
+              f.description.equals('Debts_description') &
+              f.status.equals('Debts_status') &
+              f.dueDate.equals('Debts_dueDate') &
+              f.bookingUuidCache.equals('Debts_bookingUuidCache') &
+              f.debtorName.equals('Debts_debtorName') &
+              f.amount.equals(7.5) &
+              f.date.equals('Debts_date'),
+        )
+        .get();
+    await db.managers.debts
+        .filter(
+          (f) => f.localUuid.equals('Debts_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.debts
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.guestName.asc() &
+              o.checkinDate.desc() &
+              o.checkoutDate.asc() &
+              o.dateRecorded.desc() &
+              o.debtReason.asc() &
+              o.totalAmount.desc() &
+              o.paidAmount.asc() &
+              o.remainingAmount.desc() &
+              o.paymentDate.asc() &
+              o.isSettled.desc() &
+              o.pledge.asc() &
+              o.pledgeType.desc() &
+              o.note.asc() &
+              o.debtUuid.desc() &
+              o.hotelDayOpened.asc() &
+              o.hotelDayClosed.desc() &
+              o.isFromAutoFix.asc() &
+              o.settlementConfirmed.desc() &
+              o.guestPhone.asc() &
+              o.description.desc() &
+              o.status.asc() &
+              o.dueDate.desc() &
+              o.bookingUuidCache.asc() &
+              o.debtorName.desc() &
+              o.amount.asc() &
+              o.date.desc(),
+        )
+        .get();
     await db.managers.debts.watch().first;
     await db.managers.debts.watchSingle().first;
-    final withRefs = await db.managers.debts.withReferences((p) => p(
-      bookingLocalId: true,
-    )).get();
+    final withRefs = await db.managers.debts
+        .withReferences((p) => p(bookingLocalId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.debts.filter((f) => f.localUuid.not.equals('Debts_localUuid')).get();
-    await db.managers.debts.filter((f) => f.localUuid.isIn(['Debts_localUuid'])).get();
+    await db.managers.debts
+        .filter((f) => f.localUuid.not.equals('Debts_localUuid'))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.localUuid.isIn(['Debts_localUuid']))
+        .get();
     await db.managers.debts.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.debts.filter((f) => f.localUuid.contains('Debts_localUuid')).get();
-    await db.managers.debts.filter((f) => f.localUuid.contains('Debts_localUuid', caseInsensitive: false)).get();
-    await db.managers.debts.filter((f) => f.localUuid.startsWith('Debts_localUuid')).get();
-    await db.managers.debts.filter((f) => f.localUuid.endsWith('Debts_localUuid')).get();
+    await db.managers.debts
+        .filter((f) => f.localUuid.contains('Debts_localUuid'))
+        .get();
+    await db.managers.debts
+        .filter(
+          (f) =>
+              f.localUuid.contains('Debts_localUuid', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.debts
+        .filter((f) => f.localUuid.startsWith('Debts_localUuid'))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.localUuid.endsWith('Debts_localUuid'))
+        .get();
     await db.managers.debts.filter((f) => f.isFromAutoFix.isTrue()).get();
     await db.managers.debts.filter((f) => f.isFromAutoFix.isFalse()).get();
     await db.managers.debts.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.debts.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.debts.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.debts.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.debts
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.debts.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.debts.filter((f) => f.totalAmount.isBiggerThan(7.5)).get();
-    await db.managers.debts.filter((f) => f.totalAmount.isSmallerThan(7.5)).get();
-    await db.managers.debts.filter((f) => f.totalAmount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.debts.filter((f) => f.totalAmount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.debts.filter((f) => f.totalAmount.isBetween(7.5, 7.5)).get();
+    await db.managers.debts
+        .filter((f) => f.totalAmount.isBiggerThan(7.5))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.totalAmount.isSmallerThan(7.5))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.totalAmount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.totalAmount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.debts
+        .filter((f) => f.totalAmount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.debts.limit(1).get();
-    await db.managers.debts.filter((f) => f.localUuid.equals('Debts_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.debts.filter((f) => f.localUuid.equals('Debts_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.debts
+        .filter((f) => f.localUuid.equals('Debts_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.debts
+        .filter((f) => f.localUuid.equals('Debts_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.debts.withReferences((p) => p()).get();
     await db.managers.debts.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.debts.update((o) => o(
-      localUuid: const d.Value('Debts_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.debts.update(
+      (o) => o(
+        localUuid: const d.Value('Debts_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.debts).write(
-      const DebtsCompanion(
-          localUuid: d.Value('Debts_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Debts_origin'),
-          vectorClock: d.Value('Debts_vectorClock'),
-          deviceId: d.Value('Debts_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          bookingLocalId: d.Value(null),
-          guestName: d.Value('Debts_guestName'),
-          checkinDate: d.Value('Debts_checkinDate'),
-          checkoutDate: d.Value('Debts_checkoutDate'),
-          dateRecorded: d.Value('Debts_dateRecorded'),
-          debtReason: d.Value('Debts_debtReason'),
-          totalAmount: d.Value(7.5),
-          paidAmount: d.Value(7.5),
-          remainingAmount: d.Value(7.5),
-          paymentDate: d.Value('Debts_paymentDate'),
-          isSettled: d.Value(7),
-          pledge: d.Value(null),
-          pledgeType: d.Value(null),
-          note: d.Value(null),
-          debtUuid: d.Value(null),
-          hotelDayOpened: d.Value(null),
-          hotelDayClosed: d.Value(null),
-          isFromAutoFix: d.Value(true),
-          settlementConfirmed: d.Value(true),
-          guestPhone: d.Value(null),
-          description: d.Value(null),
-          status: d.Value(null),
-          dueDate: d.Value(null),
-          bookingUuidCache: d.Value(null),
-          debtorName: d.Value(null),
-          amount: d.Value(null),
-          date: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.debts)
+        .write(
+          const DebtsCompanion(
+            localUuid: d.Value('Debts_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Debts_origin'),
+            vectorClock: d.Value('Debts_vectorClock'),
+            deviceId: d.Value('Debts_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            bookingLocalId: d.Value(null),
+            guestName: d.Value('Debts_guestName'),
+            checkinDate: d.Value('Debts_checkinDate'),
+            checkoutDate: d.Value('Debts_checkoutDate'),
+            dateRecorded: d.Value('Debts_dateRecorded'),
+            debtReason: d.Value('Debts_debtReason'),
+            totalAmount: d.Value(7.5),
+            paidAmount: d.Value(7.5),
+            remainingAmount: d.Value(7.5),
+            paymentDate: d.Value('Debts_paymentDate'),
+            isSettled: d.Value(7),
+            pledge: d.Value(null),
+            pledgeType: d.Value(null),
+            note: d.Value(null),
+            debtUuid: d.Value(null),
+            hotelDayOpened: d.Value(null),
+            hotelDayClosed: d.Value(null),
+            isFromAutoFix: d.Value(true),
+            settlementConfirmed: d.Value(true),
+            guestPhone: d.Value(null),
+            description: d.Value(null),
+            status: d.Value(null),
+            dueDate: d.Value(null),
+            bookingUuidCache: d.Value(null),
+            debtorName: d.Value(null),
+            amount: d.Value(null),
+            date: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.debts).write(
-      const DebtsCompanion(
-          localUuid: d.Value('Debts_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Debts_createdAtIso'),
-          updatedAtIso: d.Value('Debts_updatedAtIso'),
-          deletedAtIso: d.Value('Debts_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Debts_origin'),
-          vectorClock: d.Value('Debts_vectorClock'),
-          deviceId: d.Value('Debts_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Debts_idempotencyKey'),
-          id: d.Value(7),
-          bookingLocalId: d.Value(7),
-          guestName: d.Value('Debts_guestName'),
-          checkinDate: d.Value('Debts_checkinDate'),
-          checkoutDate: d.Value('Debts_checkoutDate'),
-          dateRecorded: d.Value('Debts_dateRecorded'),
-          debtReason: d.Value('Debts_debtReason'),
-          totalAmount: d.Value(7.5),
-          paidAmount: d.Value(7.5),
-          remainingAmount: d.Value(7.5),
-          paymentDate: d.Value('Debts_paymentDate'),
-          isSettled: d.Value(7),
-          pledge: d.Value('Debts_pledge'),
-          pledgeType: d.Value('Debts_pledgeType'),
-          note: d.Value('Debts_note'),
-          debtUuid: d.Value('Debts_debtUuid'),
-          hotelDayOpened: d.Value('Debts_hotelDayOpened'),
-          hotelDayClosed: d.Value('Debts_hotelDayClosed'),
-          isFromAutoFix: d.Value(true),
-          settlementConfirmed: d.Value(true),
-          guestPhone: d.Value('Debts_guestPhone'),
-          description: d.Value('Debts_description'),
-          status: d.Value('Debts_status'),
-          dueDate: d.Value('Debts_dueDate'),
-          bookingUuidCache: d.Value('Debts_bookingUuidCache'),
-          debtorName: d.Value('Debts_debtorName'),
-          amount: d.Value(7.5),
-          date: d.Value('Debts_date'),
-        ),
-    );
+    await db
+        .update(db.debts)
+        .write(
+          const DebtsCompanion(
+            localUuid: d.Value('Debts_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Debts_createdAtIso'),
+            updatedAtIso: d.Value('Debts_updatedAtIso'),
+            deletedAtIso: d.Value('Debts_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Debts_origin'),
+            vectorClock: d.Value('Debts_vectorClock'),
+            deviceId: d.Value('Debts_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Debts_idempotencyKey'),
+            id: d.Value(7),
+            bookingLocalId: d.Value(7),
+            guestName: d.Value('Debts_guestName'),
+            checkinDate: d.Value('Debts_checkinDate'),
+            checkoutDate: d.Value('Debts_checkoutDate'),
+            dateRecorded: d.Value('Debts_dateRecorded'),
+            debtReason: d.Value('Debts_debtReason'),
+            totalAmount: d.Value(7.5),
+            paidAmount: d.Value(7.5),
+            remainingAmount: d.Value(7.5),
+            paymentDate: d.Value('Debts_paymentDate'),
+            isSettled: d.Value(7),
+            pledge: d.Value('Debts_pledge'),
+            pledgeType: d.Value('Debts_pledgeType'),
+            note: d.Value('Debts_note'),
+            debtUuid: d.Value('Debts_debtUuid'),
+            hotelDayOpened: d.Value('Debts_hotelDayOpened'),
+            hotelDayClosed: d.Value('Debts_hotelDayClosed'),
+            isFromAutoFix: d.Value(true),
+            settlementConfirmed: d.Value(true),
+            guestPhone: d.Value('Debts_guestPhone'),
+            description: d.Value('Debts_description'),
+            status: d.Value('Debts_status'),
+            dueDate: d.Value('Debts_dueDate'),
+            bookingUuidCache: d.Value('Debts_bookingUuidCache'),
+            debtorName: d.Value('Debts_debtorName'),
+            amount: d.Value(7.5),
+            date: d.Value('Debts_date'),
+          ),
+        );
 
     final updated = await db.select(db.debts).get();
     expect(updated, hasLength(1));
@@ -2887,34 +4001,36 @@ void sweepShiftNotes() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.shiftNotes).insert(
-      ShiftNotesCompanion.insert(
-          localUuid: 'ShiftNotes_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          title: 'ShiftNotes_title',
-          content: 'ShiftNotes_content',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('ShiftNotes_createdAtIso'),
-          updatedAtIso: const d.Value('ShiftNotes_updatedAtIso'),
-          deletedAtIso: const d.Value('ShiftNotes_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('ShiftNotes_origin'),
-          vectorClock: const d.Value('ShiftNotes_vectorClock'),
-          deviceId: const d.Value('ShiftNotes_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('ShiftNotes_idempotencyKey'),
-          priority: const d.Value('ShiftNotes_priority'),
-          shiftType: const d.Value('ShiftNotes_shiftType'),
-          isRead: const d.Value(7),
-          expiresAt: const d.Value('ShiftNotes_expiresAt'),
-          createdBy: const d.Value('ShiftNotes_createdBy'),
-        ),
-      );
+    await db
+        .into(db.shiftNotes)
+        .insert(
+          ShiftNotesCompanion.insert(
+            localUuid: 'ShiftNotes_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            title: 'ShiftNotes_title',
+            content: 'ShiftNotes_content',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('ShiftNotes_createdAtIso'),
+            updatedAtIso: const d.Value('ShiftNotes_updatedAtIso'),
+            deletedAtIso: const d.Value('ShiftNotes_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('ShiftNotes_origin'),
+            vectorClock: const d.Value('ShiftNotes_vectorClock'),
+            deviceId: const d.Value('ShiftNotes_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('ShiftNotes_idempotencyKey'),
+            priority: const d.Value('ShiftNotes_priority'),
+            shiftType: const d.Value('ShiftNotes_shiftType'),
+            isRead: const d.Value(7),
+            expiresAt: const d.Value('ShiftNotes_expiresAt'),
+            createdBy: const d.Value('ShiftNotes_createdBy'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.shiftNotes).get();
@@ -3045,109 +4161,216 @@ void sweepShiftNotes() {
     expect(await db.managers.shiftNotes.count(), 1);
     expect(await db.managers.shiftNotes.exists(), isTrue);
     await db.managers.shiftNotes.getSingle();
-    await db.managers.shiftNotes.filter((f) =>
-        f.localUuid.equals('ShiftNotes_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('ShiftNotes_origin') & f.vectorClock.equals('ShiftNotes_vectorClock') & f.deviceId.equals('ShiftNotes_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.title.equals('ShiftNotes_title') & f.content.equals('ShiftNotes_content') & f.priority.equals('ShiftNotes_priority') & f.shiftType.equals('ShiftNotes_shiftType') & f.isRead.equals(7) & f.expiresAt.isNull() & f.createdBy.equals('ShiftNotes_createdBy'),
-    ).get();
-    await db.managers.shiftNotes.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('ShiftNotes_createdAtIso') & f.updatedAtIso.equals('ShiftNotes_updatedAtIso') & f.deletedAtIso.equals('ShiftNotes_deletedAtIso') & f.idempotencyKey.equals('ShiftNotes_idempotencyKey') & f.expiresAt.equals('ShiftNotes_expiresAt'),
-    ).get();
-    await db.managers.shiftNotes.filter((f) =>
-        f.localUuid.equals('ShiftNotes_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.shiftNotes.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.title.asc() & o.content.desc() & o.priority.asc() & o.shiftType.desc() & o.isRead.asc() & o.expiresAt.desc() & o.createdBy.asc(),
-    ).get();
+    await db.managers.shiftNotes
+        .filter(
+          (f) =>
+              f.localUuid.equals('ShiftNotes_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('ShiftNotes_origin') &
+              f.vectorClock.equals('ShiftNotes_vectorClock') &
+              f.deviceId.equals('ShiftNotes_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.title.equals('ShiftNotes_title') &
+              f.content.equals('ShiftNotes_content') &
+              f.priority.equals('ShiftNotes_priority') &
+              f.shiftType.equals('ShiftNotes_shiftType') &
+              f.isRead.equals(7) &
+              f.expiresAt.isNull() &
+              f.createdBy.equals('ShiftNotes_createdBy'),
+        )
+        .get();
+    await db.managers.shiftNotes
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('ShiftNotes_createdAtIso') &
+              f.updatedAtIso.equals('ShiftNotes_updatedAtIso') &
+              f.deletedAtIso.equals('ShiftNotes_deletedAtIso') &
+              f.idempotencyKey.equals('ShiftNotes_idempotencyKey') &
+              f.expiresAt.equals('ShiftNotes_expiresAt'),
+        )
+        .get();
+    await db.managers.shiftNotes
+        .filter(
+          (f) =>
+              f.localUuid.equals('ShiftNotes_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.shiftNotes
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.title.asc() &
+              o.content.desc() &
+              o.priority.asc() &
+              o.shiftType.desc() &
+              o.isRead.asc() &
+              o.expiresAt.desc() &
+              o.createdBy.asc(),
+        )
+        .get();
     await db.managers.shiftNotes.watch().first;
     await db.managers.shiftNotes.watchSingle().first;
-    final withRefs = await db.managers.shiftNotes.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.shiftNotes
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.shiftNotes.filter((f) => f.localUuid.not.equals('ShiftNotes_localUuid')).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.isIn(['ShiftNotes_localUuid'])).get();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.not.equals('ShiftNotes_localUuid'))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.isIn(['ShiftNotes_localUuid']))
+        .get();
     await db.managers.shiftNotes.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.contains('ShiftNotes_localUuid')).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.contains('ShiftNotes_localUuid', caseInsensitive: false)).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.startsWith('ShiftNotes_localUuid')).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.endsWith('ShiftNotes_localUuid')).get();
-    await db.managers.shiftNotes.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.shiftNotes.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.shiftNotes.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.shiftNotes.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.shiftNotes.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.contains('ShiftNotes_localUuid'))
+        .get();
+    await db.managers.shiftNotes
+        .filter(
+          (f) => f.localUuid.contains(
+            'ShiftNotes_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.startsWith('ShiftNotes_localUuid'))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.endsWith('ShiftNotes_localUuid'))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.shiftNotes
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.shiftNotes.limit(1).get();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.equals('ShiftNotes_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.shiftNotes.filter((f) => f.localUuid.equals('ShiftNotes_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.equals('ShiftNotes_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.shiftNotes
+        .filter((f) => f.localUuid.equals('ShiftNotes_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.shiftNotes.withReferences((p) => p()).get();
     await db.managers.shiftNotes.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.shiftNotes.update((o) => o(
-      localUuid: const d.Value('ShiftNotes_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.shiftNotes.update(
+      (o) => o(
+        localUuid: const d.Value('ShiftNotes_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.shiftNotes).write(
-      const ShiftNotesCompanion(
-          localUuid: d.Value('ShiftNotes_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('ShiftNotes_origin'),
-          vectorClock: d.Value('ShiftNotes_vectorClock'),
-          deviceId: d.Value('ShiftNotes_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          title: d.Value('ShiftNotes_title'),
-          content: d.Value('ShiftNotes_content'),
-          priority: d.Value('ShiftNotes_priority'),
-          shiftType: d.Value('ShiftNotes_shiftType'),
-          isRead: d.Value(7),
-          expiresAt: d.Value(null),
-          createdBy: d.Value('ShiftNotes_createdBy'),
-        ),
-    );
+    await db
+        .update(db.shiftNotes)
+        .write(
+          const ShiftNotesCompanion(
+            localUuid: d.Value('ShiftNotes_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('ShiftNotes_origin'),
+            vectorClock: d.Value('ShiftNotes_vectorClock'),
+            deviceId: d.Value('ShiftNotes_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            title: d.Value('ShiftNotes_title'),
+            content: d.Value('ShiftNotes_content'),
+            priority: d.Value('ShiftNotes_priority'),
+            shiftType: d.Value('ShiftNotes_shiftType'),
+            isRead: d.Value(7),
+            expiresAt: d.Value(null),
+            createdBy: d.Value('ShiftNotes_createdBy'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.shiftNotes).write(
-      const ShiftNotesCompanion(
-          localUuid: d.Value('ShiftNotes_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('ShiftNotes_createdAtIso'),
-          updatedAtIso: d.Value('ShiftNotes_updatedAtIso'),
-          deletedAtIso: d.Value('ShiftNotes_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('ShiftNotes_origin'),
-          vectorClock: d.Value('ShiftNotes_vectorClock'),
-          deviceId: d.Value('ShiftNotes_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('ShiftNotes_idempotencyKey'),
-          id: d.Value(7),
-          title: d.Value('ShiftNotes_title'),
-          content: d.Value('ShiftNotes_content'),
-          priority: d.Value('ShiftNotes_priority'),
-          shiftType: d.Value('ShiftNotes_shiftType'),
-          isRead: d.Value(7),
-          expiresAt: d.Value('ShiftNotes_expiresAt'),
-          createdBy: d.Value('ShiftNotes_createdBy'),
-        ),
-    );
+    await db
+        .update(db.shiftNotes)
+        .write(
+          const ShiftNotesCompanion(
+            localUuid: d.Value('ShiftNotes_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('ShiftNotes_createdAtIso'),
+            updatedAtIso: d.Value('ShiftNotes_updatedAtIso'),
+            deletedAtIso: d.Value('ShiftNotes_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('ShiftNotes_origin'),
+            vectorClock: d.Value('ShiftNotes_vectorClock'),
+            deviceId: d.Value('ShiftNotes_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('ShiftNotes_idempotencyKey'),
+            id: d.Value(7),
+            title: d.Value('ShiftNotes_title'),
+            content: d.Value('ShiftNotes_content'),
+            priority: d.Value('ShiftNotes_priority'),
+            shiftType: d.Value('ShiftNotes_shiftType'),
+            isRead: d.Value(7),
+            expiresAt: d.Value('ShiftNotes_expiresAt'),
+            createdBy: d.Value('ShiftNotes_createdBy'),
+          ),
+        );
 
     final updated = await db.select(db.shiftNotes).get();
     expect(updated, hasLength(1));
@@ -3176,35 +4399,37 @@ void sweepBlacklist() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.blacklistEntries).insert(
-      BlacklistEntriesCompanion.insert(
-          localUuid: 'Blacklist_localUuid',
-          updatedAt: 7,
-          lastModified: 7,
-          name: 'Blacklist_name',
-          createdAt: 7,
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('Blacklist_createdAtIso'),
-          updatedAtIso: const d.Value('Blacklist_updatedAtIso'),
-          deletedAtIso: const d.Value('Blacklist_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('Blacklist_origin'),
-          vectorClock: const d.Value('Blacklist_vectorClock'),
-          deviceId: const d.Value('Blacklist_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('Blacklist_idempotencyKey'),
-          nationality: const d.Value('Blacklist_nationality'),
-          nationalId: const d.Value('Blacklist_nationalId'),
-          phone: const d.Value('Blacklist_phone'),
-          reason: const d.Value('Blacklist_reason'),
-          notes: const d.Value('Blacklist_notes'),
-          reportedBy: const d.Value('Blacklist_reportedBy'),
-          active: const d.Value(true),
-        ),
-      );
+    await db
+        .into(db.blacklistEntries)
+        .insert(
+          BlacklistEntriesCompanion.insert(
+            localUuid: 'Blacklist_localUuid',
+            updatedAt: 7,
+            lastModified: 7,
+            name: 'Blacklist_name',
+            createdAt: 7,
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('Blacklist_createdAtIso'),
+            updatedAtIso: const d.Value('Blacklist_updatedAtIso'),
+            deletedAtIso: const d.Value('Blacklist_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('Blacklist_origin'),
+            vectorClock: const d.Value('Blacklist_vectorClock'),
+            deviceId: const d.Value('Blacklist_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('Blacklist_idempotencyKey'),
+            nationality: const d.Value('Blacklist_nationality'),
+            nationalId: const d.Value('Blacklist_nationalId'),
+            phone: const d.Value('Blacklist_phone'),
+            reason: const d.Value('Blacklist_reason'),
+            notes: const d.Value('Blacklist_notes'),
+            reportedBy: const d.Value('Blacklist_reportedBy'),
+            active: const d.Value(true),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.blacklistEntries).get();
@@ -3333,118 +4558,233 @@ void sweepBlacklist() {
     expect(aliasRows, hasLength(1));
 
     // مدير drift المولّد: فلترة/ترتيب/عد/مراقبة/مراجع
-    final mgrRows = await db.managers.blacklist.get();
+    final mgrRows = await db.managers.blacklistEntries.get();
     expect(mgrRows, hasLength(1));
-    expect(await db.managers.blacklist.count(), 1);
-    expect(await db.managers.blacklist.exists(), isTrue);
-    await db.managers.blacklist.getSingle();
-    await db.managers.blacklist.filter((f) =>
-        f.localUuid.equals('Blacklist_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('Blacklist_origin') & f.vectorClock.equals('Blacklist_vectorClock') & f.deviceId.equals('Blacklist_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.name.equals('Blacklist_name') & f.nationality.isNull() & f.nationalId.isNull() & f.phone.isNull() & f.reason.isNull() & f.notes.isNull() & f.reportedBy.equals('Blacklist_reportedBy') & f.active.equals(true),
-    ).get();
-    await db.managers.blacklist.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('Blacklist_createdAtIso') & f.updatedAtIso.equals('Blacklist_updatedAtIso') & f.deletedAtIso.equals('Blacklist_deletedAtIso') & f.idempotencyKey.equals('Blacklist_idempotencyKey') & f.nationality.equals('Blacklist_nationality') & f.nationalId.equals('Blacklist_nationalId') & f.phone.equals('Blacklist_phone') & f.reason.equals('Blacklist_reason') & f.notes.equals('Blacklist_notes'),
-    ).get();
-    await db.managers.blacklist.filter((f) =>
-        f.localUuid.equals('Blacklist_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.blacklist.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.name.asc() & o.nationality.desc() & o.nationalId.asc() & o.phone.desc() & o.reason.asc() & o.notes.desc() & o.reportedBy.asc() & o.active.desc(),
-    ).get();
-    await db.managers.blacklist.watch().first;
-    await db.managers.blacklist.watchSingle().first;
-    final withRefs = await db.managers.blacklist.withReferences((p) => p(
-    )).get();
+    expect(await db.managers.blacklistEntries.count(), 1);
+    expect(await db.managers.blacklistEntries.exists(), isTrue);
+    await db.managers.blacklistEntries.getSingle();
+    await db.managers.blacklistEntries
+        .filter(
+          (f) =>
+              f.localUuid.equals('Blacklist_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('Blacklist_origin') &
+              f.vectorClock.equals('Blacklist_vectorClock') &
+              f.deviceId.equals('Blacklist_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.name.equals('Blacklist_name') &
+              f.nationality.isNull() &
+              f.nationalId.isNull() &
+              f.phone.isNull() &
+              f.reason.isNull() &
+              f.notes.isNull() &
+              f.reportedBy.equals('Blacklist_reportedBy') &
+              f.active.equals(true),
+        )
+        .get();
+    await db.managers.blacklistEntries
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('Blacklist_createdAtIso') &
+              f.updatedAtIso.equals('Blacklist_updatedAtIso') &
+              f.deletedAtIso.equals('Blacklist_deletedAtIso') &
+              f.idempotencyKey.equals('Blacklist_idempotencyKey') &
+              f.nationality.equals('Blacklist_nationality') &
+              f.nationalId.equals('Blacklist_nationalId') &
+              f.phone.equals('Blacklist_phone') &
+              f.reason.equals('Blacklist_reason') &
+              f.notes.equals('Blacklist_notes'),
+        )
+        .get();
+    await db.managers.blacklistEntries
+        .filter(
+          (f) =>
+              f.localUuid.equals('Blacklist_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.blacklistEntries
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.name.asc() &
+              o.nationality.desc() &
+              o.nationalId.asc() &
+              o.phone.desc() &
+              o.reason.asc() &
+              o.notes.desc() &
+              o.reportedBy.asc() &
+              o.active.desc(),
+        )
+        .get();
+    await db.managers.blacklistEntries.watch().first;
+    await db.managers.blacklistEntries.watchSingle().first;
+    final withRefs = await db.managers.blacklistEntries
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.blacklist.filter((f) => f.localUuid.not.equals('Blacklist_localUuid')).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.isIn(['Blacklist_localUuid'])).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.contains('Blacklist_localUuid')).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.contains('Blacklist_localUuid', caseInsensitive: false)).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.startsWith('Blacklist_localUuid')).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.endsWith('Blacklist_localUuid')).get();
-    await db.managers.blacklist.filter((f) => f.active.isTrue()).get();
-    await db.managers.blacklist.filter((f) => f.active.isFalse()).get();
-    await db.managers.blacklist.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.blacklist.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.blacklist.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.blacklist.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.blacklist.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.blacklist.limit(1).get();
-    await db.managers.blacklist.filter((f) => f.localUuid.equals('Blacklist_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.blacklist.filter((f) => f.localUuid.equals('Blacklist_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
-    await db.managers.blacklist.withReferences((p) => p()).get();
-    await db.managers.blacklist.replace(row0);
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.not.equals('Blacklist_localUuid'))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.isIn(['Blacklist_localUuid']))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.contains('Blacklist_localUuid'))
+        .get();
+    await db.managers.blacklistEntries
+        .filter(
+          (f) => f.localUuid.contains(
+            'Blacklist_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.startsWith('Blacklist_localUuid'))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.endsWith('Blacklist_localUuid'))
+        .get();
+    await db.managers.blacklistEntries.filter((f) => f.active.isTrue()).get();
+    await db.managers.blacklistEntries.filter((f) => f.active.isFalse()).get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.blacklistEntries.limit(1).get();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.equals('Blacklist_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.blacklistEntries
+        .filter((f) => f.localUuid.equals('Blacklist_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
+    await db.managers.blacklistEntries.withReferences((p) => p()).get();
+    await db.managers.blacklistEntries.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.blacklist.update((o) => o(
-      localUuid: const d.Value('Blacklist_localUuid'),
-      updatedAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.blacklistEntries.update(
+      (o) => o(
+        localUuid: const d.Value('Blacklist_localUuid'),
+        updatedAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.blacklistEntries).write(
-      const BlacklistEntriesCompanion(
-          localUuid: d.Value('Blacklist_localUuid'),
-          serverId: d.Value(null),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Blacklist_origin'),
-          vectorClock: d.Value('Blacklist_vectorClock'),
-          deviceId: d.Value('Blacklist_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          name: d.Value('Blacklist_name'),
-          nationality: d.Value(null),
-          nationalId: d.Value(null),
-          phone: d.Value(null),
-          reason: d.Value(null),
-          notes: d.Value(null),
-          reportedBy: d.Value('Blacklist_reportedBy'),
-          active: d.Value(true),
-          createdAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.blacklistEntries)
+        .write(
+          const BlacklistEntriesCompanion(
+            localUuid: d.Value('Blacklist_localUuid'),
+            serverId: d.Value(null),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Blacklist_origin'),
+            vectorClock: d.Value('Blacklist_vectorClock'),
+            deviceId: d.Value('Blacklist_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            name: d.Value('Blacklist_name'),
+            nationality: d.Value(null),
+            nationalId: d.Value(null),
+            phone: d.Value(null),
+            reason: d.Value(null),
+            notes: d.Value(null),
+            reportedBy: d.Value('Blacklist_reportedBy'),
+            active: d.Value(true),
+            createdAt: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.blacklistEntries).write(
-      const BlacklistEntriesCompanion(
-          localUuid: d.Value('Blacklist_localUuid'),
-          serverId: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('Blacklist_createdAtIso'),
-          updatedAtIso: d.Value('Blacklist_updatedAtIso'),
-          deletedAtIso: d.Value('Blacklist_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('Blacklist_origin'),
-          vectorClock: d.Value('Blacklist_vectorClock'),
-          deviceId: d.Value('Blacklist_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('Blacklist_idempotencyKey'),
-          id: d.Value(7),
-          name: d.Value('Blacklist_name'),
-          nationality: d.Value('Blacklist_nationality'),
-          nationalId: d.Value('Blacklist_nationalId'),
-          phone: d.Value('Blacklist_phone'),
-          reason: d.Value('Blacklist_reason'),
-          notes: d.Value('Blacklist_notes'),
-          reportedBy: d.Value('Blacklist_reportedBy'),
-          active: d.Value(true),
-          createdAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.blacklistEntries)
+        .write(
+          const BlacklistEntriesCompanion(
+            localUuid: d.Value('Blacklist_localUuid'),
+            serverId: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('Blacklist_createdAtIso'),
+            updatedAtIso: d.Value('Blacklist_updatedAtIso'),
+            deletedAtIso: d.Value('Blacklist_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('Blacklist_origin'),
+            vectorClock: d.Value('Blacklist_vectorClock'),
+            deviceId: d.Value('Blacklist_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('Blacklist_idempotencyKey'),
+            id: d.Value(7),
+            name: d.Value('Blacklist_name'),
+            nationality: d.Value('Blacklist_nationality'),
+            nationalId: d.Value('Blacklist_nationalId'),
+            phone: d.Value('Blacklist_phone'),
+            reason: d.Value('Blacklist_reason'),
+            notes: d.Value('Blacklist_notes'),
+            reportedBy: d.Value('Blacklist_reportedBy'),
+            active: d.Value(true),
+            createdAt: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.blacklistEntries).get();
     expect(updated, hasLength(1));
@@ -3473,41 +4813,47 @@ void sweepBookingNights() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.bookingNights).insert(
-      BookingNightsCompanion.insert(
-          localUuid: 'BookingNights_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          bookingLocalId: 7,
-          hotelDayKey: 'BookingNights_hotelDayKey',
-          nightStart: 'BookingNights_nightStart',
-          nightEnd: 'BookingNights_nightEnd',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('BookingNights_createdAtIso'),
-          updatedAtIso: const d.Value('BookingNights_updatedAtIso'),
-          deletedAtIso: const d.Value('BookingNights_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('BookingNights_origin'),
-          vectorClock: const d.Value('BookingNights_vectorClock'),
-          deviceId: const d.Value('BookingNights_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('BookingNights_idempotencyKey'),
-          nightlyRate: const d.Value(7.5),
-          sequence: const d.Value(7),
-          isProcessedByAutoFix: const d.Value(true),
-          baseRate: const d.Value(7.5),
-          adjustment: const d.Value(7.5),
-          finalRate: const d.Value(7.5),
-          appliedAdjustmentUuid: const d.Value('BookingNights_appliedAdjustmentUuid'),
-          appliedAdjustmentsJson: const d.Value('BookingNights_appliedAdjustmentsJson'),
-          bookingUuidCache: const d.Value('BookingNights_bookingUuidCache'),
-          serverBookingId: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.bookingNights)
+        .insert(
+          BookingNightsCompanion.insert(
+            localUuid: 'BookingNights_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            bookingLocalId: 7,
+            hotelDayKey: 'BookingNights_hotelDayKey',
+            nightStart: 'BookingNights_nightStart',
+            nightEnd: 'BookingNights_nightEnd',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('BookingNights_createdAtIso'),
+            updatedAtIso: const d.Value('BookingNights_updatedAtIso'),
+            deletedAtIso: const d.Value('BookingNights_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('BookingNights_origin'),
+            vectorClock: const d.Value('BookingNights_vectorClock'),
+            deviceId: const d.Value('BookingNights_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('BookingNights_idempotencyKey'),
+            nightlyRate: const d.Value(7.5),
+            sequence: const d.Value(7),
+            isProcessedByAutoFix: const d.Value(true),
+            baseRate: const d.Value(7.5),
+            adjustment: const d.Value(7.5),
+            finalRate: const d.Value(7.5),
+            appliedAdjustmentUuid: const d.Value(
+              'BookingNights_appliedAdjustmentUuid',
+            ),
+            appliedAdjustmentsJson: const d.Value(
+              'BookingNights_appliedAdjustmentsJson',
+            ),
+            bookingUuidCache: const d.Value('BookingNights_bookingUuidCache'),
+            serverBookingId: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.bookingNights).get();
@@ -3594,8 +4940,12 @@ void sweepBookingNights() {
       baseRate: const d.Value(7.5),
       adjustment: const d.Value(7.5),
       finalRate: const d.Value(7.5),
-      appliedAdjustmentUuid: const d.Value('BookingNights_appliedAdjustmentUuid'),
-      appliedAdjustmentsJson: const d.Value('BookingNights_appliedAdjustmentsJson'),
+      appliedAdjustmentUuid: const d.Value(
+        'BookingNights_appliedAdjustmentUuid',
+      ),
+      appliedAdjustmentsJson: const d.Value(
+        'BookingNights_appliedAdjustmentsJson',
+      ),
       bookingUuidCache: const d.Value('BookingNights_bookingUuidCache'),
       serverBookingId: const d.Value(7),
     );
@@ -3642,8 +4992,12 @@ void sweepBookingNights() {
       baseRate: const d.Constant(7.5),
       adjustment: const d.Constant(7.5),
       finalRate: const d.Constant(7.5),
-      appliedAdjustmentUuid: const d.Constant('BookingNights_appliedAdjustmentUuid'),
-      appliedAdjustmentsJson: const d.Constant('BookingNights_appliedAdjustmentsJson'),
+      appliedAdjustmentUuid: const d.Constant(
+        'BookingNights_appliedAdjustmentUuid',
+      ),
+      appliedAdjustmentsJson: const d.Constant(
+        'BookingNights_appliedAdjustmentsJson',
+      ),
       bookingUuidCache: const d.Constant('BookingNights_bookingUuidCache'),
       serverBookingId: const d.Constant(7),
     );
@@ -3659,131 +5013,277 @@ void sweepBookingNights() {
     expect(await db.managers.bookingNights.count(), 1);
     expect(await db.managers.bookingNights.exists(), isTrue);
     await db.managers.bookingNights.getSingle();
-    await db.managers.bookingNights.filter((f) =>
-        f.localUuid.equals('BookingNights_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('BookingNights_origin') & f.vectorClock.equals('BookingNights_vectorClock') & f.deviceId.equals('BookingNights_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.hotelDayKey.equals('BookingNights_hotelDayKey') & f.nightStart.equals('BookingNights_nightStart') & f.nightEnd.equals('BookingNights_nightEnd') & f.nightlyRate.equals(7.5) & f.sequence.equals(7) & f.isProcessedByAutoFix.equals(true) & f.baseRate.equals(7.5) & f.adjustment.equals(7.5) & f.finalRate.equals(7.5) & f.appliedAdjustmentUuid.isNull() & f.appliedAdjustmentsJson.isNull() & f.bookingUuidCache.isNull() & f.serverBookingId.isNull(),
-    ).get();
-    await db.managers.bookingNights.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('BookingNights_createdAtIso') & f.updatedAtIso.equals('BookingNights_updatedAtIso') & f.deletedAtIso.equals('BookingNights_deletedAtIso') & f.idempotencyKey.equals('BookingNights_idempotencyKey') & f.appliedAdjustmentUuid.equals('BookingNights_appliedAdjustmentUuid') & f.appliedAdjustmentsJson.equals('BookingNights_appliedAdjustmentsJson') & f.bookingUuidCache.equals('BookingNights_bookingUuidCache') & f.serverBookingId.equals(7),
-    ).get();
-    await db.managers.bookingNights.filter((f) =>
-        f.localUuid.equals('BookingNights_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.bookingNights.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.hotelDayKey.asc() & o.nightStart.desc() & o.nightEnd.asc() & o.nightlyRate.desc() & o.sequence.asc() & o.isProcessedByAutoFix.desc() & o.baseRate.asc() & o.adjustment.desc() & o.finalRate.asc() & o.appliedAdjustmentUuid.desc() & o.appliedAdjustmentsJson.asc() & o.bookingUuidCache.desc() & o.serverBookingId.asc(),
-    ).get();
+    await db.managers.bookingNights
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingNights_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('BookingNights_origin') &
+              f.vectorClock.equals('BookingNights_vectorClock') &
+              f.deviceId.equals('BookingNights_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.hotelDayKey.equals('BookingNights_hotelDayKey') &
+              f.nightStart.equals('BookingNights_nightStart') &
+              f.nightEnd.equals('BookingNights_nightEnd') &
+              f.nightlyRate.equals(7.5) &
+              f.sequence.equals(7) &
+              f.isProcessedByAutoFix.equals(true) &
+              f.baseRate.equals(7.5) &
+              f.adjustment.equals(7.5) &
+              f.finalRate.equals(7.5) &
+              f.appliedAdjustmentUuid.isNull() &
+              f.appliedAdjustmentsJson.isNull() &
+              f.bookingUuidCache.isNull() &
+              f.serverBookingId.isNull(),
+        )
+        .get();
+    await db.managers.bookingNights
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('BookingNights_createdAtIso') &
+              f.updatedAtIso.equals('BookingNights_updatedAtIso') &
+              f.deletedAtIso.equals('BookingNights_deletedAtIso') &
+              f.idempotencyKey.equals('BookingNights_idempotencyKey') &
+              f.appliedAdjustmentUuid.equals(
+                'BookingNights_appliedAdjustmentUuid',
+              ) &
+              f.appliedAdjustmentsJson.equals(
+                'BookingNights_appliedAdjustmentsJson',
+              ) &
+              f.bookingUuidCache.equals('BookingNights_bookingUuidCache') &
+              f.serverBookingId.equals(7),
+        )
+        .get();
+    await db.managers.bookingNights
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingNights_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.bookingNights
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.hotelDayKey.asc() &
+              o.nightStart.desc() &
+              o.nightEnd.asc() &
+              o.nightlyRate.desc() &
+              o.sequence.asc() &
+              o.isProcessedByAutoFix.desc() &
+              o.baseRate.asc() &
+              o.adjustment.desc() &
+              o.finalRate.asc() &
+              o.appliedAdjustmentUuid.desc() &
+              o.appliedAdjustmentsJson.asc() &
+              o.bookingUuidCache.desc() &
+              o.serverBookingId.asc(),
+        )
+        .get();
     await db.managers.bookingNights.watch().first;
     await db.managers.bookingNights.watchSingle().first;
-    final withRefs = await db.managers.bookingNights.withReferences((p) => p(
-      bookingLocalId: true,
-    )).get();
+    final withRefs = await db.managers.bookingNights
+        .withReferences((p) => p(bookingLocalId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.bookingNights.filter((f) => f.localUuid.not.equals('BookingNights_localUuid')).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.isIn(['BookingNights_localUuid'])).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.contains('BookingNights_localUuid')).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.contains('BookingNights_localUuid', caseInsensitive: false)).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.startsWith('BookingNights_localUuid')).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.endsWith('BookingNights_localUuid')).get();
-    await db.managers.bookingNights.filter((f) => f.isProcessedByAutoFix.isTrue()).get();
-    await db.managers.bookingNights.filter((f) => f.isProcessedByAutoFix.isFalse()).get();
-    await db.managers.bookingNights.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.bookingNights.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.bookingNights.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.bookingNights.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.bookingNights.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBiggerThan(7.5)).get();
-    await db.managers.bookingNights.filter((f) => f.nightlyRate.isSmallerThan(7.5)).get();
-    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.bookingNights.filter((f) => f.nightlyRate.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.bookingNights.filter((f) => f.nightlyRate.isBetween(7.5, 7.5)).get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.not.equals('BookingNights_localUuid'))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.isIn(['BookingNights_localUuid']))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.contains('BookingNights_localUuid'))
+        .get();
+    await db.managers.bookingNights
+        .filter(
+          (f) => f.localUuid.contains(
+            'BookingNights_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.startsWith('BookingNights_localUuid'))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.endsWith('BookingNights_localUuid'))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.isProcessedByAutoFix.isTrue())
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.isProcessedByAutoFix.isFalse())
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.nightlyRate.isBiggerThan(7.5))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.nightlyRate.isSmallerThan(7.5))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.nightlyRate.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.nightlyRate.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookingNights
+        .filter((f) => f.nightlyRate.isBetween(7.5, 7.5))
+        .get();
     await db.managers.bookingNights.limit(1).get();
-    await db.managers.bookingNights.filter((f) => f.localUuid.equals('BookingNights_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.bookingNights.filter((f) => f.localUuid.equals('BookingNights_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.equals('BookingNights_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.bookingNights
+        .filter((f) => f.localUuid.equals('BookingNights_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.bookingNights.withReferences((p) => p()).get();
     await db.managers.bookingNights.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.bookingNights.update((o) => o(
-      localUuid: const d.Value('BookingNights_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.bookingNights.update(
+      (o) => o(
+        localUuid: const d.Value('BookingNights_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.bookingNights).write(
-      const BookingNightsCompanion(
-          localUuid: d.Value('BookingNights_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingNights_origin'),
-          vectorClock: d.Value('BookingNights_vectorClock'),
-          deviceId: d.Value('BookingNights_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          bookingLocalId: d.Value(7),
-          hotelDayKey: d.Value('BookingNights_hotelDayKey'),
-          nightStart: d.Value('BookingNights_nightStart'),
-          nightEnd: d.Value('BookingNights_nightEnd'),
-          nightlyRate: d.Value(7.5),
-          sequence: d.Value(7),
-          isProcessedByAutoFix: d.Value(true),
-          baseRate: d.Value(7.5),
-          adjustment: d.Value(7.5),
-          finalRate: d.Value(7.5),
-          appliedAdjustmentUuid: d.Value(null),
-          appliedAdjustmentsJson: d.Value(null),
-          bookingUuidCache: d.Value(null),
-          serverBookingId: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.bookingNights)
+        .write(
+          const BookingNightsCompanion(
+            localUuid: d.Value('BookingNights_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingNights_origin'),
+            vectorClock: d.Value('BookingNights_vectorClock'),
+            deviceId: d.Value('BookingNights_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            bookingLocalId: d.Value(7),
+            hotelDayKey: d.Value('BookingNights_hotelDayKey'),
+            nightStart: d.Value('BookingNights_nightStart'),
+            nightEnd: d.Value('BookingNights_nightEnd'),
+            nightlyRate: d.Value(7.5),
+            sequence: d.Value(7),
+            isProcessedByAutoFix: d.Value(true),
+            baseRate: d.Value(7.5),
+            adjustment: d.Value(7.5),
+            finalRate: d.Value(7.5),
+            appliedAdjustmentUuid: d.Value(null),
+            appliedAdjustmentsJson: d.Value(null),
+            bookingUuidCache: d.Value(null),
+            serverBookingId: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.bookingNights).write(
-      const BookingNightsCompanion(
-          localUuid: d.Value('BookingNights_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('BookingNights_createdAtIso'),
-          updatedAtIso: d.Value('BookingNights_updatedAtIso'),
-          deletedAtIso: d.Value('BookingNights_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingNights_origin'),
-          vectorClock: d.Value('BookingNights_vectorClock'),
-          deviceId: d.Value('BookingNights_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('BookingNights_idempotencyKey'),
-          id: d.Value(7),
-          bookingLocalId: d.Value(7),
-          hotelDayKey: d.Value('BookingNights_hotelDayKey'),
-          nightStart: d.Value('BookingNights_nightStart'),
-          nightEnd: d.Value('BookingNights_nightEnd'),
-          nightlyRate: d.Value(7.5),
-          sequence: d.Value(7),
-          isProcessedByAutoFix: d.Value(true),
-          baseRate: d.Value(7.5),
-          adjustment: d.Value(7.5),
-          finalRate: d.Value(7.5),
-          appliedAdjustmentUuid: d.Value('BookingNights_appliedAdjustmentUuid'),
-          appliedAdjustmentsJson: d.Value('BookingNights_appliedAdjustmentsJson'),
-          bookingUuidCache: d.Value('BookingNights_bookingUuidCache'),
-          serverBookingId: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.bookingNights)
+        .write(
+          const BookingNightsCompanion(
+            localUuid: d.Value('BookingNights_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('BookingNights_createdAtIso'),
+            updatedAtIso: d.Value('BookingNights_updatedAtIso'),
+            deletedAtIso: d.Value('BookingNights_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingNights_origin'),
+            vectorClock: d.Value('BookingNights_vectorClock'),
+            deviceId: d.Value('BookingNights_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('BookingNights_idempotencyKey'),
+            id: d.Value(7),
+            bookingLocalId: d.Value(7),
+            hotelDayKey: d.Value('BookingNights_hotelDayKey'),
+            nightStart: d.Value('BookingNights_nightStart'),
+            nightEnd: d.Value('BookingNights_nightEnd'),
+            nightlyRate: d.Value(7.5),
+            sequence: d.Value(7),
+            isProcessedByAutoFix: d.Value(true),
+            baseRate: d.Value(7.5),
+            adjustment: d.Value(7.5),
+            finalRate: d.Value(7.5),
+            appliedAdjustmentUuid: d.Value(
+              'BookingNights_appliedAdjustmentUuid',
+            ),
+            appliedAdjustmentsJson: d.Value(
+              'BookingNights_appliedAdjustmentsJson',
+            ),
+            bookingUuidCache: d.Value('BookingNights_bookingUuidCache'),
+            serverBookingId: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.bookingNights).get();
     expect(updated, hasLength(1));
@@ -3812,37 +5312,39 @@ void sweepHotelDayLedger() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.hotelDayLedger).insert(
-      HotelDayLedgerCompanion.insert(
-          localUuid: 'HotelDayLedger_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          hotelDayKey: 'HotelDayLedger_hotelDayKey',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('HotelDayLedger_createdAtIso'),
-          updatedAtIso: const d.Value('HotelDayLedger_updatedAtIso'),
-          deletedAtIso: const d.Value('HotelDayLedger_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('HotelDayLedger_origin'),
-          vectorClock: const d.Value('HotelDayLedger_vectorClock'),
-          deviceId: const d.Value('HotelDayLedger_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('HotelDayLedger_idempotencyKey'),
-          totalIncome: const d.Value(7.5),
-          totalExpenses: const d.Value(7.5),
-          pendingBalances: const d.Value(7.5),
-          occupancyRate: const d.Value(7.5),
-          bookingsProcessed: const d.Value(7),
-          paymentsProcessed: const d.Value(7),
-          debtsProcessed: const d.Value(7),
-          expensesProcessed: const d.Value(7),
-          status: const d.Value('HotelDayLedger_status'),
-        ),
-      );
+    await db
+        .into(db.hotelDayLedger)
+        .insert(
+          HotelDayLedgerCompanion.insert(
+            localUuid: 'HotelDayLedger_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            hotelDayKey: 'HotelDayLedger_hotelDayKey',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('HotelDayLedger_createdAtIso'),
+            updatedAtIso: const d.Value('HotelDayLedger_updatedAtIso'),
+            deletedAtIso: const d.Value('HotelDayLedger_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('HotelDayLedger_origin'),
+            vectorClock: const d.Value('HotelDayLedger_vectorClock'),
+            deviceId: const d.Value('HotelDayLedger_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('HotelDayLedger_idempotencyKey'),
+            totalIncome: const d.Value(7.5),
+            totalExpenses: const d.Value(7.5),
+            pendingBalances: const d.Value(7.5),
+            occupancyRate: const d.Value(7.5),
+            bookingsProcessed: const d.Value(7),
+            paymentsProcessed: const d.Value(7),
+            debtsProcessed: const d.Value(7),
+            expensesProcessed: const d.Value(7),
+            status: const d.Value('HotelDayLedger_status'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.hotelDayLedger).get();
@@ -3982,120 +5484,245 @@ void sweepHotelDayLedger() {
     expect(await db.managers.hotelDayLedger.count(), 1);
     expect(await db.managers.hotelDayLedger.exists(), isTrue);
     await db.managers.hotelDayLedger.getSingle();
-    await db.managers.hotelDayLedger.filter((f) =>
-        f.localUuid.equals('HotelDayLedger_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('HotelDayLedger_origin') & f.vectorClock.equals('HotelDayLedger_vectorClock') & f.deviceId.equals('HotelDayLedger_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.hotelDayKey.equals('HotelDayLedger_hotelDayKey') & f.totalIncome.equals(7.5) & f.totalExpenses.equals(7.5) & f.pendingBalances.equals(7.5) & f.occupancyRate.equals(7.5) & f.bookingsProcessed.equals(7) & f.paymentsProcessed.equals(7) & f.debtsProcessed.equals(7) & f.expensesProcessed.equals(7) & f.status.equals('HotelDayLedger_status'),
-    ).get();
-    await db.managers.hotelDayLedger.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('HotelDayLedger_createdAtIso') & f.updatedAtIso.equals('HotelDayLedger_updatedAtIso') & f.deletedAtIso.equals('HotelDayLedger_deletedAtIso') & f.idempotencyKey.equals('HotelDayLedger_idempotencyKey'),
-    ).get();
-    await db.managers.hotelDayLedger.filter((f) =>
-        f.localUuid.equals('HotelDayLedger_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.hotelDayLedger.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.hotelDayKey.asc() & o.totalIncome.desc() & o.totalExpenses.asc() & o.pendingBalances.desc() & o.occupancyRate.asc() & o.bookingsProcessed.desc() & o.paymentsProcessed.asc() & o.debtsProcessed.desc() & o.expensesProcessed.asc() & o.status.desc(),
-    ).get();
+    await db.managers.hotelDayLedger
+        .filter(
+          (f) =>
+              f.localUuid.equals('HotelDayLedger_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('HotelDayLedger_origin') &
+              f.vectorClock.equals('HotelDayLedger_vectorClock') &
+              f.deviceId.equals('HotelDayLedger_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.hotelDayKey.equals('HotelDayLedger_hotelDayKey') &
+              f.totalIncome.equals(7.5) &
+              f.totalExpenses.equals(7.5) &
+              f.pendingBalances.equals(7.5) &
+              f.occupancyRate.equals(7.5) &
+              f.bookingsProcessed.equals(7) &
+              f.paymentsProcessed.equals(7) &
+              f.debtsProcessed.equals(7) &
+              f.expensesProcessed.equals(7) &
+              f.status.equals('HotelDayLedger_status'),
+        )
+        .get();
+    await db.managers.hotelDayLedger
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('HotelDayLedger_createdAtIso') &
+              f.updatedAtIso.equals('HotelDayLedger_updatedAtIso') &
+              f.deletedAtIso.equals('HotelDayLedger_deletedAtIso') &
+              f.idempotencyKey.equals('HotelDayLedger_idempotencyKey'),
+        )
+        .get();
+    await db.managers.hotelDayLedger
+        .filter(
+          (f) =>
+              f.localUuid.equals('HotelDayLedger_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.hotelDayLedger
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.hotelDayKey.asc() &
+              o.totalIncome.desc() &
+              o.totalExpenses.asc() &
+              o.pendingBalances.desc() &
+              o.occupancyRate.asc() &
+              o.bookingsProcessed.desc() &
+              o.paymentsProcessed.asc() &
+              o.debtsProcessed.desc() &
+              o.expensesProcessed.asc() &
+              o.status.desc(),
+        )
+        .get();
     await db.managers.hotelDayLedger.watch().first;
     await db.managers.hotelDayLedger.watchSingle().first;
-    final withRefs = await db.managers.hotelDayLedger.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.hotelDayLedger
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.not.equals('HotelDayLedger_localUuid')).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.isIn(['HotelDayLedger_localUuid'])).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.contains('HotelDayLedger_localUuid')).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.contains('HotelDayLedger_localUuid', caseInsensitive: false)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.startsWith('HotelDayLedger_localUuid')).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.endsWith('HotelDayLedger_localUuid')).get();
-    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBiggerThan(7.5)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isSmallerThan(7.5)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.hotelDayLedger.filter((f) => f.totalIncome.isBetween(7.5, 7.5)).get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.not.equals('HotelDayLedger_localUuid'))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.isIn(['HotelDayLedger_localUuid']))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.contains('HotelDayLedger_localUuid'))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter(
+          (f) => f.localUuid.contains(
+            'HotelDayLedger_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.startsWith('HotelDayLedger_localUuid'))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.endsWith('HotelDayLedger_localUuid'))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.totalIncome.isBiggerThan(7.5))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.totalIncome.isSmallerThan(7.5))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.totalIncome.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.totalIncome.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.totalIncome.isBetween(7.5, 7.5))
+        .get();
     await db.managers.hotelDayLedger.limit(1).get();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.equals('HotelDayLedger_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.hotelDayLedger.filter((f) => f.localUuid.equals('HotelDayLedger_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.equals('HotelDayLedger_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.hotelDayLedger
+        .filter((f) => f.localUuid.equals('HotelDayLedger_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.hotelDayLedger.withReferences((p) => p()).get();
     await db.managers.hotelDayLedger.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.hotelDayLedger.update((o) => o(
-      localUuid: const d.Value('HotelDayLedger_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.hotelDayLedger.update(
+      (o) => o(
+        localUuid: const d.Value('HotelDayLedger_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.hotelDayLedger).write(
-      const HotelDayLedgerCompanion(
-          localUuid: d.Value('HotelDayLedger_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('HotelDayLedger_origin'),
-          vectorClock: d.Value('HotelDayLedger_vectorClock'),
-          deviceId: d.Value('HotelDayLedger_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          hotelDayKey: d.Value('HotelDayLedger_hotelDayKey'),
-          totalIncome: d.Value(7.5),
-          totalExpenses: d.Value(7.5),
-          pendingBalances: d.Value(7.5),
-          occupancyRate: d.Value(7.5),
-          bookingsProcessed: d.Value(7),
-          paymentsProcessed: d.Value(7),
-          debtsProcessed: d.Value(7),
-          expensesProcessed: d.Value(7),
-          status: d.Value('HotelDayLedger_status'),
-        ),
-    );
+    await db
+        .update(db.hotelDayLedger)
+        .write(
+          const HotelDayLedgerCompanion(
+            localUuid: d.Value('HotelDayLedger_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('HotelDayLedger_origin'),
+            vectorClock: d.Value('HotelDayLedger_vectorClock'),
+            deviceId: d.Value('HotelDayLedger_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            hotelDayKey: d.Value('HotelDayLedger_hotelDayKey'),
+            totalIncome: d.Value(7.5),
+            totalExpenses: d.Value(7.5),
+            pendingBalances: d.Value(7.5),
+            occupancyRate: d.Value(7.5),
+            bookingsProcessed: d.Value(7),
+            paymentsProcessed: d.Value(7),
+            debtsProcessed: d.Value(7),
+            expensesProcessed: d.Value(7),
+            status: d.Value('HotelDayLedger_status'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.hotelDayLedger).write(
-      const HotelDayLedgerCompanion(
-          localUuid: d.Value('HotelDayLedger_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('HotelDayLedger_createdAtIso'),
-          updatedAtIso: d.Value('HotelDayLedger_updatedAtIso'),
-          deletedAtIso: d.Value('HotelDayLedger_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('HotelDayLedger_origin'),
-          vectorClock: d.Value('HotelDayLedger_vectorClock'),
-          deviceId: d.Value('HotelDayLedger_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('HotelDayLedger_idempotencyKey'),
-          id: d.Value(7),
-          hotelDayKey: d.Value('HotelDayLedger_hotelDayKey'),
-          totalIncome: d.Value(7.5),
-          totalExpenses: d.Value(7.5),
-          pendingBalances: d.Value(7.5),
-          occupancyRate: d.Value(7.5),
-          bookingsProcessed: d.Value(7),
-          paymentsProcessed: d.Value(7),
-          debtsProcessed: d.Value(7),
-          expensesProcessed: d.Value(7),
-          status: d.Value('HotelDayLedger_status'),
-        ),
-    );
+    await db
+        .update(db.hotelDayLedger)
+        .write(
+          const HotelDayLedgerCompanion(
+            localUuid: d.Value('HotelDayLedger_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('HotelDayLedger_createdAtIso'),
+            updatedAtIso: d.Value('HotelDayLedger_updatedAtIso'),
+            deletedAtIso: d.Value('HotelDayLedger_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('HotelDayLedger_origin'),
+            vectorClock: d.Value('HotelDayLedger_vectorClock'),
+            deviceId: d.Value('HotelDayLedger_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('HotelDayLedger_idempotencyKey'),
+            id: d.Value(7),
+            hotelDayKey: d.Value('HotelDayLedger_hotelDayKey'),
+            totalIncome: d.Value(7.5),
+            totalExpenses: d.Value(7.5),
+            pendingBalances: d.Value(7.5),
+            occupancyRate: d.Value(7.5),
+            bookingsProcessed: d.Value(7),
+            paymentsProcessed: d.Value(7),
+            debtsProcessed: d.Value(7),
+            expensesProcessed: d.Value(7),
+            status: d.Value('HotelDayLedger_status'),
+          ),
+        );
 
     final updated = await db.select(db.hotelDayLedger).get();
     expect(updated, hasLength(1));
@@ -4124,42 +5751,44 @@ void sweepPriceAdjustments() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.priceAdjustments).insert(
-      PriceAdjustmentsCompanion.insert(
-          localUuid: 'PriceAdjustments_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          targetType: 'PriceAdjustments_targetType',
-          targetUuid: 'PriceAdjustments_targetUuid',
-          adjustmentType: 'PriceAdjustments_adjustmentType',
-          previousValue: 7.5,
-          newValue: 7.5,
-          effectiveDate: 'PriceAdjustments_effectiveDate',
-          appliedBy: 'PriceAdjustments_appliedBy',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('PriceAdjustments_createdAtIso'),
-          updatedAtIso: const d.Value('PriceAdjustments_updatedAtIso'),
-          deletedAtIso: const d.Value('PriceAdjustments_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('PriceAdjustments_origin'),
-          vectorClock: const d.Value('PriceAdjustments_vectorClock'),
-          deviceId: const d.Value('PriceAdjustments_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('PriceAdjustments_idempotencyKey'),
-          reason: const d.Value('PriceAdjustments_reason'),
-          hotelDayKey: const d.Value('PriceAdjustments_hotelDayKey'),
-          adjustmentMode: const d.Value('PriceAdjustments_adjustmentMode'),
-          bookingUuid: const d.Value('PriceAdjustments_bookingUuid'),
-          appliedAt: const d.Value(7),
-          isReversed: const d.Value(true),
-          reversedAt: const d.Value('PriceAdjustments_reversedAt'),
-          reversedBy: const d.Value('PriceAdjustments_reversedBy'),
-        ),
-      );
+    await db
+        .into(db.priceAdjustments)
+        .insert(
+          PriceAdjustmentsCompanion.insert(
+            localUuid: 'PriceAdjustments_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            targetType: 'PriceAdjustments_targetType',
+            targetUuid: 'PriceAdjustments_targetUuid',
+            adjustmentType: 'PriceAdjustments_adjustmentType',
+            previousValue: 7.5,
+            newValue: 7.5,
+            effectiveDate: 'PriceAdjustments_effectiveDate',
+            appliedBy: 'PriceAdjustments_appliedBy',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('PriceAdjustments_createdAtIso'),
+            updatedAtIso: const d.Value('PriceAdjustments_updatedAtIso'),
+            deletedAtIso: const d.Value('PriceAdjustments_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('PriceAdjustments_origin'),
+            vectorClock: const d.Value('PriceAdjustments_vectorClock'),
+            deviceId: const d.Value('PriceAdjustments_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('PriceAdjustments_idempotencyKey'),
+            reason: const d.Value('PriceAdjustments_reason'),
+            hotelDayKey: const d.Value('PriceAdjustments_hotelDayKey'),
+            adjustmentMode: const d.Value('PriceAdjustments_adjustmentMode'),
+            bookingUuid: const d.Value('PriceAdjustments_bookingUuid'),
+            appliedAt: const d.Value(7),
+            isReversed: const d.Value(true),
+            reversedAt: const d.Value('PriceAdjustments_reversedAt'),
+            reversedBy: const d.Value('PriceAdjustments_reversedBy'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.priceAdjustments).get();
@@ -4304,7 +5933,10 @@ void sweepPriceAdjustments() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.priceAdjustments, 'priceAdjustments_alias');
+    final aliasedTable = db.alias(
+      db.priceAdjustments,
+      'priceAdjustments_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -4314,132 +5946,277 @@ void sweepPriceAdjustments() {
     expect(await db.managers.priceAdjustments.count(), 1);
     expect(await db.managers.priceAdjustments.exists(), isTrue);
     await db.managers.priceAdjustments.getSingle();
-    await db.managers.priceAdjustments.filter((f) =>
-        f.localUuid.equals('PriceAdjustments_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('PriceAdjustments_origin') & f.vectorClock.equals('PriceAdjustments_vectorClock') & f.deviceId.equals('PriceAdjustments_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.targetType.equals('PriceAdjustments_targetType') & f.targetUuid.equals('PriceAdjustments_targetUuid') & f.adjustmentType.equals('PriceAdjustments_adjustmentType') & f.previousValue.equals(7.5) & f.newValue.equals(7.5) & f.reason.isNull() & f.effectiveDate.equals('PriceAdjustments_effectiveDate') & f.appliedBy.equals('PriceAdjustments_appliedBy') & f.hotelDayKey.isNull() & f.adjustmentMode.equals('PriceAdjustments_adjustmentMode') & f.bookingUuid.isNull() & f.appliedAt.isNull() & f.isReversed.equals(true) & f.reversedAt.isNull() & f.reversedBy.isNull(),
-    ).get();
-    await db.managers.priceAdjustments.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('PriceAdjustments_createdAtIso') & f.updatedAtIso.equals('PriceAdjustments_updatedAtIso') & f.deletedAtIso.equals('PriceAdjustments_deletedAtIso') & f.idempotencyKey.equals('PriceAdjustments_idempotencyKey') & f.reason.equals('PriceAdjustments_reason') & f.hotelDayKey.equals('PriceAdjustments_hotelDayKey') & f.bookingUuid.equals('PriceAdjustments_bookingUuid') & f.appliedAt.equals(7) & f.reversedAt.equals('PriceAdjustments_reversedAt') & f.reversedBy.equals('PriceAdjustments_reversedBy'),
-    ).get();
-    await db.managers.priceAdjustments.filter((f) =>
-        f.localUuid.equals('PriceAdjustments_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.priceAdjustments.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.targetType.asc() & o.targetUuid.desc() & o.adjustmentType.asc() & o.previousValue.desc() & o.newValue.asc() & o.reason.desc() & o.effectiveDate.asc() & o.appliedBy.desc() & o.hotelDayKey.asc() & o.adjustmentMode.desc() & o.bookingUuid.asc() & o.appliedAt.desc() & o.isReversed.asc() & o.reversedAt.desc() & o.reversedBy.asc(),
-    ).get();
+    await db.managers.priceAdjustments
+        .filter(
+          (f) =>
+              f.localUuid.equals('PriceAdjustments_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('PriceAdjustments_origin') &
+              f.vectorClock.equals('PriceAdjustments_vectorClock') &
+              f.deviceId.equals('PriceAdjustments_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.targetType.equals('PriceAdjustments_targetType') &
+              f.targetUuid.equals('PriceAdjustments_targetUuid') &
+              f.adjustmentType.equals('PriceAdjustments_adjustmentType') &
+              f.previousValue.equals(7.5) &
+              f.newValue.equals(7.5) &
+              f.reason.isNull() &
+              f.effectiveDate.equals('PriceAdjustments_effectiveDate') &
+              f.appliedBy.equals('PriceAdjustments_appliedBy') &
+              f.hotelDayKey.isNull() &
+              f.adjustmentMode.equals('PriceAdjustments_adjustmentMode') &
+              f.bookingUuid.isNull() &
+              f.appliedAt.isNull() &
+              f.isReversed.equals(true) &
+              f.reversedAt.isNull() &
+              f.reversedBy.isNull(),
+        )
+        .get();
+    await db.managers.priceAdjustments
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('PriceAdjustments_createdAtIso') &
+              f.updatedAtIso.equals('PriceAdjustments_updatedAtIso') &
+              f.deletedAtIso.equals('PriceAdjustments_deletedAtIso') &
+              f.idempotencyKey.equals('PriceAdjustments_idempotencyKey') &
+              f.reason.equals('PriceAdjustments_reason') &
+              f.hotelDayKey.equals('PriceAdjustments_hotelDayKey') &
+              f.bookingUuid.equals('PriceAdjustments_bookingUuid') &
+              f.appliedAt.equals(7) &
+              f.reversedAt.equals('PriceAdjustments_reversedAt') &
+              f.reversedBy.equals('PriceAdjustments_reversedBy'),
+        )
+        .get();
+    await db.managers.priceAdjustments
+        .filter(
+          (f) =>
+              f.localUuid.equals('PriceAdjustments_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.priceAdjustments
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.targetType.asc() &
+              o.targetUuid.desc() &
+              o.adjustmentType.asc() &
+              o.previousValue.desc() &
+              o.newValue.asc() &
+              o.reason.desc() &
+              o.effectiveDate.asc() &
+              o.appliedBy.desc() &
+              o.hotelDayKey.asc() &
+              o.adjustmentMode.desc() &
+              o.bookingUuid.asc() &
+              o.appliedAt.desc() &
+              o.isReversed.asc() &
+              o.reversedAt.desc() &
+              o.reversedBy.asc(),
+        )
+        .get();
     await db.managers.priceAdjustments.watch().first;
     await db.managers.priceAdjustments.watchSingle().first;
-    final withRefs = await db.managers.priceAdjustments.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.priceAdjustments
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.not.equals('PriceAdjustments_localUuid')).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.isIn(['PriceAdjustments_localUuid'])).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.contains('PriceAdjustments_localUuid')).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.contains('PriceAdjustments_localUuid', caseInsensitive: false)).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.startsWith('PriceAdjustments_localUuid')).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.endsWith('PriceAdjustments_localUuid')).get();
-    await db.managers.priceAdjustments.filter((f) => f.isReversed.isTrue()).get();
-    await db.managers.priceAdjustments.filter((f) => f.isReversed.isFalse()).get();
-    await db.managers.priceAdjustments.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.priceAdjustments.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.priceAdjustments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.priceAdjustments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.priceAdjustments.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBiggerThan(7.5)).get();
-    await db.managers.priceAdjustments.filter((f) => f.previousValue.isSmallerThan(7.5)).get();
-    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.priceAdjustments.filter((f) => f.previousValue.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.priceAdjustments.filter((f) => f.previousValue.isBetween(7.5, 7.5)).get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.not.equals('PriceAdjustments_localUuid'))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.isIn(['PriceAdjustments_localUuid']))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.contains('PriceAdjustments_localUuid'))
+        .get();
+    await db.managers.priceAdjustments
+        .filter(
+          (f) => f.localUuid.contains(
+            'PriceAdjustments_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.startsWith('PriceAdjustments_localUuid'))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.endsWith('PriceAdjustments_localUuid'))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.isReversed.isTrue())
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.isReversed.isFalse())
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.previousValue.isBiggerThan(7.5))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.previousValue.isSmallerThan(7.5))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.previousValue.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.previousValue.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.priceAdjustments
+        .filter((f) => f.previousValue.isBetween(7.5, 7.5))
+        .get();
     await db.managers.priceAdjustments.limit(1).get();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.equals('PriceAdjustments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.priceAdjustments.filter((f) => f.localUuid.equals('PriceAdjustments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.equals('PriceAdjustments_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.priceAdjustments
+        .filter((f) => f.localUuid.equals('PriceAdjustments_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.priceAdjustments.withReferences((p) => p()).get();
     await db.managers.priceAdjustments.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.priceAdjustments.update((o) => o(
-      localUuid: const d.Value('PriceAdjustments_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.priceAdjustments.update(
+      (o) => o(
+        localUuid: const d.Value('PriceAdjustments_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.priceAdjustments).write(
-      const PriceAdjustmentsCompanion(
-          localUuid: d.Value('PriceAdjustments_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('PriceAdjustments_origin'),
-          vectorClock: d.Value('PriceAdjustments_vectorClock'),
-          deviceId: d.Value('PriceAdjustments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          targetType: d.Value('PriceAdjustments_targetType'),
-          targetUuid: d.Value('PriceAdjustments_targetUuid'),
-          adjustmentType: d.Value('PriceAdjustments_adjustmentType'),
-          previousValue: d.Value(7.5),
-          newValue: d.Value(7.5),
-          reason: d.Value(null),
-          effectiveDate: d.Value('PriceAdjustments_effectiveDate'),
-          appliedBy: d.Value('PriceAdjustments_appliedBy'),
-          hotelDayKey: d.Value(null),
-          adjustmentMode: d.Value('PriceAdjustments_adjustmentMode'),
-          bookingUuid: d.Value(null),
-          appliedAt: d.Value(null),
-          isReversed: d.Value(true),
-          reversedAt: d.Value(null),
-          reversedBy: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.priceAdjustments)
+        .write(
+          const PriceAdjustmentsCompanion(
+            localUuid: d.Value('PriceAdjustments_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('PriceAdjustments_origin'),
+            vectorClock: d.Value('PriceAdjustments_vectorClock'),
+            deviceId: d.Value('PriceAdjustments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            targetType: d.Value('PriceAdjustments_targetType'),
+            targetUuid: d.Value('PriceAdjustments_targetUuid'),
+            adjustmentType: d.Value('PriceAdjustments_adjustmentType'),
+            previousValue: d.Value(7.5),
+            newValue: d.Value(7.5),
+            reason: d.Value(null),
+            effectiveDate: d.Value('PriceAdjustments_effectiveDate'),
+            appliedBy: d.Value('PriceAdjustments_appliedBy'),
+            hotelDayKey: d.Value(null),
+            adjustmentMode: d.Value('PriceAdjustments_adjustmentMode'),
+            bookingUuid: d.Value(null),
+            appliedAt: d.Value(null),
+            isReversed: d.Value(true),
+            reversedAt: d.Value(null),
+            reversedBy: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.priceAdjustments).write(
-      const PriceAdjustmentsCompanion(
-          localUuid: d.Value('PriceAdjustments_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('PriceAdjustments_createdAtIso'),
-          updatedAtIso: d.Value('PriceAdjustments_updatedAtIso'),
-          deletedAtIso: d.Value('PriceAdjustments_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('PriceAdjustments_origin'),
-          vectorClock: d.Value('PriceAdjustments_vectorClock'),
-          deviceId: d.Value('PriceAdjustments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('PriceAdjustments_idempotencyKey'),
-          id: d.Value(7),
-          targetType: d.Value('PriceAdjustments_targetType'),
-          targetUuid: d.Value('PriceAdjustments_targetUuid'),
-          adjustmentType: d.Value('PriceAdjustments_adjustmentType'),
-          previousValue: d.Value(7.5),
-          newValue: d.Value(7.5),
-          reason: d.Value('PriceAdjustments_reason'),
-          effectiveDate: d.Value('PriceAdjustments_effectiveDate'),
-          appliedBy: d.Value('PriceAdjustments_appliedBy'),
-          hotelDayKey: d.Value('PriceAdjustments_hotelDayKey'),
-          adjustmentMode: d.Value('PriceAdjustments_adjustmentMode'),
-          bookingUuid: d.Value('PriceAdjustments_bookingUuid'),
-          appliedAt: d.Value(7),
-          isReversed: d.Value(true),
-          reversedAt: d.Value('PriceAdjustments_reversedAt'),
-          reversedBy: d.Value('PriceAdjustments_reversedBy'),
-        ),
-    );
+    await db
+        .update(db.priceAdjustments)
+        .write(
+          const PriceAdjustmentsCompanion(
+            localUuid: d.Value('PriceAdjustments_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('PriceAdjustments_createdAtIso'),
+            updatedAtIso: d.Value('PriceAdjustments_updatedAtIso'),
+            deletedAtIso: d.Value('PriceAdjustments_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('PriceAdjustments_origin'),
+            vectorClock: d.Value('PriceAdjustments_vectorClock'),
+            deviceId: d.Value('PriceAdjustments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('PriceAdjustments_idempotencyKey'),
+            id: d.Value(7),
+            targetType: d.Value('PriceAdjustments_targetType'),
+            targetUuid: d.Value('PriceAdjustments_targetUuid'),
+            adjustmentType: d.Value('PriceAdjustments_adjustmentType'),
+            previousValue: d.Value(7.5),
+            newValue: d.Value(7.5),
+            reason: d.Value('PriceAdjustments_reason'),
+            effectiveDate: d.Value('PriceAdjustments_effectiveDate'),
+            appliedBy: d.Value('PriceAdjustments_appliedBy'),
+            hotelDayKey: d.Value('PriceAdjustments_hotelDayKey'),
+            adjustmentMode: d.Value('PriceAdjustments_adjustmentMode'),
+            bookingUuid: d.Value('PriceAdjustments_bookingUuid'),
+            appliedAt: d.Value(7),
+            isReversed: d.Value(true),
+            reversedAt: d.Value('PriceAdjustments_reversedAt'),
+            reversedBy: d.Value('PriceAdjustments_reversedBy'),
+          ),
+        );
 
     final updated = await db.select(db.priceAdjustments).get();
     expect(updated, hasLength(1));
@@ -4468,42 +6245,48 @@ void sweepBookingPriceAdjustments() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.bookingPriceAdjustments).insert(
-      BookingPriceAdjustmentsCompanion.insert(
-          localUuid: 'BookingPriceAdjustments_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          bookingLocalUuid: 'BookingPriceAdjustments_bookingLocalUuid',
-          effectiveHotelDay: 'BookingPriceAdjustments_effectiveHotelDay',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('BookingPriceAdjustments_createdAtIso'),
-          updatedAtIso: const d.Value('BookingPriceAdjustments_updatedAtIso'),
-          deletedAtIso: const d.Value('BookingPriceAdjustments_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('BookingPriceAdjustments_origin'),
-          vectorClock: const d.Value('BookingPriceAdjustments_vectorClock'),
-          deviceId: const d.Value('BookingPriceAdjustments_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('BookingPriceAdjustments_idempotencyKey'),
-          bookingLocalId: const d.Value(7),
-          roomNumber: const d.Value('BookingPriceAdjustme'),
-          amount: const d.Value(7.5),
-          endHotelDay: const d.Value('BookingPriceAdjustments_endHotelDay'),
-          isActive: const d.Value(true),
-          reason: const d.Value('BookingPriceAdjustments_reason'),
-          appliedBy: const d.Value('BookingPriceAdjustments_appliedBy'),
-          cancelledAt: const d.Value('BookingPriceAdjustments_cancelledAt'),
-          cancelledBy: const d.Value('BookingPriceAdjustments_cancelledBy'),
-          bookingUuid: const d.Value('BookingPriceAdjustments_bookingUuid'),
-          adjustmentType: const d.Value(7),
-          adjustmentMode: const d.Value('BookingPriceAdjustments_adjustmentMode'),
-          appliedAt: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.bookingPriceAdjustments)
+        .insert(
+          BookingPriceAdjustmentsCompanion.insert(
+            localUuid: 'BookingPriceAdjustments_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            bookingLocalUuid: 'BookingPriceAdjustments_bookingLocalUuid',
+            effectiveHotelDay: 'BookingPriceAdjustments_effectiveHotelDay',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('BookingPriceAdjustments_createdAtIso'),
+            updatedAtIso: const d.Value('BookingPriceAdjustments_updatedAtIso'),
+            deletedAtIso: const d.Value('BookingPriceAdjustments_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('BookingPriceAdjustments_origin'),
+            vectorClock: const d.Value('BookingPriceAdjustments_vectorClock'),
+            deviceId: const d.Value('BookingPriceAdjustments_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value(
+              'BookingPriceAdjustments_idempotencyKey',
+            ),
+            bookingLocalId: const d.Value(7),
+            roomNumber: const d.Value('BookingPriceAdjustme'),
+            amount: const d.Value(7.5),
+            endHotelDay: const d.Value('BookingPriceAdjustments_endHotelDay'),
+            isActive: const d.Value(true),
+            reason: const d.Value('BookingPriceAdjustments_reason'),
+            appliedBy: const d.Value('BookingPriceAdjustments_appliedBy'),
+            cancelledAt: const d.Value('BookingPriceAdjustments_cancelledAt'),
+            cancelledBy: const d.Value('BookingPriceAdjustments_cancelledBy'),
+            bookingUuid: const d.Value('BookingPriceAdjustments_bookingUuid'),
+            adjustmentType: const d.Value(7),
+            adjustmentMode: const d.Value(
+              'BookingPriceAdjustments_adjustmentMode',
+            ),
+            appliedAt: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.bookingPriceAdjustments).get();
@@ -4581,11 +6364,15 @@ void sweepBookingPriceAdjustments() {
       deviceId: const d.Value('BookingPriceAdjustments_deviceId'),
       syncTimestamp: const d.Value(7),
       idempotencyKey: const d.Value('BookingPriceAdjustments_idempotencyKey'),
-      bookingLocalUuid: const d.Value('BookingPriceAdjustments_bookingLocalUuid'),
+      bookingLocalUuid: const d.Value(
+        'BookingPriceAdjustments_bookingLocalUuid',
+      ),
       bookingLocalId: const d.Value(7),
       roomNumber: const d.Value('BookingPriceAdjustme'),
       amount: const d.Value(7.5),
-      effectiveHotelDay: const d.Value('BookingPriceAdjustments_effectiveHotelDay'),
+      effectiveHotelDay: const d.Value(
+        'BookingPriceAdjustments_effectiveHotelDay',
+      ),
       endHotelDay: const d.Value('BookingPriceAdjustments_endHotelDay'),
       isActive: const d.Value(true),
       reason: const d.Value('BookingPriceAdjustments_reason'),
@@ -4628,13 +6415,19 @@ void sweepBookingPriceAdjustments() {
       vectorClock: const d.Constant('BookingPriceAdjustments_vectorClock'),
       deviceId: const d.Constant('BookingPriceAdjustments_deviceId'),
       syncTimestamp: const d.Constant(7),
-      idempotencyKey: const d.Constant('BookingPriceAdjustments_idempotencyKey'),
+      idempotencyKey: const d.Constant(
+        'BookingPriceAdjustments_idempotencyKey',
+      ),
       id: const d.Constant(7),
-      bookingLocalUuid: const d.Constant('BookingPriceAdjustments_bookingLocalUuid'),
+      bookingLocalUuid: const d.Constant(
+        'BookingPriceAdjustments_bookingLocalUuid',
+      ),
       bookingLocalId: const d.Constant(7),
       roomNumber: const d.Constant('BookingPriceAdjustme'),
       amount: const d.Constant(7.5),
-      effectiveHotelDay: const d.Constant('BookingPriceAdjustments_effectiveHotelDay'),
+      effectiveHotelDay: const d.Constant(
+        'BookingPriceAdjustments_effectiveHotelDay',
+      ),
       endHotelDay: const d.Constant('BookingPriceAdjustments_endHotelDay'),
       isActive: const d.Constant(true),
       reason: const d.Constant('BookingPriceAdjustments_reason'),
@@ -4643,12 +6436,17 @@ void sweepBookingPriceAdjustments() {
       cancelledBy: const d.Constant('BookingPriceAdjustments_cancelledBy'),
       bookingUuid: const d.Constant('BookingPriceAdjustments_bookingUuid'),
       adjustmentType: const d.Constant(7),
-      adjustmentMode: const d.Constant('BookingPriceAdjustments_adjustmentMode'),
+      adjustmentMode: const d.Constant(
+        'BookingPriceAdjustments_adjustmentMode',
+      ),
       appliedAt: const d.Constant(7),
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.bookingPriceAdjustments, 'bookingPriceAdjustments_alias');
+    final aliasedTable = db.alias(
+      db.bookingPriceAdjustments,
+      'bookingPriceAdjustments_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -4658,134 +6456,299 @@ void sweepBookingPriceAdjustments() {
     expect(await db.managers.bookingPriceAdjustments.count(), 1);
     expect(await db.managers.bookingPriceAdjustments.exists(), isTrue);
     await db.managers.bookingPriceAdjustments.getSingle();
-    await db.managers.bookingPriceAdjustments.filter((f) =>
-        f.localUuid.equals('BookingPriceAdjustments_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('BookingPriceAdjustments_origin') & f.vectorClock.equals('BookingPriceAdjustments_vectorClock') & f.deviceId.equals('BookingPriceAdjustments_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.roomNumber.isNull() & f.amount.equals(7.5) & f.effectiveHotelDay.equals('BookingPriceAdjustments_effectiveHotelDay') & f.endHotelDay.isNull() & f.isActive.equals(true) & f.reason.isNull() & f.appliedBy.isNull() & f.cancelledAt.isNull() & f.cancelledBy.isNull() & f.bookingUuid.isNull() & f.adjustmentType.isNull() & f.adjustmentMode.isNull() & f.appliedAt.isNull(),
-    ).get();
-    await db.managers.bookingPriceAdjustments.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('BookingPriceAdjustments_createdAtIso') & f.updatedAtIso.equals('BookingPriceAdjustments_updatedAtIso') & f.deletedAtIso.equals('BookingPriceAdjustments_deletedAtIso') & f.idempotencyKey.equals('BookingPriceAdjustments_idempotencyKey') & f.roomNumber.equals('BookingPriceAdjustme') & f.endHotelDay.equals('BookingPriceAdjustments_endHotelDay') & f.reason.equals('BookingPriceAdjustments_reason') & f.appliedBy.equals('BookingPriceAdjustments_appliedBy') & f.cancelledAt.equals('BookingPriceAdjustments_cancelledAt') & f.cancelledBy.equals('BookingPriceAdjustments_cancelledBy') & f.bookingUuid.equals('BookingPriceAdjustments_bookingUuid') & f.adjustmentType.equals(7) & f.adjustmentMode.equals('BookingPriceAdjustments_adjustmentMode') & f.appliedAt.equals(7),
-    ).get();
-    await db.managers.bookingPriceAdjustments.filter((f) =>
-        f.localUuid.equals('BookingPriceAdjustments_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.bookingPriceAdjustments.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.roomNumber.asc() & o.amount.desc() & o.effectiveHotelDay.asc() & o.endHotelDay.desc() & o.isActive.asc() & o.reason.desc() & o.appliedBy.asc() & o.cancelledAt.desc() & o.cancelledBy.asc() & o.bookingUuid.desc() & o.adjustmentType.asc() & o.adjustmentMode.desc() & o.appliedAt.asc(),
-    ).get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingPriceAdjustments_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('BookingPriceAdjustments_origin') &
+              f.vectorClock.equals('BookingPriceAdjustments_vectorClock') &
+              f.deviceId.equals('BookingPriceAdjustments_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.roomNumber.isNull() &
+              f.amount.equals(7.5) &
+              f.effectiveHotelDay.equals(
+                'BookingPriceAdjustments_effectiveHotelDay',
+              ) &
+              f.endHotelDay.isNull() &
+              f.isActive.equals(true) &
+              f.reason.isNull() &
+              f.appliedBy.isNull() &
+              f.cancelledAt.isNull() &
+              f.cancelledBy.isNull() &
+              f.bookingUuid.isNull() &
+              f.adjustmentType.isNull() &
+              f.adjustmentMode.isNull() &
+              f.appliedAt.isNull(),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('BookingPriceAdjustments_createdAtIso') &
+              f.updatedAtIso.equals('BookingPriceAdjustments_updatedAtIso') &
+              f.deletedAtIso.equals('BookingPriceAdjustments_deletedAtIso') &
+              f.idempotencyKey.equals(
+                'BookingPriceAdjustments_idempotencyKey',
+              ) &
+              f.roomNumber.equals('BookingPriceAdjustme') &
+              f.endHotelDay.equals('BookingPriceAdjustments_endHotelDay') &
+              f.reason.equals('BookingPriceAdjustments_reason') &
+              f.appliedBy.equals('BookingPriceAdjustments_appliedBy') &
+              f.cancelledAt.equals('BookingPriceAdjustments_cancelledAt') &
+              f.cancelledBy.equals('BookingPriceAdjustments_cancelledBy') &
+              f.bookingUuid.equals('BookingPriceAdjustments_bookingUuid') &
+              f.adjustmentType.equals(7) &
+              f.adjustmentMode.equals(
+                'BookingPriceAdjustments_adjustmentMode',
+              ) &
+              f.appliedAt.equals(7),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) =>
+              f.localUuid.equals('BookingPriceAdjustments_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.roomNumber.asc() &
+              o.amount.desc() &
+              o.effectiveHotelDay.asc() &
+              o.endHotelDay.desc() &
+              o.isActive.asc() &
+              o.reason.desc() &
+              o.appliedBy.asc() &
+              o.cancelledAt.desc() &
+              o.cancelledBy.asc() &
+              o.bookingUuid.desc() &
+              o.adjustmentType.asc() &
+              o.adjustmentMode.desc() &
+              o.appliedAt.asc(),
+        )
+        .get();
     await db.managers.bookingPriceAdjustments.watch().first;
     await db.managers.bookingPriceAdjustments.watchSingle().first;
-    final withRefs = await db.managers.bookingPriceAdjustments.withReferences((p) => p(
-      bookingLocalUuid: true,
-      bookingLocalId: true,
-    )).get();
+    final withRefs = await db.managers.bookingPriceAdjustments
+        .withReferences((p) => p(bookingLocalUuid: true, bookingLocalId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.not.equals('BookingPriceAdjustments_localUuid')).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.isIn(['BookingPriceAdjustments_localUuid'])).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.contains('BookingPriceAdjustments_localUuid')).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.contains('BookingPriceAdjustments_localUuid', caseInsensitive: false)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.startsWith('BookingPriceAdjustments_localUuid')).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.endsWith('BookingPriceAdjustments_localUuid')).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.isActive.isTrue()).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.isActive.isFalse()).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBiggerThan(7.5)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) => f.localUuid.not.equals('BookingPriceAdjustments_localUuid'),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.localUuid.isIn(['BookingPriceAdjustments_localUuid']))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) => f.localUuid.contains('BookingPriceAdjustments_localUuid'),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) => f.localUuid.contains(
+            'BookingPriceAdjustments_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) => f.localUuid.startsWith('BookingPriceAdjustments_localUuid'),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter(
+          (f) => f.localUuid.endsWith('BookingPriceAdjustments_localUuid'),
+        )
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.isActive.isTrue())
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.isActive.isFalse())
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.amount.isBiggerThan(7.5))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.amount.isSmallerThan(7.5))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.bookingPriceAdjustments.limit(1).get();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.bookingPriceAdjustments.filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.bookingPriceAdjustments
+        .filter((f) => f.localUuid.equals('BookingPriceAdjustments_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.bookingPriceAdjustments.withReferences((p) => p()).get();
     await db.managers.bookingPriceAdjustments.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.bookingPriceAdjustments.update((o) => o(
-      localUuid: const d.Value('BookingPriceAdjustments_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.bookingPriceAdjustments.update(
+      (o) => o(
+        localUuid: const d.Value('BookingPriceAdjustments_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.bookingPriceAdjustments).write(
-      const BookingPriceAdjustmentsCompanion(
-          localUuid: d.Value('BookingPriceAdjustments_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingPriceAdjustments_origin'),
-          vectorClock: d.Value('BookingPriceAdjustments_vectorClock'),
-          deviceId: d.Value('BookingPriceAdjustments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          bookingLocalUuid: d.Value('BookingPriceAdjustments_bookingLocalUuid'),
-          bookingLocalId: d.Value(null),
-          roomNumber: d.Value(null),
-          amount: d.Value(7.5),
-          effectiveHotelDay: d.Value('BookingPriceAdjustments_effectiveHotelDay'),
-          endHotelDay: d.Value(null),
-          isActive: d.Value(true),
-          reason: d.Value(null),
-          appliedBy: d.Value(null),
-          cancelledAt: d.Value(null),
-          cancelledBy: d.Value(null),
-          bookingUuid: d.Value(null),
-          adjustmentType: d.Value(null),
-          adjustmentMode: d.Value(null),
-          appliedAt: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.bookingPriceAdjustments)
+        .write(
+          const BookingPriceAdjustmentsCompanion(
+            localUuid: d.Value('BookingPriceAdjustments_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingPriceAdjustments_origin'),
+            vectorClock: d.Value('BookingPriceAdjustments_vectorClock'),
+            deviceId: d.Value('BookingPriceAdjustments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            bookingLocalUuid: d.Value(
+              'BookingPriceAdjustments_bookingLocalUuid',
+            ),
+            bookingLocalId: d.Value(null),
+            roomNumber: d.Value(null),
+            amount: d.Value(7.5),
+            effectiveHotelDay: d.Value(
+              'BookingPriceAdjustments_effectiveHotelDay',
+            ),
+            endHotelDay: d.Value(null),
+            isActive: d.Value(true),
+            reason: d.Value(null),
+            appliedBy: d.Value(null),
+            cancelledAt: d.Value(null),
+            cancelledBy: d.Value(null),
+            bookingUuid: d.Value(null),
+            adjustmentType: d.Value(null),
+            adjustmentMode: d.Value(null),
+            appliedAt: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.bookingPriceAdjustments).write(
-      const BookingPriceAdjustmentsCompanion(
-          localUuid: d.Value('BookingPriceAdjustments_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('BookingPriceAdjustments_createdAtIso'),
-          updatedAtIso: d.Value('BookingPriceAdjustments_updatedAtIso'),
-          deletedAtIso: d.Value('BookingPriceAdjustments_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('BookingPriceAdjustments_origin'),
-          vectorClock: d.Value('BookingPriceAdjustments_vectorClock'),
-          deviceId: d.Value('BookingPriceAdjustments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('BookingPriceAdjustments_idempotencyKey'),
-          id: d.Value(7),
-          bookingLocalUuid: d.Value('BookingPriceAdjustments_bookingLocalUuid'),
-          bookingLocalId: d.Value(7),
-          roomNumber: d.Value('BookingPriceAdjustme'),
-          amount: d.Value(7.5),
-          effectiveHotelDay: d.Value('BookingPriceAdjustments_effectiveHotelDay'),
-          endHotelDay: d.Value('BookingPriceAdjustments_endHotelDay'),
-          isActive: d.Value(true),
-          reason: d.Value('BookingPriceAdjustments_reason'),
-          appliedBy: d.Value('BookingPriceAdjustments_appliedBy'),
-          cancelledAt: d.Value('BookingPriceAdjustments_cancelledAt'),
-          cancelledBy: d.Value('BookingPriceAdjustments_cancelledBy'),
-          bookingUuid: d.Value('BookingPriceAdjustments_bookingUuid'),
-          adjustmentType: d.Value(7),
-          adjustmentMode: d.Value('BookingPriceAdjustments_adjustmentMode'),
-          appliedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.bookingPriceAdjustments)
+        .write(
+          const BookingPriceAdjustmentsCompanion(
+            localUuid: d.Value('BookingPriceAdjustments_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('BookingPriceAdjustments_createdAtIso'),
+            updatedAtIso: d.Value('BookingPriceAdjustments_updatedAtIso'),
+            deletedAtIso: d.Value('BookingPriceAdjustments_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('BookingPriceAdjustments_origin'),
+            vectorClock: d.Value('BookingPriceAdjustments_vectorClock'),
+            deviceId: d.Value('BookingPriceAdjustments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('BookingPriceAdjustments_idempotencyKey'),
+            id: d.Value(7),
+            bookingLocalUuid: d.Value(
+              'BookingPriceAdjustments_bookingLocalUuid',
+            ),
+            bookingLocalId: d.Value(7),
+            roomNumber: d.Value('BookingPriceAdjustme'),
+            amount: d.Value(7.5),
+            effectiveHotelDay: d.Value(
+              'BookingPriceAdjustments_effectiveHotelDay',
+            ),
+            endHotelDay: d.Value('BookingPriceAdjustments_endHotelDay'),
+            isActive: d.Value(true),
+            reason: d.Value('BookingPriceAdjustments_reason'),
+            appliedBy: d.Value('BookingPriceAdjustments_appliedBy'),
+            cancelledAt: d.Value('BookingPriceAdjustments_cancelledAt'),
+            cancelledBy: d.Value('BookingPriceAdjustments_cancelledBy'),
+            bookingUuid: d.Value('BookingPriceAdjustments_bookingUuid'),
+            adjustmentType: d.Value(7),
+            adjustmentMode: d.Value('BookingPriceAdjustments_adjustmentMode'),
+            appliedAt: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.bookingPriceAdjustments).get();
     expect(updated, hasLength(1));
@@ -4800,7 +6763,9 @@ void sweepBookingPriceAdjustments() {
     expect(afterDelete, isEmpty);
 
     await expectLater(
-      db.into(db.bookingPriceAdjustments).insert(const BookingPriceAdjustmentsCompanion()),
+      db
+          .into(db.bookingPriceAdjustments)
+          .insert(const BookingPriceAdjustmentsCompanion()),
       throwsA(isA<d.InvalidDataException>()),
     );
 
@@ -4814,41 +6779,43 @@ void sweepAuditLogs() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.auditLogs).insert(
-      AuditLogsCompanion.insert(
-          localUuid: 'AuditLogs_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          operationType: 'AuditLogs_operationType',
-          entityType: 'AuditLogs_entityType',
-          entityUuid: 'AuditLogs_entityUuid',
-          performedBy: 'AuditLogs_performedBy',
-          hotelDayKey: 'AuditLogs_hotelDayKey',
-          timestamp: 7,
-          timestampIso: 'AuditLogs_timestampIso',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('AuditLogs_createdAtIso'),
-          updatedAtIso: const d.Value('AuditLogs_updatedAtIso'),
-          deletedAtIso: const d.Value('AuditLogs_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('AuditLogs_origin'),
-          vectorClock: const d.Value('AuditLogs_vectorClock'),
-          deviceId: const d.Value('AuditLogs_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('AuditLogs_idempotencyKey'),
-          entityId: const d.Value(7),
-          previousState: const d.Value('AuditLogs_previousState'),
-          newState: const d.Value('AuditLogs_newState'),
-          changedFields: const d.Value('AuditLogs_changedFields'),
-          ipAddress: const d.Value('AuditLogs_ipAddress'),
-          isFinancial: const d.Value(true),
-          amountImpact: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.auditLogs)
+        .insert(
+          AuditLogsCompanion.insert(
+            localUuid: 'AuditLogs_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            operationType: 'AuditLogs_operationType',
+            entityType: 'AuditLogs_entityType',
+            entityUuid: 'AuditLogs_entityUuid',
+            performedBy: 'AuditLogs_performedBy',
+            hotelDayKey: 'AuditLogs_hotelDayKey',
+            timestamp: 7,
+            timestampIso: 'AuditLogs_timestampIso',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('AuditLogs_createdAtIso'),
+            updatedAtIso: const d.Value('AuditLogs_updatedAtIso'),
+            deletedAtIso: const d.Value('AuditLogs_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('AuditLogs_origin'),
+            vectorClock: const d.Value('AuditLogs_vectorClock'),
+            deviceId: const d.Value('AuditLogs_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('AuditLogs_idempotencyKey'),
+            entityId: const d.Value(7),
+            previousState: const d.Value('AuditLogs_previousState'),
+            newState: const d.Value('AuditLogs_newState'),
+            changedFields: const d.Value('AuditLogs_changedFields'),
+            ipAddress: const d.Value('AuditLogs_ipAddress'),
+            isFinancial: const d.Value(true),
+            amountImpact: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.auditLogs).get();
@@ -5000,125 +6967,247 @@ void sweepAuditLogs() {
     expect(await db.managers.auditLogs.count(), 1);
     expect(await db.managers.auditLogs.exists(), isTrue);
     await db.managers.auditLogs.getSingle();
-    await db.managers.auditLogs.filter((f) =>
-        f.localUuid.equals('AuditLogs_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('AuditLogs_origin') & f.vectorClock.equals('AuditLogs_vectorClock') & f.deviceId.equals('AuditLogs_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.operationType.equals('AuditLogs_operationType') & f.entityType.equals('AuditLogs_entityType') & f.entityUuid.equals('AuditLogs_entityUuid') & f.entityId.isNull() & f.previousState.isNull() & f.newState.isNull() & f.changedFields.isNull() & f.performedBy.equals('AuditLogs_performedBy') & f.ipAddress.isNull() & f.hotelDayKey.equals('AuditLogs_hotelDayKey') & f.timestamp.equals(7) & f.timestampIso.equals('AuditLogs_timestampIso') & f.isFinancial.equals(true) & f.amountImpact.isNull(),
-    ).get();
-    await db.managers.auditLogs.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('AuditLogs_createdAtIso') & f.updatedAtIso.equals('AuditLogs_updatedAtIso') & f.deletedAtIso.equals('AuditLogs_deletedAtIso') & f.idempotencyKey.equals('AuditLogs_idempotencyKey') & f.entityId.equals(7) & f.previousState.equals('AuditLogs_previousState') & f.newState.equals('AuditLogs_newState') & f.changedFields.equals('AuditLogs_changedFields') & f.ipAddress.equals('AuditLogs_ipAddress') & f.amountImpact.equals(7),
-    ).get();
-    await db.managers.auditLogs.filter((f) =>
-        f.localUuid.equals('AuditLogs_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.auditLogs.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.operationType.asc() & o.entityType.desc() & o.entityUuid.asc() & o.entityId.desc() & o.previousState.asc() & o.newState.desc() & o.changedFields.asc() & o.performedBy.desc() & o.ipAddress.asc() & o.hotelDayKey.desc() & o.timestamp.asc() & o.timestampIso.desc() & o.isFinancial.asc() & o.amountImpact.desc(),
-    ).get();
+    await db.managers.auditLogs
+        .filter(
+          (f) =>
+              f.localUuid.equals('AuditLogs_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('AuditLogs_origin') &
+              f.vectorClock.equals('AuditLogs_vectorClock') &
+              f.deviceId.equals('AuditLogs_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.operationType.equals('AuditLogs_operationType') &
+              f.entityType.equals('AuditLogs_entityType') &
+              f.entityUuid.equals('AuditLogs_entityUuid') &
+              f.entityId.isNull() &
+              f.previousState.isNull() &
+              f.newState.isNull() &
+              f.changedFields.isNull() &
+              f.performedBy.equals('AuditLogs_performedBy') &
+              f.ipAddress.isNull() &
+              f.hotelDayKey.equals('AuditLogs_hotelDayKey') &
+              f.timestamp.equals(7) &
+              f.timestampIso.equals('AuditLogs_timestampIso') &
+              f.isFinancial.equals(true) &
+              f.amountImpact.isNull(),
+        )
+        .get();
+    await db.managers.auditLogs
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('AuditLogs_createdAtIso') &
+              f.updatedAtIso.equals('AuditLogs_updatedAtIso') &
+              f.deletedAtIso.equals('AuditLogs_deletedAtIso') &
+              f.idempotencyKey.equals('AuditLogs_idempotencyKey') &
+              f.entityId.equals(7) &
+              f.previousState.equals('AuditLogs_previousState') &
+              f.newState.equals('AuditLogs_newState') &
+              f.changedFields.equals('AuditLogs_changedFields') &
+              f.ipAddress.equals('AuditLogs_ipAddress') &
+              f.amountImpact.equals(7),
+        )
+        .get();
+    await db.managers.auditLogs
+        .filter(
+          (f) =>
+              f.localUuid.equals('AuditLogs_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.auditLogs
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.operationType.asc() &
+              o.entityType.desc() &
+              o.entityUuid.asc() &
+              o.entityId.desc() &
+              o.previousState.asc() &
+              o.newState.desc() &
+              o.changedFields.asc() &
+              o.performedBy.desc() &
+              o.ipAddress.asc() &
+              o.hotelDayKey.desc() &
+              o.timestamp.asc() &
+              o.timestampIso.desc() &
+              o.isFinancial.asc() &
+              o.amountImpact.desc(),
+        )
+        .get();
     await db.managers.auditLogs.watch().first;
     await db.managers.auditLogs.watchSingle().first;
-    final withRefs = await db.managers.auditLogs.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.auditLogs
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.auditLogs.filter((f) => f.localUuid.not.equals('AuditLogs_localUuid')).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.isIn(['AuditLogs_localUuid'])).get();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.not.equals('AuditLogs_localUuid'))
+        .get();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.isIn(['AuditLogs_localUuid']))
+        .get();
     await db.managers.auditLogs.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.contains('AuditLogs_localUuid')).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.contains('AuditLogs_localUuid', caseInsensitive: false)).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.startsWith('AuditLogs_localUuid')).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.endsWith('AuditLogs_localUuid')).get();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.contains('AuditLogs_localUuid'))
+        .get();
+    await db.managers.auditLogs
+        .filter(
+          (f) => f.localUuid.contains(
+            'AuditLogs_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.startsWith('AuditLogs_localUuid'))
+        .get();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.endsWith('AuditLogs_localUuid'))
+        .get();
     await db.managers.auditLogs.filter((f) => f.isFinancial.isTrue()).get();
     await db.managers.auditLogs.filter((f) => f.isFinancial.isFalse()).get();
     await db.managers.auditLogs.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.auditLogs.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.auditLogs.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.auditLogs.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.auditLogs
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.auditLogs
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.auditLogs
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.auditLogs.filter((f) => f.serverId.isBetween(7, 7)).get();
     await db.managers.auditLogs.limit(1).get();
-    await db.managers.auditLogs.filter((f) => f.localUuid.equals('AuditLogs_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.auditLogs.filter((f) => f.localUuid.equals('AuditLogs_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.equals('AuditLogs_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.auditLogs
+        .filter((f) => f.localUuid.equals('AuditLogs_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.auditLogs.withReferences((p) => p()).get();
     await db.managers.auditLogs.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.auditLogs.update((o) => o(
-      localUuid: const d.Value('AuditLogs_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.auditLogs.update(
+      (o) => o(
+        localUuid: const d.Value('AuditLogs_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.auditLogs).write(
-      const AuditLogsCompanion(
-          localUuid: d.Value('AuditLogs_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('AuditLogs_origin'),
-          vectorClock: d.Value('AuditLogs_vectorClock'),
-          deviceId: d.Value('AuditLogs_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          operationType: d.Value('AuditLogs_operationType'),
-          entityType: d.Value('AuditLogs_entityType'),
-          entityUuid: d.Value('AuditLogs_entityUuid'),
-          entityId: d.Value(null),
-          previousState: d.Value(null),
-          newState: d.Value(null),
-          changedFields: d.Value(null),
-          performedBy: d.Value('AuditLogs_performedBy'),
-          ipAddress: d.Value(null),
-          hotelDayKey: d.Value('AuditLogs_hotelDayKey'),
-          timestamp: d.Value(7),
-          timestampIso: d.Value('AuditLogs_timestampIso'),
-          isFinancial: d.Value(true),
-          amountImpact: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.auditLogs)
+        .write(
+          const AuditLogsCompanion(
+            localUuid: d.Value('AuditLogs_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('AuditLogs_origin'),
+            vectorClock: d.Value('AuditLogs_vectorClock'),
+            deviceId: d.Value('AuditLogs_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            operationType: d.Value('AuditLogs_operationType'),
+            entityType: d.Value('AuditLogs_entityType'),
+            entityUuid: d.Value('AuditLogs_entityUuid'),
+            entityId: d.Value(null),
+            previousState: d.Value(null),
+            newState: d.Value(null),
+            changedFields: d.Value(null),
+            performedBy: d.Value('AuditLogs_performedBy'),
+            ipAddress: d.Value(null),
+            hotelDayKey: d.Value('AuditLogs_hotelDayKey'),
+            timestamp: d.Value(7),
+            timestampIso: d.Value('AuditLogs_timestampIso'),
+            isFinancial: d.Value(true),
+            amountImpact: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.auditLogs).write(
-      const AuditLogsCompanion(
-          localUuid: d.Value('AuditLogs_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('AuditLogs_createdAtIso'),
-          updatedAtIso: d.Value('AuditLogs_updatedAtIso'),
-          deletedAtIso: d.Value('AuditLogs_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('AuditLogs_origin'),
-          vectorClock: d.Value('AuditLogs_vectorClock'),
-          deviceId: d.Value('AuditLogs_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('AuditLogs_idempotencyKey'),
-          id: d.Value(7),
-          operationType: d.Value('AuditLogs_operationType'),
-          entityType: d.Value('AuditLogs_entityType'),
-          entityUuid: d.Value('AuditLogs_entityUuid'),
-          entityId: d.Value(7),
-          previousState: d.Value('AuditLogs_previousState'),
-          newState: d.Value('AuditLogs_newState'),
-          changedFields: d.Value('AuditLogs_changedFields'),
-          performedBy: d.Value('AuditLogs_performedBy'),
-          ipAddress: d.Value('AuditLogs_ipAddress'),
-          hotelDayKey: d.Value('AuditLogs_hotelDayKey'),
-          timestamp: d.Value(7),
-          timestampIso: d.Value('AuditLogs_timestampIso'),
-          isFinancial: d.Value(true),
-          amountImpact: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.auditLogs)
+        .write(
+          const AuditLogsCompanion(
+            localUuid: d.Value('AuditLogs_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('AuditLogs_createdAtIso'),
+            updatedAtIso: d.Value('AuditLogs_updatedAtIso'),
+            deletedAtIso: d.Value('AuditLogs_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('AuditLogs_origin'),
+            vectorClock: d.Value('AuditLogs_vectorClock'),
+            deviceId: d.Value('AuditLogs_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('AuditLogs_idempotencyKey'),
+            id: d.Value(7),
+            operationType: d.Value('AuditLogs_operationType'),
+            entityType: d.Value('AuditLogs_entityType'),
+            entityUuid: d.Value('AuditLogs_entityUuid'),
+            entityId: d.Value(7),
+            previousState: d.Value('AuditLogs_previousState'),
+            newState: d.Value('AuditLogs_newState'),
+            changedFields: d.Value('AuditLogs_changedFields'),
+            performedBy: d.Value('AuditLogs_performedBy'),
+            ipAddress: d.Value('AuditLogs_ipAddress'),
+            hotelDayKey: d.Value('AuditLogs_hotelDayKey'),
+            timestamp: d.Value(7),
+            timestampIso: d.Value('AuditLogs_timestampIso'),
+            isFinancial: d.Value(true),
+            amountImpact: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.auditLogs).get();
     expect(updated, hasLength(1));
@@ -5147,41 +7236,45 @@ void sweepPaymentVoids() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.paymentVoids).insert(
-      PaymentVoidsCompanion.insert(
-          localUuid: 'PaymentVoids_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          originalPaymentUuid: 'PaymentVoids_originalPaymentUuid',
-          originalPaymentId: 7,
-          bookingUuid: 'PaymentVoids_bookingUuid',
-          voidedAmount: 7,
-          voidReason: 'PaymentVoids_voidReason',
-          voidedBy: 'PaymentVoids_voidedBy',
-          voidedAt: 7,
-          voidedAtIso: 'PaymentVoids_voidedAtIso',
-          hotelDayKey: 'PaymentVoids_hotelDayKey',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('PaymentVoids_createdAtIso'),
-          updatedAtIso: const d.Value('PaymentVoids_updatedAtIso'),
-          deletedAtIso: const d.Value('PaymentVoids_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('PaymentVoids_origin'),
-          vectorClock: const d.Value('PaymentVoids_vectorClock'),
-          deviceId: const d.Value('PaymentVoids_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('PaymentVoids_idempotencyKey'),
-          reversalPaymentUuid: const d.Value('PaymentVoids_reversalPaymentUuid'),
-          approvedBy: const d.Value('PaymentVoids_approvedBy'),
-          note: const d.Value('PaymentVoids_note'),
-          originalAmount: const d.Value(7.5),
-          paymentUuid: const d.Value('PaymentVoids_paymentUuid'),
-        ),
-      );
+    await db
+        .into(db.paymentVoids)
+        .insert(
+          PaymentVoidsCompanion.insert(
+            localUuid: 'PaymentVoids_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            originalPaymentUuid: 'PaymentVoids_originalPaymentUuid',
+            originalPaymentId: 7,
+            bookingUuid: 'PaymentVoids_bookingUuid',
+            voidedAmount: 7,
+            voidReason: 'PaymentVoids_voidReason',
+            voidedBy: 'PaymentVoids_voidedBy',
+            voidedAt: 7,
+            voidedAtIso: 'PaymentVoids_voidedAtIso',
+            hotelDayKey: 'PaymentVoids_hotelDayKey',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('PaymentVoids_createdAtIso'),
+            updatedAtIso: const d.Value('PaymentVoids_updatedAtIso'),
+            deletedAtIso: const d.Value('PaymentVoids_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('PaymentVoids_origin'),
+            vectorClock: const d.Value('PaymentVoids_vectorClock'),
+            deviceId: const d.Value('PaymentVoids_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('PaymentVoids_idempotencyKey'),
+            reversalPaymentUuid: const d.Value(
+              'PaymentVoids_reversalPaymentUuid',
+            ),
+            approvedBy: const d.Value('PaymentVoids_approvedBy'),
+            note: const d.Value('PaymentVoids_note'),
+            originalAmount: const d.Value(7.5),
+            paymentUuid: const d.Value('PaymentVoids_paymentUuid'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.paymentVoids).get();
@@ -5333,128 +7426,264 @@ void sweepPaymentVoids() {
     expect(await db.managers.paymentVoids.count(), 1);
     expect(await db.managers.paymentVoids.exists(), isTrue);
     await db.managers.paymentVoids.getSingle();
-    await db.managers.paymentVoids.filter((f) =>
-        f.localUuid.equals('PaymentVoids_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('PaymentVoids_origin') & f.vectorClock.equals('PaymentVoids_vectorClock') & f.deviceId.equals('PaymentVoids_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.originalPaymentUuid.equals('PaymentVoids_originalPaymentUuid') & f.originalPaymentId.equals(7) & f.bookingUuid.equals('PaymentVoids_bookingUuid') & f.voidedAmount.equals(7) & f.voidReason.equals('PaymentVoids_voidReason') & f.voidedBy.equals('PaymentVoids_voidedBy') & f.voidedAt.equals(7) & f.voidedAtIso.equals('PaymentVoids_voidedAtIso') & f.hotelDayKey.equals('PaymentVoids_hotelDayKey') & f.reversalPaymentUuid.isNull() & f.approvedBy.isNull() & f.note.isNull() & f.originalAmount.isNull() & f.paymentUuid.isNull(),
-    ).get();
-    await db.managers.paymentVoids.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('PaymentVoids_createdAtIso') & f.updatedAtIso.equals('PaymentVoids_updatedAtIso') & f.deletedAtIso.equals('PaymentVoids_deletedAtIso') & f.idempotencyKey.equals('PaymentVoids_idempotencyKey') & f.reversalPaymentUuid.equals('PaymentVoids_reversalPaymentUuid') & f.approvedBy.equals('PaymentVoids_approvedBy') & f.note.equals('PaymentVoids_note') & f.originalAmount.equals(7.5) & f.paymentUuid.equals('PaymentVoids_paymentUuid'),
-    ).get();
-    await db.managers.paymentVoids.filter((f) =>
-        f.localUuid.equals('PaymentVoids_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.paymentVoids.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.originalPaymentUuid.asc() & o.originalPaymentId.desc() & o.bookingUuid.asc() & o.voidedAmount.desc() & o.voidReason.asc() & o.voidedBy.desc() & o.voidedAt.asc() & o.voidedAtIso.desc() & o.hotelDayKey.asc() & o.reversalPaymentUuid.desc() & o.approvedBy.asc() & o.note.desc() & o.originalAmount.asc() & o.paymentUuid.desc(),
-    ).get();
+    await db.managers.paymentVoids
+        .filter(
+          (f) =>
+              f.localUuid.equals('PaymentVoids_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('PaymentVoids_origin') &
+              f.vectorClock.equals('PaymentVoids_vectorClock') &
+              f.deviceId.equals('PaymentVoids_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.originalPaymentUuid.equals('PaymentVoids_originalPaymentUuid') &
+              f.originalPaymentId.equals(7) &
+              f.bookingUuid.equals('PaymentVoids_bookingUuid') &
+              f.voidedAmount.equals(7) &
+              f.voidReason.equals('PaymentVoids_voidReason') &
+              f.voidedBy.equals('PaymentVoids_voidedBy') &
+              f.voidedAt.equals(7) &
+              f.voidedAtIso.equals('PaymentVoids_voidedAtIso') &
+              f.hotelDayKey.equals('PaymentVoids_hotelDayKey') &
+              f.reversalPaymentUuid.isNull() &
+              f.approvedBy.isNull() &
+              f.note.isNull() &
+              f.originalAmount.isNull() &
+              f.paymentUuid.isNull(),
+        )
+        .get();
+    await db.managers.paymentVoids
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('PaymentVoids_createdAtIso') &
+              f.updatedAtIso.equals('PaymentVoids_updatedAtIso') &
+              f.deletedAtIso.equals('PaymentVoids_deletedAtIso') &
+              f.idempotencyKey.equals('PaymentVoids_idempotencyKey') &
+              f.reversalPaymentUuid.equals('PaymentVoids_reversalPaymentUuid') &
+              f.approvedBy.equals('PaymentVoids_approvedBy') &
+              f.note.equals('PaymentVoids_note') &
+              f.originalAmount.equals(7.5) &
+              f.paymentUuid.equals('PaymentVoids_paymentUuid'),
+        )
+        .get();
+    await db.managers.paymentVoids
+        .filter(
+          (f) =>
+              f.localUuid.equals('PaymentVoids_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.paymentVoids
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.originalPaymentUuid.asc() &
+              o.originalPaymentId.desc() &
+              o.bookingUuid.asc() &
+              o.voidedAmount.desc() &
+              o.voidReason.asc() &
+              o.voidedBy.desc() &
+              o.voidedAt.asc() &
+              o.voidedAtIso.desc() &
+              o.hotelDayKey.asc() &
+              o.reversalPaymentUuid.desc() &
+              o.approvedBy.asc() &
+              o.note.desc() &
+              o.originalAmount.asc() &
+              o.paymentUuid.desc(),
+        )
+        .get();
     await db.managers.paymentVoids.watch().first;
     await db.managers.paymentVoids.watchSingle().first;
-    final withRefs = await db.managers.paymentVoids.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.paymentVoids
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.paymentVoids.filter((f) => f.localUuid.not.equals('PaymentVoids_localUuid')).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.isIn(['PaymentVoids_localUuid'])).get();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.not.equals('PaymentVoids_localUuid'))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.isIn(['PaymentVoids_localUuid']))
+        .get();
     await db.managers.paymentVoids.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.contains('PaymentVoids_localUuid')).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.contains('PaymentVoids_localUuid', caseInsensitive: false)).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.startsWith('PaymentVoids_localUuid')).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.endsWith('PaymentVoids_localUuid')).get();
-    await db.managers.paymentVoids.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.paymentVoids.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.paymentVoids.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.paymentVoids.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.paymentVoids.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBiggerThan(7.5)).get();
-    await db.managers.paymentVoids.filter((f) => f.originalAmount.isSmallerThan(7.5)).get();
-    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.paymentVoids.filter((f) => f.originalAmount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.paymentVoids.filter((f) => f.originalAmount.isBetween(7.5, 7.5)).get();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.contains('PaymentVoids_localUuid'))
+        .get();
+    await db.managers.paymentVoids
+        .filter(
+          (f) => f.localUuid.contains(
+            'PaymentVoids_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.startsWith('PaymentVoids_localUuid'))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.endsWith('PaymentVoids_localUuid'))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.originalAmount.isBiggerThan(7.5))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.originalAmount.isSmallerThan(7.5))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.originalAmount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.originalAmount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.paymentVoids
+        .filter((f) => f.originalAmount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.paymentVoids.limit(1).get();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.equals('PaymentVoids_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.paymentVoids.filter((f) => f.localUuid.equals('PaymentVoids_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.equals('PaymentVoids_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.paymentVoids
+        .filter((f) => f.localUuid.equals('PaymentVoids_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.paymentVoids.withReferences((p) => p()).get();
     await db.managers.paymentVoids.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.paymentVoids.update((o) => o(
-      localUuid: const d.Value('PaymentVoids_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.paymentVoids.update(
+      (o) => o(
+        localUuid: const d.Value('PaymentVoids_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.paymentVoids).write(
-      const PaymentVoidsCompanion(
-          localUuid: d.Value('PaymentVoids_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('PaymentVoids_origin'),
-          vectorClock: d.Value('PaymentVoids_vectorClock'),
-          deviceId: d.Value('PaymentVoids_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          originalPaymentUuid: d.Value('PaymentVoids_originalPaymentUuid'),
-          originalPaymentId: d.Value(7),
-          bookingUuid: d.Value('PaymentVoids_bookingUuid'),
-          voidedAmount: d.Value(7),
-          voidReason: d.Value('PaymentVoids_voidReason'),
-          voidedBy: d.Value('PaymentVoids_voidedBy'),
-          voidedAt: d.Value(7),
-          voidedAtIso: d.Value('PaymentVoids_voidedAtIso'),
-          hotelDayKey: d.Value('PaymentVoids_hotelDayKey'),
-          reversalPaymentUuid: d.Value(null),
-          approvedBy: d.Value(null),
-          note: d.Value(null),
-          originalAmount: d.Value(null),
-          paymentUuid: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.paymentVoids)
+        .write(
+          const PaymentVoidsCompanion(
+            localUuid: d.Value('PaymentVoids_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('PaymentVoids_origin'),
+            vectorClock: d.Value('PaymentVoids_vectorClock'),
+            deviceId: d.Value('PaymentVoids_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            originalPaymentUuid: d.Value('PaymentVoids_originalPaymentUuid'),
+            originalPaymentId: d.Value(7),
+            bookingUuid: d.Value('PaymentVoids_bookingUuid'),
+            voidedAmount: d.Value(7),
+            voidReason: d.Value('PaymentVoids_voidReason'),
+            voidedBy: d.Value('PaymentVoids_voidedBy'),
+            voidedAt: d.Value(7),
+            voidedAtIso: d.Value('PaymentVoids_voidedAtIso'),
+            hotelDayKey: d.Value('PaymentVoids_hotelDayKey'),
+            reversalPaymentUuid: d.Value(null),
+            approvedBy: d.Value(null),
+            note: d.Value(null),
+            originalAmount: d.Value(null),
+            paymentUuid: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.paymentVoids).write(
-      const PaymentVoidsCompanion(
-          localUuid: d.Value('PaymentVoids_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('PaymentVoids_createdAtIso'),
-          updatedAtIso: d.Value('PaymentVoids_updatedAtIso'),
-          deletedAtIso: d.Value('PaymentVoids_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('PaymentVoids_origin'),
-          vectorClock: d.Value('PaymentVoids_vectorClock'),
-          deviceId: d.Value('PaymentVoids_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('PaymentVoids_idempotencyKey'),
-          id: d.Value(7),
-          originalPaymentUuid: d.Value('PaymentVoids_originalPaymentUuid'),
-          originalPaymentId: d.Value(7),
-          bookingUuid: d.Value('PaymentVoids_bookingUuid'),
-          voidedAmount: d.Value(7),
-          voidReason: d.Value('PaymentVoids_voidReason'),
-          voidedBy: d.Value('PaymentVoids_voidedBy'),
-          voidedAt: d.Value(7),
-          voidedAtIso: d.Value('PaymentVoids_voidedAtIso'),
-          hotelDayKey: d.Value('PaymentVoids_hotelDayKey'),
-          reversalPaymentUuid: d.Value('PaymentVoids_reversalPaymentUuid'),
-          approvedBy: d.Value('PaymentVoids_approvedBy'),
-          note: d.Value('PaymentVoids_note'),
-          originalAmount: d.Value(7.5),
-          paymentUuid: d.Value('PaymentVoids_paymentUuid'),
-        ),
-    );
+    await db
+        .update(db.paymentVoids)
+        .write(
+          const PaymentVoidsCompanion(
+            localUuid: d.Value('PaymentVoids_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('PaymentVoids_createdAtIso'),
+            updatedAtIso: d.Value('PaymentVoids_updatedAtIso'),
+            deletedAtIso: d.Value('PaymentVoids_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('PaymentVoids_origin'),
+            vectorClock: d.Value('PaymentVoids_vectorClock'),
+            deviceId: d.Value('PaymentVoids_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('PaymentVoids_idempotencyKey'),
+            id: d.Value(7),
+            originalPaymentUuid: d.Value('PaymentVoids_originalPaymentUuid'),
+            originalPaymentId: d.Value(7),
+            bookingUuid: d.Value('PaymentVoids_bookingUuid'),
+            voidedAmount: d.Value(7),
+            voidReason: d.Value('PaymentVoids_voidReason'),
+            voidedBy: d.Value('PaymentVoids_voidedBy'),
+            voidedAt: d.Value(7),
+            voidedAtIso: d.Value('PaymentVoids_voidedAtIso'),
+            hotelDayKey: d.Value('PaymentVoids_hotelDayKey'),
+            reversalPaymentUuid: d.Value('PaymentVoids_reversalPaymentUuid'),
+            approvedBy: d.Value('PaymentVoids_approvedBy'),
+            note: d.Value('PaymentVoids_note'),
+            originalAmount: d.Value(7.5),
+            paymentUuid: d.Value('PaymentVoids_paymentUuid'),
+          ),
+        );
 
     final updated = await db.select(db.paymentVoids).get();
     expect(updated, hasLength(1));
@@ -5483,38 +7712,40 @@ void sweepGuestInfos() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.guestInfos).insert(
-      GuestInfosCompanion.insert(
-          localUuid: 'GuestInfos_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          roomNumber: 'GuestInfos_roomNumber',
-          guestName: 'GuestInfos_guestName',
-          nationality: 'GuestInfos_nationality',
-          idNumber: 'GuestInfos_idNumber',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('GuestInfos_createdAtIso'),
-          updatedAtIso: const d.Value('GuestInfos_updatedAtIso'),
-          deletedAtIso: const d.Value('GuestInfos_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('GuestInfos_origin'),
-          vectorClock: const d.Value('GuestInfos_vectorClock'),
-          deviceId: const d.Value('GuestInfos_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('GuestInfos_idempotencyKey'),
-          idType: const d.Value('GuestInfos_idType'),
-          issueDate: const d.Value('GuestInfos_issueDate'),
-          issuePlace: const d.Value('GuestInfos_issuePlace'),
-          governorate: const d.Value('GuestInfos_governorate'),
-          notes: const d.Value('GuestInfos_notes'),
-          entryDate: const d.Value('GuestInfos_entryDate'),
-          guestPhone: const d.Value('GuestInfos_guestPhone'),
-        ),
-      );
+    await db
+        .into(db.guestInfos)
+        .insert(
+          GuestInfosCompanion.insert(
+            localUuid: 'GuestInfos_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            roomNumber: 'GuestInfos_roomNumber',
+            guestName: 'GuestInfos_guestName',
+            nationality: 'GuestInfos_nationality',
+            idNumber: 'GuestInfos_idNumber',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('GuestInfos_createdAtIso'),
+            updatedAtIso: const d.Value('GuestInfos_updatedAtIso'),
+            deletedAtIso: const d.Value('GuestInfos_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('GuestInfos_origin'),
+            vectorClock: const d.Value('GuestInfos_vectorClock'),
+            deviceId: const d.Value('GuestInfos_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('GuestInfos_idempotencyKey'),
+            idType: const d.Value('GuestInfos_idType'),
+            issueDate: const d.Value('GuestInfos_issueDate'),
+            issuePlace: const d.Value('GuestInfos_issuePlace'),
+            governorate: const d.Value('GuestInfos_governorate'),
+            notes: const d.Value('GuestInfos_notes'),
+            entryDate: const d.Value('GuestInfos_entryDate'),
+            guestPhone: const d.Value('GuestInfos_guestPhone'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.guestInfos).get();
@@ -5657,117 +7888,237 @@ void sweepGuestInfos() {
     expect(await db.managers.guestInfos.count(), 1);
     expect(await db.managers.guestInfos.exists(), isTrue);
     await db.managers.guestInfos.getSingle();
-    await db.managers.guestInfos.filter((f) =>
-        f.localUuid.equals('GuestInfos_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('GuestInfos_origin') & f.vectorClock.equals('GuestInfos_vectorClock') & f.deviceId.equals('GuestInfos_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.roomNumber.equals('GuestInfos_roomNumber') & f.guestName.equals('GuestInfos_guestName') & f.nationality.equals('GuestInfos_nationality') & f.idNumber.equals('GuestInfos_idNumber') & f.idType.equals('GuestInfos_idType') & f.issueDate.isNull() & f.issuePlace.isNull() & f.governorate.isNull() & f.notes.isNull() & f.entryDate.isNull() & f.guestPhone.isNull(),
-    ).get();
-    await db.managers.guestInfos.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('GuestInfos_createdAtIso') & f.updatedAtIso.equals('GuestInfos_updatedAtIso') & f.deletedAtIso.equals('GuestInfos_deletedAtIso') & f.idempotencyKey.equals('GuestInfos_idempotencyKey') & f.issueDate.equals('GuestInfos_issueDate') & f.issuePlace.equals('GuestInfos_issuePlace') & f.governorate.equals('GuestInfos_governorate') & f.notes.equals('GuestInfos_notes') & f.entryDate.equals('GuestInfos_entryDate') & f.guestPhone.equals('GuestInfos_guestPhone'),
-    ).get();
-    await db.managers.guestInfos.filter((f) =>
-        f.localUuid.equals('GuestInfos_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.guestInfos.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.roomNumber.asc() & o.guestName.desc() & o.nationality.asc() & o.idNumber.desc() & o.idType.asc() & o.issueDate.desc() & o.issuePlace.asc() & o.governorate.desc() & o.notes.asc() & o.entryDate.desc() & o.guestPhone.asc(),
-    ).get();
+    await db.managers.guestInfos
+        .filter(
+          (f) =>
+              f.localUuid.equals('GuestInfos_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('GuestInfos_origin') &
+              f.vectorClock.equals('GuestInfos_vectorClock') &
+              f.deviceId.equals('GuestInfos_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.roomNumber.equals('GuestInfos_roomNumber') &
+              f.guestName.equals('GuestInfos_guestName') &
+              f.nationality.equals('GuestInfos_nationality') &
+              f.idNumber.equals('GuestInfos_idNumber') &
+              f.idType.equals('GuestInfos_idType') &
+              f.issueDate.isNull() &
+              f.issuePlace.isNull() &
+              f.governorate.isNull() &
+              f.notes.isNull() &
+              f.entryDate.isNull() &
+              f.guestPhone.isNull(),
+        )
+        .get();
+    await db.managers.guestInfos
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('GuestInfos_createdAtIso') &
+              f.updatedAtIso.equals('GuestInfos_updatedAtIso') &
+              f.deletedAtIso.equals('GuestInfos_deletedAtIso') &
+              f.idempotencyKey.equals('GuestInfos_idempotencyKey') &
+              f.issueDate.equals('GuestInfos_issueDate') &
+              f.issuePlace.equals('GuestInfos_issuePlace') &
+              f.governorate.equals('GuestInfos_governorate') &
+              f.notes.equals('GuestInfos_notes') &
+              f.entryDate.equals('GuestInfos_entryDate') &
+              f.guestPhone.equals('GuestInfos_guestPhone'),
+        )
+        .get();
+    await db.managers.guestInfos
+        .filter(
+          (f) =>
+              f.localUuid.equals('GuestInfos_localUuid') | f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.guestInfos
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.roomNumber.asc() &
+              o.guestName.desc() &
+              o.nationality.asc() &
+              o.idNumber.desc() &
+              o.idType.asc() &
+              o.issueDate.desc() &
+              o.issuePlace.asc() &
+              o.governorate.desc() &
+              o.notes.asc() &
+              o.entryDate.desc() &
+              o.guestPhone.asc(),
+        )
+        .get();
     await db.managers.guestInfos.watch().first;
     await db.managers.guestInfos.watchSingle().first;
-    final withRefs = await db.managers.guestInfos.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.guestInfos
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.guestInfos.filter((f) => f.localUuid.not.equals('GuestInfos_localUuid')).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.isIn(['GuestInfos_localUuid'])).get();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.not.equals('GuestInfos_localUuid'))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.isIn(['GuestInfos_localUuid']))
+        .get();
     await db.managers.guestInfos.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.contains('GuestInfos_localUuid')).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.contains('GuestInfos_localUuid', caseInsensitive: false)).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.startsWith('GuestInfos_localUuid')).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.endsWith('GuestInfos_localUuid')).get();
-    await db.managers.guestInfos.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.guestInfos.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.guestInfos.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.guestInfos.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.guestInfos.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.contains('GuestInfos_localUuid'))
+        .get();
+    await db.managers.guestInfos
+        .filter(
+          (f) => f.localUuid.contains(
+            'GuestInfos_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.startsWith('GuestInfos_localUuid'))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.endsWith('GuestInfos_localUuid'))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.guestInfos
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.guestInfos.limit(1).get();
-    await db.managers.guestInfos.filter((f) => f.localUuid.equals('GuestInfos_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.guestInfos.filter((f) => f.localUuid.equals('GuestInfos_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.equals('GuestInfos_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.guestInfos
+        .filter((f) => f.localUuid.equals('GuestInfos_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.guestInfos.withReferences((p) => p()).get();
     await db.managers.guestInfos.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.guestInfos.update((o) => o(
-      localUuid: const d.Value('GuestInfos_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.guestInfos.update(
+      (o) => o(
+        localUuid: const d.Value('GuestInfos_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.guestInfos).write(
-      const GuestInfosCompanion(
-          localUuid: d.Value('GuestInfos_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('GuestInfos_origin'),
-          vectorClock: d.Value('GuestInfos_vectorClock'),
-          deviceId: d.Value('GuestInfos_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          roomNumber: d.Value('GuestInfos_roomNumber'),
-          guestName: d.Value('GuestInfos_guestName'),
-          nationality: d.Value('GuestInfos_nationality'),
-          idNumber: d.Value('GuestInfos_idNumber'),
-          idType: d.Value('GuestInfos_idType'),
-          issueDate: d.Value(null),
-          issuePlace: d.Value(null),
-          governorate: d.Value(null),
-          notes: d.Value(null),
-          entryDate: d.Value(null),
-          guestPhone: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.guestInfos)
+        .write(
+          const GuestInfosCompanion(
+            localUuid: d.Value('GuestInfos_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('GuestInfos_origin'),
+            vectorClock: d.Value('GuestInfos_vectorClock'),
+            deviceId: d.Value('GuestInfos_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            roomNumber: d.Value('GuestInfos_roomNumber'),
+            guestName: d.Value('GuestInfos_guestName'),
+            nationality: d.Value('GuestInfos_nationality'),
+            idNumber: d.Value('GuestInfos_idNumber'),
+            idType: d.Value('GuestInfos_idType'),
+            issueDate: d.Value(null),
+            issuePlace: d.Value(null),
+            governorate: d.Value(null),
+            notes: d.Value(null),
+            entryDate: d.Value(null),
+            guestPhone: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.guestInfos).write(
-      const GuestInfosCompanion(
-          localUuid: d.Value('GuestInfos_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('GuestInfos_createdAtIso'),
-          updatedAtIso: d.Value('GuestInfos_updatedAtIso'),
-          deletedAtIso: d.Value('GuestInfos_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('GuestInfos_origin'),
-          vectorClock: d.Value('GuestInfos_vectorClock'),
-          deviceId: d.Value('GuestInfos_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('GuestInfos_idempotencyKey'),
-          id: d.Value(7),
-          roomNumber: d.Value('GuestInfos_roomNumber'),
-          guestName: d.Value('GuestInfos_guestName'),
-          nationality: d.Value('GuestInfos_nationality'),
-          idNumber: d.Value('GuestInfos_idNumber'),
-          idType: d.Value('GuestInfos_idType'),
-          issueDate: d.Value('GuestInfos_issueDate'),
-          issuePlace: d.Value('GuestInfos_issuePlace'),
-          governorate: d.Value('GuestInfos_governorate'),
-          notes: d.Value('GuestInfos_notes'),
-          entryDate: d.Value('GuestInfos_entryDate'),
-          guestPhone: d.Value('GuestInfos_guestPhone'),
-        ),
-    );
+    await db
+        .update(db.guestInfos)
+        .write(
+          const GuestInfosCompanion(
+            localUuid: d.Value('GuestInfos_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('GuestInfos_createdAtIso'),
+            updatedAtIso: d.Value('GuestInfos_updatedAtIso'),
+            deletedAtIso: d.Value('GuestInfos_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('GuestInfos_origin'),
+            vectorClock: d.Value('GuestInfos_vectorClock'),
+            deviceId: d.Value('GuestInfos_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('GuestInfos_idempotencyKey'),
+            id: d.Value(7),
+            roomNumber: d.Value('GuestInfos_roomNumber'),
+            guestName: d.Value('GuestInfos_guestName'),
+            nationality: d.Value('GuestInfos_nationality'),
+            idNumber: d.Value('GuestInfos_idNumber'),
+            idType: d.Value('GuestInfos_idType'),
+            issueDate: d.Value('GuestInfos_issueDate'),
+            issuePlace: d.Value('GuestInfos_issuePlace'),
+            governorate: d.Value('GuestInfos_governorate'),
+            notes: d.Value('GuestInfos_notes'),
+            entryDate: d.Value('GuestInfos_entryDate'),
+            guestPhone: d.Value('GuestInfos_guestPhone'),
+          ),
+        );
 
     final updated = await db.select(db.guestInfos).get();
     expect(updated, hasLength(1));
@@ -5796,20 +8147,22 @@ void sweepAutoFixRuns() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.autoFixRuns).insert(
-      AutoFixRunsCompanion.insert(
-          runUuid: 'AutoFixRuns_runUuid',
-          startedAtEpoch: 7,
-          startedAtIso: 'AutoFixRuns_startedAtIso',
-          source: const d.Value('AutoFixRuns_source'),
-          status: const d.Value('AutoFixRuns_status'),
-          completedAtEpoch: const d.Value(7),
-          completedAtIso: const d.Value('AutoFixRuns_completedAtIso'),
-          fixesApplied: const d.Value(7),
-          errorMessage: const d.Value('AutoFixRuns_errorMessage'),
-          metadata: const d.Value('AutoFixRuns_metadata'),
-        ),
-      );
+    await db
+        .into(db.autoFixRuns)
+        .insert(
+          AutoFixRunsCompanion.insert(
+            runUuid: 'AutoFixRuns_runUuid',
+            startedAtEpoch: 7,
+            startedAtIso: 'AutoFixRuns_startedAtIso',
+            source: const d.Value('AutoFixRuns_source'),
+            status: const d.Value('AutoFixRuns_status'),
+            completedAtEpoch: const d.Value(7),
+            completedAtIso: const d.Value('AutoFixRuns_completedAtIso'),
+            fixesApplied: const d.Value(7),
+            errorMessage: const d.Value('AutoFixRuns_errorMessage'),
+            metadata: const d.Value('AutoFixRuns_metadata'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.autoFixRuns).get();
@@ -5898,85 +8251,161 @@ void sweepAutoFixRuns() {
     expect(await db.managers.autoFixRuns.count(), 1);
     expect(await db.managers.autoFixRuns.exists(), isTrue);
     await db.managers.autoFixRuns.getSingle();
-    await db.managers.autoFixRuns.filter((f) =>
-        f.id.equals(7) & f.runUuid.equals('AutoFixRuns_runUuid') & f.source.equals('AutoFixRuns_source') & f.status.equals('AutoFixRuns_status') & f.startedAtEpoch.equals(7) & f.startedAtIso.equals('AutoFixRuns_startedAtIso') & f.completedAtEpoch.isNull() & f.completedAtIso.isNull() & f.fixesApplied.equals(7) & f.errorMessage.isNull() & f.metadata.isNull(),
-    ).get();
-    await db.managers.autoFixRuns.filter((f) =>
-        f.completedAtEpoch.equals(7) & f.completedAtIso.equals('AutoFixRuns_completedAtIso') & f.errorMessage.equals('AutoFixRuns_errorMessage') & f.metadata.equals('AutoFixRuns_metadata'),
-    ).get();
-    await db.managers.autoFixRuns.filter((f) =>
-        f.id.equals(7) | f.runUuid.equals('AutoFixRuns_runUuid'),
-    ).get();
-    await db.managers.autoFixRuns.orderBy((o) =>
-        o.id.asc() & o.runUuid.desc() & o.source.asc() & o.status.desc() & o.startedAtEpoch.asc() & o.startedAtIso.desc() & o.completedAtEpoch.asc() & o.completedAtIso.desc() & o.fixesApplied.asc() & o.errorMessage.desc() & o.metadata.asc(),
-    ).get();
+    await db.managers.autoFixRuns
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.runUuid.equals('AutoFixRuns_runUuid') &
+              f.source.equals('AutoFixRuns_source') &
+              f.status.equals('AutoFixRuns_status') &
+              f.startedAtEpoch.equals(7) &
+              f.startedAtIso.equals('AutoFixRuns_startedAtIso') &
+              f.completedAtEpoch.isNull() &
+              f.completedAtIso.isNull() &
+              f.fixesApplied.equals(7) &
+              f.errorMessage.isNull() &
+              f.metadata.isNull(),
+        )
+        .get();
+    await db.managers.autoFixRuns
+        .filter(
+          (f) =>
+              f.completedAtEpoch.equals(7) &
+              f.completedAtIso.equals('AutoFixRuns_completedAtIso') &
+              f.errorMessage.equals('AutoFixRuns_errorMessage') &
+              f.metadata.equals('AutoFixRuns_metadata'),
+        )
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.id.equals(7) | f.runUuid.equals('AutoFixRuns_runUuid'))
+        .get();
+    await db.managers.autoFixRuns
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.runUuid.desc() &
+              o.source.asc() &
+              o.status.desc() &
+              o.startedAtEpoch.asc() &
+              o.startedAtIso.desc() &
+              o.completedAtEpoch.asc() &
+              o.completedAtIso.desc() &
+              o.fixesApplied.asc() &
+              o.errorMessage.desc() &
+              o.metadata.asc(),
+        )
+        .get();
     await db.managers.autoFixRuns.watch().first;
     await db.managers.autoFixRuns.watchSingle().first;
-    final withRefs = await db.managers.autoFixRuns.withReferences((p) => p(
-      integrityViolationsRefs: true,
-    )).get();
+    final withRefs = await db.managers.autoFixRuns
+        .withReferences((p) => p(integrityViolationsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.not.equals('AutoFixRuns_runUuid')).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.isIn(['AutoFixRuns_runUuid'])).get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.not.equals('AutoFixRuns_runUuid'))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.isIn(['AutoFixRuns_runUuid']))
+        .get();
     await db.managers.autoFixRuns.filter((f) => f.runUuid.isNotNull()).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.contains('AutoFixRuns_runUuid')).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.contains('AutoFixRuns_runUuid', caseInsensitive: false)).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.startsWith('AutoFixRuns_runUuid')).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.endsWith('AutoFixRuns_runUuid')).get();
-    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBiggerThan(7)).get();
-    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isSmallerThan(7)).get();
-    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBiggerOrEqualTo(7)).get();
-    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isSmallerOrEqualTo(7)).get();
-    await db.managers.autoFixRuns.filter((f) => f.startedAtEpoch.isBetween(7, 7)).get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.contains('AutoFixRuns_runUuid'))
+        .get();
+    await db.managers.autoFixRuns
+        .filter(
+          (f) =>
+              f.runUuid.contains('AutoFixRuns_runUuid', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.startsWith('AutoFixRuns_runUuid'))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.endsWith('AutoFixRuns_runUuid'))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.startedAtEpoch.isBiggerThan(7))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.startedAtEpoch.isSmallerThan(7))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.startedAtEpoch.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.startedAtEpoch.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.autoFixRuns
+        .filter((f) => f.startedAtEpoch.isBetween(7, 7))
+        .get();
     await db.managers.autoFixRuns.limit(1).get();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.equals('AutoFixRuns_runUuid')).orderBy((o) => o.id.asc()).count();
-    await db.managers.autoFixRuns.filter((f) => f.runUuid.equals('AutoFixRuns_runUuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.equals('AutoFixRuns_runUuid'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.autoFixRuns
+        .filter((f) => f.runUuid.equals('AutoFixRuns_runUuid'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.autoFixRuns.withReferences((p) => p()).get();
     await db.managers.autoFixRuns.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.autoFixRuns.filter((f) =>
-        f.integrityViolationsRefs((nested) => nested.affectedTableName.equals('IntegrityViolations_affectedTableName')),
-    ).get();
-    await db.managers.autoFixRuns.update((o) => o(
-      runUuid: const d.Value('AutoFixRuns_runUuid'),
-      source: const d.Value('AutoFixRuns_source'),
-      completedAtEpoch: const d.Value(7),
-    ));
+    await db.managers.autoFixRuns
+        .filter(
+          (f) => f.integrityViolationsRefs(
+            (nested) => nested.affectedTableName.equals(
+              'IntegrityViolations_affectedTableName',
+            ),
+          ),
+        )
+        .get();
+    await db.managers.autoFixRuns.update(
+      (o) => o(
+        runUuid: const d.Value('AutoFixRuns_runUuid'),
+        source: const d.Value('AutoFixRuns_source'),
+        completedAtEpoch: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.autoFixRuns).write(
-      const AutoFixRunsCompanion(
-          id: d.Value(7),
-          runUuid: d.Value('AutoFixRuns_runUuid'),
-          source: d.Value('AutoFixRuns_source'),
-          status: d.Value('AutoFixRuns_status'),
-          startedAtEpoch: d.Value(7),
-          startedAtIso: d.Value('AutoFixRuns_startedAtIso'),
-          completedAtEpoch: d.Value(null),
-          completedAtIso: d.Value(null),
-          fixesApplied: d.Value(7),
-          errorMessage: d.Value(null),
-          metadata: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.autoFixRuns)
+        .write(
+          const AutoFixRunsCompanion(
+            id: d.Value(7),
+            runUuid: d.Value('AutoFixRuns_runUuid'),
+            source: d.Value('AutoFixRuns_source'),
+            status: d.Value('AutoFixRuns_status'),
+            startedAtEpoch: d.Value(7),
+            startedAtIso: d.Value('AutoFixRuns_startedAtIso'),
+            completedAtEpoch: d.Value(null),
+            completedAtIso: d.Value(null),
+            fixesApplied: d.Value(7),
+            errorMessage: d.Value(null),
+            metadata: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.autoFixRuns).write(
-      const AutoFixRunsCompanion(
-          id: d.Value(7),
-          runUuid: d.Value('AutoFixRuns_runUuid'),
-          source: d.Value('AutoFixRuns_source'),
-          status: d.Value('AutoFixRuns_status'),
-          startedAtEpoch: d.Value(7),
-          startedAtIso: d.Value('AutoFixRuns_startedAtIso'),
-          completedAtEpoch: d.Value(7),
-          completedAtIso: d.Value('AutoFixRuns_completedAtIso'),
-          fixesApplied: d.Value(7),
-          errorMessage: d.Value('AutoFixRuns_errorMessage'),
-          metadata: d.Value('AutoFixRuns_metadata'),
-        ),
-    );
+    await db
+        .update(db.autoFixRuns)
+        .write(
+          const AutoFixRunsCompanion(
+            id: d.Value(7),
+            runUuid: d.Value('AutoFixRuns_runUuid'),
+            source: d.Value('AutoFixRuns_source'),
+            status: d.Value('AutoFixRuns_status'),
+            startedAtEpoch: d.Value(7),
+            startedAtIso: d.Value('AutoFixRuns_startedAtIso'),
+            completedAtEpoch: d.Value(7),
+            completedAtIso: d.Value('AutoFixRuns_completedAtIso'),
+            fixesApplied: d.Value(7),
+            errorMessage: d.Value('AutoFixRuns_errorMessage'),
+            metadata: d.Value('AutoFixRuns_metadata'),
+          ),
+        );
 
     final updated = await db.select(db.autoFixRuns).get();
     expect(updated, hasLength(1));
@@ -6005,18 +8434,20 @@ void sweepIntegrityViolations() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.integrityViolations).insert(
-      IntegrityViolationsCompanion.insert(
-          runId: 7,
-          affectedTableName: 'IntegrityViolations_affectedTableName',
-          violationType: 'IntegrityViolations_violationType',
-          details: 'IntegrityViolations_details',
-          createdAtIso: 'IntegrityViolations_createdAtIso',
-          createdAtEpoch: 7,
-          recordUuid: const d.Value('IntegrityViolations_recordUuid'),
-          isCritical: const d.Value(true),
-        ),
-      );
+    await db
+        .into(db.integrityViolations)
+        .insert(
+          IntegrityViolationsCompanion.insert(
+            runId: 7,
+            affectedTableName: 'IntegrityViolations_affectedTableName',
+            violationType: 'IntegrityViolations_violationType',
+            details: 'IntegrityViolations_details',
+            createdAtIso: 'IntegrityViolations_createdAtIso',
+            createdAtEpoch: 7,
+            recordUuid: const d.Value('IntegrityViolations_recordUuid'),
+            isCritical: const d.Value(true),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.integrityViolations).get();
@@ -6079,7 +8510,9 @@ void sweepIntegrityViolations() {
     IntegrityViolationsCompanion.custom(
       id: const d.Constant(7),
       runId: const d.Constant(7),
-      affectedTableName: const d.Constant('IntegrityViolations_affectedTableName'),
+      affectedTableName: const d.Constant(
+        'IntegrityViolations_affectedTableName',
+      ),
       recordUuid: const d.Constant('IntegrityViolations_recordUuid'),
       violationType: const d.Constant('IntegrityViolations_violationType'),
       details: const d.Constant('IntegrityViolations_details'),
@@ -6089,7 +8522,10 @@ void sweepIntegrityViolations() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.integrityViolations, 'integrityViolations_alias');
+    final aliasedTable = db.alias(
+      db.integrityViolations,
+      'integrityViolations_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -6099,80 +8535,184 @@ void sweepIntegrityViolations() {
     expect(await db.managers.integrityViolations.count(), 1);
     expect(await db.managers.integrityViolations.exists(), isTrue);
     await db.managers.integrityViolations.getSingle();
-    await db.managers.integrityViolations.filter((f) =>
-        f.id.equals(7) & f.affectedTableName.equals('IntegrityViolations_affectedTableName') & f.recordUuid.isNull() & f.violationType.equals('IntegrityViolations_violationType') & f.details.equals('IntegrityViolations_details') & f.isCritical.equals(true) & f.createdAtIso.equals('IntegrityViolations_createdAtIso') & f.createdAtEpoch.equals(7),
-    ).get();
-    await db.managers.integrityViolations.filter((f) =>
-        f.recordUuid.equals('IntegrityViolations_recordUuid'),
-    ).get();
-    await db.managers.integrityViolations.filter((f) =>
-        f.id.equals(7) | f.affectedTableName.equals('IntegrityViolations_affectedTableName'),
-    ).get();
-    await db.managers.integrityViolations.orderBy((o) =>
-        o.id.asc() & o.affectedTableName.desc() & o.recordUuid.asc() & o.violationType.desc() & o.details.asc() & o.isCritical.desc() & o.createdAtIso.asc() & o.createdAtEpoch.desc(),
-    ).get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.affectedTableName.equals(
+                'IntegrityViolations_affectedTableName',
+              ) &
+              f.recordUuid.isNull() &
+              f.violationType.equals('IntegrityViolations_violationType') &
+              f.details.equals('IntegrityViolations_details') &
+              f.isCritical.equals(true) &
+              f.createdAtIso.equals('IntegrityViolations_createdAtIso') &
+              f.createdAtEpoch.equals(7),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.recordUuid.equals('IntegrityViolations_recordUuid'))
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) =>
+              f.id.equals(7) |
+              f.affectedTableName.equals(
+                'IntegrityViolations_affectedTableName',
+              ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.affectedTableName.desc() &
+              o.recordUuid.asc() &
+              o.violationType.desc() &
+              o.details.asc() &
+              o.isCritical.desc() &
+              o.createdAtIso.asc() &
+              o.createdAtEpoch.desc(),
+        )
+        .get();
     await db.managers.integrityViolations.watch().first;
     await db.managers.integrityViolations.watchSingle().first;
-    final withRefs = await db.managers.integrityViolations.withReferences((p) => p(
-      runId: true,
-    )).get();
+    final withRefs = await db.managers.integrityViolations
+        .withReferences((p) => p(runId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.not.equals('IntegrityViolations_affectedTableName')).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.isIn(['IntegrityViolations_affectedTableName'])).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.isNotNull()).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.contains('IntegrityViolations_affectedTableName')).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.contains('IntegrityViolations_affectedTableName', caseInsensitive: false)).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.startsWith('IntegrityViolations_affectedTableName')).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.endsWith('IntegrityViolations_affectedTableName')).get();
-    await db.managers.integrityViolations.filter((f) => f.isCritical.isTrue()).get();
-    await db.managers.integrityViolations.filter((f) => f.isCritical.isFalse()).get();
-    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBiggerThan(7)).get();
-    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isSmallerThan(7)).get();
-    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBiggerOrEqualTo(7)).get();
-    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isSmallerOrEqualTo(7)).get();
-    await db.managers.integrityViolations.filter((f) => f.createdAtEpoch.isBetween(7, 7)).get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.not.equals(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.isIn([
+            'IntegrityViolations_affectedTableName',
+          ]),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.affectedTableName.isNotNull())
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.contains(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.contains(
+            'IntegrityViolations_affectedTableName',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.startsWith(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.endsWith(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.isCritical.isTrue())
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.isCritical.isFalse())
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.createdAtEpoch.isBiggerThan(7))
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.createdAtEpoch.isSmallerThan(7))
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.createdAtEpoch.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.createdAtEpoch.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.integrityViolations
+        .filter((f) => f.createdAtEpoch.isBetween(7, 7))
+        .get();
     await db.managers.integrityViolations.limit(1).get();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.equals('IntegrityViolations_affectedTableName')).orderBy((o) => o.id.asc()).count();
-    await db.managers.integrityViolations.filter((f) => f.affectedTableName.equals('IntegrityViolations_affectedTableName')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.equals(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.integrityViolations
+        .filter(
+          (f) => f.affectedTableName.equals(
+            'IntegrityViolations_affectedTableName',
+          ),
+        )
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.integrityViolations.withReferences((p) => p()).get();
     await db.managers.integrityViolations.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.integrityViolations.update((o) => o(
-      runId: const d.Value(7),
-      affectedTableName: const d.Value('IntegrityViolations_affectedTableName'),
-      recordUuid: const d.Value('IntegrityViolations_recordUuid'),
-    ));
+    await db.managers.integrityViolations.update(
+      (o) => o(
+        runId: const d.Value(7),
+        affectedTableName: const d.Value(
+          'IntegrityViolations_affectedTableName',
+        ),
+        recordUuid: const d.Value('IntegrityViolations_recordUuid'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.integrityViolations).write(
-      const IntegrityViolationsCompanion(
-          id: d.Value(7),
-          runId: d.Value(7),
-          affectedTableName: d.Value('IntegrityViolations_affectedTableName'),
-          recordUuid: d.Value(null),
-          violationType: d.Value('IntegrityViolations_violationType'),
-          details: d.Value('IntegrityViolations_details'),
-          isCritical: d.Value(true),
-          createdAtIso: d.Value('IntegrityViolations_createdAtIso'),
-          createdAtEpoch: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.integrityViolations)
+        .write(
+          const IntegrityViolationsCompanion(
+            id: d.Value(7),
+            runId: d.Value(7),
+            affectedTableName: d.Value('IntegrityViolations_affectedTableName'),
+            recordUuid: d.Value(null),
+            violationType: d.Value('IntegrityViolations_violationType'),
+            details: d.Value('IntegrityViolations_details'),
+            isCritical: d.Value(true),
+            createdAtIso: d.Value('IntegrityViolations_createdAtIso'),
+            createdAtEpoch: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.integrityViolations).write(
-      const IntegrityViolationsCompanion(
-          id: d.Value(7),
-          runId: d.Value(7),
-          affectedTableName: d.Value('IntegrityViolations_affectedTableName'),
-          recordUuid: d.Value('IntegrityViolations_recordUuid'),
-          violationType: d.Value('IntegrityViolations_violationType'),
-          details: d.Value('IntegrityViolations_details'),
-          isCritical: d.Value(true),
-          createdAtIso: d.Value('IntegrityViolations_createdAtIso'),
-          createdAtEpoch: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.integrityViolations)
+        .write(
+          const IntegrityViolationsCompanion(
+            id: d.Value(7),
+            runId: d.Value(7),
+            affectedTableName: d.Value('IntegrityViolations_affectedTableName'),
+            recordUuid: d.Value('IntegrityViolations_recordUuid'),
+            violationType: d.Value('IntegrityViolations_violationType'),
+            details: d.Value('IntegrityViolations_details'),
+            isCritical: d.Value(true),
+            createdAtIso: d.Value('IntegrityViolations_createdAtIso'),
+            createdAtEpoch: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.integrityViolations).get();
     expect(updated, hasLength(1));
@@ -6187,7 +8727,9 @@ void sweepIntegrityViolations() {
     expect(afterDelete, isEmpty);
 
     await expectLater(
-      db.into(db.integrityViolations).insert(const IntegrityViolationsCompanion()),
+      db
+          .into(db.integrityViolations)
+          .insert(const IntegrityViolationsCompanion()),
       throwsA(isA<d.InvalidDataException>()),
     );
 
@@ -6201,17 +8743,19 @@ void sweepAppSessions() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.appSessions).insert(
-      AppSessionsCompanion.insert(
-          sessionUuid: 'AppSessions_sessionUuid',
-          sessionStartIso: 'AppSessions_sessionStartIso',
-          deviceId: const d.Value('AppSessions_deviceId'),
-          sessionEndIso: const d.Value('AppSessions_sessionEndIso'),
-          durationSeconds: const d.Value(7),
-          lastKnownVersion: const d.Value('AppSessions_lastKnownVersion'),
-          metadata: const d.Value('AppSessions_metadata'),
-        ),
-      );
+    await db
+        .into(db.appSessions)
+        .insert(
+          AppSessionsCompanion.insert(
+            sessionUuid: 'AppSessions_sessionUuid',
+            sessionStartIso: 'AppSessions_sessionStartIso',
+            deviceId: const d.Value('AppSessions_deviceId'),
+            sessionEndIso: const d.Value('AppSessions_sessionEndIso'),
+            durationSeconds: const d.Value(7),
+            lastKnownVersion: const d.Value('AppSessions_lastKnownVersion'),
+            metadata: const d.Value('AppSessions_metadata'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.appSessions).get();
@@ -6291,75 +8835,147 @@ void sweepAppSessions() {
     expect(await db.managers.appSessions.count(), 1);
     expect(await db.managers.appSessions.exists(), isTrue);
     await db.managers.appSessions.getSingle();
-    await db.managers.appSessions.filter((f) =>
-        f.id.equals(7) & f.sessionUuid.equals('AppSessions_sessionUuid') & f.deviceId.isNull() & f.sessionStartIso.equals('AppSessions_sessionStartIso') & f.sessionEndIso.isNull() & f.durationSeconds.equals(7) & f.lastKnownVersion.isNull() & f.metadata.isNull(),
-    ).get();
-    await db.managers.appSessions.filter((f) =>
-        f.deviceId.equals('AppSessions_deviceId') & f.sessionEndIso.equals('AppSessions_sessionEndIso') & f.lastKnownVersion.equals('AppSessions_lastKnownVersion') & f.metadata.equals('AppSessions_metadata'),
-    ).get();
-    await db.managers.appSessions.filter((f) =>
-        f.id.equals(7) | f.sessionUuid.equals('AppSessions_sessionUuid'),
-    ).get();
-    await db.managers.appSessions.orderBy((o) =>
-        o.id.asc() & o.sessionUuid.desc() & o.deviceId.asc() & o.sessionStartIso.desc() & o.sessionEndIso.asc() & o.durationSeconds.desc() & o.lastKnownVersion.asc() & o.metadata.desc(),
-    ).get();
+    await db.managers.appSessions
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.sessionUuid.equals('AppSessions_sessionUuid') &
+              f.deviceId.isNull() &
+              f.sessionStartIso.equals('AppSessions_sessionStartIso') &
+              f.sessionEndIso.isNull() &
+              f.durationSeconds.equals(7) &
+              f.lastKnownVersion.isNull() &
+              f.metadata.isNull(),
+        )
+        .get();
+    await db.managers.appSessions
+        .filter(
+          (f) =>
+              f.deviceId.equals('AppSessions_deviceId') &
+              f.sessionEndIso.equals('AppSessions_sessionEndIso') &
+              f.lastKnownVersion.equals('AppSessions_lastKnownVersion') &
+              f.metadata.equals('AppSessions_metadata'),
+        )
+        .get();
+    await db.managers.appSessions
+        .filter(
+          (f) =>
+              f.id.equals(7) | f.sessionUuid.equals('AppSessions_sessionUuid'),
+        )
+        .get();
+    await db.managers.appSessions
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.sessionUuid.desc() &
+              o.deviceId.asc() &
+              o.sessionStartIso.desc() &
+              o.sessionEndIso.asc() &
+              o.durationSeconds.desc() &
+              o.lastKnownVersion.asc() &
+              o.metadata.desc(),
+        )
+        .get();
     await db.managers.appSessions.watch().first;
     await db.managers.appSessions.watchSingle().first;
-    final withRefs = await db.managers.appSessions.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.appSessions
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.appSessions.filter((f) => f.sessionUuid.not.equals('AppSessions_sessionUuid')).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.isIn(['AppSessions_sessionUuid'])).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.isNotNull()).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.contains('AppSessions_sessionUuid')).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.contains('AppSessions_sessionUuid', caseInsensitive: false)).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.startsWith('AppSessions_sessionUuid')).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.endsWith('AppSessions_sessionUuid')).get();
-    await db.managers.appSessions.filter((f) => f.durationSeconds.isBiggerThan(7)).get();
-    await db.managers.appSessions.filter((f) => f.durationSeconds.isSmallerThan(7)).get();
-    await db.managers.appSessions.filter((f) => f.durationSeconds.isBiggerOrEqualTo(7)).get();
-    await db.managers.appSessions.filter((f) => f.durationSeconds.isSmallerOrEqualTo(7)).get();
-    await db.managers.appSessions.filter((f) => f.durationSeconds.isBetween(7, 7)).get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.not.equals('AppSessions_sessionUuid'))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.isIn(['AppSessions_sessionUuid']))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.isNotNull())
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.contains('AppSessions_sessionUuid'))
+        .get();
+    await db.managers.appSessions
+        .filter(
+          (f) => f.sessionUuid.contains(
+            'AppSessions_sessionUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.startsWith('AppSessions_sessionUuid'))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.endsWith('AppSessions_sessionUuid'))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.durationSeconds.isBiggerThan(7))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.durationSeconds.isSmallerThan(7))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.durationSeconds.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.durationSeconds.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.appSessions
+        .filter((f) => f.durationSeconds.isBetween(7, 7))
+        .get();
     await db.managers.appSessions.limit(1).get();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid')).orderBy((o) => o.id.asc()).count();
-    await db.managers.appSessions.filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.appSessions
+        .filter((f) => f.sessionUuid.equals('AppSessions_sessionUuid'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.appSessions.withReferences((p) => p()).get();
     await db.managers.appSessions.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.appSessions.update((o) => o(
-      sessionUuid: const d.Value('AppSessions_sessionUuid'),
-      sessionStartIso: const d.Value('AppSessions_sessionStartIso'),
-      deviceId: const d.Value('AppSessions_deviceId'),
-    ));
+    await db.managers.appSessions.update(
+      (o) => o(
+        sessionUuid: const d.Value('AppSessions_sessionUuid'),
+        sessionStartIso: const d.Value('AppSessions_sessionStartIso'),
+        deviceId: const d.Value('AppSessions_deviceId'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.appSessions).write(
-      const AppSessionsCompanion(
-          id: d.Value(7),
-          sessionUuid: d.Value('AppSessions_sessionUuid'),
-          deviceId: d.Value(null),
-          sessionStartIso: d.Value('AppSessions_sessionStartIso'),
-          sessionEndIso: d.Value(null),
-          durationSeconds: d.Value(7),
-          lastKnownVersion: d.Value(null),
-          metadata: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.appSessions)
+        .write(
+          const AppSessionsCompanion(
+            id: d.Value(7),
+            sessionUuid: d.Value('AppSessions_sessionUuid'),
+            deviceId: d.Value(null),
+            sessionStartIso: d.Value('AppSessions_sessionStartIso'),
+            sessionEndIso: d.Value(null),
+            durationSeconds: d.Value(7),
+            lastKnownVersion: d.Value(null),
+            metadata: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.appSessions).write(
-      const AppSessionsCompanion(
-          id: d.Value(7),
-          sessionUuid: d.Value('AppSessions_sessionUuid'),
-          deviceId: d.Value('AppSessions_deviceId'),
-          sessionStartIso: d.Value('AppSessions_sessionStartIso'),
-          sessionEndIso: d.Value('AppSessions_sessionEndIso'),
-          durationSeconds: d.Value(7),
-          lastKnownVersion: d.Value('AppSessions_lastKnownVersion'),
-          metadata: d.Value('AppSessions_metadata'),
-        ),
-    );
+    await db
+        .update(db.appSessions)
+        .write(
+          const AppSessionsCompanion(
+            id: d.Value(7),
+            sessionUuid: d.Value('AppSessions_sessionUuid'),
+            deviceId: d.Value('AppSessions_deviceId'),
+            sessionStartIso: d.Value('AppSessions_sessionStartIso'),
+            sessionEndIso: d.Value('AppSessions_sessionEndIso'),
+            durationSeconds: d.Value(7),
+            lastKnownVersion: d.Value('AppSessions_lastKnownVersion'),
+            metadata: d.Value('AppSessions_metadata'),
+          ),
+        );
 
     final updated = await db.select(db.appSessions).get();
     expect(updated, hasLength(1));
@@ -6388,36 +9004,38 @@ void sweepSalaryCycles() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.salaryCycles).insert(
-      SalaryCyclesCompanion.insert(
-          localUuid: 'SalaryCycles_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          employeeId: 7,
-          cycleKey: 'SalaryCycles_cycleKey',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('SalaryCycles_createdAtIso'),
-          updatedAtIso: const d.Value('SalaryCycles_updatedAtIso'),
-          deletedAtIso: const d.Value('SalaryCycles_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('SalaryCycles_origin'),
-          vectorClock: const d.Value('SalaryCycles_vectorClock'),
-          deviceId: const d.Value('SalaryCycles_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('SalaryCycles_idempotencyKey'),
-          employeeUuid: const d.Value('SalaryCycles_employeeUuid'),
-          hotelDayStart: const d.Value('SalaryCycles_hotelDayStart'),
-          hotelDayEnd: const d.Value('SalaryCycles_hotelDayEnd'),
-          expectedAmount: const d.Value(7),
-          actualPaid: const d.Value(7),
-          remainingAmount: const d.Value(7),
-          status: const d.Value('SalaryCycles_status'),
-        ),
-      );
+    await db
+        .into(db.salaryCycles)
+        .insert(
+          SalaryCyclesCompanion.insert(
+            localUuid: 'SalaryCycles_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            employeeId: 7,
+            cycleKey: 'SalaryCycles_cycleKey',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('SalaryCycles_createdAtIso'),
+            updatedAtIso: const d.Value('SalaryCycles_updatedAtIso'),
+            deletedAtIso: const d.Value('SalaryCycles_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('SalaryCycles_origin'),
+            vectorClock: const d.Value('SalaryCycles_vectorClock'),
+            deviceId: const d.Value('SalaryCycles_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('SalaryCycles_idempotencyKey'),
+            employeeUuid: const d.Value('SalaryCycles_employeeUuid'),
+            hotelDayStart: const d.Value('SalaryCycles_hotelDayStart'),
+            hotelDayEnd: const d.Value('SalaryCycles_hotelDayEnd'),
+            expectedAmount: const d.Value(7),
+            actualPaid: const d.Value(7),
+            remainingAmount: const d.Value(7),
+            status: const d.Value('SalaryCycles_status'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.salaryCycles).get();
@@ -6554,118 +9172,230 @@ void sweepSalaryCycles() {
     expect(await db.managers.salaryCycles.count(), 1);
     expect(await db.managers.salaryCycles.exists(), isTrue);
     await db.managers.salaryCycles.getSingle();
-    await db.managers.salaryCycles.filter((f) =>
-        f.localUuid.equals('SalaryCycles_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('SalaryCycles_origin') & f.vectorClock.equals('SalaryCycles_vectorClock') & f.deviceId.equals('SalaryCycles_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.employeeUuid.isNull() & f.cycleKey.equals('SalaryCycles_cycleKey') & f.hotelDayStart.isNull() & f.hotelDayEnd.isNull() & f.expectedAmount.equals(7) & f.actualPaid.equals(7) & f.remainingAmount.equals(7) & f.status.equals('SalaryCycles_status'),
-    ).get();
-    await db.managers.salaryCycles.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('SalaryCycles_createdAtIso') & f.updatedAtIso.equals('SalaryCycles_updatedAtIso') & f.deletedAtIso.equals('SalaryCycles_deletedAtIso') & f.idempotencyKey.equals('SalaryCycles_idempotencyKey') & f.employeeUuid.equals('SalaryCycles_employeeUuid') & f.hotelDayStart.equals('SalaryCycles_hotelDayStart') & f.hotelDayEnd.equals('SalaryCycles_hotelDayEnd'),
-    ).get();
-    await db.managers.salaryCycles.filter((f) =>
-        f.localUuid.equals('SalaryCycles_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.salaryCycles.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.employeeUuid.asc() & o.cycleKey.desc() & o.hotelDayStart.asc() & o.hotelDayEnd.desc() & o.expectedAmount.asc() & o.actualPaid.desc() & o.remainingAmount.asc() & o.status.desc(),
-    ).get();
+    await db.managers.salaryCycles
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryCycles_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('SalaryCycles_origin') &
+              f.vectorClock.equals('SalaryCycles_vectorClock') &
+              f.deviceId.equals('SalaryCycles_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.employeeUuid.isNull() &
+              f.cycleKey.equals('SalaryCycles_cycleKey') &
+              f.hotelDayStart.isNull() &
+              f.hotelDayEnd.isNull() &
+              f.expectedAmount.equals(7) &
+              f.actualPaid.equals(7) &
+              f.remainingAmount.equals(7) &
+              f.status.equals('SalaryCycles_status'),
+        )
+        .get();
+    await db.managers.salaryCycles
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('SalaryCycles_createdAtIso') &
+              f.updatedAtIso.equals('SalaryCycles_updatedAtIso') &
+              f.deletedAtIso.equals('SalaryCycles_deletedAtIso') &
+              f.idempotencyKey.equals('SalaryCycles_idempotencyKey') &
+              f.employeeUuid.equals('SalaryCycles_employeeUuid') &
+              f.hotelDayStart.equals('SalaryCycles_hotelDayStart') &
+              f.hotelDayEnd.equals('SalaryCycles_hotelDayEnd'),
+        )
+        .get();
+    await db.managers.salaryCycles
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryCycles_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.salaryCycles
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.employeeUuid.asc() &
+              o.cycleKey.desc() &
+              o.hotelDayStart.asc() &
+              o.hotelDayEnd.desc() &
+              o.expectedAmount.asc() &
+              o.actualPaid.desc() &
+              o.remainingAmount.asc() &
+              o.status.desc(),
+        )
+        .get();
     await db.managers.salaryCycles.watch().first;
     await db.managers.salaryCycles.watchSingle().first;
-    final withRefs = await db.managers.salaryCycles.withReferences((p) => p(
-      employeeId: true,
-      salaryPaymentsRefs: true,
-    )).get();
+    final withRefs = await db.managers.salaryCycles
+        .withReferences((p) => p(employeeId: true, salaryPaymentsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.salaryCycles.filter((f) => f.localUuid.not.equals('SalaryCycles_localUuid')).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.isIn(['SalaryCycles_localUuid'])).get();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.not.equals('SalaryCycles_localUuid'))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.isIn(['SalaryCycles_localUuid']))
+        .get();
     await db.managers.salaryCycles.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.contains('SalaryCycles_localUuid')).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.contains('SalaryCycles_localUuid', caseInsensitive: false)).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.startsWith('SalaryCycles_localUuid')).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.endsWith('SalaryCycles_localUuid')).get();
-    await db.managers.salaryCycles.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.salaryCycles.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.salaryCycles.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.salaryCycles.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.salaryCycles.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.contains('SalaryCycles_localUuid'))
+        .get();
+    await db.managers.salaryCycles
+        .filter(
+          (f) => f.localUuid.contains(
+            'SalaryCycles_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.startsWith('SalaryCycles_localUuid'))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.endsWith('SalaryCycles_localUuid'))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.salaryCycles
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.salaryCycles.limit(1).get();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.equals('SalaryCycles_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.salaryCycles.filter((f) => f.localUuid.equals('SalaryCycles_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.equals('SalaryCycles_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.salaryCycles
+        .filter((f) => f.localUuid.equals('SalaryCycles_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.salaryCycles.withReferences((p) => p()).get();
     await db.managers.salaryCycles.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.salaryCycles.filter((f) =>
-        f.salaryPaymentsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.salaryCycles.update((o) => o(
-      localUuid: const d.Value('SalaryCycles_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.salaryCycles
+        .filter(
+          (f) => f.salaryPaymentsRefs((nested) => nested.localUuid.isNull()),
+        )
+        .get();
+    await db.managers.salaryCycles.update(
+      (o) => o(
+        localUuid: const d.Value('SalaryCycles_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.salaryCycles).write(
-      const SalaryCyclesCompanion(
-          localUuid: d.Value('SalaryCycles_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryCycles_origin'),
-          vectorClock: d.Value('SalaryCycles_vectorClock'),
-          deviceId: d.Value('SalaryCycles_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value(null),
-          cycleKey: d.Value('SalaryCycles_cycleKey'),
-          hotelDayStart: d.Value(null),
-          hotelDayEnd: d.Value(null),
-          expectedAmount: d.Value(7),
-          actualPaid: d.Value(7),
-          remainingAmount: d.Value(7),
-          status: d.Value('SalaryCycles_status'),
-        ),
-    );
+    await db
+        .update(db.salaryCycles)
+        .write(
+          const SalaryCyclesCompanion(
+            localUuid: d.Value('SalaryCycles_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryCycles_origin'),
+            vectorClock: d.Value('SalaryCycles_vectorClock'),
+            deviceId: d.Value('SalaryCycles_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value(null),
+            cycleKey: d.Value('SalaryCycles_cycleKey'),
+            hotelDayStart: d.Value(null),
+            hotelDayEnd: d.Value(null),
+            expectedAmount: d.Value(7),
+            actualPaid: d.Value(7),
+            remainingAmount: d.Value(7),
+            status: d.Value('SalaryCycles_status'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.salaryCycles).write(
-      const SalaryCyclesCompanion(
-          localUuid: d.Value('SalaryCycles_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('SalaryCycles_createdAtIso'),
-          updatedAtIso: d.Value('SalaryCycles_updatedAtIso'),
-          deletedAtIso: d.Value('SalaryCycles_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryCycles_origin'),
-          vectorClock: d.Value('SalaryCycles_vectorClock'),
-          deviceId: d.Value('SalaryCycles_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('SalaryCycles_idempotencyKey'),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value('SalaryCycles_employeeUuid'),
-          cycleKey: d.Value('SalaryCycles_cycleKey'),
-          hotelDayStart: d.Value('SalaryCycles_hotelDayStart'),
-          hotelDayEnd: d.Value('SalaryCycles_hotelDayEnd'),
-          expectedAmount: d.Value(7),
-          actualPaid: d.Value(7),
-          remainingAmount: d.Value(7),
-          status: d.Value('SalaryCycles_status'),
-        ),
-    );
+    await db
+        .update(db.salaryCycles)
+        .write(
+          const SalaryCyclesCompanion(
+            localUuid: d.Value('SalaryCycles_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('SalaryCycles_createdAtIso'),
+            updatedAtIso: d.Value('SalaryCycles_updatedAtIso'),
+            deletedAtIso: d.Value('SalaryCycles_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryCycles_origin'),
+            vectorClock: d.Value('SalaryCycles_vectorClock'),
+            deviceId: d.Value('SalaryCycles_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('SalaryCycles_idempotencyKey'),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value('SalaryCycles_employeeUuid'),
+            cycleKey: d.Value('SalaryCycles_cycleKey'),
+            hotelDayStart: d.Value('SalaryCycles_hotelDayStart'),
+            hotelDayEnd: d.Value('SalaryCycles_hotelDayEnd'),
+            expectedAmount: d.Value(7),
+            actualPaid: d.Value(7),
+            remainingAmount: d.Value(7),
+            status: d.Value('SalaryCycles_status'),
+          ),
+        );
 
     final updated = await db.select(db.salaryCycles).get();
     expect(updated, hasLength(1));
@@ -6694,35 +9424,37 @@ void sweepSalaryPayments() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.salaryPayments).insert(
-      SalaryPaymentsCompanion.insert(
-          localUuid: 'SalaryPayments_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          cycleId: 7,
-          paymentDateIso: 'SalaryPayments_paymentDateIso',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('SalaryPayments_createdAtIso'),
-          updatedAtIso: const d.Value('SalaryPayments_updatedAtIso'),
-          deletedAtIso: const d.Value('SalaryPayments_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('SalaryPayments_origin'),
-          vectorClock: const d.Value('SalaryPayments_vectorClock'),
-          deviceId: const d.Value('SalaryPayments_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('SalaryPayments_idempotencyKey'),
-          employeeUuid: const d.Value('SalaryPayments_employeeUuid'),
-          cycleUuid: const d.Value('SalaryPayments_cycleUuid'),
-          amount: const d.Value(7),
-          hotelDayKey: const d.Value('SalaryPayments_hotelDayKey'),
-          method: const d.Value('SalaryPayments_method'),
-          isAutoGenerated: const d.Value(true),
-        ),
-      );
+    await db
+        .into(db.salaryPayments)
+        .insert(
+          SalaryPaymentsCompanion.insert(
+            localUuid: 'SalaryPayments_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            cycleId: 7,
+            paymentDateIso: 'SalaryPayments_paymentDateIso',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('SalaryPayments_createdAtIso'),
+            updatedAtIso: const d.Value('SalaryPayments_updatedAtIso'),
+            deletedAtIso: const d.Value('SalaryPayments_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('SalaryPayments_origin'),
+            vectorClock: const d.Value('SalaryPayments_vectorClock'),
+            deviceId: const d.Value('SalaryPayments_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('SalaryPayments_idempotencyKey'),
+            employeeUuid: const d.Value('SalaryPayments_employeeUuid'),
+            cycleUuid: const d.Value('SalaryPayments_cycleUuid'),
+            amount: const d.Value(7),
+            hotelDayKey: const d.Value('SalaryPayments_hotelDayKey'),
+            method: const d.Value('SalaryPayments_method'),
+            isAutoGenerated: const d.Value(true),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.salaryPayments).get();
@@ -6856,114 +9588,230 @@ void sweepSalaryPayments() {
     expect(await db.managers.salaryPayments.count(), 1);
     expect(await db.managers.salaryPayments.exists(), isTrue);
     await db.managers.salaryPayments.getSingle();
-    await db.managers.salaryPayments.filter((f) =>
-        f.localUuid.equals('SalaryPayments_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('SalaryPayments_origin') & f.vectorClock.equals('SalaryPayments_vectorClock') & f.deviceId.equals('SalaryPayments_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.employeeUuid.isNull() & f.cycleUuid.isNull() & f.amount.equals(7) & f.hotelDayKey.isNull() & f.paymentDateIso.equals('SalaryPayments_paymentDateIso') & f.method.isNull() & f.isAutoGenerated.equals(true),
-    ).get();
-    await db.managers.salaryPayments.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('SalaryPayments_createdAtIso') & f.updatedAtIso.equals('SalaryPayments_updatedAtIso') & f.deletedAtIso.equals('SalaryPayments_deletedAtIso') & f.idempotencyKey.equals('SalaryPayments_idempotencyKey') & f.employeeUuid.equals('SalaryPayments_employeeUuid') & f.cycleUuid.equals('SalaryPayments_cycleUuid') & f.hotelDayKey.equals('SalaryPayments_hotelDayKey') & f.method.equals('SalaryPayments_method'),
-    ).get();
-    await db.managers.salaryPayments.filter((f) =>
-        f.localUuid.equals('SalaryPayments_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.salaryPayments.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.employeeUuid.asc() & o.cycleUuid.desc() & o.amount.asc() & o.hotelDayKey.desc() & o.paymentDateIso.asc() & o.method.desc() & o.isAutoGenerated.asc(),
-    ).get();
+    await db.managers.salaryPayments
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryPayments_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('SalaryPayments_origin') &
+              f.vectorClock.equals('SalaryPayments_vectorClock') &
+              f.deviceId.equals('SalaryPayments_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.employeeUuid.isNull() &
+              f.cycleUuid.isNull() &
+              f.amount.equals(7) &
+              f.hotelDayKey.isNull() &
+              f.paymentDateIso.equals('SalaryPayments_paymentDateIso') &
+              f.method.isNull() &
+              f.isAutoGenerated.equals(true),
+        )
+        .get();
+    await db.managers.salaryPayments
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('SalaryPayments_createdAtIso') &
+              f.updatedAtIso.equals('SalaryPayments_updatedAtIso') &
+              f.deletedAtIso.equals('SalaryPayments_deletedAtIso') &
+              f.idempotencyKey.equals('SalaryPayments_idempotencyKey') &
+              f.employeeUuid.equals('SalaryPayments_employeeUuid') &
+              f.cycleUuid.equals('SalaryPayments_cycleUuid') &
+              f.hotelDayKey.equals('SalaryPayments_hotelDayKey') &
+              f.method.equals('SalaryPayments_method'),
+        )
+        .get();
+    await db.managers.salaryPayments
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryPayments_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.salaryPayments
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.employeeUuid.asc() &
+              o.cycleUuid.desc() &
+              o.amount.asc() &
+              o.hotelDayKey.desc() &
+              o.paymentDateIso.asc() &
+              o.method.desc() &
+              o.isAutoGenerated.asc(),
+        )
+        .get();
     await db.managers.salaryPayments.watch().first;
     await db.managers.salaryPayments.watchSingle().first;
-    final withRefs = await db.managers.salaryPayments.withReferences((p) => p(
-      cycleId: true,
-    )).get();
+    final withRefs = await db.managers.salaryPayments
+        .withReferences((p) => p(cycleId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.salaryPayments.filter((f) => f.localUuid.not.equals('SalaryPayments_localUuid')).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.isIn(['SalaryPayments_localUuid'])).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.contains('SalaryPayments_localUuid')).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.contains('SalaryPayments_localUuid', caseInsensitive: false)).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.startsWith('SalaryPayments_localUuid')).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.endsWith('SalaryPayments_localUuid')).get();
-    await db.managers.salaryPayments.filter((f) => f.isAutoGenerated.isTrue()).get();
-    await db.managers.salaryPayments.filter((f) => f.isAutoGenerated.isFalse()).get();
-    await db.managers.salaryPayments.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.salaryPayments.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.salaryPayments.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.salaryPayments.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.salaryPayments.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.not.equals('SalaryPayments_localUuid'))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.isIn(['SalaryPayments_localUuid']))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.contains('SalaryPayments_localUuid'))
+        .get();
+    await db.managers.salaryPayments
+        .filter(
+          (f) => f.localUuid.contains(
+            'SalaryPayments_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.startsWith('SalaryPayments_localUuid'))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.endsWith('SalaryPayments_localUuid'))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.isAutoGenerated.isTrue())
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.isAutoGenerated.isFalse())
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.salaryPayments
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.salaryPayments.limit(1).get();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.equals('SalaryPayments_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.salaryPayments.filter((f) => f.localUuid.equals('SalaryPayments_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.equals('SalaryPayments_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.salaryPayments
+        .filter((f) => f.localUuid.equals('SalaryPayments_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.salaryPayments.withReferences((p) => p()).get();
     await db.managers.salaryPayments.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.salaryPayments.update((o) => o(
-      localUuid: const d.Value('SalaryPayments_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.salaryPayments.update(
+      (o) => o(
+        localUuid: const d.Value('SalaryPayments_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.salaryPayments).write(
-      const SalaryPaymentsCompanion(
-          localUuid: d.Value('SalaryPayments_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryPayments_origin'),
-          vectorClock: d.Value('SalaryPayments_vectorClock'),
-          deviceId: d.Value('SalaryPayments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          cycleId: d.Value(7),
-          employeeUuid: d.Value(null),
-          cycleUuid: d.Value(null),
-          amount: d.Value(7),
-          hotelDayKey: d.Value(null),
-          paymentDateIso: d.Value('SalaryPayments_paymentDateIso'),
-          method: d.Value(null),
-          isAutoGenerated: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.salaryPayments)
+        .write(
+          const SalaryPaymentsCompanion(
+            localUuid: d.Value('SalaryPayments_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryPayments_origin'),
+            vectorClock: d.Value('SalaryPayments_vectorClock'),
+            deviceId: d.Value('SalaryPayments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            cycleId: d.Value(7),
+            employeeUuid: d.Value(null),
+            cycleUuid: d.Value(null),
+            amount: d.Value(7),
+            hotelDayKey: d.Value(null),
+            paymentDateIso: d.Value('SalaryPayments_paymentDateIso'),
+            method: d.Value(null),
+            isAutoGenerated: d.Value(true),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.salaryPayments).write(
-      const SalaryPaymentsCompanion(
-          localUuid: d.Value('SalaryPayments_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('SalaryPayments_createdAtIso'),
-          updatedAtIso: d.Value('SalaryPayments_updatedAtIso'),
-          deletedAtIso: d.Value('SalaryPayments_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryPayments_origin'),
-          vectorClock: d.Value('SalaryPayments_vectorClock'),
-          deviceId: d.Value('SalaryPayments_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('SalaryPayments_idempotencyKey'),
-          id: d.Value(7),
-          cycleId: d.Value(7),
-          employeeUuid: d.Value('SalaryPayments_employeeUuid'),
-          cycleUuid: d.Value('SalaryPayments_cycleUuid'),
-          amount: d.Value(7),
-          hotelDayKey: d.Value('SalaryPayments_hotelDayKey'),
-          paymentDateIso: d.Value('SalaryPayments_paymentDateIso'),
-          method: d.Value('SalaryPayments_method'),
-          isAutoGenerated: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.salaryPayments)
+        .write(
+          const SalaryPaymentsCompanion(
+            localUuid: d.Value('SalaryPayments_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('SalaryPayments_createdAtIso'),
+            updatedAtIso: d.Value('SalaryPayments_updatedAtIso'),
+            deletedAtIso: d.Value('SalaryPayments_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryPayments_origin'),
+            vectorClock: d.Value('SalaryPayments_vectorClock'),
+            deviceId: d.Value('SalaryPayments_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('SalaryPayments_idempotencyKey'),
+            id: d.Value(7),
+            cycleId: d.Value(7),
+            employeeUuid: d.Value('SalaryPayments_employeeUuid'),
+            cycleUuid: d.Value('SalaryPayments_cycleUuid'),
+            amount: d.Value(7),
+            hotelDayKey: d.Value('SalaryPayments_hotelDayKey'),
+            paymentDateIso: d.Value('SalaryPayments_paymentDateIso'),
+            method: d.Value('SalaryPayments_method'),
+            isAutoGenerated: d.Value(true),
+          ),
+        );
 
     final updated = await db.select(db.salaryPayments).get();
     expect(updated, hasLength(1));
@@ -6992,38 +9840,40 @@ void sweepSalaryWithdrawals() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.salaryWithdrawals).insert(
-      SalaryWithdrawalsCompanion.insert(
-          localUuid: 'SalaryWithdrawals_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          employeeId: 7,
-          amount: 7.5,
-          withdrawDate: 'SalaryWithdrawals_withdrawDate',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('SalaryWithdrawals_createdAtIso'),
-          updatedAtIso: const d.Value('SalaryWithdrawals_updatedAtIso'),
-          deletedAtIso: const d.Value('SalaryWithdrawals_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('SalaryWithdrawals_origin'),
-          vectorClock: const d.Value('SalaryWithdrawals_vectorClock'),
-          deviceId: const d.Value('SalaryWithdrawals_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('SalaryWithdrawals_idempotencyKey'),
-          employeeUuid: const d.Value('SalaryWithdrawals_employeeUuid'),
-          reason: const d.Value('SalaryWithdrawals_reason'),
-          hotelDayKey: const d.Value('SalaryWithdrawals_hotelDayKey'),
-          withdrawalType: const d.Value('SalaryWithdrawals_withdrawalType'),
-          description: const d.Value('SalaryWithdrawals_description'),
-          expenseId: const d.Value(7),
-          expenseUuid: const d.Value('SalaryWithdrawals_expenseUuid'),
-          recorderName: const d.Value('SalaryWithdrawals_recorderName'),
-        ),
-      );
+    await db
+        .into(db.salaryWithdrawals)
+        .insert(
+          SalaryWithdrawalsCompanion.insert(
+            localUuid: 'SalaryWithdrawals_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            employeeId: 7,
+            amount: 7.5,
+            withdrawDate: 'SalaryWithdrawals_withdrawDate',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('SalaryWithdrawals_createdAtIso'),
+            updatedAtIso: const d.Value('SalaryWithdrawals_updatedAtIso'),
+            deletedAtIso: const d.Value('SalaryWithdrawals_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('SalaryWithdrawals_origin'),
+            vectorClock: const d.Value('SalaryWithdrawals_vectorClock'),
+            deviceId: const d.Value('SalaryWithdrawals_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('SalaryWithdrawals_idempotencyKey'),
+            employeeUuid: const d.Value('SalaryWithdrawals_employeeUuid'),
+            reason: const d.Value('SalaryWithdrawals_reason'),
+            hotelDayKey: const d.Value('SalaryWithdrawals_hotelDayKey'),
+            withdrawalType: const d.Value('SalaryWithdrawals_withdrawalType'),
+            description: const d.Value('SalaryWithdrawals_description'),
+            expenseId: const d.Value(7),
+            expenseUuid: const d.Value('SalaryWithdrawals_expenseUuid'),
+            recorderName: const d.Value('SalaryWithdrawals_recorderName'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.salaryWithdrawals).get();
@@ -7156,7 +10006,10 @@ void sweepSalaryWithdrawals() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.salaryWithdrawals, 'salaryWithdrawals_alias');
+    final aliasedTable = db.alias(
+      db.salaryWithdrawals,
+      'salaryWithdrawals_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -7166,123 +10019,255 @@ void sweepSalaryWithdrawals() {
     expect(await db.managers.salaryWithdrawals.count(), 1);
     expect(await db.managers.salaryWithdrawals.exists(), isTrue);
     await db.managers.salaryWithdrawals.getSingle();
-    await db.managers.salaryWithdrawals.filter((f) =>
-        f.localUuid.equals('SalaryWithdrawals_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('SalaryWithdrawals_origin') & f.vectorClock.equals('SalaryWithdrawals_vectorClock') & f.deviceId.equals('SalaryWithdrawals_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.employeeUuid.isNull() & f.amount.equals(7.5) & f.withdrawDate.equals('SalaryWithdrawals_withdrawDate') & f.reason.isNull() & f.hotelDayKey.isNull() & f.withdrawalType.isNull() & f.description.isNull() & f.expenseId.isNull() & f.expenseUuid.isNull() & f.recorderName.isNull(),
-    ).get();
-    await db.managers.salaryWithdrawals.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('SalaryWithdrawals_createdAtIso') & f.updatedAtIso.equals('SalaryWithdrawals_updatedAtIso') & f.deletedAtIso.equals('SalaryWithdrawals_deletedAtIso') & f.idempotencyKey.equals('SalaryWithdrawals_idempotencyKey') & f.employeeUuid.equals('SalaryWithdrawals_employeeUuid') & f.reason.equals('SalaryWithdrawals_reason') & f.hotelDayKey.equals('SalaryWithdrawals_hotelDayKey') & f.withdrawalType.equals('SalaryWithdrawals_withdrawalType') & f.description.equals('SalaryWithdrawals_description') & f.expenseId.equals(7) & f.expenseUuid.equals('SalaryWithdrawals_expenseUuid') & f.recorderName.equals('SalaryWithdrawals_recorderName'),
-    ).get();
-    await db.managers.salaryWithdrawals.filter((f) =>
-        f.localUuid.equals('SalaryWithdrawals_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.salaryWithdrawals.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.employeeUuid.asc() & o.amount.desc() & o.withdrawDate.asc() & o.reason.desc() & o.hotelDayKey.asc() & o.withdrawalType.desc() & o.description.asc() & o.expenseId.desc() & o.expenseUuid.asc() & o.recorderName.desc(),
-    ).get();
+    await db.managers.salaryWithdrawals
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryWithdrawals_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('SalaryWithdrawals_origin') &
+              f.vectorClock.equals('SalaryWithdrawals_vectorClock') &
+              f.deviceId.equals('SalaryWithdrawals_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.employeeUuid.isNull() &
+              f.amount.equals(7.5) &
+              f.withdrawDate.equals('SalaryWithdrawals_withdrawDate') &
+              f.reason.isNull() &
+              f.hotelDayKey.isNull() &
+              f.withdrawalType.isNull() &
+              f.description.isNull() &
+              f.expenseId.isNull() &
+              f.expenseUuid.isNull() &
+              f.recorderName.isNull(),
+        )
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('SalaryWithdrawals_createdAtIso') &
+              f.updatedAtIso.equals('SalaryWithdrawals_updatedAtIso') &
+              f.deletedAtIso.equals('SalaryWithdrawals_deletedAtIso') &
+              f.idempotencyKey.equals('SalaryWithdrawals_idempotencyKey') &
+              f.employeeUuid.equals('SalaryWithdrawals_employeeUuid') &
+              f.reason.equals('SalaryWithdrawals_reason') &
+              f.hotelDayKey.equals('SalaryWithdrawals_hotelDayKey') &
+              f.withdrawalType.equals('SalaryWithdrawals_withdrawalType') &
+              f.description.equals('SalaryWithdrawals_description') &
+              f.expenseId.equals(7) &
+              f.expenseUuid.equals('SalaryWithdrawals_expenseUuid') &
+              f.recorderName.equals('SalaryWithdrawals_recorderName'),
+        )
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryWithdrawals_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.salaryWithdrawals
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.employeeUuid.asc() &
+              o.amount.desc() &
+              o.withdrawDate.asc() &
+              o.reason.desc() &
+              o.hotelDayKey.asc() &
+              o.withdrawalType.desc() &
+              o.description.asc() &
+              o.expenseId.desc() &
+              o.expenseUuid.asc() &
+              o.recorderName.desc(),
+        )
+        .get();
     await db.managers.salaryWithdrawals.watch().first;
     await db.managers.salaryWithdrawals.watchSingle().first;
-    final withRefs = await db.managers.salaryWithdrawals.withReferences((p) => p(
-      employeeId: true,
-    )).get();
+    final withRefs = await db.managers.salaryWithdrawals
+        .withReferences((p) => p(employeeId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.not.equals('SalaryWithdrawals_localUuid')).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.isIn(['SalaryWithdrawals_localUuid'])).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.contains('SalaryWithdrawals_localUuid')).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.contains('SalaryWithdrawals_localUuid', caseInsensitive: false)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.startsWith('SalaryWithdrawals_localUuid')).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.endsWith('SalaryWithdrawals_localUuid')).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBiggerThan(7.5)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.not.equals('SalaryWithdrawals_localUuid'))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.isIn(['SalaryWithdrawals_localUuid']))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.contains('SalaryWithdrawals_localUuid'))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter(
+          (f) => f.localUuid.contains(
+            'SalaryWithdrawals_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.startsWith('SalaryWithdrawals_localUuid'))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.endsWith('SalaryWithdrawals_localUuid'))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.amount.isBiggerThan(7.5))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.amount.isSmallerThan(7.5))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.salaryWithdrawals.limit(1).get();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.salaryWithdrawals.filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.salaryWithdrawals
+        .filter((f) => f.localUuid.equals('SalaryWithdrawals_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.salaryWithdrawals.withReferences((p) => p()).get();
     await db.managers.salaryWithdrawals.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.salaryWithdrawals.update((o) => o(
-      localUuid: const d.Value('SalaryWithdrawals_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.salaryWithdrawals.update(
+      (o) => o(
+        localUuid: const d.Value('SalaryWithdrawals_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.salaryWithdrawals).write(
-      const SalaryWithdrawalsCompanion(
-          localUuid: d.Value('SalaryWithdrawals_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryWithdrawals_origin'),
-          vectorClock: d.Value('SalaryWithdrawals_vectorClock'),
-          deviceId: d.Value('SalaryWithdrawals_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value(null),
-          amount: d.Value(7.5),
-          withdrawDate: d.Value('SalaryWithdrawals_withdrawDate'),
-          reason: d.Value(null),
-          hotelDayKey: d.Value(null),
-          withdrawalType: d.Value(null),
-          description: d.Value(null),
-          expenseId: d.Value(null),
-          expenseUuid: d.Value(null),
-          recorderName: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.salaryWithdrawals)
+        .write(
+          const SalaryWithdrawalsCompanion(
+            localUuid: d.Value('SalaryWithdrawals_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryWithdrawals_origin'),
+            vectorClock: d.Value('SalaryWithdrawals_vectorClock'),
+            deviceId: d.Value('SalaryWithdrawals_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value(null),
+            amount: d.Value(7.5),
+            withdrawDate: d.Value('SalaryWithdrawals_withdrawDate'),
+            reason: d.Value(null),
+            hotelDayKey: d.Value(null),
+            withdrawalType: d.Value(null),
+            description: d.Value(null),
+            expenseId: d.Value(null),
+            expenseUuid: d.Value(null),
+            recorderName: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.salaryWithdrawals).write(
-      const SalaryWithdrawalsCompanion(
-          localUuid: d.Value('SalaryWithdrawals_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('SalaryWithdrawals_createdAtIso'),
-          updatedAtIso: d.Value('SalaryWithdrawals_updatedAtIso'),
-          deletedAtIso: d.Value('SalaryWithdrawals_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryWithdrawals_origin'),
-          vectorClock: d.Value('SalaryWithdrawals_vectorClock'),
-          deviceId: d.Value('SalaryWithdrawals_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('SalaryWithdrawals_idempotencyKey'),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value('SalaryWithdrawals_employeeUuid'),
-          amount: d.Value(7.5),
-          withdrawDate: d.Value('SalaryWithdrawals_withdrawDate'),
-          reason: d.Value('SalaryWithdrawals_reason'),
-          hotelDayKey: d.Value('SalaryWithdrawals_hotelDayKey'),
-          withdrawalType: d.Value('SalaryWithdrawals_withdrawalType'),
-          description: d.Value('SalaryWithdrawals_description'),
-          expenseId: d.Value(7),
-          expenseUuid: d.Value('SalaryWithdrawals_expenseUuid'),
-          recorderName: d.Value('SalaryWithdrawals_recorderName'),
-        ),
-    );
+    await db
+        .update(db.salaryWithdrawals)
+        .write(
+          const SalaryWithdrawalsCompanion(
+            localUuid: d.Value('SalaryWithdrawals_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('SalaryWithdrawals_createdAtIso'),
+            updatedAtIso: d.Value('SalaryWithdrawals_updatedAtIso'),
+            deletedAtIso: d.Value('SalaryWithdrawals_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryWithdrawals_origin'),
+            vectorClock: d.Value('SalaryWithdrawals_vectorClock'),
+            deviceId: d.Value('SalaryWithdrawals_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('SalaryWithdrawals_idempotencyKey'),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value('SalaryWithdrawals_employeeUuid'),
+            amount: d.Value(7.5),
+            withdrawDate: d.Value('SalaryWithdrawals_withdrawDate'),
+            reason: d.Value('SalaryWithdrawals_reason'),
+            hotelDayKey: d.Value('SalaryWithdrawals_hotelDayKey'),
+            withdrawalType: d.Value('SalaryWithdrawals_withdrawalType'),
+            description: d.Value('SalaryWithdrawals_description'),
+            expenseId: d.Value(7),
+            expenseUuid: d.Value('SalaryWithdrawals_expenseUuid'),
+            recorderName: d.Value('SalaryWithdrawals_recorderName'),
+          ),
+        );
 
     final updated = await db.select(db.salaryWithdrawals).get();
     expect(updated, hasLength(1));
@@ -7311,41 +10296,43 @@ void sweepSalaryCarryOverLogs() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.salaryCarryOverLogs).insert(
-      SalaryCarryOverLogsCompanion.insert(
-          localUuid: 'SalaryCarryOverLogs_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          employeeId: 7,
-          amount: 7.5,
-          previousCycleStart: 'SalaryCarryOverLogs_previousCycleStart',
-          previousCycleEnd: 'SalaryCarryOverLogs_previousCycleEnd',
-          newCycleStart: 'SalaryCarryOverLogs_newCycleStart',
-          newCycleEnd: 'SalaryCarryOverLogs_newCycleEnd',
-          reason: 'SalaryCarryOverLogs_reason',
-          carriedAt: 7,
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('SalaryCarryOverLogs_createdAtIso'),
-          updatedAtIso: const d.Value('SalaryCarryOverLogs_updatedAtIso'),
-          deletedAtIso: const d.Value('SalaryCarryOverLogs_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('SalaryCarryOverLogs_origin'),
-          vectorClock: const d.Value('SalaryCarryOverLogs_vectorClock'),
-          deviceId: const d.Value('SalaryCarryOverLogs_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('SalaryCarryOverLogs_idempotencyKey'),
-          employeeUuid: const d.Value('SalaryCarryOverLogs_employeeUuid'),
-          fromCycleId: const d.Value('SalaryCarryOverLogs_fromCycleId'),
-          toCycleId: const d.Value('SalaryCarryOverLogs_toCycleId'),
-          carryDate: const d.Value('SalaryCarryOverLogs_carryDate'),
-          performedBy: const d.Value('SalaryCarryOverLogs_performedBy'),
-          hotelDayKey: const d.Value('SalaryCarryOverLogs_hotelDayKey'),
-        ),
-      );
+    await db
+        .into(db.salaryCarryOverLogs)
+        .insert(
+          SalaryCarryOverLogsCompanion.insert(
+            localUuid: 'SalaryCarryOverLogs_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            employeeId: 7,
+            amount: 7.5,
+            previousCycleStart: 'SalaryCarryOverLogs_previousCycleStart',
+            previousCycleEnd: 'SalaryCarryOverLogs_previousCycleEnd',
+            newCycleStart: 'SalaryCarryOverLogs_newCycleStart',
+            newCycleEnd: 'SalaryCarryOverLogs_newCycleEnd',
+            reason: 'SalaryCarryOverLogs_reason',
+            carriedAt: 7,
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('SalaryCarryOverLogs_createdAtIso'),
+            updatedAtIso: const d.Value('SalaryCarryOverLogs_updatedAtIso'),
+            deletedAtIso: const d.Value('SalaryCarryOverLogs_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('SalaryCarryOverLogs_origin'),
+            vectorClock: const d.Value('SalaryCarryOverLogs_vectorClock'),
+            deviceId: const d.Value('SalaryCarryOverLogs_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('SalaryCarryOverLogs_idempotencyKey'),
+            employeeUuid: const d.Value('SalaryCarryOverLogs_employeeUuid'),
+            fromCycleId: const d.Value('SalaryCarryOverLogs_fromCycleId'),
+            toCycleId: const d.Value('SalaryCarryOverLogs_toCycleId'),
+            carryDate: const d.Value('SalaryCarryOverLogs_carryDate'),
+            performedBy: const d.Value('SalaryCarryOverLogs_performedBy'),
+            hotelDayKey: const d.Value('SalaryCarryOverLogs_hotelDayKey'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.salaryCarryOverLogs).get();
@@ -7425,7 +10412,9 @@ void sweepSalaryCarryOverLogs() {
       employeeId: const d.Value(7),
       employeeUuid: const d.Value('SalaryCarryOverLogs_employeeUuid'),
       amount: const d.Value(7.5),
-      previousCycleStart: const d.Value('SalaryCarryOverLogs_previousCycleStart'),
+      previousCycleStart: const d.Value(
+        'SalaryCarryOverLogs_previousCycleStart',
+      ),
       previousCycleEnd: const d.Value('SalaryCarryOverLogs_previousCycleEnd'),
       newCycleStart: const d.Value('SalaryCarryOverLogs_newCycleStart'),
       newCycleEnd: const d.Value('SalaryCarryOverLogs_newCycleEnd'),
@@ -7473,8 +10462,12 @@ void sweepSalaryCarryOverLogs() {
       employeeId: const d.Constant(7),
       employeeUuid: const d.Constant('SalaryCarryOverLogs_employeeUuid'),
       amount: const d.Constant(7.5),
-      previousCycleStart: const d.Constant('SalaryCarryOverLogs_previousCycleStart'),
-      previousCycleEnd: const d.Constant('SalaryCarryOverLogs_previousCycleEnd'),
+      previousCycleStart: const d.Constant(
+        'SalaryCarryOverLogs_previousCycleStart',
+      ),
+      previousCycleEnd: const d.Constant(
+        'SalaryCarryOverLogs_previousCycleEnd',
+      ),
       newCycleStart: const d.Constant('SalaryCarryOverLogs_newCycleStart'),
       newCycleEnd: const d.Constant('SalaryCarryOverLogs_newCycleEnd'),
       reason: const d.Constant('SalaryCarryOverLogs_reason'),
@@ -7487,7 +10480,10 @@ void sweepSalaryCarryOverLogs() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.salaryCarryOverLogs, 'salaryCarryOverLogs_alias');
+    final aliasedTable = db.alias(
+      db.salaryCarryOverLogs,
+      'salaryCarryOverLogs_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -7497,129 +10493,273 @@ void sweepSalaryCarryOverLogs() {
     expect(await db.managers.salaryCarryOverLogs.count(), 1);
     expect(await db.managers.salaryCarryOverLogs.exists(), isTrue);
     await db.managers.salaryCarryOverLogs.getSingle();
-    await db.managers.salaryCarryOverLogs.filter((f) =>
-        f.localUuid.equals('SalaryCarryOverLogs_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('SalaryCarryOverLogs_origin') & f.vectorClock.equals('SalaryCarryOverLogs_vectorClock') & f.deviceId.equals('SalaryCarryOverLogs_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.employeeUuid.isNull() & f.amount.equals(7.5) & f.previousCycleStart.equals('SalaryCarryOverLogs_previousCycleStart') & f.previousCycleEnd.equals('SalaryCarryOverLogs_previousCycleEnd') & f.newCycleStart.equals('SalaryCarryOverLogs_newCycleStart') & f.newCycleEnd.equals('SalaryCarryOverLogs_newCycleEnd') & f.reason.equals('SalaryCarryOverLogs_reason') & f.carriedAt.equals(7) & f.fromCycleId.isNull() & f.toCycleId.isNull() & f.carryDate.isNull() & f.performedBy.isNull() & f.hotelDayKey.isNull(),
-    ).get();
-    await db.managers.salaryCarryOverLogs.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('SalaryCarryOverLogs_createdAtIso') & f.updatedAtIso.equals('SalaryCarryOverLogs_updatedAtIso') & f.deletedAtIso.equals('SalaryCarryOverLogs_deletedAtIso') & f.idempotencyKey.equals('SalaryCarryOverLogs_idempotencyKey') & f.employeeUuid.equals('SalaryCarryOverLogs_employeeUuid') & f.fromCycleId.equals('SalaryCarryOverLogs_fromCycleId') & f.toCycleId.equals('SalaryCarryOverLogs_toCycleId') & f.carryDate.equals('SalaryCarryOverLogs_carryDate') & f.performedBy.equals('SalaryCarryOverLogs_performedBy') & f.hotelDayKey.equals('SalaryCarryOverLogs_hotelDayKey'),
-    ).get();
-    await db.managers.salaryCarryOverLogs.filter((f) =>
-        f.localUuid.equals('SalaryCarryOverLogs_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.salaryCarryOverLogs.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.employeeUuid.asc() & o.amount.desc() & o.previousCycleStart.asc() & o.previousCycleEnd.desc() & o.newCycleStart.asc() & o.newCycleEnd.desc() & o.reason.asc() & o.carriedAt.desc() & o.fromCycleId.asc() & o.toCycleId.desc() & o.carryDate.asc() & o.performedBy.desc() & o.hotelDayKey.asc(),
-    ).get();
+    await db.managers.salaryCarryOverLogs
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryCarryOverLogs_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('SalaryCarryOverLogs_origin') &
+              f.vectorClock.equals('SalaryCarryOverLogs_vectorClock') &
+              f.deviceId.equals('SalaryCarryOverLogs_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.employeeUuid.isNull() &
+              f.amount.equals(7.5) &
+              f.previousCycleStart.equals(
+                'SalaryCarryOverLogs_previousCycleStart',
+              ) &
+              f.previousCycleEnd.equals(
+                'SalaryCarryOverLogs_previousCycleEnd',
+              ) &
+              f.newCycleStart.equals('SalaryCarryOverLogs_newCycleStart') &
+              f.newCycleEnd.equals('SalaryCarryOverLogs_newCycleEnd') &
+              f.reason.equals('SalaryCarryOverLogs_reason') &
+              f.carriedAt.equals(7) &
+              f.fromCycleId.isNull() &
+              f.toCycleId.isNull() &
+              f.carryDate.isNull() &
+              f.performedBy.isNull() &
+              f.hotelDayKey.isNull(),
+        )
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('SalaryCarryOverLogs_createdAtIso') &
+              f.updatedAtIso.equals('SalaryCarryOverLogs_updatedAtIso') &
+              f.deletedAtIso.equals('SalaryCarryOverLogs_deletedAtIso') &
+              f.idempotencyKey.equals('SalaryCarryOverLogs_idempotencyKey') &
+              f.employeeUuid.equals('SalaryCarryOverLogs_employeeUuid') &
+              f.fromCycleId.equals('SalaryCarryOverLogs_fromCycleId') &
+              f.toCycleId.equals('SalaryCarryOverLogs_toCycleId') &
+              f.carryDate.equals('SalaryCarryOverLogs_carryDate') &
+              f.performedBy.equals('SalaryCarryOverLogs_performedBy') &
+              f.hotelDayKey.equals('SalaryCarryOverLogs_hotelDayKey'),
+        )
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter(
+          (f) =>
+              f.localUuid.equals('SalaryCarryOverLogs_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.employeeUuid.asc() &
+              o.amount.desc() &
+              o.previousCycleStart.asc() &
+              o.previousCycleEnd.desc() &
+              o.newCycleStart.asc() &
+              o.newCycleEnd.desc() &
+              o.reason.asc() &
+              o.carriedAt.desc() &
+              o.fromCycleId.asc() &
+              o.toCycleId.desc() &
+              o.carryDate.asc() &
+              o.performedBy.desc() &
+              o.hotelDayKey.asc(),
+        )
+        .get();
     await db.managers.salaryCarryOverLogs.watch().first;
     await db.managers.salaryCarryOverLogs.watchSingle().first;
-    final withRefs = await db.managers.salaryCarryOverLogs.withReferences((p) => p(
-      employeeId: true,
-    )).get();
+    final withRefs = await db.managers.salaryCarryOverLogs
+        .withReferences((p) => p(employeeId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.not.equals('SalaryCarryOverLogs_localUuid')).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.isIn(['SalaryCarryOverLogs_localUuid'])).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.contains('SalaryCarryOverLogs_localUuid')).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.contains('SalaryCarryOverLogs_localUuid', caseInsensitive: false)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.startsWith('SalaryCarryOverLogs_localUuid')).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.endsWith('SalaryCarryOverLogs_localUuid')).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.serverId.isBetween(7, 7)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBiggerThan(7.5)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isSmallerThan(7.5)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBiggerOrEqualTo(7.5)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isSmallerOrEqualTo(7.5)).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.amount.isBetween(7.5, 7.5)).get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.not.equals('SalaryCarryOverLogs_localUuid'))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.isIn(['SalaryCarryOverLogs_localUuid']))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.contains('SalaryCarryOverLogs_localUuid'))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter(
+          (f) => f.localUuid.contains(
+            'SalaryCarryOverLogs_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.startsWith('SalaryCarryOverLogs_localUuid'))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.endsWith('SalaryCarryOverLogs_localUuid'))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.amount.isBiggerThan(7.5))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.amount.isSmallerThan(7.5))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.amount.isBiggerOrEqualTo(7.5))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.amount.isSmallerOrEqualTo(7.5))
+        .get();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.amount.isBetween(7.5, 7.5))
+        .get();
     await db.managers.salaryCarryOverLogs.limit(1).get();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.salaryCarryOverLogs.filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.salaryCarryOverLogs
+        .filter((f) => f.localUuid.equals('SalaryCarryOverLogs_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.salaryCarryOverLogs.withReferences((p) => p()).get();
     await db.managers.salaryCarryOverLogs.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.salaryCarryOverLogs.update((o) => o(
-      localUuid: const d.Value('SalaryCarryOverLogs_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.salaryCarryOverLogs.update(
+      (o) => o(
+        localUuid: const d.Value('SalaryCarryOverLogs_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.salaryCarryOverLogs).write(
-      const SalaryCarryOverLogsCompanion(
-          localUuid: d.Value('SalaryCarryOverLogs_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryCarryOverLogs_origin'),
-          vectorClock: d.Value('SalaryCarryOverLogs_vectorClock'),
-          deviceId: d.Value('SalaryCarryOverLogs_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value(null),
-          amount: d.Value(7.5),
-          previousCycleStart: d.Value('SalaryCarryOverLogs_previousCycleStart'),
-          previousCycleEnd: d.Value('SalaryCarryOverLogs_previousCycleEnd'),
-          newCycleStart: d.Value('SalaryCarryOverLogs_newCycleStart'),
-          newCycleEnd: d.Value('SalaryCarryOverLogs_newCycleEnd'),
-          reason: d.Value('SalaryCarryOverLogs_reason'),
-          carriedAt: d.Value(7),
-          fromCycleId: d.Value(null),
-          toCycleId: d.Value(null),
-          carryDate: d.Value(null),
-          performedBy: d.Value(null),
-          hotelDayKey: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.salaryCarryOverLogs)
+        .write(
+          const SalaryCarryOverLogsCompanion(
+            localUuid: d.Value('SalaryCarryOverLogs_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryCarryOverLogs_origin'),
+            vectorClock: d.Value('SalaryCarryOverLogs_vectorClock'),
+            deviceId: d.Value('SalaryCarryOverLogs_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value(null),
+            amount: d.Value(7.5),
+            previousCycleStart: d.Value(
+              'SalaryCarryOverLogs_previousCycleStart',
+            ),
+            previousCycleEnd: d.Value('SalaryCarryOverLogs_previousCycleEnd'),
+            newCycleStart: d.Value('SalaryCarryOverLogs_newCycleStart'),
+            newCycleEnd: d.Value('SalaryCarryOverLogs_newCycleEnd'),
+            reason: d.Value('SalaryCarryOverLogs_reason'),
+            carriedAt: d.Value(7),
+            fromCycleId: d.Value(null),
+            toCycleId: d.Value(null),
+            carryDate: d.Value(null),
+            performedBy: d.Value(null),
+            hotelDayKey: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.salaryCarryOverLogs).write(
-      const SalaryCarryOverLogsCompanion(
-          localUuid: d.Value('SalaryCarryOverLogs_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('SalaryCarryOverLogs_createdAtIso'),
-          updatedAtIso: d.Value('SalaryCarryOverLogs_updatedAtIso'),
-          deletedAtIso: d.Value('SalaryCarryOverLogs_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('SalaryCarryOverLogs_origin'),
-          vectorClock: d.Value('SalaryCarryOverLogs_vectorClock'),
-          deviceId: d.Value('SalaryCarryOverLogs_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('SalaryCarryOverLogs_idempotencyKey'),
-          id: d.Value(7),
-          employeeId: d.Value(7),
-          employeeUuid: d.Value('SalaryCarryOverLogs_employeeUuid'),
-          amount: d.Value(7.5),
-          previousCycleStart: d.Value('SalaryCarryOverLogs_previousCycleStart'),
-          previousCycleEnd: d.Value('SalaryCarryOverLogs_previousCycleEnd'),
-          newCycleStart: d.Value('SalaryCarryOverLogs_newCycleStart'),
-          newCycleEnd: d.Value('SalaryCarryOverLogs_newCycleEnd'),
-          reason: d.Value('SalaryCarryOverLogs_reason'),
-          carriedAt: d.Value(7),
-          fromCycleId: d.Value('SalaryCarryOverLogs_fromCycleId'),
-          toCycleId: d.Value('SalaryCarryOverLogs_toCycleId'),
-          carryDate: d.Value('SalaryCarryOverLogs_carryDate'),
-          performedBy: d.Value('SalaryCarryOverLogs_performedBy'),
-          hotelDayKey: d.Value('SalaryCarryOverLogs_hotelDayKey'),
-        ),
-    );
+    await db
+        .update(db.salaryCarryOverLogs)
+        .write(
+          const SalaryCarryOverLogsCompanion(
+            localUuid: d.Value('SalaryCarryOverLogs_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('SalaryCarryOverLogs_createdAtIso'),
+            updatedAtIso: d.Value('SalaryCarryOverLogs_updatedAtIso'),
+            deletedAtIso: d.Value('SalaryCarryOverLogs_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('SalaryCarryOverLogs_origin'),
+            vectorClock: d.Value('SalaryCarryOverLogs_vectorClock'),
+            deviceId: d.Value('SalaryCarryOverLogs_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('SalaryCarryOverLogs_idempotencyKey'),
+            id: d.Value(7),
+            employeeId: d.Value(7),
+            employeeUuid: d.Value('SalaryCarryOverLogs_employeeUuid'),
+            amount: d.Value(7.5),
+            previousCycleStart: d.Value(
+              'SalaryCarryOverLogs_previousCycleStart',
+            ),
+            previousCycleEnd: d.Value('SalaryCarryOverLogs_previousCycleEnd'),
+            newCycleStart: d.Value('SalaryCarryOverLogs_newCycleStart'),
+            newCycleEnd: d.Value('SalaryCarryOverLogs_newCycleEnd'),
+            reason: d.Value('SalaryCarryOverLogs_reason'),
+            carriedAt: d.Value(7),
+            fromCycleId: d.Value('SalaryCarryOverLogs_fromCycleId'),
+            toCycleId: d.Value('SalaryCarryOverLogs_toCycleId'),
+            carryDate: d.Value('SalaryCarryOverLogs_carryDate'),
+            performedBy: d.Value('SalaryCarryOverLogs_performedBy'),
+            hotelDayKey: d.Value('SalaryCarryOverLogs_hotelDayKey'),
+          ),
+        );
 
     final updated = await db.select(db.salaryCarryOverLogs).get();
     expect(updated, hasLength(1));
@@ -7634,7 +10774,9 @@ void sweepSalaryCarryOverLogs() {
     expect(afterDelete, isEmpty);
 
     await expectLater(
-      db.into(db.salaryCarryOverLogs).insert(const SalaryCarryOverLogsCompanion()),
+      db
+          .into(db.salaryCarryOverLogs)
+          .insert(const SalaryCarryOverLogsCompanion()),
       throwsA(isA<d.InvalidDataException>()),
     );
 
@@ -7648,33 +10790,39 @@ void sweepOutbox() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.outbox).insert(
-      OutboxCompanion.insert(
-          entity: 'Outbox_entity',
-          op: 'Outbox_op',
-          localUuid: 'Outbox_localUuid',
-          payload: 'Outbox_payload',
-          clientTs: 7,
-          serverId: const d.Value(7),
-          attempts: const d.Value(7),
-          lastError: const d.Value('Outbox_lastError'),
-          idempotencyKey: const d.Value('Outbox_idempotencyKey'),
-          processingStatus: const d.Value('Outbox_processingStatus'),
-          processingStartedAt: const d.Value(7),
-          processingWorker: const d.Value('Outbox_processingWorker'),
-          source: const d.Value('Outbox_source'),
-          deliveredToPrimary: const d.Value(true),
-          deliveredToSecondary: const d.Value(true),
-          primaryProcessingStatus: const d.Value('Outbox_primaryProcessingStatus'),
-          primaryAttempts: const d.Value(7),
-          primaryLastError: const d.Value('Outbox_primaryLastError'),
-          secondaryProcessingStatus: const d.Value('Outbox_secondaryProcessingStatus'),
-          secondaryAttempts: const d.Value(7),
-          secondaryLastError: const d.Value('Outbox_secondaryLastError'),
-          payloadVersion: const d.Value(7),
-          processingPayloadVersion: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.outbox)
+        .insert(
+          OutboxCompanion.insert(
+            entity: 'Outbox_entity',
+            op: 'Outbox_op',
+            localUuid: 'Outbox_localUuid',
+            payload: 'Outbox_payload',
+            clientTs: 7,
+            serverId: const d.Value(7),
+            attempts: const d.Value(7),
+            lastError: const d.Value('Outbox_lastError'),
+            idempotencyKey: const d.Value('Outbox_idempotencyKey'),
+            processingStatus: const d.Value('Outbox_processingStatus'),
+            processingStartedAt: const d.Value(7),
+            processingWorker: const d.Value('Outbox_processingWorker'),
+            source: const d.Value('Outbox_source'),
+            deliveredToPrimary: const d.Value(true),
+            deliveredToSecondary: const d.Value(true),
+            primaryProcessingStatus: const d.Value(
+              'Outbox_primaryProcessingStatus',
+            ),
+            primaryAttempts: const d.Value(7),
+            primaryLastError: const d.Value('Outbox_primaryLastError'),
+            secondaryProcessingStatus: const d.Value(
+              'Outbox_secondaryProcessingStatus',
+            ),
+            secondaryAttempts: const d.Value(7),
+            secondaryLastError: const d.Value('Outbox_secondaryLastError'),
+            payloadVersion: const d.Value(7),
+            processingPayloadVersion: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.outbox).get();
@@ -7744,7 +10892,9 @@ void sweepOutbox() {
       primaryProcessingStatus: const d.Value('Outbox_primaryProcessingStatus'),
       primaryAttempts: const d.Value(7),
       primaryLastError: const d.Value('Outbox_primaryLastError'),
-      secondaryProcessingStatus: const d.Value('Outbox_secondaryProcessingStatus'),
+      secondaryProcessingStatus: const d.Value(
+        'Outbox_secondaryProcessingStatus',
+      ),
       secondaryAttempts: const d.Value(7),
       secondaryLastError: const d.Value('Outbox_secondaryLastError'),
       payloadVersion: const d.Value(7),
@@ -7781,10 +10931,14 @@ void sweepOutbox() {
       source: const d.Constant('Outbox_source'),
       deliveredToPrimary: const d.Constant(true),
       deliveredToSecondary: const d.Constant(true),
-      primaryProcessingStatus: const d.Constant('Outbox_primaryProcessingStatus'),
+      primaryProcessingStatus: const d.Constant(
+        'Outbox_primaryProcessingStatus',
+      ),
       primaryAttempts: const d.Constant(7),
       primaryLastError: const d.Constant('Outbox_primaryLastError'),
-      secondaryProcessingStatus: const d.Constant('Outbox_secondaryProcessingStatus'),
+      secondaryProcessingStatus: const d.Constant(
+        'Outbox_secondaryProcessingStatus',
+      ),
       secondaryAttempts: const d.Constant(7),
       secondaryLastError: const d.Constant('Outbox_secondaryLastError'),
       payloadVersion: const d.Constant(7),
@@ -7802,109 +10956,211 @@ void sweepOutbox() {
     expect(await db.managers.outbox.count(), 1);
     expect(await db.managers.outbox.exists(), isTrue);
     await db.managers.outbox.getSingle();
-    await db.managers.outbox.filter((f) =>
-        f.id.equals(7) & f.entity.equals('Outbox_entity') & f.op.equals('Outbox_op') & f.localUuid.equals('Outbox_localUuid') & f.serverId.isNull() & f.payload.equals('Outbox_payload') & f.clientTs.equals(7) & f.attempts.equals(7) & f.lastError.isNull() & f.idempotencyKey.isNull() & f.processingStatus.equals('Outbox_processingStatus') & f.processingStartedAt.isNull() & f.processingWorker.isNull() & f.source.equals('Outbox_source') & f.deliveredToPrimary.equals(true) & f.deliveredToSecondary.equals(true) & f.primaryProcessingStatus.equals('Outbox_primaryProcessingStatus') & f.primaryAttempts.equals(7) & f.primaryLastError.isNull() & f.secondaryProcessingStatus.equals('Outbox_secondaryProcessingStatus') & f.secondaryAttempts.equals(7) & f.secondaryLastError.isNull() & f.payloadVersion.equals(7) & f.processingPayloadVersion.isNull(),
-    ).get();
-    await db.managers.outbox.filter((f) =>
-        f.serverId.equals(7) & f.lastError.equals('Outbox_lastError') & f.idempotencyKey.equals('Outbox_idempotencyKey') & f.processingStartedAt.equals(7) & f.processingWorker.equals('Outbox_processingWorker') & f.primaryLastError.equals('Outbox_primaryLastError') & f.secondaryLastError.equals('Outbox_secondaryLastError') & f.processingPayloadVersion.equals(7),
-    ).get();
-    await db.managers.outbox.filter((f) =>
-        f.id.equals(7) | f.entity.equals('Outbox_entity'),
-    ).get();
-    await db.managers.outbox.orderBy((o) =>
-        o.id.asc() & o.entity.desc() & o.op.asc() & o.localUuid.desc() & o.serverId.asc() & o.payload.desc() & o.clientTs.asc() & o.attempts.desc() & o.lastError.asc() & o.idempotencyKey.desc() & o.processingStatus.asc() & o.processingStartedAt.desc() & o.processingWorker.asc() & o.source.desc() & o.deliveredToPrimary.asc() & o.deliveredToSecondary.desc() & o.primaryProcessingStatus.asc() & o.primaryAttempts.desc() & o.primaryLastError.asc() & o.secondaryProcessingStatus.desc() & o.secondaryAttempts.asc() & o.secondaryLastError.desc() & o.payloadVersion.asc() & o.processingPayloadVersion.desc(),
-    ).get();
+    await db.managers.outbox
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.entity.equals('Outbox_entity') &
+              f.op.equals('Outbox_op') &
+              f.localUuid.equals('Outbox_localUuid') &
+              f.serverId.isNull() &
+              f.payload.equals('Outbox_payload') &
+              f.clientTs.equals(7) &
+              f.attempts.equals(7) &
+              f.lastError.isNull() &
+              f.idempotencyKey.isNull() &
+              f.processingStatus.equals('Outbox_processingStatus') &
+              f.processingStartedAt.isNull() &
+              f.processingWorker.isNull() &
+              f.source.equals('Outbox_source') &
+              f.deliveredToPrimary.equals(true) &
+              f.deliveredToSecondary.equals(true) &
+              f.primaryProcessingStatus.equals(
+                'Outbox_primaryProcessingStatus',
+              ) &
+              f.primaryAttempts.equals(7) &
+              f.primaryLastError.isNull() &
+              f.secondaryProcessingStatus.equals(
+                'Outbox_secondaryProcessingStatus',
+              ) &
+              f.secondaryAttempts.equals(7) &
+              f.secondaryLastError.isNull() &
+              f.payloadVersion.equals(7) &
+              f.processingPayloadVersion.isNull(),
+        )
+        .get();
+    await db.managers.outbox
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.lastError.equals('Outbox_lastError') &
+              f.idempotencyKey.equals('Outbox_idempotencyKey') &
+              f.processingStartedAt.equals(7) &
+              f.processingWorker.equals('Outbox_processingWorker') &
+              f.primaryLastError.equals('Outbox_primaryLastError') &
+              f.secondaryLastError.equals('Outbox_secondaryLastError') &
+              f.processingPayloadVersion.equals(7),
+        )
+        .get();
+    await db.managers.outbox
+        .filter((f) => f.id.equals(7) | f.entity.equals('Outbox_entity'))
+        .get();
+    await db.managers.outbox
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.entity.desc() &
+              o.op.asc() &
+              o.localUuid.desc() &
+              o.serverId.asc() &
+              o.payload.desc() &
+              o.clientTs.asc() &
+              o.attempts.desc() &
+              o.lastError.asc() &
+              o.idempotencyKey.desc() &
+              o.processingStatus.asc() &
+              o.processingStartedAt.desc() &
+              o.processingWorker.asc() &
+              o.source.desc() &
+              o.deliveredToPrimary.asc() &
+              o.deliveredToSecondary.desc() &
+              o.primaryProcessingStatus.asc() &
+              o.primaryAttempts.desc() &
+              o.primaryLastError.asc() &
+              o.secondaryProcessingStatus.desc() &
+              o.secondaryAttempts.asc() &
+              o.secondaryLastError.desc() &
+              o.payloadVersion.asc() &
+              o.processingPayloadVersion.desc(),
+        )
+        .get();
     await db.managers.outbox.watch().first;
     await db.managers.outbox.watchSingle().first;
-    final withRefs = await db.managers.outbox.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.outbox.withReferences((p) => p()).get();
     expect(withRefs, hasLength(1));
-    await db.managers.outbox.filter((f) => f.entity.not.equals('Outbox_entity')).get();
-    await db.managers.outbox.filter((f) => f.entity.isIn(['Outbox_entity'])).get();
+    await db.managers.outbox
+        .filter((f) => f.entity.not.equals('Outbox_entity'))
+        .get();
+    await db.managers.outbox
+        .filter((f) => f.entity.isIn(['Outbox_entity']))
+        .get();
     await db.managers.outbox.filter((f) => f.entity.isNotNull()).get();
-    await db.managers.outbox.filter((f) => f.entity.contains('Outbox_entity')).get();
-    await db.managers.outbox.filter((f) => f.entity.contains('Outbox_entity', caseInsensitive: false)).get();
-    await db.managers.outbox.filter((f) => f.entity.startsWith('Outbox_entity')).get();
-    await db.managers.outbox.filter((f) => f.entity.endsWith('Outbox_entity')).get();
+    await db.managers.outbox
+        .filter((f) => f.entity.contains('Outbox_entity'))
+        .get();
+    await db.managers.outbox
+        .filter(
+          (f) => f.entity.contains('Outbox_entity', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.outbox
+        .filter((f) => f.entity.startsWith('Outbox_entity'))
+        .get();
+    await db.managers.outbox
+        .filter((f) => f.entity.endsWith('Outbox_entity'))
+        .get();
     await db.managers.outbox.filter((f) => f.deliveredToPrimary.isTrue()).get();
-    await db.managers.outbox.filter((f) => f.deliveredToPrimary.isFalse()).get();
+    await db.managers.outbox
+        .filter((f) => f.deliveredToPrimary.isFalse())
+        .get();
     await db.managers.outbox.filter((f) => f.serverId.isBiggerThan(7)).get();
     await db.managers.outbox.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.outbox.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.outbox.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
+    await db.managers.outbox
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.outbox
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
     await db.managers.outbox.filter((f) => f.serverId.isBetween(7, 7)).get();
     await db.managers.outbox.limit(1).get();
-    await db.managers.outbox.filter((f) => f.entity.equals('Outbox_entity')).orderBy((o) => o.id.asc()).count();
-    await db.managers.outbox.filter((f) => f.entity.equals('Outbox_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.outbox
+        .filter((f) => f.entity.equals('Outbox_entity'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.outbox
+        .filter((f) => f.entity.equals('Outbox_entity'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.outbox.withReferences((p) => p()).get();
     await db.managers.outbox.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.outbox.update((o) => o(
-      entity: const d.Value('Outbox_entity'),
-      op: const d.Value('Outbox_op'),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.outbox.update(
+      (o) => o(
+        entity: const d.Value('Outbox_entity'),
+        op: const d.Value('Outbox_op'),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.outbox).write(
-      const OutboxCompanion(
-          id: d.Value(7),
-          entity: d.Value('Outbox_entity'),
-          op: d.Value('Outbox_op'),
-          localUuid: d.Value('Outbox_localUuid'),
-          serverId: d.Value(null),
-          payload: d.Value('Outbox_payload'),
-          clientTs: d.Value(7),
-          attempts: d.Value(7),
-          lastError: d.Value(null),
-          idempotencyKey: d.Value(null),
-          processingStatus: d.Value('Outbox_processingStatus'),
-          processingStartedAt: d.Value(null),
-          processingWorker: d.Value(null),
-          source: d.Value('Outbox_source'),
-          deliveredToPrimary: d.Value(true),
-          deliveredToSecondary: d.Value(true),
-          primaryProcessingStatus: d.Value('Outbox_primaryProcessingStatus'),
-          primaryAttempts: d.Value(7),
-          primaryLastError: d.Value(null),
-          secondaryProcessingStatus: d.Value('Outbox_secondaryProcessingStatus'),
-          secondaryAttempts: d.Value(7),
-          secondaryLastError: d.Value(null),
-          payloadVersion: d.Value(7),
-          processingPayloadVersion: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.outbox)
+        .write(
+          const OutboxCompanion(
+            id: d.Value(7),
+            entity: d.Value('Outbox_entity'),
+            op: d.Value('Outbox_op'),
+            localUuid: d.Value('Outbox_localUuid'),
+            serverId: d.Value(null),
+            payload: d.Value('Outbox_payload'),
+            clientTs: d.Value(7),
+            attempts: d.Value(7),
+            lastError: d.Value(null),
+            idempotencyKey: d.Value(null),
+            processingStatus: d.Value('Outbox_processingStatus'),
+            processingStartedAt: d.Value(null),
+            processingWorker: d.Value(null),
+            source: d.Value('Outbox_source'),
+            deliveredToPrimary: d.Value(true),
+            deliveredToSecondary: d.Value(true),
+            primaryProcessingStatus: d.Value('Outbox_primaryProcessingStatus'),
+            primaryAttempts: d.Value(7),
+            primaryLastError: d.Value(null),
+            secondaryProcessingStatus: d.Value(
+              'Outbox_secondaryProcessingStatus',
+            ),
+            secondaryAttempts: d.Value(7),
+            secondaryLastError: d.Value(null),
+            payloadVersion: d.Value(7),
+            processingPayloadVersion: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.outbox).write(
-      const OutboxCompanion(
-          id: d.Value(7),
-          entity: d.Value('Outbox_entity'),
-          op: d.Value('Outbox_op'),
-          localUuid: d.Value('Outbox_localUuid'),
-          serverId: d.Value(7),
-          payload: d.Value('Outbox_payload'),
-          clientTs: d.Value(7),
-          attempts: d.Value(7),
-          lastError: d.Value('Outbox_lastError'),
-          idempotencyKey: d.Value('Outbox_idempotencyKey'),
-          processingStatus: d.Value('Outbox_processingStatus'),
-          processingStartedAt: d.Value(7),
-          processingWorker: d.Value('Outbox_processingWorker'),
-          source: d.Value('Outbox_source'),
-          deliveredToPrimary: d.Value(true),
-          deliveredToSecondary: d.Value(true),
-          primaryProcessingStatus: d.Value('Outbox_primaryProcessingStatus'),
-          primaryAttempts: d.Value(7),
-          primaryLastError: d.Value('Outbox_primaryLastError'),
-          secondaryProcessingStatus: d.Value('Outbox_secondaryProcessingStatus'),
-          secondaryAttempts: d.Value(7),
-          secondaryLastError: d.Value('Outbox_secondaryLastError'),
-          payloadVersion: d.Value(7),
-          processingPayloadVersion: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.outbox)
+        .write(
+          const OutboxCompanion(
+            id: d.Value(7),
+            entity: d.Value('Outbox_entity'),
+            op: d.Value('Outbox_op'),
+            localUuid: d.Value('Outbox_localUuid'),
+            serverId: d.Value(7),
+            payload: d.Value('Outbox_payload'),
+            clientTs: d.Value(7),
+            attempts: d.Value(7),
+            lastError: d.Value('Outbox_lastError'),
+            idempotencyKey: d.Value('Outbox_idempotencyKey'),
+            processingStatus: d.Value('Outbox_processingStatus'),
+            processingStartedAt: d.Value(7),
+            processingWorker: d.Value('Outbox_processingWorker'),
+            source: d.Value('Outbox_source'),
+            deliveredToPrimary: d.Value(true),
+            deliveredToSecondary: d.Value(true),
+            primaryProcessingStatus: d.Value('Outbox_primaryProcessingStatus'),
+            primaryAttempts: d.Value(7),
+            primaryLastError: d.Value('Outbox_primaryLastError'),
+            secondaryProcessingStatus: d.Value(
+              'Outbox_secondaryProcessingStatus',
+            ),
+            secondaryAttempts: d.Value(7),
+            secondaryLastError: d.Value('Outbox_secondaryLastError'),
+            payloadVersion: d.Value(7),
+            processingPayloadVersion: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.outbox).get();
     expect(updated, hasLength(1));
@@ -7933,17 +11189,19 @@ void sweepSyncState() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.syncState).insert(
-      SyncStateCompanion.insert(
-          id: const d.Value(7),
-          lastServerTs: const d.Value(7),
-          lastPullTs: const d.Value(7),
-          lastPushTs: const d.Value(7),
-          isSyncing: const d.Value(7),
-          version: const d.Value(7),
-          fullSyncComplete: const d.Value(7),
-        ),
-      );
+    await db
+        .into(db.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            id: const d.Value(7),
+            lastServerTs: const d.Value(7),
+            lastPullTs: const d.Value(7),
+            lastPushTs: const d.Value(7),
+            isSyncing: const d.Value(7),
+            version: const d.Value(7),
+            fullSyncComplete: const d.Value(7),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.syncState).get();
@@ -8022,19 +11280,38 @@ void sweepSyncState() {
     expect(await db.managers.syncState.count(), 1);
     expect(await db.managers.syncState.exists(), isTrue);
     await db.managers.syncState.getSingle();
-    await db.managers.syncState.filter((f) =>
-        f.id.equals(7) & f.lastServerTs.equals(7) & f.lastPullTs.equals(7) & f.lastPushTs.equals(7) & f.isSyncing.equals(7) & f.version.equals(7) & f.fullSyncComplete.equals(7),
-    ).get();
-    await db.managers.syncState.filter((f) =>
-        f.id.equals(7) | f.lastServerTs.equals(7),
-    ).get();
-    await db.managers.syncState.orderBy((o) =>
-        o.id.asc() & o.lastServerTs.desc() & o.lastPullTs.asc() & o.lastPushTs.desc() & o.isSyncing.asc() & o.version.desc() & o.fullSyncComplete.asc(),
-    ).get();
+    await db.managers.syncState
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.lastServerTs.equals(7) &
+              f.lastPullTs.equals(7) &
+              f.lastPushTs.equals(7) &
+              f.isSyncing.equals(7) &
+              f.version.equals(7) &
+              f.fullSyncComplete.equals(7),
+        )
+        .get();
+    await db.managers.syncState
+        .filter((f) => f.id.equals(7) | f.lastServerTs.equals(7))
+        .get();
+    await db.managers.syncState
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.lastServerTs.desc() &
+              o.lastPullTs.asc() &
+              o.lastPushTs.desc() &
+              o.isSyncing.asc() &
+              o.version.desc() &
+              o.fullSyncComplete.asc(),
+        )
+        .get();
     await db.managers.syncState.watch().first;
     await db.managers.syncState.watchSingle().first;
-    final withRefs = await db.managers.syncState.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.syncState
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
     await db.managers.syncState.filter((f) => f.id.not.equals(7)).get();
     await db.managers.syncState.filter((f) => f.id.isIn([7])).get();
@@ -8045,42 +11322,52 @@ void sweepSyncState() {
     await db.managers.syncState.filter((f) => f.id.isSmallerOrEqualTo(7)).get();
     await db.managers.syncState.filter((f) => f.id.isBetween(7, 7)).get();
     await db.managers.syncState.limit(1).get();
-    await db.managers.syncState.filter((f) => f.id.equals(7)).orderBy((o) => o.id.asc()).count();
-    await db.managers.syncState.filter((f) => f.id.equals(7)).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncState
+        .filter((f) => f.id.equals(7))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.syncState
+        .filter((f) => f.id.equals(7))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.syncState.withReferences((p) => p()).get();
     await db.managers.syncState.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.syncState.update((o) => o(
-      id: const d.Value(7),
-      lastServerTs: const d.Value(7),
-    ));
+    await db.managers.syncState.update(
+      (o) => o(id: const d.Value(7), lastServerTs: const d.Value(7)),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.syncState).write(
-      const SyncStateCompanion(
-          id: d.Value(7),
-          lastServerTs: d.Value(7),
-          lastPullTs: d.Value(7),
-          lastPushTs: d.Value(7),
-          isSyncing: d.Value(7),
-          version: d.Value(7),
-          fullSyncComplete: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.syncState)
+        .write(
+          const SyncStateCompanion(
+            id: d.Value(7),
+            lastServerTs: d.Value(7),
+            lastPullTs: d.Value(7),
+            lastPushTs: d.Value(7),
+            isSyncing: d.Value(7),
+            version: d.Value(7),
+            fullSyncComplete: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.syncState).write(
-      const SyncStateCompanion(
-          id: d.Value(7),
-          lastServerTs: d.Value(7),
-          lastPullTs: d.Value(7),
-          lastPushTs: d.Value(7),
-          isSyncing: d.Value(7),
-          version: d.Value(7),
-          fullSyncComplete: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.syncState)
+        .write(
+          const SyncStateCompanion(
+            id: d.Value(7),
+            lastServerTs: d.Value(7),
+            lastPullTs: d.Value(7),
+            lastPushTs: d.Value(7),
+            isSyncing: d.Value(7),
+            version: d.Value(7),
+            fullSyncComplete: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.syncState).get();
     expect(updated, hasLength(1));
@@ -8106,19 +11393,21 @@ void sweepRestoreFixLog() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.restoreFixLog).insert(
-      RestoreFixLogCompanion.insert(
-          fixId: 'RestoreFixLog_fixId',
-          executedAt: 7,
-          targetTable: 'RestoreFixLog_targetTable',
-          targetRecordId: 7,
-          fieldName: 'RestoreFixLog_fieldName',
-          reason: 'RestoreFixLog_reason',
-          fixType: 'RestoreFixLog_fixType',
-          oldValue: const d.Value('RestoreFixLog_oldValue'),
-          newValue: const d.Value('RestoreFixLog_newValue'),
-        ),
-      );
+    await db
+        .into(db.restoreFixLog)
+        .insert(
+          RestoreFixLogCompanion.insert(
+            fixId: 'RestoreFixLog_fixId',
+            executedAt: 7,
+            targetTable: 'RestoreFixLog_targetTable',
+            targetRecordId: 7,
+            fieldName: 'RestoreFixLog_fieldName',
+            reason: 'RestoreFixLog_reason',
+            fixType: 'RestoreFixLog_fixType',
+            oldValue: const d.Value('RestoreFixLog_oldValue'),
+            newValue: const d.Value('RestoreFixLog_newValue'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.restoreFixLog).get();
@@ -8204,79 +11493,146 @@ void sweepRestoreFixLog() {
     expect(await db.managers.restoreFixLog.count(), 1);
     expect(await db.managers.restoreFixLog.exists(), isTrue);
     await db.managers.restoreFixLog.getSingle();
-    await db.managers.restoreFixLog.filter((f) =>
-        f.id.equals(7) & f.fixId.equals('RestoreFixLog_fixId') & f.executedAt.equals(7) & f.targetTable.equals('RestoreFixLog_targetTable') & f.targetRecordId.equals(7) & f.fieldName.equals('RestoreFixLog_fieldName') & f.oldValue.isNull() & f.newValue.isNull() & f.reason.equals('RestoreFixLog_reason') & f.fixType.equals('RestoreFixLog_fixType'),
-    ).get();
-    await db.managers.restoreFixLog.filter((f) =>
-        f.oldValue.equals('RestoreFixLog_oldValue') & f.newValue.equals('RestoreFixLog_newValue'),
-    ).get();
-    await db.managers.restoreFixLog.filter((f) =>
-        f.id.equals(7) | f.fixId.equals('RestoreFixLog_fixId'),
-    ).get();
-    await db.managers.restoreFixLog.orderBy((o) =>
-        o.id.asc() & o.fixId.desc() & o.executedAt.asc() & o.targetTable.desc() & o.targetRecordId.asc() & o.fieldName.desc() & o.oldValue.asc() & o.newValue.desc() & o.reason.asc() & o.fixType.desc(),
-    ).get();
+    await db.managers.restoreFixLog
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.fixId.equals('RestoreFixLog_fixId') &
+              f.executedAt.equals(7) &
+              f.targetTable.equals('RestoreFixLog_targetTable') &
+              f.targetRecordId.equals(7) &
+              f.fieldName.equals('RestoreFixLog_fieldName') &
+              f.oldValue.isNull() &
+              f.newValue.isNull() &
+              f.reason.equals('RestoreFixLog_reason') &
+              f.fixType.equals('RestoreFixLog_fixType'),
+        )
+        .get();
+    await db.managers.restoreFixLog
+        .filter(
+          (f) =>
+              f.oldValue.equals('RestoreFixLog_oldValue') &
+              f.newValue.equals('RestoreFixLog_newValue'),
+        )
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.id.equals(7) | f.fixId.equals('RestoreFixLog_fixId'))
+        .get();
+    await db.managers.restoreFixLog
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.fixId.desc() &
+              o.executedAt.asc() &
+              o.targetTable.desc() &
+              o.targetRecordId.asc() &
+              o.fieldName.desc() &
+              o.oldValue.asc() &
+              o.newValue.desc() &
+              o.reason.asc() &
+              o.fixType.desc(),
+        )
+        .get();
     await db.managers.restoreFixLog.watch().first;
     await db.managers.restoreFixLog.watchSingle().first;
-    final withRefs = await db.managers.restoreFixLog.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.restoreFixLog
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.restoreFixLog.filter((f) => f.fixId.not.equals('RestoreFixLog_fixId')).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.isIn(['RestoreFixLog_fixId'])).get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.not.equals('RestoreFixLog_fixId'))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.isIn(['RestoreFixLog_fixId']))
+        .get();
     await db.managers.restoreFixLog.filter((f) => f.fixId.isNotNull()).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.contains('RestoreFixLog_fixId')).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.contains('RestoreFixLog_fixId', caseInsensitive: false)).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.startsWith('RestoreFixLog_fixId')).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.endsWith('RestoreFixLog_fixId')).get();
-    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBiggerThan(7)).get();
-    await db.managers.restoreFixLog.filter((f) => f.executedAt.isSmallerThan(7)).get();
-    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBiggerOrEqualTo(7)).get();
-    await db.managers.restoreFixLog.filter((f) => f.executedAt.isSmallerOrEqualTo(7)).get();
-    await db.managers.restoreFixLog.filter((f) => f.executedAt.isBetween(7, 7)).get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.contains('RestoreFixLog_fixId'))
+        .get();
+    await db.managers.restoreFixLog
+        .filter(
+          (f) =>
+              f.fixId.contains('RestoreFixLog_fixId', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.startsWith('RestoreFixLog_fixId'))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.endsWith('RestoreFixLog_fixId'))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.executedAt.isBiggerThan(7))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.executedAt.isSmallerThan(7))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.executedAt.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.executedAt.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.restoreFixLog
+        .filter((f) => f.executedAt.isBetween(7, 7))
+        .get();
     await db.managers.restoreFixLog.limit(1).get();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.equals('RestoreFixLog_fixId')).orderBy((o) => o.id.asc()).count();
-    await db.managers.restoreFixLog.filter((f) => f.fixId.equals('RestoreFixLog_fixId')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.equals('RestoreFixLog_fixId'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.restoreFixLog
+        .filter((f) => f.fixId.equals('RestoreFixLog_fixId'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.restoreFixLog.withReferences((p) => p()).get();
     await db.managers.restoreFixLog.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.restoreFixLog.update((o) => o(
-      fixId: const d.Value('RestoreFixLog_fixId'),
-      executedAt: const d.Value(7),
-      oldValue: const d.Value('RestoreFixLog_oldValue'),
-    ));
+    await db.managers.restoreFixLog.update(
+      (o) => o(
+        fixId: const d.Value('RestoreFixLog_fixId'),
+        executedAt: const d.Value(7),
+        oldValue: const d.Value('RestoreFixLog_oldValue'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.restoreFixLog).write(
-      const RestoreFixLogCompanion(
-          id: d.Value(7),
-          fixId: d.Value('RestoreFixLog_fixId'),
-          executedAt: d.Value(7),
-          targetTable: d.Value('RestoreFixLog_targetTable'),
-          targetRecordId: d.Value(7),
-          fieldName: d.Value('RestoreFixLog_fieldName'),
-          oldValue: d.Value(null),
-          newValue: d.Value(null),
-          reason: d.Value('RestoreFixLog_reason'),
-          fixType: d.Value('RestoreFixLog_fixType'),
-        ),
-    );
+    await db
+        .update(db.restoreFixLog)
+        .write(
+          const RestoreFixLogCompanion(
+            id: d.Value(7),
+            fixId: d.Value('RestoreFixLog_fixId'),
+            executedAt: d.Value(7),
+            targetTable: d.Value('RestoreFixLog_targetTable'),
+            targetRecordId: d.Value(7),
+            fieldName: d.Value('RestoreFixLog_fieldName'),
+            oldValue: d.Value(null),
+            newValue: d.Value(null),
+            reason: d.Value('RestoreFixLog_reason'),
+            fixType: d.Value('RestoreFixLog_fixType'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.restoreFixLog).write(
-      const RestoreFixLogCompanion(
-          id: d.Value(7),
-          fixId: d.Value('RestoreFixLog_fixId'),
-          executedAt: d.Value(7),
-          targetTable: d.Value('RestoreFixLog_targetTable'),
-          targetRecordId: d.Value(7),
-          fieldName: d.Value('RestoreFixLog_fieldName'),
-          oldValue: d.Value('RestoreFixLog_oldValue'),
-          newValue: d.Value('RestoreFixLog_newValue'),
-          reason: d.Value('RestoreFixLog_reason'),
-          fixType: d.Value('RestoreFixLog_fixType'),
-        ),
-    );
+    await db
+        .update(db.restoreFixLog)
+        .write(
+          const RestoreFixLogCompanion(
+            id: d.Value(7),
+            fixId: d.Value('RestoreFixLog_fixId'),
+            executedAt: d.Value(7),
+            targetTable: d.Value('RestoreFixLog_targetTable'),
+            targetRecordId: d.Value(7),
+            fieldName: d.Value('RestoreFixLog_fieldName'),
+            oldValue: d.Value('RestoreFixLog_oldValue'),
+            newValue: d.Value('RestoreFixLog_newValue'),
+            reason: d.Value('RestoreFixLog_reason'),
+            fixType: d.Value('RestoreFixLog_fixType'),
+          ),
+        );
 
     final updated = await db.select(db.restoreFixLog).get();
     expect(updated, hasLength(1));
@@ -8305,18 +11661,20 @@ void sweepSyncQueue() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.syncQueue).insert(
-      SyncQueueCompanion.insert(
-          uuid: 'SyncQueue_uuid',
-          targetTable: 'SyncQueue_targetTable',
-          operation: 'SyncQueue_operation',
-          payload: 'SyncQueue_payload',
-          updatedAt: 'SyncQueue_updatedAt',
-          deviceId: 'SyncQueue_deviceId',
-          createdAt: 'SyncQueue_createdAt',
-          status: const d.Value('SyncQueue_status'),
-        ),
-      );
+    await db
+        .into(db.syncQueue)
+        .insert(
+          SyncQueueCompanion.insert(
+            uuid: 'SyncQueue_uuid',
+            targetTable: 'SyncQueue_targetTable',
+            operation: 'SyncQueue_operation',
+            payload: 'SyncQueue_payload',
+            updatedAt: 'SyncQueue_updatedAt',
+            deviceId: 'SyncQueue_deviceId',
+            createdAt: 'SyncQueue_createdAt',
+            status: const d.Value('SyncQueue_status'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.syncQueue).get();
@@ -8399,68 +11757,118 @@ void sweepSyncQueue() {
     expect(await db.managers.syncQueue.count(), 1);
     expect(await db.managers.syncQueue.exists(), isTrue);
     await db.managers.syncQueue.getSingle();
-    await db.managers.syncQueue.filter((f) =>
-        f.id.equals(7) & f.uuid.equals('SyncQueue_uuid') & f.targetTable.equals('SyncQueue_targetTable') & f.operation.equals('SyncQueue_operation') & f.payload.equals('SyncQueue_payload') & f.updatedAt.equals('SyncQueue_updatedAt') & f.deviceId.equals('SyncQueue_deviceId') & f.status.equals('SyncQueue_status') & f.createdAt.equals('SyncQueue_createdAt'),
-    ).get();
-    await db.managers.syncQueue.filter((f) =>
-        f.id.equals(7) | f.uuid.equals('SyncQueue_uuid'),
-    ).get();
-    await db.managers.syncQueue.orderBy((o) =>
-        o.id.asc() & o.uuid.desc() & o.targetTable.asc() & o.operation.desc() & o.payload.asc() & o.updatedAt.desc() & o.deviceId.asc() & o.status.desc() & o.createdAt.asc(),
-    ).get();
+    await db.managers.syncQueue
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.uuid.equals('SyncQueue_uuid') &
+              f.targetTable.equals('SyncQueue_targetTable') &
+              f.operation.equals('SyncQueue_operation') &
+              f.payload.equals('SyncQueue_payload') &
+              f.updatedAt.equals('SyncQueue_updatedAt') &
+              f.deviceId.equals('SyncQueue_deviceId') &
+              f.status.equals('SyncQueue_status') &
+              f.createdAt.equals('SyncQueue_createdAt'),
+        )
+        .get();
+    await db.managers.syncQueue
+        .filter((f) => f.id.equals(7) | f.uuid.equals('SyncQueue_uuid'))
+        .get();
+    await db.managers.syncQueue
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.uuid.desc() &
+              o.targetTable.asc() &
+              o.operation.desc() &
+              o.payload.asc() &
+              o.updatedAt.desc() &
+              o.deviceId.asc() &
+              o.status.desc() &
+              o.createdAt.asc(),
+        )
+        .get();
     await db.managers.syncQueue.watch().first;
     await db.managers.syncQueue.watchSingle().first;
-    final withRefs = await db.managers.syncQueue.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.syncQueue
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.syncQueue.filter((f) => f.uuid.not.equals('SyncQueue_uuid')).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.isIn(['SyncQueue_uuid'])).get();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.not.equals('SyncQueue_uuid'))
+        .get();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.isIn(['SyncQueue_uuid']))
+        .get();
     await db.managers.syncQueue.filter((f) => f.uuid.isNotNull()).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.contains('SyncQueue_uuid')).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.contains('SyncQueue_uuid', caseInsensitive: false)).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.startsWith('SyncQueue_uuid')).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.endsWith('SyncQueue_uuid')).get();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.contains('SyncQueue_uuid'))
+        .get();
+    await db.managers.syncQueue
+        .filter(
+          (f) => f.uuid.contains('SyncQueue_uuid', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.startsWith('SyncQueue_uuid'))
+        .get();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.endsWith('SyncQueue_uuid'))
+        .get();
     await db.managers.syncQueue.limit(1).get();
-    await db.managers.syncQueue.filter((f) => f.uuid.equals('SyncQueue_uuid')).orderBy((o) => o.id.asc()).count();
-    await db.managers.syncQueue.filter((f) => f.uuid.equals('SyncQueue_uuid')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.equals('SyncQueue_uuid'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.syncQueue
+        .filter((f) => f.uuid.equals('SyncQueue_uuid'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.syncQueue.withReferences((p) => p()).get();
     await db.managers.syncQueue.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.syncQueue.update((o) => o(
-      uuid: const d.Value('SyncQueue_uuid'),
-      targetTable: const d.Value('SyncQueue_targetTable'),
-    ));
+    await db.managers.syncQueue.update(
+      (o) => o(
+        uuid: const d.Value('SyncQueue_uuid'),
+        targetTable: const d.Value('SyncQueue_targetTable'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.syncQueue).write(
-      const SyncQueueCompanion(
-          id: d.Value(7),
-          uuid: d.Value('SyncQueue_uuid'),
-          targetTable: d.Value('SyncQueue_targetTable'),
-          operation: d.Value('SyncQueue_operation'),
-          payload: d.Value('SyncQueue_payload'),
-          updatedAt: d.Value('SyncQueue_updatedAt'),
-          deviceId: d.Value('SyncQueue_deviceId'),
-          status: d.Value('SyncQueue_status'),
-          createdAt: d.Value('SyncQueue_createdAt'),
-        ),
-    );
+    await db
+        .update(db.syncQueue)
+        .write(
+          const SyncQueueCompanion(
+            id: d.Value(7),
+            uuid: d.Value('SyncQueue_uuid'),
+            targetTable: d.Value('SyncQueue_targetTable'),
+            operation: d.Value('SyncQueue_operation'),
+            payload: d.Value('SyncQueue_payload'),
+            updatedAt: d.Value('SyncQueue_updatedAt'),
+            deviceId: d.Value('SyncQueue_deviceId'),
+            status: d.Value('SyncQueue_status'),
+            createdAt: d.Value('SyncQueue_createdAt'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.syncQueue).write(
-      const SyncQueueCompanion(
-          id: d.Value(7),
-          uuid: d.Value('SyncQueue_uuid'),
-          targetTable: d.Value('SyncQueue_targetTable'),
-          operation: d.Value('SyncQueue_operation'),
-          payload: d.Value('SyncQueue_payload'),
-          updatedAt: d.Value('SyncQueue_updatedAt'),
-          deviceId: d.Value('SyncQueue_deviceId'),
-          status: d.Value('SyncQueue_status'),
-          createdAt: d.Value('SyncQueue_createdAt'),
-        ),
-    );
+    await db
+        .update(db.syncQueue)
+        .write(
+          const SyncQueueCompanion(
+            id: d.Value(7),
+            uuid: d.Value('SyncQueue_uuid'),
+            targetTable: d.Value('SyncQueue_targetTable'),
+            operation: d.Value('SyncQueue_operation'),
+            payload: d.Value('SyncQueue_payload'),
+            updatedAt: d.Value('SyncQueue_updatedAt'),
+            deviceId: d.Value('SyncQueue_deviceId'),
+            status: d.Value('SyncQueue_status'),
+            createdAt: d.Value('SyncQueue_createdAt'),
+          ),
+        );
 
     final updated = await db.select(db.syncQueue).get();
     expect(updated, hasLength(1));
@@ -8489,19 +11897,21 @@ void sweepSyncLog() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.syncLog).insert(
-      SyncLogCompanion.insert(
-          syncId: 'SyncLog_syncId',
-          direction: 'SyncLog_direction',
-          deviceId: 'SyncLog_deviceId',
-          metadata: 'SyncLog_metadata',
-          createdAt: 'SyncLog_createdAt',
-          operations: const d.Value('SyncLog_operations'),
-          checksumMatched: const d.Value(7),
-          status: const d.Value('SyncLog_status'),
-          completedAt: const d.Value('SyncLog_completedAt'),
-        ),
-      );
+    await db
+        .into(db.syncLog)
+        .insert(
+          SyncLogCompanion.insert(
+            syncId: 'SyncLog_syncId',
+            direction: 'SyncLog_direction',
+            deviceId: 'SyncLog_deviceId',
+            metadata: 'SyncLog_metadata',
+            createdAt: 'SyncLog_createdAt',
+            operations: const d.Value('SyncLog_operations'),
+            checksumMatched: const d.Value(7),
+            status: const d.Value('SyncLog_status'),
+            completedAt: const d.Value('SyncLog_completedAt'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.syncLog).get();
@@ -8587,83 +11997,152 @@ void sweepSyncLog() {
     expect(await db.managers.syncLog.count(), 1);
     expect(await db.managers.syncLog.exists(), isTrue);
     await db.managers.syncLog.getSingle();
-    await db.managers.syncLog.filter((f) =>
-        f.id.equals(7) & f.syncId.equals('SyncLog_syncId') & f.direction.equals('SyncLog_direction') & f.deviceId.equals('SyncLog_deviceId') & f.metadata.equals('SyncLog_metadata') & f.operations.isNull() & f.checksumMatched.equals(7) & f.status.equals('SyncLog_status') & f.createdAt.equals('SyncLog_createdAt') & f.completedAt.isNull(),
-    ).get();
-    await db.managers.syncLog.filter((f) =>
-        f.operations.equals('SyncLog_operations') & f.completedAt.equals('SyncLog_completedAt'),
-    ).get();
-    await db.managers.syncLog.filter((f) =>
-        f.id.equals(7) | f.syncId.equals('SyncLog_syncId'),
-    ).get();
-    await db.managers.syncLog.orderBy((o) =>
-        o.id.asc() & o.syncId.desc() & o.direction.asc() & o.deviceId.desc() & o.metadata.asc() & o.operations.desc() & o.checksumMatched.asc() & o.status.desc() & o.createdAt.asc() & o.completedAt.desc(),
-    ).get();
+    await db.managers.syncLog
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.syncId.equals('SyncLog_syncId') &
+              f.direction.equals('SyncLog_direction') &
+              f.deviceId.equals('SyncLog_deviceId') &
+              f.metadata.equals('SyncLog_metadata') &
+              f.operations.isNull() &
+              f.checksumMatched.equals(7) &
+              f.status.equals('SyncLog_status') &
+              f.createdAt.equals('SyncLog_createdAt') &
+              f.completedAt.isNull(),
+        )
+        .get();
+    await db.managers.syncLog
+        .filter(
+          (f) =>
+              f.operations.equals('SyncLog_operations') &
+              f.completedAt.equals('SyncLog_completedAt'),
+        )
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.id.equals(7) | f.syncId.equals('SyncLog_syncId'))
+        .get();
+    await db.managers.syncLog
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.syncId.desc() &
+              o.direction.asc() &
+              o.deviceId.desc() &
+              o.metadata.asc() &
+              o.operations.desc() &
+              o.checksumMatched.asc() &
+              o.status.desc() &
+              o.createdAt.asc() &
+              o.completedAt.desc(),
+        )
+        .get();
     await db.managers.syncLog.watch().first;
     await db.managers.syncLog.watchSingle().first;
-    final withRefs = await db.managers.syncLog.withReferences((p) => p(
-      syncConflictsRefs: true,
-    )).get();
+    final withRefs = await db.managers.syncLog
+        .withReferences((p) => p(syncConflictsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.syncLog.filter((f) => f.syncId.not.equals('SyncLog_syncId')).get();
-    await db.managers.syncLog.filter((f) => f.syncId.isIn(['SyncLog_syncId'])).get();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.not.equals('SyncLog_syncId'))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.isIn(['SyncLog_syncId']))
+        .get();
     await db.managers.syncLog.filter((f) => f.syncId.isNotNull()).get();
-    await db.managers.syncLog.filter((f) => f.syncId.contains('SyncLog_syncId')).get();
-    await db.managers.syncLog.filter((f) => f.syncId.contains('SyncLog_syncId', caseInsensitive: false)).get();
-    await db.managers.syncLog.filter((f) => f.syncId.startsWith('SyncLog_syncId')).get();
-    await db.managers.syncLog.filter((f) => f.syncId.endsWith('SyncLog_syncId')).get();
-    await db.managers.syncLog.filter((f) => f.checksumMatched.isBiggerThan(7)).get();
-    await db.managers.syncLog.filter((f) => f.checksumMatched.isSmallerThan(7)).get();
-    await db.managers.syncLog.filter((f) => f.checksumMatched.isBiggerOrEqualTo(7)).get();
-    await db.managers.syncLog.filter((f) => f.checksumMatched.isSmallerOrEqualTo(7)).get();
-    await db.managers.syncLog.filter((f) => f.checksumMatched.isBetween(7, 7)).get();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.contains('SyncLog_syncId'))
+        .get();
+    await db.managers.syncLog
+        .filter(
+          (f) => f.syncId.contains('SyncLog_syncId', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.startsWith('SyncLog_syncId'))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.endsWith('SyncLog_syncId'))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.checksumMatched.isBiggerThan(7))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.checksumMatched.isSmallerThan(7))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.checksumMatched.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.checksumMatched.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.syncLog
+        .filter((f) => f.checksumMatched.isBetween(7, 7))
+        .get();
     await db.managers.syncLog.limit(1).get();
-    await db.managers.syncLog.filter((f) => f.syncId.equals('SyncLog_syncId')).orderBy((o) => o.id.asc()).count();
-    await db.managers.syncLog.filter((f) => f.syncId.equals('SyncLog_syncId')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncLog
+        .filter((f) => f.syncId.equals('SyncLog_syncId'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.syncLog
+        .filter((f) => f.syncId.equals('SyncLog_syncId'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.syncLog.withReferences((p) => p()).get();
     await db.managers.syncLog.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.syncLog.filter((f) =>
-        f.syncConflictsRefs((nested) => nested.targetTable.equals('SyncConflicts_targetTable')),
-    ).get();
-    await db.managers.syncLog.update((o) => o(
-      syncId: const d.Value('SyncLog_syncId'),
-      direction: const d.Value('SyncLog_direction'),
-      operations: const d.Value('SyncLog_operations'),
-    ));
+    await db.managers.syncLog
+        .filter(
+          (f) => f.syncConflictsRefs(
+            (nested) => nested.targetTable.equals('SyncConflicts_targetTable'),
+          ),
+        )
+        .get();
+    await db.managers.syncLog.update(
+      (o) => o(
+        syncId: const d.Value('SyncLog_syncId'),
+        direction: const d.Value('SyncLog_direction'),
+        operations: const d.Value('SyncLog_operations'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.syncLog).write(
-      const SyncLogCompanion(
-          id: d.Value(7),
-          syncId: d.Value('SyncLog_syncId'),
-          direction: d.Value('SyncLog_direction'),
-          deviceId: d.Value('SyncLog_deviceId'),
-          metadata: d.Value('SyncLog_metadata'),
-          operations: d.Value(null),
-          checksumMatched: d.Value(7),
-          status: d.Value('SyncLog_status'),
-          createdAt: d.Value('SyncLog_createdAt'),
-          completedAt: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.syncLog)
+        .write(
+          const SyncLogCompanion(
+            id: d.Value(7),
+            syncId: d.Value('SyncLog_syncId'),
+            direction: d.Value('SyncLog_direction'),
+            deviceId: d.Value('SyncLog_deviceId'),
+            metadata: d.Value('SyncLog_metadata'),
+            operations: d.Value(null),
+            checksumMatched: d.Value(7),
+            status: d.Value('SyncLog_status'),
+            createdAt: d.Value('SyncLog_createdAt'),
+            completedAt: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.syncLog).write(
-      const SyncLogCompanion(
-          id: d.Value(7),
-          syncId: d.Value('SyncLog_syncId'),
-          direction: d.Value('SyncLog_direction'),
-          deviceId: d.Value('SyncLog_deviceId'),
-          metadata: d.Value('SyncLog_metadata'),
-          operations: d.Value('SyncLog_operations'),
-          checksumMatched: d.Value(7),
-          status: d.Value('SyncLog_status'),
-          createdAt: d.Value('SyncLog_createdAt'),
-          completedAt: d.Value('SyncLog_completedAt'),
-        ),
-    );
+    await db
+        .update(db.syncLog)
+        .write(
+          const SyncLogCompanion(
+            id: d.Value(7),
+            syncId: d.Value('SyncLog_syncId'),
+            direction: d.Value('SyncLog_direction'),
+            deviceId: d.Value('SyncLog_deviceId'),
+            metadata: d.Value('SyncLog_metadata'),
+            operations: d.Value('SyncLog_operations'),
+            checksumMatched: d.Value(7),
+            status: d.Value('SyncLog_status'),
+            createdAt: d.Value('SyncLog_createdAt'),
+            completedAt: d.Value('SyncLog_completedAt'),
+          ),
+        );
 
     final updated = await db.select(db.syncLog).get();
     expect(updated, hasLength(1));
@@ -8692,17 +12171,19 @@ void sweepSyncConflicts() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.syncConflicts).insert(
-      SyncConflictsCompanion.insert(
-          logId: 7,
-          targetTable: 'SyncConflicts_targetTable',
-          uuid: 'SyncConflicts_uuid',
-          resolution: 'SyncConflicts_resolution',
-          localPayload: 'SyncConflicts_localPayload',
-          remotePayload: 'SyncConflicts_remotePayload',
-          createdAt: 'SyncConflicts_createdAt',
-        ),
-      );
+    await db
+        .into(db.syncConflicts)
+        .insert(
+          SyncConflictsCompanion.insert(
+            logId: 7,
+            targetTable: 'SyncConflicts_targetTable',
+            uuid: 'SyncConflicts_uuid',
+            resolution: 'SyncConflicts_resolution',
+            localPayload: 'SyncConflicts_localPayload',
+            remotePayload: 'SyncConflicts_remotePayload',
+            createdAt: 'SyncConflicts_createdAt',
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.syncConflicts).get();
@@ -8782,67 +12263,121 @@ void sweepSyncConflicts() {
     expect(await db.managers.syncConflicts.count(), 1);
     expect(await db.managers.syncConflicts.exists(), isTrue);
     await db.managers.syncConflicts.getSingle();
-    await db.managers.syncConflicts.filter((f) =>
-        f.id.equals(7) & f.targetTable.equals('SyncConflicts_targetTable') & f.uuid.equals('SyncConflicts_uuid') & f.resolution.equals('SyncConflicts_resolution') & f.localPayload.equals('SyncConflicts_localPayload') & f.remotePayload.equals('SyncConflicts_remotePayload') & f.createdAt.equals('SyncConflicts_createdAt'),
-    ).get();
-    await db.managers.syncConflicts.filter((f) =>
-        f.id.equals(7) | f.targetTable.equals('SyncConflicts_targetTable'),
-    ).get();
-    await db.managers.syncConflicts.orderBy((o) =>
-        o.id.asc() & o.targetTable.desc() & o.uuid.asc() & o.resolution.desc() & o.localPayload.asc() & o.remotePayload.desc() & o.createdAt.asc(),
-    ).get();
+    await db.managers.syncConflicts
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.targetTable.equals('SyncConflicts_targetTable') &
+              f.uuid.equals('SyncConflicts_uuid') &
+              f.resolution.equals('SyncConflicts_resolution') &
+              f.localPayload.equals('SyncConflicts_localPayload') &
+              f.remotePayload.equals('SyncConflicts_remotePayload') &
+              f.createdAt.equals('SyncConflicts_createdAt'),
+        )
+        .get();
+    await db.managers.syncConflicts
+        .filter(
+          (f) =>
+              f.id.equals(7) |
+              f.targetTable.equals('SyncConflicts_targetTable'),
+        )
+        .get();
+    await db.managers.syncConflicts
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.targetTable.desc() &
+              o.uuid.asc() &
+              o.resolution.desc() &
+              o.localPayload.asc() &
+              o.remotePayload.desc() &
+              o.createdAt.asc(),
+        )
+        .get();
     await db.managers.syncConflicts.watch().first;
     await db.managers.syncConflicts.watchSingle().first;
-    final withRefs = await db.managers.syncConflicts.withReferences((p) => p(
-      logId: true,
-    )).get();
+    final withRefs = await db.managers.syncConflicts
+        .withReferences((p) => p(logId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.syncConflicts.filter((f) => f.targetTable.not.equals('SyncConflicts_targetTable')).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.isIn(['SyncConflicts_targetTable'])).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.isNotNull()).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.contains('SyncConflicts_targetTable')).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.contains('SyncConflicts_targetTable', caseInsensitive: false)).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.startsWith('SyncConflicts_targetTable')).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.endsWith('SyncConflicts_targetTable')).get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.not.equals('SyncConflicts_targetTable'))
+        .get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.isIn(['SyncConflicts_targetTable']))
+        .get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.isNotNull())
+        .get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.contains('SyncConflicts_targetTable'))
+        .get();
+    await db.managers.syncConflicts
+        .filter(
+          (f) => f.targetTable.contains(
+            'SyncConflicts_targetTable',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.startsWith('SyncConflicts_targetTable'))
+        .get();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.endsWith('SyncConflicts_targetTable'))
+        .get();
     await db.managers.syncConflicts.limit(1).get();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.equals('SyncConflicts_targetTable')).orderBy((o) => o.id.asc()).count();
-    await db.managers.syncConflicts.filter((f) => f.targetTable.equals('SyncConflicts_targetTable')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.equals('SyncConflicts_targetTable'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.syncConflicts
+        .filter((f) => f.targetTable.equals('SyncConflicts_targetTable'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.syncConflicts.withReferences((p) => p()).get();
     await db.managers.syncConflicts.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.syncConflicts.update((o) => o(
-      logId: const d.Value(7),
-      targetTable: const d.Value('SyncConflicts_targetTable'),
-    ));
+    await db.managers.syncConflicts.update(
+      (o) => o(
+        logId: const d.Value(7),
+        targetTable: const d.Value('SyncConflicts_targetTable'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.syncConflicts).write(
-      const SyncConflictsCompanion(
-          id: d.Value(7),
-          logId: d.Value(7),
-          targetTable: d.Value('SyncConflicts_targetTable'),
-          uuid: d.Value('SyncConflicts_uuid'),
-          resolution: d.Value('SyncConflicts_resolution'),
-          localPayload: d.Value('SyncConflicts_localPayload'),
-          remotePayload: d.Value('SyncConflicts_remotePayload'),
-          createdAt: d.Value('SyncConflicts_createdAt'),
-        ),
-    );
+    await db
+        .update(db.syncConflicts)
+        .write(
+          const SyncConflictsCompanion(
+            id: d.Value(7),
+            logId: d.Value(7),
+            targetTable: d.Value('SyncConflicts_targetTable'),
+            uuid: d.Value('SyncConflicts_uuid'),
+            resolution: d.Value('SyncConflicts_resolution'),
+            localPayload: d.Value('SyncConflicts_localPayload'),
+            remotePayload: d.Value('SyncConflicts_remotePayload'),
+            createdAt: d.Value('SyncConflicts_createdAt'),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.syncConflicts).write(
-      const SyncConflictsCompanion(
-          id: d.Value(7),
-          logId: d.Value(7),
-          targetTable: d.Value('SyncConflicts_targetTable'),
-          uuid: d.Value('SyncConflicts_uuid'),
-          resolution: d.Value('SyncConflicts_resolution'),
-          localPayload: d.Value('SyncConflicts_localPayload'),
-          remotePayload: d.Value('SyncConflicts_remotePayload'),
-          createdAt: d.Value('SyncConflicts_createdAt'),
-        ),
-    );
+    await db
+        .update(db.syncConflicts)
+        .write(
+          const SyncConflictsCompanion(
+            id: d.Value(7),
+            logId: d.Value(7),
+            targetTable: d.Value('SyncConflicts_targetTable'),
+            uuid: d.Value('SyncConflicts_uuid'),
+            resolution: d.Value('SyncConflicts_resolution'),
+            localPayload: d.Value('SyncConflicts_localPayload'),
+            remotePayload: d.Value('SyncConflicts_remotePayload'),
+            createdAt: d.Value('SyncConflicts_createdAt'),
+          ),
+        );
 
     final updated = await db.select(db.syncConflicts).get();
     expect(updated, hasLength(1));
@@ -8871,33 +12406,35 @@ void sweepInventoryItems() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.inventoryItems).insert(
-      InventoryItemsCompanion.insert(
-          localUuid: 'InventoryItems_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          name: 'InventoryItems_name',
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('InventoryItems_createdAtIso'),
-          updatedAtIso: const d.Value('InventoryItems_updatedAtIso'),
-          deletedAtIso: const d.Value('InventoryItems_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('InventoryItems_origin'),
-          vectorClock: const d.Value('InventoryItems_vectorClock'),
-          deviceId: const d.Value('InventoryItems_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('InventoryItems_idempotencyKey'),
-          unit: const d.Value('InventoryItems_unit'),
-          category: const d.Value('InventoryItems_category'),
-          quantity: const d.Value(7),
-          minimumQuantity: const d.Value(7),
-          isActive: const d.Value(true),
-        ),
-      );
+    await db
+        .into(db.inventoryItems)
+        .insert(
+          InventoryItemsCompanion.insert(
+            localUuid: 'InventoryItems_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            name: 'InventoryItems_name',
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('InventoryItems_createdAtIso'),
+            updatedAtIso: const d.Value('InventoryItems_updatedAtIso'),
+            deletedAtIso: const d.Value('InventoryItems_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('InventoryItems_origin'),
+            vectorClock: const d.Value('InventoryItems_vectorClock'),
+            deviceId: const d.Value('InventoryItems_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value('InventoryItems_idempotencyKey'),
+            unit: const d.Value('InventoryItems_unit'),
+            category: const d.Value('InventoryItems_category'),
+            quantity: const d.Value(7),
+            minimumQuantity: const d.Value(7),
+            isActive: const d.Value(true),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.inventoryItems).get();
@@ -9025,113 +12562,224 @@ void sweepInventoryItems() {
     expect(await db.managers.inventoryItems.count(), 1);
     expect(await db.managers.inventoryItems.exists(), isTrue);
     await db.managers.inventoryItems.getSingle();
-    await db.managers.inventoryItems.filter((f) =>
-        f.localUuid.equals('InventoryItems_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('InventoryItems_origin') & f.vectorClock.equals('InventoryItems_vectorClock') & f.deviceId.equals('InventoryItems_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.name.equals('InventoryItems_name') & f.unit.equals('InventoryItems_unit') & f.category.isNull() & f.quantity.equals(7) & f.minimumQuantity.equals(7) & f.isActive.equals(true),
-    ).get();
-    await db.managers.inventoryItems.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('InventoryItems_createdAtIso') & f.updatedAtIso.equals('InventoryItems_updatedAtIso') & f.deletedAtIso.equals('InventoryItems_deletedAtIso') & f.idempotencyKey.equals('InventoryItems_idempotencyKey') & f.category.equals('InventoryItems_category'),
-    ).get();
-    await db.managers.inventoryItems.filter((f) =>
-        f.localUuid.equals('InventoryItems_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.inventoryItems.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.name.asc() & o.unit.desc() & o.category.asc() & o.quantity.desc() & o.minimumQuantity.asc() & o.isActive.desc(),
-    ).get();
+    await db.managers.inventoryItems
+        .filter(
+          (f) =>
+              f.localUuid.equals('InventoryItems_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('InventoryItems_origin') &
+              f.vectorClock.equals('InventoryItems_vectorClock') &
+              f.deviceId.equals('InventoryItems_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.name.equals('InventoryItems_name') &
+              f.unit.equals('InventoryItems_unit') &
+              f.category.isNull() &
+              f.quantity.equals(7) &
+              f.minimumQuantity.equals(7) &
+              f.isActive.equals(true),
+        )
+        .get();
+    await db.managers.inventoryItems
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('InventoryItems_createdAtIso') &
+              f.updatedAtIso.equals('InventoryItems_updatedAtIso') &
+              f.deletedAtIso.equals('InventoryItems_deletedAtIso') &
+              f.idempotencyKey.equals('InventoryItems_idempotencyKey') &
+              f.category.equals('InventoryItems_category'),
+        )
+        .get();
+    await db.managers.inventoryItems
+        .filter(
+          (f) =>
+              f.localUuid.equals('InventoryItems_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.inventoryItems
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.name.asc() &
+              o.unit.desc() &
+              o.category.asc() &
+              o.quantity.desc() &
+              o.minimumQuantity.asc() &
+              o.isActive.desc(),
+        )
+        .get();
     await db.managers.inventoryItems.watch().first;
     await db.managers.inventoryItems.watchSingle().first;
-    final withRefs = await db.managers.inventoryItems.withReferences((p) => p(
-      inventoryTransactionsRefs: true,
-    )).get();
+    final withRefs = await db.managers.inventoryItems
+        .withReferences((p) => p(inventoryTransactionsRefs: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.inventoryItems.filter((f) => f.localUuid.not.equals('InventoryItems_localUuid')).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.isIn(['InventoryItems_localUuid'])).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.contains('InventoryItems_localUuid')).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.contains('InventoryItems_localUuid', caseInsensitive: false)).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.startsWith('InventoryItems_localUuid')).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.endsWith('InventoryItems_localUuid')).get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.not.equals('InventoryItems_localUuid'))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.isIn(['InventoryItems_localUuid']))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.contains('InventoryItems_localUuid'))
+        .get();
+    await db.managers.inventoryItems
+        .filter(
+          (f) => f.localUuid.contains(
+            'InventoryItems_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.startsWith('InventoryItems_localUuid'))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.endsWith('InventoryItems_localUuid'))
+        .get();
     await db.managers.inventoryItems.filter((f) => f.isActive.isTrue()).get();
     await db.managers.inventoryItems.filter((f) => f.isActive.isFalse()).get();
-    await db.managers.inventoryItems.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.inventoryItems.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.inventoryItems.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.inventoryItems.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.inventoryItems.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.inventoryItems
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.inventoryItems
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.inventoryItems.limit(1).get();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.equals('InventoryItems_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.inventoryItems.filter((f) => f.localUuid.equals('InventoryItems_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.equals('InventoryItems_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.inventoryItems
+        .filter((f) => f.localUuid.equals('InventoryItems_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.inventoryItems.withReferences((p) => p()).get();
     await db.managers.inventoryItems.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.inventoryItems.filter((f) =>
-        f.inventoryTransactionsRefs((nested) => nested.localUuid.isNull()),
-    ).get();
-    await db.managers.inventoryItems.update((o) => o(
-      localUuid: const d.Value('InventoryItems_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.inventoryItems
+        .filter(
+          (f) => f.inventoryTransactionsRefs(
+            (nested) => nested.localUuid.isNull(),
+          ),
+        )
+        .get();
+    await db.managers.inventoryItems.update(
+      (o) => o(
+        localUuid: const d.Value('InventoryItems_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.inventoryItems).write(
-      const InventoryItemsCompanion(
-          localUuid: d.Value('InventoryItems_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('InventoryItems_origin'),
-          vectorClock: d.Value('InventoryItems_vectorClock'),
-          deviceId: d.Value('InventoryItems_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          name: d.Value('InventoryItems_name'),
-          unit: d.Value('InventoryItems_unit'),
-          category: d.Value(null),
-          quantity: d.Value(7),
-          minimumQuantity: d.Value(7),
-          isActive: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.inventoryItems)
+        .write(
+          const InventoryItemsCompanion(
+            localUuid: d.Value('InventoryItems_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('InventoryItems_origin'),
+            vectorClock: d.Value('InventoryItems_vectorClock'),
+            deviceId: d.Value('InventoryItems_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            name: d.Value('InventoryItems_name'),
+            unit: d.Value('InventoryItems_unit'),
+            category: d.Value(null),
+            quantity: d.Value(7),
+            minimumQuantity: d.Value(7),
+            isActive: d.Value(true),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.inventoryItems).write(
-      const InventoryItemsCompanion(
-          localUuid: d.Value('InventoryItems_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('InventoryItems_createdAtIso'),
-          updatedAtIso: d.Value('InventoryItems_updatedAtIso'),
-          deletedAtIso: d.Value('InventoryItems_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('InventoryItems_origin'),
-          vectorClock: d.Value('InventoryItems_vectorClock'),
-          deviceId: d.Value('InventoryItems_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('InventoryItems_idempotencyKey'),
-          id: d.Value(7),
-          name: d.Value('InventoryItems_name'),
-          unit: d.Value('InventoryItems_unit'),
-          category: d.Value('InventoryItems_category'),
-          quantity: d.Value(7),
-          minimumQuantity: d.Value(7),
-          isActive: d.Value(true),
-        ),
-    );
+    await db
+        .update(db.inventoryItems)
+        .write(
+          const InventoryItemsCompanion(
+            localUuid: d.Value('InventoryItems_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('InventoryItems_createdAtIso'),
+            updatedAtIso: d.Value('InventoryItems_updatedAtIso'),
+            deletedAtIso: d.Value('InventoryItems_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('InventoryItems_origin'),
+            vectorClock: d.Value('InventoryItems_vectorClock'),
+            deviceId: d.Value('InventoryItems_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('InventoryItems_idempotencyKey'),
+            id: d.Value(7),
+            name: d.Value('InventoryItems_name'),
+            unit: d.Value('InventoryItems_unit'),
+            category: d.Value('InventoryItems_category'),
+            quantity: d.Value(7),
+            minimumQuantity: d.Value(7),
+            isActive: d.Value(true),
+          ),
+        );
 
     final updated = await db.select(db.inventoryItems).get();
     expect(updated, hasLength(1));
@@ -9160,35 +12808,39 @@ void sweepInventoryTransactions() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.inventoryTransactions).insert(
-      InventoryTransactionsCompanion.insert(
-          localUuid: 'InventoryTransactions_localUuid',
-          createdAt: 7,
-          updatedAt: 7,
-          lastModified: 7,
-          itemId: 7,
-          movementType: 'InventoryTransactions_movementType',
-          quantity: 7,
-          balanceAfter: 7,
-          serverId: const d.Value(7),
-          deletedAt: const d.Value(7),
-          createdAtIso: const d.Value('InventoryTransactions_createdAtIso'),
-          updatedAtIso: const d.Value('InventoryTransactions_updatedAtIso'),
-          deletedAtIso: const d.Value('InventoryTransactions_deletedAtIso'),
-          createdAtEpoch: const d.Value(7),
-          lastModifiedEpoch: const d.Value(7),
-          version: const d.Value(7),
-          origin: const d.Value('InventoryTransactions_origin'),
-          vectorClock: const d.Value('InventoryTransactions_vectorClock'),
-          deviceId: const d.Value('InventoryTransactions_deviceId'),
-          syncTimestamp: const d.Value(7),
-          idempotencyKey: const d.Value('InventoryTransactions_idempotencyKey'),
-          itemLocalUuid: const d.Value('InventoryTransactions_itemLocalUuid'),
-          note: const d.Value('InventoryTransactions_note'),
-          userId: const d.Value(7),
-          userName: const d.Value('InventoryTransactions_userName'),
-        ),
-      );
+    await db
+        .into(db.inventoryTransactions)
+        .insert(
+          InventoryTransactionsCompanion.insert(
+            localUuid: 'InventoryTransactions_localUuid',
+            createdAt: 7,
+            updatedAt: 7,
+            lastModified: 7,
+            itemId: 7,
+            movementType: 'InventoryTransactions_movementType',
+            quantity: 7,
+            balanceAfter: 7,
+            serverId: const d.Value(7),
+            deletedAt: const d.Value(7),
+            createdAtIso: const d.Value('InventoryTransactions_createdAtIso'),
+            updatedAtIso: const d.Value('InventoryTransactions_updatedAtIso'),
+            deletedAtIso: const d.Value('InventoryTransactions_deletedAtIso'),
+            createdAtEpoch: const d.Value(7),
+            lastModifiedEpoch: const d.Value(7),
+            version: const d.Value(7),
+            origin: const d.Value('InventoryTransactions_origin'),
+            vectorClock: const d.Value('InventoryTransactions_vectorClock'),
+            deviceId: const d.Value('InventoryTransactions_deviceId'),
+            syncTimestamp: const d.Value(7),
+            idempotencyKey: const d.Value(
+              'InventoryTransactions_idempotencyKey',
+            ),
+            itemLocalUuid: const d.Value('InventoryTransactions_itemLocalUuid'),
+            note: const d.Value('InventoryTransactions_note'),
+            userId: const d.Value(7),
+            userName: const d.Value('InventoryTransactions_userName'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.inventoryTransactions).get();
@@ -9312,7 +12964,10 @@ void sweepInventoryTransactions() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.inventoryTransactions, 'inventoryTransactions_alias');
+    final aliasedTable = db.alias(
+      db.inventoryTransactions,
+      'inventoryTransactions_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -9322,112 +12977,228 @@ void sweepInventoryTransactions() {
     expect(await db.managers.inventoryTransactions.count(), 1);
     expect(await db.managers.inventoryTransactions.exists(), isTrue);
     await db.managers.inventoryTransactions.getSingle();
-    await db.managers.inventoryTransactions.filter((f) =>
-        f.localUuid.equals('InventoryTransactions_localUuid') & f.serverId.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7) & f.deletedAt.isNull() & f.lastModified.equals(7) & f.createdAtIso.isNull() & f.updatedAtIso.isNull() & f.deletedAtIso.isNull() & f.createdAtEpoch.equals(7) & f.lastModifiedEpoch.equals(7) & f.version.equals(7) & f.origin.equals('InventoryTransactions_origin') & f.vectorClock.equals('InventoryTransactions_vectorClock') & f.deviceId.equals('InventoryTransactions_deviceId') & f.syncTimestamp.equals(7) & f.idempotencyKey.isNull() & f.id.equals(7) & f.itemLocalUuid.isNull() & f.movementType.equals('InventoryTransactions_movementType') & f.quantity.equals(7) & f.balanceAfter.equals(7) & f.note.isNull() & f.userId.isNull() & f.userName.isNull(),
-    ).get();
-    await db.managers.inventoryTransactions.filter((f) =>
-        f.serverId.equals(7) & f.deletedAt.equals(7) & f.createdAtIso.equals('InventoryTransactions_createdAtIso') & f.updatedAtIso.equals('InventoryTransactions_updatedAtIso') & f.deletedAtIso.equals('InventoryTransactions_deletedAtIso') & f.idempotencyKey.equals('InventoryTransactions_idempotencyKey') & f.itemLocalUuid.equals('InventoryTransactions_itemLocalUuid') & f.note.equals('InventoryTransactions_note') & f.userId.equals(7) & f.userName.equals('InventoryTransactions_userName'),
-    ).get();
-    await db.managers.inventoryTransactions.filter((f) =>
-        f.localUuid.equals('InventoryTransactions_localUuid') | f.serverId.equals(7),
-    ).get();
-    await db.managers.inventoryTransactions.orderBy((o) =>
-        o.localUuid.asc() & o.serverId.desc() & o.createdAt.asc() & o.updatedAt.desc() & o.deletedAt.asc() & o.lastModified.desc() & o.createdAtIso.asc() & o.updatedAtIso.desc() & o.deletedAtIso.asc() & o.createdAtEpoch.desc() & o.lastModifiedEpoch.asc() & o.version.desc() & o.origin.asc() & o.vectorClock.desc() & o.deviceId.asc() & o.syncTimestamp.desc() & o.idempotencyKey.asc() & o.id.desc() & o.itemLocalUuid.asc() & o.movementType.desc() & o.quantity.asc() & o.balanceAfter.desc() & o.note.asc() & o.userId.desc() & o.userName.asc(),
-    ).get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) =>
+              f.localUuid.equals('InventoryTransactions_localUuid') &
+              f.serverId.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7) &
+              f.deletedAt.isNull() &
+              f.lastModified.equals(7) &
+              f.createdAtIso.isNull() &
+              f.updatedAtIso.isNull() &
+              f.deletedAtIso.isNull() &
+              f.createdAtEpoch.equals(7) &
+              f.lastModifiedEpoch.equals(7) &
+              f.version.equals(7) &
+              f.origin.equals('InventoryTransactions_origin') &
+              f.vectorClock.equals('InventoryTransactions_vectorClock') &
+              f.deviceId.equals('InventoryTransactions_deviceId') &
+              f.syncTimestamp.equals(7) &
+              f.idempotencyKey.isNull() &
+              f.id.equals(7) &
+              f.itemLocalUuid.isNull() &
+              f.movementType.equals('InventoryTransactions_movementType') &
+              f.quantity.equals(7) &
+              f.balanceAfter.equals(7) &
+              f.note.isNull() &
+              f.userId.isNull() &
+              f.userName.isNull(),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) =>
+              f.serverId.equals(7) &
+              f.deletedAt.equals(7) &
+              f.createdAtIso.equals('InventoryTransactions_createdAtIso') &
+              f.updatedAtIso.equals('InventoryTransactions_updatedAtIso') &
+              f.deletedAtIso.equals('InventoryTransactions_deletedAtIso') &
+              f.idempotencyKey.equals('InventoryTransactions_idempotencyKey') &
+              f.itemLocalUuid.equals('InventoryTransactions_itemLocalUuid') &
+              f.note.equals('InventoryTransactions_note') &
+              f.userId.equals(7) &
+              f.userName.equals('InventoryTransactions_userName'),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) =>
+              f.localUuid.equals('InventoryTransactions_localUuid') |
+              f.serverId.equals(7),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .orderBy(
+          (o) =>
+              o.localUuid.asc() &
+              o.serverId.desc() &
+              o.createdAt.asc() &
+              o.updatedAt.desc() &
+              o.deletedAt.asc() &
+              o.lastModified.desc() &
+              o.createdAtIso.asc() &
+              o.updatedAtIso.desc() &
+              o.deletedAtIso.asc() &
+              o.createdAtEpoch.desc() &
+              o.lastModifiedEpoch.asc() &
+              o.version.desc() &
+              o.origin.asc() &
+              o.vectorClock.desc() &
+              o.deviceId.asc() &
+              o.syncTimestamp.desc() &
+              o.idempotencyKey.asc() &
+              o.id.desc() &
+              o.itemLocalUuid.asc() &
+              o.movementType.desc() &
+              o.quantity.asc() &
+              o.balanceAfter.desc() &
+              o.note.asc() &
+              o.userId.desc() &
+              o.userName.asc(),
+        )
+        .get();
     await db.managers.inventoryTransactions.watch().first;
     await db.managers.inventoryTransactions.watchSingle().first;
-    final withRefs = await db.managers.inventoryTransactions.withReferences((p) => p(
-      itemId: true,
-    )).get();
+    final withRefs = await db.managers.inventoryTransactions
+        .withReferences((p) => p(itemId: true))
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.not.equals('InventoryTransactions_localUuid')).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.isIn(['InventoryTransactions_localUuid'])).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.isNotNull()).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.contains('InventoryTransactions_localUuid')).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.contains('InventoryTransactions_localUuid', caseInsensitive: false)).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.startsWith('InventoryTransactions_localUuid')).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.endsWith('InventoryTransactions_localUuid')).get();
-    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBiggerThan(7)).get();
-    await db.managers.inventoryTransactions.filter((f) => f.serverId.isSmallerThan(7)).get();
-    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBiggerOrEqualTo(7)).get();
-    await db.managers.inventoryTransactions.filter((f) => f.serverId.isSmallerOrEqualTo(7)).get();
-    await db.managers.inventoryTransactions.filter((f) => f.serverId.isBetween(7, 7)).get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) => f.localUuid.not.equals('InventoryTransactions_localUuid'),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.isIn(['InventoryTransactions_localUuid']))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.isNotNull())
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.contains('InventoryTransactions_localUuid'))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) => f.localUuid.contains(
+            'InventoryTransactions_localUuid',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .filter(
+          (f) => f.localUuid.startsWith('InventoryTransactions_localUuid'),
+        )
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.endsWith('InventoryTransactions_localUuid'))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.serverId.isBiggerThan(7))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.serverId.isSmallerThan(7))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.serverId.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.serverId.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.serverId.isBetween(7, 7))
+        .get();
     await db.managers.inventoryTransactions.limit(1).get();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.equals('InventoryTransactions_localUuid')).orderBy((o) => o.localUuid.asc()).count();
-    await db.managers.inventoryTransactions.filter((f) => f.localUuid.equals('InventoryTransactions_localUuid')).orderBy((o) => o.localUuid.desc()).watch().first;
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.equals('InventoryTransactions_localUuid'))
+        .orderBy((o) => o.localUuid.asc())
+        .count();
+    await db.managers.inventoryTransactions
+        .filter((f) => f.localUuid.equals('InventoryTransactions_localUuid'))
+        .orderBy((o) => o.localUuid.desc())
+        .watch()
+        .first;
     await db.managers.inventoryTransactions.withReferences((p) => p()).get();
     await db.managers.inventoryTransactions.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.inventoryTransactions.update((o) => o(
-      localUuid: const d.Value('InventoryTransactions_localUuid'),
-      createdAt: const d.Value(7),
-      serverId: const d.Value(7),
-    ));
+    await db.managers.inventoryTransactions.update(
+      (o) => o(
+        localUuid: const d.Value('InventoryTransactions_localUuid'),
+        createdAt: const d.Value(7),
+        serverId: const d.Value(7),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.inventoryTransactions).write(
-      const InventoryTransactionsCompanion(
-          localUuid: d.Value('InventoryTransactions_localUuid'),
-          serverId: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(null),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value(null),
-          updatedAtIso: d.Value(null),
-          deletedAtIso: d.Value(null),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('InventoryTransactions_origin'),
-          vectorClock: d.Value('InventoryTransactions_vectorClock'),
-          deviceId: d.Value('InventoryTransactions_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value(null),
-          id: d.Value(7),
-          itemLocalUuid: d.Value(null),
-          itemId: d.Value(7),
-          movementType: d.Value('InventoryTransactions_movementType'),
-          quantity: d.Value(7),
-          balanceAfter: d.Value(7),
-          note: d.Value(null),
-          userId: d.Value(null),
-          userName: d.Value(null),
-        ),
-    );
+    await db
+        .update(db.inventoryTransactions)
+        .write(
+          const InventoryTransactionsCompanion(
+            localUuid: d.Value('InventoryTransactions_localUuid'),
+            serverId: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(null),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value(null),
+            updatedAtIso: d.Value(null),
+            deletedAtIso: d.Value(null),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('InventoryTransactions_origin'),
+            vectorClock: d.Value('InventoryTransactions_vectorClock'),
+            deviceId: d.Value('InventoryTransactions_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value(null),
+            id: d.Value(7),
+            itemLocalUuid: d.Value(null),
+            itemId: d.Value(7),
+            movementType: d.Value('InventoryTransactions_movementType'),
+            quantity: d.Value(7),
+            balanceAfter: d.Value(7),
+            note: d.Value(null),
+            userId: d.Value(null),
+            userName: d.Value(null),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.inventoryTransactions).write(
-      const InventoryTransactionsCompanion(
-          localUuid: d.Value('InventoryTransactions_localUuid'),
-          serverId: d.Value(7),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-          deletedAt: d.Value(7),
-          lastModified: d.Value(7),
-          createdAtIso: d.Value('InventoryTransactions_createdAtIso'),
-          updatedAtIso: d.Value('InventoryTransactions_updatedAtIso'),
-          deletedAtIso: d.Value('InventoryTransactions_deletedAtIso'),
-          createdAtEpoch: d.Value(7),
-          lastModifiedEpoch: d.Value(7),
-          version: d.Value(7),
-          origin: d.Value('InventoryTransactions_origin'),
-          vectorClock: d.Value('InventoryTransactions_vectorClock'),
-          deviceId: d.Value('InventoryTransactions_deviceId'),
-          syncTimestamp: d.Value(7),
-          idempotencyKey: d.Value('InventoryTransactions_idempotencyKey'),
-          id: d.Value(7),
-          itemLocalUuid: d.Value('InventoryTransactions_itemLocalUuid'),
-          itemId: d.Value(7),
-          movementType: d.Value('InventoryTransactions_movementType'),
-          quantity: d.Value(7),
-          balanceAfter: d.Value(7),
-          note: d.Value('InventoryTransactions_note'),
-          userId: d.Value(7),
-          userName: d.Value('InventoryTransactions_userName'),
-        ),
-    );
+    await db
+        .update(db.inventoryTransactions)
+        .write(
+          const InventoryTransactionsCompanion(
+            localUuid: d.Value('InventoryTransactions_localUuid'),
+            serverId: d.Value(7),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+            deletedAt: d.Value(7),
+            lastModified: d.Value(7),
+            createdAtIso: d.Value('InventoryTransactions_createdAtIso'),
+            updatedAtIso: d.Value('InventoryTransactions_updatedAtIso'),
+            deletedAtIso: d.Value('InventoryTransactions_deletedAtIso'),
+            createdAtEpoch: d.Value(7),
+            lastModifiedEpoch: d.Value(7),
+            version: d.Value(7),
+            origin: d.Value('InventoryTransactions_origin'),
+            vectorClock: d.Value('InventoryTransactions_vectorClock'),
+            deviceId: d.Value('InventoryTransactions_deviceId'),
+            syncTimestamp: d.Value(7),
+            idempotencyKey: d.Value('InventoryTransactions_idempotencyKey'),
+            id: d.Value(7),
+            itemLocalUuid: d.Value('InventoryTransactions_itemLocalUuid'),
+            itemId: d.Value(7),
+            movementType: d.Value('InventoryTransactions_movementType'),
+            quantity: d.Value(7),
+            balanceAfter: d.Value(7),
+            note: d.Value('InventoryTransactions_note'),
+            userId: d.Value(7),
+            userName: d.Value('InventoryTransactions_userName'),
+          ),
+        );
 
     final updated = await db.select(db.inventoryTransactions).get();
     expect(updated, hasLength(1));
@@ -9442,7 +13213,9 @@ void sweepInventoryTransactions() {
     expect(afterDelete, isEmpty);
 
     await expectLater(
-      db.into(db.inventoryTransactions).insert(const InventoryTransactionsCompanion()),
+      db
+          .into(db.inventoryTransactions)
+          .insert(const InventoryTransactionsCompanion()),
       throwsA(isA<d.InvalidDataException>()),
     );
 
@@ -9456,14 +13229,16 @@ void sweepAncestorCache() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.ancestorCache).insert(
-      AncestorCacheCompanion.insert(
-          entity: 'AncestorCache_entity',
-          localUuid: 'AncestorCache_localUuid',
-          dataJson: 'AncestorCache_dataJson',
-          capturedAt: 7,
-        ),
-      );
+    await db
+        .into(db.ancestorCache)
+        .insert(
+          AncestorCacheCompanion.insert(
+            entity: 'AncestorCache_entity',
+            localUuid: 'AncestorCache_localUuid',
+            dataJson: 'AncestorCache_dataJson',
+            capturedAt: 7,
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.ancestorCache).get();
@@ -9534,65 +13309,118 @@ void sweepAncestorCache() {
     expect(await db.managers.ancestorCache.count(), 1);
     expect(await db.managers.ancestorCache.exists(), isTrue);
     await db.managers.ancestorCache.getSingle();
-    await db.managers.ancestorCache.filter((f) =>
-        f.id.equals(7) & f.entity.equals('AncestorCache_entity') & f.localUuid.equals('AncestorCache_localUuid') & f.dataJson.equals('AncestorCache_dataJson') & f.capturedAt.equals(7),
-    ).get();
-    await db.managers.ancestorCache.filter((f) =>
-        f.id.equals(7) | f.entity.equals('AncestorCache_entity'),
-    ).get();
-    await db.managers.ancestorCache.orderBy((o) =>
-        o.id.asc() & o.entity.desc() & o.localUuid.asc() & o.dataJson.desc() & o.capturedAt.asc(),
-    ).get();
+    await db.managers.ancestorCache
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.entity.equals('AncestorCache_entity') &
+              f.localUuid.equals('AncestorCache_localUuid') &
+              f.dataJson.equals('AncestorCache_dataJson') &
+              f.capturedAt.equals(7),
+        )
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.id.equals(7) | f.entity.equals('AncestorCache_entity'))
+        .get();
+    await db.managers.ancestorCache
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.entity.desc() &
+              o.localUuid.asc() &
+              o.dataJson.desc() &
+              o.capturedAt.asc(),
+        )
+        .get();
     await db.managers.ancestorCache.watch().first;
     await db.managers.ancestorCache.watchSingle().first;
-    final withRefs = await db.managers.ancestorCache.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.ancestorCache
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.ancestorCache.filter((f) => f.entity.not.equals('AncestorCache_entity')).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.isIn(['AncestorCache_entity'])).get();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.not.equals('AncestorCache_entity'))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.isIn(['AncestorCache_entity']))
+        .get();
     await db.managers.ancestorCache.filter((f) => f.entity.isNotNull()).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.contains('AncestorCache_entity')).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.contains('AncestorCache_entity', caseInsensitive: false)).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.startsWith('AncestorCache_entity')).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.endsWith('AncestorCache_entity')).get();
-    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBiggerThan(7)).get();
-    await db.managers.ancestorCache.filter((f) => f.capturedAt.isSmallerThan(7)).get();
-    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBiggerOrEqualTo(7)).get();
-    await db.managers.ancestorCache.filter((f) => f.capturedAt.isSmallerOrEqualTo(7)).get();
-    await db.managers.ancestorCache.filter((f) => f.capturedAt.isBetween(7, 7)).get();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.contains('AncestorCache_entity'))
+        .get();
+    await db.managers.ancestorCache
+        .filter(
+          (f) =>
+              f.entity.contains('AncestorCache_entity', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.startsWith('AncestorCache_entity'))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.endsWith('AncestorCache_entity'))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.capturedAt.isBiggerThan(7))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.capturedAt.isSmallerThan(7))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.capturedAt.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.capturedAt.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.ancestorCache
+        .filter((f) => f.capturedAt.isBetween(7, 7))
+        .get();
     await db.managers.ancestorCache.limit(1).get();
-    await db.managers.ancestorCache.filter((f) => f.entity.equals('AncestorCache_entity')).orderBy((o) => o.id.asc()).count();
-    await db.managers.ancestorCache.filter((f) => f.entity.equals('AncestorCache_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.equals('AncestorCache_entity'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.ancestorCache
+        .filter((f) => f.entity.equals('AncestorCache_entity'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.ancestorCache.withReferences((p) => p()).get();
     await db.managers.ancestorCache.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.ancestorCache.update((o) => o(
-      entity: const d.Value('AncestorCache_entity'),
-      localUuid: const d.Value('AncestorCache_localUuid'),
-    ));
+    await db.managers.ancestorCache.update(
+      (o) => o(
+        entity: const d.Value('AncestorCache_entity'),
+        localUuid: const d.Value('AncestorCache_localUuid'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.ancestorCache).write(
-      const AncestorCacheCompanion(
-          id: d.Value(7),
-          entity: d.Value('AncestorCache_entity'),
-          localUuid: d.Value('AncestorCache_localUuid'),
-          dataJson: d.Value('AncestorCache_dataJson'),
-          capturedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.ancestorCache)
+        .write(
+          const AncestorCacheCompanion(
+            id: d.Value(7),
+            entity: d.Value('AncestorCache_entity'),
+            localUuid: d.Value('AncestorCache_localUuid'),
+            dataJson: d.Value('AncestorCache_dataJson'),
+            capturedAt: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.ancestorCache).write(
-      const AncestorCacheCompanion(
-          id: d.Value(7),
-          entity: d.Value('AncestorCache_entity'),
-          localUuid: d.Value('AncestorCache_localUuid'),
-          dataJson: d.Value('AncestorCache_dataJson'),
-          capturedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.ancestorCache)
+        .write(
+          const AncestorCacheCompanion(
+            id: d.Value(7),
+            entity: d.Value('AncestorCache_entity'),
+            localUuid: d.Value('AncestorCache_localUuid'),
+            dataJson: d.Value('AncestorCache_dataJson'),
+            capturedAt: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.ancestorCache).get();
     expect(updated, hasLength(1));
@@ -9621,13 +13449,15 @@ void sweepSyncRemoteMeta() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.syncRemoteMeta).insert(
-      SyncRemoteMetaCompanion.insert(
-          collection: 'SyncRemoteMeta_collection',
-          docId: 'SyncRemoteMeta_docId',
-          remoteUpdatedAtSec: 7,
-        ),
-      );
+    await db
+        .into(db.syncRemoteMeta)
+        .insert(
+          SyncRemoteMetaCompanion.insert(
+            collection: 'SyncRemoteMeta_collection',
+            docId: 'SyncRemoteMeta_docId',
+            remoteUpdatedAtSec: 7,
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.syncRemoteMeta).get();
@@ -9694,61 +13524,116 @@ void sweepSyncRemoteMeta() {
     expect(await db.managers.syncRemoteMeta.count(), 1);
     expect(await db.managers.syncRemoteMeta.exists(), isTrue);
     await db.managers.syncRemoteMeta.getSingle();
-    await db.managers.syncRemoteMeta.filter((f) =>
-        f.collection.equals('SyncRemoteMeta_collection') & f.docId.equals('SyncRemoteMeta_docId') & f.remoteUpdatedAtSec.equals(7),
-    ).get();
-    await db.managers.syncRemoteMeta.filter((f) =>
-        f.collection.equals('SyncRemoteMeta_collection') | f.docId.equals('SyncRemoteMeta_docId'),
-    ).get();
-    await db.managers.syncRemoteMeta.orderBy((o) =>
-        o.collection.asc() & o.docId.desc() & o.remoteUpdatedAtSec.asc(),
-    ).get();
+    await db.managers.syncRemoteMeta
+        .filter(
+          (f) =>
+              f.collection.equals('SyncRemoteMeta_collection') &
+              f.docId.equals('SyncRemoteMeta_docId') &
+              f.remoteUpdatedAtSec.equals(7),
+        )
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter(
+          (f) =>
+              f.collection.equals('SyncRemoteMeta_collection') |
+              f.docId.equals('SyncRemoteMeta_docId'),
+        )
+        .get();
+    await db.managers.syncRemoteMeta
+        .orderBy(
+          (o) =>
+              o.collection.asc() & o.docId.desc() & o.remoteUpdatedAtSec.asc(),
+        )
+        .get();
     await db.managers.syncRemoteMeta.watch().first;
     await db.managers.syncRemoteMeta.watchSingle().first;
-    final withRefs = await db.managers.syncRemoteMeta.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.syncRemoteMeta
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.not.equals('SyncRemoteMeta_collection')).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.isIn(['SyncRemoteMeta_collection'])).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.isNotNull()).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.contains('SyncRemoteMeta_collection')).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.contains('SyncRemoteMeta_collection', caseInsensitive: false)).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.startsWith('SyncRemoteMeta_collection')).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.endsWith('SyncRemoteMeta_collection')).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBiggerThan(7)).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isSmallerThan(7)).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBiggerOrEqualTo(7)).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isSmallerOrEqualTo(7)).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.remoteUpdatedAtSec.isBetween(7, 7)).get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.not.equals('SyncRemoteMeta_collection'))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.isIn(['SyncRemoteMeta_collection']))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.isNotNull())
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.contains('SyncRemoteMeta_collection'))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter(
+          (f) => f.collection.contains(
+            'SyncRemoteMeta_collection',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.startsWith('SyncRemoteMeta_collection'))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.endsWith('SyncRemoteMeta_collection'))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.remoteUpdatedAtSec.isBiggerThan(7))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.remoteUpdatedAtSec.isSmallerThan(7))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.remoteUpdatedAtSec.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.remoteUpdatedAtSec.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.remoteUpdatedAtSec.isBetween(7, 7))
+        .get();
     await db.managers.syncRemoteMeta.limit(1).get();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.equals('SyncRemoteMeta_collection')).orderBy((o) => o.collection.asc()).count();
-    await db.managers.syncRemoteMeta.filter((f) => f.collection.equals('SyncRemoteMeta_collection')).orderBy((o) => o.collection.desc()).watch().first;
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.equals('SyncRemoteMeta_collection'))
+        .orderBy((o) => o.collection.asc())
+        .count();
+    await db.managers.syncRemoteMeta
+        .filter((f) => f.collection.equals('SyncRemoteMeta_collection'))
+        .orderBy((o) => o.collection.desc())
+        .watch()
+        .first;
     await db.managers.syncRemoteMeta.withReferences((p) => p()).get();
     await db.managers.syncRemoteMeta.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.syncRemoteMeta.update((o) => o(
-      collection: const d.Value('SyncRemoteMeta_collection'),
-      docId: const d.Value('SyncRemoteMeta_docId'),
-    ));
+    await db.managers.syncRemoteMeta.update(
+      (o) => o(
+        collection: const d.Value('SyncRemoteMeta_collection'),
+        docId: const d.Value('SyncRemoteMeta_docId'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.syncRemoteMeta).write(
-      const SyncRemoteMetaCompanion(
-          collection: d.Value('SyncRemoteMeta_collection'),
-          docId: d.Value('SyncRemoteMeta_docId'),
-          remoteUpdatedAtSec: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.syncRemoteMeta)
+        .write(
+          const SyncRemoteMetaCompanion(
+            collection: d.Value('SyncRemoteMeta_collection'),
+            docId: d.Value('SyncRemoteMeta_docId'),
+            remoteUpdatedAtSec: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.syncRemoteMeta).write(
-      const SyncRemoteMetaCompanion(
-          collection: d.Value('SyncRemoteMeta_collection'),
-          docId: d.Value('SyncRemoteMeta_docId'),
-          remoteUpdatedAtSec: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.syncRemoteMeta)
+        .write(
+          const SyncRemoteMetaCompanion(
+            collection: d.Value('SyncRemoteMeta_collection'),
+            docId: d.Value('SyncRemoteMeta_docId'),
+            remoteUpdatedAtSec: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.syncRemoteMeta).get();
     expect(updated, hasLength(1));
@@ -9777,22 +13662,24 @@ void sweepPendingLinks() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.pendingLinks).insert(
-      PendingLinksCompanion.insert(
-          entity: 'PendingLinks_entity',
-          localUuid: 'PendingLinks_localUuid',
-          parentEntity: 'PendingLinks_parentEntity',
-          payloadJson: 'PendingLinks_payloadJson',
-          reason: 'PendingLinks_reason',
-          createdAt: 7,
-          updatedAt: 7,
-          parentUuid: const d.Value('PendingLinks_parentUuid'),
-          attempts: const d.Value(7),
-          lastAttemptAt: const d.Value(7),
-          resolvedAt: const d.Value(7),
-          resolvedHow: const d.Value('PendingLinks_resolvedHow'),
-        ),
-      );
+    await db
+        .into(db.pendingLinks)
+        .insert(
+          PendingLinksCompanion.insert(
+            entity: 'PendingLinks_entity',
+            localUuid: 'PendingLinks_localUuid',
+            parentEntity: 'PendingLinks_parentEntity',
+            payloadJson: 'PendingLinks_payloadJson',
+            reason: 'PendingLinks_reason',
+            createdAt: 7,
+            updatedAt: 7,
+            parentUuid: const d.Value('PendingLinks_parentUuid'),
+            attempts: const d.Value(7),
+            lastAttemptAt: const d.Value(7),
+            resolvedAt: const d.Value(7),
+            resolvedHow: const d.Value('PendingLinks_resolvedHow'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.pendingLinks).get();
@@ -9887,85 +13774,160 @@ void sweepPendingLinks() {
     expect(await db.managers.pendingLinks.count(), 1);
     expect(await db.managers.pendingLinks.exists(), isTrue);
     await db.managers.pendingLinks.getSingle();
-    await db.managers.pendingLinks.filter((f) =>
-        f.id.equals(7) & f.entity.equals('PendingLinks_entity') & f.localUuid.equals('PendingLinks_localUuid') & f.parentEntity.equals('PendingLinks_parentEntity') & f.parentUuid.isNull() & f.payloadJson.equals('PendingLinks_payloadJson') & f.reason.equals('PendingLinks_reason') & f.attempts.equals(7) & f.lastAttemptAt.isNull() & f.resolvedAt.isNull() & f.resolvedHow.isNull() & f.createdAt.equals(7) & f.updatedAt.equals(7),
-    ).get();
-    await db.managers.pendingLinks.filter((f) =>
-        f.parentUuid.equals('PendingLinks_parentUuid') & f.lastAttemptAt.equals(7) & f.resolvedAt.equals(7) & f.resolvedHow.equals('PendingLinks_resolvedHow'),
-    ).get();
-    await db.managers.pendingLinks.filter((f) =>
-        f.id.equals(7) | f.entity.equals('PendingLinks_entity'),
-    ).get();
-    await db.managers.pendingLinks.orderBy((o) =>
-        o.id.asc() & o.entity.desc() & o.localUuid.asc() & o.parentEntity.desc() & o.parentUuid.asc() & o.payloadJson.desc() & o.reason.asc() & o.attempts.desc() & o.lastAttemptAt.asc() & o.resolvedAt.desc() & o.resolvedHow.asc() & o.createdAt.desc() & o.updatedAt.asc(),
-    ).get();
+    await db.managers.pendingLinks
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.entity.equals('PendingLinks_entity') &
+              f.localUuid.equals('PendingLinks_localUuid') &
+              f.parentEntity.equals('PendingLinks_parentEntity') &
+              f.parentUuid.isNull() &
+              f.payloadJson.equals('PendingLinks_payloadJson') &
+              f.reason.equals('PendingLinks_reason') &
+              f.attempts.equals(7) &
+              f.lastAttemptAt.isNull() &
+              f.resolvedAt.isNull() &
+              f.resolvedHow.isNull() &
+              f.createdAt.equals(7) &
+              f.updatedAt.equals(7),
+        )
+        .get();
+    await db.managers.pendingLinks
+        .filter(
+          (f) =>
+              f.parentUuid.equals('PendingLinks_parentUuid') &
+              f.lastAttemptAt.equals(7) &
+              f.resolvedAt.equals(7) &
+              f.resolvedHow.equals('PendingLinks_resolvedHow'),
+        )
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.id.equals(7) | f.entity.equals('PendingLinks_entity'))
+        .get();
+    await db.managers.pendingLinks
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.entity.desc() &
+              o.localUuid.asc() &
+              o.parentEntity.desc() &
+              o.parentUuid.asc() &
+              o.payloadJson.desc() &
+              o.reason.asc() &
+              o.attempts.desc() &
+              o.lastAttemptAt.asc() &
+              o.resolvedAt.desc() &
+              o.resolvedHow.asc() &
+              o.createdAt.desc() &
+              o.updatedAt.asc(),
+        )
+        .get();
     await db.managers.pendingLinks.watch().first;
     await db.managers.pendingLinks.watchSingle().first;
-    final withRefs = await db.managers.pendingLinks.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.pendingLinks
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.pendingLinks.filter((f) => f.entity.not.equals('PendingLinks_entity')).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.isIn(['PendingLinks_entity'])).get();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.not.equals('PendingLinks_entity'))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.isIn(['PendingLinks_entity']))
+        .get();
     await db.managers.pendingLinks.filter((f) => f.entity.isNotNull()).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.contains('PendingLinks_entity')).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.contains('PendingLinks_entity', caseInsensitive: false)).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.startsWith('PendingLinks_entity')).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.endsWith('PendingLinks_entity')).get();
-    await db.managers.pendingLinks.filter((f) => f.attempts.isBiggerThan(7)).get();
-    await db.managers.pendingLinks.filter((f) => f.attempts.isSmallerThan(7)).get();
-    await db.managers.pendingLinks.filter((f) => f.attempts.isBiggerOrEqualTo(7)).get();
-    await db.managers.pendingLinks.filter((f) => f.attempts.isSmallerOrEqualTo(7)).get();
-    await db.managers.pendingLinks.filter((f) => f.attempts.isBetween(7, 7)).get();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.contains('PendingLinks_entity'))
+        .get();
+    await db.managers.pendingLinks
+        .filter(
+          (f) =>
+              f.entity.contains('PendingLinks_entity', caseInsensitive: false),
+        )
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.startsWith('PendingLinks_entity'))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.endsWith('PendingLinks_entity'))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.attempts.isBiggerThan(7))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.attempts.isSmallerThan(7))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.attempts.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.attempts.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.pendingLinks
+        .filter((f) => f.attempts.isBetween(7, 7))
+        .get();
     await db.managers.pendingLinks.limit(1).get();
-    await db.managers.pendingLinks.filter((f) => f.entity.equals('PendingLinks_entity')).orderBy((o) => o.id.asc()).count();
-    await db.managers.pendingLinks.filter((f) => f.entity.equals('PendingLinks_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.equals('PendingLinks_entity'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.pendingLinks
+        .filter((f) => f.entity.equals('PendingLinks_entity'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.pendingLinks.withReferences((p) => p()).get();
     await db.managers.pendingLinks.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.pendingLinks.update((o) => o(
-      entity: const d.Value('PendingLinks_entity'),
-      localUuid: const d.Value('PendingLinks_localUuid'),
-      parentUuid: const d.Value('PendingLinks_parentUuid'),
-    ));
+    await db.managers.pendingLinks.update(
+      (o) => o(
+        entity: const d.Value('PendingLinks_entity'),
+        localUuid: const d.Value('PendingLinks_localUuid'),
+        parentUuid: const d.Value('PendingLinks_parentUuid'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.pendingLinks).write(
-      const PendingLinksCompanion(
-          id: d.Value(7),
-          entity: d.Value('PendingLinks_entity'),
-          localUuid: d.Value('PendingLinks_localUuid'),
-          parentEntity: d.Value('PendingLinks_parentEntity'),
-          parentUuid: d.Value(null),
-          payloadJson: d.Value('PendingLinks_payloadJson'),
-          reason: d.Value('PendingLinks_reason'),
-          attempts: d.Value(7),
-          lastAttemptAt: d.Value(null),
-          resolvedAt: d.Value(null),
-          resolvedHow: d.Value(null),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.pendingLinks)
+        .write(
+          const PendingLinksCompanion(
+            id: d.Value(7),
+            entity: d.Value('PendingLinks_entity'),
+            localUuid: d.Value('PendingLinks_localUuid'),
+            parentEntity: d.Value('PendingLinks_parentEntity'),
+            parentUuid: d.Value(null),
+            payloadJson: d.Value('PendingLinks_payloadJson'),
+            reason: d.Value('PendingLinks_reason'),
+            attempts: d.Value(7),
+            lastAttemptAt: d.Value(null),
+            resolvedAt: d.Value(null),
+            resolvedHow: d.Value(null),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.pendingLinks).write(
-      const PendingLinksCompanion(
-          id: d.Value(7),
-          entity: d.Value('PendingLinks_entity'),
-          localUuid: d.Value('PendingLinks_localUuid'),
-          parentEntity: d.Value('PendingLinks_parentEntity'),
-          parentUuid: d.Value('PendingLinks_parentUuid'),
-          payloadJson: d.Value('PendingLinks_payloadJson'),
-          reason: d.Value('PendingLinks_reason'),
-          attempts: d.Value(7),
-          lastAttemptAt: d.Value(7),
-          resolvedAt: d.Value(7),
-          resolvedHow: d.Value('PendingLinks_resolvedHow'),
-          createdAt: d.Value(7),
-          updatedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.pendingLinks)
+        .write(
+          const PendingLinksCompanion(
+            id: d.Value(7),
+            entity: d.Value('PendingLinks_entity'),
+            localUuid: d.Value('PendingLinks_localUuid'),
+            parentEntity: d.Value('PendingLinks_parentEntity'),
+            parentUuid: d.Value('PendingLinks_parentUuid'),
+            payloadJson: d.Value('PendingLinks_payloadJson'),
+            reason: d.Value('PendingLinks_reason'),
+            attempts: d.Value(7),
+            lastAttemptAt: d.Value(7),
+            resolvedAt: d.Value(7),
+            resolvedHow: d.Value('PendingLinks_resolvedHow'),
+            createdAt: d.Value(7),
+            updatedAt: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.pendingLinks).get();
     expect(updated, hasLength(1));
@@ -9994,15 +13956,17 @@ void sweepOrphanQuarantine() {
     addTearDown(db.close);
     await _prepareDb(db);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.orphanQuarantine).insert(
-      OrphanQuarantineCompanion.insert(
-          entity: 'OrphanQuarantine_entity',
-          payloadJson: 'OrphanQuarantine_payloadJson',
-          reason: 'OrphanQuarantine_reason',
-          quarantinedAt: 7,
-          localUuid: const d.Value('OrphanQuarantine_localUuid'),
-        ),
-      );
+    await db
+        .into(db.orphanQuarantine)
+        .insert(
+          OrphanQuarantineCompanion.insert(
+            entity: 'OrphanQuarantine_entity',
+            payloadJson: 'OrphanQuarantine_payloadJson',
+            reason: 'OrphanQuarantine_reason',
+            quarantinedAt: 7,
+            localUuid: const d.Value('OrphanQuarantine_localUuid'),
+          ),
+        );
 
     // قراءة كاملة (ميز الصفوف المولّدة)
     final rows = await db.select(db.orphanQuarantine).get();
@@ -10027,7 +13991,7 @@ void sweepOrphanQuarantine() {
     expect(cpFull.hashCode, row0.hashCode);
     expect(row0.toString(), isNotEmpty);
     final rowJson = row0.toJson();
-    final rowBack = OrphanQuarantineRow.fromJson(rowJson);
+    final rowBack = OrphanQuarantineData.fromJson(rowJson);
     expect(rowBack == row0, isTrue);
 
     // toCompanion (وضعان) + نسخ الـ companion + فشل التحقق المتوقع
@@ -10066,7 +14030,10 @@ void sweepOrphanQuarantine() {
     );
 
     // alias المولّد: جدول مستعار في استعلام مستقل
-    final aliasedTable = db.alias(db.orphanQuarantine, 'orphanQuarantine_alias');
+    final aliasedTable = db.alias(
+      db.orphanQuarantine,
+      'orphanQuarantine_alias',
+    );
     final aliasRows = await db.select(aliasedTable).get();
     expect(aliasRows, hasLength(1));
 
@@ -10076,71 +14043,132 @@ void sweepOrphanQuarantine() {
     expect(await db.managers.orphanQuarantine.count(), 1);
     expect(await db.managers.orphanQuarantine.exists(), isTrue);
     await db.managers.orphanQuarantine.getSingle();
-    await db.managers.orphanQuarantine.filter((f) =>
-        f.id.equals(7) & f.entity.equals('OrphanQuarantine_entity') & f.localUuid.isNull() & f.payloadJson.equals('OrphanQuarantine_payloadJson') & f.reason.equals('OrphanQuarantine_reason') & f.quarantinedAt.equals(7),
-    ).get();
-    await db.managers.orphanQuarantine.filter((f) =>
-        f.localUuid.equals('OrphanQuarantine_localUuid'),
-    ).get();
-    await db.managers.orphanQuarantine.filter((f) =>
-        f.id.equals(7) | f.entity.equals('OrphanQuarantine_entity'),
-    ).get();
-    await db.managers.orphanQuarantine.orderBy((o) =>
-        o.id.asc() & o.entity.desc() & o.localUuid.asc() & o.payloadJson.desc() & o.reason.asc() & o.quarantinedAt.desc(),
-    ).get();
+    await db.managers.orphanQuarantine
+        .filter(
+          (f) =>
+              f.id.equals(7) &
+              f.entity.equals('OrphanQuarantine_entity') &
+              f.localUuid.isNull() &
+              f.payloadJson.equals('OrphanQuarantine_payloadJson') &
+              f.reason.equals('OrphanQuarantine_reason') &
+              f.quarantinedAt.equals(7),
+        )
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.localUuid.equals('OrphanQuarantine_localUuid'))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter(
+          (f) => f.id.equals(7) | f.entity.equals('OrphanQuarantine_entity'),
+        )
+        .get();
+    await db.managers.orphanQuarantine
+        .orderBy(
+          (o) =>
+              o.id.asc() &
+              o.entity.desc() &
+              o.localUuid.asc() &
+              o.payloadJson.desc() &
+              o.reason.asc() &
+              o.quarantinedAt.desc(),
+        )
+        .get();
     await db.managers.orphanQuarantine.watch().first;
     await db.managers.orphanQuarantine.watchSingle().first;
-    final withRefs = await db.managers.orphanQuarantine.withReferences((p) => p(
-    )).get();
+    final withRefs = await db.managers.orphanQuarantine
+        .withReferences((p) => p())
+        .get();
     expect(withRefs, hasLength(1));
-    await db.managers.orphanQuarantine.filter((f) => f.entity.not.equals('OrphanQuarantine_entity')).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.isIn(['OrphanQuarantine_entity'])).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.isNotNull()).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.contains('OrphanQuarantine_entity')).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.contains('OrphanQuarantine_entity', caseInsensitive: false)).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.startsWith('OrphanQuarantine_entity')).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.endsWith('OrphanQuarantine_entity')).get();
-    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBiggerThan(7)).get();
-    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isSmallerThan(7)).get();
-    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBiggerOrEqualTo(7)).get();
-    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isSmallerOrEqualTo(7)).get();
-    await db.managers.orphanQuarantine.filter((f) => f.quarantinedAt.isBetween(7, 7)).get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.not.equals('OrphanQuarantine_entity'))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.isIn(['OrphanQuarantine_entity']))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.isNotNull())
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.contains('OrphanQuarantine_entity'))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter(
+          (f) => f.entity.contains(
+            'OrphanQuarantine_entity',
+            caseInsensitive: false,
+          ),
+        )
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.startsWith('OrphanQuarantine_entity'))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.endsWith('OrphanQuarantine_entity'))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.quarantinedAt.isBiggerThan(7))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.quarantinedAt.isSmallerThan(7))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.quarantinedAt.isBiggerOrEqualTo(7))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.quarantinedAt.isSmallerOrEqualTo(7))
+        .get();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.quarantinedAt.isBetween(7, 7))
+        .get();
     await db.managers.orphanQuarantine.limit(1).get();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.equals('OrphanQuarantine_entity')).orderBy((o) => o.id.asc()).count();
-    await db.managers.orphanQuarantine.filter((f) => f.entity.equals('OrphanQuarantine_entity')).orderBy((o) => o.id.desc()).watch().first;
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.equals('OrphanQuarantine_entity'))
+        .orderBy((o) => o.id.asc())
+        .count();
+    await db.managers.orphanQuarantine
+        .filter((f) => f.entity.equals('OrphanQuarantine_entity'))
+        .orderBy((o) => o.id.desc())
+        .watch()
+        .first;
     await db.managers.orphanQuarantine.withReferences((p) => p()).get();
     await db.managers.orphanQuarantine.replace(row0);
     compFromRow.toString();
     expect(compFromRow == row0.toCompanion(false), isTrue);
-    await db.managers.orphanQuarantine.update((o) => o(
-      entity: const d.Value('OrphanQuarantine_entity'),
-      payloadJson: const d.Value('OrphanQuarantine_payloadJson'),
-      localUuid: const d.Value('OrphanQuarantine_localUuid'),
-    ));
+    await db.managers.orphanQuarantine.update(
+      (o) => o(
+        entity: const d.Value('OrphanQuarantine_entity'),
+        payloadJson: const d.Value('OrphanQuarantine_payloadJson'),
+        localUuid: const d.Value('OrphanQuarantine_localUuid'),
+      ),
+    );
 
     // تحديث بقيمة فارغة لكل الأعمدة القابلة للفراغ
-    await db.update(db.orphanQuarantine).write(
-      const OrphanQuarantineCompanion(
-          id: d.Value(7),
-          entity: d.Value('OrphanQuarantine_entity'),
-          localUuid: d.Value(null),
-          payloadJson: d.Value('OrphanQuarantine_payloadJson'),
-          reason: d.Value('OrphanQuarantine_reason'),
-          quarantinedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.orphanQuarantine)
+        .write(
+          const OrphanQuarantineCompanion(
+            id: d.Value(7),
+            entity: d.Value('OrphanQuarantine_entity'),
+            localUuid: d.Value(null),
+            payloadJson: d.Value('OrphanQuarantine_payloadJson'),
+            reason: d.Value('OrphanQuarantine_reason'),
+            quarantinedAt: d.Value(7),
+          ),
+        );
 
     // تحديث بقيمة لكل الأعمدة
-    await db.update(db.orphanQuarantine).write(
-      const OrphanQuarantineCompanion(
-          id: d.Value(7),
-          entity: d.Value('OrphanQuarantine_entity'),
-          localUuid: d.Value('OrphanQuarantine_localUuid'),
-          payloadJson: d.Value('OrphanQuarantine_payloadJson'),
-          reason: d.Value('OrphanQuarantine_reason'),
-          quarantinedAt: d.Value(7),
-        ),
-    );
+    await db
+        .update(db.orphanQuarantine)
+        .write(
+          const OrphanQuarantineCompanion(
+            id: d.Value(7),
+            entity: d.Value('OrphanQuarantine_entity'),
+            localUuid: d.Value('OrphanQuarantine_localUuid'),
+            payloadJson: d.Value('OrphanQuarantine_payloadJson'),
+            reason: d.Value('OrphanQuarantine_reason'),
+            quarantinedAt: d.Value(7),
+          ),
+        );
 
     final updated = await db.select(db.orphanQuarantine).get();
     expect(updated, hasLength(1));

@@ -111,12 +111,12 @@ final scenarioSettingsProvider =
 // ── عميل التمويل السحابي ────────────────────────────────────────────
 
 /// عميل نقاط /api/finance/* — يقرأ توكن الـWorker الحي وقت الإنشاء.
-final cloudflareFinanceServiceProvider = Provider<CloudflareFinanceService>(
-  (ref) {
-    final manager = ref.watch(cloudflareSyncManagerProvider);
-    return CloudflareFinanceService(token: manager.token);
-  },
-);
+final cloudflareFinanceServiceProvider = Provider<CloudflareFinanceService>((
+  ref,
+) {
+  final manager = ref.watch(cloudflareSyncManagerProvider);
+  return CloudflareFinanceService(token: manager.token);
+});
 
 // ── لقطة البيانات المشتركة (المسار المحلي الاحتياطي) ────────────────
 

@@ -75,9 +75,7 @@ void main() {
       }
       if (req.uri.path == '/api/ping') {
         req.response.headers.contentType = ContentType.json;
-        req.response.write(
-          jsonEncode({'status': 'ok', 'padding': 'x' * 64}),
-        );
+        req.response.write(jsonEncode({'status': 'ok', 'padding': 'x' * 64}));
         await req.response.close();
         return;
       }
@@ -317,32 +315,29 @@ void main() {
       },
     );
 
-    test(
-      'كل مزوّدي DoH محجوبون → جسر DNS النظام ينقل الطلب للنفق',
-      () async {
-        // ✅ (2026-09-10) عقود تقرير «via DoH» المبلّغ: حتى لو حُجب كل
-        // مزوّدي DoH (Cloudflare/Google/Quad9/dns.sb/AdGuard/ControlD)
-        // يبقى جسر محلّل النظام يحمل الطلب — وهذا ما ينقذ النطاق
-        // المخصّص لأن الحجب يستهدف *.workers.dev تحديداً.
-        final hangingInner = MockClient.streaming((request, bodyStream) async {
-          return Completer<http.StreamedResponse>().future;
-        });
+    test('كل مزوّدي DoH محجوبون → جسر DNS النظام ينقل الطلب للنفق', () async {
+      // ✅ (2026-09-10) عقود تقرير «via DoH» المبلّغ: حتى لو حُجب كل
+      // مزوّدي DoH (Cloudflare/Google/Quad9/dns.sb/AdGuard/ControlD)
+      // يبقى جسر محلّل النظام يحمل الطلب — وهذا ما ينقذ النطاق
+      // المخصّص لأن الحجب يستهدف *.workers.dev تحديداً.
+      final hangingInner = MockClient.streaming((request, bodyStream) async {
+        return Completer<http.StreamedResponse>().future;
+      });
 
-        final client = buildClient(
-          inner: hangingInner,
-          dohResolver: (_) async => const <String>[],
-          systemResolver: (_) async => const <String>['127.0.0.1'],
-        );
+      final client = buildClient(
+        inner: hangingInner,
+        dohResolver: (_) async => const <String>[],
+        systemResolver: (_) async => const <String>['127.0.0.1'],
+      );
 
-        final response = await runRealHttp(
-          () => client.get(Uri.parse('https://$testHost/api/ping')),
-        );
-        expect(response.statusCode, 200);
-        final body = jsonDecode(response.body) as Map<String, dynamic>;
-        expect(body['status'], 'ok');
-        client.close();
-      },
-    );
+      final response = await runRealHttp(
+        () => client.get(Uri.parse('https://$testHost/api/ping')),
+      );
+      expect(response.statusCode, 200);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      expect(body['status'], 'ok');
+      client.close();
+    });
 
     test(
       'fallback reuses last-good route across requests (no hang tax)',

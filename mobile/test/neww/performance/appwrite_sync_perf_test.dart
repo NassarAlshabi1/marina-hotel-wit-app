@@ -517,11 +517,11 @@ void main() {
         // تحديد الفائز — جزء من الحمل المُقاس في حلقة القياس؛ النتيجة
         // نفسها غير مطلوبة بعد، لذا نتجاهل تحذير عدم الاستخدام عمداً.
         // ignore: unused_local_variable
-        final _localGreater = local.entries.every(
+        final localGreater = local.entries.every(
           (e) => (e.value as int) >= (remote[e.key] as int? ?? 0),
         );
         // ignore: unused_local_variable
-        final _remoteGreater = remote.entries.every(
+        final remoteGreater = remote.entries.every(
           (e) => (e.value as int) >= (local[e.key] as int? ?? 0),
         );
         assert(true, 'تعارض حقيقي');

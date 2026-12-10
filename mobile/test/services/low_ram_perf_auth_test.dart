@@ -5,7 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 const _lowRamPerfTestEnabled = bool.fromEnvironment('MARINA_LOW_RAM_PERF_TEST');
 const _testUsername = 'ci_perf';
 const _testPassword = 'marinaci';
-const _navigationPermissions = <String>['dashboard', 'bookings', 'payments', 'expenses', 'rooms', 'reports'];
+const _navigationPermissions = <String>[
+  'dashboard',
+  'bookings',
+  'payments',
+  'expenses',
+  'rooms',
+  'reports',
+];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,22 +21,29 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('CI account exists only in the explicit low-RAM performance build', () async {
-    final store = AuthLocalStore(
-      accountCache: _MemoryAuthAccountCache(),
-      cloudAccountsLoader: ({bool includeInactive = false}) async => <String, Map<String, dynamic>>{},
-    );
+  test(
+    'CI account exists only in the explicit low-RAM performance build',
+    () async {
+      final store = AuthLocalStore(
+        accountCache: _MemoryAuthAccountCache(),
+        cloudAccountsLoader: ({bool includeInactive = false}) async =>
+            <String, Map<String, dynamic>>{},
+      );
 
-    expect(store.isFixedAccount(_testUsername), _lowRamPerfTestEnabled);
-    final user = await store.validateCredentials(_testUsername, _testPassword);
-    expect(user != null, _lowRamPerfTestEnabled);
+      expect(store.isFixedAccount(_testUsername), _lowRamPerfTestEnabled);
+      final user = await store.validateCredentials(
+        _testUsername,
+        _testPassword,
+      );
+      expect(user != null, _lowRamPerfTestEnabled);
 
-    if (user != null) {
-      expect(user['user_type'], 'employee');
-      expect(user['permissions'], containsAll(_navigationPermissions));
-      expect(user['permissions'], isNot(contains('all')));
-    }
-  });
+      if (user != null) {
+        expect(user['user_type'], 'employee');
+        expect(user['permissions'], containsAll(_navigationPermissions));
+        expect(user['permissions'], isNot(contains('all')));
+      }
+    },
+  );
 }
 
 class _MemoryAuthAccountCache implements AuthAccountCache {

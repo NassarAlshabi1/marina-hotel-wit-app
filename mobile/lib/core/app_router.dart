@@ -67,7 +67,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
       // 4) مسجل وتحاول فتح شاشات الجلسة: العودة للوحة التحكم.
       final isSessionRoute =
-          location == '/login' || location == '/drive-login' ||
+          location == '/login' ||
+          location == '/drive-login' ||
           location == '/loading';
       if (isSessionRoute) {
         return '/dashboard';
@@ -79,20 +80,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/loading',
         builder: (context, state) => const _SessionLoadingScreen(),
       ),
-      GoRoute(
-        path: '/login',
-        builder: (context, state) => const LoginScreen(),
-      ),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/drive-login',
         builder: (context, state) => const GoogleDriveLoginScreen(),
       ),
       ShellRoute(
         navigatorKey: _shellNavigatorKey,
-        builder: (context, state, child) => HomeShell(
-          currentRoute: state.matchedLocation,
-          child: child,
-        ),
+        builder: (context, state, child) =>
+            HomeShell(currentRoute: state.matchedLocation, child: child),
         routes: [
           GoRoute(
             path: '/dashboard',

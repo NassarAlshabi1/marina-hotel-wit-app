@@ -121,8 +121,9 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض الحالة المفعّلة افتراضياً ثم يخفي الأقسام عند التعطيل',
-        (tester) async {
+    testWidgets('يعرض الحالة المفعّلة افتراضياً ثم يخفي الأقسام عند التعطيل', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _wrap(_baseOverrides(db), const WhatsAppDailyReportScreen()),
       );
@@ -140,10 +141,7 @@ void main() {
       // القائمة كسولّة (ListView) — العناوين تُبنى عند ظهورها وتُتلف عند
       // خروجها من النافذة، فننتقل إلى كل عنصر قبل التحقق منه.
       expect(find.text('إعداد واتساب'), findsOneWidget);
-      expect(
-        find.textContaining('كيف تعمل خدمة CallMeBot'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('كيف تعمل خدمة CallMeBot'), findsOneWidget);
 
       await _scrollTo(tester, find.text('الإشعارات الفورية'));
       // العنوان قد يتكرر (عنوان القسم + سطر داخل البطاقة).
@@ -202,8 +200,9 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض شاشة إعدادات Telegram Bot مع بطاقات الإعداد',
-        (tester) async {
+    testWidgets('يعرض شاشة إعدادات Telegram Bot مع بطاقات الإعداد', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _wrap(_baseOverrides(db), const TelegramSettingsScreen()),
       );
@@ -237,7 +236,9 @@ void main() {
       required String name,
     }) async {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      await db.into(db.guestInfos).insert(
+      await db
+          .into(db.guestInfos)
+          .insert(
             GuestInfosCompanion.insert(
               localUuid: _uid(),
               createdAt: nowMs,
@@ -251,8 +252,9 @@ void main() {
           );
     }
 
-    testWidgets('يعرض جدول السجلات مرتباً تصاعدياً حسب رقم الغرفة',
-        (tester) async {
+    testWidgets('يعرض جدول السجلات مرتباً تصاعدياً حسب رقم الغرفة', (
+      tester,
+    ) async {
       // تُزرع الأرقام بعكس الترتيب للتأكد من فرز الشاشة الفعلي
       // (أرقام الغرف تُقارن رقمياً لا نصياً: 52 قبل 104).
       await seedGuestInfo(db, room: '104', name: 'ضيف الغرفة 104');
@@ -279,7 +281,8 @@ void main() {
       final rect52 = tester.getRect(find.text('52'));
       final rect104 = tester.getRect(find.text('104'));
       expect(
-        rect52.top < rect104.top || (rect52.top == rect104.top && rect52.left < rect104.left),
+        rect52.top < rect104.top ||
+            (rect52.top == rect104.top && rect52.left < rect104.left),
         isTrue,
         reason: 'الغرفة 52 يجب أن تظهر قبل 104 بعد الفرز الرقمي التصاعدي',
       );
@@ -299,13 +302,16 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض بطاقة اليوم الفندقي وحالة الصندوق بإجماليات اليوم',
-        (tester) async {
+    testWidgets('يعرض بطاقة اليوم الفندقي وحالة الصندوق بإجماليات اليوم', (
+      tester,
+    ) async {
       final today = _hotelDayToday();
       final nowMs = DateTime.now().millisecondsSinceEpoch;
 
       // دفعة اليوم الفندقي الحالي (دخل 25,000).
-      await db.into(db.payments).insert(
+      await db
+          .into(db.payments)
+          .insert(
             PaymentsCompanion.insert(
               localUuid: _uid(),
               createdAt: nowMs,
@@ -321,7 +327,9 @@ void main() {
           );
 
       // مصروف اليوم الفندقي الحالي (مصروفات 5,000).
-      await db.into(db.expenses).insert(
+      await db
+          .into(db.expenses)
+          .insert(
             ExpensesCompanion.insert(
               localUuid: _uid(),
               createdAt: nowMs,
@@ -339,8 +347,9 @@ void main() {
       // اكتمال الاختبار — نستبدله بتيار ثابت بقيمة اليوم الفندقي الحالي.
       final overrides = [
         ..._baseOverrides(db),
-        hotelDayTickerProvider
-            .overrideWith((ref) => Stream.value(_hotelDayToday())),
+        hotelDayTickerProvider.overrideWith(
+          (ref) => Stream.value(_hotelDayToday()),
+        ),
       ];
 
       await tester.pumpWidget(_wrap(overrides, const FinanceScreen()));

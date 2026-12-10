@@ -382,15 +382,17 @@ void main() {
           );
       final firstComputation = await deltaService.compute();
       await deltaService.persistMirror(firstComputation);
-      await database.into(database.syncState).insertOnConflictUpdate(
-        SyncStateCompanion(
-          id: const Value(1),
-          lastPushTs: Value(now),
-          lastServerTs: const Value(0),
-          lastPullTs: const Value(0),
-          isSyncing: const Value(0),
-        ),
-      );
+      await database
+          .into(database.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion(
+              id: const Value(1),
+              lastPushTs: Value(now),
+              lastServerTs: const Value(0),
+              lastPullTs: const Value(0),
+              isSyncing: const Value(0),
+            ),
+          );
       final updateTs = now + 100;
       await (database.update(
         database.rooms,
@@ -431,15 +433,17 @@ void main() {
           );
       final initial = await deltaService.compute();
       await deltaService.persistMirror(initial);
-      await database.into(database.syncState).insertOnConflictUpdate(
-        SyncStateCompanion(
-          id: const Value(1),
-          lastPushTs: Value(now),
-          lastServerTs: const Value(0),
-          lastPullTs: const Value(0),
-          isSyncing: const Value(0),
-        ),
-      );
+      await database
+          .into(database.syncState)
+          .insertOnConflictUpdate(
+            SyncStateCompanion(
+              id: const Value(1),
+              lastPushTs: Value(now),
+              lastServerTs: const Value(0),
+              lastPullTs: const Value(0),
+              isSyncing: const Value(0),
+            ),
+          );
       final deleteTs = now + 200;
       await (database.update(
         database.rooms,

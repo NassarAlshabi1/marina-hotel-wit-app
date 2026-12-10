@@ -137,9 +137,7 @@ class BackupDataService {
         db.salaryWithdrawals,
       );
       final salaryCarryOverLogsData =
-          await _loadTableBatched<SalaryCarryOverLog>(
-            db.salaryCarryOverLogs,
-          );
+          await _loadTableBatched<SalaryCarryOverLog>(db.salaryCarryOverLogs);
       final inventoryItemsData = await _loadTableBatched<InventoryItem>(
         db.inventoryItems,
       );

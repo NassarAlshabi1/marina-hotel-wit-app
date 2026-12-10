@@ -61,14 +61,14 @@ void main() {
       (db.select(db.bookings)..where((b) => b.id.equals(id))).getSingle();
 
   Future<int> seedBooking() => bookingsRepo.create(
-        roomNumber: '101',
-        guestName: 'طه فؤاد مسعد',
-        guestPhone: '0500000000',
-        guestNationality: 'يمني',
-        checkinDate: day(4).toIso8601String(),
-        status: 'نشط',
-        expectedNights: 4,
-      );
+    roomNumber: '101',
+    guestName: 'طه فؤاد مسعد',
+    guestPhone: '0500000000',
+    guestNationality: 'يمني',
+    checkinDate: day(4).toIso8601String(),
+    status: 'نشط',
+    expectedNights: 4,
+  );
 
   /// إدراج دفعة كما تصل من السحب: UUID فقط بلا bookingLocalId.
   Future<void> insertUuidOnlyPayment(
@@ -105,8 +105,7 @@ void main() {
   }
 
   group('① watchTotalPaidForBooking يلتقط الدفعات ذات UUID فقط', () {
-    test('تطابق تام مع قاعدة المحرك الموحد totalPaymentsForBooking',
-        () async {
+    test('تطابق تام مع قاعدة المحرك الموحد totalPaymentsForBooking', () async {
       final id = await seedBooking();
       final booking = await fetchBooking(id);
 
@@ -122,18 +121,21 @@ void main() {
       await insertUuidOnlyPayment(booking.localUuid, 100, suffix: 'a');
       await insertUuidOnlyPayment(booking.localUuid, 200, suffix: 'b');
 
-      final sqlTotal = await paymentsRepo
-          .watchTotalPaidForBooking(id)
-          .first;
-      final engineTotal =
-          await EnhancedBookingCalculationService(db).totalPaymentsForBooking(
-        booking,
-      );
+      final sqlTotal = await paymentsRepo.watchTotalPaidForBooking(id).first;
+      final engineTotal = await EnhancedBookingCalculationService(
+        db,
+      ).totalPaymentsForBooking(booking);
 
-      expect(sqlTotal, 350.0,
-          reason: '50 محلية + 100 + 200 بالـ UUID — لا إخفاء بعد الآن');
-      expect(sqlTotal, engineTotal.toDouble(),
-          reason: 'نفس قاعدة المحرك حرفياً (localId OR uuid + الفلاتر)');
+      expect(
+        sqlTotal,
+        350.0,
+        reason: '50 محلية + 100 + 200 بالـ UUID — لا إخفاء بعد الآن',
+      );
+      expect(
+        sqlTotal,
+        engineTotal.toDouble(),
+        reason: 'نفس قاعدة المحرك حرفياً (localId OR uuid + الفلاتر)',
+      );
     });
 
     test('③ الصيغة المطبّعة (بلا شرطات) محلولة أيضاً', () async {
@@ -155,12 +157,24 @@ void main() {
       final id = await seedBooking();
       final booking = await fetchBooking(id);
       await insertUuidOnlyPayment(booking.localUuid, 100, suffix: 'ok');
-      await insertUuidOnlyPayment(booking.localUuid, 999,
-          suffix: 'voided', voided: true);
-      await insertUuidOnlyPayment(booking.localUuid, 888,
-          suffix: 'pending', pending: true);
-      await insertUuidOnlyPayment(booking.localUuid, 777,
-          suffix: 'deleted', deleted: true);
+      await insertUuidOnlyPayment(
+        booking.localUuid,
+        999,
+        suffix: 'voided',
+        voided: true,
+      );
+      await insertUuidOnlyPayment(
+        booking.localUuid,
+        888,
+        suffix: 'pending',
+        pending: true,
+      );
+      await insertUuidOnlyPayment(
+        booking.localUuid,
+        777,
+        suffix: 'deleted',
+        deleted: true,
+      );
 
       final total = await paymentsRepo.watchTotalPaidForBooking(id).first;
       expect(total, 100.0);
@@ -168,50 +182,48 @@ void main() {
   });
 
   group('④ الربط الرجعي PaymentsBookingLinkBackfillService', () {
-    test('يربط الدفعات غير المرتبطة عبر UUID ولا يلمس المعرفات الموجودة',
-        () async {
-      final id = await seedBooking();
-      final booking = await fetchBooking(id);
+    test(
+      'يربط الدفعات غير المرتبطة عبر UUID ولا يلمس المعرفات الموجودة',
+      () async {
+        final id = await seedBooking();
+        final booking = await fetchBooking(id);
 
-      // دفعتان غير مرتبطتين محلياً (UUID فقط) + واحدة مرتبطة أصلاً
-      await insertUuidOnlyPayment(booking.localUuid, 100, suffix: 'x');
-      await insertUuidOnlyPayment(booking.localUuid, 200, suffix: 'y');
-      final linkedPaymentId = await paymentsRepo.create(
-        amount: 50,
-        paymentDate: Time.nowIso(),
-        paymentMethod: 'نقدي',
-        revenueType: 'room',
-        bookingLocalId: id,
-        roomNumber: '101',
-      );
+        // دفعتان غير مرتبطتين محلياً (UUID فقط) + واحدة مرتبطة أصلاً
+        await insertUuidOnlyPayment(booking.localUuid, 100, suffix: 'x');
+        await insertUuidOnlyPayment(booking.localUuid, 200, suffix: 'y');
+        final linkedPaymentId = await paymentsRepo.create(
+          amount: 50,
+          paymentDate: Time.nowIso(),
+          paymentMethod: 'نقدي',
+          revenueType: 'room',
+          bookingLocalId: id,
+          roomNumber: '101',
+        );
 
-      final linked = await paymentsRepo.dao.getById(linkedPaymentId);
-      final linkedUuidBefore = linked!.localUuid;
+        final linked = await paymentsRepo.dao.getById(linkedPaymentId);
+        final linkedUuidBefore = linked!.localUuid;
 
-      final linkedCount =
-          await PaymentsBookingLinkBackfillService.instance.backfillPayments(
-        db,
-      );
-      expect(linkedCount, 2, reason: 'دفعتا UUID فقط هما المرشحتان للربط');
+        final linkedCount = await PaymentsBookingLinkBackfillService.instance
+            .backfillPayments(db);
+        expect(linkedCount, 2, reason: 'دفعتا UUID فقط هما المرشحتان للربط');
 
-      // الدفعتان ربطتا بالحجز الصحيح
-      final unlinked = await (db.select(db.payments)
-            ..where((p) => p.bookingLocalId.equals(id)))
-          .get();
-      expect(unlinked.length, 3);
+        // الدفعتان ربطتا بالحجز الصحيح
+        final unlinked = await (db.select(
+          db.payments,
+        )..where((p) => p.bookingLocalId.equals(id))).get();
+        expect(unlinked.length, 3);
 
-      // الدفعة المرتبطة أصلاً لم تُلمس (نفس المعرف والـUUID)
-      final after = await paymentsRepo.dao.getById(linkedPaymentId);
-      expect(after!.localUuid, linkedUuidBefore);
-      expect(after.bookingLocalId, id);
+        // الدفعة المرتبطة أصلاً لم تُلمس (نفس المعرف والـUUID)
+        final after = await paymentsRepo.dao.getById(linkedPaymentId);
+        expect(after!.localUuid, linkedUuidBefore);
+        expect(after.bookingLocalId, id);
 
-      // idempotent: تشغيل ثانٍ لا يغيّر شيئاً
-      final second =
-          await PaymentsBookingLinkBackfillService.instance.backfillPayments(
-        db,
-      );
-      expect(second, 0);
-    });
+        // idempotent: تشغيل ثانٍ لا يغيّر شيئاً
+        final second = await PaymentsBookingLinkBackfillService.instance
+            .backfillPayments(db);
+        expect(second, 0);
+      },
+    );
 
     test('صيغة UUID المطبّعة مربوطة أيضاً', () async {
       final id = await seedBooking();
@@ -222,14 +234,12 @@ void main() {
         suffix: 'compact-bf',
         compactUuid: true,
       );
-      final count =
-          await PaymentsBookingLinkBackfillService.instance.backfillPayments(
-        db,
-      );
+      final count = await PaymentsBookingLinkBackfillService.instance
+          .backfillPayments(db);
       expect(count, 1);
-      final rows = await (db.select(db.payments)
-            ..where((p) => p.bookingLocalId.equals(id)))
-          .get();
+      final rows = await (db.select(
+        db.payments,
+      )..where((p) => p.bookingLocalId.equals(id))).get();
       expect(rows.single.amount, 60);
     });
   });

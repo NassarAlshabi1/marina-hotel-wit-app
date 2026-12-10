@@ -183,49 +183,46 @@ void main() {
   }
 
   group('CloudflareD1PushMirror — تحقّق سلكي (RU3 fix)', () {
-    test(
-      'W1+W5: الصف يمر عبر outbox ثم يُدفع عبر /api/sync/push الحقيقي، '
-      'ويُفرَّغ outbox بعد الدفع (لا تراكم)',
-      () async {
-        final uuid = await produceRoom();
-        // ننهي دورة outbox الطبيعية أولاً حتى لا يتداخل الإنشاء المحلي
-        // (source:'local') مع ما سنقيسه هنا.
-        await CloudflareSyncManager().sync(pull: false, forcePull: true);
-        expect(await outboxCount(db), 0);
+    test('W1+W5: الصف يمر عبر outbox ثم يُدفع عبر /api/sync/push الحقيقي، '
+        'ويُفرَّغ outbox بعد الدفع (لا تراكم)', () async {
+      final uuid = await produceRoom();
+      // ننهي دورة outbox الطبيعية أولاً حتى لا يتداخل الإنشاء المحلي
+      // (source:'local') مع ما سنقيسه هنا.
+      await CloudflareSyncManager().sync(pull: false, forcePull: true);
+      expect(await outboxCount(db), 0);
 
-        final row = await db
-            .customSelect(
-              'SELECT * FROM rooms WHERE local_uuid = ?',
-              variables: [d.Variable<String>(uuid)],
-            )
-            .getSingle();
+      final row = await db
+          .customSelect(
+            'SELECT * FROM rooms WHERE local_uuid = ?',
+            variables: [d.Variable<String>(uuid)],
+          )
+          .getSingle();
 
-        final mirror = CloudflareD1PushMirror(db);
-        final result = await mirror.upload(
-          tables: [
-            CloudflareD1SourceTable(
-              name: 'rooms',
-              rowCount: 1,
-              readChunk: (limit, offset) async =>
-                  offset == 0 ? [row.data] : const [],
-            ),
-          ],
-        );
+      final mirror = CloudflareD1PushMirror(db);
+      final result = await mirror.upload(
+        tables: [
+          CloudflareD1SourceTable(
+            name: 'rooms',
+            rowCount: 1,
+            readChunk: (limit, offset) async =>
+                offset == 0 ? [row.data] : const [],
+          ),
+        ],
+      );
 
-        expect(result.ok, isTrue);
-        expect(result.rowsUploaded, 1);
-        expect(
-          await outboxCount(db),
-          0,
-          reason: 'W5: الصف يُدفع فعلياً ولا يبقى عالقاً في outbox',
-        );
-        expect(
-          worker.rows['rooms']?[uuid],
-          isNotNull,
-          reason: 'W1: وصل للخادم عبر /push الحقيقي (لا REST إداري)',
-        );
-      },
-    );
+      expect(result.ok, isTrue);
+      expect(result.rowsUploaded, 1);
+      expect(
+        await outboxCount(db),
+        0,
+        reason: 'W5: الصف يُدفع فعلياً ولا يبقى عالقاً في outbox',
+      );
+      expect(
+        worker.rows['rooms']?[uuid],
+        isNotNull,
+        reason: 'W1: وصل للخادم عبر /push الحقيقي (لا REST إداري)',
+      );
+    });
 
     test(
       'preflight يمنع مصروف راتب بلا employee_uuid قبل outbox أو push',
@@ -395,129 +392,123 @@ void main() {
       );
     });
 
-    test(
-      'W6 (عطل 2026-09-28 المُلاحَظ فعلياً): فشل شبكي أول يوقف الرفع '
-      'فوراً — لا يُهدر مهلة 30ث جديدة على كل جدول/دفعة متبقية',
-      () async {
-        final uuid = await produceRoom();
-        await CloudflareSyncManager().sync(pull: false, forcePull: true);
-        worker.capturedOperations.clear();
-        worker.pushAttempts = 0;
+    test('W6 (عطل 2026-09-28 المُلاحَظ فعلياً): فشل شبكي أول يوقف الرفع '
+        'فوراً — لا يُهدر مهلة 30ث جديدة على كل جدول/دفعة متبقية', () async {
+      final uuid = await produceRoom();
+      await CloudflareSyncManager().sync(pull: false, forcePull: true);
+      worker.capturedOperations.clear();
+      worker.pushAttempts = 0;
 
-        final row = await db
-            .customSelect(
-              'SELECT * FROM rooms WHERE local_uuid = ?',
-              variables: [d.Variable<String>(uuid)],
-            )
-            .getSingle();
+      final row = await db
+          .customSelect(
+            'SELECT * FROM rooms WHERE local_uuid = ?',
+            variables: [d.Variable<String>(uuid)],
+          )
+          .getSingle();
 
-        worker.failPush = true;
-        final mirror = CloudflareD1PushMirror(db);
-        final result = await mirror.upload(
-          tables: [
-            // جدولان — لو لم يتوقف الرفع عند أول فشل لحاول دفع الثاني
-            // أيضاً (نفس نمط العطل الفعلي: محاولة تلو أخرى كل واحدة
-            // تنتظر timeout كاملاً بلا جدوى).
-            CloudflareD1SourceTable(
-              name: 'rooms',
-              rowCount: 1,
-              readChunk: (limit, offset) async =>
-                  offset == 0 ? [row.data] : const [],
-            ),
-            CloudflareD1SourceTable(
-              name: 'rooms_b',
-              rowCount: 1,
-              readChunk: (limit, offset) async =>
-                  offset == 0 ? [row.data] : const [],
-            ),
-          ],
-        );
+      worker.failPush = true;
+      final mirror = CloudflareD1PushMirror(db);
+      final result = await mirror.upload(
+        tables: [
+          // جدولان — لو لم يتوقف الرفع عند أول فشل لحاول دفع الثاني
+          // أيضاً (نفس نمط العطل الفعلي: محاولة تلو أخرى كل واحدة
+          // تنتظر timeout كاملاً بلا جدوى).
+          CloudflareD1SourceTable(
+            name: 'rooms',
+            rowCount: 1,
+            readChunk: (limit, offset) async =>
+                offset == 0 ? [row.data] : const [],
+          ),
+          CloudflareD1SourceTable(
+            name: 'rooms_b',
+            rowCount: 1,
+            readChunk: (limit, offset) async =>
+                offset == 0 ? [row.data] : const [],
+          ),
+        ],
+      );
 
-        expect(
-          worker.pushAttempts,
-          1,
-          reason:
-              'W6: يجب التوقف فور أول فشل — محاولة ثانية للجدول '
-              'التالي تعني استمرار استنزاف مهلات شبكة فاشلة بلا فائدة '
-              '(العطل الفعلي: 4 محاولات متتالية، كل واحدة 30ث).',
-        );
-        expect(result.ok, isFalse);
-        expect(result.tablesDone, 0);
-        expect(result.errors, isNotEmpty);
-        expect(
-          await outboxCount(db),
-          1,
-          reason:
-              'W6: الصف الذي فشل دفعه يبقى آمناً في outbox — لا فقدان '
-              'بيانات، دورة المزامنة التالية ستعيد محاولته.',
-        );
-      },
-    );
+      expect(
+        worker.pushAttempts,
+        1,
+        reason:
+            'W6: يجب التوقف فور أول فشل — محاولة ثانية للجدول '
+            'التالي تعني استمرار استنزاف مهلات شبكة فاشلة بلا فائدة '
+            '(العطل الفعلي: 4 محاولات متتالية، كل واحدة 30ث).',
+      );
+      expect(result.ok, isFalse);
+      expect(result.tablesDone, 0);
+      expect(result.errors, isNotEmpty);
+      expect(
+        await outboxCount(db),
+        1,
+        reason:
+            'W6: الصف الذي فشل دفعه يبقى آمناً في outbox — لا فقدان '
+            'بيانات، دورة المزامنة التالية ستعيد محاولته.',
+      );
+    });
 
-    test(
-      'W7: تصادم عابر مع مزامنة أخرى قيد التشغيل (P0-I re-entrancy) '
-      'ليس فشلاً — يُعاد المحاولة بدل إيقاف الرفع',
-      () async {
-        // صف «شاغل» يُبقي قفل sync() مشغولاً 600ms — يحاكي مزامنة يدوية
-        // أو تلقائية أخرى تعمل بالتوازي أثناء استخدام شاشة الرفع.
-        await produceRoom(price: 100.0);
-        worker.pushDelay = const Duration(milliseconds: 600);
-        final blockingSync = CloudflareSyncManager().sync(
-          pull: false,
-          forcePull: true,
-        );
+    test('W7: تصادم عابر مع مزامنة أخرى قيد التشغيل (P0-I re-entrancy) '
+        'ليس فشلاً — يُعاد المحاولة بدل إيقاف الرفع', () async {
+      // صف «شاغل» يُبقي قفل sync() مشغولاً 600ms — يحاكي مزامنة يدوية
+      // أو تلقائية أخرى تعمل بالتوازي أثناء استخدام شاشة الرفع.
+      await produceRoom(price: 100.0);
+      worker.pushDelay = const Duration(milliseconds: 600);
+      final blockingSync = CloudflareSyncManager().sync(
+        pull: false,
+        forcePull: true,
+      );
 
-        // صف مستقل تماماً (لا علاقة له بالصف الشاغل) يدفعه المرآة أثناء
-        // انشغال القفل — لا حاجة لوجوده فعلياً في جدول rooms المحلي،
-        // readChunk وهمي يكفي لعزل هذا الاختبار عن تعقيد الصف الشاغل.
-        const fabricatedUuid = 'row-b-standalone-uuid';
-        final fabricatedRow = <String, Object?>{
-          'id': 999,
-          'local_uuid': fabricatedUuid,
-          'server_id': null,
-          'created_at': 1790000000,
-          'updated_at': 1790000000,
-          'deleted_at': null,
-          'last_modified': 1790000000,
-          'version': 1,
-          'origin': 'local',
-          'vector_clock': '{"contract-device":1}',
-          'device_id': 'contract-device',
-          'room_number': '999',
-          'type': 'standard',
-          'price': 300.0,
-          'status': 'شاغرة',
-        };
+      // صف مستقل تماماً (لا علاقة له بالصف الشاغل) يدفعه المرآة أثناء
+      // انشغال القفل — لا حاجة لوجوده فعلياً في جدول rooms المحلي،
+      // readChunk وهمي يكفي لعزل هذا الاختبار عن تعقيد الصف الشاغل.
+      const fabricatedUuid = 'row-b-standalone-uuid';
+      final fabricatedRow = <String, Object?>{
+        'id': 999,
+        'local_uuid': fabricatedUuid,
+        'server_id': null,
+        'created_at': 1790000000,
+        'updated_at': 1790000000,
+        'deleted_at': null,
+        'last_modified': 1790000000,
+        'version': 1,
+        'origin': 'local',
+        'vector_clock': '{"contract-device":1}',
+        'device_id': 'contract-device',
+        'room_number': '999',
+        'type': 'standard',
+        'price': 300.0,
+        'status': 'شاغرة',
+      };
 
-        final mirror = CloudflareD1PushMirror(db);
-        final result = await mirror.upload(
-          tables: [
-            CloudflareD1SourceTable(
-              name: 'rooms',
-              rowCount: 1,
-              readChunk: (limit, offset) async =>
-                  offset == 0 ? [fabricatedRow] : const [],
-            ),
-          ],
-        );
+      final mirror = CloudflareD1PushMirror(db);
+      final result = await mirror.upload(
+        tables: [
+          CloudflareD1SourceTable(
+            name: 'rooms',
+            rowCount: 1,
+            readChunk: (limit, offset) async =>
+                offset == 0 ? [fabricatedRow] : const [],
+          ),
+        ],
+      );
 
-        await blockingSync; // تنظيف — لا نترك Future معلّقاً بعد الاختبار
+      await blockingSync; // تنظيف — لا نترك Future معلّقاً بعد الاختبار
 
-        expect(
-          result.ok,
-          isTrue,
-          reason:
-              'W7: تصادم القفل تصادُف عابر لا فشل حقيقي — كان يجب أن '
-              'يُعاد المحاولة بعد انتظار قصير بدل اعتباره فشل شبكة يوقف '
-              'الرفع بالكامل (لولا ذلك، سيُجهَض أي رفع بمجرد أن يضغط '
-              'المستخدم زر مزامنة يدوي في نفس اللحظة).',
-        );
-        expect(
-          worker.rows['rooms']?[fabricatedUuid],
-          isNotNull,
-          reason: 'الصف وصل فعلاً بعد إعادة المحاولة الناجحة',
-        );
-      },
-    );
+      expect(
+        result.ok,
+        isTrue,
+        reason:
+            'W7: تصادم القفل تصادُف عابر لا فشل حقيقي — كان يجب أن '
+            'يُعاد المحاولة بعد انتظار قصير بدل اعتباره فشل شبكة يوقف '
+            'الرفع بالكامل (لولا ذلك، سيُجهَض أي رفع بمجرد أن يضغط '
+            'المستخدم زر مزامنة يدوي في نفس اللحظة).',
+      );
+      expect(
+        worker.rows['rooms']?[fabricatedUuid],
+        isNotNull,
+        reason: 'الصف وصل فعلاً بعد إعادة المحاولة الناجحة',
+      );
+    });
   });
 }

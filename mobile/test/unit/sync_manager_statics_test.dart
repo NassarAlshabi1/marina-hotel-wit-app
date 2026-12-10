@@ -16,10 +16,7 @@ void main() {
     test('القراءة قبل أي حفظ تعيد null', () async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      expect(
-        AppwriteSyncManager.readLastSuccessfulPullEpoch(prefs),
-        isNull,
-      );
+      expect(AppwriteSyncManager.readLastSuccessfulPullEpoch(prefs), isNull);
     });
 
     test('الحفظ والقراءة يعيدان نفس الوقت بالملي ثانية', () async {
@@ -51,8 +48,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullDue(
-          lastSuccessfulPullEpoch:
-              now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .subtract(const Duration(minutes: 5))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isFalse,
@@ -63,8 +61,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullDue(
-          lastSuccessfulPullEpoch:
-              now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .subtract(const Duration(hours: 1))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -89,8 +88,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullDue(
-          lastSuccessfulPullEpoch:
-              now.add(const Duration(hours: 2)).millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .add(const Duration(hours: 2))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -124,8 +124,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isAppOpenPullDue(
-          lastAppOpenEpoch:
-              now.subtract(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .subtract(const Duration(minutes: 2))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isFalse,
@@ -136,8 +137,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isAppOpenPullDue(
-          lastAppOpenEpoch:
-              now.subtract(const Duration(hours: 3)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .subtract(const Duration(hours: 3))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -148,8 +150,9 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isAppOpenPullDue(
-          lastAppOpenEpoch:
-              now.add(const Duration(minutes: 30)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .add(const Duration(minutes: 30))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -162,10 +165,12 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullRequired(
-          lastAppOpenEpoch:
-              now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
-          lastSuccessfulPullEpoch:
-              now.subtract(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .subtract(const Duration(hours: 2))
+              .millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .subtract(const Duration(minutes: 5))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -176,10 +181,12 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullRequired(
-          lastAppOpenEpoch:
-              now.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch,
-          lastSuccessfulPullEpoch:
-              now.subtract(const Duration(minutes: 3)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .subtract(const Duration(minutes: 1))
+              .millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .subtract(const Duration(minutes: 3))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isFalse,
@@ -190,10 +197,12 @@ void main() {
       final now = _h(Duration.zero);
       expect(
         AppwriteSyncManager.isForegroundPullRequired(
-          lastAppOpenEpoch:
-              now.subtract(const Duration(minutes: 1)).millisecondsSinceEpoch,
-          lastSuccessfulPullEpoch:
-              now.subtract(const Duration(hours: 2)).millisecondsSinceEpoch,
+          lastAppOpenEpoch: now
+              .subtract(const Duration(minutes: 1))
+              .millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: now
+              .subtract(const Duration(hours: 2))
+              .millisecondsSinceEpoch,
           now: now,
         ),
         isTrue,
@@ -268,8 +277,7 @@ void main() {
     });
 
     test('blockedMessage يتضمن العدد بالعربية', () {
-      final msg =
-          OutboxPullPolicy.blockedMessage(undeliveredOutboxCount: 5);
+      final msg = OutboxPullPolicy.blockedMessage(undeliveredOutboxCount: 5);
       expect(msg, contains('5'));
       expect(msg, contains('معلّقاً'));
     });

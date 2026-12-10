@@ -164,8 +164,9 @@ void main() {
   });
 
   group('تفاعل التنقل — GoRouter', () {
-    testWidgets('النقر على "إدارة الغرف" في الشريط الجانبي ينقل إلى /rooms',
-        (tester) async {
+    testWidgets('النقر على "إدارة الغرف" في الشريط الجانبي ينقل إلى /rooms', (
+      tester,
+    ) async {
       await _pumpApp(tester, overrides: _adminOverrides(db));
       await _pumpForNavigation(tester);
 
@@ -184,8 +185,9 @@ void main() {
       await _unmountApp(tester);
     });
 
-    testWidgets('النقر على "إدارة المصروفات" ينقل إلى /expenses',
-        (tester) async {
+    testWidgets('النقر على "إدارة المصروفات" ينقل إلى /expenses', (
+      tester,
+    ) async {
       await _pumpApp(tester, overrides: _adminOverrides(db));
       await _pumpForNavigation(tester);
 
@@ -216,8 +218,7 @@ void main() {
       await _unmountApp(tester);
     });
 
-    testWidgets('مسار بلا صلاحية يعرض رسالة الرفض داخل الغلاف',
-        (tester) async {
+    testWidgets('مسار بلا صلاحية يعرض رسالة الرفض داخل الغلاف', (tester) async {
       await _pumpApp(
         tester,
         overrides: [
@@ -239,8 +240,9 @@ void main() {
       await _unmountApp(tester);
     });
 
-    testWidgets('بوابة Google Drive تعرض شاشة Drive لغير المسجّل',
-        (tester) async {
+    testWidgets('بوابة Google Drive تعرض شاشة Drive لغير المسجّل', (
+      tester,
+    ) async {
       await _pumpApp(
         tester,
         overrides: [

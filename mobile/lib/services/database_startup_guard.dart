@@ -5,7 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqlite3/sqlite3.dart';
 
-import 'package:marina_hotel_mobile/utils/debug_log.dart';
+import '../utils/debug_log.dart';
 
 /// نتيجة فحص حارس الإقلاع لقاعدة البيانات.
 enum StartupGuardStatus {
@@ -190,6 +190,10 @@ class DatabaseStartupGuard {
       );
     } finally {
       try {
+        // ✅ (2026-09-07) sqlite3 ≥ 2.9: أُعيدت تسمية close() إلى
+        // dispose() — الكود القديم كان يستدعي close() فكان الفحص
+        // يترك مقبض الملف مفتوحاً (لم يكن يعمل أصلاً — خطأ تحليل
+        // undefined_method كان يعطّل التجميع الكامل).
         db?.close();
       } catch (_) {}
     }

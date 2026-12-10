@@ -60,9 +60,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      harness(
-        connection: ConnectionState(isConnected: false),
-      ),
+      harness(connection: ConnectionState(isConnected: false)),
     );
 
     expect(find.byIcon(Icons.cloud_off), findsNothing);
@@ -88,10 +86,7 @@ void main() {
 
     final icon = tester.widget<Icon>(find.byIcon(Icons.cloud_off));
     expect(icon.color, Colors.red);
-    expect(
-      tooltipMessage(tester),
-      contains('تعذر الوصول لخادم Cloudflare'),
-    );
+    expect(tooltipMessage(tester), contains('تعذر الوصول لخادم Cloudflare'));
     expect(tooltipMessage(tester), contains('8:30'));
   });
 

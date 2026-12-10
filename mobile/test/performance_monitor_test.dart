@@ -244,10 +244,7 @@ void main() {
     test('rebuildCounts غير قابل للتعديل من الخارج', () {
       final monitor = PerformanceMonitor.instance;
 
-      expect(
-        () => monitor.rebuildCounts['hack'] = 1,
-        throwsUnsupportedError,
-      );
+      expect(() => monitor.rebuildCounts['hack'] = 1, throwsUnsupportedError);
     });
 
     test('يُطلق تحذير highRebuildCount فوق العتبة المخصصة', () async {

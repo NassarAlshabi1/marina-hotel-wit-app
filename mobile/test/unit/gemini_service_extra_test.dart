@@ -44,7 +44,9 @@ void main() {
     double price = 10000,
   }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.rooms).insert(
+    await db
+        .into(db.rooms)
+        .insert(
           RoomsCompanion.insert(
             localUuid: 'room-x-$number',
             createdAt: nowMs,
@@ -64,7 +66,9 @@ void main() {
   }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final today = DateTime.now().toIso8601String().split('T')[0];
-    await db.into(db.bookings).insert(
+    await db
+        .into(db.bookings)
+        .insert(
           BookingsCompanion.insert(
             localUuid: 'booking-x-$roomNumber',
             createdAt: nowMs,
@@ -89,7 +93,9 @@ void main() {
   }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final today = DateTime.now().toIso8601String().split('T')[0];
-    await db.into(db.debts).insert(
+    await db
+        .into(db.debts)
+        .insert(
           DebtsCompanion.insert(
             localUuid: 'debt-x-$guestName',
             createdAt: nowMs,
@@ -124,8 +130,12 @@ void main() {
     // غرف أنواع مختلفة — كل نوع بمجموعة معزولة لفروع التعديل الجماعي
     await seedRoom(number: '202', status: 'available'); // double
     await seedRoom(number: '203', status: 'available'); // double
-    await seedRoom(number: '208', status: 'available', type: 'suite',
-        price: 5000);
+    await seedRoom(
+      number: '208',
+      status: 'available',
+      type: 'suite',
+      price: 5000,
+    );
     for (var i = 1; i <= 6; i++) {
       await seedRoom(
         number: '3$i$i',
@@ -168,8 +178,7 @@ void main() {
   });
 
   group('التعديل الجماعي للأسعار — فروع إضافية', () {
-    test('percent_decrease يخفّض أسعار النوع المحدد ويكتبها فعلياً',
-        () async {
+    test('percent_decrease يخفّض أسعار النوع المحدد ويكتبها فعلياً', () async {
       final result = await svc.executeCommand(
         const AiBulkPriceAdjustCommand(
           mode: 'percent_decrease',
@@ -182,12 +191,12 @@ void main() {
       expect(result, contains('9000'));
 
       // التحقق من الكتابة الفعلية: الغرفتان المزدوجتان فقط تغيّرتا
-      final room202 = await (db.select(db.rooms)
-            ..where((t) => t.roomNumber.equals('202')))
-          .getSingle();
-      final room203 = await (db.select(db.rooms)
-            ..where((t) => t.roomNumber.equals('203')))
-          .getSingle();
+      final room202 = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('202'))).getSingle();
+      final room203 = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('203'))).getSingle();
       expect(room202.price, 9000);
       expect(room203.price, 9000);
     });
@@ -205,9 +214,9 @@ void main() {
       expect(result, contains('تم تعديل 6 غرفة'));
       expect(result, contains('غرف أخرى'));
 
-      final room311 = await (db.select(db.rooms)
-            ..where((t) => t.roomNumber.equals('311')))
-          .getSingle();
+      final room311 = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('311'))).getSingle();
       expect(room311.price, 8500);
     });
 
@@ -222,9 +231,9 @@ void main() {
       );
       expect(result, isNotEmpty);
 
-      final room208 = await (db.select(db.rooms)
-            ..where((t) => t.roomNumber.equals('208')))
-          .getSingle();
+      final room208 = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('208'))).getSingle();
       expect(room208.price, 0);
     });
 
@@ -254,38 +263,40 @@ void main() {
       expect(result, contains('لكل ليلة'));
       expect(result, contains('ضيف أوامر إضافية'));
 
-      final booking = await (db.select(db.bookings)
-            ..where((t) => t.guestName.equals('ضيف أوامر إضافية')))
-          .getSingle();
+      final booking = await (db.select(
+        db.bookings,
+      )..where((t) => t.guestName.equals('ضيف أوامر إضافية'))).getSingle();
       expect(booking.discount, 1500);
     });
 
-    test('تمديد الليالي يحدّث عدّاد الليالي ويكتبه في قاعدة البيانات',
-        () async {
-      // قراءة القيم قبل الأمر — الخصم السابق يعيد حساب الليالي المحسوبة
-      // عبر BookingDerivedFieldsService فلا نعتمد على قيم مطلقة
-      final before = await (db.select(db.bookings)
-            ..where((t) => t.guestName.equals('ضيف أوامر إضافية')))
-          .getSingle();
-      final expectedMsg =
-          '${before.expectedNights} -> ${before.expectedNights + 2}';
+    test(
+      'تمديد الليالي يحدّث عدّاد الليالي ويكتبه في قاعدة البيانات',
+      () async {
+        // قراءة القيم قبل الأمر — الخصم السابق يعيد حساب الليالي المحسوبة
+        // عبر BookingDerivedFieldsService فلا نعتمد على قيم مطلقة
+        final before = await (db.select(
+          db.bookings,
+        )..where((t) => t.guestName.equals('ضيف أوامر إضافية'))).getSingle();
+        final expectedMsg =
+            '${before.expectedNights} -> ${before.expectedNights + 2}';
 
-      final result = await svc.executeCommand(
-        const AiUpdateBookingGuestCommand(
-          roomNumber: '201',
-          extendNights: 2,
-          description: 'تمديد إقامة',
-        ),
-      );
-      expect(result, contains('عدد الليالي'));
-      expect(result, contains(expectedMsg));
+        final result = await svc.executeCommand(
+          const AiUpdateBookingGuestCommand(
+            roomNumber: '201',
+            extendNights: 2,
+            description: 'تمديد إقامة',
+          ),
+        );
+        expect(result, contains('عدد الليالي'));
+        expect(result, contains(expectedMsg));
 
-      final after = await (db.select(db.bookings)
-            ..where((t) => t.guestName.equals('ضيف أوامر إضافية')))
-          .getSingle();
-      expect(after.expectedNights, before.expectedNights + 2);
-      expect(after.calculatedNights, before.calculatedNights + 2);
-    });
+        final after = await (db.select(
+          db.bookings,
+        )..where((t) => t.guestName.equals('ضيف أوامر إضافية'))).getSingle();
+        expect(after.expectedNights, before.expectedNights + 2);
+        expect(after.calculatedNights, before.calculatedNights + 2);
+      },
+    );
 
     test('تحديث بلا أي حقول يعيد رسالة عدم تحديد تغيير', () async {
       final result = await svc.executeCommand(
@@ -309,17 +320,17 @@ void main() {
       );
       expect(result, contains('بالكامل'));
 
-      final debt = await (db.select(db.debts)
-            ..where((t) => t.guestName.equals('ضيف تسوية كاملة')))
-          .getSingle();
+      final debt = await (db.select(
+        db.debts,
+      )..where((t) => t.guestName.equals('ضيف تسوية كاملة'))).getSingle();
       expect(debt.isSettled, 1);
       expect(debt.remainingAmount, 0);
     });
 
     test('التسوية بالمعرّف (debtId) تستهدف الدين الصحيح مباشرة', () async {
-      final debt = await (db.select(db.debts)
-            ..where((t) => t.guestName.equals('ضيف دين بالمعرف')))
-          .getSingle();
+      final debt = await (db.select(
+        db.debts,
+      )..where((t) => t.guestName.equals('ضيف دين بالمعرف'))).getSingle();
 
       final result = await svc.executeCommand(
         AiSettleDebtCommand(
@@ -332,9 +343,9 @@ void main() {
       expect(result, contains('تم تسجيل دفعة 7000'));
       expect(result, contains('43000'));
 
-      final updated = await (db.select(db.debts)
-            ..where((t) => t.id.equals(debt.id)))
-          .getSingle();
+      final updated = await (db.select(
+        db.debts,
+      )..where((t) => t.id.equals(debt.id))).getSingle();
       expect(updated.paidAmount, 7000);
       expect(updated.isSettled, 0);
     });
@@ -348,15 +359,15 @@ void main() {
       expect(result, contains('تم إنهاء حجز الغرفة 206'));
       expect(result, contains('ضيف خروج ذكي'));
 
-      final booking = await (db.select(db.bookings)
-            ..where((t) => t.guestName.equals('ضيف خروج ذكي')))
-          .getSingle();
+      final booking = await (db.select(
+        db.bookings,
+      )..where((t) => t.guestName.equals('ضيف خروج ذكي'))).getSingle();
       expect(booking.status, 'checked_out');
       expect(booking.actualCheckout, isNotNull);
 
-      final room = await (db.select(db.rooms)
-            ..where((t) => t.roomNumber.equals('206')))
-          .getSingle();
+      final room = await (db.select(
+        db.rooms,
+      )..where((t) => t.roomNumber.equals('206'))).getSingle();
       expect(room.status, 'available');
     });
 
@@ -371,12 +382,12 @@ void main() {
       );
       expect(result, contains('تم تسجيل دفعة 15000 ريال للغرفة 205'));
 
-      final booking = await (db.select(db.bookings)
-            ..where((t) => t.guestName.equals('ضيف دفعة ذكية')))
-          .getSingle();
-      final payments = await (db.select(db.payments)
-            ..where((t) => t.bookingLocalId.equals(booking.id)))
-          .get();
+      final booking = await (db.select(
+        db.bookings,
+      )..where((t) => t.guestName.equals('ضيف دفعة ذكية'))).getSingle();
+      final payments = await (db.select(
+        db.payments,
+      )..where((t) => t.bookingLocalId.equals(booking.id))).get();
       expect(payments, hasLength(1));
       expect(payments.first.amount, 15000);
       expect(payments.first.revenueType, 'room');
@@ -396,15 +407,17 @@ void main() {
           ),
         );
         expect(result, isNotEmpty, reason: 'تقرير $type فارغ');
-        expect(result, isNot(contains('فشل توليد التقرير')),
-            reason: 'تقرير $type فشل: $result');
+        expect(
+          result,
+          isNot(contains('فشل توليد التقرير')),
+          reason: 'تقرير $type فشل: $result',
+        );
       }
     });
   });
 
   group('System Prompt والنماذج العامة', () {
-    test('buildSystemPrompt يبني تعليمات كاملة تحوي الهوية واليوم الفندقي',
-        () {
+    test('buildSystemPrompt يبني تعليمات كاملة تحوي الهوية واليوم الفندقي', () {
       final prompt = svc.buildSystemPrompt();
       expect(prompt, isNotEmpty);
       expect(prompt, contains('ماريانا'));
@@ -456,10 +469,7 @@ void main() {
       expect(entry.commandType, 'AiNoActionCommand');
       expect(entry.wasConfirmed, isFalse);
       expect(entry.toJson(), containsPair('commandType', 'AiNoActionCommand'));
-      expect(
-        entry.toJson(),
-        containsPair('commandDescription', 'لا شيء'),
-      );
+      expect(entry.toJson(), containsPair('commandDescription', 'لا شيء'));
       svc.clearAuditLog();
       expect(svc.auditLog, isEmpty);
     });

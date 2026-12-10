@@ -78,10 +78,13 @@ Future<Debt> _seedDebtRow(
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final recorded = DateTime.now().subtract(Duration(days: daysRecordedAgo));
-  final recordedStr = '${recorded.year.toString().padLeft(4, '0')}-'
+  final recordedStr =
+      '${recorded.year.toString().padLeft(4, '0')}-'
       '${recorded.month.toString().padLeft(2, '0')}-'
       '${recorded.day.toString().padLeft(2, '0')}';
-  await db.into(db.debts).insert(
+  await db
+      .into(db.debts)
+      .insert(
         DebtsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -100,8 +103,9 @@ Future<Debt> _seedDebtRow(
           debtReason: d.Value(reason),
         ),
       );
-  return (db.select(db.debts)..where((t) => t.guestName.equals(guest)))
-      .getSingle();
+  return (db.select(
+    db.debts,
+  )..where((t) => t.guestName.equals(guest))).getSingle();
 }
 
 Future<void> _seedExpenseRow(
@@ -112,7 +116,9 @@ Future<void> _seedExpenseRow(
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final today = _hotelDayToday();
-  await db.into(db.expenses).insert(
+  await db
+      .into(db.expenses)
+      .insert(
         ExpensesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -135,7 +141,9 @@ Future<Employee> _seedEmployeeRow(
   String position = 'موظف',
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.employees).insert(
+  await db
+      .into(db.employees)
+      .insert(
         EmployeesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -147,8 +155,9 @@ Future<Employee> _seedEmployeeRow(
           position: d.Value(position),
         ),
       );
-  return (db.select(db.employees)..where((t) => t.name.equals(name)))
-      .getSingle();
+  return (db.select(
+    db.employees,
+  )..where((t) => t.name.equals(name))).getSingle();
 }
 
 List<Override> _baseOverrides(AppDatabase db) {
@@ -176,8 +185,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('AiChatScreen', () {
-    testWidgets('يعرض رسالة الترحيب وبانر عدم التوفر والاقتراحات السريعة',
-        (tester) async {
+    testWidgets('يعرض رسالة الترحيب وبانر عدم التوفر والاقتراحات السريعة', (
+      tester,
+    ) async {
       await tester.pumpWidget(const MaterialApp(home: AiChatScreen()));
       await tester.pumpAndSettle();
 
@@ -197,8 +207,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('إرسال رسالة يُدرج فقاعة المستخدم والرد الثابت محلياً',
-        (tester) async {
+    testWidgets('إرسال رسالة يُدرج فقاعة المستخدم والرد الثابت محلياً', (
+      tester,
+    ) async {
       await tester.pumpWidget(const MaterialApp(home: AiChatScreen()));
       await tester.pumpAndSettle();
 
@@ -214,10 +225,7 @@ void main() {
         findsOneWidget,
       );
       // رسالة الترحيب لا تزال موجودة
-      expect(
-        find.textContaining('مرحباً! أنا المساعد الذكي'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('مرحباً! أنا المساعد الذكي'), findsOneWidget);
 
       await _flushPendingTimers(tester);
     });
@@ -281,8 +289,9 @@ void main() {
       ];
     }
 
-    testWidgets('يعرض المصروفات المزروعة مع مبالغ البطاقات والملخص',
-        (tester) async {
+    testWidgets('يعرض المصروفات المزروعة مع مبالغ البطاقات والملخص', (
+      tester,
+    ) async {
       await _seedExpenseRow(
         db,
         type: 'صيانة',
@@ -295,7 +304,9 @@ void main() {
         desc: 'فاتورة كهرباء الدور الثاني',
         amount: 12000,
       );
-      await tester.pumpWidget(_wrap(overridesFor(), const ExpensesListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor(), const ExpensesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('المصروفات'), findsOneWidget);
@@ -311,8 +322,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('البحث بـ debounce يفلتر القائمة فعلياً وزر المسح يُعيدها',
-        (tester) async {
+    testWidgets('البحث بـ debounce يفلتر القائمة فعلياً وزر المسح يُعيدها', (
+      tester,
+    ) async {
       await _seedExpenseRow(
         db,
         type: 'صيانة',
@@ -325,7 +337,9 @@ void main() {
         desc: 'فاتورة كهرباء الدور الثاني',
         amount: 12000,
       );
-      await tester.pumpWidget(_wrap(overridesFor(), const ExpensesListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor(), const ExpensesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).first, 'المولد');
@@ -345,8 +359,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('فلتر النوع يعرض المصروفات المطابقة فقط مع إمكانية المسح',
-        (tester) async {
+    testWidgets('فلتر النوع يعرض المصروفات المطابقة فقط مع إمكانية المسح', (
+      tester,
+    ) async {
       await _seedExpenseRow(
         db,
         type: 'صيانة',
@@ -359,7 +374,9 @@ void main() {
         desc: 'فاتورة كهرباء الدور الثاني',
         amount: 12000,
       );
-      await tester.pumpWidget(_wrap(overridesFor(), const ExpensesListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor(), const ExpensesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       // فتح قائمة فلتر النوع واختيار «صيانة»
@@ -379,15 +396,18 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('الضغط على بطاقة مصروف يفتح حوار التعديل معبأً ثم يُلغى',
-        (tester) async {
+    testWidgets('الضغط على بطاقة مصروف يفتح حوار التعديل معبأً ثم يُلغى', (
+      tester,
+    ) async {
       await _seedExpenseRow(
         db,
         type: 'صيانة',
         desc: 'صيانة المولد',
         amount: 5000,
       );
-      await tester.pumpWidget(_wrap(overridesFor(), const ExpensesListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor(), const ExpensesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('صيانة المولد'));
@@ -417,9 +437,12 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('حفظ مصروف جديد من حوار الإضافة يُسجّل في قاعدة البيانات',
-        (tester) async {
-      await tester.pumpWidget(_wrap(overridesFor(), const ExpensesListScreen()));
+    testWidgets('حفظ مصروف جديد من حوار الإضافة يُسجّل في قاعدة البيانات', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(overridesFor(), const ExpensesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byIcon(Icons.add));
@@ -444,9 +467,9 @@ void main() {
       await tester.pumpAndSettle();
 
       // تحقق مباشر من الصف المحفوظ في drift
-      final rows = await (db.select(db.expenses)
-            ..where((t) => t.description.equals('مصروف اختبار الحفظ')))
-          .get();
+      final rows = await (db.select(
+        db.expenses,
+      )..where((t) => t.description.equals('مصروف اختبار الحفظ'))).get();
       expect(rows, hasLength(1));
       expect(rows.single.amount, 2500.0);
       expect(rows.single.expenseType, 'اخرى');
@@ -474,8 +497,9 @@ void main() {
       ];
     }
 
-    testWidgets('يعرض بطاقات الديون بالمبالغ والشارات والإحصائيات السريعة',
-        (tester) async {
+    testWidgets('يعرض بطاقات الديون بالمبالغ والشارات والإحصائيات السريعة', (
+      tester,
+    ) async {
       final pending = await _seedDebtRow(
         db,
         guest: 'نازيل معلق',
@@ -492,8 +516,9 @@ void main() {
         isSettled: 1,
         reason: '',
       );
-      await tester
-          .pumpWidget(_wrap(overridesFor([pending, settled]), const DebtsListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor([pending, settled]), const DebtsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الديون'), findsOneWidget);
@@ -510,8 +535,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('شرائح التصفية معلق/مسدد/متأخر تعمل مع حالة الفئة الفارغة',
-        (tester) async {
+    testWidgets('شرائح التصفية معلق/مسدد/متأخر تعمل مع حالة الفئة الفارغة', (
+      tester,
+    ) async {
       final pending = await _seedDebtRow(db, guest: 'نازيل معلق');
       final settled = await _seedDebtRow(
         db,
@@ -522,8 +548,9 @@ void main() {
         isSettled: 1,
         reason: '',
       );
-      await tester
-          .pumpWidget(_wrap(overridesFor([pending, settled]), const DebtsListScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor([pending, settled]), const DebtsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.widgetWithText(FilterChip, 'معلق'));
@@ -550,8 +577,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('زر سداد جزئي يفتح حوار الدفعة بتفاصيل الدين ويُغلق بالإلغاء',
-        (tester) async {
+    testWidgets('زر سداد جزئي يفتح حوار الدفعة بتفاصيل الدين ويُغلق بالإلغاء', (
+      tester,
+    ) async {
       final debt = await _seedDebtRow(db, guest: 'نازيل جزئي');
       await tester.pumpWidget(
         _wrap(overridesFor([debt]), const DebtsListScreen()),
@@ -575,8 +603,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('قائمة الإضافة السريعة تفتح نموذج دين يدوي فارغاً ويُلغى',
-        (tester) async {
+    testWidgets('قائمة الإضافة السريعة تفتح نموذج دين يدوي فارغاً ويُلغى', (
+      tester,
+    ) async {
       await tester.pumpWidget(_wrap(overridesFor([]), const DebtsListScreen()));
       await tester.pumpAndSettle();
 
@@ -603,8 +632,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('زر تعديل يفتح نموذج الدين معبأً ببيانات الدين الحالي',
-        (tester) async {
+    testWidgets('زر تعديل يفتح نموذج الدين معبأً ببيانات الدين الحالي', (
+      tester,
+    ) async {
       final debt = await _seedDebtRow(db, guest: 'نازيل للتعديل');
       await tester.pumpWidget(
         _wrap(overridesFor([debt]), const DebtsListScreen()),
@@ -651,8 +681,9 @@ void main() {
       ];
     }
 
-    testWidgets('يعرض إحصائيات الموظفين مع موظف نشط وموظف مفصول',
-        (tester) async {
+    testWidgets('يعرض إحصائيات الموظفين مع موظف نشط وموظف مفصول', (
+      tester,
+    ) async {
       final active = await _seedEmployeeRow(
         db,
         name: 'أحمد نشط',
@@ -666,7 +697,10 @@ void main() {
         status: 'مفصول',
       );
       await tester.pumpWidget(
-        _wrap(overridesFor([active, terminated]), const SettingsEmployeesScreen()),
+        _wrap(
+          overridesFor([active, terminated]),
+          const SettingsEmployeesScreen(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -685,7 +719,9 @@ void main() {
     });
 
     testWidgets('حالة عدم وجود موظفين تعرض زر الإضافة', (tester) async {
-      await tester.pumpWidget(_wrap(overridesFor([]), const SettingsEmployeesScreen()));
+      await tester.pumpWidget(
+        _wrap(overridesFor([]), const SettingsEmployeesScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الموظفين'), findsOneWidget);
@@ -695,8 +731,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('إضافة موظف من الحوار تحفظ الصف في قاعدة البيانات',
-        (tester) async {
+    testWidgets('إضافة موظف من الحوار تحفظ الصف في قاعدة البيانات', (
+      tester,
+    ) async {
       final existing = await _seedEmployeeRow(db, name: 'أحمد قائم');
       await tester.pumpWidget(
         _wrap(overridesFor([existing]), const SettingsEmployeesScreen()),
@@ -728,9 +765,9 @@ void main() {
       expect(find.text('إضافة موظف جديد'), findsNothing);
 
       // تحقق مباشر من الصف المحفوظ
-      final rows = await (db.select(db.employees)
-            ..where((t) => t.name.equals('يوسف جديد')))
-          .get();
+      final rows = await (db.select(
+        db.employees,
+      )..where((t) => t.name.equals('يوسف جديد'))).get();
       expect(rows, hasLength(1));
       expect(rows.single.basicSalary, 90000.0);
       expect(rows.single.position, 'استقبال');
@@ -738,8 +775,9 @@ void main() {
       await _flushPendingTimers(tester);
     });
 
-    testWidgets('زر تعديل يفتح حوار الموظف معبأً ويُغلق بالإلغاء',
-        (tester) async {
+    testWidgets('زر تعديل يفتح حوار الموظف معبأً ويُغلق بالإلغاء', (
+      tester,
+    ) async {
       final employee = await _seedEmployeeRow(
         db,
         name: 'أحمد محمد',

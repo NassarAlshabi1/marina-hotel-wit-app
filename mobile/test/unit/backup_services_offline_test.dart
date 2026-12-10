@@ -40,7 +40,9 @@ void main() {
     // مزروعة أساسية لضمان أن التصدير يحمل صفوفاً فعلية.
     final db = DatabaseManager.instance;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.rooms).insert(
+    await db
+        .into(db.rooms)
+        .insert(
           RoomsCompanion.insert(
             localUuid: 'bo-room-701',
             createdAt: nowMs,
@@ -52,7 +54,9 @@ void main() {
             status: 'available',
           ),
         );
-    await db.into(db.bookings).insert(
+    await db
+        .into(db.bookings)
+        .insert(
           BookingsCompanion.insert(
             localUuid: 'bo-booking-1',
             createdAt: nowMs,
@@ -78,13 +82,15 @@ void main() {
   });
 
   group('GoogleDriveBackupService — التصدير بلا شبكة', () {
-    test('exportDatabaseToJson يصدّر كل الجداول مع الصفوف المزروعة',
-        () async {
+    test('exportDatabaseToJson يصدّر كل الجداول مع الصفوف المزروعة', () async {
       final svc = GoogleDriveBackupService();
       final data = await svc.exportDatabaseToJson();
 
-      expect(data['metadata'], isNotNull,
-          reason: 'خريطة النسخة تحتوي البيانات الوصفية');
+      expect(
+        data['metadata'],
+        isNotNull,
+        reason: 'خريطة النسخة تحتوي البيانات الوصفية',
+      );
       expect(data['rooms'], isA<List<dynamic>>());
       expect(data['rooms'] as List<dynamic>, hasLength(1));
       expect(data['bookings'], isA<List<dynamic>>());
@@ -103,33 +109,43 @@ void main() {
       final svc = GoogleDriveBackupService();
       final first = await svc.exportDatabaseToJson();
       final second = await svc.exportDatabaseToJson();
-      expect(second['rooms'] as List<dynamic>, hasLength((first['rooms'] as List<dynamic>).length));
+      expect(
+        second['rooms'] as List<dynamic>,
+        hasLength((first['rooms'] as List<dynamic>).length),
+      );
     });
 
     test('estimateDatabaseSize يعيد حجماً موجباً معقولاً', () async {
       final svc = GoogleDriveBackupService();
       final size = await svc.estimateDatabaseSize();
       expect(size, greaterThan(0));
-      expect(size, lessThan(10 * 1024 * 1024),
-          reason: 'قاعدة اختبار صغيرة يجب ألا يتجاوز تصديرها 10MB');
+      expect(
+        size,
+        lessThan(10 * 1024 * 1024),
+        reason: 'قاعدة اختبار صغيرة يجب ألا يتجاوز تصديرها 10MB',
+      );
     });
   });
 
   group('GoogleDriveBackupService — إعدادات النسخ التلقائي', () {
-    test('isAutoBackupEnabled يضبط القيمة الافتراضية true عند الغياب',
-        () async {
-      // تفضيلات نظيفة بلا المفتاح لتغطية مسار القيمة الافتراضية.
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final svc = GoogleDriveBackupService();
-      expect(await svc.isAutoBackupEnabled(), isTrue);
-    });
+    test(
+      'isAutoBackupEnabled يضبط القيمة الافتراضية true عند الغياب',
+      () async {
+        // تفضيلات نظيفة بلا المفتاح لتغطية مسار القيمة الافتراضية.
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final svc = GoogleDriveBackupService();
+        expect(await svc.isAutoBackupEnabled(), isTrue);
+      },
+    );
 
-    test('setAutoBackupEnabled(false) يُلغي الجدولة وتعود القراءة false',
-        () async {
-      final svc = GoogleDriveBackupService();
-      await svc.setAutoBackupEnabled(false);
-      expect(await svc.isAutoBackupEnabled(), isFalse);
-    });
+    test(
+      'setAutoBackupEnabled(false) يُلغي الجدولة وتعود القراءة false',
+      () async {
+        final svc = GoogleDriveBackupService();
+        await svc.setAutoBackupEnabled(false);
+        expect(await svc.isAutoBackupEnabled(), isFalse);
+      },
+    );
 
     test('تكرار النسخ الاحتياطي الافتراضية وقراءتها بعد التعديل', () async {
       final svc = GoogleDriveBackupService();

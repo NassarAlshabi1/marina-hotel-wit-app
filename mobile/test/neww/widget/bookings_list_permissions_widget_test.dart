@@ -86,9 +86,7 @@ void main() {
   testWidgets(
     'D3: مستخدم بلا صلاحية الحجوزات لا يرى زر الإضافة ولا الزر العائم',
     (tester) async {
-      await tester.pumpWidget(
-        _buildTestWidget(db, const ['rooms.view']),
-      );
+      await tester.pumpWidget(_buildTestWidget(db, const ['rooms.view']));
       await tester.pumpAndSettle();
 
       // لا قائمة حجوزات لأذون محروم — الأزرار مخفية كلياً.
@@ -97,25 +95,21 @@ void main() {
     },
   );
 
-  testWidgets(
-    'D3: مستخدم بصلاحية الحجوزات يرى زر الإضافة والزر العائم',
-    (tester) async {
-      await tester.pumpWidget(_buildTestWidget(db, const ['bookings']));
-      await tester.pumpAndSettle();
+  testWidgets('D3: مستخدم بصلاحية الحجوزات يرى زر الإضافة والزر العائم', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_buildTestWidget(db, const ['bookings']));
+    await tester.pumpAndSettle();
 
-      expect(find.byType(FloatingActionButton), findsOneWidget);
-      expect(find.byTooltip('حجز جديد'), findsOneWidget);
-    },
-  );
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.byTooltip('حجز جديد'), findsOneWidget);
+  });
 
-  testWidgets(
-    'D3: admin يرى زر الإضافة والزر العائم',
-    (tester) async {
-      await tester.pumpWidget(_buildTestWidget(db, const ['all']));
-      await tester.pumpAndSettle();
+  testWidgets('D3: admin يرى زر الإضافة والزر العائم', (tester) async {
+    await tester.pumpWidget(_buildTestWidget(db, const ['all']));
+    await tester.pumpAndSettle();
 
-      expect(find.byType(FloatingActionButton), findsOneWidget);
-      expect(find.byTooltip('حجز جديد'), findsOneWidget);
-    },
-  );
+    expect(find.byType(FloatingActionButton), findsOneWidget);
+    expect(find.byTooltip('حجز جديد'), findsOneWidget);
+  });
 }

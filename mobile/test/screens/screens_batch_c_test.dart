@@ -55,7 +55,9 @@ class _AdminAuthNotifier extends AuthNotifier {
 /// عمليّة بلا أي أثر شبكي (المسار الحقيقي يتصل بـ Appwrite).
 class _NoopSyncManager implements AppwriteSyncManager {
   @override
-  Future<int> pushLocalChanges({bool retryProcessingImmediately = false}) async {
+  Future<int> pushLocalChanges({
+    bool retryProcessingImmediately = false,
+  }) async {
     return 0;
   }
 
@@ -87,7 +89,9 @@ Future<Room> _seedRoom(
   double price = 15000,
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.rooms).insert(
+  await db
+      .into(db.rooms)
+      .insert(
         RoomsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -99,8 +103,9 @@ Future<Room> _seedRoom(
           status: status,
         ),
       );
-  return (db.select(db.rooms)..where((t) => t.roomNumber.equals(number)))
-      .getSingle();
+  return (db.select(
+    db.rooms,
+  )..where((t) => t.roomNumber.equals(number))).getSingle();
 }
 
 /// حجز نشط دخل قبل يومين — ليالٍ محسوبة > 0 ومتبقٍ > 0 لتدفق الدفع.
@@ -112,7 +117,9 @@ Future<Booking> _seedBooking(
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final checkin = _fmtDate(DateTime.now().subtract(const Duration(days: 2)));
-  await db.into(db.bookings).insert(
+  await db
+      .into(db.bookings)
+      .insert(
         BookingsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -126,8 +133,9 @@ Future<Booking> _seedBooking(
           status: 'محجوزة',
         ),
       );
-  return (db.select(db.bookings)..where((t) => t.guestName.equals(guest)))
-      .getSingle();
+  return (db.select(
+    db.bookings,
+  )..where((t) => t.guestName.equals(guest))).getSingle();
 }
 
 Future<Payment> _seedPayment(
@@ -137,7 +145,9 @@ Future<Payment> _seedPayment(
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final today = _hotelDayToday();
-  await db.into(db.payments).insert(
+  await db
+      .into(db.payments)
+      .insert(
         PaymentsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -152,14 +162,16 @@ Future<Payment> _seedPayment(
           hotelDayKey: d.Value(today),
         ),
       );
-  return (db.select(db.payments)
-        ..where((p) => p.bookingLocalId.equals(booking.id)))
-      .getSingle();
+  return (db.select(
+    db.payments,
+  )..where((p) => p.bookingLocalId.equals(booking.id))).getSingle();
 }
 
 Future<Employee> _seedEmployee(AppDatabase db, {required String name}) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.employees).insert(
+  await db
+      .into(db.employees)
+      .insert(
         EmployeesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -170,8 +182,9 @@ Future<Employee> _seedEmployee(AppDatabase db, {required String name}) async {
           status: 'active',
         ),
       );
-  return (db.select(db.employees)..where((t) => t.name.equals(name)))
-      .getSingle();
+  return (db.select(
+    db.employees,
+  )..where((t) => t.name.equals(name))).getSingle();
 }
 
 /// سحبة راتب مزروعة في اليوم الفندقي الحالي (النطاق الافتراضي للتقرير).
@@ -185,7 +198,9 @@ Future<void> _seedWithdrawal(
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
   final today = _hotelDayToday();
-  await db.into(db.salaryWithdrawals).insert(
+  await db
+      .into(db.salaryWithdrawals)
+      .insert(
         SalaryWithdrawalsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -258,8 +273,9 @@ void main() {
 
   // تخزين إعدادات D1 الآمن يستدعي قناة flutter_secure_storage — بلا محاكي
   // يرمي MissingPluginException عند فتح التبويب. القراءة تعيد null (توكن فارغ).
-  const MethodChannel secureStorageChannel =
-      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  const MethodChannel secureStorageChannel = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(secureStorageChannel, (call) async => null);
 
@@ -279,22 +295,28 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض عنوان معالجة المدفوعات وبيانات النزيل والحجز',
-        (tester) async {
+    testWidgets('يعرض عنوان معالجة المدفوعات وبيانات النزيل والحجز', (
+      tester,
+    ) async {
       final room = await _seedRoom(db, number: '101');
-      final booking =
-          await _seedBooking(db, room: room, guest: 'ضيف دفعات تجريبي');
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          ..._paymentOverrides(booking: booking, room: room),
-        ],
-        BookingPaymentScreen(
-          booking: booking,
-          refreshDerivedFieldsOnInit: false,
-          listenToHotelDayTicker: false,
+      final booking = await _seedBooking(
+        db,
+        room: room,
+        guest: 'ضيف دفعات تجريبي',
+      );
+      await tester.pumpWidget(
+        _wrap(
+          [
+            ..._baseOverrides(db),
+            ..._paymentOverrides(booking: booking, room: room),
+          ],
+          BookingPaymentScreen(
+            booking: booking,
+            refreshDerivedFieldsOnInit: false,
+            listenToHotelDayTicker: false,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('معالجة المدفوعات'), findsOneWidget);
@@ -312,20 +334,29 @@ void main() {
 
     testWidgets('يعرض آخر مبلغ مدفوع مع دفعة مزروعة', (tester) async {
       final room = await _seedRoom(db, number: '102');
-      final booking = await _seedBooking(db, room: room, guest: 'ضيف دفعة سابقة');
-      final payment =
-          await _seedPayment(db, booking: booking, amount: 5000);
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          ..._paymentOverrides(booking: booking, room: room, payments: [payment]),
-        ],
-        BookingPaymentScreen(
-          booking: booking,
-          refreshDerivedFieldsOnInit: false,
-          listenToHotelDayTicker: false,
+      final booking = await _seedBooking(
+        db,
+        room: room,
+        guest: 'ضيف دفعة سابقة',
+      );
+      final payment = await _seedPayment(db, booking: booking, amount: 5000);
+      await tester.pumpWidget(
+        _wrap(
+          [
+            ..._baseOverrides(db),
+            ..._paymentOverrides(
+              booking: booking,
+              room: room,
+              payments: [payment],
+            ),
+          ],
+          BookingPaymentScreen(
+            booking: booking,
+            refreshDerivedFieldsOnInit: false,
+            listenToHotelDayTicker: false,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('آخر مبلغ مدفوع'), findsOneWidget);
@@ -339,18 +370,24 @@ void main() {
 
     testWidgets('يفتح نافذة إضافة دفعة نقدي ويغلقها بالإلغاء', (tester) async {
       final room = await _seedRoom(db, number: '103');
-      final booking = await _seedBooking(db, room: room, guest: 'ضيف نافذة الدفع');
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          ..._paymentOverrides(booking: booking, room: room),
-        ],
-        BookingPaymentScreen(
-          booking: booking,
-          refreshDerivedFieldsOnInit: false,
-          listenToHotelDayTicker: false,
+      final booking = await _seedBooking(
+        db,
+        room: room,
+        guest: 'ضيف نافذة الدفع',
+      );
+      await tester.pumpWidget(
+        _wrap(
+          [
+            ..._baseOverrides(db),
+            ..._paymentOverrides(booking: booking, room: room),
+          ],
+          BookingPaymentScreen(
+            booking: booking,
+            refreshDerivedFieldsOnInit: false,
+            listenToHotelDayTicker: false,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
 
       await tester.ensureVisible(find.text('نقدي'));
@@ -370,87 +407,104 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('يسجل دفعة محلياً عبر زر الدفع السريع ويكتبها في قاعدة البيانات',
-        (tester) async {
-      final room = await _seedRoom(db, number: '104');
-      // بلا هاتف: يتخطى مسار رسالة واتساب بعد الحفظ المحلي.
-      final booking =
-          await _seedBooking(db, room: room, guest: 'ضيف دفعة محلية', phone: '');
-      PaymentSessionContext.start(
-        userId: 1,
-        userName: 'admin',
-        sessionUuid: 'test-session',
-      );
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          ..._paymentOverrides(booking: booking, room: room),
-          // حفظ الدفعة يشغّل pushLocalChanges — بديل وهمي بلا شبكة
-          appwriteSyncManagerProvider.overrideWithValue(_NoopSyncManager()),
-        ],
-        BookingPaymentScreen(
-          booking: booking,
-          refreshDerivedFieldsOnInit: false,
-          listenToHotelDayTicker: false,
-        ),
-      ));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'يسجل دفعة محلياً عبر زر الدفع السريع ويكتبها في قاعدة البيانات',
+      (tester) async {
+        final room = await _seedRoom(db, number: '104');
+        // بلا هاتف: يتخطى مسار رسالة واتساب بعد الحفظ المحلي.
+        final booking = await _seedBooking(
+          db,
+          room: room,
+          guest: 'ضيف دفعة محلية',
+          phone: '',
+        );
+        PaymentSessionContext.start(
+          userId: 1,
+          userName: 'admin',
+          sessionUuid: 'test-session',
+        );
+        await tester.pumpWidget(
+          _wrap(
+            [
+              ..._baseOverrides(db),
+              ..._paymentOverrides(booking: booking, room: room),
+              // حفظ الدفعة يشغّل pushLocalChanges — بديل وهمي بلا شبكة
+              appwriteSyncManagerProvider.overrideWithValue(_NoopSyncManager()),
+            ],
+            BookingPaymentScreen(
+              booking: booking,
+              refreshDerivedFieldsOnInit: false,
+              listenToHotelDayTicker: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      // زر الدفع السريع يفتح نافذة الدفع بمبلغ جاهز (25% من المتبقي)
-      await tester.ensureVisible(find.text('25%'));
-      await tester.tap(find.text('25%'));
-      await tester.pumpAndSettle();
+        // زر الدفع السريع يفتح نافذة الدفع بمبلغ جاهز (25% من المتبقي)
+        await tester.ensureVisible(find.text('25%'));
+        await tester.tap(find.text('25%'));
+        await tester.pumpAndSettle();
 
-      expect(find.text('دفع نقدي'), findsOneWidget);
-      // حقل المبلغ معبأ مسبقاً بالقيمة المحسوبة من المتبقي
-      final amountField = tester.widget<TextField>(
-        find.widgetWithText(TextField, 'المبلغ*'),
-      );
-      final enteredAmount = double.parse(amountField.controller!.text);
-      expect(enteredAmount, greaterThan(0));
+        expect(find.text('دفع نقدي'), findsOneWidget);
+        // حقل المبلغ معبأ مسبقاً بالقيمة المحسوبة من المتبقي
+        final amountField = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'المبلغ*'),
+        );
+        final enteredAmount = double.parse(amountField.controller!.text);
+        expect(enteredAmount, greaterThan(0));
 
-      await tester.tap(find.text('تسجيل الدفعة'));
-      // السماح بمعاملة drift المحلية بالاكتمال داخل دورة أحداث حقيقية
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 600)),
-      );
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('تسجيل الدفعة'));
+        // السماح بمعاملة drift المحلية بالاكتمال داخل دورة أحداث حقيقية
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 600)),
+        );
+        await tester.pumpAndSettle();
 
-      // نافذة إيصال الحفظ الناجح
-      expect(find.text('تم تسجيل الدفعة بنجاح'), findsOneWidget);
+        // نافذة إيصال الحفظ الناجح
+        expect(find.text('تم تسجيل الدفعة بنجاح'), findsOneWidget);
 
-      // التحقق المحلي: الدفعة مكتوبة فعلاً في قاعدة البيانات في الذاكرة
-      final rows = await db.select(db.payments).get();
-      expect(rows, hasLength(1));
-      expect(rows.first.amount, enteredAmount);
-      expect(rows.first.bookingLocalId, booking.id);
-      expect(rows.first.revenueType, 'room');
+        // التحقق المحلي: الدفعة مكتوبة فعلاً في قاعدة البيانات في الذاكرة
+        final rows = await db.select(db.payments).get();
+        expect(rows, hasLength(1));
+        expect(rows.first.amount, enteredAmount);
+        expect(rows.first.bookingLocalId, booking.id);
+        expect(rows.first.revenueType, 'room');
 
-      // إغلاق نافذة الإيصال
-      await tester.tap(find.text('إغلاق'));
-      await tester.pumpAndSettle();
+        // إغلاق نافذة الإيصال
+        await tester.tap(find.text('إغلاق'));
+        await tester.pumpAndSettle();
 
-      await _flushTimers(tester);
-    });
+        await _flushTimers(tester);
+      },
+    );
 
-    testWidgets('تبويب الإجراءات يعرض كشف الحساب مع جدول المدفوعات',
-        (tester) async {
+    testWidgets('تبويب الإجراءات يعرض كشف الحساب مع جدول المدفوعات', (
+      tester,
+    ) async {
       final room = await _seedRoom(db, number: '105');
-      final booking =
-          await _seedBooking(db, room: room, guest: 'ضيف كشف الحساب');
-      final payment =
-          await _seedPayment(db, booking: booking, amount: 20000);
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          ..._paymentOverrides(booking: booking, room: room, payments: [payment]),
-        ],
-        BookingPaymentScreen(
-          booking: booking,
-          refreshDerivedFieldsOnInit: false,
-          listenToHotelDayTicker: false,
+      final booking = await _seedBooking(
+        db,
+        room: room,
+        guest: 'ضيف كشف الحساب',
+      );
+      final payment = await _seedPayment(db, booking: booking, amount: 20000);
+      await tester.pumpWidget(
+        _wrap(
+          [
+            ..._baseOverrides(db),
+            ..._paymentOverrides(
+              booking: booking,
+              room: room,
+              payments: [payment],
+            ),
+          ],
+          BookingPaymentScreen(
+            booking: booking,
+            refreshDerivedFieldsOnInit: false,
+            listenToHotelDayTicker: false,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('الإجراءات'));
@@ -549,8 +603,9 @@ void main() {
       expect(find.textContaining('جميع الموظفين'), findsOneWidget);
     });
 
-    testWidgets('تصفية التقرير بحسب الموظف من القائمة المنسدلة',
-        (tester) async {
+    testWidgets('تصفية التقرير بحسب الموظف من القائمة المنسدلة', (
+      tester,
+    ) async {
       final empA = await _seedEmployee(db, name: 'موظف أ');
       final empB = await _seedEmployee(db, name: 'موظف ب');
       await _seedWithdrawal(
@@ -614,8 +669,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('يعرض إعدادات الاتصال ويبقي زر الرفع معطلاً قبل الفحص',
-        (tester) async {
+    testWidgets('يعرض إعدادات الاتصال ويبقي زر الرفع معطلاً قبل الفحص', (
+      tester,
+    ) async {
       await pumpTab(tester);
 
       expect(find.text('رفع البيانات إلى Cloudflare D1'), findsOneWidget);
@@ -632,16 +688,18 @@ void main() {
       expect(uploadButton.onPressed, isNull);
     });
 
-    testWidgets('يعرض الجداول المتزامنة المزروعة مع أعداد الصفوف',
-        (tester) async {
+    testWidgets('يعرض الجداول المتزامنة المزروعة مع أعداد الصفوف', (
+      tester,
+    ) async {
       final room = await _seedRoom(db, number: '201');
       await _seedBooking(db, room: room, guest: 'ضيف جداول D1');
       await pumpTab(tester);
 
       // رأس قائمة الجداول: كل الجداول المتزامنة محددة افتراضياً بمجموع
       // صفوف مزروع = 2 (غرفة + حجز)
-      final header =
-          tester.widget<Text>(find.textContaining('الجداول (')).data!;
+      final header = tester
+          .widget<Text>(find.textContaining('الجداول ('))
+          .data!;
       expect(header.contains('محددة — 2 صف'), isTrue);
 
       // القائمة الداخلية مصغّرة (200px) — نمرّرها إلى النهاية ثم نعود قليلاً
@@ -653,26 +711,28 @@ void main() {
       expect(find.text('rooms'), findsOneWidget);
     });
 
-    testWidgets('إظهار كل الجداول يستثني جداول البنية التحتية ويسمح بتفريغ التحديد',
-        (tester) async {
-      await pumpTab(tester);
+    testWidgets(
+      'إظهار كل الجداول يستثني جداول البنية التحتية ويسمح بتفريغ التحديد',
+      (tester) async {
+        await pumpTab(tester);
 
-      // في الوضع الافتراضي: جداول مزامنة Appwrite فقط
-      expect(find.text('app_sessions'), findsNothing);
+        // في الوضع الافتراضي: جداول مزامنة Appwrite فقط
+        expect(find.text('app_sessions'), findsNothing);
 
-      await tester.tap(find.text('جداول مزامنة Appwrite Cloud فقط'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('جداول مزامنة Appwrite Cloud فقط'));
+        await tester.pumpAndSettle();
 
-      // وضع «كل الجداول»: جدول محلي غير متزامن يظهر
-      expect(find.text('app_sessions'), findsOneWidget);
-      // جداول البنية التحتية (outbox / sync_*) تبقى مستثناة
-      expect(find.text('outbox'), findsNothing);
-      expect(find.text('sync_remote_meta'), findsNothing);
+        // وضع «كل الجداول»: جدول محلي غير متزامن يظهر
+        expect(find.text('app_sessions'), findsOneWidget);
+        // جداول البنية التحتية (outbox / sync_*) تبقى مستثناة
+        expect(find.text('outbox'), findsNothing);
+        expect(find.text('sync_remote_meta'), findsNothing);
 
-      // زر «لا شيء» يفرّغ التحديد بالكامل (الرأس يعرض صفر صفوف محددة)
-      await tester.tap(find.text('لا شيء'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('محددة — 0 صف'), findsOneWidget);
-    });
+        // زر «لا شيء» يفرّغ التحديد بالكامل (الرأس يعرض صفر صفوف محددة)
+        await tester.tap(find.text('لا شيء'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('محددة — 0 صف'), findsOneWidget);
+      },
+    );
   });
 }

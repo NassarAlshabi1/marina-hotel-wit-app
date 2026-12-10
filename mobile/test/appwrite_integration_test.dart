@@ -4,7 +4,6 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:appwrite/appwrite.dart';
-import 'package:appwrite/models.dart' as models;
 import 'package:marina_hotel_mobile/services/appwrite_config.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 

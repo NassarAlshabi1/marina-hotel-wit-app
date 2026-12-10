@@ -146,15 +146,11 @@ void main() {
 
   // ✅ (2026-09-17) فحص المسار الكامل (طلب: «يفحص تلقائيا الاتصال مع
   // cloudflare worker d1») — صف الاتصال يفصّل حالة D1 نفسها.
-  testWidgets('فحص D1 ناجح → الصف يذكر استجابة القاعدة وزمنها', (
-    tester,
-  ) async {
+  testWidgets('فحص D1 ناجح → الصف يذكر استجابة القاعدة وزمنها', (tester) async {
     SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(
-      buildCard(
-        connectionOverride: _D1OkFakeNotifier.new,
-      ),
+      buildCard(connectionOverride: _D1OkFakeNotifier.new),
     );
     await tester.pumpAndSettle();
 
@@ -168,9 +164,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
 
     await tester.pumpWidget(
-      buildCard(
-        connectionOverride: _D1DownFakeNotifier.new,
-      ),
+      buildCard(connectionOverride: _D1DownFakeNotifier.new),
     );
     await tester.pumpAndSettle();
 

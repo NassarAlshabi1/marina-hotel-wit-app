@@ -836,10 +836,7 @@ class CloudflareSchemaVerifier {
         dlog(() => '   ❌ غير موجود: $collectionId');
         (results['missing'] as List).add(collectionId);
         final missingMap = results['collections'] as Map<String, dynamic>;
-        missingMap[collectionId] = {
-          'found': false,
-          'error': e.toString(),
-        };
+        missingMap[collectionId] = {'found': false, 'error': e.toString()};
       }
 
       dlog('');

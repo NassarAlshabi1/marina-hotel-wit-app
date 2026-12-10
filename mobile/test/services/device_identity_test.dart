@@ -28,16 +28,24 @@ void main() {
       expect(await AppwriteDeviceIdentity.resolve(), localUuid);
     });
 
-    test('does not use a legacy delta ID as a separate vector-clock actor', () async {
-      SharedPreferences.setMockInitialValues({'appwrite_delta_device_id': 'legacy-delta-id'});
+    test(
+      'does not use a legacy delta ID as a separate vector-clock actor',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'appwrite_delta_device_id': 'legacy-delta-id',
+        });
 
-      expect(await AppwriteDeviceIdentity.resolve(), isNull);
-    });
+        expect(await AppwriteDeviceIdentity.resolve(), isNull);
+      },
+    );
 
     test('rejects JSON objects and arrays as device identifiers', () {
       expect(AppwriteDeviceIdentity.normalize('{"device-a":2}'), isNull);
       expect(AppwriteDeviceIdentity.normalize('["device-a"]'), isNull);
-      expect(AppwriteDeviceIdentity.normalize('cloud-device-uuid'), 'cloud-device-uuid');
+      expect(
+        AppwriteDeviceIdentity.normalize('cloud-device-uuid'),
+        'cloud-device-uuid',
+      );
     });
   });
 }

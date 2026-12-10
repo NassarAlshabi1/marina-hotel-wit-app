@@ -77,25 +77,22 @@ void main() {
   }
 
   group('ConnectionStatusNotifier.checkConnection — المسار الكامل', () {
-    test(
-      'Worker حي + توكن صالح → متصل وD1 مستجيب مع زمن الاستجابة',
-      () async {
-        Env.cloudflareAuthToken = 'valid-jwt';
-        final container = createContainer(workingClient());
-        final notifier = container.read(connectionStatusProvider.notifier);
+    test('Worker حي + توكن صالح → متصل وD1 مستجيب مع زمن الاستجابة', () async {
+      Env.cloudflareAuthToken = 'valid-jwt';
+      final container = createContainer(workingClient());
+      final notifier = container.read(connectionStatusProvider.notifier);
 
-        await notifier.checkConnection();
-        final state = container.read(connectionStatusProvider);
+      await notifier.checkConnection();
+      final state = container.read(connectionStatusProvider);
 
-        expect(state.isChecking, isFalse);
-        expect(state.isConnected, isTrue);
-        expect(state.isD1Connected, isTrue);
-        expect(state.d1LatencyMs, 12);
-        expect(state.d1Error, isNull);
-        expect(state.errorMessage, isNull);
-        expect(state.lastCheckedAt, isNotNull);
-      },
-    );
+      expect(state.isChecking, isFalse);
+      expect(state.isConnected, isTrue);
+      expect(state.isD1Connected, isTrue);
+      expect(state.d1LatencyMs, 12);
+      expect(state.d1Error, isNull);
+      expect(state.errorMessage, isNull);
+      expect(state.lastCheckedAt, isNotNull);
+    });
 
     test(
       'Worker حي بلا توكن جلسة → D1 «لم يُفحص» (null) لا «فاشلاً»',
@@ -140,9 +137,7 @@ void main() {
     });
 
     test('Worker نفسه غير قابل للوصول → غير متصل وD1 لا يُفحص أصلاً', () async {
-      final client = MockClient(
-        (request) async => http.Response('boom', 503),
-      );
+      final client = MockClient((request) async => http.Response('boom', 503));
       final container = createContainer(client);
       final notifier = container.read(connectionStatusProvider.notifier);
 

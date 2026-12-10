@@ -94,10 +94,7 @@ void main() {
   test(
     'completed without actualCheckout: payment screen accrues to now, sync engine bills at planned checkout',
     () async {
-      final booking = await createBooking(
-        roomNumber: '101',
-        status: 'مكتمل',
-      );
+      final booking = await createBooking(roomNumber: '101', status: 'مكتمل');
       final fixedNow = now.add(const Duration(hours: 2));
       final service = BookingComputedStreamService(db, clock: () => fixedNow);
 
@@ -267,10 +264,7 @@ void main() {
   );
 
   test('night UUIDs and parent UUID remain stable across rebuilds', () async {
-    final booking = await createBooking(
-      roomNumber: '101',
-      status: 'مكتمل',
-    );
+    final booking = await createBooking(roomNumber: '101', status: 'مكتمل');
     final calculations = EnhancedBookingCalculationService(db);
 
     Future<List<BookingNight>> rebuild() async {

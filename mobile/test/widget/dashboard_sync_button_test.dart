@@ -62,9 +62,7 @@ void main() {
   Future<void> pumpButton(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-        ],
+        overrides: [databaseProvider.overrideWithValue(db)],
         child: const MaterialApp(
           localizationsDelegates: [],
           home: Scaffold(body: DashboardSyncButton()),

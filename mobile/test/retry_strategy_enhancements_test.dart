@@ -66,9 +66,7 @@ void main() {
 
     test('النوع المدرج يُعاد محاولته بشكل طبيعي', () async {
       final rs = RetryStrategy(
-        config: fastConfig(
-          retryableErrors: const <Type>[NetworkishError],
-        ),
+        config: fastConfig(retryableErrors: const <Type>[NetworkishError]),
       );
       var calls = 0;
       final result = await rs.execute<int>(
@@ -100,9 +98,7 @@ void main() {
     test('له الأولوية على القائمة', () async {
       // قائمة فارغة تعني نظرياً «كل شيء قابل» — لكن المسند يحكم حصرياً
       final rs = RetryStrategy(
-        config: fastConfig(
-          retryableErrorTest: (e) => e is NetworkishError,
-        ),
+        config: fastConfig(retryableErrorTest: (e) => e is NetworkishError),
       );
       expect(rs.isRetryableError(NetworkishError()), isTrue);
       expect(rs.isRetryableError(AuthishError()), isFalse);

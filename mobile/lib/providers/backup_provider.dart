@@ -1141,8 +1141,9 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
         progress: 0.8,
       );
 
-      final fixReport = await RestoreFixService(DatabaseManager.instance)
-          .runAutoFixAfterRestore();
+      final fixReport = await RestoreFixService(
+        DatabaseManager.instance,
+      ).runAutoFixAfterRestore();
       if (!fixReport.success) {
         dlog(
           () => '⚠️ فشل الإصلاح التلقائي بعد استعادة .db: ${fixReport.error}',

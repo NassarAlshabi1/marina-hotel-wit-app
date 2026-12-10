@@ -13,7 +13,7 @@
 // يعتمدان على $updatedAt الخادمي — هذا متعمد لتفادي انحراف ساعات الأجهزة.
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_core/sync_pull_service.dart';
@@ -27,7 +27,7 @@ void main() {
     setUp(() {
       db = TestDatabase.create();
       pull = SyncPullService(
-        appwriteService: AppwriteService(),
+        appwriteService: CloudflareService(),
         database: db,
         outboxDao: OutboxDao(db),
       );

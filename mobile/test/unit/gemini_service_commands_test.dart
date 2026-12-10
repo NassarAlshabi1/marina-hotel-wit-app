@@ -37,7 +37,9 @@ void main() {
     double price = 10000,
   }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await db.into(db.rooms).insert(
+    await db
+        .into(db.rooms)
+        .insert(
           RoomsCompanion.insert(
             localUuid: 'room-$number',
             createdAt: nowMs,
@@ -57,7 +59,9 @@ void main() {
   }) async {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final today = DateTime.now().toIso8601String().split('T')[0];
-    await db.into(db.bookings).insert(
+    await db
+        .into(db.bookings)
+        .insert(
           BookingsCompanion.insert(
             localUuid: 'booking-$roomNumber-$guestName',
             createdAt: nowMs,
@@ -102,7 +106,9 @@ void main() {
     // دين غير مسدد
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final today = DateTime.now().toIso8601String().split('T')[0];
-    await db.into(db.debts).insert(
+    await db
+        .into(db.debts)
+        .insert(
           DebtsCompanion.insert(
             localUuid: 'debt-1',
             createdAt: nowMs,
@@ -120,7 +126,9 @@ void main() {
         );
 
     // موظف لتقرير الرواتب
-    await db.into(db.employees).insert(
+    await db
+        .into(db.employees)
+        .insert(
           EmployeesCompanion.insert(
             localUuid: 'emp-1',
             createdAt: nowMs,
@@ -422,8 +430,11 @@ void main() {
         ),
       );
       expect(result, isNotEmpty, reason: 'تقرير $type فارغ');
-      expect(result, isNot(contains('فشل توليد التقرير')),
-          reason: 'تقرير $type فشل: $result');
+      expect(
+        result,
+        isNot(contains('فشل توليد التقرير')),
+        reason: 'تقرير $type فشل: $result',
+      );
     }
 
     test('التقرير اليومي', () async {
@@ -460,17 +471,22 @@ void main() {
 
     test('نوع تقرير غير معروف', () async {
       final result = await svc.executeCommand(
-        const AiReportCommand(
-          reportType: 'نوع-غريب',
-          description: 'تقرير',
-        ),
+        const AiReportCommand(reportType: 'نوع-غريب', description: 'تقرير'),
       );
       expect(result, contains('نوع التقرير غير معروف'));
     });
 
     test('مفاتيح المدى النسبية تُحل دون رمي', () async {
-      for (final key in ['today', 'day', 'week', 'this_week', 'last_week',
-          'month', 'this_month', 'last_month']) {
+      for (final key in [
+        'today',
+        'day',
+        'week',
+        'this_week',
+        'last_week',
+        'month',
+        'this_month',
+        'last_month',
+      ]) {
         final result = await svc.executeCommand(
           AiReportCommand(
             reportType: 'revenue',
@@ -478,8 +494,11 @@ void main() {
             description: 'تقرير $key',
           ),
         );
-        expect(result, isNot(contains('فشل توليد التقرير')),
-            reason: 'مفتاح $key فشل: $result');
+        expect(
+          result,
+          isNot(contains('فشل توليد التقرير')),
+          reason: 'مفتاح $key فشل: $result',
+        );
       }
     });
   });
@@ -491,12 +510,14 @@ void main() {
       expect(context, contains('سياق الفندق'));
     });
 
-    test('buildHotelContext يستخدم الذاكرة المؤقتة في الاستدعاء الثاني',
-        () async {
-      final first = await svc.buildHotelContext();
-      final second = await svc.buildHotelContext();
-      expect(second, first); // نفس الكائن المخزّن
-    });
+    test(
+      'buildHotelContext يستخدم الذاكرة المؤقتة في الاستدعاء الثاني',
+      () async {
+        final first = await svc.buildHotelContext();
+        final second = await svc.buildHotelContext();
+        expect(second, first); // نفس الكائن المخزّن
+      },
+    );
 
     test('التهيئة بلا Firebase تسجل خطأ ولا ترمي', () async {
       await svc.initialize();
@@ -522,7 +543,10 @@ void main() {
       expect(entry.userMessage, 'غيّر سعر الغرفة 102');
       expect(entry.executionResult, '✅ تم');
       expect(entry.wasConfirmed, isTrue);
-      expect(entry.toJson(), containsPair('userMessage', 'غيّر سعر الغرفة 102'));
+      expect(
+        entry.toJson(),
+        containsPair('userMessage', 'غيّر سعر الغرفة 102'),
+      );
     });
   });
 }

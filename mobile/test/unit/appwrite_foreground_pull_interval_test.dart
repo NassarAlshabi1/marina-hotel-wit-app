@@ -135,31 +135,30 @@ void main() {
   });
 
   group('Appwrite last app-open timestamp persistence', () {
-    test('stores and reads epoch milliseconds after preferences reload',
-        () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
-      final preferences = await SharedPreferences.getInstance();
-      final openedAt = DateTime.utc(2026, 12, 6, 8, 15, 30, 123);
+    test(
+      'stores and reads epoch milliseconds after preferences reload',
+      () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final preferences = await SharedPreferences.getInstance();
+        final openedAt = DateTime.utc(2026, 12, 6, 8, 15, 30, 123);
 
-      expect(
-        AppwriteSyncManager.readLastAppOpenEpoch(preferences),
-        isNull,
-      );
-      await AppwriteSyncManager.saveLastAppOpenTime(preferences, openedAt);
+        expect(AppwriteSyncManager.readLastAppOpenEpoch(preferences), isNull);
+        await AppwriteSyncManager.saveLastAppOpenTime(preferences, openedAt);
 
-      await preferences.reload();
-      final reloadedPreferences = await SharedPreferences.getInstance();
-      expect(
-        reloadedPreferences.getInt(
-          AppwriteSyncManager.lastAppOpenPreferenceKey,
-        ),
-        openedAt.millisecondsSinceEpoch,
-      );
-      expect(
-        AppwriteSyncManager.readLastAppOpenEpoch(reloadedPreferences),
-        openedAt.millisecondsSinceEpoch,
-      );
-    });
+        await preferences.reload();
+        final reloadedPreferences = await SharedPreferences.getInstance();
+        expect(
+          reloadedPreferences.getInt(
+            AppwriteSyncManager.lastAppOpenPreferenceKey,
+          ),
+          openedAt.millisecondsSinceEpoch,
+        );
+        expect(
+          AppwriteSyncManager.readLastAppOpenEpoch(reloadedPreferences),
+          openedAt.millisecondsSinceEpoch,
+        );
+      },
+    );
   });
 
   group('Appwrite app-open pull trigger (auto delta sync on open)', () {
@@ -220,24 +219,21 @@ void main() {
   group('Combined foreground pull decision', () {
     final now = DateTime.utc(2026, 12, 6, 14);
 
-    test(
-      'pulls on fresh open after one hour even when a background job pulled '
-      'recently',
-      () {
-        // السيناريو المطلوب: آخر فتح قبل ساعة والنصف، وسحب خلفي ناجح قبل 10
-        // دقائق — يجب أن يتم السحب التلقائي عند الفتح رغم ذلك.
-        final lastOpen = now.subtract(const Duration(hours: 1, minutes: 30));
-        final lastPull = now.subtract(const Duration(minutes: 10));
-        expect(
-          AppwriteSyncManager.isForegroundPullRequired(
-            lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
-            lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
-            now: now,
-          ),
-          isTrue,
-        );
-      },
-    );
+    test('pulls on fresh open after one hour even when a background job pulled '
+        'recently', () {
+      // السيناريو المطلوب: آخر فتح قبل ساعة والنصف، وسحب خلفي ناجح قبل 10
+      // دقائق — يجب أن يتم السحب التلقائي عند الفتح رغم ذلك.
+      final lastOpen = now.subtract(const Duration(hours: 1, minutes: 30));
+      final lastPull = now.subtract(const Duration(minutes: 10));
+      expect(
+        AppwriteSyncManager.isForegroundPullRequired(
+          lastAppOpenEpoch: lastOpen.millisecondsSinceEpoch,
+          lastSuccessfulPullEpoch: lastPull.millisecondsSinceEpoch,
+          now: now,
+        ),
+        isTrue,
+      );
+    });
 
     test('skips when opened recently and a successful pull is fresh', () {
       final lastOpen = now.subtract(const Duration(minutes: 5));

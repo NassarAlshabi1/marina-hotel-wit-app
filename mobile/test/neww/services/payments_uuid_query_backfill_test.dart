@@ -122,10 +122,9 @@ void main() {
       await insertUuidOnlyPayment(booking.localUuid, 200, suffix: 'b');
 
       final sqlTotal = await paymentsRepo.watchTotalPaidForBooking(id).first;
-      final engineTotal = await EnhancedBookingCalculationService(db)
-          .totalPaymentsForBooking(
-            booking,
-          );
+      final engineTotal = await EnhancedBookingCalculationService(
+        db,
+      ).totalPaymentsForBooking(booking);
 
       expect(
         sqlTotal,
@@ -205,9 +204,7 @@ void main() {
         final linkedUuidBefore = linked!.localUuid;
 
         final linkedCount = await PaymentsBookingLinkBackfillService.instance
-            .backfillPayments(
-              db,
-            );
+            .backfillPayments(db);
         expect(linkedCount, 2, reason: 'دفعتا UUID فقط هما المرشحتان للربط');
 
         // الدفعتان ربطتا بالحجز الصحيح
@@ -223,9 +220,7 @@ void main() {
 
         // idempotent: تشغيل ثانٍ لا يغيّر شيئاً
         final second = await PaymentsBookingLinkBackfillService.instance
-            .backfillPayments(
-              db,
-            );
+            .backfillPayments(db);
         expect(second, 0);
       },
     );
@@ -240,9 +235,7 @@ void main() {
         compactUuid: true,
       );
       final count = await PaymentsBookingLinkBackfillService.instance
-          .backfillPayments(
-            db,
-          );
+          .backfillPayments(db);
       expect(count, 1);
       final rows = await (db.select(
         db.payments,

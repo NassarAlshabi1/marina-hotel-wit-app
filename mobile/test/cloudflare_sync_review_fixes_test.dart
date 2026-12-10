@@ -187,7 +187,7 @@ void main() {
     return row.read<String>('idempotency_key');
   }
 
-  Future<bool> _roomSoftDeleted(String uuid) async {
+  Future<bool> roomSoftDeleted(String uuid) async {
     final row = await db
         .customSelect(
           'SELECT deleted_at, updated_at FROM rooms WHERE local_uuid = ?',
@@ -210,14 +210,14 @@ void main() {
         (entity: 'rooms', record: _roomRow('rm-tomb-1', serverId: 11)),
       ]);
       expect(live.appliedCount, 1);
-      expect(await _roomSoftDeleted('rm-tomb-1'), isFalse);
+      expect(await roomSoftDeleted('rm-tomb-1'), isFalse);
 
       // 2) tombstone نفس الصف يصل من جهاز آخر → حذف ناعم محلي.
       final dead = await manager.applyPulledRecords([
         (entity: 'rooms', record: _roomTombstone('rm-tomb-1', serverId: 11)),
       ]);
       expect(dead.appliedCount, 1);
-      expect(await _roomSoftDeleted('rm-tomb-1'), isTrue);
+      expect(await roomSoftDeleted('rm-tomb-1'), isTrue);
     },
   );
 
@@ -239,57 +239,54 @@ void main() {
     expect(row, isNull, reason: 'لا يُنشأ صف من tombstone لصف غير موجود');
   });
 
-  test(
-    '#1c مسح تقارب الحذفيات يعمل مرة واحدة ويُضبط علمه في prefs',
-    () async {
-      // صف حي محلي — الحذفية التاريخية له ستصل عبر المسح.
-      await db
-          .into(db.rooms)
-          .insert(
-            RoomsCompanion.insert(
-              roomNumber: 'RN-SWEEP',
-              type: 'double',
-              price: 100.0,
-              status: 'available',
-              localUuid: 'rm-sweep-1',
-              serverId: const Value(42),
-              createdAt: 1700000100,
-              updatedAt: 1700000100,
-              lastModified: 1700000100,
-            ),
-          );
+  test('#1c مسح تقارب الحذفيات يعمل مرة واحدة ويُضبط علمه في prefs', () async {
+    // صف حي محلي — الحذفية التاريخية له ستصل عبر المسح.
+    await db
+        .into(db.rooms)
+        .insert(
+          RoomsCompanion.insert(
+            roomNumber: 'RN-SWEEP',
+            type: 'double',
+            price: 100.0,
+            status: 'available',
+            localUuid: 'rm-sweep-1',
+            serverId: const Value(42),
+            createdAt: 1700000100,
+            updatedAt: 1700000100,
+            lastModified: 1700000100,
+          ),
+        );
 
-      final client = _ReviewFakeClient(
-        pullHandler: (request) => {
-          'changes': [_roomTombstone('rm-sweep-1', serverId: 42)],
-          'cursor': '1700000200',
-          'has_more': false,
-          'errors': <dynamic>[],
-        },
-      );
-      final manager = await makeManager(client);
-      // جهاز قائم (أتم full sync سابقاً) — بوابة المسح تسمح له فقط؛
-      // التثبيت الجديد يجلب الحذفيات ضمن سحبه الكامل بلا طلب إضافي.
-      manager.configureForTesting(
-        database: db,
-        httpClient: client,
-        token: 'test-token',
-        deviceId: 'review-fixes-device',
-        fullSyncCompleted: true,
-      );
+    final client = _ReviewFakeClient(
+      pullHandler: (request) => {
+        'changes': [_roomTombstone('rm-sweep-1', serverId: 42)],
+        'cursor': '1700000200',
+        'has_more': false,
+        'errors': <dynamic>[],
+      },
+    );
+    final manager = await makeManager(client);
+    // جهاز قائم (أتم full sync سابقاً) — بوابة المسح تسمح له فقط؛
+    // التثبيت الجديد يجلب الحذفيات ضمن سحبه الكامل بلا طلب إضافي.
+    manager.configureForTesting(
+      database: db,
+      httpClient: client,
+      token: 'test-token',
+      deviceId: 'review-fixes-device',
+      fullSyncCompleted: true,
+    );
 
-      await manager.sync();
+    await manager.sync();
 
-      expect(await _roomSoftDeleted('rm-sweep-1'), isTrue);
-      expect(client.tombstonePullCalls, 1);
-      expect(await pref('cf_tombstone_sweep_v1_done'), isTrue);
+    expect(await roomSoftDeleted('rm-sweep-1'), isTrue);
+    expect(client.tombstonePullCalls, 1);
+    expect(await pref('cf_tombstone_sweep_v1_done'), isTrue);
 
-      // دورة ثانية: لا مسح مجدداً (العلم مضبوط) — الحذفية نفسها قد
-      // تعود عبر السحب العادي فتُطبَّق idempotent بلا ضرر.
-      await manager.sync();
-      expect(client.tombstonePullCalls, 1);
-    },
-  );
+    // دورة ثانية: لا مسح مجدداً (العلم مضبوط) — الحذفية نفسها قد
+    // تعود عبر السحب العادي فتُطبَّق idempotent بلا ضرر.
+    await manager.sync();
+    expect(client.tombstonePullCalls, 1);
+  });
 
   // ─── #2+#16: الحجر الصحي للصفوف اليتيمة ─────────────────────
 
@@ -509,11 +506,7 @@ void main() {
       final client = _ReviewFakeClient(
         pushHandler: (request) => {
           'results': [
-            {
-              'idempotencyKey': keyA,
-              'success': true,
-              'status': 'ok',
-            },
+            {'idempotencyKey': keyA, 'success': true, 'status': 'ok'},
           ],
         },
       );
@@ -628,11 +621,7 @@ void main() {
       final pushOnlyClient = _ReviewFakeClient(
         pushHandler: (request) => {
           'results': [
-            {
-              'idempotencyKey': pushOnlyKey,
-              'success': true,
-              'status': 'ok',
-            },
+            {'idempotencyKey': pushOnlyKey, 'success': true, 'status': 'ok'},
           ],
         },
       );

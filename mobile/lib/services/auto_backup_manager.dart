@@ -110,7 +110,8 @@ class AutoBackupManager {
         _currentMode == BackupMode.both) {
       _currentMode = BackupMode.deltaSync;
       dlog(
-        () => '🧠 Low-RAM policy: full automatic backups are disabled for this session',
+        () =>
+            '🧠 Low-RAM policy: full automatic backups are disabled for this session',
       );
     }
   }

@@ -495,9 +495,8 @@ void main() {
       final selectedEmployeeId = await insertEmployee(db);
       final otherLocalEmployeeId = await insertEmployee(db);
       final selectedEmployee =
-          await (db.select(
-                db.employees,
-              )..where((employee) => employee.id.equals(selectedEmployeeId)))
+          await (db.select(db.employees)
+                ..where((employee) => employee.id.equals(selectedEmployeeId)))
               .getSingle();
       await insertLegacyOrphanWithdrawal(
         db,

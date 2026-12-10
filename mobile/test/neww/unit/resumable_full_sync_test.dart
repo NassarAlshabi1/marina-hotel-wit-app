@@ -260,9 +260,7 @@ void main() {
         // المؤشر النهائي من max($updatedAt) — وليس من أول 1000 (الخلل القديم).
         expect(
           await checkpoints.getLastPullTs('booking_nights'),
-          UnifiedPullEngine.updatedAtSecOf(
-            _doc('x', {}),
-          ),
+          UnifiedPullEngine.updatedAtSecOf(_doc('x', {})),
         );
         expect(await checkpoints.isFullSyncComplete('booking_nights'), isTrue);
         // تقدم الاستئناف مُمسح بعد الاكتمال.

@@ -5,10 +5,9 @@ import 'package:appwrite/models.dart' as models;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/appwrite_csv_export_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_xlsx_export_service.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-CloudflareDocument _doc(String id, {Map<String, dynamic> data = const {}}) {
-  return CloudflareDocument(
+models.Document _doc(String id, {Map<String, dynamic> data = const {}}) {
+  return models.Document(
     $id: id,
     $sequence: 1,
     $collectionId: 'test_collection',

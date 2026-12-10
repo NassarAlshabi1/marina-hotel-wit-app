@@ -1128,4 +1128,3 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     );
   }
 }
-

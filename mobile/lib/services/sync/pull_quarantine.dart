@@ -270,10 +270,7 @@ class PullQuarantine {
     final fresh = <PullRecord>[];
     var ledgerTouched = false;
     for (final item in items) {
-      final id = identity(
-        item.entity,
-        item.record['local_uuid']?.toString(),
-      );
+      final id = identity(item.entity, item.record['local_uuid']?.toString());
       // ✅ (2026-09-09) إشعار الحجر فقط للهويات المعزولة حديثاً —
       // السجل المعزول سابقاً يعاد عزله صامتاً بلا إزعاج.
       if (!_quarantinedRecords.containsKey(id)) {
@@ -300,10 +297,7 @@ class PullQuarantine {
   Set<String> stageWaiting(List<PullRecord> items) {
     final newEntries = <String>{};
     for (final item in items) {
-      final id = identity(
-        item.entity,
-        item.record['local_uuid']?.toString(),
-      );
+      final id = identity(item.entity, item.record['local_uuid']?.toString());
       if (!_blockedPending.containsKey(id)) {
         newEntries.add(id);
       }
@@ -344,11 +338,7 @@ class PullQuarantine {
   int evictQuarantineOverflow() {
     if (_quarantinedRecords.length <= _quarantineCap) return 0;
     final ordered = _quarantinedRecords.entries.toList()
-      ..sort(
-        (a, b) => firstSeen(
-          a.value,
-        ).compareTo(firstSeen(b.value)),
-      );
+      ..sort((a, b) => firstSeen(a.value).compareTo(firstSeen(b.value)));
     final victims = ordered
         .take(_quarantinedRecords.length - _quarantineCap)
         .toList();

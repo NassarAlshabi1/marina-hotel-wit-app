@@ -109,11 +109,7 @@ class _FakeWorkerClient extends http.BaseClient {
     if (request.method == 'POST' && path.endsWith('/api/auth/login')) {
       return _json({
         'token': 'fake-token',
-        'user': {
-          'id': 'u1',
-          'username': 'sync_service',
-          'role': 'admin',
-        },
+        'user': {'id': 'u1', 'username': 'sync_service', 'role': 'admin'},
       });
     }
     if (request.method == 'POST' && path.endsWith('/api/sync/push')) {
@@ -349,10 +345,7 @@ void main() {
       // كتحذير «سجل انتظار» (وليس فشل دورة) من المصدر نفسه sync:pull-apply.
       expect(result.status, SyncStatus.success);
       expect(
-        _hasEntry(
-          category: ErrorCategory.sync,
-          source: 'sync:pull-apply',
-        ),
+        _hasEntry(category: ErrorCategory.sync, source: 'sync:pull-apply'),
         isTrue,
         reason: 'السجلات اليتيمة يجب أن تُسجل في مركز الأخطاء',
       );

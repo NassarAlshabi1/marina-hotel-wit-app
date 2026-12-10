@@ -314,10 +314,7 @@ class HotelDayKeyFixService {
           .getSingle();
       final c = row.data['c'];
       final m = row.data['m'];
-      fp[t] = [
-        if (c is num) c.toInt() else 0,
-        if (m is num) m.toInt() else 0,
-      ];
+      fp[t] = [if (c is num) c.toInt() else 0, if (m is num) m.toInt() else 0];
     }
     return fp;
   }
@@ -355,9 +352,7 @@ class HotelDayKeyFixService {
   Future<Set<String>> _loadDirtyTables() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return Set<String>.of(
-        prefs.getStringList(_dirtyPrefsKey) ?? const [],
-      );
+      return Set<String>.of(prefs.getStringList(_dirtyPrefsKey) ?? const []);
     } catch (_) {
       return {};
     }

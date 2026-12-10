@@ -148,7 +148,6 @@ class Env {
   /// هل تم تكوين PostHog؟
   static bool get isPosthogConfigured => posthogApiKey.isNotEmpty;
 
-
   // ═══════════════════════════════════════════════════════════════
   //  Cloudflare Worker API (طبقة Cloudflare — من
   //  feat/cloudflare-payments-performance-merge)
@@ -182,6 +181,4 @@ class Env {
 
   /// هل تم تكوين Cloudflare؟
   static bool get isCloudflareConfigured => cloudflareWorkerUrl.isNotEmpty;
-
-
 }

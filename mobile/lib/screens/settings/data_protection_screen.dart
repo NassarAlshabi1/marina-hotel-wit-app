@@ -455,8 +455,9 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
       if (!mounted) {
         return;
       }
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('تمت المزامنة اليدوية')));
     } catch (e) {
       if (!mounted) {
         return;

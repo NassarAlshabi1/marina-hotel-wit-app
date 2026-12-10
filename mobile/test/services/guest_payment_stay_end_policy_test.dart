@@ -22,12 +22,9 @@ void main() {
     PaymentSessionContext.start(userId: 1, userName: 'اختبار');
     bookings = BookingsRepository(db);
     calculator = GuestPaymentCalculationService(db);
-    await RoomsRepository(db).create(
-      roomNumber: '101',
-      type: 'عادية',
-      price: 100,
-      status: 'شاغرة',
-    );
+    await RoomsRepository(
+      db,
+    ).create(roomNumber: '101', type: 'عادية', price: 100, status: 'شاغرة');
   });
 
   tearDown(() async {

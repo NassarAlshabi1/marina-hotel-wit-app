@@ -201,10 +201,7 @@ void main() {
           ),
           isFalse,
         );
-        expect(
-          CrashlyticsService.isTransientNetworkError(null),
-          isFalse,
-        );
+        expect(CrashlyticsService.isTransientNetworkError(null), isFalse);
       });
     });
   });

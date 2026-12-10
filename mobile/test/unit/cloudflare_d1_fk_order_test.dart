@@ -33,17 +33,16 @@ import 'package:marina_hotel_mobile/services/local_db.dart';
 CloudflareD1SourceTable fakeTable(
   String name,
   List<String> references,
-) =>
-    CloudflareD1SourceTable(
-      name: name,
-      rowCount: 0,
-      createSqlList: [
-        'CREATE TABLE "$name" ("id" INTEGER NOT NULL PRIMARY KEY, '
-            '"parent_id" INTEGER'
-            '${references.isEmpty ? '' : ' REFERENCES ${references.first} (id)'})',
-      ],
-      readChunk: (limit, offset) async => const [],
-    );
+) => CloudflareD1SourceTable(
+  name: name,
+  rowCount: 0,
+  createSqlList: [
+    'CREATE TABLE "$name" ("id" INTEGER NOT NULL PRIMARY KEY, '
+        '"parent_id" INTEGER'
+        '${references.isEmpty ? '' : ' REFERENCES ${references.first} (id)'})',
+  ],
+  readChunk: (limit, offset) async => const [],
+);
 
 /// DDL لجدول واحد من sqlite_master (الجدول فقط، بلا الفهارس).
 Future<List<String>> tableDdlOf(AppDatabase db, String table) async {
@@ -55,9 +54,11 @@ Future<List<String>> tableDdlOf(AppDatabase db, String table) async {
       .get();
   final all = rows.map((row) => row.data['sql'] as String).toList();
   return all
-      .where((s) =>
-          s.toUpperCase().startsWith('CREATE TABLE') &&
-          s.contains('"$table"'))
+      .where(
+        (s) =>
+            s.toUpperCase().startsWith('CREATE TABLE') &&
+            s.contains('"$table"'),
+      )
       .toList();
 }
 
@@ -76,64 +77,65 @@ CloudflareD1SourceTable sourceOf(
   int rowCount,
   List<String> ddl,
   AppDatabase db,
-) =>
-    CloudflareD1SourceTable(
-      name: table,
-      rowCount: rowCount,
-      createSqlList: ddl,
-      readChunk: (limit, offset) async =>
-          (await readRows(db, table)).skip(offset).take(limit).toList(),
-    );
+) => CloudflareD1SourceTable(
+  name: table,
+  rowCount: rowCount,
+  createSqlList: ddl,
+  readChunk: (limit, offset) async =>
+      (await readRows(db, table)).skip(offset).take(limit).toList(),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('orderForForeignKeyConstraints (الأب قبل الابن)', () {
-    test('rooms قبل bookings قبل booking_price_adjustments رغم الترتيب الأبجدي',
-        () {
-      // نفس ترتيب الشاشة: ORDER BY name.
-      final input = [
-        fakeTable('booking_nights', const ['bookings']),
-        fakeTable('booking_notes', const ['bookings']),
-        fakeTable('booking_price_adjustments', const ['bookings']),
-        fakeTable('bookings', const ['rooms']),
-        fakeTable('expenses', const []),
-        fakeTable('rooms', const []),
-      ];
-      final order = CloudflareD1Service.orderForForeignKeyConstraints(input)
-          .map((t) => t.name)
-          .toList();
+    test(
+      'rooms قبل bookings قبل booking_price_adjustments رغم الترتيب الأبجدي',
+      () {
+        // نفس ترتيب الشاشة: ORDER BY name.
+        final input = [
+          fakeTable('booking_nights', const ['bookings']),
+          fakeTable('booking_notes', const ['bookings']),
+          fakeTable('booking_price_adjustments', const ['bookings']),
+          fakeTable('bookings', const ['rooms']),
+          fakeTable('expenses', const []),
+          fakeTable('rooms', const []),
+        ];
+        final order = CloudflareD1Service.orderForForeignKeyConstraints(
+          input,
+        ).map((t) => t.name).toList();
 
-      expect(
-        order.toSet(),
-        equals(input.map((t) => t.name).toSet()),
-        reason: 'لا يجوز فقدان أي جدول أثناء الترتيب',
-      );
-      final indexOf = order.indexOf;
-      expect(
-        indexOf('rooms'),
-        lessThan(indexOf('bookings')),
-        reason: 'bookings يشير إلى rooms — الأب أولاً',
-      );
-      expect(
-        indexOf('bookings'),
-        lessThan(indexOf('booking_price_adjustments')),
-        reason: 'الجدول الذي أبلغ المستخدم عن فقدانه يأتي بعد bookings',
-      );
-      expect(indexOf('bookings'), lessThan(indexOf('booking_nights')));
-      expect(indexOf('bookings'), lessThan(indexOf('booking_notes')));
-      // المستقلان الجاهزان معاً يبقيان أبجدياً: expenses قبل rooms.
-      expect(indexOf('expenses'), lessThan(indexOf('rooms')));
-    });
+        expect(
+          order.toSet(),
+          equals(input.map((t) => t.name).toSet()),
+          reason: 'لا يجوز فقدان أي جدول أثناء الترتيب',
+        );
+        final indexOf = order.indexOf;
+        expect(
+          indexOf('rooms'),
+          lessThan(indexOf('bookings')),
+          reason: 'bookings يشير إلى rooms — الأب أولاً',
+        );
+        expect(
+          indexOf('bookings'),
+          lessThan(indexOf('booking_price_adjustments')),
+          reason: 'الجدول الذي أبلغ المستخدم عن فقدانه يأتي بعد bookings',
+        );
+        expect(indexOf('bookings'), lessThan(indexOf('booking_nights')));
+        expect(indexOf('bookings'), lessThan(indexOf('booking_notes')));
+        // المستقلان الجاهزان معاً يبقيان أبجدياً: expenses قبل rooms.
+        expect(indexOf('expenses'), lessThan(indexOf('rooms')));
+      },
+    );
 
     test('الآباء خارج المجموعة لا يؤثرون على الترتيب', () {
       final input = [
         fakeTable('payments', const ['bookings', 'cash_transactions']),
         fakeTable('expenses', const []),
       ];
-      final order = CloudflareD1Service.orderForForeignKeyConstraints(input)
-          .map((t) => t.name)
-          .toList();
+      final order = CloudflareD1Service.orderForForeignKeyConstraints(
+        input,
+      ).map((t) => t.name).toList();
       // bookings وcash_transactions غير مرفوعين — يبقى الترتيب الأبجدي.
       expect(order, ['expenses', 'payments']);
     });
@@ -144,9 +146,9 @@ void main() {
         fakeTable('b', const ['a']),
         fakeTable('c', const []),
       ];
-      final order = CloudflareD1Service.orderForForeignKeyConstraints(input)
-          .map((t) => t.name)
-          .toList();
+      final order = CloudflareD1Service.orderForForeignKeyConstraints(
+        input,
+      ).map((t) => t.name).toList();
       expect(order.toSet(), {'a', 'b', 'c'});
       expect(order.first, 'c', reason: 'c مستقلة فتصدُر');
     });
@@ -155,8 +157,11 @@ void main() {
       final one = [fakeTable('only', const [])];
       final result = CloudflareD1Service.orderForForeignKeyConstraints(one);
       expect(result.length, 1);
-      expect(identical(result.single, one.single), isTrue,
-          reason: 'العنصر نفسه يُحفظ بلا إعادة بناء');
+      expect(
+        identical(result.single, one.single),
+        isTrue,
+        reason: 'العنصر نفسه يُحفظ بلا إعادة بناء',
+      );
       expect(
         CloudflareD1Service.orderForForeignKeyConstraints(const []),
         isEmpty,
@@ -182,7 +187,9 @@ void main() {
       required String adjustUuid,
       double amount = 150.0,
     }) async {
-      await db.into(db.rooms).insert(
+      await db
+          .into(db.rooms)
+          .insert(
             RoomsCompanion.insert(
               localUuid: roomUuid,
               createdAt: 0,
@@ -194,7 +201,9 @@ void main() {
               status: 'occupied',
             ),
           );
-      await db.into(db.bookings).insert(
+      await db
+          .into(db.bookings)
+          .insert(
             BookingsCompanion.insert(
               localUuid: bookingUuid,
               createdAt: 0,
@@ -208,7 +217,9 @@ void main() {
               status: 'occupied',
             ),
           );
-      await db.into(db.bookingPriceAdjustments).insert(
+      await db
+          .into(db.bookingPriceAdjustments)
+          .insert(
             BookingPriceAdjustmentsCompanion.insert(
               localUuid: adjustUuid,
               createdAt: 0,
@@ -271,8 +282,11 @@ void main() {
 
         final result = await service.uploadData(tables: sources);
 
-        expect(result.ok, isTrue,
-            reason: 'الأخطاء: ${result.errors.join('؛ ')}');
+        expect(
+          result.ok,
+          isTrue,
+          reason: 'الأخطاء: ${result.errors.join('؛ ')}',
+        );
         expect(result.tablesDone, 3);
 
         // 1) كل دفعة بيانات تبدأ بالبراغما المسموح بها في D1.
@@ -280,28 +294,38 @@ void main() {
           expect(
             batch.startsWith('PRAGMA defer_foreign_keys = on;\n'),
             isTrue,
-            reason: 'كل دفعة بيانات يجب أن تبدأ بتأجيل المفاتيح الأجنبية: '
+            reason:
+                'كل دفعة بيانات يجب أن تبدأ بتأجيل المفاتيح الأجنبية: '
                 '${batch.substring(0, 60)}…',
           );
         }
 
         // 2) ترتيب الجداول عبر النداءات: rooms قبل bookings قبل التعديلات.
-        int firstIndexOf(String table) => dataRequests
-            .indexWhere((sql) => sql.contains('INSERT INTO "$table"'));
+        int firstIndexOf(String table) => dataRequests.indexWhere(
+          (sql) => sql.contains('INSERT INTO "$table"'),
+        );
         final roomsIdx = firstIndexOf('rooms');
         final bookingsIdx = firstIndexOf('bookings');
         final adjustIdx = firstIndexOf('booking_price_adjustments');
         expect(roomsIdx, greaterThanOrEqualTo(0));
-        expect(bookingsIdx, greaterThan(roomsIdx),
-            reason: 'bookings (الابن) بعد rooms (الأب)');
-        expect(adjustIdx, greaterThan(bookingsIdx),
-            reason: 'booking_price_adjustments بعد bookings');
+        expect(
+          bookingsIdx,
+          greaterThan(roomsIdx),
+          reason: 'bookings (الابن) بعد rooms (الأب)',
+        );
+        expect(
+          adjustIdx,
+          greaterThan(bookingsIdx),
+          reason: 'booking_price_adjustments بعد bookings',
+        );
 
         // 3) كامل أعمدة الجدول تصل — بما فيها أعمدة migration 53.
         final adjustInsert = dataRequests
             .expand((sql) => sql.split(';\n'))
-            .firstWhere((sql) =>
-                sql.startsWith('INSERT INTO "booking_price_adjustments"'));
+            .firstWhere(
+              (sql) =>
+                  sql.startsWith('INSERT INTO "booking_price_adjustments"'),
+            );
         for (final column in [
           'local_uuid',
           'booking_local_uuid',
@@ -327,8 +351,11 @@ void main() {
           'vector_clock',
           'device_id',
         ]) {
-          expect(adjustInsert, contains('"$column"'),
-              reason: 'عمود booking_price_adjustments غائب عن الرفع: $column');
+          expect(
+            adjustInsert,
+            contains('"$column"'),
+            reason: 'عمود booking_price_adjustments غائب عن الرفع: $column',
+          );
         }
         // id المحلي autoincrement يُسكَت (local_uuid فريد يحمل الهوية).
         expect(adjustInsert, isNot(contains('"id"')));
@@ -339,100 +366,103 @@ void main() {
       },
     );
 
-    test(
-      'إعادة تشغيل الدفعات الملتقطة على قاعدة حقيقية بمفاتيح أجنبية مفعّلة '
-      'ينجح بالترتيب الجديد — والترتيب الأبجدي القديم يفشل فعلاً',
-      () async {
-        await seedRoomBookingAdjustment(
-          roomUuid: 'room-uuid-202',
-          roomNumber: '202',
-          bookingUuid: 'booking-uuid-2',
-          adjustUuid: 'adjust-uuid-2',
-          amount: 75.5,
-        );
+    test('إعادة تشغيل الدفعات الملتقطة على قاعدة حقيقية بمفاتيح أجنبية مفعّلة '
+        'ينجح بالترتيب الجديد — والترتيب الأبجدي القديم يفشل فعلاً', () async {
+      await seedRoomBookingAdjustment(
+        roomUuid: 'room-uuid-202',
+        roomNumber: '202',
+        bookingUuid: 'booking-uuid-2',
+        adjustUuid: 'adjust-uuid-2',
+        amount: 75.5,
+      );
 
-        final adjustDdl = await tableDdlOf(db, 'booking_price_adjustments');
-        final bookingsDdl = await tableDdlOf(db, 'bookings');
-        final roomsDdl = await tableDdlOf(db, 'rooms');
+      final adjustDdl = await tableDdlOf(db, 'booking_price_adjustments');
+      final bookingsDdl = await tableDdlOf(db, 'bookings');
+      final roomsDdl = await tableDdlOf(db, 'rooms');
 
-        final dataBatches = <List<String>>[];
-        final client = MockClient((request) async {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          final sql = body['sql'] as String;
-          if (sql.contains('INSERT INTO') && !sql.contains('app_backup_meta')) {
-            dataBatches.add(sql.split(';\n').toList());
+      final dataBatches = <List<String>>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final sql = body['sql'] as String;
+        if (sql.contains('INSERT INTO') && !sql.contains('app_backup_meta')) {
+          dataBatches.add(sql.split(';\n').toList());
+        }
+        return http.Response('{"success":true,"result":[]}', 200);
+      });
+      final service = CloudflareD1Service(
+        const CloudflareD1Config(
+          accountId: 'a',
+          databaseId: 'b',
+          apiToken: 't',
+        ),
+        client: client,
+      );
+      final result = await service.uploadData(
+        tables: [
+          sourceOf('booking_price_adjustments', 1, adjustDdl, db),
+          sourceOf('bookings', 1, bookingsDdl, db),
+          sourceOf('rooms', 1, roomsDdl, db),
+        ],
+      );
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+
+      // قاعدة ثانية بمخطط كامل ومفاتيح أجنبية مفعّلة (سلوك D1).
+      final replay = AppDatabase.forTesting(NativeDatabase.memory());
+      try {
+        // تشغيل أول استعلام يُكمل beforeOpen (تفعيل foreign_keys).
+        await replay.customSelect('SELECT 1').get();
+        for (final batch in dataBatches) {
+          for (final statement in batch) {
+            await replay.customStatement(statement);
           }
-          return http.Response('{"success":true,"result":[]}', 200);
-        });
-        final service = CloudflareD1Service(
-          const CloudflareD1Config(
-            accountId: 'a',
-            databaseId: 'b',
-            apiToken: 't',
-          ),
-          client: client,
+        }
+        final count = await replay
+            .customSelect('SELECT COUNT(*) AS n FROM booking_price_adjustments')
+            .get();
+        expect(
+          count.first.data['n'] as int,
+          1,
+          reason: 'صف تعديل السعر يجب أن يصل عبر ترتيب الأب قبل الابن',
         );
-        final result = await service.uploadData(
-          tables: [
-            sourceOf('booking_price_adjustments', 1, adjustDdl, db),
-            sourceOf('bookings', 1, bookingsDdl, db),
-            sourceOf('rooms', 1, roomsDdl, db),
-          ],
-        );
-        expect(result.ok, isTrue, reason: result.errors.join('؛ '));
 
-        // قاعدة ثانية بمخطط كامل ومفاتيح أجنبية مفعّلة (سلوك D1).
-        final replay = AppDatabase.forTesting(NativeDatabase.memory());
+        // عكس التجربة على قاعدة ثالثة: الترتيب الأبجدي القديم يجب أن يفشل
+        // بمفتاح أجنبي — دليل أن الترتيب الجديد هو ما ينجح لا المصادفة.
+        final oldOrder = AppDatabase.forTesting(NativeDatabase.memory());
         try {
-          // تشغيل أول استعلام يُكمل beforeOpen (تفعيل foreign_keys).
-          await replay.customSelect('SELECT 1').get();
-          for (final batch in dataBatches) {
-            for (final statement in batch) {
-              await replay.customStatement(statement);
-            }
-          }
-          final count = await replay
-              .customSelect(
-                  'SELECT COUNT(*) AS n FROM booking_price_adjustments')
-              .get();
-          expect(count.first.data['n'] as int, 1,
-              reason: 'صف تعديل السعر يجب أن يصل عبر ترتيب الأب قبل الابن');
-
-          // عكس التجربة على قاعدة ثالثة: الترتيب الأبجدي القديم يجب أن يفشل
-          // بمفتاح أجنبي — دليل أن الترتيب الجديد هو ما ينجح لا المصادفة.
-          final oldOrder = AppDatabase.forTesting(NativeDatabase.memory());
-          try {
-            await oldOrder.customSelect('SELECT 1').get();
-            var fkFailed = false;
-            for (final table in [
-              'booking_price_adjustments',
-              'bookings',
-              'rooms',
-            ]) {
-              for (final row in await readRows(db, table)) {
-                final cols = row.keys.map((c) => '"$c"').join(',');
-                final values = row.values.map(_sqlLiteralOf).join(',');
-                try {
-                  await oldOrder.customStatement(
-                    'INSERT INTO "$table" ($cols) VALUES ($values)',
-                  );
-                } catch (_) {
-                  fkFailed = true;
-                }
+          await oldOrder.customSelect('SELECT 1').get();
+          var fkFailed = false;
+          for (final table in [
+            'booking_price_adjustments',
+            'bookings',
+            'rooms',
+          ]) {
+            for (final row in await readRows(db, table)) {
+              final cols = row.keys.map((c) => '"$c"').join(',');
+              final values = row.values.map(_sqlLiteralOf).join(',');
+              try {
+                await oldOrder.customStatement(
+                  'INSERT INTO "$table" ($cols) VALUES ($values)',
+                );
+              } catch (_) {
+                fkFailed = true;
               }
             }
-            expect(fkFailed, isTrue,
-                reason: 'الترتيب الأبجدي القديم يجب أن يفشل بمفتاح أجنبي '
-                    '(booking_price_adjustments قبل bookings وbookings قبل '
-                    'rooms)');
-          } finally {
-            await oldOrder.close();
           }
+          expect(
+            fkFailed,
+            isTrue,
+            reason:
+                'الترتيب الأبجدي القديم يجب أن يفشل بمفتاح أجنبي '
+                '(booking_price_adjustments قبل bookings وbookings قبل '
+                'rooms)',
+          );
         } finally {
-          await replay.close();
+          await oldOrder.close();
         }
-      },
-    );
+      } finally {
+        await replay.close();
+      }
+    });
   });
 }
 

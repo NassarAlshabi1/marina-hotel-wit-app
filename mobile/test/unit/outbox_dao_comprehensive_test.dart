@@ -1152,45 +1152,44 @@ void main() {
       },
     );
 
-    test(
-      'removePulledEntities لا يحذف pending ويُنظّف المكتمل فقط',
-      () async {
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'pulled-pending-room',
-          payload: {},
-          clientTs: 100,
-          source: 'local',
-        );
-        final completedId = await outboxDao.merge(
-          entity: 'rooms',
-          op: 'create',
-          localUuid: 'pulled-completed-room',
-          payload: {},
-          clientTs: 101,
-          source: 'local',
-        );
-        await outboxDao.markCompleted([completedId]);
+    test('removePulledEntities لا يحذف pending ويُنظّف المكتمل فقط', () async {
+      await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'pulled-pending-room',
+        payload: {},
+        clientTs: 100,
+        source: 'local',
+      );
+      final completedId = await outboxDao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'pulled-completed-room',
+        payload: {},
+        clientTs: 101,
+        source: 'local',
+      );
+      await outboxDao.markCompleted([completedId]);
 
-        final removed = await outboxDao.removePulledEntities([
-          'pulled-pending-room',
-          'pulled-completed-room',
-        ], entity: 'rooms');
+      final removed = await outboxDao.removePulledEntities([
+        'pulled-pending-room',
+        'pulled-completed-room',
+      ], entity: 'rooms');
 
-        expect(removed, 1);
-        final pending = await (db.select(db.outbox)
-              ..where((t) => t.localUuid.equals('pulled-pending-room')))
-            .getSingleOrNull();
-        expect(pending, isNotNull);
-        expect(pending!.processingStatus, 'pending');
-        final completed = await (db.select(db.outbox)
-              ..where((t) => t.localUuid.equals('pulled-completed-room')))
-            .getSingleOrNull();
-        expect(completed, isNull);
-        expect(await outboxDao.count(), 1);
-      },
-    );
+      expect(removed, 1);
+      final pending =
+          await (db.select(db.outbox)
+                ..where((t) => t.localUuid.equals('pulled-pending-room')))
+              .getSingleOrNull();
+      expect(pending, isNotNull);
+      expect(pending!.processingStatus, 'pending');
+      final completed =
+          await (db.select(db.outbox)
+                ..where((t) => t.localUuid.equals('pulled-completed-room')))
+              .getSingleOrNull();
+      expect(completed, isNull);
+      expect(await outboxDao.count(), 1);
+    });
 
     test(
       'cleanupStuckEntries يُعيد السجلات العالقة في processing إلى pending',

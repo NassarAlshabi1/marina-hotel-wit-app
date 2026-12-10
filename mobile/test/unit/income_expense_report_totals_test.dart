@@ -29,7 +29,9 @@ Future<void> _insertPayment(
   required String hotelDayKey,
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.payments).insert(
+  await db
+      .into(db.payments)
+      .insert(
         PaymentsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -52,7 +54,9 @@ Future<void> _insertExpense(
   required String hotelDayKey,
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.expenses).insert(
+  await db
+      .into(db.expenses)
+      .insert(
         ExpensesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -68,8 +72,9 @@ Future<void> _insertExpense(
 }
 
 void main() {
-  testWidgets('تقرير الدخل والمصروفات يستبعد الخصوم وتسديد السلفة من النقدي',
-      (tester) async {
+  testWidgets('تقرير الدخل والمصروفات يستبعد الخصوم وتسديد السلفة من النقدي', (
+    tester,
+  ) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 

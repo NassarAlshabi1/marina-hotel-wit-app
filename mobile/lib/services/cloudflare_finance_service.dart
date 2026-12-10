@@ -46,9 +46,7 @@ class FinanceSnapshotMeta {
       financingNeed: (m['financing_need'] as num?)?.toDouble() ?? 0,
       approvedBy: m['approved_by'] as String? ?? '',
       approvedAt:
-          DateTime.tryParse(
-            m['approved_at']?.toString() ?? '',
-          ) ??
+          DateTime.tryParse(m['approved_at']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(
             (m['approved_at'] as num?)?.toInt() ?? 0,
           ),
@@ -259,10 +257,7 @@ class CloudflareFinanceService {
     final resp = await _client
         .post(
           _uri('/api/finance/snapshots'),
-          headers: {
-            ..._headers,
-            'Content-Type': 'application/json',
-          },
+          headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode({
             if (label != null) 'label': label,
             'scenario': scenarioKey,

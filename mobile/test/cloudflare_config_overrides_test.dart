@@ -51,9 +51,7 @@ void main() {
         );
 
         // المستخدم عدّل الاسم فقط وترك حقل كلمة المرور فارغاً
-        await CloudflareConfig.setCredentialOverrides(
-          username: 'user_b',
-        );
+        await CloudflareConfig.setCredentialOverrides(username: 'user_b');
 
         expect(CloudflareConfig.username, 'user_b');
         expect(CloudflareConfig.password, 'pass_a');
@@ -66,9 +64,7 @@ void main() {
         password: 'pass_a',
       );
 
-      await CloudflareConfig.setCredentialOverrides(
-        username: '   ',
-      );
+      await CloudflareConfig.setCredentialOverrides(username: '   ');
 
       expect(
         CloudflareConfig.hasCredentialOverrides,

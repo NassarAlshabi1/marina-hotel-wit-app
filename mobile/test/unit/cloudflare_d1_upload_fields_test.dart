@@ -279,7 +279,6 @@ void main() {
             },
           ),
         ],
-        overwrite: true,
       );
 
       expect(result.ok, isTrue, reason: result.errors.join('؛ '));

@@ -98,9 +98,7 @@ Map<String, Map<String, _Col>> _loadSchema() {
       continue;
     }
     if (line.isEmpty || line.startsWith('--')) continue;
-    final m = RegExp(r'^"?(\w+)"?\s+(TEXT|INTEGER|REAL|BLOB)').firstMatch(
-      line,
-    );
+    final m = RegExp(r'^"?(\w+)"?\s+(TEXT|INTEGER|REAL|BLOB)').firstMatch(line);
     if (m == null) continue; // UNIQUE/FOREIGN/PRIMARY/CHECK/CONSTRAINT
     final name = m.group(1)!;
     if (const {
@@ -340,7 +338,7 @@ void main() {
 
   // ─── المنتجون الحقيقيون (نفس مسارات الإنتاج) ──────────────────
 
-  Future<Map<String, List<OutboxData>>> _produceAll() async {
+  Future<Map<String, List<OutboxData>>> produceAll() async {
     // الترتيب = الترتيب الإنتاجي: الآباء قبل الأبناء.
     final roomsDao = RoomsDao(dbA, outboxDao);
     final bookingsDao = BookingsDao(dbA, outboxDao);
@@ -463,10 +461,10 @@ void main() {
         transactionTime: d.Value(now.toIso8601String()),
       ),
     );
-    await ShiftNotesDao(dbA, outboxDao).addNote(
-      title: 'ملاحظة وردية السلسلة',
-      content: 'تفاصيل الوردية',
-    );
+    await ShiftNotesDao(
+      dbA,
+      outboxDao,
+    ).addNote(title: 'ملاحظة وردية السلسلة', content: 'تفاصيل الوردية');
 
     // نزيل + مخزون (صنف + حركة افتتاحية)
     await GuestInfosRepository(dbA).create(
@@ -627,10 +625,7 @@ void main() {
       () async {
         expect(_loadWorkerEntities().contains('blacklist'), isTrue);
         // entityToTable يحيل محلياً إلى blacklist_entries (مواءمة Android)
-        expect(
-          CloudflareConfig.tableNameFor('blacklist'),
-          'blacklist_entries',
-        );
+        expect(CloudflareConfig.tableNameFor('blacklist'), 'blacklist_entries');
         // واسم جدول D1 يبقى blacklist (عقد ENTITY_TABLES)
         expect(_d1TableFor('blacklist'), 'blacklist');
         final tables = await dbA
@@ -657,7 +652,7 @@ void main() {
   // ═════════════════════════════════════════════════════════════
   group('عقد الرفع: حقول المزامنة العامة لكل كيان', () {
     test('كل عملية دفع تحمل العقد العام وتلتزم أعمدة D1 وأنواعها', () async {
-      final byEntity = await _produceAll();
+      final byEntity = await produceAll();
       final ops = <Map<String, dynamic>>[];
       for (final entry in byEntity.entries) {
         for (final item in entry.value) {
@@ -747,360 +742,351 @@ void main() {
   //  على قاعدة ناظرة (جهاز آخر) بلا فقدان أو تغيير نوع.
   // ═════════════════════════════════════════════════════════════
   group('السلسلة الكاملة: رفع → worker → سحب عكسي على جهاز آخر', () {
-    test(
-      'كل ما أُنتج محلياً يهبط في الجهاز الآخر بقيمه وأنواعه',
-      () async {
-        final byEntity = await _produceAll();
+    test('كل ما أُنتج محلياً يهبط في الجهاز الآخر بقيمه وأنواعه', () async {
+      final byEntity = await produceAll();
 
-        // 1) بنية عمليات الدفع بالترتيب الإنتاجي + توزيع معرفات السلك
-        // (محاكاة D1 autoincrement: عدّاد لكل جدول بترتيب الوصول —
-        // نفس الحالة الثابتة الإنتاجية حيث كلا الجهازين انطلقا من
-        // bootstrap كامل فتتطابق مساحات المعرفات).
-        final ops = <(String, Map<String, dynamic>)>[];
-        final wireIdByUuid = <String, Map<String, int>>{};
-        var serverTs = 1750000000; // موزّع updated_at أحادي
-        for (final entry in byEntity.entries) {
-          for (final item in entry.value) {
-            final op = await buildPushOperation(
-              item,
-              resolveRowVectorClock: (_, __) async => null,
-            );
-            ops.add((entry.key, op));
-            final data = op['data'] as Map<String, dynamic>;
-            final ids = wireIdByUuid.putIfAbsent(entry.key, () => {});
-            ids.putIfAbsent(
-              data['local_uuid'] as String,
-              () => ids.length + 1,
-            );
-            serverTs += 1;
-          }
-        }
-
-        // 2) محاكاة createRecord في الـ worker لكل عملية
-        final records = <({String entity, Map<String, dynamic> record})>[];
-        for (final (entity, op) in ops) {
-          final data = op['data'] as Map<String, dynamic>;
-          final row = _simulateWorkerCreateRow(
-            entity: entity,
-            op: op,
-            wireId: wireIdByUuid[entity]![data['local_uuid'] as String]!,
-            serverUpdatedAt: serverTs,
-            deviceId: 'contract-device-A',
+      // 1) بنية عمليات الدفع بالترتيب الإنتاجي + توزيع معرفات السلك
+      // (محاكاة D1 autoincrement: عدّاد لكل جدول بترتيب الوصول —
+      // نفس الحالة الثابتة الإنتاجية حيث كلا الجهازين انطلقا من
+      // bootstrap كامل فتتطابق مساحات المعرفات).
+      final ops = <(String, Map<String, dynamic>)>[];
+      final wireIdByUuid = <String, Map<String, int>>{};
+      var serverTs = 1750000000; // موزّع updated_at أحادي
+      for (final entry in byEntity.entries) {
+        for (final item in entry.value) {
+          final op = await buildPushOperation(
+            item,
+            resolveRowVectorClock: (_, __) async => null,
           );
-          records.add((entity: entity, record: row));
+          ops.add((entry.key, op));
+          final data = op['data'] as Map<String, dynamic>;
+          final ids = wireIdByUuid.putIfAbsent(entry.key, () => {});
+          ids.putIfAbsent(data['local_uuid'] as String, () => ids.length + 1);
+          serverTs += 1;
+        }
+      }
+
+      // 2) محاكاة createRecord في الـ worker لكل عملية
+      final records = <({String entity, Map<String, dynamic> record})>[];
+      for (final (entity, op) in ops) {
+        final data = op['data'] as Map<String, dynamic>;
+        final row = _simulateWorkerCreateRow(
+          entity: entity,
+          op: op,
+          wireId: wireIdByUuid[entity]![data['local_uuid'] as String]!,
+          serverUpdatedAt: serverTs,
+          deviceId: 'contract-device-A',
+        );
+        records.add((entity: entity, record: row));
+      }
+
+      // 3) صفوف كيانات «سحب-فقط» بلا صانع محلي (أرض هبوط السحب):
+      // booking_nights (اشتقاقي) + salary_cycles + salary_payments.
+      final employeeWireId = wireIdByUuid['employees']!.values.first;
+      final bookingWireId = wireIdByUuid['bookings']!.values.first;
+      final bookingUuidOnWire =
+          (ops.firstWhere((o) => o.$1 == 'bookings').$2['data']
+                  as Map)['local_uuid']
+              as String;
+      final nightsRow = _simulateWorkerCreateRow(
+        entity: 'booking_nights',
+        op: {
+          'data': {
+            'local_uuid': 'wire-night-1',
+            'booking_local_id': bookingWireId,
+            'booking_uuid_cache': bookingUuidOnWire,
+            'hotel_day_key': '2026-09-14',
+            'night_start': '2026-09-14T14:00:00.000Z',
+            'night_end': '2026-09-15T12:00:00.000Z',
+            'nightly_rate': 150.0,
+            'base_rate': 150.0,
+            'adjustment': 0.0,
+            'final_rate': 150.0,
+            'sequence': 1,
+            'created_at': 1750000000,
+            'vector_clock': '{}',
+          },
+        },
+        wireId: 1,
+        serverUpdatedAt: ++serverTs,
+        deviceId: 'contract-device-A',
+      );
+      records.add((entity: 'booking_nights', record: nightsRow));
+      final cycleRow = _simulateWorkerCreateRow(
+        entity: 'salary_cycles',
+        op: {
+          'data': {
+            'local_uuid': 'wire-cycle-1',
+            'employee_id': employeeWireId,
+            'cycle_key': '2026-09',
+            'hotel_day_start': '2026-09-01',
+            'hotel_day_end': '2026-09-30',
+            'expected_amount': 3000,
+            'status': 'draft',
+            'created_at': 1750000000,
+            'vector_clock': '{}',
+          },
+        },
+        wireId: 1,
+        serverUpdatedAt: ++serverTs,
+        deviceId: 'contract-device-A',
+      );
+      records.add((entity: 'salary_cycles', record: cycleRow));
+      final salaryPaymentRow = _simulateWorkerCreateRow(
+        entity: 'salary_payments',
+        op: {
+          'data': {
+            'local_uuid': 'wire-spay-1',
+            'cycle_id': 1,
+            'amount': 1500,
+            'hotel_day_key': '2026-09-14',
+            'payment_date_iso': '2026-09-14T10:00:00.000Z',
+            'method': 'cash',
+            'created_at': 1750000000,
+            'vector_clock': '{}',
+          },
+        },
+        wireId: 1,
+        serverUpdatedAt: ++serverTs,
+        deviceId: 'contract-device-A',
+      );
+      records.add((entity: 'salary_payments', record: salaryPaymentRow));
+      // salary_carry_over_logs — كيان سحب-فقط في بيئة الاختبار
+      // (الصانع الحقيقي يعمل عند وجود دورة سابقة بترحيل)
+      final carryRow = _simulateWorkerCreateRow(
+        entity: 'salary_carry_over_logs',
+        op: {
+          'data': {
+            'local_uuid': 'wire-carry-1',
+            'employee_id': employeeWireId,
+            'amount': 250.0,
+            'reason': 'ترحيل السلسلة',
+            'carried_at': 1750000000,
+            'created_at': 1750000000,
+            'vector_clock': '{}',
+          },
+        },
+        wireId: 1,
+        serverUpdatedAt: ++serverTs,
+        deviceId: 'contract-device-A',
+      );
+      records.add((entity: 'salary_carry_over_logs', record: carryRow));
+
+      // 4) السحب العكسي عبر applyPulledRecords الحقيقي — بلا شبكة
+      final managerB = CloudflareSyncManager();
+      managerB.reset();
+      managerB.configureForTesting(
+        database: dbB,
+        httpClient: _NoNetworkClient(),
+        token: 'test-token',
+        deviceId: 'contract-device-B',
+      );
+      final report = await managerB.applyPulledRecords(records);
+
+      // 5) لا أخطاء ولا مؤجلين — كل الصفوف هبطت
+      expect(
+        report.errors,
+        isEmpty,
+        reason: 'أخطاء تطبيق سحب حقيقية:\n${report.errors.join('\n')}',
+      );
+      expect(
+        report.unresolvable,
+        isEmpty,
+        reason:
+            'صفوف بلا أب (فشل ترجمة FK عبر الأجهزة):\n'
+            '${report.unresolvable.join('\n')}',
+      );
+      expect(report.appliedCount, records.length);
+
+      // 6) مطابقة القيم عموداً عموداً بين ما دُفع وما هبط
+      final failures = <String>[];
+      final checkedEntities = <String>{};
+      for (final (entity, _) in ops) {
+        checkedEntities.add(entity);
+      }
+      for (final (entity, op) in ops) {
+        final data = (op['data'] as Map).cast<String, dynamic>();
+        final localUuid = data['local_uuid'] as String;
+        final table = CloudflareConfig.tableNameFor(entity)!;
+        final localCols = await localColumns(dbB, table);
+
+        final row = await dbB
+            .customSelect(
+              'SELECT * FROM $table WHERE local_uuid = ?',
+              variables: [d.Variable.withString(localUuid)],
+            )
+            .getSingleOrNull();
+        if (row == null) {
+          failures.add('$entity/$localUuid: لم يهبط إلى الجدول $table');
+          continue;
         }
 
-        // 3) صفوف كيانات «سحب-فقط» بلا صانع محلي (أرض هبوط السحب):
-        // booking_nights (اشتقاقي) + salary_cycles + salary_payments.
-        final employeeWireId = wireIdByUuid['employees']!.values.first;
-        final bookingWireId = wireIdByUuid['bookings']!.values.first;
-        final bookingUuidOnWire =
-            (ops.firstWhere((o) => o.$1 == 'bookings').$2['data']
-                    as Map)['local_uuid']
-                as String;
-        final nightsRow = _simulateWorkerCreateRow(
-          entity: 'booking_nights',
-          op: {
-            'data': {
-              'local_uuid': 'wire-night-1',
-              'booking_local_id': bookingWireId,
-              'booking_uuid_cache': bookingUuidOnWire,
-              'hotel_day_key': '2026-09-14',
-              'night_start': '2026-09-14T14:00:00.000Z',
-              'night_end': '2026-09-15T12:00:00.000Z',
-              'nightly_rate': 150.0,
-              'base_rate': 150.0,
-              'adjustment': 0.0,
-              'final_rate': 150.0,
-              'sequence': 1,
-              'created_at': 1750000000,
-              'vector_clock': '{}',
-            },
-          },
-          wireId: 1,
-          serverUpdatedAt: ++serverTs,
-          deviceId: 'contract-device-A',
-        );
-        records.add((entity: 'booking_nights', record: nightsRow));
-        final cycleRow = _simulateWorkerCreateRow(
-          entity: 'salary_cycles',
-          op: {
-            'data': {
-              'local_uuid': 'wire-cycle-1',
-              'employee_id': employeeWireId,
-              'cycle_key': '2026-09',
-              'hotel_day_start': '2026-09-01',
-              'hotel_day_end': '2026-09-30',
-              'expected_amount': 3000,
-              'status': 'draft',
-              'created_at': 1750000000,
-              'vector_clock': '{}',
-            },
-          },
-          wireId: 1,
-          serverUpdatedAt: ++serverTs,
-          deviceId: 'contract-device-A',
-        );
-        records.add((entity: 'salary_cycles', record: cycleRow));
-        final salaryPaymentRow = _simulateWorkerCreateRow(
-          entity: 'salary_payments',
-          op: {
-            'data': {
-              'local_uuid': 'wire-spay-1',
-              'cycle_id': 1,
-              'amount': 1500,
-              'hotel_day_key': '2026-09-14',
-              'payment_date_iso': '2026-09-14T10:00:00.000Z',
-              'method': 'cash',
-              'created_at': 1750000000,
-              'vector_clock': '{}',
-            },
-          },
-          wireId: 1,
-          serverUpdatedAt: ++serverTs,
-          deviceId: 'contract-device-A',
-        );
-        records.add((entity: 'salary_payments', record: salaryPaymentRow));
-        // salary_carry_over_logs — كيان سحب-فقط في بيئة الاختبار
-        // (الصانع الحقيقي يعمل عند وجود دورة سابقة بترحيل)
-        final carryRow = _simulateWorkerCreateRow(
-          entity: 'salary_carry_over_logs',
-          op: {
-            'data': {
-              'local_uuid': 'wire-carry-1',
-              'employee_id': employeeWireId,
-              'amount': 250.0,
-              'reason': 'ترحيل السلسلة',
-              'carried_at': 1750000000,
-              'created_at': 1750000000,
-              'vector_clock': '{}',
-            },
-          },
-          wireId: 1,
-          serverUpdatedAt: ++serverTs,
-          deviceId: 'contract-device-A',
-        );
-        records.add((entity: 'salary_carry_over_logs', record: carryRow));
+        final fkRules = _fkPointers[entity] ?? const {};
+        for (final entry0 in data.entries) {
+          final key = entry0.key;
+          final expected = entry0.value;
 
-        // 4) السحب العكسي عبر applyPulledRecords الحقيقي — بلا شبكة
-        final managerB = CloudflareSyncManager();
-        managerB.reset();
-        managerB.configureForTesting(
-          database: dbB,
-          httpClient: _NoNetworkClient(),
-          token: 'test-token',
-          deviceId: 'contract-device-B',
-        );
-        final report = await managerB.applyPulledRecords(records);
-
-        // 5) لا أخطاء ولا مؤجلين — كل الصفوف هبطت
-        expect(
-          report.errors,
-          isEmpty,
-          reason: 'أخطاء تطبيق سحب حقيقية:\n${report.errors.join('\n')}',
-        );
-        expect(
-          report.unresolvable,
-          isEmpty,
-          reason:
-              'صفوف بلا أب (فشل ترجمة FK عبر الأجهزة):\n'
-              '${report.unresolvable.join('\n')}',
-        );
-        expect(report.appliedCount, records.length);
-
-        // 6) مطابقة القيم عموداً عموداً بين ما دُفع وما هبط
-        final failures = <String>[];
-        final checkedEntities = <String>{};
-        for (final (entity, _) in ops) {
-          checkedEntities.add(entity);
-        }
-        for (final (entity, op) in ops) {
-          final data = (op['data'] as Map).cast<String, dynamic>();
-          final localUuid = data['local_uuid'] as String;
-          final table = CloudflareConfig.tableNameFor(entity)!;
-          final localCols = await localColumns(dbB, table);
-
-          final row = await dbB
-              .customSelect(
-                'SELECT * FROM $table WHERE local_uuid = ?',
-                variables: [d.Variable.withString(localUuid)],
-              )
-              .getSingleOrNull();
-          if (row == null) {
-            failures.add('$entity/$localUuid: لم يهبط إلى الجدول $table');
+          if (key == 'id') continue; // يُحذف طرفا الرفع والسحب
+          if (key == 'updated_at') {
+            // ختم الخادم يفوز دائماً (موزّع أحادي)
             continue;
           }
-
-          final fkRules = _fkPointers[entity] ?? const {};
-          for (final entry0 in data.entries) {
-            final key = entry0.key;
-            final expected = entry0.value;
-
-            if (key == 'id') continue; // يُحذف طرفا الرفع والسحب
-            if (key == 'updated_at') {
-              // ختم الخادم يفوز دائماً (موزّع أحادي)
-              continue;
+          if (key == 'origin') {
+            if (row.data[key] != 'cloud') {
+              failures.add('$entity: origin=${row.data[key]} ≠ cloud');
             }
-            if (key == 'origin') {
-              if (row.data[key] != 'cloud') {
-                failures.add('$entity: origin=${row.data[key]} ≠ cloud');
-              }
-              continue;
+            continue;
+          }
+          if (key == 'version') {
+            if (!_sameValue(row.data[key], 1)) {
+              failures.add('$entity: version=${row.data[key]} ≠ 1');
             }
-            if (key == 'version') {
-              if (!_sameValue(row.data[key], 1)) {
-                failures.add('$entity: version=${row.data[key]} ≠ 1');
-              }
-              continue;
+            continue;
+          }
+          if (key == 'device_id') {
+            if (!_sameValue(row.data[key], 'contract-device-A')) {
+              failures.add('$entity: device_id مفقود من الهبوط');
             }
-            if (key == 'device_id') {
-              if (!_sameValue(row.data[key], 'contract-device-A')) {
-                failures.add('$entity: device_id مفقود من الهبوط');
-              }
-              continue;
-            }
-            if (key == 'server_id') {
-              // ظلّ هوية الخادم: id الصف على D1 يُخزَّن محلياً
-              final wireId = wireIdByUuid[entity]![localUuid];
-              if (!_sameValue(row.data[key], wireId)) {
-                failures.add(
-                  '$entity: server_id=${row.data[key]} ≠ wire id=$wireId '
-                  '(ظلّ الهوية مكسور — الأبناء لن يترجموا مؤشراتهم)',
-                );
-              }
-              continue;
-            }
-            if (fkRules.containsKey(key)) {
-              // مؤشر FK رقمي: بعد الترجمة يجب أن يشير لأب موجود محلياً
-              final landed = row.data[key];
-              if (landed == null) {
-                final nullableOnWire = expected == null;
-                if (!nullableOnWire) {
-                  failures.add(
-                    '$entity: مؤشر $key صار NULL رغم أن السلك حمل $expected',
-                  );
-                }
-                continue;
-              }
-              final parentTable = fkRules[key]!;
-              final parent = await dbB
-                  .customSelect(
-                    'SELECT local_uuid FROM $parentTable WHERE id = ?',
-                    variables: [d.Variable(landed)],
-                  )
-                  .getSingleOrNull();
-              if (parent == null) {
-                failures.add(
-                  '$entity: مؤشر $key=$landed لا يشير لأب في $parentTable',
-                );
-              }
-              continue;
-            }
-            if (key == 'vector_clock') {
-              // ملك خادمي: عند فراغ ساعة العميل يبني الـ worker ساعة
-              // جديدة {deviceId:1} — صحة العقد أُثبتت على مستوى العملية
-              continue;
-            }
-            if (!localCols.contains(key)) {
-              // عمود خادمي بلا مرآة محلية — إسقاط موثق فقط
-              final allowed = _droppableKeys.union(
-                _serverOnlyColumns[entity] ?? const <String>{},
-              );
-              if (!allowed.contains(key)) {
-                failures.add(
-                  '$entity: العمود $key على السلك بلا مرآة محلية — '
-                  'أضفه لـ _droppableKeys/_serverOnlyColumns أو للمخططين',
-                );
-              }
-              continue;
-            }
-            if (!_sameValue(row.data[key], expected)) {
+            continue;
+          }
+          if (key == 'server_id') {
+            // ظلّ هوية الخادم: id الصف على D1 يُخزَّن محلياً
+            final wireId = wireIdByUuid[entity]![localUuid];
+            if (!_sameValue(row.data[key], wireId)) {
               failures.add(
-                '$entity.$key: هبط ${row.data[key]} '
-                '(${row.data[key].runtimeType}) ≠ دُفع $expected '
-                '(${expected?.runtimeType})',
+                '$entity: server_id=${row.data[key]} ≠ wire id=$wireId '
+                '(ظلّ الهوية مكسور — الأبناء لن يترجموا مؤشراتهم)',
               );
             }
+            continue;
+          }
+          if (fkRules.containsKey(key)) {
+            // مؤشر FK رقمي: بعد الترجمة يجب أن يشير لأب موجود محلياً
+            final landed = row.data[key];
+            if (landed == null) {
+              final nullableOnWire = expected == null;
+              if (!nullableOnWire) {
+                failures.add(
+                  '$entity: مؤشر $key صار NULL رغم أن السلك حمل $expected',
+                );
+              }
+              continue;
+            }
+            final parentTable = fkRules[key]!;
+            final parent = await dbB
+                .customSelect(
+                  'SELECT local_uuid FROM $parentTable WHERE id = ?',
+                  variables: [d.Variable(landed)],
+                )
+                .getSingleOrNull();
+            if (parent == null) {
+              failures.add(
+                '$entity: مؤشر $key=$landed لا يشير لأب في $parentTable',
+              );
+            }
+            continue;
+          }
+          if (key == 'vector_clock') {
+            // ملك خادمي: عند فراغ ساعة العميل يبني الـ worker ساعة
+            // جديدة {deviceId:1} — صحة العقد أُثبتت على مستوى العملية
+            continue;
+          }
+          if (!localCols.contains(key)) {
+            // عمود خادمي بلا مرآة محلية — إسقاط موثق فقط
+            final allowed = _droppableKeys.union(
+              _serverOnlyColumns[entity] ?? const <String>{},
+            );
+            if (!allowed.contains(key)) {
+              failures.add(
+                '$entity: العمود $key على السلك بلا مرآة محلية — '
+                'أضفه لـ _droppableKeys/_serverOnlyColumns أو للمخططين',
+              );
+            }
+            continue;
+          }
+          if (!_sameValue(row.data[key], expected)) {
+            failures.add(
+              '$entity.$key: هبط ${row.data[key]} '
+              '(${row.data[key].runtimeType}) ≠ دُفع $expected '
+              '(${expected?.runtimeType})',
+            );
           }
         }
+      }
 
-        // الكيانات سحب-فقط: تحقق هبوط بقيمها الجوهرية
-        final night = await dbB
-            .customSelect(
-              "SELECT * FROM booking_nights WHERE local_uuid = 'wire-night-1'",
-            )
-            .getSingleOrNull();
-        if (night == null) {
-          failures.add('booking_nights: الصف سحب-فقط لم يهبط');
-        } else {
-          if (!_sameValue(night.data['nightly_rate'], 150.0)) {
-            failures.add(
-              'booking_nights: nightly_rate=${night.data['nightly_rate']}',
-            );
-          }
-          if (!_sameValue(
-            night.data['booking_uuid_cache'],
-            bookingUuidOnWire,
-          )) {
-            failures.add('booking_nights: booking_uuid_cache مفقود');
-          }
+      // الكيانات سحب-فقط: تحقق هبوط بقيمها الجوهرية
+      final night = await dbB
+          .customSelect(
+            "SELECT * FROM booking_nights WHERE local_uuid = 'wire-night-1'",
+          )
+          .getSingleOrNull();
+      if (night == null) {
+        failures.add('booking_nights: الصف سحب-فقط لم يهبط');
+      } else {
+        if (!_sameValue(night.data['nightly_rate'], 150.0)) {
+          failures.add(
+            'booking_nights: nightly_rate=${night.data['nightly_rate']}',
+          );
         }
-        final cycle = await dbB
-            .customSelect(
-              "SELECT * FROM salary_cycles WHERE local_uuid = 'wire-cycle-1'",
-            )
-            .getSingleOrNull();
-        if (cycle == null) {
-          failures.add('salary_cycles: الصف سحب-فقط لم يهبط');
-        } else {
-          if (!_sameValue(cycle.data['expected_amount'], 3000)) {
-            failures.add(
-              'salary_cycles: expected_amount=${cycle.data['expected_amount']}',
-            );
-          }
-          if (cycle.data['employee_id'] == null) {
-            failures.add('salary_cycles: employee_id لم يترجم');
-          }
+        if (!_sameValue(night.data['booking_uuid_cache'], bookingUuidOnWire)) {
+          failures.add('booking_nights: booking_uuid_cache مفقود');
         }
-        final spay = await dbB
-            .customSelect(
-              "SELECT * FROM salary_payments WHERE local_uuid = 'wire-spay-1'",
-            )
-            .getSingleOrNull();
-        if (spay == null) {
-          failures.add('salary_payments: الصف سحب-فقط لم يهبط');
-        } else {
-          if (!_sameValue(spay.data['amount'], 1500)) {
-            failures.add('salary_payments: amount=${spay.data['amount']}');
-          }
+      }
+      final cycle = await dbB
+          .customSelect(
+            "SELECT * FROM salary_cycles WHERE local_uuid = 'wire-cycle-1'",
+          )
+          .getSingleOrNull();
+      if (cycle == null) {
+        failures.add('salary_cycles: الصف سحب-فقط لم يهبط');
+      } else {
+        if (!_sameValue(cycle.data['expected_amount'], 3000)) {
+          failures.add(
+            'salary_cycles: expected_amount=${cycle.data['expected_amount']}',
+          );
         }
-        final carry = await dbB
-            .customSelect(
-              "SELECT * FROM salary_carry_over_logs WHERE local_uuid = 'wire-carry-1'",
-            )
-            .getSingleOrNull();
-        if (carry == null) {
-          failures.add('salary_carry_over_logs: الصف سحب-فقط لم يهبط');
-        } else {
-          if (!_sameValue(carry.data['amount'], 250.0)) {
-            failures.add(
-              'salary_carry_over_logs: amount=${carry.data['amount']}',
-            );
-          }
-          if (carry.data['employee_id'] == null) {
-            failures.add('salary_carry_over_logs: employee_id لم يترجم');
-          }
+        if (cycle.data['employee_id'] == null) {
+          failures.add('salary_cycles: employee_id لم يترجم');
         }
+      }
+      final spay = await dbB
+          .customSelect(
+            "SELECT * FROM salary_payments WHERE local_uuid = 'wire-spay-1'",
+          )
+          .getSingleOrNull();
+      if (spay == null) {
+        failures.add('salary_payments: الصف سحب-فقط لم يهبط');
+      } else {
+        if (!_sameValue(spay.data['amount'], 1500)) {
+          failures.add('salary_payments: amount=${spay.data['amount']}');
+        }
+      }
+      final carry = await dbB
+          .customSelect(
+            "SELECT * FROM salary_carry_over_logs WHERE local_uuid = 'wire-carry-1'",
+          )
+          .getSingleOrNull();
+      if (carry == null) {
+        failures.add('salary_carry_over_logs: الصف سحب-فقط لم يهبط');
+      } else {
+        if (!_sameValue(carry.data['amount'], 250.0)) {
+          failures.add(
+            'salary_carry_over_logs: amount=${carry.data['amount']}',
+          );
+        }
+        if (carry.data['employee_id'] == null) {
+          failures.add('salary_carry_over_logs: employee_id لم يترجم');
+        }
+      }
 
-        expect(
-          failures,
-          isEmpty,
-          reason:
-              'فجوات السلسلة الكاملة (${checkedEntities.length} كياناً '
-              'مدفوعاً):\n${failures.join('\n')}',
-        );
-      },
-    );
+      expect(
+        failures,
+        isEmpty,
+        reason:
+            'فجوات السلسلة الكاملة (${checkedEntities.length} كياناً '
+            'مدفوعاً):\n${failures.join('\n')}',
+      );
+    });
   });
 
   // ═════════════════════════════════════════════════════════════
@@ -1109,7 +1095,7 @@ void main() {
   // ═════════════════════════════════════════════════════════════
   group('الحقول الخاصة لكل جدول عبر السلسلة', () {
     test('عينات الحقول الخاصة للجداول الجوهرية', () async {
-      final byEntity = await _produceAll();
+      final byEntity = await produceAll();
       Map<String, dynamic> dataOf(String entity, {int index = 0}) {
         final list = byEntity[entity]!;
         // نفس نقطة الدفع: الحمولة تمر عبر PayloadNormalizer قبل الـ worker

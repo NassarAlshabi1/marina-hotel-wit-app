@@ -68,10 +68,7 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
   group('ResolveResult — copyWith', () {
     test('copyWith يحتفظ بالقيم الأصلية عند عدم التحديد', () {
-      const original = ResolveResult(
-        bookingLocalId: 5,
-        employeeLocalId: 10,
-      );
+      const original = ResolveResult(bookingLocalId: 5, employeeLocalId: 10);
       final copy = original.copyWith();
       expect(copy.bookingLocalId, 5);
       expect(copy.employeeLocalId, 10);
@@ -79,10 +76,7 @@ void main() {
     });
 
     test('copyWith يستبدل القيم المحددة فقط', () {
-      const original = ResolveResult(
-        bookingLocalId: 5,
-        employeeLocalId: 10,
-      );
+      const original = ResolveResult(bookingLocalId: 5, employeeLocalId: 10);
       final copy = original.copyWith(shouldSkip: true, skipReason: 'orphan');
       expect(copy.bookingLocalId, 5);
       expect(copy.employeeLocalId, 10);

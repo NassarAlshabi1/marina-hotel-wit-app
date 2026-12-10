@@ -31,7 +31,6 @@ import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/guest_infos_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
 /// AppwriteService مُسجِّل بلا شبكة.
 ///
@@ -49,7 +48,7 @@ class _RecordingAppwriteService implements AppwriteService {
   AppwriteException? getDocumentFailure;
 
   @override
-  Future<CloudflareDocument> getDocument({
+  Future<models.Document> getDocument({
     required String collectionId,
     required String documentId,
     bool suppressErrorLog = false,
@@ -61,7 +60,7 @@ class _RecordingAppwriteService implements AppwriteService {
   }
 
   @override
-  Future<CloudflareDocument> upsertDocument({
+  Future<models.Document> upsertDocument({
     required String collectionId,
     required String documentId,
     required Map<String, dynamic> data,
@@ -87,7 +86,7 @@ class _RecordingAppwriteService implements AppwriteService {
   }
 
   @override
-  Future<CloudflareDocument> upsertBlacklist(
+  Future<models.Document> upsertBlacklist(
     String documentId,
     Map<String, dynamic> data,
   ) async {
@@ -106,11 +105,11 @@ class _RecordingAppwriteService implements AppwriteService {
     '${invocation.memberName} — راجع مسار الاختبار',
   );
 
-  CloudflareDocument _fakeDoc(
+  models.Document _fakeDoc(
     String id,
     String collectionId,
     Map<String, dynamic> data,
-  ) => CloudflareDocument(
+  ) => models.Document(
     $id: id,
     $sequence: 1,
     $collectionId: collectionId,

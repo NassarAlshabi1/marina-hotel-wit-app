@@ -30,9 +30,7 @@ import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
 import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
 
-const _runRemoteSync = bool.fromEnvironment(
-  'RUN_CLOUDFLARE_SYNC_STRESS',
-);
+const _runRemoteSync = bool.fromEnvironment('RUN_CLOUDFLARE_SYNC_STRESS');
 
 String _isoForCycle(int cycle) =>
     DateTime.utc(2026, 8, 20, 10, cycle).toIso8601String();

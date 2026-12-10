@@ -1856,9 +1856,7 @@ class _AppwriteSettingsScreenState
         ref.invalidate(ap.syncStatsProvider);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              'اكتمل الرفع: أُرسل $uploaded سجل إلى Cloudflare D1',
-            ),
+            content: Text('اكتمل الرفع: أُرسل $uploaded سجل إلى Cloudflare D1'),
             backgroundColor: Colors.green,
             duration: const Duration(seconds: 6),
           ),

@@ -23,8 +23,14 @@ import '../helpers/test_database.dart';
 
 const _now = 1765000000;
 
-Future<Employee> _employee(AppDatabase db, String uuid, {String name = 'موظف'}) async {
-  await db.into(db.employees).insert(
+Future<Employee> _employee(
+  AppDatabase db,
+  String uuid, {
+  String name = 'موظف',
+}) async {
+  await db
+      .into(db.employees)
+      .insert(
         EmployeesCompanion.insert(
           localUuid: uuid,
           createdAt: _now,
@@ -35,8 +41,9 @@ Future<Employee> _employee(AppDatabase db, String uuid, {String name = 'موظف
           status: 'active',
         ),
       );
-  return (db.select(db.employees)..where((e) => e.localUuid.equals(uuid)))
-      .getSingle();
+  return (db.select(
+    db.employees,
+  )..where((e) => e.localUuid.equals(uuid))).getSingle();
 }
 
 Future<int> _expense(
@@ -48,7 +55,9 @@ Future<int> _expense(
   String type = 'سحب من الراتب',
   double amount = 100,
 }) {
-  return db.into(db.expenses).insert(
+  return db
+      .into(db.expenses)
+      .insert(
         ExpensesCompanion.insert(
           localUuid: localUuid,
           createdAt: _now,
@@ -73,7 +82,9 @@ Future<int> _withdrawal(
   String? expenseUuid,
   int? expenseId,
 }) {
-  return db.into(db.salaryWithdrawals).insert(
+  return db
+      .into(db.salaryWithdrawals)
+      .insert(
         SalaryWithdrawalsCompanion.insert(
           localUuid: localUuid,
           createdAt: _now,
@@ -84,7 +95,9 @@ Future<int> _withdrawal(
           amount: 100,
           withdrawDate: '2026-11-01',
           expenseUuid: d.Value(expenseUuid),
-          expenseId: expenseId == null ? const d.Value.absent() : d.Value(expenseId),
+          expenseId: expenseId == null
+              ? const d.Value.absent()
+              : d.Value(expenseId),
           withdrawalType: const d.Value('سحب من الراتب'),
         ),
       );
@@ -96,7 +109,9 @@ Future<int> _cycle(
   required int employeeId,
   String? employeeUuid,
 }) {
-  return db.into(db.salaryCycles).insert(
+  return db
+      .into(db.salaryCycles)
+      .insert(
         SalaryCyclesCompanion.insert(
           localUuid: localUuid,
           createdAt: _now,
@@ -116,7 +131,9 @@ Future<int> _payment(
   String? cycleUuid,
   String? employeeUuid,
 }) {
-  return db.into(db.salaryPayments).insert(
+  return db
+      .into(db.salaryPayments)
+      .insert(
         SalaryPaymentsCompanion.insert(
           localUuid: localUuid,
           createdAt: _now,
@@ -160,11 +177,15 @@ void main() {
 
     final report = await service.relinkAll();
 
-    final w = await (db.select(db.salaryWithdrawals)
-          ..where((t) => t.localUuid.equals('wd-uuid-1')))
-        .getSingle();
+    final w = await (db.select(
+      db.salaryWithdrawals,
+    )..where((t) => t.localUuid.equals('wd-uuid-1'))).getSingle();
     expect(w.employeeUuid, 'emp-uuid-1');
-    expect(w.employeeId, emp.id, reason: 'الرقم المحلي يُشتق من UUID وليس العكس');
+    expect(
+      w.employeeId,
+      emp.id,
+      reason: 'الرقم المحلي يُشتق من UUID وليس العكس',
+    );
     expect(report.withdrawalsEmployeeUuidBackfilled, 1);
   });
 
@@ -186,9 +207,9 @@ void main() {
 
     final report = await service.relinkAll();
 
-    final e = await (db.select(db.expenses)
-          ..where((t) => t.localUuid.equals('exp-uuid-2')))
-        .getSingle();
+    final e = await (db.select(
+      db.expenses,
+    )..where((t) => t.localUuid.equals('exp-uuid-2'))).getSingle();
     expect(e.employeeUuid, 'emp-uuid-2');
     expect(e.relatedId, emp.id, reason: 'relatedId يُشتق من UUID الموظف');
     expect(report.expensesEmployeeUuidBackfilled, 1);
@@ -211,9 +232,9 @@ void main() {
 
     final report = await service.relinkAll();
 
-    final p = await (db.select(db.salaryPayments)
-          ..where((t) => t.localUuid.equals('pay-uuid-3')))
-        .getSingle();
+    final p = await (db.select(
+      db.salaryPayments,
+    )..where((t) => t.localUuid.equals('pay-uuid-3'))).getSingle();
     expect(p.employeeUuid, 'emp-uuid-3');
     expect(p.cycleId, cycleId);
     expect(report.paymentsEmployeeUuidBackfilled, 1);
@@ -237,9 +258,9 @@ void main() {
 
     final report = await service.relinkAll();
 
-    final w = await (db.select(db.salaryWithdrawals)
-          ..where((t) => t.localUuid.equals('wd-uuid-4')))
-        .getSingle();
+    final w = await (db.select(
+      db.salaryWithdrawals,
+    )..where((t) => t.localUuid.equals('wd-uuid-4'))).getSingle();
     expect(w.expenseUuid, 'exp-uuid-4');
     expect(w.expenseId, expId);
     expect(w.employeeUuid, 'emp-uuid-4');
@@ -254,9 +275,9 @@ void main() {
       employeeUuid: 'aaaa1111bbbb2222cccc333344445555',
     );
     final report = await service.relinkAll();
-    final e = await (db.select(db.expenses)
-          ..where((t) => t.localUuid.equals('exp-uuid-5')))
-        .getSingle();
+    final e = await (db.select(
+      db.expenses,
+    )..where((t) => t.localUuid.equals('exp-uuid-5'))).getSingle();
     expect(e.relatedId, emp.id);
     expect(report.expensesRelatedIdFixed, greaterThanOrEqualTo(0));
   });
@@ -268,9 +289,9 @@ void main() {
       employeeUuid: 'ghost-employee-uuid',
     );
     final report = await service.relinkAll();
-    final e = await (db.select(db.expenses)
-          ..where((t) => t.localUuid.equals('exp-uuid-6')))
-        .getSingle();
+    final e = await (db.select(
+      db.expenses,
+    )..where((t) => t.localUuid.equals('exp-uuid-6'))).getSingle();
     expect(e.relatedId, isNull, reason: 'لا ربط بالتخمين (§4.2)');
     expect(report.unresolvedEmployeeRefs, greaterThan(0));
   });
@@ -283,11 +304,7 @@ void main() {
       employeeUuid: 'emp-uuid-7',
       withdrawalUuid: 'wd-uuid-7',
     );
-    await _withdrawal(
-      db,
-      localUuid: 'wd-uuid-7',
-      employeeId: emp.id,
-    );
+    await _withdrawal(db, localUuid: 'wd-uuid-7', employeeId: emp.id);
 
     await service.relinkAll();
     final second = await service.relinkAll();
@@ -306,16 +323,18 @@ void main() {
     );
     await _withdrawal(db, localUuid: 'wd-uuid-8', employeeId: emp.id);
 
-    final beforeOutbox =
-        await db.select(db.outbox).get();
+    final beforeOutbox = await db.select(db.outbox).get();
     await service.relinkAll();
     final afterOutbox = await db.select(db.outbox).get();
 
-    expect(afterOutbox.length, beforeOutbox.length,
-        reason: 'إعادة الربط لا تدفع شيئاً للسحابة (§10.2)');
-    final w = await (db.select(db.salaryWithdrawals)
-          ..where((t) => t.localUuid.equals('wd-uuid-8')))
-        .getSingle();
+    expect(
+      afterOutbox.length,
+      beforeOutbox.length,
+      reason: 'إعادة الربط لا تدفع شيئاً للسحابة (§10.2)',
+    );
+    final w = await (db.select(
+      db.salaryWithdrawals,
+    )..where((t) => t.localUuid.equals('wd-uuid-8'))).getSingle();
     expect(w.version, 1, reason: 'لا رفع للإصدار');
     expect(w.lastModified, _now, reason: 'لا مسّ بطابع التعديل');
   });

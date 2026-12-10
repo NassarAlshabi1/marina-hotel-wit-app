@@ -6,9 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_app_config.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';
 
-const String devKey = String.fromEnvironment(
-  'CLOUDFLARE_DEV_KEY',
-);
+const String devKey = String.fromEnvironment('CLOUDFLARE_DEV_KEY');
 
 void main() {
   final bool hasDevKey = devKey.isNotEmpty;

@@ -354,10 +354,7 @@ class _VarianceSectionState extends ConsumerState<_VarianceSection> {
                 const Expanded(
                   child: Text(
                     'الفعلي مقابل المتوقع (اعتماد أسبوعي)',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -428,10 +425,7 @@ class _VarianceSectionState extends ConsumerState<_VarianceSection> {
                 return Column(
                   children: [
                     for (final snap in snapshots.take(8))
-                      _SnapshotTile(
-                        snapshot: snap,
-                        statusColor: _statusColor,
-                      ),
+                      _SnapshotTile(snapshot: snap, statusColor: _statusColor),
                   ],
                 );
               },

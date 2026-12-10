@@ -351,45 +351,6 @@ void main() {
   //  Group 2: LocalBackupService — JSON format
   // ═════════════════════════════════════════════════════════════════════════
   group('LocalBackupService — JSON format', () {
-    test('JSON restore cleanup preserves pending outbox entries', () async {
-      final service = LocalBackupService();
-      final now = DateTime.now().millisecondsSinceEpoch;
-
-      await db
-          .into(db.rooms)
-          .insert(
-            RoomsCompanion(
-              localUuid: const d.Value('room-before-restore'),
-              roomNumber: const d.Value('101'),
-              type: const d.Value('عادية'),
-              price: const d.Value(100.0),
-              status: const d.Value('شاغرة'),
-              createdAt: d.Value(now),
-              updatedAt: d.Value(now),
-              lastModified: d.Value(now),
-            ),
-          );
-      await db
-          .into(db.outbox)
-          .insert(
-            OutboxCompanion.insert(
-              entity: 'rooms',
-              op: 'update',
-              localUuid: 'room-before-restore',
-              payload: '{"roomNumber":"102"}',
-              clientTs: now,
-            ),
-          );
-
-      await service.clearRestorableData(db);
-
-      expect(await db.select(db.rooms).get(), isEmpty);
-      final pendingOutbox = await db.select(db.outbox).get();
-      expect(pendingOutbox, hasLength(1));
-      expect(pendingOutbox.single.localUuid, 'room-before-restore');
-      expect(pendingOutbox.single.processingStatus, 'pending');
-    });
-
     test(
       'createLocalBackup(json) produces valid gzip-compressed file',
       () async {

@@ -55,7 +55,7 @@ void main() {
     await dbB.close();
   });
 
-  CloudflareSyncManager _managerFor(AppDatabase db) {
+  CloudflareSyncManager managerFor(AppDatabase db) {
     final manager = CloudflareSyncManager();
     manager.reset();
     manager.configureForTesting(
@@ -68,7 +68,7 @@ void main() {
   }
 
   /// صف أب مسحوب (موظف/حجز) بصيغة D1 الخام — كما يبثه الـ worker.
-  Map<String, dynamic> _parentRow({
+  Map<String, dynamic> parentRow({
     required String table,
     required int wireId,
     required String localUuid,
@@ -102,11 +102,11 @@ void main() {
 
       // 1) الأب (الموظف) هبط سابقاً — جهاز B يحمله بمعرّف محلي مختلف
       //    عن فضاء D1 (wire id=77).
-      final manager = _managerFor(dbB);
+      final manager = managerFor(dbB);
       final employeeReport = await manager.applyPulledRecords([
         (
           entity: 'employees',
-          record: _parentRow(
+          record: parentRow(
             table: 'employees',
             wireId: 77,
             localUuid: employeeUuid,
@@ -131,7 +131,7 @@ void main() {
 
       // 3) يصل سجل ترحيل من جهاز آخر يشير للموظف بمعرّفيه الخادمي
       //    والعالمي معاً.
-      final carryRow = _parentRow(
+      final carryRow = parentRow(
         table: 'salary_carry_over_logs',
         wireId: 900,
         localUuid: carryUuid,
@@ -185,14 +185,14 @@ void main() {
       const staleBookingUuid = '00000000-stale-4bad-9000-00000000000b';
       const adjustmentUuid = 'adj-e2b1-4c01-9a00-000000000001';
 
-      final manager = _managerFor(dbB);
+      final manager = managerFor(dbB);
 
       // 0) الغرفة تهبط أولاً — bookings.room_number مفتاح طبيعي على
       //    الغرف (سلسلة الآباء: غرفة → حجز → تسوية).
       final roomReport = await manager.applyPulledRecords([
         (
           entity: 'rooms',
-          record: _parentRow(
+          record: parentRow(
             table: 'rooms',
             wireId: 9,
             localUuid: 'room-701-uuid',
@@ -212,7 +212,7 @@ void main() {
       final bookingReport = await manager.applyPulledRecords([
         (
           entity: 'bookings',
-          record: _parentRow(
+          record: parentRow(
             table: 'bookings',
             wireId: 55,
             localUuid: bookingUuid,
@@ -233,7 +233,7 @@ void main() {
 
       // 2) يصل تسوية سعر من جهاز آخر: booking_local_uuid قديم (نسخة
       //    أقدم من الحجز) بينما booking_uuid العالمي سليم.
-      final adjustmentRow = _parentRow(
+      final adjustmentRow = parentRow(
         table: 'booking_price_adjustments',
         wireId: 910,
         localUuid: adjustmentUuid,
@@ -284,76 +284,73 @@ void main() {
     },
   );
 
-  test(
-    'اختلاف صيغة UUID (أحرف كبيرة) بين الأجهزة لا يؤجل سجل الترحيل',
-    () async {
-      const employeeUuidLower = 'e1b16318-4dd1-445c-bcd2-32813fea52bf';
-      const employeeUuidUpper = 'E1B16318-4DD1-445C-BCD2-32813FEA52BF';
-      const carryUuid = 'carry-e2b1-4c01-9a00-000000000002';
+  test('اختلاف صيغة UUID (أحرف كبيرة) بين الأجهزة لا يؤجل سجل الترحيل', () async {
+    const employeeUuidLower = 'e1b16318-4dd1-445c-bcd2-32813fea52bf';
+    const employeeUuidUpper = 'E1B16318-4DD1-445C-BCD2-32813FEA52BF';
+    const carryUuid = 'carry-e2b1-4c01-9a00-000000000002';
 
-      final manager = _managerFor(dbB);
-      await manager.applyPulledRecords([
-        (
-          entity: 'employees',
-          record: _parentRow(
-            table: 'employees',
-            wireId: 77,
-            localUuid: employeeUuidLower,
-            data: {
-              'name': 'موظف الصيغة',
-              'basic_salary': 1200.0,
-              'status': 'نشط',
-              'employee_uuid': employeeUuidLower,
-            },
-          ),
+    final manager = managerFor(dbB);
+    await manager.applyPulledRecords([
+      (
+        entity: 'employees',
+        record: parentRow(
+          table: 'employees',
+          wireId: 77,
+          localUuid: employeeUuidLower,
+          data: {
+            'name': 'موظف الصيغة',
+            'basic_salary': 1200.0,
+            'status': 'نشط',
+            'employee_uuid': employeeUuidLower,
+          },
         ),
-      ]);
+      ),
+    ]);
 
-      final report = await manager.applyPulledRecords([
-        (
-          entity: 'salary_carry_over_logs',
-          record: _parentRow(
-            table: 'salary_carry_over_logs',
-            wireId: 901,
-            localUuid: carryUuid,
-            data: {
-              'employee_id': 77,
-              'employee_uuid': employeeUuidUpper,
-              'amount': 100.0,
-              'previous_cycle_start': '2026-09-01',
-              'previous_cycle_end': '2026-09-30',
-              'new_cycle_start': '2026-10-01',
-              'new_cycle_end': '2026-10-31',
-              'reason': 'ترحيل بصيغة مختلفة',
-              'carried_at': 1750000000,
-            },
-          ),
+    final report = await manager.applyPulledRecords([
+      (
+        entity: 'salary_carry_over_logs',
+        record: parentRow(
+          table: 'salary_carry_over_logs',
+          wireId: 901,
+          localUuid: carryUuid,
+          data: {
+            'employee_id': 77,
+            'employee_uuid': employeeUuidUpper,
+            'amount': 100.0,
+            'previous_cycle_start': '2026-09-01',
+            'previous_cycle_end': '2026-09-30',
+            'new_cycle_start': '2026-10-01',
+            'new_cycle_end': '2026-10-31',
+            'reason': 'ترحيل بصيغة مختلفة',
+            'carried_at': 1750000000,
+          },
         ),
-      ]);
+      ),
+    ]);
 
-      expect(report.unresolvable, isEmpty);
-      expect(report.errors, isEmpty);
-      final row = await dbB
-          .customSelect(
-            'SELECT employee_id FROM salary_carry_over_logs WHERE local_uuid = ?',
-            variables: [d.Variable.withString(carryUuid)],
-          )
-          .getSingle();
-      expect(row.data['employee_id'], 1);
-    },
-  );
+    expect(report.unresolvable, isEmpty);
+    expect(report.errors, isEmpty);
+    final row = await dbB
+        .customSelect(
+          'SELECT employee_id FROM salary_carry_over_logs WHERE local_uuid = ?',
+          variables: [d.Variable.withString(carryUuid)],
+        )
+        .getSingle();
+    expect(row.data['employee_id'], 1);
+  });
 
   test(
     'أب غائب فعلاً خادمياً يبقى مؤجلاً (يتيم بنيوي — لا اختراع روابط)',
     () async {
       const ghostUuid = '99999999-ghost-4bad-9000-000000000009';
-      final manager = _managerFor(dbB);
+      final manager = managerFor(dbB);
 
       // لا موظف محلي إطلاقاً — أي حل كان سيكون تخميناً ممنوعاً (وثيقة §1.3).
       final report = await manager.applyPulledRecords([
         (
           entity: 'salary_carry_over_logs',
-          record: _parentRow(
+          record: parentRow(
             table: 'salary_carry_over_logs',
             wireId: 902,
             localUuid: 'carry-e2b1-4c01-9a00-000000000003',

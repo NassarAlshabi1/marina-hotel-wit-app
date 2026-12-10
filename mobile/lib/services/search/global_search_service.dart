@@ -215,9 +215,10 @@ class GlobalSearchService {
         continue;
       }
       jobs.add(
-        _guarded(entry.key, entry.value).then(
-          (result) => MapEntry(entry.key, result),
-        ),
+        _guarded(
+          entry.key,
+          entry.value,
+        ).then((result) => MapEntry(entry.key, result)),
       );
     }
     if (jobs.isEmpty) {
@@ -237,11 +238,7 @@ class GlobalSearchService {
         totals[entry.key] = entry.value.total;
       }
     }
-    return GlobalSearchResults(
-      hits: hits,
-      totals: totals,
-      elapsed: sw.elapsed,
-    );
+    return GlobalSearchResults(hits: hits, totals: totals, elapsed: sw.elapsed);
   }
 
   /// حصن كل باحث: فشل نوع لا يُسقط البحث كله — يُرجع صفراً لذلك النوع.
@@ -526,10 +523,7 @@ class GlobalSearchService {
             amount: e.amount,
             dayKey: e.hotelDayKey ?? _dayOf(e.date),
             matchedFields: _matchedFields(
-              {
-                'الوصف': e.description,
-                'النوع': e.expenseType,
-              },
+              {'الوصف': e.description, 'النوع': e.expenseType},
               m,
               amountHit: m.amount != null && e.amount == m.amount
                   ? 'المبلغ'

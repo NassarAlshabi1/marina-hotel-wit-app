@@ -30,7 +30,7 @@ import 'package:marina_hotel_mobile/screens/employees/employees_list.dart';
 import 'package:marina_hotel_mobile/screens/settings/appwrite_settings_screen.dart';
 import 'package:marina_hotel_mobile/screens/settings/settings_guests.dart';
 import 'package:marina_hotel_mobile/services/appwrite_models.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart'
     hide SyncStatus; // تعارض الاسم مع SyncStatus في sync_service.dart
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -57,7 +57,9 @@ class _AdminAuthNotifier extends AuthNotifier {
 /// مدير مزامنة وهمي بلا أي أثر شبكي (نمط دفعة C).
 class _NoopSyncManager implements AppwriteSyncManager {
   @override
-  Future<int> pushLocalChanges({bool retryProcessingImmediately = false}) async {
+  Future<int> pushLocalChanges({
+    bool retryProcessingImmediately = false,
+  }) async {
     return 0;
   }
 
@@ -66,7 +68,7 @@ class _NoopSyncManager implements AppwriteSyncManager {
 }
 
 /// خدمة Appwrite وهمية: فحص الاتصال يكتمل محلياً بفشل صريح بدل شبكة حقيقية.
-class _FakeAppwriteService implements AppwriteService {
+class _FakeAppwriteService implements CloudflareService {
   @override
   Future<void> reconfigureIfNeeded() async {}
 
@@ -75,16 +77,16 @@ class _FakeAppwriteService implements AppwriteService {
 
   @override
   Future<Map<String, dynamic>> testConnection() async => <String, dynamic>{
-        'overall_success': false,
-        'error': 'لا توجد شبكة في بيئة الاختبار',
-      };
+    'overall_success': false,
+    'error': 'لا توجد شبكة في بيئة الاختبار',
+  };
 
   @override
   Map<String, String> getProjectInfo() => const <String, String>{
-        'endpoint': 'https://test.local',
-        'projectId': 'proj-test',
-        'databaseId': 'db-test',
-      };
+    'endpoint': 'https://test.local',
+    'projectId': 'proj-test',
+    'databaseId': 'db-test',
+  };
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -143,7 +145,9 @@ Future<Room> _seedRoom(
   double price = 15000,
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.rooms).insert(
+  await db
+      .into(db.rooms)
+      .insert(
         RoomsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -155,8 +159,9 @@ Future<Room> _seedRoom(
           status: status,
         ),
       );
-  return (db.select(db.rooms)..where((t) => t.roomNumber.equals(number)))
-      .getSingle();
+  return (db.select(
+    db.rooms,
+  )..where((t) => t.roomNumber.equals(number))).getSingle();
 }
 
 Future<Booking> _seedBooking(
@@ -170,7 +175,9 @@ Future<Booking> _seedBooking(
   // localUuid فريد — الجلب به بدل guestName لأن اختبار الضيف المتكرر
   // يزرع حجزين بنفس الاسم
   final localUuid = _uid();
-  await db.into(db.bookings).insert(
+  await db
+      .into(db.bookings)
+      .insert(
         BookingsCompanion.insert(
           localUuid: localUuid,
           createdAt: nowMs,
@@ -186,8 +193,9 @@ Future<Booking> _seedBooking(
           calculatedNights: const d.Value(2),
         ),
       );
-  return (db.select(db.bookings)..where((t) => t.localUuid.equals(localUuid)))
-      .getSingle();
+  return (db.select(
+    db.bookings,
+  )..where((t) => t.localUuid.equals(localUuid))).getSingle();
 }
 
 Future<Employee> _seedEmployee(
@@ -198,7 +206,9 @@ Future<Employee> _seedEmployee(
   double salary = 150000,
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.employees).insert(
+  await db
+      .into(db.employees)
+      .insert(
         EmployeesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -211,8 +221,9 @@ Future<Employee> _seedEmployee(
           phone: const d.Value('771111111'),
         ),
       );
-  return (db.select(db.employees)..where((t) => t.name.equals(name)))
-      .getSingle();
+  return (db.select(
+    db.employees,
+  )..where((t) => t.name.equals(name))).getSingle();
 }
 
 void main() {
@@ -229,8 +240,9 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض بطاقة ضيف من حجز مزروع مع الغرفة والهاتف والسعر',
-        (tester) async {
+    testWidgets('يعرض بطاقة ضيف من حجز مزروع مع الغرفة والهاتف والسعر', (
+      tester,
+    ) async {
       final room = await _seedRoom(db, number: '301', price: 15000);
       final booking = await _seedBooking(
         db,
@@ -238,15 +250,15 @@ void main() {
         guest: 'ضيف قائمة الضيوف',
         phone: '777555000',
       );
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          activeBookingsForGuestsProvider
-              .overrideWith((ref) => Stream.value([booking])),
+          activeBookingsForGuestsProvider.overrideWith(
+            (ref) => Stream.value([booking]),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value([room])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الضيوف'), findsOneWidget);
@@ -262,8 +274,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('الحجز غير النشط لا يظهر كضيف — حالة عدم وجود ضيوف',
-        (tester) async {
+    testWidgets('الحجز غير النشط لا يظهر كضيف — حالة عدم وجود ضيوف', (
+      tester,
+    ) async {
       // صف الغرفة مطلوب لقيود المفتاح الأجنبي على room_number
       await _seedRoom(db, number: '302');
       await _seedBooking(
@@ -272,8 +285,8 @@ void main() {
         guest: 'ضيف حجز مكتمل',
         status: 'مكتمل',
       );
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           // القائمة تُجمّع الضيوف داخلياً من activeBookingsForGuestsProvider
           // — لكن للتحقق من استبعاد غير النشط نمرر الحجز فعلياً عبر التيار
@@ -288,9 +301,8 @@ void main() {
             ),
           ),
           roomsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الضيوف'), findsOneWidget);
@@ -300,8 +312,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('البحث يفلتر الضيوف وزر المسح يعيد القائمة كاملة',
-        (tester) async {
+    testWidgets('البحث يفلتر الضيوف وزر المسح يعيد القائمة كاملة', (
+      tester,
+    ) async {
       await _seedRoom(db, number: '303');
       await _seedRoom(db, number: '304');
       final bookingA = await _seedBooking(
@@ -316,15 +329,15 @@ void main() {
         guest: 'ضيف البحث ب',
         phone: '777222222',
       );
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          activeBookingsForGuestsProvider
-              .overrideWith((ref) => Stream.value([bookingA, bookingB])),
+          activeBookingsForGuestsProvider.overrideWith(
+            (ref) => Stream.value([bookingA, bookingB]),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('ضيف البحث أ'), findsOneWidget);
@@ -347,8 +360,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('أيقونة التفاصيل تفتح حوار تفاصيل الضيف ويُغلق بإغلاق',
-        (tester) async {
+    testWidgets('أيقونة التفاصيل تفتح حوار تفاصيل الضيف ويُغلق بإغلاق', (
+      tester,
+    ) async {
       await _seedRoom(db, number: '305');
       final booking = await _seedBooking(
         db,
@@ -356,15 +370,15 @@ void main() {
         guest: 'ضيف التفاصيل',
         phone: '777333444',
       );
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          activeBookingsForGuestsProvider
-              .overrideWith((ref) => Stream.value([booking])),
+          activeBookingsForGuestsProvider.overrideWith(
+            (ref) => Stream.value([booking]),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('عرض التفاصيل'));
@@ -382,8 +396,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('ضيف بحجزين نشطين يظهر بشارة متكرر وحوار السجل يسرد الحجوزات',
-        (tester) async {
+    testWidgets('ضيف بحجزين نشطين يظهر بشارة متكرر وحوار السجل يسرد الحجوزات', (
+      tester,
+    ) async {
       await _seedRoom(db, number: '306');
       await _seedRoom(db, number: '307');
       final booking1 = await _seedBooking(
@@ -398,15 +413,15 @@ void main() {
         guest: 'ضيف متكرر السجل',
         phone: '777444555',
       );
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          activeBookingsForGuestsProvider
-              .overrideWith((ref) => Stream.value([booking1, booking2])),
+          activeBookingsForGuestsProvider.overrideWith(
+            (ref) => Stream.value([booking1, booking2]),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       // نفس الاسم والهاتف → ضيف واحد مجمّع بشارة «ضيف متكرر»
@@ -447,18 +462,18 @@ void main() {
       await db.close();
     });
 
-    testWidgets('الضغط على بطاقة الموظف يفتح حوار التعديل معبأً ثم يُلغى',
-        (tester) async {
+    testWidgets('الضغط على بطاقة الموظف يفتح حوار التعديل معبأً ثم يُلغى', (
+      tester,
+    ) async {
       await _seedEmployee(
         db,
         name: 'نوير محمد',
         position: 'استقبال',
         salary: 123456,
       );
-      await tester.pumpWidget(_wrap(
-        _baseOverrides(db),
-        const EmployeesListScreen(),
-      ));
+      await tester.pumpWidget(
+        _wrap(_baseOverrides(db), const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('الموظفون'), findsOneWidget);
@@ -487,13 +502,13 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('حوار إنهاء الخدمة يعرض الأنواع الثلاثة ويُلغى دون كتابة',
-        (tester) async {
+    testWidgets('حوار إنهاء الخدمة يعرض الأنواع الثلاثة ويُلغى دون كتابة', (
+      tester,
+    ) async {
       await _seedEmployee(db, name: 'موظف إنهاء');
-      await tester.pumpWidget(_wrap(
-        _baseOverrides(db),
-        const EmployeesListScreen(),
-      ));
+      await tester.pumpWidget(
+        _wrap(_baseOverrides(db), const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('إنهاء خدمة'));
@@ -515,13 +530,13 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('حوار حذف موظف بلا سجلات مالية يعرض تأكيداً بسيطاً ويُلغى',
-        (tester) async {
+    testWidgets('حوار حذف موظف بلا سجلات مالية يعرض تأكيداً بسيطاً ويُلغى', (
+      tester,
+    ) async {
       await _seedEmployee(db, name: 'موظف حذف');
-      await tester.pumpWidget(_wrap(
-        _baseOverrides(db),
-        const EmployeesListScreen(),
-      ));
+      await tester.pumpWidget(
+        _wrap(_baseOverrides(db), const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('حذف'));
@@ -541,14 +556,14 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('المنتهية خدمتهم مخفيون افتراضياً ومفتاح الإظهار يقلبهم',
-        (tester) async {
+    testWidgets('المنتهية خدمتهم مخفيون افتراضياً ومفتاح الإظهار يقلبهم', (
+      tester,
+    ) async {
       await _seedEmployee(db, name: 'موظف نشط الفلتر', status: 'active');
       await _seedEmployee(db, name: 'موظف مفصول الفلتر', status: 'مفصول');
-      await tester.pumpWidget(_wrap(
-        _baseOverrides(db),
-        const EmployeesListScreen(),
-      ));
+      await tester.pumpWidget(
+        _wrap(_baseOverrides(db), const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       // الافتراضي: النشط ظاهر والمفصول مخفي خلف مفتاح
@@ -570,13 +585,13 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('زر السحب يفتح شاشة المصروفات بحوار سحب الراتب ثم يُلغى',
-        (tester) async {
+    testWidgets('زر السحب يفتح شاشة المصروفات بحوار سحب الراتب ثم يُلغى', (
+      tester,
+    ) async {
       await _seedEmployee(db, name: 'نوير سحب', salary: 200000);
-      await tester.pumpWidget(_wrap(
-        _baseOverrides(db),
-        const EmployeesListScreen(),
-      ));
+      await tester.pumpWidget(
+        _wrap(_baseOverrides(db), const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       // زر «سحب» يفتح شاشة المصروفات مباشرة مع تحديد الموظف والعملية
@@ -663,35 +678,38 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('يعرض كل الأقسام مع حالة عدم الاتصال ومعلومات المشروع الوهمية',
-        (tester) async {
-      await pumpScreen(tester);
+    testWidgets(
+      'يعرض كل الأقسام مع حالة عدم الاتصال ومعلومات المشروع الوهمية',
+      (tester) async {
+        await pumpScreen(tester);
 
-      expect(find.text('إعدادات Appwrite'), findsOneWidget);
-      // قسم الاتصال: فشل الفحص الوهمي يظهر صراحة
-      expect(find.text('حالة الاتصال'), findsOneWidget);
-      expect(find.text('غير متصل'), findsOneWidget);
-      expect(find.text('لا توجد شبكة في بيئة الاختبار'), findsOneWidget);
-      expect(find.text('إعدادات الاتصال السحابي'), findsOneWidget);
-      // معلومات المشروع من الخدمة الوهمية
-      expect(find.text('Endpoint'), findsOneWidget);
-      expect(find.text('https://test.local'), findsOneWidget);
-      expect(find.text('proj-test'), findsOneWidget);
-      expect(find.text('db-test'), findsOneWidget);
-      // بقية الأقسام
-      expect(find.text('المزامنة بين الأجهزة'), findsOneWidget);
-      expect(find.text('إعدادات التخزين المؤقت'), findsOneWidget);
-      expect(find.text('إعدادات السجلات'), findsOneWidget);
-      expect(find.text('الأجهزة المسجلة'), findsOneWidget);
-      expect(find.text('لا توجد أجهزة مسجلة'), findsOneWidget);
-      expect(find.text('إدارة البيانات'), findsOneWidget);
-      expect(find.text('الاختبارات والتشخيص'), findsOneWidget);
+        expect(find.text('إعدادات Appwrite'), findsOneWidget);
+        // قسم الاتصال: فشل الفحص الوهمي يظهر صراحة
+        expect(find.text('حالة الاتصال'), findsOneWidget);
+        expect(find.text('غير متصل'), findsOneWidget);
+        expect(find.text('لا توجد شبكة في بيئة الاختبار'), findsOneWidget);
+        expect(find.text('إعدادات الاتصال السحابي'), findsOneWidget);
+        // معلومات المشروع من الخدمة الوهمية
+        expect(find.text('Endpoint'), findsOneWidget);
+        expect(find.text('https://test.local'), findsOneWidget);
+        expect(find.text('proj-test'), findsOneWidget);
+        expect(find.text('db-test'), findsOneWidget);
+        // بقية الأقسام
+        expect(find.text('المزامنة بين الأجهزة'), findsOneWidget);
+        expect(find.text('إعدادات التخزين المؤقت'), findsOneWidget);
+        expect(find.text('إعدادات السجلات'), findsOneWidget);
+        expect(find.text('الأجهزة المسجلة'), findsOneWidget);
+        expect(find.text('لا توجد أجهزة مسجلة'), findsOneWidget);
+        expect(find.text('إدارة البيانات'), findsOneWidget);
+        expect(find.text('الاختبارات والتشخيص'), findsOneWidget);
 
-      await _flushTimers(tester);
-    });
+        await _flushTimers(tester);
+      },
+    );
 
-    testWidgets('قلب مفاتيح الإعدادات يحفظ القيم محلياً في SharedPreferences',
-        (tester) async {
+    testWidgets('قلب مفاتيح الإعدادات يحفظ القيم محلياً في SharedPreferences', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       // مفتاح التخزين المؤقت: مفعّل افتراضياً → يُطفأ ويُحفظ
@@ -723,8 +741,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('قائمة مستوى التسجيل تفتح وتحفظ القيمة المختارة محلياً',
-        (tester) async {
+    testWidgets('قائمة مستوى التسجيل تفتح وتحفظ القيمة المختارة محلياً', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       // مستوى التسجيل هو الوحيد DropdownButton<String> في الشاشة
@@ -744,8 +763,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('زر مسح الذاكرة المؤقتة يعرض تأكيداً ويُلغى دون مسح',
-        (tester) async {
+    testWidgets('زر مسح الذاكرة المؤقتة يعرض تأكيداً ويُلغى دون مسح', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       await tester.tap(find.text('مسح الذاكرة المؤقتة'));
@@ -761,8 +781,9 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('شاشة إعدادات الاتصال تعرض الحقول وفشل التحقق يمنع الحفظ',
-        (tester) async {
+    testWidgets('شاشة إعدادات الاتصال تعرض الحقول وفشل التحقق يمنع الحفظ', (
+      tester,
+    ) async {
       await pumpScreen(tester);
 
       // الدخول لشاشة الاتصال السحابي من ListTile الشاشة الرئيسية

@@ -4478,9 +4478,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// ✅ جسر توافق: retryProcessingImmediately (فرع الأداء) — محرك
   /// Cloudflare يعالج الصفوف الدائمة فوراً؛ المعامل يُقبل للتوافق
   /// الاستدعائي مع الواجهات القائمة دون تغيير السلوك.
-  Future<int> pushLocalChanges({
-    bool retryProcessingImmediately = false,
-  }) => pushLocalChangesImpl();
+  Future<int> pushLocalChanges({bool retryProcessingImmediately = false}) =>
+      pushLocalChangesImpl();
 
   Future<int> pushLocalChangesImpl() async {
     // ✅ (2026-09-13) forcePull: الرفع اليدوي طلب مستخدم صريح — يتجاوز

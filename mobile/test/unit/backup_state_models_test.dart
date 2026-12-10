@@ -208,7 +208,9 @@ void main() {
       expect(updated.lastLocalBackupTime, now);
       expect(updated.databaseSizeBytes, 1024);
       expect(updated.hasStoragePermission, isTrue);
-      expect(updated.backupFolderInfo, <String, dynamic>{'path': '/tmp/backup'});
+      expect(updated.backupFolderInfo, <String, dynamic>{
+        'path': '/tmp/backup',
+      });
       expect(updated.lastSqliteBackupPath, '/tmp/backup/marina.db');
       expect(updated.driveLoginSkipped, isTrue);
       expect(updated.googleDriveSyncEnabled, isTrue);
@@ -271,11 +273,14 @@ void main() {
       expect(later.restartRequired, isFalse);
 
       // ويُعاد تعيينه حتى مع تحديث حقل آخر صريح
-      expect(restored.copyWith(status: BackupStatus.idle).restartRequired,
-          isFalse);
+      expect(
+        restored.copyWith(status: BackupStatus.idle).restartRequired,
+        isFalse,
+      );
       // وتعيينه صراحة يُبقيه
       expect(
-        restored.copyWith(status: BackupStatus.success, restartRequired: true)
+        restored
+            .copyWith(status: BackupStatus.success, restartRequired: true)
             .restartRequired,
         isTrue,
       );
@@ -287,8 +292,10 @@ void main() {
         BackupState(driveLoginSkipped: true).isSignedIn,
         isFalse, // العلم لا يصنع دخولاً
       );
-      expect(BackupState(signedInAccount: _FakeGoogleAccount()).isSignedIn,
-          isTrue);
+      expect(
+        BackupState(signedInAccount: _FakeGoogleAccount()).isSignedIn,
+        isTrue,
+      );
     });
 
     test('requiresDriveLogin عبر التوليفات الأربع', () {

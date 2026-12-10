@@ -587,11 +587,7 @@ void main() {
       );
       final expId = await createExpense(db, empId, 100, localUuid: 'dup-1');
       // نسختان لنفس العملية (تصادم إنشاء من جهازين) — الأحدث تحديثاً 2000.
-      await createMirrorRaw(
-        100,
-        localUuid: 'dup-old',
-        expenseUuid: 'dup-1',
-      );
+      await createMirrorRaw(100, localUuid: 'dup-old', expenseUuid: 'dup-1');
       await createMirrorRaw(
         100,
         localUuid: 'dup-new',

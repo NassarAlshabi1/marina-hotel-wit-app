@@ -41,9 +41,7 @@ void main() {
       basicSalary: 3000,
       status: 'نشط',
     );
-    return (db.select(
-      db.employees,
-    )..where((t) => t.id.equals(id))).getSingle();
+    return (db.select(db.employees)..where((t) => t.id.equals(id))).getSingle();
   }
 
   Future<int> createExpense({
@@ -60,9 +58,8 @@ void main() {
     employeeUuid: employeeUuid,
   );
 
-  Future<Expense> expense(int id) => (db.select(
-    db.expenses,
-  )..where((t) => t.id.equals(id))).getSingle();
+  Future<Expense> expense(int id) =>
+      (db.select(db.expenses)..where((t) => t.id.equals(id))).getSingle();
 
   group('تسوية ما بعد تعديل الموظف — لا سجلات يتيمة', () {
     test(

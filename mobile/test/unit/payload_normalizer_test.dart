@@ -126,10 +126,7 @@ void main() {
 
     test('يسحب ساعة المتجه من صف الكيان عبر المحلِّل', () async {
       final op = await buildPushOperation(
-        _outboxItem(
-          payload: {'roomNumber': '101'},
-          localUuid: 'room-uuid',
-        ),
+        _outboxItem(payload: {'roomNumber': '101'}, localUuid: 'room-uuid'),
         resolveRowVectorClock: (entity, uuid) async {
           expect(entity, 'rooms');
           expect(uuid, 'room-uuid');

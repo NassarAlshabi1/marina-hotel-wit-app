@@ -316,10 +316,7 @@ void main() {
           lessThan(CloudflareSyncManager.maxSanePullCursor),
         );
         // والهامش الديناميكي على server_time سنة كاملة (يقرأه حارس التشغيل).
-        expect(
-          CloudflareSyncManager.maxCursorAheadOfServerSec,
-          greaterThan(0),
-        );
+        expect(CloudflareSyncManager.maxCursorAheadOfServerSec, greaterThan(0));
       },
     );
   });

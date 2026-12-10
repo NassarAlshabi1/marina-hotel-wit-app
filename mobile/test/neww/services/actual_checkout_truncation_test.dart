@@ -296,10 +296,7 @@ void main() {
       );
       // حتى 03-04 14:01:00 → 3×24h بالضبط → 4 ليالٍ.
       expect(
-        Time.nightsWithCutoff(
-          checkin,
-          checkout: DateTime(2024, 3, 4, 14, 1),
-        ),
+        Time.nightsWithCutoff(checkin, checkout: DateTime(2024, 3, 4, 14, 1)),
         4,
         reason: '14:01:00 يبدأ يوماً فندقياً جديداً — ليلة إضافية',
       );

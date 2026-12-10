@@ -4,7 +4,8 @@ import 'package:go_router/go_router.dart';
 
 import '../components/admin_layout.dart';
 import '../providers/auth_provider.dart';
-import '../providers/repository_providers.dart' show simpleNotesUnreadCountProvider;
+import '../providers/repository_providers.dart'
+    show simpleNotesUnreadCountProvider;
 
 /// غلاف التطبيق الرئيسي (ShellRoute) — يبني [AdminLayout] حول محتوى المسار
 /// الحالي القادم من GoRouter بدلاً من مُبدّل الشاشات اليدوي السابق.
@@ -12,11 +13,7 @@ import '../providers/repository_providers.dart' show simpleNotesUnreadCountProvi
 /// ✅ declarative routing (GoRouter): التنقل يتم عبر `context.go(route)`،
 /// والمسار الحالي يأتي من `state.matchedLocation` في [app_router.dart].
 class HomeShell extends ConsumerWidget {
-  const HomeShell({
-    required this.currentRoute,
-    required this.child,
-    super.key,
-  });
+  const HomeShell({required this.currentRoute, required this.child, super.key});
 
   /// المسار الحالي من GoRouter (مثل `/dashboard`).
   final String currentRoute;

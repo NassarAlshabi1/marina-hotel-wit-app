@@ -24,10 +24,7 @@ import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Map<String, dynamic> _roomRow(
-  String uuid, {
-  int updatedAt = 1700000100,
-}) => {
+Map<String, dynamic> _roomRow(String uuid, {int updatedAt = 1700000100}) => {
   'local_uuid': uuid,
   'room_number': 'RN-$uuid',
   'type': 'double',
@@ -60,9 +57,7 @@ class _QueueClient extends http.BaseClient {
     if (request.method != 'GET' || _served >= pages.length) {
       throw StateError('unexpected request: ${request.method} ${request.url}');
     }
-    final bytes = Uint8List.fromList(
-      utf8.encode(jsonEncode(pages[_served++])),
-    );
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode(pages[_served++])));
     return http.StreamedResponse(
       Stream.value(bytes),
       200,
@@ -136,11 +131,7 @@ void main() {
     });
 
     test('fraction 1.0 عند الاكتمال الصفري', () {
-      final p = SyncPullProgress(
-        pulledRows: 0,
-        remainingRows: 0,
-        isDone: true,
-      );
+      final p = SyncPullProgress(pulledRows: 0, remainingRows: 0, isDone: true);
       expect(p.fraction, 1.0);
     });
 
@@ -154,88 +145,73 @@ void main() {
   });
 
   group('عقد تدفق التقدم أثناء دورة السحب', () {
-    test(
-      'full sync متعدد الصفحات: بداية + لكل صفحة + نهاية — عينّة '
-      'include_remaining كل 5 صفحات',
-      () async {
-        // 6 صفحات (فهارس 0..5) — العينّة remainingSampleEveryPages=5:
-        // الفهارس 0 و5 فقط تُرسل include_remaining=1 (i % 5 == 0)،
-        // والباقي لا (الخادم عندها لا يحسب remaining إطلاقاً).
-        Map<String, dynamic> page(
-          int i, {
-          required bool withRemaining,
-        }) => {
-          'changes': [_roomRow('p${i + 1}-a', updatedAt: 1700000100 + i)],
-          'cursor': '${1700000100 + i}',
-          'has_more': i < 5,
-          // remaining يظهر في الاستجابة فقط للصفحات المُعيَّنة —
-          // الخادم لا يُنفّذ COUNT بلا include_remaining=1.
-          if (withRemaining) 'remaining': i < 4 ? 5 : 0,
-          'errors': <dynamic>[],
-        };
-        final client = _QueueClient([
-          page(0, withRemaining: true),
-          page(1, withRemaining: false),
-          page(2, withRemaining: false),
-          page(3, withRemaining: false),
-          page(4, withRemaining: false),
-          page(5, withRemaining: true),
-        ]);
-        final manager = makeManager(client);
+    test('full sync متعدد الصفحات: بداية + لكل صفحة + نهاية — عينّة '
+        'include_remaining كل 5 صفحات', () async {
+      // 6 صفحات (فهارس 0..5) — العينّة remainingSampleEveryPages=5:
+      // الفهارس 0 و5 فقط تُرسل include_remaining=1 (i % 5 == 0)،
+      // والباقي لا (الخادم عندها لا يحسب remaining إطلاقاً).
+      Map<String, dynamic> page(int i, {required bool withRemaining}) => {
+        'changes': [_roomRow('p${i + 1}-a', updatedAt: 1700000100 + i)],
+        'cursor': '${1700000100 + i}',
+        'has_more': i < 5,
+        // remaining يظهر في الاستجابة فقط للصفحات المُعيَّنة —
+        // الخادم لا يُنفّذ COUNT بلا include_remaining=1.
+        if (withRemaining) 'remaining': i < 4 ? 5 : 0,
+        'errors': <dynamic>[],
+      };
+      final client = _QueueClient([
+        page(0, withRemaining: true),
+        page(1, withRemaining: false),
+        page(2, withRemaining: false),
+        page(3, withRemaining: false),
+        page(4, withRemaining: false),
+        page(5, withRemaining: true),
+      ]);
+      final manager = makeManager(client);
 
-        final events = <SyncPullProgress>[];
-        final sub = manager.syncPullProgressStream.listen(events.add);
+      final events = <SyncPullProgress>[];
+      final sub = manager.syncPullProgressStream.listen(events.add);
 
-        final result = await manager.sync(push: false);
-        expect(result.isSuccess, isTrue);
-        await Future<void>.delayed(Duration.zero);
-        await sub.cancel();
+      final result = await manager.sync(push: false);
+      expect(result.isSuccess, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
 
-        // البداية + 6 صفحات + النهاية
-        expect(events, hasLength(8));
-        expect(events[0].pulledRows, 0);
-        expect(events[0].isFullSync, isTrue);
-        expect(events[0].isDone, isFalse);
+      // البداية + 6 صفحات + النهاية
+      expect(events, hasLength(8));
+      expect(events[0].pulledRows, 0);
+      expect(events[0].isFullSync, isTrue);
+      expect(events[0].isDone, isFalse);
 
-        for (var i = 1; i <= 6; i++) {
-          expect(events[i].pulledRows, i);
-          expect(events[i].pages, i);
-        }
-        // الصفحة المُعيَّنة (فهرس 0) تُبثّ remaining الخادمي، والصفحات
-        // 1..4 غير مُعيَّنة فتبقى null (غير-محدد بصدق)...
-        expect(events[1].remainingRows, 5);
-        for (var i = 2; i <= 5; i++) {
-          expect(events[i].remainingRows, isNull);
-        }
-        // ...والصفحة المُعيَّنة التالية (فهرس 5) تُغلق العدّ على صفر.
-        expect(events[6].remainingRows, 0);
+      for (var i = 1; i <= 6; i++) {
+        expect(events[i].pulledRows, i);
+        expect(events[i].pages, i);
+      }
+      // الصفحة المُعيَّنة (فهرس 0) تُبثّ remaining الخادمي، والصفحات
+      // 1..4 غير مُعيَّنة فتبقى null (غير-محدد بصدق)...
+      expect(events[1].remainingRows, 5);
+      for (var i = 2; i <= 5; i++) {
+        expect(events[i].remainingRows, isNull);
+      }
+      // ...والصفحة المُعيَّنة التالية (فهرس 5) تُغلق العدّ على صفر.
+      expect(events[6].remainingRows, 0);
 
-        expect(events[7].isDone, isTrue);
-        expect(events[7].remainingRows, 0);
-        expect(events[7].errorMessage, isNull);
-        // snapshot getter متزامن للشاشات المتأخرة
-        expect(manager.lastPullProgress.isDone, isTrue);
-        expect(manager.lastPullProgress.pulledRows, 6);
+      expect(events[7].isDone, isTrue);
+      expect(events[7].remainingRows, 0);
+      expect(events[7].errorMessage, isNull);
+      // snapshot getter متزامن للشاشات المتأخرة
+      expect(manager.lastPullProgress.isDone, isTrue);
+      expect(manager.lastPullProgress.pulledRows, 6);
 
-        // السحب الكامل فقط يطلب remaining الخادمي — عينّة كل 5 صفحات:
-        // الفهارس 0 و5 يطلبون، والفهارس 1..4 لا.
-        expect(client.requestedUrls, hasLength(6));
-        expect(
-          client.requestedUrls[0].contains('include_remaining=1'),
-          isTrue,
-        );
-        for (var i = 1; i <= 4; i++) {
-          expect(
-            client.requestedUrls[i].contains('include_remaining'),
-            isFalse,
-          );
-        }
-        expect(
-          client.requestedUrls[5].contains('include_remaining=1'),
-          isTrue,
-        );
-      },
-    );
+      // السحب الكامل فقط يطلب remaining الخادمي — عينّة كل 5 صفحات:
+      // الفهارس 0 و5 يطلبون، والفهارس 1..4 لا.
+      expect(client.requestedUrls, hasLength(6));
+      expect(client.requestedUrls[0].contains('include_remaining=1'), isTrue);
+      for (var i = 1; i <= 4; i++) {
+        expect(client.requestedUrls[i].contains('include_remaining'), isFalse);
+      }
+      expect(client.requestedUrls[5].contains('include_remaining=1'), isTrue);
+    });
 
     test(
       'دلتا عادية: isFullSync=false وremaining=null — ولا include_remaining',
@@ -269,9 +245,7 @@ void main() {
         expect(events.last.isDone, isTrue);
         expect(events.last.remainingRows, 0);
         expect(
-          client.requestedUrls.every(
-            (u) => !u.contains('include_remaining'),
-          ),
+          client.requestedUrls.every((u) => !u.contains('include_remaining')),
           isTrue,
         );
       },

@@ -172,10 +172,7 @@ void main() {
 
   /// المنتج الحقيقي: 500 غرفة عبر RoomsDao.insertOne — نفس الطريق
   /// الذي يكتب به الإنتاج في outbox (merge داخلياً).
-  Future<void> seedRooms(
-    int count, {
-    Set<int> poisonIndexes = const {},
-  }) async {
+  Future<void> seedRooms(int count, {Set<int> poisonIndexes = const {}}) async {
     final outboxDao = OutboxDao(db);
     final roomsDao = RoomsDao(db, outboxDao);
     for (var i = 0; i < count; i++) {

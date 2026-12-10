@@ -52,8 +52,11 @@ void main() {
     test('initialize ثم log ثم readLast يعرض المدخلات', () async {
       final logger = CircularBufferLogger.instance;
       await logger.initialize();
-      expect(logger.isDiskPersistenceEnabled, isTrue,
-          reason: 'مجلد المؤقت موجود فالكتابة يجب أن تعمل');
+      expect(
+        logger.isDiskPersistenceEnabled,
+        isTrue,
+        reason: 'مجلد المؤقت موجود فالكتابة يجب أن تعمل',
+      );
       expect(logger.persistenceFailureReason, isNull);
 
       logger.debug('رسالة تنقيح', tag: 'TEST');
@@ -128,11 +131,8 @@ void main() {
   });
 
   group('WeakDeviceOptimizer', () {
-    Future<void> init(int cores, int mb) =>
-        WeakDeviceOptimizer.instance.initialize(
-          processorCount: cores,
-          memoryMB: mb,
-        );
+    Future<void> init(int cores, int mb) => WeakDeviceOptimizer.instance
+        .initialize(processorCount: cores, memoryMB: mb);
 
     test('جهاز 1GB → مستوى 3 (شديد الضعف)', () async {
       await init(4, 1024);

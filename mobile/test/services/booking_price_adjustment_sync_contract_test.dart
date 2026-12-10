@@ -101,133 +101,124 @@ void main() {
     return jsonDecode(rows.single.payload) as Map<String, dynamic>;
   }
 
-  test(
-    'إنشاء التعديل: الصف المحلي يحمل booking_uuid (الرابط المحمول) '
-    'وحمولة outbox تحمله مع bookingLocalUuid — عقد الرفع',
-    () async {
-      final bookingUuid = IdGen.uuid();
-      final booking = await seedBooking(bookingUuid: bookingUuid);
+  test('إنشاء التعديل: الصف المحلي يحمل booking_uuid (الرابط المحمول) '
+      'وحمولة outbox تحمله مع bookingLocalUuid — عقد الرفع', () async {
+    final bookingUuid = IdGen.uuid();
+    final booking = await seedBooking(bookingUuid: bookingUuid);
 
-      final adjustment = await service.applyTemporaryAdjustment(
-        bookingLocalUuid: bookingUuid,
-        amount: 1000,
-        type: AdjustmentType.discount,
-        effectiveHotelDay: booking.checkinDate,
-        endHotelDay: booking.checkinDate,
-        reason: 'عقد الرفع',
-        appliedBy: 'المدير',
-      );
+    final adjustment = await service.applyTemporaryAdjustment(
+      bookingLocalUuid: bookingUuid,
+      amount: 1000,
+      type: AdjustmentType.discount,
+      effectiveHotelDay: booking.checkinDate,
+      endHotelDay: booking.checkinDate,
+      reason: 'عقد الرفع',
+      appliedBy: 'المدير',
+    );
 
-      // 1) الصف المحلي يخزّن uuid-cache المحمول (نفس عقد booking_nights).
-      expect(adjustment.bookingLocalUuid, bookingUuid);
-      expect(
-        adjustment.bookingUuid,
-        bookingUuid,
-        reason:
-            'booking_uuid (uuid-cache) يجب أن يُخزَّن عند الإنشاء — '
-            'بدونه لا يحل رابط الحجز على بقية الأجهزة عند السحب '
-            '(uuidCacheColumn في fk_rules + healFromCache)',
-      );
+    // 1) الصف المحلي يخزّن uuid-cache المحمول (نفس عقد booking_nights).
+    expect(adjustment.bookingLocalUuid, bookingUuid);
+    expect(
+      adjustment.bookingUuid,
+      bookingUuid,
+      reason:
+          'booking_uuid (uuid-cache) يجب أن يُخزَّن عند الإنشاء — '
+          'بدونه لا يحل رابط الحجز على بقية الأجهزة عند السحب '
+          '(uuidCacheColumn في fk_rules + healFromCache)',
+    );
 
-      // 2) حمولة outbox للإنشاء تحمل الرابطين + الحقول الجوهرية.
-      final payload = await lastOutboxPayload(adjustment.localUuid);
-      expect(payload, isNotNull);
-      expect(payload!['bookingLocalUuid'], bookingUuid);
-      expect(
-        payload['bookingUuid'],
-        bookingUuid,
-        reason:
-            'الرابط المحمول booking_uuid يجب أن يرتفع مع الإنشاء — '
-            'غيابه كان يقطع حل FK عند السحب على بقية الأجهزة',
-      );
-      expect(payload['amount'], 1000);
-      expect(payload['effectiveHotelDay'], booking.checkinDate);
-      expect(payload['isActive'], isTrue);
-      expect(payload['lastModified'], isNotNull);
+    // 2) حمولة outbox للإنشاء تحمل الرابطين + الحقول الجوهرية.
+    final payload = await lastOutboxPayload(adjustment.localUuid);
+    expect(payload, isNotNull);
+    expect(payload!['bookingLocalUuid'], bookingUuid);
+    expect(
+      payload['bookingUuid'],
+      bookingUuid,
+      reason:
+          'الرابط المحمول booking_uuid يجب أن يرتفع مع الإنشاء — '
+          'غيابه كان يقطع حل FK عند السحب على بقية الأجهزة',
+    );
+    expect(payload['amount'], 1000);
+    expect(payload['effectiveHotelDay'], booking.checkinDate);
+    expect(payload['isActive'], isTrue);
+    expect(payload['lastModified'], isNotNull);
 
-      // 3) المحوّل يرسل booking_uuid/applied_at على السلك (الرفع D1) —
-      // appliedAt اختياري عند الإنشاء؛ العقد هو وجود المفتاحين على
-      // السلك (قيمة null صريحة تمر كما هي، لا حذف المفتاح).
-      final wire = AdapterRegistry.instance.bookingPriceAdjustments
-          .toJsonForSource(adjustment, src: Source.appwrite);
-      expect(wire['bookingUuid'], bookingUuid);
-      expect(wire.containsKey('appliedAt'), isTrue);
-      expect(wire['bookingLocalUuid'], bookingUuid);
-      expect(wire['amount'], 1000);
-    },
-  );
+    // 3) المحوّل يرسل booking_uuid/applied_at على السلك (الرفع D1) —
+    // appliedAt اختياري عند الإنشاء؛ العقد هو وجود المفتاحين على
+    // السلك (قيمة null صريحة تمر كما هي، لا حذف المفتاح).
+    final wire = AdapterRegistry.instance.bookingPriceAdjustments
+        .toJsonForSource(adjustment, src: Source.appwrite);
+    expect(wire['bookingUuid'], bookingUuid);
+    expect(wire.containsKey('appliedAt'), isTrue);
+    expect(wire['bookingLocalUuid'], bookingUuid);
+    expect(wire['amount'], 1000);
+  });
 
-  test(
-    'إلغاء التعديل: الحمولة لقطة صف كاملة (عقد merge = استبدال) '
-    '— لا تُبدَّل حمولة الإنشاء بسطر جزئي',
-    () async {
-      final bookingUuid = IdGen.uuid();
-      final booking = await seedBooking(bookingUuid: bookingUuid);
-      final adjustment = await service.applyTemporaryAdjustment(
-        bookingLocalUuid: bookingUuid,
-        amount: 1000,
-        type: AdjustmentType.discount,
-        effectiveHotelDay: booking.checkinDate,
-        endHotelDay: booking.checkinDate,
-        reason: 'عقد الإلغاء',
-      );
+  test('إلغاء التعديل: الحمولة لقطة صف كاملة (عقد merge = استبدال) '
+      '— لا تُبدَّل حمولة الإنشاء بسطر جزئي', () async {
+    final bookingUuid = IdGen.uuid();
+    final booking = await seedBooking(bookingUuid: bookingUuid);
+    final adjustment = await service.applyTemporaryAdjustment(
+      bookingLocalUuid: bookingUuid,
+      amount: 1000,
+      type: AdjustmentType.discount,
+      effectiveHotelDay: booking.checkinDate,
+      endHotelDay: booking.checkinDate,
+      reason: 'عقد الإلغاء',
+    );
 
-      await service.cancelAdjustment(
-        adjustmentUuid: adjustment.localUuid,
-        cancelledBy: 'المدير',
-      );
+    await service.cancelAdjustment(
+      adjustmentUuid: adjustment.localUuid,
+      cancelledBy: 'المدير',
+    );
 
-      final payload = await lastOutboxPayload(adjustment.localUuid);
-      expect(payload, isNotNull);
-      // الحقول الجوهرية تبقى في الحمولة بعد الإلغاء — اللقطة كاملة.
-      expect(
-        payload!['bookingUuid'],
-        bookingUuid,
-        reason:
-            'الإلغاء كان يستبدل الحمولة بسطر جزئي بلا الرابط المحمول — '
-            'إن رُفع قبل الإنشاء تُنشأ على D1 بلا booking_uuid',
-      );
-      expect(payload['bookingLocalUuid'], bookingUuid);
-      expect(payload['amount'], 1000);
-      expect(payload['effectiveHotelDay'], booking.checkinDate);
-      expect(payload['cancelledBy'], 'المدير');
-      expect(payload['cancelledAt'], isNotNull);
-      expect(payload.containsKey('isActive'), isTrue);
-      // لا يوجد مفتاح ليس عموداً في الجدول (updatedBy السابق كان وهمياً).
-      expect(payload.containsKey('updatedBy'), isFalse);
-    },
-  );
+    final payload = await lastOutboxPayload(adjustment.localUuid);
+    expect(payload, isNotNull);
+    // الحقول الجوهرية تبقى في الحمولة بعد الإلغاء — اللقطة كاملة.
+    expect(
+      payload!['bookingUuid'],
+      bookingUuid,
+      reason:
+          'الإلغاء كان يستبدل الحمولة بسطر جزئي بلا الرابط المحمول — '
+          'إن رُفع قبل الإنشاء تُنشأ على D1 بلا booking_uuid',
+    );
+    expect(payload['bookingLocalUuid'], bookingUuid);
+    expect(payload['amount'], 1000);
+    expect(payload['effectiveHotelDay'], booking.checkinDate);
+    expect(payload['cancelledBy'], 'المدير');
+    expect(payload['cancelledAt'], isNotNull);
+    expect(payload.containsKey('isActive'), isTrue);
+    // لا يوجد مفتاح ليس عموداً في الجدول (updatedBy السابق كان وهمياً).
+    expect(payload.containsKey('updatedBy'), isFalse);
+  });
 
-  test(
-    'تعديل التعديل: الحمولة لقطة صف كاملة تحمل الرابط والقيم الجديدة '
-    'وappliedBy — لا updatedBy الوهمي',
-    () async {
-      final bookingUuid = IdGen.uuid();
-      final booking = await seedBooking(bookingUuid: bookingUuid);
-      final adjustment = await service.applyTemporaryAdjustment(
-        bookingLocalUuid: bookingUuid,
-        amount: 1000,
-        type: AdjustmentType.discount,
-        effectiveHotelDay: booking.checkinDate,
-        reason: 'عقد التعديل',
-      );
+  test('تعديل التعديل: الحمولة لقطة صف كاملة تحمل الرابط والقيم الجديدة '
+      'وappliedBy — لا updatedBy الوهمي', () async {
+    final bookingUuid = IdGen.uuid();
+    final booking = await seedBooking(bookingUuid: bookingUuid);
+    final adjustment = await service.applyTemporaryAdjustment(
+      bookingLocalUuid: bookingUuid,
+      amount: 1000,
+      type: AdjustmentType.discount,
+      effectiveHotelDay: booking.checkinDate,
+      reason: 'عقد التعديل',
+    );
 
-      await service.updateAdjustment(
-        adjustmentUuid: adjustment.localUuid,
-        amount: 750,
-        mode: AdjustmentMode.perNight,
-        effectiveHotelDay: booking.checkinDate,
-        updatedBy: 'المشرف',
-      );
+    await service.updateAdjustment(
+      adjustmentUuid: adjustment.localUuid,
+      amount: 750,
+      mode: AdjustmentMode.perNight,
+      effectiveHotelDay: booking.checkinDate,
+      updatedBy: 'المشرف',
+    );
 
-      final payload = await lastOutboxPayload(adjustment.localUuid);
-      expect(payload, isNotNull);
-      expect(payload!['bookingUuid'], bookingUuid);
-      expect(payload['bookingLocalUuid'], bookingUuid);
-      expect(payload['amount'], 750);
-      expect(payload['appliedBy'], 'المشرف');
-      expect(payload.containsKey('updatedBy'), isFalse);
-      expect(payload['lastModified'], isNotNull);
-    },
-  );
+    final payload = await lastOutboxPayload(adjustment.localUuid);
+    expect(payload, isNotNull);
+    expect(payload!['bookingUuid'], bookingUuid);
+    expect(payload['bookingLocalUuid'], bookingUuid);
+    expect(payload['amount'], 750);
+    expect(payload['appliedBy'], 'المشرف');
+    expect(payload.containsKey('updatedBy'), isFalse);
+    expect(payload['lastModified'], isNotNull);
+  });
 }

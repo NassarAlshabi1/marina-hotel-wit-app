@@ -397,11 +397,7 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, color, label) = switch (status) {
-      SyncStatus.syncing => (
-        Icons.sync,
-        Colors.blue,
-        'جاري المزامنة الآن...',
-      ),
+      SyncStatus.syncing => (Icons.sync, Colors.blue, 'جاري المزامنة الآن...'),
       SyncStatus.success => (
         Icons.cloud_done,
         Colors.green,

@@ -31,12 +31,14 @@ class BookingsRepository {
     String? status,
     // ✅ جسر توافق فرع الأداء: تصفية بحالات متعددة (المصدر: DAO يدعمها).
     List<String>? statuses,
-  }) => dao.watchList(roomNumber: roomNumber, status: status, statuses: statuses);
+  }) =>
+      dao.watchList(roomNumber: roomNumber, status: status, statuses: statuses);
   Stream<List<Booking>> watchList({
     String? roomNumber,
     String? status,
     List<String>? statuses,
-  }) => dao.watchList(roomNumber: roomNumber, status: status, statuses: statuses);
+  }) =>
+      dao.watchList(roomNumber: roomNumber, status: status, statuses: statuses);
   Stream<Booking?> watchOne(int id) => dao.watchById(id);
 
   Future<int> create({

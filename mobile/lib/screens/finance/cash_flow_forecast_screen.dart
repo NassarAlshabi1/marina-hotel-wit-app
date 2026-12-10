@@ -120,10 +120,7 @@ class _CashFlowForecastScreenState
                     ),
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 170,
-                    child: _BalanceChart(result: result),
-                  ),
+                  SizedBox(height: 170, child: _BalanceChart(result: result)),
                 ],
               ),
             ),
@@ -155,9 +152,7 @@ class _CashFlowForecastScreenState
 
   String _pctText(double v) {
     final scaled = v * 100;
-    return scaled.toStringAsFixed(
-      scaled == scaled.roundToDouble() ? 0 : 1,
-    );
+    return scaled.toStringAsFixed(scaled == scaled.roundToDouble() ? 0 : 1);
   }
 
   // ── محرر معاملات السيناريو ──────────────────────────────────────
@@ -170,9 +165,7 @@ class _CashFlowForecastScreenState
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(ctx).viewInsets.bottom,
-        ),
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -379,11 +372,7 @@ class _BalanceChart extends StatelessWidget {
           ],
         ),
         lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            barWidth: 2.2,
-            color: Colors.indigo,
-          ),
+          LineChartBarData(spots: spots, barWidth: 2.2, color: Colors.indigo),
         ],
       ),
     );
@@ -538,9 +527,7 @@ class _FlowRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Expanded(
-            child: Text(label, style: const TextStyle(fontSize: 11.5)),
-          ),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 11.5))),
           Text(
             _money(value),
             style: TextStyle(

@@ -172,9 +172,7 @@ Future<int> outboxCount(AppDatabase db) async {
 
 Future<List<Map<String, dynamic>>> outboxRows(AppDatabase db) async {
   final rows = await db
-      .customSelect(
-        'SELECT entity, op, local_uuid, payload FROM outbox',
-      )
+      .customSelect('SELECT entity, op, local_uuid, payload FROM outbox')
       .get();
   return [
     for (final r in rows)
@@ -248,159 +246,153 @@ void main() {
   }
 
   group('تشخيص outbox الخاص بـ bookings حول سحب الدلتا', () {
-    test(
-      'T6: سحب حجز «مؤقت» قبل حدّ 14:01 → صفر outbox والليالي تُبنى',
-      () async {
-        worker.seedServerBooking('bk-pull-001', 'مؤقت', 1750000100);
-        await seedLocalRoom('101'); // الأب قبل الابن — ترتيب السحب الإنتاجي
-        final manager = await makeManager();
+    test('T6: سحب حجز «مؤقت» قبل حدّ 14:01 → صفر outbox والليالي تُبنى', () async {
+      worker.seedServerBooking('bk-pull-001', 'مؤقت', 1750000100);
+      await seedLocalRoom('101'); // الأب قبل الابن — ترتيب السحب الإنتاجي
+      final manager = await makeManager();
 
-        // لقطة الساعة قبل السحب: المدير يستدعي المشتق بعد السحب بساعة
-        // الحائط الحقيقية (refreshAllActiveBookings بلا now) — فسلوك
-        // الترقية W3 يتحدد بساعة التشغيل نفسها، ولذلك يفرع توقع الحالة
-        // والعدّاد معاً على هذه اللقطة (كان السطران متناقضين سابقاً:
-        // العدّاد يتفرع والحالة لا — فانفجر الاختبار بعد 14:01).
-        final afterCutoff = HotelTimeEngine.isAfterCutoff(DateTime.now());
+      // لقطة الساعة قبل السحب: المدير يستدعي المشتق بعد السحب بساعة
+      // الحائط الحقيقية (refreshAllActiveBookings بلا now) — فسلوك
+      // الترقية W3 يتحدد بساعة التشغيل نفسها، ولذلك يفرع توقع الحالة
+      // والعدّاد معاً على هذه اللقطة (كان السطران متناقضين سابقاً:
+      // العدّاد يتفرع والحالة لا — فانفجر الاختبار بعد 14:01).
+      final afterCutoff = HotelTimeEngine.isAfterCutoff(DateTime.now());
 
-        await manager.sync(push: false); // سحب دلتا فقط — عزل أثر السحب
+      await manager.sync(push: false); // سحب دلتا فقط — عزل أثر السحب
 
-        // الحجز وصل محلياً (يحرس ضد نجاح زيف بسبب فشل تطبيق صامت)
-        final local = await db
-            .customSelect(
-              "SELECT id, status FROM bookings WHERE local_uuid = 'bk-pull-001'",
-            )
-            .getSingleOrNull();
-        expect(local, isNotNull, reason: 'الحجز المسحوب يجب أن يُطبَّق محلياً');
-        expect(
-          local!.data['status'],
-          afterCutoff ? 'محجوزة' : 'مؤقت',
-          reason: afterCutoff
-              ? 'بعد 14:01: المشتق بعد السحب (ساعة حقيقية) يرقّى المؤقت '
-                    '→ محجوزة — نفس مصدر فرع العدّاد أدناه (W3)'
-              : 'قبل 14:01: لا ترقية → الحالة تبقى مؤقت',
-        );
+      // الحجز وصل محلياً (يحرس ضد نجاح زيف بسبب فشل تطبيق صامت)
+      final local = await db
+          .customSelect(
+            "SELECT id, status FROM bookings WHERE local_uuid = 'bk-pull-001'",
+          )
+          .getSingleOrNull();
+      expect(local, isNotNull, reason: 'الحجز المسحوب يجب أن يُطبَّق محلياً');
+      expect(
+        local!.data['status'],
+        afterCutoff ? 'محجوزة' : 'مؤقت',
+        reason: afterCutoff
+            ? 'بعد 14:01: المشتق بعد السحب (ساعة حقيقية) يرقّى المؤقت '
+                  '→ محجوزة — نفس مصدر فرع العدّاد أدناه (W3)'
+            : 'قبل 14:01: لا ترقية → الحالة تبقى مؤقت',
+      );
 
-        // إثبات أن إعادة البناء المشتق بعد السحب اشتغلت فعلاً (الأسلاك
-        // بين السحب و _refreshDerivedAfterPull تعمل): الليالي بُنيت
-        final nights = await db
-            .customSelect(
-              'SELECT COUNT(*) AS c FROM booking_nights WHERE booking_local_id = ?',
-              variables: [d.Variable<int>(local.data['id'] as int)],
-            )
-            .getSingle();
-        expect(
-          nights.data['c'] as int,
-          greaterThan(0),
-          reason: 'إعادة البناء المشتق بعد السحب يجب أن تكون قد شغلت',
-        );
+      // إثبات أن إعادة البناء المشتق بعد السحب اشتغلت فعلاً (الأسلاك
+      // بين السحب و _refreshDerivedAfterPull تعمل): الليالي بُنيت
+      final nights = await db
+          .customSelect(
+            'SELECT COUNT(*) AS c FROM booking_nights WHERE booking_local_id = ?',
+            variables: [d.Variable<int>(local.data['id'] as int)],
+          )
+          .getSingle();
+      expect(
+        nights.data['c'] as int,
+        greaterThan(0),
+        reason: 'إعادة البناء المشتق بعد السحب يجب أن تكون قد شغلت',
+      );
 
-        final count = await outboxCount(db);
+      final count = await outboxCount(db);
+      // ignore: avoid_print
+      print(
+        '── T6 وقت التشغيل المحلي: ${DateTime.now()} '
+        '(بعد الحدّ: $afterCutoff) ──',
+      );
+      for (final r in await outboxRows(db)) {
         // ignore: avoid_print
-        print(
-          '── T6 وقت التشغيل المحلي: ${DateTime.now()} '
-          '(بعد الحدّ: $afterCutoff) ──',
-        );
-        for (final r in await outboxRows(db)) {
-          // ignore: avoid_print
-          print('── T6 outbox: ${r['entity']}/${r['op']}');
-        }
+        print('── T6 outbox: ${r['entity']}/${r['op']}');
+      }
 
-        if (!afterCutoff) {
-          expect(
-            count,
-            0,
-            reason: 'قبل 14:01: لا ترقية مؤقت → السحب + المشتق صفر outbox',
-          );
-        } else {
-          expect(
-            count,
-            1,
-            reason:
-                'بعد 14:01: الترقية المحلية للحجز المؤقت تكتب سجل '
-                'outbox واحد (bookings/update) — سلوك الترقية لا السحب',
-          );
-        }
-      },
-    );
-
-    test(
-      'T7: استدعاء السحب نفسه (enqueueOutbox:false) بعد 14:01 → سجل '
-      'bookings واحد من الترقية المحلية رغم enqueueOutbox:false',
-      () async {
-        // حجز محلي «مؤقت» نشط (نفس ما ينتجه السحب)
-        final now = Time.nowEpoch();
-        await seedLocalRoom('102');
-        await db
-            .into(db.bookings)
-            .insert(
-              BookingsCompanion(
-                localUuid: const d.Value('bk-local-001'),
-                roomNumber: const d.Value('102'),
-                guestName: const d.Value('ضيف محلي'),
-                guestPhone: const d.Value('0555555555'),
-                guestNationality: const d.Value('يمني'),
-                checkinDate: const d.Value('2026-09-27T15:00:00.000'),
-                checkoutDate: const d.Value('2026-09-30T14:00:00.000'),
-                status: const d.Value('مؤقت'),
-                discount: const d.Value(0),
-                discountType: const d.Value('nightly'),
-                expectedNights: const d.Value(1),
-                createdAt: d.Value(now),
-                updatedAt: d.Value(now),
-                lastModified: d.Value(now),
-                version: const d.Value(1),
-                origin: const d.Value('server'),
-              ),
-            );
-
-        // نفس التوقيع الذي يستدعيه المدير بعد السحب (المدير 4040) —
-        // الفرق الوحيد: now قابل للحقن هنا لجعل الاختبار حتمياً
-        await BookingDerivedFieldsService(db).refreshAllActiveBookings(
-          now: DateTime(2026, 9, 28, 15, 30), // بعد 14:01
-          enqueueOutbox: false,
-        );
-
-        final rows = await outboxRows(db);
-        for (final r in rows) {
-          // ignore: avoid_print
-          print(
-            '── T7 outbox: ${r['entity']}/${r['op']} '
-            'status=${(r['payload'] as Map?)?['status']}',
-          );
-        }
-
+      if (!afterCutoff) {
         expect(
-          rows.length,
+          count,
+          0,
+          reason: 'قبل 14:01: لا ترقية مؤقت → السحب + المشتق صفر outbox',
+        );
+      } else {
+        expect(
+          count,
           1,
           reason:
-              'الترقية المحلية (مؤقت→محجوزة) تكتب outbox رغم '
-              'enqueueOutbox:false — هذه هي الكتابة غير المشروطة W3 '
-              '(_promoteProvisionalBooking:233) الوحيدة في مسار ما بعد السحب',
+              'بعد 14:01: الترقية المحلية للحجز المؤقت تكتب سجل '
+              'outbox واحد (bookings/update) — سلوك الترقية لا السحب',
         );
-        expect(rows.single['entity'], 'bookings');
-        expect(rows.single['op'], 'update');
-        expect(
-          (rows.single['payload'] as Map)['status'],
-          'محجوزة',
-          reason:
-              'الحمولة تحمل الحالة الجديدة — تغيير دلالي حقيقي '
-              'يستحق البث للأجهزة الأخرى',
-        );
+      }
+    });
 
-        // الحالة المحلية ترقّت وساعة الصف bumped → الدفع مكتمل الأهلية
-        final row = await db
-            .customSelect(
-              "SELECT status, vector_clock FROM bookings WHERE local_uuid = 'bk-local-001'",
-            )
-            .getSingle();
-        expect(row.data['status'], 'محجوزة');
-        expect(
-          row.data['vector_clock'],
-          isNot('{}'),
-          reason: 'merge رفع ساعة متجه الصف → الدفع لن يُرفض كقديم',
+    test('T7: استدعاء السحب نفسه (enqueueOutbox:false) بعد 14:01 → سجل '
+        'bookings واحد من الترقية المحلية رغم enqueueOutbox:false', () async {
+      // حجز محلي «مؤقت» نشط (نفس ما ينتجه السحب)
+      final now = Time.nowEpoch();
+      await seedLocalRoom('102');
+      await db
+          .into(db.bookings)
+          .insert(
+            BookingsCompanion(
+              localUuid: const d.Value('bk-local-001'),
+              roomNumber: const d.Value('102'),
+              guestName: const d.Value('ضيف محلي'),
+              guestPhone: const d.Value('0555555555'),
+              guestNationality: const d.Value('يمني'),
+              checkinDate: const d.Value('2026-09-27T15:00:00.000'),
+              checkoutDate: const d.Value('2026-09-30T14:00:00.000'),
+              status: const d.Value('مؤقت'),
+              discount: const d.Value(0),
+              discountType: const d.Value('nightly'),
+              expectedNights: const d.Value(1),
+              createdAt: d.Value(now),
+              updatedAt: d.Value(now),
+              lastModified: d.Value(now),
+              version: const d.Value(1),
+              origin: const d.Value('server'),
+            ),
+          );
+
+      // نفس التوقيع الذي يستدعيه المدير بعد السحب (المدير 4040) —
+      // الفرق الوحيد: now قابل للحقن هنا لجعل الاختبار حتمياً
+      await BookingDerivedFieldsService(db).refreshAllActiveBookings(
+        now: DateTime(2026, 9, 28, 15, 30), // بعد 14:01
+        enqueueOutbox: false,
+      );
+
+      final rows = await outboxRows(db);
+      for (final r in rows) {
+        // ignore: avoid_print
+        print(
+          '── T7 outbox: ${r['entity']}/${r['op']} '
+          'status=${(r['payload'] as Map?)?['status']}',
         );
-      },
-    );
+      }
+
+      expect(
+        rows.length,
+        1,
+        reason:
+            'الترقية المحلية (مؤقت→محجوزة) تكتب outbox رغم '
+            'enqueueOutbox:false — هذه هي الكتابة غير المشروطة W3 '
+            '(_promoteProvisionalBooking:233) الوحيدة في مسار ما بعد السحب',
+      );
+      expect(rows.single['entity'], 'bookings');
+      expect(rows.single['op'], 'update');
+      expect(
+        (rows.single['payload'] as Map)['status'],
+        'محجوزة',
+        reason:
+            'الحمولة تحمل الحالة الجديدة — تغيير دلالي حقيقي '
+            'يستحق البث للأجهزة الأخرى',
+      );
+
+      // الحالة المحلية ترقّت وساعة الصف bumped → الدفع مكتمل الأهلية
+      final row = await db
+          .customSelect(
+            "SELECT status, vector_clock FROM bookings WHERE local_uuid = 'bk-local-001'",
+          )
+          .getSingle();
+      expect(row.data['status'], 'محجوزة');
+      expect(
+        row.data['vector_clock'],
+        isNot('{}'),
+        reason: 'merge رفع ساعة متجه الصف → الدفع لن يُرفض كقديم',
+      );
+    });
 
     test(
       'T8: نفس الاستدعاء قبل 14:01 → صفر outbox والحالة تبقى مؤقتة',

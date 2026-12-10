@@ -51,7 +51,9 @@ String _uid() => 'scr-test-${_seq++}';
 
 Future<Debt> _seedDebt(AppDatabase db, {String guest = 'ضيف تجريبي'}) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  final id = await db.into(db.debts).insert(
+  final id = await db
+      .into(db.debts)
+      .insert(
         DebtsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -67,15 +69,17 @@ Future<Debt> _seedDebt(AppDatabase db, {String guest = 'ضيف تجريبي'}) a
           isSettled: const d.Value(0),
         ),
       );
-  final rows = await (db.select(db.debts)
-        ..where((t) => t.id.equals(id)))
-      .getSingle();
+  final rows = await (db.select(
+    db.debts,
+  )..where((t) => t.id.equals(id))).getSingle();
   return rows;
 }
 
 Future<Employee> _seedEmployee(AppDatabase db, {String name = 'أحمد'}) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.employees).insert(
+  await db
+      .into(db.employees)
+      .insert(
         EmployeesCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -86,9 +90,9 @@ Future<Employee> _seedEmployee(AppDatabase db, {String name = 'أحمد'}) async
           status: 'active',
         ),
       );
-  return (db.select(db.employees)
-        ..where((t) => t.name.equals(name)))
-      .getSingle();
+  return (db.select(
+    db.employees,
+  )..where((t) => t.name.equals(name))).getSingle();
 }
 
 Future<Room> _seedRoom(
@@ -98,7 +102,9 @@ Future<Room> _seedRoom(
   String type = 'double',
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.rooms).insert(
+  await db
+      .into(db.rooms)
+      .insert(
         RoomsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -110,9 +116,9 @@ Future<Room> _seedRoom(
           status: status,
         ),
       );
-  return (db.select(db.rooms)
-        ..where((t) => t.roomNumber.equals(number)))
-      .getSingle();
+  return (db.select(
+    db.rooms,
+  )..where((t) => t.roomNumber.equals(number))).getSingle();
 }
 
 List<Override> _baseOverrides(AppDatabase db) {
@@ -143,14 +149,13 @@ void main() {
 
     testWidgets('يعرض عنوان إدارة الديون وأزرار الإضافة', (tester) async {
       final debt = await _seedDebt(db);
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           debtsListProvider.overrideWith((ref) => Stream.value([debt])),
           bookingsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const DebtsListScreen(),
-      ));
+        ], const DebtsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الديون'), findsOneWidget);
@@ -158,14 +163,13 @@ void main() {
     });
 
     testWidgets('يعرض حالة عدم وجود ديون', (tester) async {
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           debtsListProvider.overrideWith((ref) => Stream.value([])),
           bookingsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const DebtsListScreen(),
-      ));
+        ], const DebtsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الديون'), findsOneWidget);
@@ -173,20 +177,16 @@ void main() {
 
     testWidgets('البحث يفلتر القائمة', (tester) async {
       final debt = await _seedDebt(db, guest: 'نازيل مميز');
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           debtsListProvider.overrideWith((ref) => Stream.value([debt])),
           bookingsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const DebtsListScreen(),
-      ));
+        ], const DebtsListScreen()),
+      );
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byType(TextField).first,
-        'نص غير مطابق',
-      );
+      await tester.enterText(find.byType(TextField).first, 'نص غير مطابق');
       await tester.pumpAndSettle();
       // القائمة تتفاعل مع البحث (فلترة محلية)
       expect(find.text('نازيل مميز'), findsNothing);
@@ -206,20 +206,21 @@ void main() {
 
     testWidgets('يعرض عنوان إدارة الغرف وغرفة مزروعة', (tester) async {
       final room = await _seedRoom(db, number: '101', status: 'available');
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           // Timer.periodic الداخلي يُفشل الاختبار — نستبدله بتيار ثابت
-          roomsWithPaymentStatusProvider.overrideWith((ref) => Stream.value([
-                RoomWithPaymentStatus(
-                  room: room,
-                  isPaymentOverdue: false,
-                  isLatePayment: false,
-                ),
-              ])),
-        ],
-        const RoomsListScreen(),
-      ));
+          roomsWithPaymentStatusProvider.overrideWith(
+            (ref) => Stream.value([
+              RoomWithPaymentStatus(
+                room: room,
+                isPaymentOverdue: false,
+                isLatePayment: false,
+              ),
+            ]),
+          ),
+        ], const RoomsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الغرف'), findsOneWidget);
@@ -228,14 +229,14 @@ void main() {
     });
 
     testWidgets('يعرض حالة عدم وجود غرف', (tester) async {
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          roomsWithPaymentStatusProvider
-              .overrideWith((ref) => Stream.value([])),
-        ],
-        const RoomsListScreen(),
-      ));
+          roomsWithPaymentStatusProvider.overrideWith(
+            (ref) => Stream.value([]),
+          ),
+        ], const RoomsListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الغرف'), findsOneWidget);
@@ -255,14 +256,12 @@ void main() {
 
     testWidgets('يعرض عنوان الموظفون وموظفاً مزروعاً', (tester) async {
       final emp = await _seedEmployee(db, name: 'سالم');
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          employeesListProvider
-              .overrideWith((ref) => Stream.value([emp])),
-        ],
-        const EmployeesListScreen(),
-      ));
+          employeesListProvider.overrideWith((ref) => Stream.value([emp])),
+        ], const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('الموظفون'), findsOneWidget);
@@ -275,13 +274,12 @@ void main() {
     });
 
     testWidgets('يعرض حالة عدم وجود موظفين', (tester) async {
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           employeesListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const EmployeesListScreen(),
-      ));
+        ], const EmployeesListScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('الموظفون'), findsOneWidget);
@@ -304,14 +302,15 @@ void main() {
     });
 
     testWidgets('يعرض عنوان إدارة الضيوف', (tester) async {
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          activeBookingsForGuestsProvider.overrideWith((ref) => Stream.value([])),
+          activeBookingsForGuestsProvider.overrideWith(
+            (ref) => Stream.value([]),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value([])),
-        ],
-        const SettingsGuestsScreen(),
-      ));
+        ], const SettingsGuestsScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الضيوف'), findsOneWidget);
@@ -331,14 +330,12 @@ void main() {
 
     testWidgets('يعرض عنوان إدارة الموظفين وزر الإضافة', (tester) async {
       final emp = await _seedEmployee(db, name: 'خالد');
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
-          employeesListProvider
-              .overrideWith((ref) => Stream.value([emp])),
-        ],
-        const SettingsEmployeesScreen(),
-      ));
+          employeesListProvider.overrideWith((ref) => Stream.value([emp])),
+        ], const SettingsEmployeesScreen()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('إدارة الموظفين'), findsOneWidget);

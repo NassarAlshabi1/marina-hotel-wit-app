@@ -37,14 +37,8 @@ void main() {
       expect(device.deviceName, 'جهاز الاستقبال');
       expect(device.version, 3);
       expect(device.lastActive, isNull);
-      expect(
-        device.lastSeen.millisecondsSinceEpoch,
-        1758700000 * 1000,
-      );
-      expect(
-        device.updatedAt.millisecondsSinceEpoch,
-        1758700000 * 1000,
-      );
+      expect(device.lastSeen.millisecondsSinceEpoch, 1758700000 * 1000);
+      expect(device.updatedAt.millisecondsSinceEpoch, 1758700000 * 1000);
     });
 
     test('fromJson: حقول ناقصة تماماً → قيم افتراضية آمنة بلا استثناء', () {

@@ -85,9 +85,7 @@ class EmployeesRepository {
 
       // 1) uuid = موظفنا لكن related_id لا يطابق → إعادة ربط بالهوية المحمولة
       final byUuidRows =
-          await (db.select(
-                  db.expenses,
-                )
+          await (db.select(db.expenses)
                 ..where((e) => e.employeeUuid.equals(localUuid))
                 ..where((e) => e.deletedAt.isNull()))
               .get();
@@ -109,9 +107,7 @@ class EmployeesRepository {
 
       // 2) تابع عبر id لكن بلا uuid → ترحيل الهوية المحمولة
       final byIdRows =
-          await (db.select(
-                  db.expenses,
-                )
+          await (db.select(db.expenses)
                 ..where((e) => e.relatedId.equals(id))
                 ..where((e) => e.deletedAt.isNull()))
               .get();

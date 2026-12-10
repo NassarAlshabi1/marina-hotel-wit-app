@@ -144,10 +144,7 @@ void main() {
 
     test('backfill: مصروف برقمي صحيح و uuid فارغ يُعَبّأ', () async {
       final ormo = await createEmployee('uuid-ormo');
-      final expId = await createExpense(
-        uuid: 'exp-2',
-        relatedId: ormo,
-      );
+      final expId = await createExpense(uuid: 'exp-2', relatedId: ormo);
 
       final report = await consistency.repairLinksForEmployee(ormo);
 

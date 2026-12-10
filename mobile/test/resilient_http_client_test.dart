@@ -233,9 +233,8 @@ void main() {
 
       final gateway = roster
           .where(
-            (e) => (e['hostname']! as String).endsWith(
-              '.cloudflare-gateway.com',
-            ),
+            (e) =>
+                (e['hostname']! as String).endsWith('.cloudflare-gateway.com'),
           )
           .toList();
       expect(gateway.length, equals(1));
@@ -271,9 +270,7 @@ void main() {
 
     test('google resolver keeps its dedicated /resolve JSON path', () {
       final roster = ResilientHttpClient.describeDohEndpointsForTests();
-      final google = roster.firstWhere(
-        (e) => e['hostname'] == 'dns.google',
-      );
+      final google = roster.firstWhere((e) => e['hostname'] == 'dns.google');
       expect(google['path'], equals('/resolve'));
     });
   });

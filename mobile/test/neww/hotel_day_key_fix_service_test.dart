@@ -66,9 +66,7 @@ void main() {
     () async {
       await addPayment(uuid: 'unknown-date', key: null);
       await db
-          .update(
-            db.payments,
-          )
+          .update(db.payments)
           .write(const PaymentsCompanion(paymentDate: d.Value('not-a-date')));
       await HotelDayKeyFixService.instance.runIfNeeded(db);
       expect((await db.select(db.payments).getSingle()).hotelDayKey, isNull);

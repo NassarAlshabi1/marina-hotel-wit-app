@@ -68,9 +68,7 @@ class SyncService {
     final manager = AppwriteSyncManager.instance;
 
     _status.add(SyncStatus.pushing);
-    final SyncResult result = await manager.sync(
-      forcePull: true,
-    );
+    final SyncResult result = await manager.sync(forcePull: true);
 
     if (result.status == cf.SyncStatus.failed) {
       _status.add(SyncStatus.error);

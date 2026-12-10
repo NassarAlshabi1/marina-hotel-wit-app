@@ -1,3 +1,4 @@
+// ignore_for_file: avoid_print
 // ═══════════════════════════════════════════════════════════════
 //  outbox_delta_pull_diagnosis_test.dart — تشخيص قاطع (لا تخمين)
 //
@@ -315,10 +316,7 @@ Future<List<String>> outboxDump(AppDatabase db) async {
       .get();
   return [
     for (final r in rows)
-      _outboxRowLabel(
-        r.data,
-        _parsePayloadClock(r.data['payload'] as String?),
-      ),
+      _outboxRowLabel(r.data, _parsePayloadClock(r.data['payload'] as String?)),
   ];
 }
 
@@ -395,9 +393,7 @@ void main() {
       ),
     );
     final row = await db
-        .customSelect(
-          'SELECT local_uuid FROM rooms ORDER BY id DESC LIMIT 1',
-        )
+        .customSelect('SELECT local_uuid FROM rooms ORDER BY id DESC LIMIT 1')
         .getSingle();
     return row.data['local_uuid'] as String;
   }
@@ -409,7 +405,7 @@ void main() {
       expect(await outboxCount(db), 1, reason: 'الإنشاء المحلي يسجل outbox');
 
       await manager.sync(); // دفع + سحب دلتا (فلتر الصدى مفعّل)
-      // ignore: avoid_print
+
       print('── T1 طلبات المدير: ${worker.requestLog}');
       if (worker.pushErrors.isNotEmpty) {
         print('── T1 أخطاء محاكي الدفع: ${worker.pushErrors}');
@@ -444,17 +440,15 @@ void main() {
         await manager.sync(push: false); // سحب دلتا فقط — نعزل أثر السحب
         final after = await outboxCount(db);
 
-        // ignore: avoid_print
         print('── T2 تشخيص ──');
         print('طلبات المدير: ${worker.requestLog.take(12)}');
-        // ignore: avoid_print
+
         print('outbox قبل السحب: $before / بعد السحب: $after');
-        // ignore: avoid_print
+
         print('الصف المحلي: ${await rowClock(db, uuid)}');
-        // ignore: avoid_print
+
         print('صف الخادم: ${worker.serverRow('rooms', uuid)?['vector_clock']}');
         for (final line in await outboxDump(db)) {
-          // ignore: avoid_print
           print('outbox: $line');
         }
 
@@ -508,7 +502,6 @@ void main() {
 
         final count = await outboxCount(db);
         for (final line in await outboxDump(db)) {
-          // ignore: avoid_print
           print('── T3 outbox: $line');
         }
         expect(
@@ -573,7 +566,6 @@ void main() {
 
         final dump = await outboxDump(db);
         for (final line in dump) {
-          // ignore: avoid_print
           print('── T5 outbox: $line');
         }
         final count = await outboxCount(db);
@@ -585,9 +577,7 @@ void main() {
               'صف ثانٍ مهما تكرر السحب',
         );
         final opRow = await db
-            .customSelect(
-              'SELECT op FROM outbox LIMIT 1',
-            )
+            .customSelect('SELECT op FROM outbox LIMIT 1')
             .getSingleOrNull();
         if (opRow != null) {
           expect(

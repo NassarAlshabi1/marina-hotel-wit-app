@@ -72,8 +72,7 @@ class HotelTimeEngine {
 
     // إذا كان الوقت الحالي قبل الساعة 14:01
     if (hotelDate.hour < boundaryHour ||
-        (hotelDate.hour == boundaryHour &&
-            hotelDate.minute < boundaryMinute)) {
+        (hotelDate.hour == boundaryHour && hotelDate.minute < boundaryMinute)) {
       // اليوم الفندقي بدأ أمس الساعة 14:01
       hotelDayStart = DateTime(
         hotelDate.year,

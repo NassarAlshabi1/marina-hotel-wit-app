@@ -129,9 +129,7 @@ void main() {
     });
 
     test('متصل بلا فحص D1 (null) لا يدّعي استجابة D1', () {
-      final view = buildConnectionSnackbar(
-        ConnectionSnackbarKind.connected,
-      );
+      final view = buildConnectionSnackbar(ConnectionSnackbarKind.connected);
       expect(view.message, contains('متصل بخادم Cloudflare'));
       expect(view.message, isNot(contains('D1 يستجيب')));
     });

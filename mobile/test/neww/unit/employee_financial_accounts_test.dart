@@ -488,55 +488,52 @@ void main() {
   });
 
   group('حل التعارض وحارس Tombstone (§7.5/§8.2)', () {
-    test(
-      '10. تعارض متزامن: حفظ النسختين وإيقاف Outbox للمراجعة',
-      () async {
-        final db = _db();
-        addTearDown(db.close);
-        final outboxDao = OutboxDao(db);
+    test('10. تعارض متزامن: حفظ النسختين وإيقاف Outbox للمراجعة', () async {
+      final db = _db();
+      addTearDown(db.close);
+      final outboxDao = OutboxDao(db);
 
-        // تعديل محلي معلق في outbox لنفس السجل
-        await outboxDao.merge(
-          entity: 'expenses',
-          op: 'update',
-          localUuid: 'exp-conflict',
-          payload: {'amount': 999},
-          clientTs: _now,
-        );
+      // تعديل محلي معلق في outbox لنفس السجل
+      await outboxDao.merge(
+        entity: 'expenses',
+        op: 'update',
+        localUuid: 'exp-conflict',
+        payload: {'amount': 999},
+        clientTs: _now,
+      );
 
-        final pull = SyncPullService(
-          appwriteService: CloudflareService(), // لا شبكة في مسار التعارض
-          database: db,
-          outboxDao: outboxDao,
-        );
+      final pull = SyncPullService(
+        appwriteService: CloudflareService(), // لا شبكة في مسار التعارض
+        database: db,
+        outboxDao: outboxDao,
+      );
 
-        // نسختان متزامنتان: لكل جهاز مكوّن لا يملكه الآخر — concurrent
-        final result = await pull.checkAndResolveConflict(
-          {
-            'amount': 555,
-            'lastModified': 5000,
-            'deviceId': 'devB',
-            'vectorClock': '{"devB":2}',
-          },
-          5000,
-          remoteUpdatedAtSec: 5000,
-          localVectorClock: '{"devA":2}',
-          entityName: 'expenses',
-          localUuid: 'exp-conflict',
-          localData: {'amount': 999, 'vectorClock': '{"devA":2}'},
-        );
+      // نسختان متزامنتان: لكل جهاز مكوّن لا يملكه الآخر — concurrent
+      final result = await pull.checkAndResolveConflict(
+        {
+          'amount': 555,
+          'lastModified': 5000,
+          'deviceId': 'devB',
+          'vectorClock': '{"devB":2}',
+        },
+        5000,
+        remoteUpdatedAtSec: 5000,
+        localVectorClock: '{"devA":2}',
+        entityName: 'expenses',
+        localUuid: 'exp-conflict',
+        localData: {'amount': 999, 'vectorClock': '{"devA":2}'},
+      );
 
-        // ✅ لا نطبّق أي طرف تلقائياً عند تعارض متزامن؛ نحفظ النسختين
-        // ونطلب قراراً صريحاً لتجنب فقدان تعديل أحد الجهازين.
-        expect(result.shouldApplyRemote, isFalse);
+      // ✅ لا نطبّق أي طرف تلقائياً عند تعارض متزامن؛ نحفظ النسختين
+      // ونطلب قراراً صريحاً لتجنب فقدان تعديل أحد الجهازين.
+      expect(result.shouldApplyRemote, isFalse);
 
-        // ✅ عملية Outbox المتعارضة متوقفة للمراجعة، وليست مرفوضة بصمت.
-        final op = await (db.select(
-          db.outbox,
-        )..where((o) => o.localUuid.equals('exp-conflict'))).getSingle();
-        expect(op.processingStatus, 'conflict_pending_review');
-      },
-    );
+      // ✅ عملية Outbox المتعارضة متوقفة للمراجعة، وليست مرفوضة بصمت.
+      final op = await (db.select(
+        db.outbox,
+      )..where((o) => o.localUuid.equals('exp-conflict'))).getSingle();
+      expect(op.processingStatus, 'conflict_pending_review');
+    });
 
     test(
       '11. حارس Tombstone: Outbox قديم فوق tombstone سحابي يُعلَّم ولا يُرفع',

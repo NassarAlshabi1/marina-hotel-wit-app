@@ -530,9 +530,7 @@ void main() {
         final manager = await makeManager(
           _PullQueueClient([
             {
-              'changes': [
-                _nightRow('n-orphan', bookingLocalId: 424242),
-              ],
+              'changes': [_nightRow('n-orphan', bookingLocalId: 424242)],
               'cursor': '1700000300',
               'has_more': false,
               'errors': <dynamic>[],

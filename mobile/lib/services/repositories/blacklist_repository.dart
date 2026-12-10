@@ -334,11 +334,9 @@ class BlacklistRepository {
   /// تطابق: الاسم الكامل أو أول 3 أسماء متطابقة
   /// ✅ إصلاح: استبعاد المحذوفة ناعماً
   Future<BlacklistEntry?> findBlacklistMatch(String name) async {
-    final rows =
-        await (db.select(db.blacklistEntries)..where(
-              (t) => t.deletedAt.isNull() & t.active.equals(true),
-            ))
-            .get();
+    final rows = await (db.select(
+      db.blacklistEntries,
+    )..where((t) => t.deletedAt.isNull() & t.active.equals(true))).get();
     final nNorm = _normalizeArabic(name);
     final nTokens = _tokens(name);
     for (final row in rows) {

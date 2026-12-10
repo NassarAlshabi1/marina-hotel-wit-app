@@ -1,70 +1,164 @@
-import 'salary_expense_classifier.dart';
+// ═══════════════════════════════════════════════════════════════
+//  salary_mirror_matcher.dart
+//
+//  عقد الربط الثابت:
+//   • local_uuid هو هوية كل سجل.
+//   • expenses.employee_uuid / salary_withdrawals.employee_uuid يربطان
+//     الموظف عبر الأجهزة.
+//   • salary_withdrawals.expense_uuid / expenses.withdrawal_uuid يربطان
+//     المرآة المالية عبر الأجهزة.
+//
+//  expense_id وreason=exp_<id> لا يُستخدمان إلا كمسار توافق لبيانات
+//  محلية قديمة تفتقد روابط UUID؛ لا يُعتمدان كهوية مزامنة.
+// ═══════════════════════════════════════════════════════════════
 
-/// مطابِق مرايا السحوبات — مصدر الحقيقة الموحّد لمنع الاحتساب المزدوج.
-///
-/// ✅ المشكلة المُثبتة (حالة «الاورمو محمد» 2026-09-14):
-/// جهاز المصدر يُنشئ مصروف «سحب راتب» (مثلاً محلي id=962) + سحبة مرآة
-/// reason=exp_962. عند الدفع للسحابة لا يُرسل المصروف أي معرف رقمي
-/// (لا id ولا serverId — ثبت من المستند السحابي الخام)، لذا على أي جهاز
-/// آخر يحصل المصروف على id محلي جديد، وتبقى السحبة تشير لـ exp_962 الذي
-/// لا يقابل أي مصروف محلي → dedup بالمعرفات يفشل → السحبة تُعَد مرة ثانية
-/// في استحقاق الموظف وتقارير الإيرادات/المصروفات → المعادلة
-/// «مصروفات الرواتب = استحقاقات الموظف» تنكسر بالعد المزدوج.
-///
-/// ✅ الحل (بلا أي كتابة في قاعدة البيانات — قراءة فقط):
-/// مستوى 0 (الهوية — الحاسم): رابط المرآة الدائم بالـ UUID:
-///   سحبة.expenseUuid == مصروف.localUuid (أو عكسه: مصروف.withdrawalUuid ==
-///   سحبة.localUuid). هوية ثابتة عبر الأجهزة لا تصطدم ولا تُخمَّن —
-///   «التمييز بهوية العملية نفسها، وليس باسم الموظف أو اليوم أو المبلغ».
-/// مستوى 1: عمود expense_id يشير لمصروف محلي مقروء (روابط رقمية محلية).
-/// مستوى 2: reason=exp_N حيث N معرف مصروف محلي مقروء.
-/// مستوى 3: مطابقة بيانات حتمية ضمن مصروفات **نفس الموظف**:
-///   نوع نقدي (سحب/سلفة) + نفس المبلغ + نفس اليوم (hotelDayKey أو التاريخ).
-///   شبكة أمان للسجلات القديمة بلا روابط — المستويات 1-3 تُطبَّق فقط عند
-///   غياب رابط الهوية (مستوى 0).
-/// المستوى 3 نفسه المستخدم في تقرير المصروفات منذ إصلاح المرايا — هنا
-/// يُوحَّد ليعمل في الاستحقاق وتقرير الإيرادات أيضاً، فتضمن المعادلة
-/// بالبناء في الأجهزة الثلاثة.
-///
-/// ✅ (2026-11-05 — وثيقة الربط §6.3) **أُزيل المستوى الرابع** من هذا
-/// المطابِق التشغيلي. كان «علامة مرآة برابط أجنبي + مصروف وحيد لنفس
-/// الموظف/اليوم → مرآة بغض النظر عن المبلغ» — مطابقة استدلالية تتجاهل
-/// المبلغ، والوثيقة تحظرها في الربط/التشغيل:
-/// «لا ربط بالـ amount/date/description أو exp_N في المزامنة الجديدة؛
-/// المطابقة الاستدلالية لا تُستخدم في الربط التشغيلي، وأي معالجة تاريخية
-/// تكون منفصلة ومدقّقة» (§1.3-2)، و«إزالة المستوى الرابع من
-/// SalaryMirrorMatcher الذي يتجاهل المبلغ. تبقى المطابقة القديمة فقط
-/// في أداة معالجة تاريخية منفصلة ومدقّقة» (§6.3).
-///
-/// الخوارزمية المحذوفة انتقلت كما هي — قراءة فقط بلا أي كتابة في
-/// قاعدة البيانات — إلى أداة التدقيق التاريخي المنفصلة
-/// [SalaryLegacyMirrorAuditTool] (salary_legacy_mirror_audit_tool.dart)
-/// التي تستخدمها تقارير السلامة/المطابقة (§11/§16.4-E) لعرض
-/// «مرشّح مشتبه به» كدليل للمراجعة اليدوية، دون نسبه تشغيلياً.
-///
-/// إصلاح تكرار التقرير عند تعديل المبلغ (2026-09-25) يبقى قائماً عبر
-/// مسار الهوية لا الاستدلال: [SalaryWithdrawalsRepository.saveFromExpense]
-/// يتبنّى المرآة اليتيمة بتمرير previousAmount/previousEmployeeId
-/// ويختم رابطها الدائم (expenseUuid) وقت الكتابة — هوية عملية لا تخمين.
+import 'package:drift/drift.dart';
+
+import 'local_db.dart';
+import 'salary_expense_classifier.dart';
+import 'sync/payload_mapper.dart';
+
 class SalaryMirrorMatcher {
   SalaryMirrorMatcher._();
 
-  /// هل سحبة الراتب هذه مرآة لمصروف مقروء (فلا تُعَد نقداً مرة ثانية)؟
-  ///
-  /// [expenseUuid] رابط الهوية الدائم على السحبة (سحبة → مصروف، هجرة 68) —
-  ///   إن وُجد وطابق مصروفاً مقروءاً حُسمت المرآة فوراً (المستوى 0).
-  /// [withdrawalLocalUuid] هوية السحبة نفسها — تُطابق ضد الختم العكسي
-  ///   [MirrorExpenseCandidate.withdrawalUuid] على المصروف (مصروف → سحبة).
-  /// [expenseId] عمود expense_id في salary_withdrawals (قد يكون null).
-  /// [reason] حقل reason الخام (قد يحمل exp_N).
-  /// [amount] مبلغ السحبة (المرايا السالبة تُقرر الطبقة العليا — هنا نقدي فقط).
-  /// [hotelDayKey] يوم السحبة الفندقي (قد يكون فارغاً).
-  /// [withdrawDate] تاريخ السحبة (yyyy-MM-dd).
-  /// [employeeId] معرف الموظف المحلي للسحبة.
-  /// [expenses] المصروفات المقروءة (بنطاق التقرير/الدورة المطلوب).
+  static final RegExp _expenseRefPattern = RegExp(r'exp_(\d+)');
+
+  /// هل توجد علامة رابط للمرآة؟ تُستكمل العلامات العكسية من expenses
+  /// في dedupeMirrorDuplicates لأن هذه الدالة لا تقرأ قاعدة البيانات.
+
+  /// ✅ علامة المرآة بحقول صريحة (عقد فرع الأداء) — بلا قراءة Drift.
+  static bool hasMirrorMarkerFields({
+    required int? expenseId,
+    required String? reason,
+  }) {
+    final rawReason = (reason ?? '').trim();
+    if (rawReason.startsWith('direct_withdrawal_')) return false;
+    if (expenseId != null && expenseId > 0) return true;
+    return RegExp(r'exp_\d+').hasMatch(rawReason);
+  }
+
+  static bool hasMirrorMarker(SalaryWithdrawal sw) {
+    if (_nonEmpty(sw.expenseUuid) != null) return true;
+    if (sw.expenseId != null && sw.expenseId! > 0) return true;
+    final reason = sw.reason;
+    return reason != null && _expenseRefPattern.hasMatch(reason);
+  }
+
+  /// رابط UUID متوافق بين سجل المصروف وسجل السحبة.
+  /// إذا وُجدت مراجع UUID متعارضة، لا نُسقطها إلى مطابقة رقمية.
+  static bool hasStableExpenseLink(Expense expense, SalaryWithdrawal sw) {
+    final expenseRef = _nonEmpty(sw.expenseUuid);
+    final withdrawalRef = _nonEmpty(expense.withdrawalUuid);
+
+    if (expenseRef != null && expenseRef != expense.localUuid) return false;
+    if (withdrawalRef != null && withdrawalRef != sw.localUuid) return false;
+
+    return expenseRef == expense.localUuid || withdrawalRef == sw.localUuid;
+  }
+
+  /// مطابقة الموظف عبر UUID أولاً. لا نستخدم الأرقام المحلية إذا كان
+  /// أحد الطرفين يحمل UUID؛ اختلاف UUID دليل تعارض لا يجوز تجاهله.
+  static bool employeesMatch(Expense expense, SalaryWithdrawal sw) {
+    final expenseUuid = _nonEmpty(expense.employeeUuid);
+    final withdrawalUuid = _nonEmpty(sw.employeeUuid);
+    if (expenseUuid != null || withdrawalUuid != null) {
+      return expenseUuid != null &&
+          withdrawalUuid != null &&
+          expenseUuid == withdrawalUuid;
+    }
+    if (expense.employeeLinkCleared != 0) return false;
+    return expense.relatedId != null && expense.relatedId == sw.employeeId;
+  }
+
+  /// يحل مرجع السحبة إلى local_uuid للمصروف الحي.
+  /// UUID هو المصدر الأول والمرجع الرقمي لا يُستخدم إلا إذا كان UUID
+  /// مفقوداً بالكامل في السجل القديم.
+  static Future<String?> resolveLinkedExpenseUuid(
+    AppDatabase db,
+    SalaryWithdrawal sw,
+  ) async {
+    final stableRef = _nonEmpty(sw.expenseUuid);
+    if (stableRef != null) {
+      final expense = await _liveExpenseByUuid(db, stableRef);
+      return expense != null &&
+              PayloadMapper.isSalaryExpenseType(expense.expenseType) &&
+              hasStableExpenseLink(expense, sw)
+          ? stableRef
+          : null;
+    }
+
+    // الرابط العكسي المستقر في expenses.
+    final reverseRows =
+        await (db.select(db.expenses)..where(
+              (e) =>
+                  e.withdrawalUuid.equals(sw.localUuid) & e.deletedAt.isNull(),
+            ))
+            .get();
+    final reverseUuids = reverseRows
+        .where((e) => PayloadMapper.isSalaryExpenseType(e.expenseType))
+        .map((e) => e.localUuid)
+        .where((uuid) => uuid.isNotEmpty)
+        .toSet();
+    if (reverseUuids.length == 1) return reverseUuids.single;
+    if (reverseUuids.length > 1) return null;
+
+    // توافق فقط لسجلات محلية قديمة لم تُخزّن expense_uuid.
+    final legacyId = sw.expenseId;
+    if (legacyId != null && legacyId > 0) {
+      final uuid = await _liveExpenseUuidByLocalId(db, legacyId);
+      if (uuid != null) return uuid;
+    }
+
+    final reason = sw.reason;
+    if (reason == null || reason.isEmpty) return null;
+    final candidateIds = _expenseRefPattern
+        .allMatches(reason)
+        .map((m) => int.tryParse(m.group(1)!))
+        .whereType<int>()
+        .toSet();
+    final liveUuids = <String>{};
+    for (final id in candidateIds) {
+      final uuid = await _liveExpenseUuidByLocalId(db, id);
+      if (uuid != null) liveUuids.add(uuid);
+    }
+    return liveUuids.length == 1 ? liveUuids.single : null;
+  }
+
+  static Future<String?> _liveExpenseUuidByLocalId(
+    AppDatabase db,
+    int expenseId,
+  ) async {
+    final row =
+        await (db.select(db.expenses)
+              ..where((e) => e.id.equals(expenseId) & e.deletedAt.isNull()))
+            .getSingleOrNull();
+    if (row == null || !PayloadMapper.isSalaryExpenseType(row.expenseType)) {
+      return null;
+    }
+    return row.localUuid;
+  }
+
+  static Future<Expense?> _liveExpenseByUuid(
+    AppDatabase db,
+    String expenseUuid,
+  ) async {
+    return (db.select(
+          db.expenses,
+        )..where((e) => e.localUuid.equals(expenseUuid) & e.deletedAt.isNull()))
+        .getSingleOrNull();
+  }
+
+  static String? _nonEmpty(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
+  }
+
+  /// ✅ (من فرع الأداء) حل معرّف المصروف المرتبط بسحبة راتب عبر
+  /// مستويات الهوية:
+  /// - المستوى 0 (الهوية): [expenseUuid] → localUuid المصروف — حتمي.
+  /// - المستوى 1: عمود expense_id الرقمي (محلي فقط).
+  /// - المستوى 2: نمط reason=exp_N.
   static bool isMirrorOfReadExpense({
-    String? expenseUuid,
-    String? withdrawalLocalUuid,
     required int? expenseId,
     required String? reason,
     required double amount,
@@ -72,6 +166,8 @@ class SalaryMirrorMatcher {
     required String withdrawDate,
     required int employeeId,
     required Iterable<MirrorExpenseCandidate> expenses,
+    String? expenseUuid,
+    String? withdrawalLocalUuid,
   }) {
     // ── الحارس: السحوبات المباشرة الحقيقية ليست مرايا أبداً ──
     // يُنشئها زر «سحب راتب» في شاشة الموظفين بلا مصروف مقابل — نقد خرج
@@ -141,25 +237,11 @@ class SalaryMirrorMatcher {
     return false;
   }
 
-  /// المستويات 0/1/2: يحاول حلّ رابط المرآة إلى id مصروف محلي **حقيقي**
-  /// ضمن [expenses]. يُعيد null إن لم يوجد رابط مباشر (سحبة مباشرة بلا
-  /// مصروف، أو رابط أجنبي/يتيم من جهاز آخر، أو بلا علامة مرآة إطلاقاً).
-  ///
-  /// الترتيب:
-  /// - المستوى 0 (الهوية): [expenseUuid] → localUuid المصروف — حتمي.
-  /// - المستوى 1: عمود expense_id الرقمي (محلي فقط).
-  /// - المستوى 2: نمط reason=exp_N.
-  ///
-  /// ✅ (2026-09-24) استُخرج من [isMirrorOfReadExpense] ليُستخدم في
-  /// شاشات تحتاج معرفة "أي مصروف بالضبط تمثّله هذه السحبة؟" — مثل
-  /// دمج سحوبات المرآة المكرّرة في تقرير سحبيات الرواتب (خلافاً
-  /// لتقارير المصروفات المركّبة التي تكتفي بـ"إخفاء" المرآة لأن قيمتها
-  /// تُعرض من جدول expenses مباشرة).
   static int? resolveLinkedExpenseId({
-    String? expenseUuid,
     required int? expenseId,
     required String? reason,
     required Iterable<MirrorExpenseCandidate> expenses,
+    String? expenseUuid,
   }) {
     final rawReason = (reason ?? '').trim();
     if (rawReason.startsWith('direct_withdrawal_')) return null;
@@ -196,20 +278,6 @@ class SalaryMirrorMatcher {
     return null;
   }
 
-  /// هل تحمل هذه السحبة "علامة مرآة" (رابط لمصروف — محلي أو أجنبي عن
-  /// هذا الجهاز) بغض النظر عن نجاح حلّه؟ السحوبات المباشرة الحقيقية
-  /// (direct_withdrawal_) تُستثنى دائماً — نقد خرج بلا مصروف مقابل.
-  static bool hasMirrorMarker({
-    required int? expenseId,
-    required String? reason,
-  }) {
-    final rawReason = (reason ?? '').trim();
-    if (rawReason.startsWith('direct_withdrawal_')) return false;
-    if (expenseId != null && expenseId > 0) return true;
-    return RegExp(r'exp_\d+').hasMatch(rawReason);
-  }
-
-  /// مقارنة اليوم: hotelDayKey عند توفرهما، وإلا التاريخ التقويمي.
   static bool _sameDay(
     MirrorExpenseCandidate e,
     String? withdrawalHotelDayKey,
@@ -223,24 +291,10 @@ class SalaryMirrorMatcher {
   }
 }
 
-/// أبسط تمثيل لمصروف لغرض المطابقة — يعزل المطابِق عن أنواع Drift.
+/// ✅ (من فرع الأداء) أبسط تمثيل لمصروف لغرض المطابقة — يعزل المطابِق
+/// عن أنواع Drift. يستخدمه مسار سحوبات الرواتب وأداة تدقيق المرايا
+/// التاريخية (resolveLinkedExpenseId).
 class MirrorExpenseCandidate {
-  final int id;
-  final int? serverId;
-  final String expenseType;
-  final double amount;
-  final String? date;
-  final String? hotelDayKey;
-  final int? relatedId;
-
-  /// ✅ (هجرة 68) هوية المصروف الثابتة عبر الأجهزة — تُطابق ضد
-  /// سحبة.expenseUuid في المستوى 0 (التمييز بهوية العملية نفسها).
-  final String? localUuid;
-
-  /// ✅ (هجرة 68) الختم العكسي: هوية المرآة المرتبطة بهذا المصروف
-  /// (مصروف → سحبة). يُطابق ضد هوية السحبة في المستوى 0.
-  final String? withdrawalUuid;
-
   const MirrorExpenseCandidate({
     required this.id,
     required this.serverId,
@@ -252,4 +306,21 @@ class MirrorExpenseCandidate {
     this.localUuid,
     this.withdrawalUuid,
   });
+  final int id;
+  final int? serverId;
+  final String expenseType;
+  final double amount;
+  final String? date;
+  final String? hotelDayKey;
+  final int? relatedId;
+
+  /// هوية المصروف الثابتة عبر الأجهزة — تُطابق ضد
+  /// سحبة.expenseUuid في المستوى 0 (التمييز بهوية العملية نفسها).
+  final String? localUuid;
+
+  /// الختم العكسي: هوية المرآة المرتبطة بهذا المصروف
+  /// (مصروف → سحبة). يُطابق ضد هوية السحبة في المستوى 0.
+  final String? withdrawalUuid;
+
+  /// مقارنة اليوم: hotelDayKey عند توفرهما، وإلا التاريخ التقويمي.
 }

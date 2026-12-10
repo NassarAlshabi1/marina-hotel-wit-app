@@ -84,9 +84,7 @@ final cloudflareLoginSnapshotProvider = Provider<Map<String, Object?>>((ref) {
 ///
 /// نبثّ lastPullProgress فور الاشتراك (الشاشة المتأخرة لا تنتظر الصفحة
 /// القادمة)، ثم كل تحديث لاحق من دورة السحب.
-final cloudflarePullProgressProvider = StreamProvider<SyncPullProgress>((
-  ref,
-) {
+final cloudflarePullProgressProvider = StreamProvider<SyncPullProgress>((ref) {
   final manager = ref.watch(appwriteSyncManagerProvider);
   late StreamController<SyncPullProgress> controller;
   controller = StreamController<SyncPullProgress>(

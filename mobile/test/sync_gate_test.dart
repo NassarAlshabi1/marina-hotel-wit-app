@@ -172,11 +172,7 @@ void main() {
         // المهمة القديمة تنتهي الآن — يجب ألا تحرر حيازة الجديدة
         releaseOldTask.complete();
         await oldFuture;
-        expect(
-          gate.isBusy,
-          isTrue,
-          reason: 'stale exit يجب أن يُتجاهل',
-        );
+        expect(gate.isBusy, isTrue, reason: 'stale exit يجب أن يُتجاهل');
         expect(gate.state.entryId, newTicket);
         expect(gate.state.operation, 'push');
 

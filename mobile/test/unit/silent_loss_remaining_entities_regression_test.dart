@@ -31,7 +31,6 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -723,8 +722,14 @@ void main() {
               lastModified: _kBaseEpochSec,
             ),
           );
-      final nightUuidA = IdGen.bookingNightUuid(dashedUuid, '2026-11-01');
-      final nightUuidB = IdGen.bookingNightUuid(compactUuid, '2026-11-01');
+      final nightUuidA = IdGen.bookingNightUuid(
+        bookingUuid: dashedUuid,
+        hotelDayKey: '2026-11-01',
+      );
+      final nightUuidB = IdGen.bookingNightUuid(
+        bookingUuid: compactUuid,
+        hotelDayKey: '2026-11-01',
+      );
       expect(
         nightUuidA,
         equals(nightUuidB),

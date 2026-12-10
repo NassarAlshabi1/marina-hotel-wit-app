@@ -7,20 +7,17 @@ import 'package:marina_hotel_mobile/services/sync_pull_scope.dart';
 /// السحب — لا كولكشن مفقود ولا زائد.
 void main() {
   group('Full push collection coverage', () {
-    test(
-      'push-all covers every pull-scope business collection exactly',
-      () {
-        final pushSet = AppwriteSyncManager.fullPushCollections.toSet();
+    test('push-all covers every pull-scope business collection exactly', () {
+      final pushSet = AppwriteSyncManager.fullPushCollections.toSet();
 
-        // إعدادات التطبيق محلية فقط (appSettingsSyncEnabled=false) ولا تدخل
-        // دورة Appwrite؛ الصفّي عنها هنا يحمي الاختبار إذا فُعّلت مستقبلاً.
-        final pullBusinessCollections = SyncPullScope.catalogNames
-            .where((name) => name != 'app_settings')
-            .toSet();
+      // إعدادات التطبيق محلية فقط (appSettingsSyncEnabled=false) ولا تدخل
+      // دورة Appwrite؛ الصفّي عنها هنا يحمي الاختبار إذا فُعّلت مستقبلاً.
+      final pullBusinessCollections = SyncPullScope.catalogNames
+          .where((name) => name != 'app_settings')
+          .toSet();
 
-        expect(pushSet, pullBusinessCollections);
-      },
-    );
+      expect(pushSet, pullBusinessCollections);
+    });
 
     test('push-all collection list has no duplicates', () {
       expect(

@@ -26,10 +26,7 @@ abstract final class AppOpenPullGate {
   /// يفحص وقت آخر pull المخزَّن في [prefs] ويُعيد القرار مع بيانات السجل
   /// التشخيصية. يفضّل مفتاح وقت السحب المشترك، ويقرأ مفتاح app-open القديم
   /// كترحيل. `shouldPull == true` إذا لم يُسجَّل أي سحب سابق.
-  static AppOpenPullGateStatus check(
-    SharedPreferences prefs, {
-    DateTime? now,
-  }) {
+  static AppOpenPullGateStatus check(SharedPreferences prefs, {DateTime? now}) {
     final effectiveNow = now ?? DateTime.now();
     // Prefer the timestamp written by the pull engine itself so manual,
     // foreground, realtime, and background pulls share one hourly window.

@@ -69,28 +69,26 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await mapWithConcurrencyLimit<
-        String,
-        Map<String, dynamic>
-      >(
-        documentIds,
-        maxConcurrent: maxConcurrentOperations,
-        action: (id) async {
-          try {
-            await _appwriteService.deleteDocument(
-              collectionId: collectionId,
-              documentId: id,
-            );
-            return {'id': id, 'success': true};
-          } catch (e) {
-            return {
-              'id': id,
-              'success': false,
-              'error': _errorHandler.handleError(e).message,
-            };
-          }
-        },
-      );
+      final results =
+          await mapWithConcurrencyLimit<String, Map<String, dynamic>>(
+            documentIds,
+            maxConcurrent: maxConcurrentOperations,
+            action: (id) async {
+              try {
+                await _appwriteService.deleteDocument(
+                  collectionId: collectionId,
+                  documentId: id,
+                );
+                return {'id': id, 'success': true};
+              } catch (e) {
+                return {
+                  'id': id,
+                  'success': false,
+                  'error': _errorHandler.handleError(e).message,
+                };
+              }
+            },
+          );
 
       // معالجة النتائج
       for (final result in results) {
@@ -150,32 +148,33 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await mapWithConcurrencyLimit<
-        MapEntry<int, Map<String, dynamic>>,
-        Map<String, dynamic>
-      >(
-        documents.asMap().entries,
-        maxConcurrent: maxConcurrentOperations,
-        action: (entry) async {
-          final index = entry.key;
-          final data = entry.value;
+      final results =
+          await mapWithConcurrencyLimit<
+            MapEntry<int, Map<String, dynamic>>,
+            Map<String, dynamic>
+          >(
+            documents.asMap().entries,
+            maxConcurrent: maxConcurrentOperations,
+            action: (entry) async {
+              final index = entry.key;
+              final data = entry.value;
 
-          try {
-            final doc = await _appwriteService.createDocument(
-              collectionId: collectionId,
-              documentId: (data['localUuid'] as String?) ?? 'unique()',
-              data: data,
-            );
-            return {'index': index, 'success': true, 'document': doc};
-          } catch (e) {
-            return {
-              'index': index,
-              'success': false,
-              'error': _errorHandler.handleError(e).message,
-            };
-          }
-        },
-      );
+              try {
+                final doc = await _appwriteService.createDocument(
+                  collectionId: collectionId,
+                  documentId: (data['localUuid'] as String?) ?? 'unique()',
+                  data: data,
+                );
+                return {'index': index, 'success': true, 'document': doc};
+              } catch (e) {
+                return {
+                  'index': index,
+                  'success': false,
+                  'error': _errorHandler.handleError(e).message,
+                };
+              }
+            },
+          );
 
       // معالجة النتائج
       for (final result in results) {
@@ -236,32 +235,33 @@ class BatchOperationsService {
 
     if (parallel) {
       // تنفيذ متوازي
-      final results = await mapWithConcurrencyLimit<
-        Map<String, dynamic>,
-        Map<String, dynamic>
-      >(
-        updates,
-        maxConcurrent: maxConcurrentOperations,
-        action: (update) async {
-          final id = update['id'] as String;
-          final data = update['data'] as Map<String, dynamic>;
+      final results =
+          await mapWithConcurrencyLimit<
+            Map<String, dynamic>,
+            Map<String, dynamic>
+          >(
+            updates,
+            maxConcurrent: maxConcurrentOperations,
+            action: (update) async {
+              final id = update['id'] as String;
+              final data = update['data'] as Map<String, dynamic>;
 
-          try {
-            final doc = await _appwriteService.updateDocument(
-              collectionId: collectionId,
-              documentId: id,
-              data: data,
-            );
-            return {'id': id, 'success': true, 'document': doc};
-          } catch (e) {
-            return {
-              'id': id,
-              'success': false,
-              'error': _errorHandler.handleError(e).message,
-            };
-          }
-        },
-      );
+              try {
+                final doc = await _appwriteService.updateDocument(
+                  collectionId: collectionId,
+                  documentId: id,
+                  data: data,
+                );
+                return {'id': id, 'success': true, 'document': doc};
+              } catch (e) {
+                return {
+                  'id': id,
+                  'success': false,
+                  'error': _errorHandler.handleError(e).message,
+                };
+              }
+            },
+          );
 
       // معالجة النتائج
       for (final result in results) {
@@ -318,14 +318,12 @@ class BatchOperationsService {
     final results = <String, BatchResult<dynamic>>{};
 
     if (parallel) {
-      final batchResults = await mapWithConcurrencyLimit<
-        BatchOperation,
-        BatchResult<dynamic>
-      >(
-        operations,
-        maxConcurrent: maxConcurrentOperations,
-        action: (operation) => operation.execute(parallel: false),
-      );
+      final batchResults =
+          await mapWithConcurrencyLimit<BatchOperation, BatchResult<dynamic>>(
+            operations,
+            maxConcurrent: maxConcurrentOperations,
+            action: (operation) => operation.execute(parallel: false),
+          );
 
       for (var i = 0; i < operations.length; i++) {
         results[operations[i].name] = batchResults[i];

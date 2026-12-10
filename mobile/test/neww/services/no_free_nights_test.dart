@@ -152,9 +152,7 @@ void main() {
             bookingLocalUuid: booking.localUuid,
             amount: 100, // = السعر كاملاً → ليلة مجانية
             type: AdjustmentType.discount,
-            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-              dateTime: day(2),
-            ),
+            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(dateTime: day(2)),
           ),
           throwsA(
             isA<ArgumentError>().having(
@@ -182,9 +180,7 @@ void main() {
             bookingLocalUuid: booking.localUuid,
             amount: 60,
             type: AdjustmentType.discount,
-            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-              dateTime: day(1),
-            ),
+            effectiveHotelDay: HotelTimeEngine.getHotelDayKey(dateTime: day(1)),
           ),
           throwsA(isA<ArgumentError>()),
         );
@@ -226,9 +222,7 @@ void main() {
         bookingLocalUuid: booking.localUuid,
         amount: 60, // 100 − 60 = 40 > 0
         type: AdjustmentType.discount,
-        effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-          dateTime: day(1),
-        ),
+        effectiveHotelDay: HotelTimeEngine.getHotelDayKey(dateTime: day(1)),
       );
       expect(accepted.amount, 60);
 
@@ -236,9 +230,7 @@ void main() {
         bookingLocalUuid: booking.localUuid,
         amount: 500, // زيادة — لا يمكنها تصفير ليلة
         type: AdjustmentType.surcharge,
-        effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
-          dateTime: day(1),
-        ),
+        effectiveHotelDay: HotelTimeEngine.getHotelDayKey(dateTime: day(1)),
       );
       expect(surcharge.adjustmentType, 1);
     });
@@ -279,9 +271,7 @@ void main() {
     test(
       'ليلة مقضية فعلياً بسعر صفري تُسجل شذوذاً ولا تضاف بتكلفة زائفة',
       () async {
-        final booking = await seedActiveBooking(
-          paid: 300,
-        );
+        final booking = await seedActiveBooking(paid: 300);
         final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(5));
         await seedAdjustment(
           booking,
@@ -305,14 +295,8 @@ void main() {
 
   group('③ سعر أساسي صفري مع مدفوعات ⇒ شذوذ معلن لا محاكاة صامتة', () {
     test('النتيجة الاحتياطية تحمل سبباً صريحاً', () async {
-      final booking = await seedActiveBooking(
-        due: 0,
-        calculatedNights: 0,
-      );
-      final result = StayBalanceCalculator.calculate(
-        booking,
-        now: day(0, 10),
-      );
+      final booking = await seedActiveBooking(due: 0, calculatedNights: 0);
+      final result = StayBalanceCalculator.calculate(booking, now: day(0, 10));
       expect(result.hasAnomaly, isTrue);
       expect(result.anomalyReason, contains('سعر الليلة الأساسي'));
       expect(result.totalPaidNights, 0);
@@ -429,9 +413,7 @@ void main() {
 
       final map = StayBalanceCalculator.buildPerNightAdjustments(
         adjustments,
-        DateTime.parse(
-          HotelTimeEngine.getHotelDayKey(dateTime: day(5)),
-        ),
+        DateTime.parse(HotelTimeEngine.getHotelDayKey(dateTime: day(5))),
         null,
         distributionEnd: DateTime.now(),
       );

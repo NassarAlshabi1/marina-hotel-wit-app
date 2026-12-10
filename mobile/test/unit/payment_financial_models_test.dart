@@ -81,7 +81,9 @@ void main() {
 
     test('fromJson يقبل الحقول الاختيارية الغائبة', () {
       final p = _payment();
-      final json = p.toJson()..remove('notes')..remove('bankName');
+      final json = p.toJson()
+        ..remove('notes')
+        ..remove('bankName');
       final back = Payment.fromJson(json);
       expect(back.notes, isNull);
       expect(back.bankName, isNull);

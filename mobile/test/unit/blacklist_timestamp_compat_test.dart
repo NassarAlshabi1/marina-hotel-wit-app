@@ -1,4 +1,3 @@
-import 'package:appwrite/models.dart' as models;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/sync/blacklist_timestamp_compat.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';

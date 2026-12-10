@@ -176,26 +176,24 @@ void main() {
       await _unmountApp(tester);
     });
 
-    testWidgets(
-      'النقر على "دخول" بنموذج فارغ يعرض رسائل التحقق',
-      (tester) async {
-        await _pumpApp(tester, overrides: _sessionOverrides());
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+    testWidgets('النقر على "دخول" بنموذج فارغ يعرض رسائل التحقق', (
+      tester,
+    ) async {
+      await _pumpApp(tester, overrides: _sessionOverrides());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
 
-        await tester.tap(find.text('دخول').last);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('دخول').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.text('يرجى إدخال اسم المستخدم'), findsOneWidget);
-        expect(find.text('يرجى إدخال كلمة المرور'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await _unmountApp(tester);
-      },
-    );
+      expect(find.text('يرجى إدخال اسم المستخدم'), findsOneWidget);
+      expect(find.text('يرجى إدخال كلمة المرور'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _unmountApp(tester);
+    });
 
-    testWidgets('المدير المسجّل يرى غلاف الإدارة ولوحة التحكم',
-        (tester) async {
+    testWidgets('المدير المسجّل يرى غلاف الإدارة ولوحة التحكم', (tester) async {
       await _pumpApp(tester, overrides: _dashboardOverrides(db));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

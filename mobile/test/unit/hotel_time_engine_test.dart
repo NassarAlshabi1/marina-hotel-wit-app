@@ -508,28 +508,22 @@ void main() {
       expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
     });
 
-    test(
-      'لحظة UTC = 11:01 (14:01 بتوقيت عدن) → نطاق اليوم الفندقي الجديد',
-      () {
-        // ✅ إصلاح الإزاحة الزمنية: كان فحص الساعة يتم على ساعة المدخل الخام،
-        // فجهاز بمنطقة UTC+0 عند 11:01 (أي 14:01 بتوقيت الفندق) كان يحصل
-        // على نطاق اليوم الفندقي السابق خطأً.
-        final utcInstant = DateTime.utc(2025, 6, 15, 11, 1);
-        final range = HotelTimeEngine.getHotelDayRange(utcInstant);
-        expect(range['start'], DateTime(2025, 6, 15, 14, 1));
-        expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
-      },
-    );
+    test('لحظة UTC = 11:01 (14:01 بتوقيت عدن) → نطاق اليوم الفندقي الجديد', () {
+      // ✅ إصلاح الإزاحة الزمنية: كان فحص الساعة يتم على ساعة المدخل الخام،
+      // فجهاز بمنطقة UTC+0 عند 11:01 (أي 14:01 بتوقيت الفندق) كان يحصل
+      // على نطاق اليوم الفندقي السابق خطأً.
+      final utcInstant = DateTime.utc(2025, 6, 15, 11, 1);
+      final range = HotelTimeEngine.getHotelDayRange(utcInstant);
+      expect(range['start'], DateTime(2025, 6, 15, 14, 1));
+      expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
+    });
 
-    test(
-      'لحظة UTC = 10:59 (13:59 بتوقيت عدن) → نطاق اليوم الفندقي السابق',
-      () {
-        final utcInstant = DateTime.utc(2025, 6, 15, 10, 59);
-        final range = HotelTimeEngine.getHotelDayRange(utcInstant);
-        expect(range['start'], DateTime(2025, 6, 14, 14, 1));
-        expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
-      },
-    );
+    test('لحظة UTC = 10:59 (13:59 بتوقيت عدن) → نطاق اليوم الفندقي السابق', () {
+      final utcInstant = DateTime.utc(2025, 6, 15, 10, 59);
+      final range = HotelTimeEngine.getHotelDayRange(utcInstant);
+      expect(range['start'], DateTime(2025, 6, 14, 14, 1));
+      expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
+    });
 
     test('TZDateTime من HotelTimezone.now() يعطي نطاق اليوم الحالي', () {
       final now = HotelTimezone.now();

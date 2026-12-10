@@ -322,10 +322,7 @@ class PaymentVoidService {
       0.0,
       debt.totalAmount,
     );
-    final remaining = (debt.totalAmount - newPaid).clamp(
-      0.0,
-      double.infinity,
-    );
+    final remaining = (debt.totalAmount - newPaid).clamp(0.0, double.infinity);
     final settled = remaining <= 0 ? 1 : 0;
 
     final updatedRows = await DebtsRepository(_db).update(

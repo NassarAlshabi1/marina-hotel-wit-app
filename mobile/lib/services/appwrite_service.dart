@@ -1451,7 +1451,9 @@ class AppwriteService {
     List<models.Document> docs,
   ) {
     const kTimestampKeys = {'createdAt', 'updatedAt', 'deletedAt'};
-    return [for (final doc in docs) _normalizeBlacklistDoc(doc, kTimestampKeys)];
+    return [
+      for (final doc in docs) _normalizeBlacklistDoc(doc, kTimestampKeys),
+    ];
   }
 
   static models.Document _normalizeBlacklistDoc(

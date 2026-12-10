@@ -31,16 +31,16 @@ void main() {
     await db.close();
   });
 
-  int _empSeq = 0;
+  int empSeq = 0;
 
   Future<int> seedEmployee({String name = 'عمار الدبادي'}) async {
-    _empSeq++;
+    empSeq++;
     return db
         .into(db.employees)
         .insert(
           EmployeesCompanion.insert(
             name: name,
-            localUuid: 'emp-test-uuid-$_empSeq',
+            localUuid: 'emp-test-uuid-$empSeq',
             basicSalary: 500,
             status: 'active',
             createdAt: 1700000000,
@@ -50,15 +50,10 @@ void main() {
         );
   }
 
-  Future<Map<String, dynamic>?> lastPayloadFor(
-    String entity,
-    String op,
-  ) async {
+  Future<Map<String, dynamic>?> lastPayloadFor(String entity, String op) async {
     final rows =
         await (db.select(db.outbox)
-              ..where(
-                (t) => t.entity.equals(entity) & t.op.equals(op),
-              )
+              ..where((t) => t.entity.equals(entity) & t.op.equals(op))
               ..orderBy([(t) => d.OrderingTerm.desc(t.id)])
               ..limit(1))
             .get();

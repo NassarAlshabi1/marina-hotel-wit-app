@@ -542,9 +542,7 @@ class _BookingRow extends ConsumerWidget {
               : (paid > 0 ? Colors.orange : Colors.red));
     final String statusText = hasGuestCredit
         ? 'دائن'
-        : (remaining <= 0.0
-              ? 'مسددة'
-              : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
+        : (remaining <= 0.0 ? 'مسددة' : (paid > 0 ? 'جزئياً' : 'غير مسددة'));
 
     return compact
         ? _CompactBookingCard(

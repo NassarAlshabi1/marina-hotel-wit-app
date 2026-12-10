@@ -191,7 +191,7 @@ void main() {
       );
 
       final observer = _openObserver(dbPath);
-      addTearDown(observer.dispose);
+      addTearDown(observer.close);
 
       final docs = List<CloudflareDocument>.generate(_kTotalNights, _nightDoc);
 

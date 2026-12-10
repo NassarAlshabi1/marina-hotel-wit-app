@@ -41,9 +41,7 @@ void main() {
 
     test('غياب توكن المدير → نسخة Env المرآتية', () {
       expect(
-        CloudflareAiService.resolveWorkerToken(
-          envToken: 'env-jwt',
-        ),
+        CloudflareAiService.resolveWorkerToken(envToken: 'env-jwt'),
         'env-jwt',
       );
     });
@@ -66,10 +64,7 @@ void main() {
     });
 
     test('كلا المصدرين غائب → null', () {
-      expect(
-        CloudflareAiService.resolveWorkerToken(),
-        isNull,
-      );
+      expect(CloudflareAiService.resolveWorkerToken(), isNull);
     });
 
     test('المصادر الحية الافتراضية: Env وحدها تُقرأ في بيئة الاختبار', () {
@@ -77,10 +72,7 @@ void main() {
       // الحي الوحيد هنا هو النسخة المرآتية — نفس ما يحدث لاطلاق قبل
       // اكتمال دخول الإقلاع.
       Env.cloudflareAuthToken = 'mirrored-live-jwt';
-      expect(
-        CloudflareAiService.resolveWorkerToken(),
-        'mirrored-live-jwt',
-      );
+      expect(CloudflareAiService.resolveWorkerToken(), 'mirrored-live-jwt');
     });
   });
 

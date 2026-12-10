@@ -152,10 +152,7 @@ void main() {
 
     test('مصروف راتب قديم بمسك related_id رقمي يمنع الحذف', () async {
       final id = await seedEmployee();
-      await seedExpense(
-        expenseType: 'سحب من الراتب',
-        relatedId: id,
-      );
+      await seedExpense(expenseType: 'سحب من الراتب', relatedId: id);
       final h = await historyFor(id);
       expect(h.expenses, 1);
       expect(h.blocksDeletion, true);
@@ -165,10 +162,7 @@ void main() {
       'مصروف «حجز» عابر يطابق related_id رقمياً — لا إيجابيات كاذبة',
       () async {
         final id = await seedEmployee();
-        await seedExpense(
-          expenseType: 'حجز',
-          relatedId: id,
-        );
+        await seedExpense(expenseType: 'حجز', relatedId: id);
         final h = await historyFor(id);
         expect(h.expenses, 0, reason: 'related_id متعدد الدلالة — ليس تاريخاً');
         expect(h.blocksDeletion, false);

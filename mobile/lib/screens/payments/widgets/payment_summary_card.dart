@@ -222,10 +222,7 @@ class PaymentSummaryCard extends StatelessWidget {
                     children: [
                       Text(
                         'المدفوع يغطي حتى: $autoStr (${balanceResult.totalPaidNights} ليلة مدفوعة)$extra',
-                        style: const TextStyle(
-                          fontSize: 9,
-                          color: Colors.grey,
-                        ),
+                        style: const TextStyle(fontSize: 9, color: Colors.grey),
                       ),
                       // ✅ قاعدة «لا ليالٍ مجانية» (تأكيد المالك
                       // 2026-11-23): شذوذ السعر الصفري يُعلن صريحاً ولا

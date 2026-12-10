@@ -196,17 +196,10 @@ void main() {
     test('عقد soft-delete: المحذوف لا يظهر إلا بتدقيق المدير', () async {
       final db = await buildDb();
       await insertExpense(db, 'صيانة مولد الفندق', 40000);
-      await insertExpense(
-        db,
-        'صيانة مولد قديم',
-        5000,
-        deletedAt: nowSec,
-      );
+      await insertExpense(db, 'صيانة مولد قديم', 5000, deletedAt: nowSec);
       final service = serviceFor(db);
 
-      final alive = await service.search(
-        const GlobalSearchQuery(text: 'مولد'),
-      );
+      final alive = await service.search(const GlobalSearchQuery(text: 'مولد'));
       expect(alive.totals[SearchEntityKind.expense], 1);
 
       final audited = await service.search(
@@ -331,9 +324,7 @@ void main() {
       final id = await insertBooking(db, 'سالم ناجي');
       final service = serviceFor(db);
 
-      final byHash = await service.search(
-        GlobalSearchQuery(text: '#$id'),
-      );
+      final byHash = await service.search(GlobalSearchQuery(text: '#$id'));
       expect(byHash.totals[SearchEntityKind.booking], 1);
       expect(
         byHash.hits[SearchEntityKind.booking]!.single.matchedFields,
@@ -354,10 +345,7 @@ void main() {
       final service = serviceFor(db, keys: {'bookings'});
 
       expect(service.allowedKinds, contains(SearchEntityKind.booking));
-      expect(
-        service.allowedKinds,
-        isNot(contains(SearchEntityKind.expense)),
-      );
+      expect(service.allowedKinds, isNot(contains(SearchEntityKind.expense)));
 
       final result = await service.search(
         const GlobalSearchQuery(text: 'مولد'),
@@ -375,18 +363,8 @@ void main() {
 
     test('عقد المدفوعات: الملغاة والمعلقة مستبعدة إلا بطلب المدير', () async {
       final db = await buildDb();
-      await insertPayment(
-        db,
-        10000,
-        isVoided: true,
-        room: '201',
-      );
-      await insertPayment(
-        db,
-        20000,
-        isPendingBalance: true,
-        room: '202',
-      );
+      await insertPayment(db, 10000, isVoided: true, room: '201');
+      await insertPayment(db, 20000, isPendingBalance: true, room: '202');
       await insertPayment(db, 30000, room: '203');
       final service = serviceFor(db);
 
@@ -398,10 +376,7 @@ void main() {
 
       // بتدقيق المدير تظهر
       final audited = await service.search(
-        const GlobalSearchQuery(
-          text: '10000',
-          includeInactivePayments: true,
-        ),
+        const GlobalSearchQuery(text: '10000', includeInactivePayments: true),
       );
       expect(audited.totals[SearchEntityKind.payment], 1);
 
@@ -427,24 +402,13 @@ void main() {
         ),
       );
       expect(september.totals[SearchEntityKind.payment], 1);
-      expect(
-        september.hits[SearchEntityKind.payment]!.single.amount,
-        1000,
-      );
+      expect(september.hits[SearchEntityKind.payment]!.single.amount, 1000);
     });
 
     test('عقد النطاق الفندقي: السقوط التاريخي لصفوف hdk=NULL', () async {
       final db = await buildDb();
-      await insertPayment(
-        db,
-        3000,
-        paymentDate: '2026-09-05T23:00:00',
-      );
-      await insertPayment(
-        db,
-        4000,
-        paymentDate: '2026-08-05T10:00:00',
-      );
+      await insertPayment(db, 3000, paymentDate: '2026-09-05T23:00:00');
+      await insertPayment(db, 4000, paymentDate: '2026-08-05T10:00:00');
       final service = serviceFor(db);
 
       final september = await service.search(
@@ -492,11 +456,9 @@ void main() {
 
     test('عقد القائمة السوداء: بالاسم ورقم الهوية', () async {
       final db = await buildDb();
-      await BlacklistRepository(db).addEntry(
-        name: 'سالم مطلوب',
-        nationalId: '9988776',
-        reason: 'هارب',
-      );
+      await BlacklistRepository(
+        db,
+      ).addEntry(name: 'سالم مطلوب', nationalId: '9988776', reason: 'هارب');
       final service = serviceFor(db);
 
       final byName = await service.search(
@@ -560,9 +522,7 @@ void main() {
       await insertBooking(db, 'أحمد');
       final service = serviceFor(db);
 
-      final result = await service.search(
-        const GlobalSearchQuery(text: '   '),
-      );
+      final result = await service.search(const GlobalSearchQuery(text: '   '));
       expect(result.isEmpty, isTrue);
       expect(result.totalHits, 0);
     });

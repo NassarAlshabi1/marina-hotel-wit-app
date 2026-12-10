@@ -183,10 +183,7 @@ void main() {
       final checkout = DateTime(2024, 11, 6, 15, 1);
 
       // اختبار مع ساعة قطع 14:00 (الافتراضية)
-      final nights14 = Time.nightsWithCutoff(
-        checkin,
-        checkout: checkout,
-      );
+      final nights14 = Time.nightsWithCutoff(checkin, checkout: checkout);
       expect(nights14, 2, reason: 'مع ساعة قطع 14:00 يجب أن يكون يومين');
 
       // اختبار مع ساعة قطع 16:00

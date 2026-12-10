@@ -89,24 +89,22 @@ void main() {
     });
 
     test('audit_logs يطابق مخطط Cloud الحي — يُسقط حقول المزامنة الغائبة', () {
-      final payload = AppwriteSyncUtils.filterPayloadForCollection(
-        'audit_logs',
-        {
-          ..._syncFieldPayload(),
-          'operationType': 'update',
-          'entityType': 'payments',
-          'entityUuid': '22222222-2222-2222-2222-222222222222',
-          'entityId': 5,
-          'performedBy': 'admin',
-          'hotelDayKey': '2026-12-06',
-          'timestamp': 1723603472,
-          'timestampIso': '2026-08-14T04:44:32.000Z',
-          'isFinancial': true,
-          'amountImpact': 150.0,
-          'ipAddress': '10.0.0.8',
-          'newState': '{"amount":150}',
-        },
-      );
+      final payload =
+          AppwriteSyncUtils.filterPayloadForCollection('audit_logs', {
+            ..._syncFieldPayload(),
+            'operationType': 'update',
+            'entityType': 'payments',
+            'entityUuid': '22222222-2222-2222-2222-222222222222',
+            'entityId': 5,
+            'performedBy': 'admin',
+            'hotelDayKey': '2026-12-06',
+            'timestamp': 1723603472,
+            'timestampIso': '2026-08-14T04:44:32.000Z',
+            'isFinancial': true,
+            'amountImpact': 150.0,
+            'ipAddress': '10.0.0.8',
+            'newState': '{"amount":150}',
+          });
 
       // الحقول العملية + localUuid/createdAt/deviceId تبقى
       final kept = <String>[
@@ -135,9 +133,11 @@ void main() {
       }
 
       // حقول المزامنة الغائبة عن مخطط Cloud تُسقط قبل الإرسال
-      final stripped = fullSyncFieldSet.difference(
-        {'localUuid', 'createdAt', 'deviceId'},
-      );
+      final stripped = fullSyncFieldSet.difference({
+        'localUuid',
+        'createdAt',
+        'deviceId',
+      });
       for (final field in stripped) {
         expect(
           payload.containsKey(field),
@@ -150,50 +150,53 @@ void main() {
       }
     });
 
-    test('كل الجداول المتزامنة بالكامل تُبقي حقول المزامنة في القائمة البيضاء', () {
-      // الجداول التي يمتلك مخطط Cloud الخاص بها حقول المزامنة كاملة
-      // (كل مجموعات الـ adapters ما عدا audit_logs؛ التقرير الحي
-      // SHIFT_NOTES_SYNC_REPORT.md يؤكد شمولها في shift_notes أيضاً).
-      const fullySyncedCollections = <String>[
-        'rooms',
-        'bookings',
-        'payments',
-        'expenses',
-        'debts',
-        'employees',
-        'booking_notes',
-        'booking_nights',
-        'cash_transactions',
-        'shift_notes',
-        'salary_cycles',
-        'salary_payments',
-        'salary_withdrawals',
-        'salary_carry_over_logs',
-        'guest_infos',
-        'blacklist',
-        'price_adjustments',
-        'booking_price_adjustments',
-        'payment_voids',
-        'inventory_items',
-        'inventory_transactions',
-      ];
+    test(
+      'كل الجداول المتزامنة بالكامل تُبقي حقول المزامنة في القائمة البيضاء',
+      () {
+        // الجداول التي يمتلك مخطط Cloud الخاص بها حقول المزامنة كاملة
+        // (كل مجموعات الـ adapters ما عدا audit_logs؛ التقرير الحي
+        // SHIFT_NOTES_SYNC_REPORT.md يؤكد شمولها في shift_notes أيضاً).
+        const fullySyncedCollections = <String>[
+          'rooms',
+          'bookings',
+          'payments',
+          'expenses',
+          'debts',
+          'employees',
+          'booking_notes',
+          'booking_nights',
+          'cash_transactions',
+          'shift_notes',
+          'salary_cycles',
+          'salary_payments',
+          'salary_withdrawals',
+          'salary_carry_over_logs',
+          'guest_infos',
+          'blacklist',
+          'price_adjustments',
+          'booking_price_adjustments',
+          'payment_voids',
+          'inventory_items',
+          'inventory_transactions',
+        ];
 
-      const schema = AppwriteSyncUtils.collectionSchema;
-      final problems = <String>[];
-      for (final collection in fullySyncedCollections) {
-        final fields = schema[collection];
-        if (fields == null) {
-          problems.add('$collection: غير موجود في collectionSchema');
-          continue;
-        }
-        for (final field in fullSyncFieldSet) {
-          if (!fields.containsKey(field)) {
-            problems.add('$collection: مفقود "$field" في collectionSchema');
+        const schema = AppwriteSyncUtils.collectionSchema;
+        final problems = <String>[];
+        for (final collection in fullySyncedCollections) {
+          final fields = schema[collection];
+          if (fields == null) {
+            problems.add('$collection: غير موجود في collectionSchema');
+            continue;
+          }
+          for (final field in fullSyncFieldSet) {
+            if (!fields.containsKey(field)) {
+              problems.add('$collection: مفقود "$field" في collectionSchema');
+            }
           }
         }
-      }
 
-      expect(problems, isEmpty, reason: problems.join('\n'));
-    });
+        expect(problems, isEmpty, reason: problems.join('\n'));
+      },
+    );
   });
 }

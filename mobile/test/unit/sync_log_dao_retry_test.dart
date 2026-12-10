@@ -24,14 +24,11 @@ void main() {
 
         expect(result, 42);
         expect(calls, 4);
-        expect(
-          waits,
-          const [
-            Duration(milliseconds: 80),
-            Duration(milliseconds: 160),
-            Duration(milliseconds: 320),
-          ],
-        );
+        expect(waits, const [
+          Duration(milliseconds: 80),
+          Duration(milliseconds: 160),
+          Duration(milliseconds: 320),
+        ]);
       },
     );
 
@@ -87,9 +84,7 @@ void main() {
           isTrue,
         );
         expect(
-          SyncLogRetryPolicy.isRetryableLockError(
-            Exception('SQLite_BUSY (5)'),
-          ),
+          SyncLogRetryPolicy.isRetryableLockError(Exception('SQLite_BUSY (5)')),
           isTrue,
         );
         expect(

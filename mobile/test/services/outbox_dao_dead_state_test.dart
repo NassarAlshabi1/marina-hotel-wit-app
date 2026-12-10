@@ -88,8 +88,6 @@ void main() {
         id,
         'Permanent validation failure from stale payload',
         1,
-        workerId: staleClaim.processingWorker,
-        processingPayloadVersion: staleClaim.processingPayloadVersion,
       );
 
       final current = await (db.select(

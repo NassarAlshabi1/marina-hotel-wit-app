@@ -536,9 +536,7 @@ void main() {
         expect(first.status, SyncStatus.success);
         expect(await pref('cf_last_pull_cursor'), 1700000610);
         final pending1 =
-            jsonDecode(
-                  (await pref('cf_pull_blocked_pending')).toString(),
-                )
+            jsonDecode((await pref('cf_pull_blocked_pending')).toString())
                 as Map<String, dynamic>;
         expect(pending1.keys, contains('salary_cycles/sc-dup'));
 
@@ -562,16 +560,12 @@ void main() {
         );
         expect(await cell('salary_cycles', 'local_uuid', byId: 1), 'sc-local');
         expect(
-          jsonDecode(
-                (await pref('cf_pull_blocked_pending')).toString(),
-              )
+          jsonDecode((await pref('cf_pull_blocked_pending')).toString())
               as Map<String, dynamic>,
           isNot(contains('salary_cycles/sc-dup')),
         );
         final quarantined =
-            jsonDecode(
-                  (await pref('cf_pull_quarantined_records')).toString(),
-                )
+            jsonDecode((await pref('cf_pull_quarantined_records')).toString())
                 as Map<String, dynamic>;
         expect(quarantined.keys, contains('salary_cycles/sc-dup'));
         // حمولة المعزول محفوظة — أساس الشفاء الدوري من الحمولة.

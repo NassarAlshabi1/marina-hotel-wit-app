@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as drift;
 
 import '../local_db.dart';
+import 'unified_pull_engine.dart' show UnifiedPullEngine, CollectionPullTask;
 
 /// ✅ Unified Pull (2026-08-31): Checkpoint لكل مجموعة في جدول SQLite مخصص.
 ///
@@ -46,14 +47,12 @@ class SyncCheckpointStore {
   Future<void> _ensureTable() async {
     if (_tableReady) return;
     await db.customStatement(
-      'CREATE TABLE IF NOT EXISTS $tableName ('
-      'collection_name TEXT NOT NULL PRIMARY KEY, '
+      'CREATE TABLE IF NOT EXISTS $tableName (collection_name TEXT NOT NULL PRIMARY KEY, '
       'last_pull_ts INTEGER NOT NULL DEFAULT 0, '
       'full_sync_complete INTEGER NOT NULL DEFAULT 0, '
       'full_sync_cursor TEXT, '
       'full_sync_max_updated INTEGER NOT NULL DEFAULT 0, '
-      'updated_at INTEGER NOT NULL DEFAULT 0'
-      ')',
+      'updated_at INTEGER NOT NULL DEFAULT 0)',
     );
     // ✅ ترقية التثبيتات القائمة: CREATE TABLE IF NOT EXISTS لا يضيف أعمدة
     // لجدول موجود — ننفّذ ALTER محمية (فشل "duplicate column" = مضافة سلفاً).
@@ -250,7 +249,7 @@ class SyncCheckpointStore {
   /// إذا كان `maxUpdatedSec <= 0` (لا مستندات أو $updatedAt غير قابل للقراءة
   /// في كل الصفحات) نُعلن الاكتمال فقط دون مؤشر — الدورة التالية ترى
   /// `sinceTs <= 0` فتُعيد وضع Full (استعلام فارغ رخيص) — نفس دلالات
-  /// [commit] القديمة للمجموعة الفارغة.
+  /// [UnifiedPullEngine.commit] القديمة للمجموعة الفارغة.
   Future<void> completeFullSync(
     String collectionName, {
     required int maxUpdatedSec,

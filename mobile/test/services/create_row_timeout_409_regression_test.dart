@@ -65,10 +65,7 @@ void main() {
     test('الرسالة النصية تحمل document_already_exists → true', () {
       expect(
         AppwriteService.isDocumentAlreadyExistsForTest(
-          AppwriteException(
-            'document_already_exists in message body',
-            400,
-          ),
+          AppwriteException('document_already_exists in message body', 400),
         ),
         isTrue,
       );
@@ -157,8 +154,7 @@ void main() {
     test(
       'TimeoutException قابل لإعادة المحاولة — والـ 409 غير قابل فيمرَّر كما هو',
       () {
-        final timeoutExp =
-            TimeoutException('Operation timeout occurred');
+        final timeoutExp = TimeoutException('Operation timeout occurred');
         expect(helper.isRetriableErrorForTest(timeoutExp), isTrue);
 
         final conflictExp = AppwriteException(

@@ -86,10 +86,7 @@ void main() {
 
       // ✅ overwrite: التعارض على local_uuid يكتب فوق السجل القديم
       // في D1 بأحدث القيم بدلاً من تخطيه.
-      final result = await service.uploadData(
-        tables: [source],
-        overwrite: true,
-      );
+      final result = await service.uploadData(tables: [source]);
       expect(result.errors, isEmpty);
 
       final insertSql = requests
@@ -145,10 +142,7 @@ void main() {
 
       // ✅ overwrite: حتى الجداول التي ترفع id تُحدَّث فوق الصف القديم
       // المتطابق (نفس id) ببقية الأعمدة — id يبقى خارج SET.
-      final result = await service.uploadData(
-        tables: [source],
-        overwrite: true,
-      );
+      final result = await service.uploadData(tables: [source]);
       expect(result.errors, isEmpty);
 
       final insertSql = requests

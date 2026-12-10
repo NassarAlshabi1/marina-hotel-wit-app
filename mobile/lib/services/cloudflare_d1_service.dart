@@ -271,12 +271,11 @@ class CloudflareD1Service {
     final emitted = <String>{};
     var pending = names.toSet();
     while (pending.isNotEmpty) {
-      final ready = pending
-          .where(
-            (name) => parentsOf[name]!.every(emitted.contains),
-          )
-          .toList()
-        ..sort();
+      final ready =
+          pending
+              .where((name) => parentsOf[name]!.every(emitted.contains))
+              .toList()
+            ..sort();
       if (ready.isEmpty) {
         // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
         final cycleBreak = pending.toList()..sort();

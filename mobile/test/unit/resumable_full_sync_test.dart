@@ -21,11 +21,10 @@
 
 // ignore_for_file: lines_longer_than_80_chars
 
-import 'package:appwrite/models.dart' as models;
 import 'package:collection/collection.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/adapters/id_resolver.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -64,7 +63,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     outboxDao = OutboxDao(db);
     pullService = SyncPullService(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
       outboxDao: outboxDao,
     );

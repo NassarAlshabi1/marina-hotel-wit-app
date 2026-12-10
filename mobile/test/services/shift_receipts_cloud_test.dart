@@ -7,7 +7,6 @@
 //    الفلاتر نفسها المستخدمة في استعلام SQL المحلي.
 import 'dart:convert';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/shift_receipts_cloud_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart';

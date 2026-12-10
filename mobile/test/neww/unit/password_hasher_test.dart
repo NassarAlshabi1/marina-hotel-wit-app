@@ -75,10 +75,7 @@ void main() {
           isFalse,
         );
         expect(
-          PasswordHasher.verify(
-            'password',
-            r'pbkdf2_sha256$abc$def$ghi$extra',
-          ),
+          PasswordHasher.verify('password', r'pbkdf2_sha256$abc$def$ghi$extra'),
           isFalse,
         );
       });

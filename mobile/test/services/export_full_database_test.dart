@@ -62,10 +62,7 @@ void main() {
       );
 
       expect(file.existsSync(), isTrue);
-      expect(
-        file.uri.pathSegments.last,
-        startsWith('marina_hotel_database_'),
-      );
+      expect(file.uri.pathSegments.last, startsWith('marina_hotel_database_'));
       expect(file.uri.pathSegments.last, endsWith('.xlsx'));
 
       // الملف قابل للفك كحزمة xlsx صالحة

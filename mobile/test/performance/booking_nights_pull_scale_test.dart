@@ -34,7 +34,6 @@ library marina_hotel_mobile.test.performance.booking_nights_pull_scale_test;
 
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';

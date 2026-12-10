@@ -107,25 +107,15 @@ void main() {
     }
   });
 
-  test(
-    'الرفع المباشر إلى D1 معطّل نهائياً — uploadData يرفع UnsupportedError '
-    'قبل أي طلب HTTP',
-    () async {
-      final service = CloudflareD1Service(
-        const CloudflareD1Config(
-          accountId: 'a',
-          databaseId: 'b',
-          apiToken: 't',
-        ),
-      );
-      // العقد: لا قراءة جداول ولا توليد SQL ولا طلبات شبكة — فشل فوري
-      // (رفع متزامن قبل إرجاع Future، لذا نلتقطه عبر closure).
-      expect(
-        () => service.uploadData(tables: const []),
-        throwsUnsupportedError,
-      );
-    },
-  );
+  test('الرفع المباشر إلى D1 معطّل نهائياً — uploadData يرفع UnsupportedError '
+      'قبل أي طلب HTTP', () async {
+    final service = CloudflareD1Service(
+      const CloudflareD1Config(accountId: 'a', databaseId: 'b', apiToken: 't'),
+    );
+    // العقد: لا قراءة جداول ولا توليد SQL ولا طلبات شبكة — فشل فوري
+    // (رفع متزامن قبل إرجاع Future، لذا نلتقطه عبر closure).
+    expect(() => service.uploadData(tables: const []), throwsUnsupportedError);
+  });
 
   test(
     'كل جدول مزامنة يحمل الأعمدة الـ 17 بصيغة snake_case (مسار مرآة D1)',
@@ -255,74 +245,69 @@ void main() {
     },
   );
 
-  test(
-    'الفجوة F1: صفوف blacklist (created_by) مستبعدة من قراءة shift_notes '
-    'المفلترة في العدّ والقراءة — مع بقاءها محلياً',
-    () async {
-      // ملاحظة عادية createdBy='user' (الافتراضي).
-      await db
-          .into(db.shiftNotes)
-          .insert(
-            ShiftNotesCompanion.insert(
-              localUuid: 'note-user-1',
-              createdAt: 1735689600000,
-              updatedAt: 1735689600000,
-              lastModified: 1735689600000,
-              title: 'ملاحظة نوبة',
-              content: 'محتوى عادي',
-            ),
-          );
+  test('الفجوة F1: صفوف blacklist (created_by) مستبعدة من قراءة shift_notes '
+      'المفلترة في العدّ والقراءة — مع بقاءها محلياً', () async {
+    // ملاحظة عادية createdBy='user' (الافتراضي).
+    await db
+        .into(db.shiftNotes)
+        .insert(
+          ShiftNotesCompanion.insert(
+            localUuid: 'note-user-1',
+            createdAt: 1735689600000,
+            updatedAt: 1735689600000,
+            lastModified: 1735689600000,
+            title: 'ملاحظة نوبة',
+            content: 'محتوى عادي',
+          ),
+        );
 
-      // صف قائمة سوداء — كما تكتبه `_syncBlacklist` حرفياً.
-      await db
-          .into(db.shiftNotes)
-          .insert(
-            ShiftNotesCompanion.insert(
-              localUuid: 'bl-uuid-1',
-              createdAt: 1735689600000,
-              updatedAt: 1735689600001,
-              lastModified: 1735689600001,
-              title: 'ضيف محظور',
-              content: '{"nationalId":"N1","reason":"تهريب"}',
-              createdBy: const Value('blacklist'),
-            ),
-          );
+    // صف قائمة سوداء — كما تكتبه `_syncBlacklist` حرفياً.
+    await db
+        .into(db.shiftNotes)
+        .insert(
+          ShiftNotesCompanion.insert(
+            localUuid: 'bl-uuid-1',
+            createdAt: 1735689600000,
+            updatedAt: 1735689600001,
+            lastModified: 1735689600001,
+            title: 'ضيف محظور',
+            content: '{"nationalId":"N1","reason":"تهريب"}',
+            createdBy: const Value('blacklist'),
+          ),
+        );
 
-      // نفس بناء المرآة: العدّ مُفلتر + القراءة مُفلترة.
-      final countRows = await db
-          .customSelect(
-            'SELECT COUNT(*) AS n FROM "shift_notes" '
-            'WHERE $kShiftNotesD1ExclusionWhere',
-          )
-          .get();
-      final count = countRows.first.data['n'] as int;
-      expect(count, 1, reason: 'العدّ يجب أن يستبعد صف blacklist');
+    // نفس بناء المرآة: العدّ مُفلتر + القراءة مُفلترة.
+    final countRows = await db
+        .customSelect(
+          'SELECT COUNT(*) AS n FROM "shift_notes" '
+          'WHERE $kShiftNotesD1ExclusionWhere',
+        )
+        .get();
+    final count = countRows.first.data['n'] as int;
+    expect(count, 1, reason: 'العدّ يجب أن يستبعد صف blacklist');
 
-      final rows = await db
-          .customSelect(
-            'SELECT * FROM "shift_notes" WHERE $kShiftNotesD1ExclusionWhere '
-            'LIMIT ? OFFSET ?',
-            variables: [Variable.withInt(100), Variable.withInt(0)],
-          )
-          .get();
-      expect(rows, hasLength(1));
-      expect(rows.first.data['local_uuid'], 'note-user-1');
-      // هوية صف blacklist ومحتواه لا يظهران في نتيجة القراءة المفلترة.
-      final blob = jsonEncode(rows.map((r) => r.data).toList());
-      expect(blob, isNot(contains('bl-uuid-1')));
-      expect(blob, isNot(contains('تهريب')));
+    final rows = await db
+        .customSelect(
+          'SELECT * FROM "shift_notes" WHERE $kShiftNotesD1ExclusionWhere '
+          'LIMIT ? OFFSET ?',
+          variables: [Variable.withInt(100), Variable.withInt(0)],
+        )
+        .get();
+    expect(rows, hasLength(1));
+    expect(rows.first.data['local_uuid'], 'note-user-1');
+    // هوية صف blacklist ومحتواه لا يظهران في نتيجة القراءة المفلترة.
+    final blob = jsonEncode(rows.map((r) => r.data).toList());
+    expect(blob, isNot(contains('bl-uuid-1')));
+    expect(blob, isNot(contains('تهريب')));
 
-      // والاستبعاد عرضي — البيانات تبقى محلياً وسليمة.
-      final localAll = await db.select(db.shiftNotes).get();
-      expect(localAll, hasLength(2));
-      expect(
-        localAll
-            .where((r) => r.createdBy == 'blacklist')
-            .map((r) => r.localUuid),
-        ['bl-uuid-1'],
-      );
-    },
-  );
+    // والاستبعاد عرضي — البيانات تبقى محلياً وسليمة.
+    final localAll = await db.select(db.shiftNotes).get();
+    expect(localAll, hasLength(2));
+    expect(
+      localAll.where((r) => r.createdBy == 'blacklist').map((r) => r.localUuid),
+      ['bl-uuid-1'],
+    );
+  });
 
   test('ثوابت الفجوات F1/F2: الفلتر الصحيح والجدول التركيبي مُعرّفان', () {
     // الفلتر يسمح بـ NULL ويستبعد 'blacklist' حرفياً.

@@ -22,7 +22,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:marina_hotel_mobile/services/appwrite_service.dart';
+import 'package:marina_hotel_mobile/services/cloudflare_service.dart';
 import 'package:marina_hotel_mobile/services/daos/ancestor_cache_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
@@ -40,11 +40,11 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     outboxDao = OutboxDao(db);
     ancestorCacheDao = AncestorCacheDao(db);
-    // ✅ نستخدم AppwriteService() singleton — checkAndResolveConflict لا
+    // ✅ نستخدم CloudflareService() singleton — checkAndResolveConflict لا
     // يستدعي أي methods عليه (فقط isRemoteEpochMillis يفعل، وليست في scope
     // اختباراتنا). هذا يُجنّبنا الحاجة لـ mock معقد.
     pullService = SyncPullService(
-      appwriteService: AppwriteService(),
+      appwriteService: CloudflareService(),
       database: db,
       outboxDao: outboxDao,
     );

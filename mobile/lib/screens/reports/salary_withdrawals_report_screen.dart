@@ -158,7 +158,7 @@ List<SalaryWithdrawal> dedupeMirrorDuplicates(
       continue;
     }
 
-    final hasMarker = SalaryMirrorMatcher.hasMirrorMarker(
+    final hasMarker = SalaryMirrorMatcher.hasMirrorMarkerFields(
       expenseId: sw.expenseId,
       reason: sw.reason,
     );

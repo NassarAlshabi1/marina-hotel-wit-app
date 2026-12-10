@@ -58,10 +58,7 @@ class CloudflareAiService {
   /// 3. لا شيء هنا — التخزين الآمن القديم احتياط داخل
   ///    [_productionTokenResolver] فقط (يحتاج await).
   @visibleForTesting
-  static String? resolveWorkerToken({
-    String? managerToken,
-    String? envToken,
-  }) {
+  static String? resolveWorkerToken({String? managerToken, String? envToken}) {
     final live = (managerToken ?? CloudflareSyncManager.instance.token)?.trim();
     if (live != null && live.isNotEmpty) return live;
     final mirrored = (envToken ?? Env.cloudflareAuthToken)?.trim();

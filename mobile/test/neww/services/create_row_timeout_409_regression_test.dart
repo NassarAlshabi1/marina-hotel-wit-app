@@ -65,10 +65,7 @@ void main() {
     test('الرسالة النصية تحمل document_already_exists → true', () {
       expect(
         CloudflareService.isDocumentAlreadyExistsForTest(
-          CloudflareException(
-            'document_already_exists in message body',
-            400,
-          ),
+          CloudflareException('document_already_exists in message body', 400),
         ),
         isTrue,
       );

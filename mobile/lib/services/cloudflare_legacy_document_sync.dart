@@ -160,10 +160,7 @@ mixin CloudflareLegacyDocumentSync {
   void legacyBindDeviceIdentity(String? deviceId) {
     if (deviceId == null || deviceId.trim().isEmpty) return;
     _currentDeviceId = deviceId;
-    _pullService?.setAncestorCacheDao(
-      _ancestorCacheDao,
-      deviceId: deviceId,
-    );
+    _pullService?.setAncestorCacheDao(_ancestorCacheDao, deviceId: deviceId);
   }
 
   /// ✅ فحص: هل البيانات البعيدة أحدث من المحلية؟
@@ -4204,9 +4201,7 @@ mixin CloudflareLegacyDocumentSync {
           // تطبيق الدفعة سيؤدي إلى كتابة جزئية قبل رمي StateError لاحقاً.
           // أعد رمي التعارض فوراً كي لا تُستدعى _applyNightBatchEntries.
           if (e is StateError &&
-              e.message.startsWith(
-                'conflicting booking_nights UUIDs for ',
-              )) {
+              e.message.startsWith('conflicting booking_nights UUIDs for ')) {
             rethrow;
           }
           // تأجيل فقط لأخطاء القيود (نفس منطق المسار القديم).

@@ -586,7 +586,11 @@ class AppwriteSchemaVerifier {
         // ✅ 2026-11-24: حُذفت التعريفات المكرّرة القديمة (المفتاح الأخير
         // كان يفوز في Dart، لكن سكربت الإنشاء كان يطبعهما مرتين).
         // التعريفات الحية أدناه مطابقة للسحابة (تحقق حي 2026-11-24).
-        {'key': 'adjustmentType', 'type': 'integer', 'required': true}, // 0=discount, 1=surcharge
+        {
+          'key': 'adjustmentType',
+          'type': 'integer',
+          'required': true,
+        }, // 0=discount, 1=surcharge
         {
           'key': 'adjustmentMode',
           'type': 'string',

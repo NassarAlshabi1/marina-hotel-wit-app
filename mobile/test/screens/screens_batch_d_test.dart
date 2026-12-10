@@ -97,7 +97,9 @@ Future<Room> _seedRoom(
   String type = 'double',
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.rooms).insert(
+  await db
+      .into(db.rooms)
+      .insert(
         RoomsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -109,8 +111,9 @@ Future<Room> _seedRoom(
           status: status,
         ),
       );
-  return (db.select(db.rooms)..where((t) => t.roomNumber.equals(number)))
-      .getSingle();
+  return (db.select(
+    db.rooms,
+  )..where((t) => t.roomNumber.equals(number))).getSingle();
 }
 
 Future<Booking> _seedBooking(
@@ -120,7 +123,9 @@ Future<Booking> _seedBooking(
   String status = 'محجوزة',
 }) async {
   final nowMs = DateTime.now().millisecondsSinceEpoch;
-  await db.into(db.bookings).insert(
+  await db
+      .into(db.bookings)
+      .insert(
         BookingsCompanion.insert(
           localUuid: _uid(),
           createdAt: nowMs,
@@ -134,8 +139,9 @@ Future<Booking> _seedBooking(
           status: status,
         ),
       );
-  return (db.select(db.bookings)..where((t) => t.guestName.equals(guest)))
-      .getSingle();
+  return (db.select(
+    db.bookings,
+  )..where((t) => t.guestName.equals(guest))).getSingle();
 }
 
 GuestInfo _guestInfoFor(Booking booking) {
@@ -156,7 +162,9 @@ GuestInfo _guestInfoFor(Booking booking) {
 /// سجل مزامنة مرجعي لحقل logId في جدول التعارضات (مفتاح أجنبي مفعّل).
 Future<int> _seedSyncLog(AppDatabase db, {String metadata = ''}) async {
   final nowIso = DateTime.now().toUtc().toIso8601String();
-  return db.into(db.syncLog).insert(
+  return db
+      .into(db.syncLog)
+      .insert(
         SyncLogCompanion.insert(
           syncId: _uid(),
           direction: 'push',
@@ -176,7 +184,9 @@ Future<void> _seedConflict(
   required Map<String, dynamic> local,
   required Map<String, dynamic> remote,
 }) async {
-  await db.into(db.syncConflicts).insert(
+  await db
+      .into(db.syncConflicts)
+      .insert(
         SyncConflictsCompanion.insert(
           logId: logId,
           targetTable: targetTable,
@@ -215,9 +225,9 @@ class _PushHostScreen extends StatelessWidget {
     return Scaffold(
       body: Center(
         child: FilledButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: destinationBuilder),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: destinationBuilder)),
           child: const Text('فتح شاشة التعديل'),
         ),
       ),
@@ -248,13 +258,12 @@ void main() {
     testWidgets('يملأ حقول النموذج ببيانات الحجز المزروع', (tester) async {
       _useLargeViewport(tester);
       final (room, booking, guestInfo) = await seedGuestData();
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           roomsListProvider.overrideWith((ref) => Stream.value([room])),
-        ],
-        GuestEditScreen(guest: guestInfo),
-      ));
+        ], GuestEditScreen(guest: guestInfo)),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('تعديل بيانات الضيف'), findsOneWidget);
@@ -288,17 +297,17 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('يتحقق من صحة النموذج قبل الحفظ (الاسم والبريد)',
-        (tester) async {
+    testWidgets('يتحقق من صحة النموذج قبل الحفظ (الاسم والبريد)', (
+      tester,
+    ) async {
       _useLargeViewport(tester);
       final (room, _, guestInfo) = await seedGuestData();
-      await tester.pumpWidget(_wrap(
-        [
+      await tester.pumpWidget(
+        _wrap([
           ..._baseOverrides(db),
           roomsListProvider.overrideWith((ref) => Stream.value([room])),
-        ],
-        GuestEditScreen(guest: guestInfo),
-      ));
+        ], GuestEditScreen(guest: guestInfo)),
+      );
       await tester.pumpAndSettle();
 
       // مسح الاسم المطلوب ثم محاولة الحفظ — validate يوقف الحفظ مبكراً
@@ -329,49 +338,56 @@ void main() {
       await _flushTimers(tester);
     });
 
-    testWidgets('يحذر عند المغادرة مع تغييرات غير محفوظة ويعود للشاشة السابقة',
-        (tester) async {
-      final (room, _, guestInfo) = await seedGuestData();
-      await tester.pumpWidget(_wrap(
-        [
-          ..._baseOverrides(db),
-          roomsListProvider.overrideWith((ref) => Stream.value([room])),
-        ],
-        _PushHostScreen(
-          destinationBuilder: (_) => GuestEditScreen(guest: guestInfo),
-        ),
-      ));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'يحذر عند المغادرة مع تغييرات غير محفوظة ويعود للشاشة السابقة',
+      (tester) async {
+        final (room, _, guestInfo) = await seedGuestData();
+        await tester.pumpWidget(
+          _wrap(
+            [
+              ..._baseOverrides(db),
+              roomsListProvider.overrideWith((ref) => Stream.value([room])),
+            ],
+            _PushHostScreen(
+              destinationBuilder: (_) => GuestEditScreen(guest: guestInfo),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
 
-      await tester.tap(find.text('فتح شاشة التعديل'));
-      await tester.pumpAndSettle();
-      expect(find.text('تعديل بيانات الضيف'), findsOneWidget);
+        await tester.tap(find.text('فتح شاشة التعديل'));
+        await tester.pumpAndSettle();
+        expect(find.text('تعديل بيانات الضيف'), findsOneWidget);
 
-      // تعديل حقل ⇒ تظهر تغييرات غير محفوظة (PopScope يمنع الرجوع المباشر)
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'اسم الضيف'),
-        'اسم معدّل جديد',
-      );
-      await tester.pump();
-      await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
-      await tester.pumpAndSettle();
-      expect(find.text('تغييرات غير محفوظة'), findsOneWidget);
-      expect(find.text('هل تريد المغادرة بدون حفظ التغييرات؟'), findsOneWidget);
+        // تعديل حقل ⇒ تظهر تغييرات غير محفوظة (PopScope يمنع الرجوع المباشر)
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'اسم الضيف'),
+          'اسم معدّل جديد',
+        );
+        await tester.pump();
+        await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+        await tester.pumpAndSettle();
+        expect(find.text('تغييرات غير محفوظة'), findsOneWidget);
+        expect(
+          find.text('هل تريد المغادرة بدون حفظ التغييرات؟'),
+          findsOneWidget,
+        );
 
-      // إلغاء ⇒ نبقى على شاشة التعديل والقيمة محفوظة في الحقل
-      await tester.tap(find.text('إلغاء'));
-      await tester.pumpAndSettle();
-      expect(find.text('تغييرات غير محفوظة'), findsNothing);
-      expect(find.text('اسم معدّل جديد'), findsOneWidget);
+        // إلغاء ⇒ نبقى على شاشة التعديل والقيمة محفوظة في الحقل
+        await tester.tap(find.text('إلغاء'));
+        await tester.pumpAndSettle();
+        expect(find.text('تغييرات غير محفوظة'), findsNothing);
+        expect(find.text('اسم معدّل جديد'), findsOneWidget);
 
-      // المغادرة ⇒ عودة فعليّة إلى الشاشة المضيفة
-      await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('مغادرة'));
-      await tester.pumpAndSettle();
-      expect(find.text('تعديل بيانات الضيف'), findsNothing);
-      expect(find.text('فتح شاشة التعديل'), findsOneWidget);
-    });
+        // المغادرة ⇒ عودة فعليّة إلى الشاشة المضيفة
+        await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('مغادرة'));
+        await tester.pumpAndSettle();
+        expect(find.text('تعديل بيانات الضيف'), findsNothing);
+        expect(find.text('فتح شاشة التعديل'), findsOneWidget);
+      },
+    );
   });
 
   group('SettingsUsersScreen', () {
@@ -423,8 +439,9 @@ void main() {
       await db.close();
     });
 
-    testWidgets('يعرض عنوان الإدارة والحساب الثابت والحساب المخصص للمسؤول',
-        (tester) async {
+    testWidgets('يعرض عنوان الإدارة والحساب الثابت والحساب المخصص للمسؤول', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _wrap(_baseOverrides(db), const SettingsUsersScreen()),
       );
@@ -452,8 +469,9 @@ void main() {
       expect(find.text('إضافة مستخدم'), findsOneWidget);
     });
 
-    testWidgets('يفتح حوار إضافة مستخدم ويتحقق من الحقول المطلوبة',
-        (tester) async {
+    testWidgets('يفتح حوار إضافة مستخدم ويتحقق من الحقول المطلوبة', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _wrap(_baseOverrides(db), const SettingsUsersScreen()),
       );
@@ -515,8 +533,10 @@ void main() {
 
     testWidgets('يمنع غير المسؤول من إدارة المستخدمين', (tester) async {
       await tester.pumpWidget(
-        _wrap(_baseOverrides(db, employeeAuth: true),
-            const SettingsUsersScreen()),
+        _wrap(
+          _baseOverrides(db, employeeAuth: true),
+          const SettingsUsersScreen(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -551,8 +571,9 @@ void main() {
       );
     });
 
-    testWidgets('يعرض التعارض المزروع مع تفاصيل الاختلاف وسبب التعارض',
-        (tester) async {
+    testWidgets('يعرض التعارض المزروع مع تفاصيل الاختلاف وسبب التعارض', (
+      tester,
+    ) async {
       _useLargeViewport(tester);
       final logId = await _seedSyncLog(
         db,
@@ -674,9 +695,9 @@ void main() {
       final conflictRows = await db.select(db.syncConflicts).get();
       expect(conflictRows, hasLength(1));
       expect(conflictRows.single.resolution, isNotEmpty);
-      final logRow = await (db.select(db.syncLog)
-            ..where((l) => l.id.equals(logId)))
-          .getSingle();
+      final logRow = await (db.select(
+        db.syncLog,
+      )..where((l) => l.id.equals(logId))).getSingle();
       expect(logRow.status, 'conflict_resolved_manual');
 
       // شريط تغذية راجعة + القائمة أصبحت فارغة بعد الاعتماد.

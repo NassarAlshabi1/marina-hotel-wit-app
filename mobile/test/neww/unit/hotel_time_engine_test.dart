@@ -276,11 +276,7 @@ void main() {
 
     test('خصم لكل ليلة: 3 ليالي × 100 - خصم 10×3 = 270', () {
       expect(
-        HotelTimeEngine.calculateTotal(
-          days: 3,
-          roomPrice: 100,
-          discount: 10,
-        ),
+        HotelTimeEngine.calculateTotal(days: 3, roomPrice: 100, discount: 10),
         270,
       );
     });
@@ -309,11 +305,7 @@ void main() {
 
     test('خصم لكل ليلة أكبر من السعر يعيد 0', () {
       expect(
-        HotelTimeEngine.calculateTotal(
-          days: 2,
-          roomPrice: 30,
-          discount: 50,
-        ),
+        HotelTimeEngine.calculateTotal(days: 2, roomPrice: 30, discount: 50),
         0,
       );
     });
@@ -458,17 +450,11 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
   group('isAfterCutoff', () {
     test('قبل 14:01 = false', () {
-      expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 10)),
-        isFalse,
-      );
+      expect(HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 10)), isFalse);
     });
 
     test('14:00 بالضبط = false', () {
-      expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 14)),
-        isFalse,
-      );
+      expect(HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 14)), isFalse);
     });
 
     test('14:01 بالضبط = true', () {
@@ -479,10 +465,7 @@ void main() {
     });
 
     test('بعد 14:01 = true', () {
-      expect(
-        HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 20)),
-        isTrue,
-      );
+      expect(HotelTimeEngine.isAfterCutoff(DateTime(2025, 6, 15, 20)), isTrue);
     });
   });
 
@@ -491,17 +474,13 @@ void main() {
   // ═══════════════════════════════════════════════════════════════
   group('getHotelDayRange', () {
     test('قبل 14:01: البداية أمس 14:01 والنهاية اليوم 14:00:59', () {
-      final range = HotelTimeEngine.getHotelDayRange(
-        DateTime(2025, 6, 15, 10),
-      );
+      final range = HotelTimeEngine.getHotelDayRange(DateTime(2025, 6, 15, 10));
       expect(range['start'], DateTime(2025, 6, 14, 14, 1));
       expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
     });
 
     test('بعد 14:01: البداية اليوم 14:01 والنهاية غداً 14:00:59', () {
-      final range = HotelTimeEngine.getHotelDayRange(
-        DateTime(2025, 6, 15, 16),
-      );
+      final range = HotelTimeEngine.getHotelDayRange(DateTime(2025, 6, 15, 16));
       expect(range['start'], DateTime(2025, 6, 15, 14, 1));
       expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
     });

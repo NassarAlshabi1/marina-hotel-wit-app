@@ -40,42 +40,50 @@ Payment _payment({
 void _mockPrintingChannel() {
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_printingChannel, (call) async {
-    if (call.method == 'printPdf') {
-      final args = call.arguments as Map<dynamic, dynamic>;
-      // المحاكاة تحاكي المنصة: تطلب من المكوّن بناء مستند PDF عبر
-      // onLayout ثم تُبلغ اكتمال الطباعة عبر onCompleted.
-      unawaited(Future<void>.microtask(() async {
-        const codec = StandardMethodCodec();
-        await TestDefaultBinaryMessengerBinding
-            .instance.defaultBinaryMessenger.handlePlatformMessage(
-          _printingChannel.name,
-          codec.encodeMethodCall(
-            MethodCall('onLayout', <String, dynamic>{
-              'job': args['job'],
-              'width': args['width'],
-              'height': args['height'],
-              'marginLeft': args['marginLeft'],
-              'marginTop': args['marginTop'],
-              'marginRight': args['marginRight'],
-              'marginBottom': args['marginBottom'],
+        if (call.method == 'printPdf') {
+          final args = call.arguments as Map<dynamic, dynamic>;
+          // المحاكاة تحاكي المنصة: تطلب من المكوّن بناء مستند PDF عبر
+          // onLayout ثم تُبلغ اكتمال الطباعة عبر onCompleted.
+          unawaited(
+            Future<void>.microtask(() async {
+              const codec = StandardMethodCodec();
+              await TestDefaultBinaryMessengerBinding
+                  .instance
+                  .defaultBinaryMessenger
+                  .handlePlatformMessage(
+                    _printingChannel.name,
+                    codec.encodeMethodCall(
+                      MethodCall('onLayout', <String, dynamic>{
+                        'job': args['job'],
+                        'width': args['width'],
+                        'height': args['height'],
+                        'marginLeft': args['marginLeft'],
+                        'marginTop': args['marginTop'],
+                        'marginRight': args['marginRight'],
+                        'marginBottom': args['marginBottom'],
+                      }),
+                    ),
+                    (ByteData? reply) {},
+                  );
+              await TestDefaultBinaryMessengerBinding
+                  .instance
+                  .defaultBinaryMessenger
+                  .handlePlatformMessage(
+                    _printingChannel.name,
+                    codec.encodeMethodCall(
+                      MethodCall('onCompleted', <String, dynamic>{
+                        'job': args['job'],
+                        'completed': true,
+                      }),
+                    ),
+                    (ByteData? reply) {},
+                  );
             }),
-          ),
-          (ByteData? reply) {},
-        );
-        await TestDefaultBinaryMessengerBinding
-            .instance.defaultBinaryMessenger.handlePlatformMessage(
-          _printingChannel.name,
-          codec.encodeMethodCall(MethodCall('onCompleted', <String, dynamic>{
-            'job': args['job'],
-            'completed': true,
-          })),
-          (ByteData? reply) {},
-        );
-      }));
-      return null;
-    }
-    return null;
-  });
+          );
+          return null;
+        }
+        return null;
+      });
 }
 
 Invoice _invoice({required List<Payment> payments}) {
@@ -233,10 +241,12 @@ void main() {
 
   group('Invoice — توليد PDF داخل الاختبار', () {
     test('generatePdfBytes يبني مستند PDF حقيقياً غير فارغ', () async {
-      final bytes = await _invoice(payments: [
-        _payment(notes: 'دفعة أولى'),
-        _payment(method: PaymentMethod.card, cardLastFourDigits: '4242'),
-      ]).generatePdfBytes();
+      final bytes = await _invoice(
+        payments: [
+          _payment(notes: 'دفعة أولى'),
+          _payment(method: PaymentMethod.card, cardLastFourDigits: '4242'),
+        ],
+      ).generatePdfBytes();
       expect(bytes, isA<Uint8List>());
       expect(bytes.length, greaterThan(1000));
       // توقيع ملف PDF في المقدمة.
