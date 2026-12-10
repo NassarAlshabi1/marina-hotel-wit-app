@@ -77,6 +77,8 @@ class UnifiedSyncOrchestrator {
   bool _syncing = false;
   Completer<void>? _syncCompletion;
 
+  bool get isSyncing => _syncing;
+
   final _stateController = StreamController<UnifiedSyncState>.broadcast();
   Stream<UnifiedSyncState> get stateStream => _stateController.stream;
 

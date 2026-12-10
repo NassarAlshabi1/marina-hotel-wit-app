@@ -1852,10 +1852,13 @@ class _AppwriteSettingsScreenState
       final stats = await manager.pushAllLocalData();
       if (mounted) {
         ref.invalidate(ap.syncStatsProvider);
-        final errors = stats['errors'] ?? 0;
+        final errors = (stats['errors'] as num?)?.toInt() ?? 0;
         final uploaded = stats.entries
             .where((entry) => entry.key != 'errors')
-            .fold<int>(0, (total, entry) => total + entry.value);
+            .fold<int>(
+              0,
+              (total, entry) => total + ((entry.value as num?)?.toInt() ?? 0),
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(

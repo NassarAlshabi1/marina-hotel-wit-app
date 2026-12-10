@@ -175,7 +175,7 @@ class AuthLocalStore {
         }
         cursor = nextCursor;
       }
-      throw const StateError('app_users pull exceeded safety page cap');
+      throw StateError('app_users pull exceeded safety page cap');
     } finally {
       client.close();
     }

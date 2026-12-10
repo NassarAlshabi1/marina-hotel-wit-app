@@ -7,18 +7,15 @@
 // collectionSchema['blacklist'] في cloudflare_sync_utils.dart). مسار السحب
 // في AppwriteSyncManager._syncBlacklist كان مكتوباً على العقد القديم
 // (ISO strings): `data['createdAt'] as String?` ترمي TypeError على قيمة
-// int، فيُبتلع الاستثناء (درع فقدان صامت) وتفشل دفعة blacklist كاملة
-// عند كل سحب.
-//
-// هذه الطبقة تُطبِّع الطوابع الرقمية إلى ISO strings قبل وصولها للمدير
-// فيعمل مسار السحب القديم دون تعديل — مقابل تعديل المدير الضخم. جهة
-// الدفع (PayloadMapper.blacklistToRemote) تُرسل epoch integers مباشرة
-// (مطابقة للمخطط)، فالمسار كله متسق: int في السحابة ↔ int عند الدفع،
-// وint → ISO string عند السحب (توافق مع عقد المحلل القائم).
+// int، ويُبتلع الاستثناء بدرع الفقدان الصامت فتفشل دفعة blacklist كاملة
+// عند كل سحب. التطبيع هنا يحافظ على نوع المستند (Cloudflare أو Appwrite
+// Legacy) حتى يبقى مستهلكو الخدمتين متوافقين.
 
 import 'package:appwrite/models.dart' as models;
 
-/// طوابع blacklist التي تعرّفها السحابة integer ويقرؤها مسار السحب
+import '../cloudflare_sdk_compat.dart';
+
+/// طوابع blacklist التي تعرّفها السحابة integer ويقرأها مسار السحب
 /// كـ ISO strings.
 const _kTimestampKeys = <String>{'createdAt', 'updatedAt', 'deletedAt'};
 
@@ -26,15 +23,16 @@ class BlacklistTimestampCompat {
   BlacklistTimestampCompat._();
 
   /// يُطبِّع مستندات blacklist: أي طابع رقمي (epoch seconds) في
-  /// [models.Document.data] يُحوَّل إلى ISO string. القيم النصية الأصلية
+  /// `doc.data` يُحوَّل إلى ISO string. القيم النصية الأصلية
   /// (وثائق قديمة كُتبت ISO قبل محاية المخطط) تبقى كما هي.
-  static List<models.Document> normalizeDocs(List<models.Document> docs) {
+  static List<T> normalizeDocs<T>(List<T> docs) {
     if (docs.isEmpty) return docs;
-    return [for (final doc in docs) _normalizeDoc(doc)];
+    return [for (final doc in docs) _normalizeDoc(doc) as T];
   }
 
-  static models.Document _normalizeDoc(models.Document doc) {
-    final data = doc.data;
+  static Object _normalizeDoc(Object doc) {
+    final dynamic source = doc;
+    final data = source.data as Map<String, dynamic>;
     var changed = false;
     final normalized = <String, dynamic>{};
     for (final entry in data.entries) {
@@ -50,15 +48,31 @@ class BlacklistTimestampCompat {
       }
     }
     if (!changed) return doc;
-    return models.Document(
-      $id: doc.$id,
-      $sequence: doc.$sequence,
-      $collectionId: doc.$collectionId,
-      $databaseId: doc.$databaseId,
-      $createdAt: doc.$createdAt,
-      $updatedAt: doc.$updatedAt,
-      $permissions: doc.$permissions,
-      data: normalized,
-    );
+
+    if (doc is CloudflareDocument) {
+      return CloudflareDocument(
+        $id: doc.$id,
+        $sequence: doc.$sequence,
+        $collectionId: doc.$collectionId,
+        $databaseId: doc.$databaseId,
+        $createdAt: doc.$createdAt,
+        $updatedAt: doc.$updatedAt,
+        $permissions: doc.$permissions,
+        data: normalized,
+      );
+    }
+    if (doc is models.Document) {
+      return models.Document(
+        $id: doc.$id,
+        $sequence: doc.$sequence,
+        $collectionId: doc.$collectionId,
+        $databaseId: doc.$databaseId,
+        $createdAt: doc.$createdAt,
+        $updatedAt: doc.$updatedAt,
+        $permissions: doc.$permissions,
+        data: normalized,
+      );
+    }
+    throw ArgumentError.value(doc, 'doc', 'Unsupported document type');
   }
 }

@@ -34,7 +34,8 @@
 
 import 'dart:io';
 
-import 'package:appwrite/models.dart' as models;
+import 'package:marina_hotel_mobile/services/cloudflare_sdk_compat.dart'
+    as models;
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';

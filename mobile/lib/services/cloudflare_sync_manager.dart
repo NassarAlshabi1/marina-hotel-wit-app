@@ -30,6 +30,7 @@ import 'remote_change_notifier.dart';
 import 'resilient_http_client.dart';
 import 'sync/app_open_pull_gate.dart';
 import 'sync/fk_rules.dart';
+import 'sync_constants.dart';
 import 'sync/payload_normalizer.dart';
 import 'sync/pull_apply_rules.dart';
 import 'sync/pull_quarantine.dart';
@@ -236,6 +237,72 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   SyncStatus _currentStatus = SyncStatus.idle;
   Timer? _autoSyncTimer;
   int _lastPullCursor = 0;
+
+  static const String lastSuccessfulPullPreferenceKey =
+      SyncConstants.lastPullWallClockKey;
+  static const String lastAppOpenPreferenceKey =
+      SyncConstants.lastAppOpenPullKey;
+
+  DateTime? _lastPullAt;
+  int _lastPullRecordsCount = 0;
+  DateTime? get lastPullAt => _lastPullAt;
+  int get lastPullRecordsCount => _lastPullRecordsCount;
+
+  static int? readLastSuccessfulPullEpoch(SharedPreferences prefs) =>
+      prefs.getInt(lastSuccessfulPullPreferenceKey);
+
+  static Future<void> saveLastSuccessfulPullTime(
+    SharedPreferences prefs,
+    DateTime when,
+  ) => prefs.setInt(
+    lastSuccessfulPullPreferenceKey,
+    when.millisecondsSinceEpoch,
+  );
+
+  static int? readLastAppOpenEpoch(SharedPreferences prefs) =>
+      prefs.getInt(lastAppOpenPreferenceKey);
+
+  static Future<void> saveLastAppOpenTime(
+    SharedPreferences prefs,
+    DateTime when,
+  ) => prefs.setInt(lastAppOpenPreferenceKey, when.millisecondsSinceEpoch);
+
+  static bool isForegroundPullDue({
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) {
+    if (lastSuccessfulPullEpoch == null) return true;
+    final elapsed = now.millisecondsSinceEpoch - lastSuccessfulPullEpoch;
+    return elapsed < 0 ||
+        elapsed >= SyncConstants.appOpenSyncInterval.inMilliseconds;
+  }
+
+  static bool isAppOpenPullDue({
+    required int? lastAppOpenEpoch,
+    required DateTime now,
+  }) {
+    if (lastAppOpenEpoch == null) return true;
+    final elapsed = now.millisecondsSinceEpoch - lastAppOpenEpoch;
+    return elapsed < 0 ||
+        elapsed >= SyncConstants.appOpenSyncInterval.inMilliseconds;
+  }
+
+  static bool isForegroundPullRequired({
+    required int? lastAppOpenEpoch,
+    required int? lastSuccessfulPullEpoch,
+    required DateTime now,
+  }) =>
+      isAppOpenPullDue(lastAppOpenEpoch: lastAppOpenEpoch, now: now) ||
+      isForegroundPullDue(
+        lastSuccessfulPullEpoch: lastSuccessfulPullEpoch,
+        now: now,
+      );
+
+  static bool canAttemptForegroundPull({
+    required bool isOnline,
+    required bool syncInProgress,
+    required int undeliveredOutboxCount,
+  }) => isOnline && !syncInProgress && undeliveredOutboxCount == 0;
 
   /// ✅ P0-B (full sync bootstrap): علامة "اكتملت المزامنة الكاملة بنجاح".
   /// تُضبط على true فقط بعد اكتمال pagination حتى exhaustion لكل collections.
@@ -2667,6 +2734,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // commit. This is shared by manual, realtime, foreground, and WorkManager
     // pulls so the one-hour interval survives process death.
     if (!hadError && pendingCursor <= maxSanePullCursorFuture) {
+      _lastPullAt = DateTime.now();
+      _lastPullRecordsCount = totalPulled;
       await AppOpenPullGate.markPulled(prefs);
     }
 
@@ -3248,8 +3317,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
       // إذا كانت الـ vector clocks متزامنة (concurrent)، فهذا تعارض حقيقي
       // نستخدم SmartConflictResolver لحله على مستوى الحقول.
-      if (localVc.isNotEmpty &&
-          remoteVc.isNotEmpty &&
+      if (!localVc.isEmpty &&
+          !remoteVc.isEmpty &&
           localVc.isConcurrent(remoteVc)) {
         final resolution = SmartConflictResolver.resolve(
           entity: entity,
@@ -4344,7 +4413,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// الآن: ترمي [StateError] عند أي حالة غير `success`، وتُرجع العدد
   /// عند نجاح فعلي فقط. المستدعي dashboard_sync_button يلتقط الاستثناء
   /// في try/catch لكل هدف (:539-546) فيُظهر snackbar أحمر مع «إعادة».
-  Future<int> pushLocalChanges() async {
+  Future<int> pushLocalChanges({
+    bool retryProcessingImmediately = false,
+  }) async {
+    if (retryProcessingImmediately) {
+      final db = _db ?? DatabaseManager.instance;
+      await OutboxDao(db).reclaimForPush(retryProcessingImmediately: true);
+    }
     // ✅ (2026-09-13) forcePull: الرفع اليدوي طلب مستخدم صريح — يتجاوز
     // تبريد الدخول الكسول في sync() فيجرّب admin/admin المدمجة فوراً
     // بدل StateError('Not initialized') رغم أن الشبكة سليمة (نفس عقد
@@ -4467,6 +4542,35 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   // ─── Pull remote changes (delta) — used by UnifiedSyncOrchestrator ──
   Future<bool> pullRemoteChanges() async {
     final result = await sync();
+    return result.isSuccess;
+  }
+
+  /// Foreground entry point: pull only when the shared app-open/pull window
+  /// is due, and never race a local Outbox that has not reached the server.
+  Future<bool> pullOnForegroundIfDue() async {
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now();
+    if (!isForegroundPullRequired(
+      lastAppOpenEpoch: readLastAppOpenEpoch(prefs),
+      lastSuccessfulPullEpoch: readLastSuccessfulPullEpoch(prefs),
+      now: now,
+    )) {
+      return false;
+    }
+
+    final db = _db ?? DatabaseManager.instance;
+    final undelivered = await OutboxDao(
+      db,
+    ).countUndeliveredToPrimary(sources: const ['local']);
+    if (!canAttemptForegroundPull(
+      isOnline: true,
+      syncInProgress: _syncInProgress,
+      undeliveredOutboxCount: undelivered,
+    )) {
+      return false;
+    }
+
+    final result = await sync(push: false, forcePull: true, deltaOnly: true);
     return result.isSuccess;
   }
 

@@ -221,6 +221,33 @@ class WeakDeviceOptimizer {
     }
   }
 
+  /// Full-pull page size. Smaller pages avoid long main-isolate JSON pauses
+  /// on low-RAM devices while remaining within the Worker batch limit.
+  int get syncFullPullPageSize {
+    switch (_optimizationLevel) {
+      case 3:
+      case 2:
+        return 100;
+      case 1:
+        return 250;
+      default:
+        return 500;
+    }
+  }
+
+  /// Delta-pull page size, tuned independently from full pulls.
+  int get syncDeltaPullPageSize {
+    switch (_optimizationLevel) {
+      case 3:
+      case 2:
+        return 100;
+      case 1:
+        return 200;
+      default:
+        return 300;
+    }
+  }
+
   /// حجم الصفحة الافتراضي للقوائم المحمّلة من SQLite.
   int get maxListItemsBeforePagination {
     switch (_optimizationLevel) {

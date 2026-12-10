@@ -256,7 +256,7 @@ class ConnectionState {
 
 /// سجلات AppwriteLogger (اسم تاريخي — مسجل عام للتطبيق)
 final appwriteLogsProvider = Provider<List<LogEntry>>((ref) {
-  return AppwriteLogger().entries;
+  return AppwriteLogger().getLogs();
 });
 
 /// مزود إحصائيات المزامنة

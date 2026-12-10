@@ -132,6 +132,12 @@ class SyncConstants {
     milliseconds: 1000,
   );
 
+  /// Minimum interval between automatic pulls triggered by app opens.
+  static const Duration appOpenSyncInterval = Duration(hours: 1);
+
+  /// Legacy app-open timestamp key, retained as a migration fallback.
+  static const String lastAppOpenPullKey = 'last_app_open_pull_epoch_ms';
+
   /// ✅ (2026-08-30) حارس مركزي: الفاصل الأدنى بين دورتي سحب من أي مدخل
   /// (شاشة/جلسة/زر/مؤقت). يُقاس من **وقت الجهاز لآخر مزامنة مكتملة**
   /// (appwrite_last_sync_time) — وليس من lastPullTs لأنه أقصى $updatedAt

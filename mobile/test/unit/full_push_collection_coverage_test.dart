@@ -28,7 +28,7 @@ void main() {
 
     test('push-all list keeps parent collections before their children', () {
       // قيود FK: الأب قبل الابن في ترتيب الرفع الشامل.
-      const ordered = AppwriteSyncManager.fullPushCollections;
+      final ordered = AppwriteSyncManager.fullPushCollections;
       expect(ordered.indexOf('rooms'), lessThan(ordered.indexOf('bookings')));
       expect(
         ordered.indexOf('bookings'),

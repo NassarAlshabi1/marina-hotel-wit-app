@@ -18,6 +18,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 ///   ومُثبت أن ALTER TABLE ADD COLUMN يُسمح به أحياناً بينما CREATE
 ///   TABLE يُرفض — لذا تُصالَح أعمدة الجداول الموجودة تلقائياً.
 class CloudflareD1Service {
+  /// excludes legacy rows that were used to mirror the blacklist before
+  /// blacklist_entries became an independent synchronized entity.
+  static const String shiftNotesSourceSql =
+      "SELECT * FROM shift_notes WHERE created_by != 'blacklist'";
   CloudflareD1Service(this.config, {http.Client? client})
     : _client = client ?? http.Client();
 
@@ -367,12 +371,11 @@ class CloudflareD1Service {
     final emitted = <String>{};
     var pending = names.toSet();
     while (pending.isNotEmpty) {
-      final ready = pending
-          .where(
-            (name) => parentsOf[name]!.every(emitted.contains),
-          )
-          .toList()
-        ..sort();
+      final ready =
+          pending
+              .where((name) => parentsOf[name]!.every(emitted.contains))
+              .toList()
+            ..sort();
       if (ready.isEmpty) {
         // دورة في المخطط — كسرها بالترتيب الأبجدي للبقية بلا توقف.
         final cycleBreak = pending.toList()..sort();
@@ -569,10 +572,7 @@ class CloudflareD1Service {
                 // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
                 // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
                 // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
-                await executeStatements(<String>[
-                  _deferFkPragma,
-                  ...batch,
-                ]);
+                await executeStatements(<String>[_deferFkPragma, ...batch]);
               } catch (e) {
                 // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
                 // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
