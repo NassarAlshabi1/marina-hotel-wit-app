@@ -49,7 +49,8 @@ class SyncManager @Inject constructor(
     private val preferences: SyncPreferences,
     private val ingestorRegistry: SyncIngestorRegistry,
     private val operationRunner: SyncOperationRunner,
-    private val derivedRefresh: BookingDerivedRefreshService
+    private val derivedRefresh: BookingDerivedRefreshService,
+    private val nightsRebuild: BookingNightsRebuildService
 ) : SyncRepository {
 
     private val _syncState = MutableStateFlow(SyncUiState())
@@ -673,9 +674,14 @@ class SyncManager @Inject constructor(
      * الملغاة تتوقف هنا كما في أي نقطة أخرى.
      */
     private suspend fun refreshDerivedAfterCycle(pulledEntities: Set<String>, ingested: Int) {
-        if (ingested <= 0 || !BookingDerivedRefreshService.affectsDerived(pulledEntities)) return
+        if (ingested <= 0) return
+        val totalsAffected = BookingDerivedRefreshService.affectsDerived(pulledEntities)
+        val nightsAffected = pulledEntities.any { it in BookingNightsRebuildService.NIGHTS_REBUILD_ENTITIES }
+        if (!totalsAffected && !nightsAffected) return
         try {
-            derivedRefresh.refreshAllActiveBookings()
+            // الترتيب إجباري: الليالي تُصحَّح أولاً ثم تُجمع الإجماليات منها.
+            if (nightsAffected) nightsRebuild.rebuildAfterPull()
+            if (totalsAffected) derivedRefresh.refreshAllActiveBookings()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

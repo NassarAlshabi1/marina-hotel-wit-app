@@ -99,6 +99,10 @@ class BookingDerivedRefreshParityTest {
         enhancedCalculation()
     )
 
+    private fun nightsRebuild() = BookingNightsRebuildService(
+        db, db.bookingsDao(), enhancedCalculation()
+    )
+
     private fun preferences(): SyncPreferences {
         val context = ApplicationProvider.getApplicationContext<Context>()
         return SyncPreferences(EncryptedSharedPreferencesManager(context))
@@ -125,7 +129,7 @@ class BookingDerivedRefreshParityTest {
             SyncManager(
                 OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
                 service, prefs, registry,
-                SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh()
+                SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh(), nightsRebuild()
             ).pullOnly()
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()

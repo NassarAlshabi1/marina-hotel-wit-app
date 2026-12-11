@@ -2,12 +2,16 @@ package com.marina.marina.data.repository
 
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import android.util.Log
 import com.marina.marina.data.local.dao.BookingNightsDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
 import com.marina.marina.data.local.dao.BookingsDao
 import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.local.dao.RoomsDao
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
+import com.marina.marina.data.local.entity.BookingNightEntity
+import com.marina.marina.data.sync.IdGen
+import com.marina.marina.data.sync.SyncEpochs
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.model.AppliedAdjustment
 import com.marina.marina.domain.model.Booking
@@ -92,12 +96,13 @@ class EnhancedBookingCalculationService @Inject constructor(
      */
     suspend fun buildNightlyBreakdown(
         booking: Booking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        forceRecompute: Boolean = false
     ): List<NightlyBreakdown> {
         val stored = nightsDao.getByBooking(booking.id)
             .map { it.toDomain() }
             .sortedBy { it.sequence }
-        if (stored.isNotEmpty()) return stored.map { it.toBreakdown() }
+        if (stored.isNotEmpty() && !forceRecompute) return stored.map { it.toBreakdown() }
 
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: return emptyList()
         val checkoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout) ?: nowMillis
@@ -269,6 +274,246 @@ class EnhancedBookingCalculationService @Inject constructor(
         return true
     }
 
+    // ─── إعادة بناء الليالي بعد السحب ────────────────────────────
+
+    /**
+     * إعادة بناء `booking_nights` لحجز تأثر بسحب — نظير
+     * `updateNightlyRecords`/`refreshCompletedStay` في Dart عند
+     * `enqueueOutbox: false`.
+     *
+     * - حجز نشط: يُعاد حساب كل ليلة من سعر الغرفة والتعديلات الحالية
+     *   ([buildNightlyBreakdown] بـ`forceRecompute = true`)، ثم تُطبَّق على
+     *   الصفوف: القائمة تُحدَّث في مكانها، الناقصة تُدرج بـ`local_uuid`
+     *   حتمي، والزائدة تُحذف ناعماً.
+     * - حجز منتهٍ فعلاً: لا إعادة تسعير بسعر الغرفة الحالي؛ تُحفظ أسعار
+     *   الأساس التاريخية ويُعاد حساب التعديلات فقط، وبلا إدراج أو حذف.
+     *
+     * لا `outbox` ولا `last_modified` ولا `version` في أي كتابة هنا: هذه
+     * قيم محسوبة محلياً، ورفعها يُنشئ حلقة سحب/رفع ويقلب قرار LWW.
+     *
+     * @return عدد الصفوف التي كُتبت فعلاً (0 = الدفتر متوافق أصلاً).
+     */
+    suspend fun rebuildNightsForBooking(
+        booking: Booking,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        val stored = nightsDao.getByBooking(booking.id).map { it.toDomain() }
+        val frozen = HotelTimeEngine.parseDate(booking.actualCheckout)
+            ?.let { it <= nowMillis } == true
+        if (frozen) {
+            if (stored.isEmpty()) return 0
+            return reconcileFrozenNights(booking, stored, nowMillis)
+        }
+        val breakdown = buildNightlyBreakdown(booking, nowMillis, forceRecompute = true)
+        if (breakdown.isEmpty()) return 0
+        return reconcileComputedNights(booking, breakdown, nowMillis)
+    }
+
+    /** تطبيق تفكيك محسوب على دفتر الليالي — تحديث/إدراج/حذف ناعم بلا مزامنة. */
+    private suspend fun reconcileComputedNights(
+        booking: Booking,
+        breakdown: List<NightlyBreakdown>,
+        moment: Long
+    ): Int {
+        val keys = breakdown.map { it.hotelDayKey }
+        if (keys.any { it.isBlank() } || keys.size != keys.toSet().size) {
+            Log.w(TAG, "تفكيك ليلي غير صالح للحجز ${booking.localUuid}: مفاتيح مكررة أو فارغة")
+            return 0
+        }
+        val bookingUuid = booking.localUuid.trim()
+        val allRows = nightsDao.getAllByBookingIncludingDeleted(booking.id)
+        val activeByKey = allRows.filter { it.deletedAt == null }.groupBy { it.hotelDayKey }
+        val tombstonedKeys = allRows.filter { it.deletedAt != null }.map { it.hotelDayKey }.toSet()
+        val desiredKeys = keys.toSet()
+        val stamp = moment
+        val stampIso = HotelTimeEngine.formatIso(stamp)
+        var written = 0
+
+        breakdown.forEachIndexed { index, night ->
+            val existing = activeByKey[night.hotelDayKey]?.maxByOrNull { it.lastModified }
+            val appliedJson = appliedJson(night.appliedAdjustments)
+            val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
+            if (existing != null) {
+                val unchanged = sameMoney(existing.baseRate, night.baseRate) &&
+                    sameMoney(existing.adjustment, night.adjustmentAmount) &&
+                    sameMoney(existing.finalRate, night.finalRate) &&
+                    sameMoney(existing.nightlyRate, night.finalRate) &&
+                    existing.appliedAdjustmentUuid == appliedUuid &&
+                    existing.appliedAdjustmentsJson == appliedJson &&
+                    existing.sequence == index + 1 &&
+                    existing.bookingUuidCache.orEmpty() == bookingUuid
+                if (unchanged) return@forEachIndexed
+                written += nightsDao.updateComputedRates(
+                    id = existing.id,
+                    baseRate = night.baseRate,
+                    adjustment = night.adjustmentAmount,
+                    finalRate = night.finalRate,
+                    appliedUuid = appliedUuid,
+                    appliedJson = appliedJson,
+                    sequence = index + 1,
+                    bookingUuid = bookingUuid.takeIf { it.isNotBlank() },
+                    updatedAt = stamp,
+                    updatedAtIso = stampIso
+                )
+                return@forEachIndexed
+            }
+            if (night.hotelDayKey in tombstonedKeys) {
+                // صف محذوف ناعماً ليوم عاد إلى نطاق الحساب: لا إحياء محلياً —
+                // القبر قد يكون قادماً من جهاز آخر، والإحياء بلا رفع يقلب
+                // القرار بين الأجهزة. السحب يعيد الحقيقة في الدورة التالية.
+                Log.d(TAG, "تخطّي إحياء ليلة محذوفة ${night.hotelDayKey} للحجز ${booking.localUuid}")
+                return@forEachIndexed
+            }
+            val nightStart = HotelTimeEngine.parseDate(night.nightStart)
+            val nightEnd = HotelTimeEngine.parseDate(night.nightEnd)
+            nightsDao.insert(
+                BookingNightEntity(
+                    bookingLocalId = booking.id,
+                    hotelDayKey = night.hotelDayKey,
+                    nightStart = nightStart?.let { HotelTimeEngine.formatIso(it) } ?: night.nightStart,
+                    nightEnd = nightEnd?.let { HotelTimeEngine.formatIso(it) } ?: night.nightEnd,
+                    nightlyRate = night.finalRate,
+                    sequence = index + 1,
+                    baseRate = night.baseRate,
+                    adjustment = night.adjustmentAmount,
+                    finalRate = night.finalRate,
+                    appliedAdjustmentUuid = appliedUuid,
+                    appliedAdjustmentsJson = appliedJson,
+                    bookingUuidCache = bookingUuid.takeIf { it.isNotBlank() },
+                    localUuid = deterministicNightUuid(bookingUuid, night.hotelDayKey),
+                    createdAt = SyncEpochs.nowSeconds(),
+                    updatedAt = stamp,
+                    deletedAt = null,
+                    // مشتقة محلياً: last_modified صفر حتى لا تبدو تعديل مستخدم أحدث.
+                    lastModified = 0,
+                    createdAtIso = stampIso,
+                    updatedAtIso = stampIso,
+                    deletedAtIso = null,
+                    createdAtEpoch = SyncEpochs.nowSeconds(),
+                    lastModifiedEpoch = 0,
+                    version = 1,
+                    origin = "derived",
+                    vectorClock = "{}",
+                    deviceId = "",
+                    syncTimestamp = 0,
+                    idempotencyKey = null
+                )
+            )
+            written++
+        }
+
+        activeByKey.forEach { (key, rows) ->
+            if (key in desiredKeys) return@forEach
+            rows.forEach { row ->
+                written += nightsDao.softDeleteDerived(row.id, stamp, stampIso)
+            }
+        }
+        return written
+    }
+
+    /** إعادة جمع إقامة مكتملة من لياليها المخزنة — بلا إدراج ولا حذف. */
+    private suspend fun reconcileFrozenNights(
+        booking: Booking,
+        stored: List<BookingNight>,
+        moment: Long
+    ): Int {
+        val adjustments = activeAdjustments(booking)
+        val legacyDiscount = if (booking.discountType == "total") 0.0 else booking.discount
+        // D8: بلا مصدر تعديل محلي لا تُصفَّر القيم المخزنة (قد يصل المصدر متأخراً).
+        if (adjustments.isEmpty() && legacyDiscount <= 0) return 0
+        val keys = stored.map { it.hotelDayKey }
+        val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
+        val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        val discountedNights = if (legacyDiscount > 0 && checkin != null) {
+            HotelTimeEngine.countNightsWithDiscount(checkin, checkout, booking.discountStartDate)
+        } else {
+            0
+        }
+        val stamp = moment
+        val stampIso = HotelTimeEngine.formatIso(stamp)
+        var written = 0
+
+        stored.forEachIndexed { index, night ->
+            val baseRate = storedBaseRate(night)
+            var adjustment = 0.0
+            val applied = mutableListOf<AppliedAdjustment>()
+            adjustments.forEach { adjustmentEntity ->
+                if (!night.hotelDayKey.coversHotelDayKey(adjustmentEntity)) return@forEach
+                val amount = adjustmentEntity.nightAmount(night.hotelDayKey, keys)
+                if (amount == 0.0) return@forEach
+                adjustment += amount
+                applied.add(
+                    AppliedAdjustment(
+                        uuid = adjustmentEntity.localUuid.ifBlank { adjustmentEntity.effectiveHotelDay },
+                        type = adjustmentEntity.adjustmentMode?.ifBlank { "per_night" } ?: "per_night",
+                        amount = amount,
+                        reason = adjustmentEntity.reason,
+                        appliedBy = adjustmentEntity.appliedBy
+                    )
+                )
+            }
+            if (index < discountedNights) {
+                adjustment -= legacyDiscount
+                applied.add(
+                    AppliedAdjustment(
+                        uuid = "legacy-discount",
+                        type = "per_night",
+                        amount = -legacyDiscount,
+                        reason = "discountStartDate: ${booking.discountStartDate.orEmpty()}".trim()
+                    )
+                )
+            }
+            val finalRate = (baseRate + adjustment).coerceIn(0.0, baseRate * 100)
+            val appliedJson = appliedJson(applied)
+            val appliedUuid = applied.singleOrNull()?.uuid
+            val unchanged = sameMoney(night.baseRate, baseRate) &&
+                sameMoney(night.adjustment, adjustment) &&
+                sameMoney(night.finalRate, finalRate) &&
+                sameMoney(night.nightlyRate, finalRate) &&
+                night.appliedAdjustmentUuid == appliedUuid &&
+                night.appliedAdjustmentsJson == appliedJson
+            if (unchanged) return@forEachIndexed
+            written += nightsDao.updateComputedRates(
+                id = night.id,
+                baseRate = baseRate,
+                adjustment = adjustment,
+                finalRate = finalRate,
+                appliedUuid = appliedUuid,
+                appliedJson = appliedJson,
+                sequence = night.sequence,
+                bookingUuid = booking.localUuid.trim().takeIf { it.isNotBlank() },
+                updatedAt = stamp,
+                updatedAtIso = stampIso
+            )
+        }
+        return written
+    }
+
+    /**
+     * سعر الأساس التاريخي للليلة: `base_rate` إن وُجد، وإلا يُستنتج من
+     * السعر المخزَّن ناقص التعديل — نفس `_storedBaseRate` في Dart.
+     */
+    private fun storedBaseRate(night: BookingNight): Double {
+        if (night.baseRate > 0) return night.baseRate
+        val recordedFinal = if (night.finalRate > 0) night.finalRate else night.nightlyRate
+        return (recordedFinal - night.adjustment).coerceAtLeast(0.0)
+    }
+
+    private fun deterministicNightUuid(bookingUuid: String, hotelDayKey: String): String =
+        if (bookingUuid.isNotBlank()) {
+            IdGen.bookingNightUuid(bookingUuid, hotelDayKey)
+        } else {
+            // لا هوية للحجز بعد: معرّف مؤقت محلي (السحب التالي يجلب الهوية).
+            java.util.UUID.randomUUID().toString()
+        }
+
+    private fun appliedJson(applied: List<AppliedAdjustment>): String? =
+        if (applied.isEmpty()) null else gson.toJson(applied)
+
+    /** مقارنة مالية متسامحة مع فروق الفاصلة العائمة (أقل من نصف سنت). */
+    private fun sameMoney(left: Double, right: Double): Boolean =
+        kotlin.math.abs(left - right) < 0.005
+
     // ─── مساعدات ─────────────────────────────────────────────────
 
     private suspend fun loadPayments(bookingId: Long): List<Payment> =
@@ -355,5 +600,9 @@ class EnhancedBookingCalculationService @Inject constructor(
         val last = breakdown.lastOrNull() ?: return null
         return last.nightEnd.takeIf { it.isNotBlank() }?.let { HotelTimeEngine.parseDate(it) }
             ?: checkoutMillis
+    }
+
+    private companion object {
+        private const val TAG = "BookingNightsRebuild"
     }
 }

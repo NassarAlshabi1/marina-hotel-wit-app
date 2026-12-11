@@ -94,4 +94,59 @@ interface BookingNightsDao {
     /** كتابة العمود فقط — بلا لمس last_modified ولا بيانات المزامنة. */
     @Query("UPDATE booking_nights SET booking_uuid_cache = :uuid WHERE id = :id")
     suspend fun setBookingUuidCache(id: Long, uuid: String): Int
+
+    // ─── إعادة بناء القيم المحسوبة بعد السحب (بلا مزامنة) ────────────────
+    // كل الاستعلامات التالية تُغيّر القيم المحسوبة/الطوابع المحلية فقط:
+    // لا `last_modified`، لا `version`، ولا إدراج في الـoutbox. هذا ما يمنع
+    // حلقة سحب/رفع ويُبقي قرار LWW على الخادم كما هو.
+
+    /** كل صفوف الحجز — بما فيها المحذوفة ناعماً، لتفادي إدراج نسخة ثانية ليوم محذوف. */
+    @Query("SELECT * FROM booking_nights WHERE booking_local_id = :bookingId ORDER BY sequence ASC")
+    suspend fun getAllByBookingIncludingDeleted(bookingId: Long): List<BookingNightEntity>
+
+    /**
+     * تحديث القيم المحسوبة لصف قائم في مكانه — `local_uuid` والهوية وتواريخ
+     * الإنشاء و`server_id` لا تُمس.
+     */
+    @Query(
+        """
+        UPDATE booking_nights SET
+            base_rate = :baseRate,
+            adjustment = :adjustment,
+            final_rate = :finalRate,
+            nightly_rate = :finalRate,
+            applied_adjustment_uuid = :appliedUuid,
+            applied_adjustments_json = :appliedJson,
+            sequence = :sequence,
+            booking_uuid_cache = :bookingUuid,
+            updated_at = :updatedAt,
+            updated_at_iso = :updatedAtIso
+        WHERE id = :id AND deleted_at IS NULL
+        """
+    )
+    suspend fun updateComputedRates(
+        id: Long,
+        baseRate: Double,
+        adjustment: Double,
+        finalRate: Double,
+        appliedUuid: String?,
+        appliedJson: String?,
+        sequence: Int,
+        bookingUuid: String?,
+        updatedAt: Long,
+        updatedAtIso: String?,
+    ): Int
+
+    /** حذف ناعم مشتق لليلة لم تعد ضمن نطاق الحساب — بلا `last_modified` وبلا outbox. */
+    @Query(
+        """
+        UPDATE booking_nights SET
+            deleted_at = :deletedAt,
+            deleted_at_iso = :deletedAtIso,
+            updated_at = :deletedAt,
+            updated_at_iso = :deletedAtIso
+        WHERE id = :id AND deleted_at IS NULL
+        """
+    )
+    suspend fun softDeleteDerived(id: Long, deletedAt: Long, deletedAtIso: String?): Int
 }

@@ -469,7 +469,7 @@ class SyncIngestorRegistryTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
-                service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh())
+                service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh(), nightsRebuild())
             assertEquals(if (success) 0 else -1, manager.pullOnly())
             assertEquals(expectedCalls, calls)
             assertEquals(expectedCursor, prefs.getLastPullCursor())
@@ -555,7 +555,7 @@ class SyncIngestorRegistryTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
-                service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh())
+                service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined), derivedRefresh(), nightsRebuild())
             val first = com.marina.marina.presentation.dashboard.runDashboardDirectionalSync(manager, false)
             assertEquals(com.marina.marina.presentation.dashboard.DashboardEvent.SyncCompleted(0, 2), first)
             assertEquals(789L, prefs.getLastPullCursor())
@@ -613,7 +613,7 @@ class SyncIngestorRegistryTest {
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
         val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry,
-            SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
+            SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh(), nightsRebuild())
         // لا فشل دورة: الصف عُزل وحده، والمؤشر تقدّم إلى نهاية النافذة.
         assertTrue(manager.pullOnly() >= 0)
         assertFalse(manager.syncState.value.isError)
@@ -1405,6 +1405,13 @@ class SyncIngestorRegistryTest {
         )
     )
 
+    private fun nightsRebuild() = com.marina.marina.data.repository.BookingNightsRebuildService(
+        db, db.bookingsDao(),
+        com.marina.marina.data.repository.EnhancedBookingCalculationService(
+            db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao()
+        )
+    )
+
     private fun editTestBookingsRepository() = com.marina.marina.data.repository.BookingsRepositoryImpl(
         db, db.bookingsDao(), outboxRepository(), derivedRefresh()
     )
@@ -1971,7 +1978,7 @@ class SyncIngestorRegistryTest {
             throw IllegalStateException("Synthetic Android background restriction")
         }
         val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
-            service, prefs, registry, runner, derivedRefresh())
+            service, prefs, registry, runner, derivedRefresh(), nightsRebuild())
         assertEquals(-1, manager.pullOnly())
         assertEquals(-1, manager.pushOnly())
         assertEquals(-1, manager.fullPull())
@@ -2007,7 +2014,7 @@ class SyncIngestorRegistryTest {
         } as CloudflareWorkerApi
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
         val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
-            service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
+            service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh(), nightsRebuild())
         val screen = launch(start = CoroutineStart.UNDISPATCHED) { manager.pullOnly() }
         try {
             assertTrue("Pull reached network", started.await(15, TimeUnit.SECONDS))
@@ -2056,13 +2063,13 @@ class SyncIngestorRegistryTest {
         } as CloudflareWorkerApi
         val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
         val outbox = OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao())
-        assertEquals(0, SyncManager(outbox, service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh()).pullOnly())
+        assertEquals(0, SyncManager(outbox, service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh(), nightsRebuild()).pullOnly())
         assertTrue(prefs.isFullReplayPending())
         assertEquals(100L, prefs.getLastPullCursor())
         assertEquals(999L to "device-A", requests.first())
         assertTrue(requests.drop(1).all { it.second == null })
         // New manager resumes from the saved non-zero cursor WITHOUT re-enabling echo filtering.
-        assertEquals(0, SyncManager(outbox, service, prefs, newRegistry(), SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh()).pullOnly())
+        assertEquals(0, SyncManager(outbox, service, prefs, newRegistry(), SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh(), nightsRebuild()).pullOnly())
         assertNull(requests.last().second)
         assertTrue(!prefs.isFullReplayPending())
         assertEquals("new", prefs.getSyncEpoch())
