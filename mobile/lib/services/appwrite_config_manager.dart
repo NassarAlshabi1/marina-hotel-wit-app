@@ -71,7 +71,7 @@ class AppwriteConfigManager {
     await prefs.setString(_endpointKey, endpoint);
     await prefs.setString(_projectIdKey, projectId);
     await prefs.setString(_databaseIdKey, databaseId);
-    final buildApiKey = AppwriteConfig.defaultApiKey;
+    const buildApiKey = AppwriteConfig.defaultApiKey;
     if (buildApiKey.isNotEmpty) {
       await prefs.remove(_apiKey);
     } else {
