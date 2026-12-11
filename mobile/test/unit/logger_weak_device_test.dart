@@ -52,8 +52,11 @@ void main() {
     test('initialize ثم log ثم readLast يعرض المدخلات', () async {
       final logger = CircularBufferLogger.instance;
       await logger.initialize();
-      expect(logger.isDiskPersistenceEnabled, isTrue,
-          reason: 'مجلد المؤقت موجود فالكتابة يجب أن تعمل');
+      expect(
+        logger.isDiskPersistenceEnabled,
+        isTrue,
+        reason: 'مجلد المؤقت موجود فالكتابة يجب أن تعمل',
+      );
       expect(logger.persistenceFailureReason, isNull);
 
       logger.debug('رسالة تنقيح', tag: 'TEST');
@@ -98,10 +101,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         logger.info('persist-$i');
       }
-      logger.dispose(); // إلغاء المؤقت + دفع الدفعة فوراً
-      // انتظار حقيقي قصير لإتمام الكتابة غير المتزامنة على القرص.
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-      await pumpEventQueue();
+      await logger.dispose(); // إلغاء المؤقت وانتظار دفع الدفعة إلى القرص
 
       final logFile = File('${tempDir.path}/documents/app_logs.jsonl');
       expect(logFile.existsSync(), isTrue);
@@ -121,18 +121,15 @@ void main() {
       );
     });
 
-    test('dispose بدون مدخلات معلقة لا يرمي', () {
+    test('dispose بدون مدخلات معلقة لا يرمي', () async {
       final logger = CircularBufferLogger.instance;
-      logger.dispose();
+      await logger.dispose();
     });
   });
 
   group('WeakDeviceOptimizer', () {
-    Future<void> init(int cores, int mb) =>
-        WeakDeviceOptimizer.instance.initialize(
-          processorCount: cores,
-          memoryMB: mb,
-        );
+    Future<void> init(int cores, int mb) => WeakDeviceOptimizer.instance
+        .initialize(processorCount: cores, memoryMB: mb);
 
     test('جهاز 1GB → مستوى 3 (شديد الضعف)', () async {
       await init(4, 1024);

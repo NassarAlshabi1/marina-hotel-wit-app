@@ -82,8 +82,8 @@ void main() {
     await AppwriteConfigManager.init();
 
     expect(AppwriteConfigManager.endpoint, AppwriteConfig.endpoint);
-    expect(AppwriteConfigManager.projectId, '6a4408f300217885fd7b');
-    expect(AppwriteConfigManager.databaseId, '6a4409b50019dd39dde5');
+    expect(AppwriteConfigManager.projectId, AppwriteConfig.projectId);
+    expect(AppwriteConfigManager.databaseId, AppwriteConfig.databaseId);
     expect(AppwriteConfigManager.apiKey, AppwriteConfig.defaultApiKey);
   });
 

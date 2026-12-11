@@ -131,14 +131,17 @@ class CircularBufferLogger {
     // ✅ Batch writes: flush every 5s or when buffer reaches 50 entries
     // Prevents fsync on every log call (critical for 1GB RAM devices)
     if (_writeBuffer.length >= 50) {
-      _flushBuffer();
+      unawaited(_flushBuffer());
     } else {
       _flushTimer?.cancel();
-      _flushTimer = Timer(const Duration(seconds: 5), _flushBuffer);
+      _flushTimer = Timer(
+        const Duration(seconds: 5),
+        () => unawaited(_flushBuffer()),
+      );
     }
   }
 
-  void _flushBuffer() {
+  Future<void> _flushBuffer() async {
     // ✅ OCR FIX: تحقق مزدوج (disk enabled + file not null)
     if (_writeBuffer.isEmpty || !_diskWriteEnabled || _logFile == null) return;
     // ✅ Code Review Fix (2026-08-06): لا نُفرغ _writeBuffer قبل اكتمال الكتابة.
@@ -150,45 +153,43 @@ class CircularBufferLogger {
     final batchEntries = List<String>.from(_writeBuffer);
     final batch = batchEntries.join();
     _flushTimer?.cancel();
-    unawaited(
-      _lock.synchronized(() async {
-        try {
-          await _logFile!.writeAsString(
-            batch,
-            mode: FileMode.append,
-            flush: true,
-          );
-          // ✅ نجحت الكتابة — نُزيل فقط الـ entries التي كُتبت فعلاً.
-          // ملاحظة: قد تكون entries جديدة أُضيفت أثناء await، لذا نُزيل
-          // فقط بعدد الـ entries التي شملتها الـ batch.
-          final writtenCount = batchEntries.length;
-          if (_writeBuffer.length >= writtenCount) {
-            _writeBuffer.removeRange(0, writtenCount);
-          } else {
-            // نادر: تم مسح _writeBuffer يدوياً (clear()) أثناء await.
-            _writeBuffer.clear();
-          }
-        } catch (e) {
-          // ✅ OCR FIX: تسجيل فشل الكتابة في الـ buffer (مرة واحدة لتفادي
-          // recursive loop — لا نريد أن يفشل الـ log ويسبب log آخر يفشل...).
-          // نُعطّل الكتابة على القرص نهائياً بعد أول فشل (disk may be full/unmounted).
-          // ✅ Code Review Fix: لا نُفرغ _writeBuffer عند الفشل — الـ entries
-          // تبقى في الـ buffer لذا لو أُعيد تفعيل الـ persistence لاحقاً
-          // (مثلاً بعد mount القرص)، يمكن إعادة المحاولة.
-          _diskWriteEnabled = false;
-          _buffer.add(
-            _LogEntry(
-              level: LogLevel.error,
-              message:
-                  'CircularBufferLogger: disk write failed, disabling persistence. '
-                  'Reason: $e. ${batchEntries.length} entries retained in write buffer.',
-              tag: 'LOGGER',
-              timestamp: DateTime.now().toIso8601String(),
-            ),
-          );
+    await _lock.synchronized(() async {
+      try {
+        await _logFile!.writeAsString(
+          batch,
+          mode: FileMode.append,
+          flush: true,
+        );
+        // ✅ نجحت الكتابة — نُزيل فقط الـ entries التي كُتبت فعلاً.
+        // ملاحظة: قد تكون entries جديدة أُضيفت أثناء await، لذا نُزيل
+        // فقط بعدد الـ entries التي شملتها الـ batch.
+        final writtenCount = batchEntries.length;
+        if (_writeBuffer.length >= writtenCount) {
+          _writeBuffer.removeRange(0, writtenCount);
+        } else {
+          // نادر: تم مسح _writeBuffer يدوياً (clear()) أثناء await.
+          _writeBuffer.clear();
         }
-      }),
-    );
+      } catch (e) {
+        // ✅ OCR FIX: تسجيل فشل الكتابة في الـ buffer (مرة واحدة لتفادي
+        // recursive loop — لا نريد أن يفشل الـ log ويسبب log آخر يفشل...).
+        // نُعطّل الكتابة على القرص نهائياً بعد أول فشل (disk may be full/unmounted).
+        // ✅ Code Review Fix: لا نُفرغ _writeBuffer عند الفشل — الـ entries
+        // تبقى في الـ buffer لذا لو أُعيد تفعيل الـ persistence لاحقاً
+        // (مثلاً بعد mount القرص)، يمكن إعادة المحاولة.
+        _diskWriteEnabled = false;
+        _buffer.add(
+          _LogEntry(
+            level: LogLevel.error,
+            message:
+                'CircularBufferLogger: disk write failed, disabling persistence. '
+                'Reason: $e. ${batchEntries.length} entries retained in write buffer.',
+            tag: 'LOGGER',
+            timestamp: DateTime.now().toIso8601String(),
+          ),
+        );
+      }
+    });
   }
 
   List<Map<String, dynamic>> readLast(int count) {
@@ -231,11 +232,11 @@ class CircularBufferLogger {
   String? get persistenceFailureReason => _initFailureReason;
 
   /// إغلاق الموارد: إلغاء timer و flushing.
-  void dispose() {
+  Future<void> dispose() async {
     _flushTimer?.cancel();
     _flushTimer = null;
     if (_writeBuffer.isNotEmpty) {
-      _flushBuffer();
+      await _flushBuffer();
     }
   }
 }

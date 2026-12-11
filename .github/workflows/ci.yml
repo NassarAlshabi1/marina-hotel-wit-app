@@ -145,10 +145,13 @@ jobs:
             test/unit/payments_dao_device_id_test.dart \
             test/services/booking_nights_identity_test.dart \
             test/services/hotel_day_sql_dart_parity_test.dart \
+            test/hotel_day_key_fix_service_test.dart \
             test/services/no_free_nights_test.dart \
             test/services/payments_uuid_query_backfill_test.dart \
             test/services/restore_fix_no_clamp_test.dart \
             test/services/payment_actual_balance_verification_test.dart \
+            test/unit/cloudflare_d1_fk_order_test.dart \
+            test/unit/cloudflare_d1_upload_fields_test.dart \
             test/unit/outbox_dao_comprehensive_test.dart \
             --reporter compact > /tmp/targeted_test.log 2>&1
           TARGET_EXIT=$?
