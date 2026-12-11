@@ -42,9 +42,14 @@ class AppwriteConfigManager {
     if (savedDatabaseId == _previousDefaultDatabaseId) {
       await prefs.setString(_databaseIdKey, _databaseId);
     }
-    // ✅ إذا لم يُخزَّن مفتاح API في prefs، نستخدم القيمة الافتراضية الفارغة.
-    // يعتمد العميل على مصادقة المستخدم وصلاحيات Appwrite، لا على مفتاح خادمي.
-    _apiKeyValue = prefs.getString(_apiKey) ?? AppwriteConfig.defaultApiKey;
+    // مفتاح البناء هو المصدر المعتمد عند ضبط APPWRITE_API_KEY؛ يسبق أي
+    // قيمة محفوظة سابقاً، مع حذف النسخة المحلية القديمة من SharedPreferences.
+    if (AppwriteConfig.defaultApiKey.isNotEmpty) {
+      _apiKeyValue = AppwriteConfig.defaultApiKey;
+      await prefs.remove(_apiKey);
+    } else {
+      _apiKeyValue = prefs.getString(_apiKey) ?? '';
+    }
 
     if (kDebugMode) {
       dlog('📱 Appwrite Config Loaded:');
@@ -66,12 +71,17 @@ class AppwriteConfigManager {
     await prefs.setString(_endpointKey, endpoint);
     await prefs.setString(_projectIdKey, projectId);
     await prefs.setString(_databaseIdKey, databaseId);
-    await prefs.setString(_apiKey, apiKey);
+    final buildApiKey = AppwriteConfig.defaultApiKey;
+    if (buildApiKey.isNotEmpty) {
+      await prefs.remove(_apiKey);
+    } else {
+      await prefs.setString(_apiKey, apiKey);
+    }
 
     _endpoint = endpoint;
     _projectId = projectId;
     _databaseId = databaseId;
-    _apiKeyValue = apiKey;
+    _apiKeyValue = buildApiKey.isNotEmpty ? buildApiKey : apiKey;
 
     if (kDebugMode) {
       dlog('💾 Appwrite Config Saved:');

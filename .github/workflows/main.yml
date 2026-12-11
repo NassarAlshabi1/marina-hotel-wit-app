@@ -101,6 +101,15 @@ jobs:
           flutter pub run build_runner clean
           flutter pub run build_runner build --delete-conflicting-outputs
 
+      - name: Verify Appwrite API key secret
+        env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
+        run: |
+          if [ -z "$APPWRITE_API_KEY" ]; then
+            echo "::error::APPWRITE_API_KEY GitHub Actions secret is not configured"
+            exit 1
+          fi
+
       # ─── بناء APK لكل معالج (ABI split) ────────────────
       # minSdkVersion = 21 (Android 5.0 Lollipop)
       # targetSdk = 36 (Android 16)
@@ -128,7 +137,9 @@ jobs:
           --dart-define=BASE_API_URL=https://hotelmarina.com/MARINA_HOTEL_PORTABLE/api/v1
           --dart-define=AGENT_ROUTER_API_KEY=${{ secrets.AGENTROUTER_API_KEY }}
           --dart-define=AGENT_ROUTER_BASE_URL=https://openrouter.ai/api/v1
+          --dart-define=APPWRITE_API_KEY="${APPWRITE_API_KEY}"
         env:
+          APPWRITE_API_KEY: ${{ secrets.APPWRITE_API_KEY }}
           # Keep the R8 heap scoped to Gradle; JAVA_TOOL_OPTIONS applies to every
           # Java process and can multiply memory pressure from child processes.
           GRADLE_OPTS: "-Xmx6g -XX:MaxMetaspaceSize=1g -Dorg.gradle.daemon=false"

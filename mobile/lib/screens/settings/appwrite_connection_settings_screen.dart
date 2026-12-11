@@ -338,17 +338,23 @@ class _AppwriteConnectionSettingsScreenState
               decoration: InputDecoration(
                 labelText: 'API Key (اختياري)',
                 hintText: 'اتركه فارغاً لتطبيق الهاتف',
-                helperText: 'لا تُضمّن مفتاح API سرياً في تطبيق الهاتف.',
+                helperText: AppwriteConfig.defaultApiKey.isNotEmpty
+                    ? 'مُمرّر وقت البناء عبر APPWRITE_API_KEY ولا يمكن تغييره هنا.'
+                    : 'لا تُضمّن مفتاح API سرياً في تطبيق الهاتف.',
                 prefixIcon: const Icon(Icons.key),
                 border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  onPressed: () => setState(() => _showApiKey = !_showApiKey),
-                  icon: Icon(
-                    _showApiKey ? Icons.visibility_off : Icons.visibility,
-                  ),
-                ),
+                suffixIcon: AppwriteConfig.defaultApiKey.isEmpty
+                    ? IconButton(
+                        onPressed: () =>
+                            setState(() => _showApiKey = !_showApiKey),
+                        icon: Icon(
+                          _showApiKey ? Icons.visibility_off : Icons.visibility,
+                        ),
+                      )
+                    : null,
               ),
               obscureText: !_showApiKey,
+              readOnly: AppwriteConfig.defaultApiKey.isNotEmpty,
             ),
           ],
         ),
