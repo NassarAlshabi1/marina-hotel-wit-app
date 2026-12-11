@@ -18,6 +18,7 @@ import com.marina.marina.domain.model.NightlyBreakdown
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -97,15 +98,33 @@ class EnhancedBookingCalculationService @Inject constructor(
         val stored = nightsDao.getByBooking(booking.id)
             .map { it.toDomain() }
             .sortedBy { it.sequence }
-        if (stored.isNotEmpty()) return stored.map { it.toBreakdown() }
-
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: return emptyList()
-        val checkoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout) ?: nowMillis
-        val nightsCount = HotelTimeEngine.nightsWithCutoff(checkinMillis, checkoutMillis)
+        val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        // Completed stays are historical ledgers: never re-price them from the
+        // current room rate. Active stays must be rebuilt from the current
+        // moment so crossing 14:01 can add a night.
+        if (actualCheckout != null && actualCheckout <= nowMillis && stored.isNotEmpty()) {
+            return stored.map { it.toBreakdown() }
+        }
+        val checkoutMillis = actualCheckout ?: nowMillis
+        val effectiveCheckout = if (checkoutMillis > checkinMillis) checkoutMillis
+        else checkinMillis + 60_000L
+        val nightsCount = HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckout)
         if (nightsCount <= 0) return emptyList()
 
         val roomRate = roomsDao.getByNumber(booking.roomNumber)?.price ?: 0.0
-        val nightKeys = buildNightKeys(checkinMillis, nightsCount)
+        val firstDayStart = HotelTimeEngine.hotelDayStart(checkinMillis)
+        val segments = (0 until nightsCount).map { index ->
+            val start = if (index == 0) checkinMillis else firstDayStart + index * DAY_MILLIS
+            val end = if (index == nightsCount - 1) effectiveCheckout
+            else firstDayStart + (index + 1) * DAY_MILLIS
+            NightSegment(
+                key = HotelTimeEngine.hotelDayKey(firstDayStart + index * DAY_MILLIS),
+                start = start,
+                end = maxOf(end, start + 60_000L)
+            )
+        }
+        val nightKeys = segments.map { it.key }
         val adjustments = activeAdjustments(booking)
 
         // الخصم الليلي القديم: أول ليالٍ `discountedNights` تحمل خصم الحجز
@@ -117,7 +136,8 @@ class EnhancedBookingCalculationService @Inject constructor(
         }
         val discountedRate = (roomRate - booking.discount).coerceIn(0.0, roomRate)
 
-        return nightKeys.mapIndexed { index, key ->
+        return segments.mapIndexed { index, segment ->
+            val key = segment.key
             var baseRate = roomRate
             var adjustmentAmount = 0.0
             val applied = mutableListOf<AppliedAdjustment>()
@@ -157,7 +177,7 @@ class EnhancedBookingCalculationService @Inject constructor(
             // سعر نهائي عند الصفر.
             if (booking.discount > 0 && booking.discountType == "total") {
                 val share = booking.discount / nightsCount
-                val appliedShare = if (index == nightKeys.lastIndex) {
+                val appliedShare = if (index == 0) {
                     booking.discount - share * (nightsCount - 1)
                 } else {
                     share
@@ -175,11 +195,14 @@ class EnhancedBookingCalculationService @Inject constructor(
 
             NightlyBreakdown(
                 hotelDayKey = key,
-                nightStart = "$key 14:01:00",
-                nightEnd = "${nextNightKey(key, nightKeys)} 14:00:59",
+                nightStart = HotelTimeEngine.formatIso(segment.start),
+                nightEnd = HotelTimeEngine.formatIso(segment.end),
                 baseRate = baseRate,
                 adjustmentAmount = adjustmentAmount,
-                finalRate = (baseRate + adjustmentAmount).coerceAtLeast(0.0),
+                // Keep every nightly price within the documented safety band:
+                // [0, 100 * base rate]. This also protects against malformed or
+                // duplicated remote adjustments without hiding the raw ledger.
+                finalRate = (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0),
                 appliedAdjustments = applied
             )
         }
@@ -235,9 +258,74 @@ class EnhancedBookingCalculationService @Inject constructor(
             due = result.financialSummary.totalDue,
             paid = result.financialSummary.totalPaid,
             remaining = result.financialSummary.remainingBalance,
-            fullyPaid = result.financialSummary.isFullyPaid
+            fullyPaid = result.financialSummary.isFullyPaid,
+            stayDurationIso = result.stayDurationIso,
+            lastNightEpoch = result.lastNightEpoch,
+            hotelDayCheckin = result.hotelDayCheckin,
+            hotelDayCheckout = result.hotelDayCheckout
         )
         return true
+    }
+
+    /** Materialize an active calculation without replacing rows blindly. */
+    suspend fun rebuildActiveNights(
+        booking: Booking,
+        breakdown: List<NightlyBreakdown>,
+        enqueueOutbox: Boolean
+    ) {
+        val now = System.currentTimeMillis() / 1000L
+        val desired = breakdown.map { it.hotelDayKey }.toSet()
+        nightsDao.getByBooking(booking.id).forEach { current ->
+            if (current.hotelDayKey !in desired) {
+                nightsDao.update(current.copy(
+                    deletedAt = now,
+                    updatedAt = now,
+                    lastModified = if (enqueueOutbox) now else current.lastModified,
+                    version = current.version + 1
+                ))
+            }
+        }
+        breakdown.forEachIndexed { index, night ->
+            val current = nightsDao.getByNaturalKey(booking.id, night.hotelDayKey)
+            val appliedJson = night.appliedAdjustments.takeIf { it.isNotEmpty() }
+                ?.let { gson.toJson(it) }
+            val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
+            val stableUuid = current?.localUuid?.takeIf { it.isNotBlank() }
+                ?: UUID.nameUUIDFromBytes(
+                    "${booking.localUuid}|${night.hotelDayKey}".toByteArray(Charsets.UTF_8)
+                ).toString()
+            val base = current ?: com.marina.marina.data.local.entity.BookingNightEntity(
+                bookingLocalId = booking.id,
+                hotelDayKey = night.hotelDayKey,
+                nightStart = night.nightStart,
+                nightEnd = night.nightEnd,
+                localUuid = stableUuid,
+                createdAt = now,
+                origin = "derived",
+                bookingUuidCache = booking.localUuid
+            )
+            nightsDao.insert(base.copy(
+                id = base.id,
+                bookingLocalId = booking.id,
+                bookingUuidCache = booking.localUuid,
+                hotelDayKey = night.hotelDayKey,
+                nightStart = night.nightStart,
+                nightEnd = night.nightEnd,
+                nightlyRate = night.finalRate,
+                baseRate = night.baseRate,
+                adjustment = night.adjustmentAmount,
+                finalRate = night.finalRate,
+                appliedAdjustmentUuid = appliedUuid,
+                appliedAdjustmentsJson = appliedJson,
+                sequence = index,
+                deletedAt = null,
+                updatedAt = now,
+                lastModified = if (enqueueOutbox) now else base.lastModified,
+                version = if (current == null) 1 else current.version + 1,
+                localUuid = stableUuid,
+                origin = if (current == null) "derived" else base.origin
+            ))
+        }
     }
 
     // ─── الإقامة المكتملة (مجمّدة) ───────────────────────────────
@@ -251,16 +339,66 @@ class EnhancedBookingCalculationService @Inject constructor(
      * @return true إذا أُعيد البناء من ليالٍ مخزنة فعلاً.
      */
     suspend fun refreshCompletedStay(
-        booking: Booking,
-        nowMillis: Long = System.currentTimeMillis()
+        booking: Booking
     ): Boolean {
         val stored = nightsDao.getByBooking(booking.id)
         if (stored.isEmpty()) return false
-        val breakdown = stored.map { it.toDomain() }.sortedBy { it.sequence }.map { it.toBreakdown() }
+        val ordered = stored.sortedBy { it.sequence }
+        val nightKeys = ordered.map { it.hotelDayKey }
+        val adjustments = activeAdjustments(booking)
+        val hasCurrentSource = adjustments.isNotEmpty() ||
+            (booking.discount > 0 && booking.discountType != "total")
+        val discountedNights = if (booking.discount > 0 && booking.discountType == "per_night") {
+            val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
+            val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
+            if (checkin != null) HotelTimeEngine.countNightsWithDiscount(
+                checkin, checkout, booking.discountStartDate
+            ) else 0
+        } else 0
+        val now = System.currentTimeMillis() / 1000L
+        val breakdown = ordered.mapIndexed { index, entity ->
+            val historicalBase = if (entity.baseRate > 0) entity.baseRate
+            else (entity.finalRate.takeIf { it > 0 } ?: entity.nightlyRate) - entity.adjustment
+            val adjustment = if (!hasCurrentSource) entity.adjustment else {
+                var value = 0.0
+                if (index < discountedNights) value -= kotlin.math.abs(booking.discount)
+                adjustments.filter { entity.hotelDayKey.coversHotelDayKey(it) }
+                    .forEach { value += it.nightAmount(entity.hotelDayKey, nightKeys) }
+                value
+            }
+            val final = (historicalBase + adjustment).coerceIn(0.0, historicalBase * 100.0)
+            val json = if (hasCurrentSource) {
+                val applied = adjustments.filter { entity.hotelDayKey.coversHotelDayKey(it) }
+                    .map { AppliedAdjustment(it.localUuid, it.adjustmentMode ?: "per_night", it.amount, it.reason, it.appliedBy) }
+                applied.takeIf { it.isNotEmpty() }?.let { gson.toJson(it) }
+            } else entity.appliedAdjustmentsJson
+            if (entity.baseRate != historicalBase || entity.adjustment != adjustment ||
+                entity.finalRate != final || entity.nightlyRate != final) {
+                nightsDao.update(entity.copy(
+                    baseRate = historicalBase,
+                    adjustment = adjustment,
+                    finalRate = final,
+                    nightlyRate = final,
+                    appliedAdjustmentsJson = json,
+                    appliedAdjustmentUuid = null,
+                    updatedAt = now,
+                    lastModified = entity.lastModified
+                ))
+            }
+            NightlyBreakdown(
+                hotelDayKey = entity.hotelDayKey,
+                nightStart = entity.nightStart,
+                nightEnd = entity.nightEnd,
+                baseRate = historicalBase,
+                adjustmentAmount = adjustment,
+                finalRate = final,
+                appliedAdjustments = parseAppliedAdjustments(json)
+            )
+        }
         val summary = buildFinancialSummary(booking, breakdown, loadPayments(booking.id))
         bookingsDao.updateFinancialCache(
             id = booking.id,
-            nights = booking.calculatedNights,
+            nights = ordered.size,
             due = summary.totalDue,
             paid = summary.totalPaid,
             remaining = summary.remainingBalance,
@@ -286,7 +424,9 @@ class EnhancedBookingCalculationService @Inject constructor(
             nightEnd = nightEnd,
             baseRate = base,
             adjustmentAmount = adjustment,
-            finalRate = final,
+            // Remote/legacy rows are subject to the same safety band as
+            // synthesized nights before they contribute to a total.
+            finalRate = final.coerceIn(0.0, base * 100.0),
             appliedAdjustments = parseAppliedAdjustments(appliedAdjustmentsJson)
         )
     }
@@ -342,12 +482,23 @@ class EnhancedBookingCalculationService @Inject constructor(
         val inRange = nightKeys.filter { it.coversHotelDayKey(this) }
         if (inRange.isEmpty() || amount == 0.0) return 0.0
         val mode = adjustmentMode?.ifBlank { "per_night" } ?: "per_night"
-        return if (mode == "total" && inRange.size > 1) {
+        val raw = if (mode == "total" && inRange.size > 1) {
             val share = amount / inRange.size
-            if (key == inRange.last()) amount - share * (inRange.size - 1) else share
+            // Put the remainder on the first affected night, matching the
+            // booking-nights contract and preserving the exact total.
+            if (key == inRange.first()) amount - share * (inRange.size - 1) else share
         } else {
             amount
         }
+        // The reference stores adjustment amounts as positive values and uses
+        // adjustmentType=0 for discounts, 1 for surcharges.
+        return if (adjustmentType == 0) -kotlin.math.abs(raw) else kotlin.math.abs(raw)
+    }
+
+    private data class NightSegment(val key: String, val start: Long, val end: Long)
+
+    private companion object {
+        const val DAY_MILLIS = 86_400_000L
     }
 
     /** نهاية الليلة الأخيرة كـ epoch — من حقل نهايتها أو لحظة الخروج. */

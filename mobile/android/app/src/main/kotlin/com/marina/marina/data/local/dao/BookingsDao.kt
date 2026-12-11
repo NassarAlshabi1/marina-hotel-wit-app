@@ -41,11 +41,19 @@ interface BookingsDao {
     @Query("""
         UPDATE bookings SET calculated_nights = :nights, total_due_cached = :due,
             total_paid_cached = :paid, remaining_balance_cached = :remaining,
-            is_fully_paid = :fullyPaid
+            total_nights_cached = :nights, is_fully_paid = :fullyPaid,
+            stay_duration_iso = COALESCE(:stayDurationIso, stay_duration_iso),
+            last_night_epoch = COALESCE(:lastNightEpoch, last_night_epoch),
+            hotel_day_checkin = COALESCE(:hotelDayCheckin, hotel_day_checkin),
+            hotel_day_checkout = COALESCE(:hotelDayCheckout, hotel_day_checkout)
         WHERE id = :id AND deleted_at IS NULL
     """)
     suspend fun updateFinancialCache(id: Long, nights: Int, due: Double, paid: Double,
-                                    remaining: Double, fullyPaid: Boolean)
+                                    remaining: Double, fullyPaid: Boolean,
+                                    stayDurationIso: String? = null,
+                                    lastNightEpoch: Long? = null,
+                                    hotelDayCheckin: String? = null,
+                                    hotelDayCheckout: String? = null)
 
     /**
      * مرشّحو إعادة بناء الحقول المشتقة — نفس استعلام Dart في

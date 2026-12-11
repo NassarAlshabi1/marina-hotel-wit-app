@@ -825,7 +825,7 @@ class SyncIngestorRegistry @Inject constructor(
                 (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) >=
                     (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
                     // استبدال الصف المحلي نفسه (REPLACE بذات المفتاح).
-                    store(entity, remote.copyWithId(existing.id))
+                    store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
                     ApplyOutcome.Applied
                 }
                 // ✅ (2026-10-07) حارس انزياح الساعة — نظير Dart (M3 في
@@ -839,7 +839,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // دلتا قادمة). التطابق مع Dart: `remoteVersion > localVersion`
                 // ⇒ مضيّ بالوارد، وإلا تخطٍّ (المحلي يفوز).
                 remote.version > existing.version -> {
-                    store(entity, remote.copyWithId(existing.id))
+                    store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
                     ApplyOutcome.Applied
                 }
                 // المحلي أحدث (تعديل محلي لم يُرفع بعد) — نحتفظ به.
@@ -1089,6 +1089,25 @@ class SyncIngestorRegistry @Inject constructor(
         val night = remote as? com.marina.marina.data.local.entity.BookingNightEntity
             ?: return null
         return bookingNightsDao.getByNaturalKey(night.bookingLocalId, night.hotelDayKey)
+    }
+
+    /** Preserve the local identity after a natural-key match. */
+    private fun preserveNaturalIdentity(
+        entity: String,
+        existing: BaseSyncEntity,
+        remote: BaseSyncEntity
+    ): BaseSyncEntity {
+        if (entity != "booking_nights") return remote
+        val current = existing as? com.marina.marina.data.local.entity.BookingNightEntity
+            ?: return remote
+        val incoming = remote as? com.marina.marina.data.local.entity.BookingNightEntity
+            ?: return remote
+        return incoming.copy(
+            localUuid = current.localUuid,
+            createdAt = current.createdAt,
+            createdAtIso = current.createdAtIso,
+            createdAtEpoch = current.createdAtEpoch
+        )
     }
 
     private suspend fun store(entity: String, value: BaseSyncEntity) {

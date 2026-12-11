@@ -93,7 +93,7 @@ class BookingDerivedRefreshService @Inject constructor(
             db.withTransaction {
                 for (booking in active) {
                     try {
-                        refreshInTransaction(booking, moment, frozen = false)
+                        refreshInTransaction(booking, moment, frozen = false, enqueueOutbox = false)
                         refreshed++
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -103,7 +103,7 @@ class BookingDerivedRefreshService @Inject constructor(
                 }
                 for (booking in frozen) {
                     try {
-                        refreshInTransaction(booking, moment, frozen = true)
+                        refreshInTransaction(booking, moment, frozen = true, enqueueOutbox = false)
                         refreshed++
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -134,7 +134,7 @@ class BookingDerivedRefreshService @Inject constructor(
         // مسار التعديل المحلي الصريح يعيد الحساب كاملاً (عقد Dart في تدفق
         // تعديل الحجز: تغيير التواريخ/الغرفة تسعيرٌ جديد) — منطق الليالي
         // المجمدة (P0-3) يخص مسار السحب في refreshAllActiveBookings حصراً.
-        db.withTransaction { refreshInTransaction(booking, moment) }
+        db.withTransaction { refreshInTransaction(booking, moment, enqueueOutbox = true) }
         return true
     }
 
@@ -146,8 +146,12 @@ class BookingDerivedRefreshService @Inject constructor(
      * («الليلة الجارية تُحسب») — `nightsWithCutoff(checkin, null)` يستخدم
      * `moment` نفسه لتطابق `EnhancedBookingCalculationService(now: moment)` في Dart.
      */
-    private suspend fun refreshInTransaction(booking: Booking, moment: Long, frozen: Boolean = false) {
-        val roomRate = roomsDao.getByNumber(booking.roomNumber)?.price ?: 0.0
+    private suspend fun refreshInTransaction(
+        booking: Booking,
+        moment: Long,
+        frozen: Boolean = false,
+        enqueueOutbox: Boolean = false
+    ) {
         val payments = paymentsDao.getByBookingOnce(booking.id).map { it.toDomain() }
         val nights = nightsDao.getByBooking(booking.id).map { it.toDomain() }
 
@@ -162,7 +166,8 @@ class BookingDerivedRefreshService @Inject constructor(
                 nights = booking.calculatedNights,
                 due = booking.totalDueCached,
                 paid = paid,
-                remaining = (booking.totalDueCached - paid).coerceIn(0.0, booking.totalDueCached),
+                // A negative balance is a guest credit/refund, not zero.
+                remaining = booking.totalDueCached - paid,
                 fullyPaid = booking.totalDueCached - paid <= 0
             )
             return
@@ -181,34 +186,31 @@ class BookingDerivedRefreshService @Inject constructor(
         // مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي (نظير
         // `_refreshCompletedStay` في Dart)، وعدد الليالي يبقى المخزن.
         if (frozen && nights.isNotEmpty() &&
-            enhancedCalculation.refreshCompletedStay(booking, moment)
+            enhancedCalculation.refreshCompletedStay(booking)
         ) {
             return
         }
 
-        val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
-        val liveNights = if (checkin != null) {
-            HotelTimeEngine.nightsWithCutoff(
-                checkin,
-                HotelTimeEngine.parseDate(booking.actualCheckout) ?: moment
-            )
-        } else {
-            booking.calculatedNights
-        }
-        val summary = BookingFinancials.calculate(
-            booking = booking.copy(calculatedNights = liveNights),
-            roomRate = roomRate,
-            payments = payments,
-            nights = nights,
-            nowMillis = moment
+        val calculation = enhancedCalculation.calculateForBooking(booking, moment)
+        enhancedCalculation.rebuildActiveNights(
+            booking = booking,
+            breakdown = calculation.breakdown,
+            enqueueOutbox = enqueueOutbox
         )
+        val summary = calculation.financialSummary
+        val checkin = calculation.checkin
+        val checkout = calculation.checkout ?: moment
         bookingsDao.updateFinancialCache(
             id = booking.id,
-            nights = liveNights,
-            due = summary.totalAmount,
-            paid = summary.paidAmount,
-            remaining = summary.remainingAmount,
-            fullyPaid = summary.isFullyPaid
+            nights = summary.totalNights,
+            due = summary.totalDue,
+            paid = summary.totalPaid,
+            remaining = summary.remainingBalance,
+            fullyPaid = summary.isFullyPaid,
+            stayDurationIso = calculation.stayDurationIso,
+            lastNightEpoch = calculation.lastNightEpoch,
+            hotelDayCheckin = calculation.hotelDayCheckin,
+            hotelDayCheckout = calculation.hotelDayCheckout
         )
     }
 

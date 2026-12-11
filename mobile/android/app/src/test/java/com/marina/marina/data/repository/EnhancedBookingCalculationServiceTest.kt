@@ -159,6 +159,40 @@ class EnhancedBookingCalculationServiceTest {
     }
 
     @Test
+    fun totalAdjustmentRemainderIsPlacedOnFirstAffectedNight() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-04T14:00:59", calculatedNights = 3)
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 10.0,
+                effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-03",
+                adjustmentMode = "total", localUuid = "adj-total-remainder"
+            )
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertEquals(3, result.breakdown.size)
+        assertEquals(10.0, result.breakdown.sumOf { it.adjustmentAmount }, 0.001)
+        assertEquals(104.0, result.breakdown.first().finalRate, 0.001)
+        assertEquals(103.0, result.breakdown[1].finalRate, 0.001)
+        assertEquals(103.0, result.breakdown[2].finalRate, 0.001)
+    }
+
+    @Test
+    fun nightlyPriceIsCappedAtOneHundredTimesBaseRate() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-01T14:00:59")
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50_000.0,
+                effectiveHotelDay = "2026-01-01", adjustmentMode = "per_night",
+                localUuid = "adj-cap"
+            )
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertEquals(10_000.0, result.breakdown.single().finalRate, 0.001)
+    }
+
+    @Test
     fun storedNightLedgerWinsOverRoomRate() = runBlocking {
         seedRoom(100.0)
         val bookingId = seedBooking()
