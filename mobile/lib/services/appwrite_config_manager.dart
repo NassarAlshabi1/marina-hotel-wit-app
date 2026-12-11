@@ -8,11 +8,13 @@ class AppwriteConfigManager {
   static const String _projectIdKey = 'appwrite_project_id';
   static const String _databaseIdKey = 'appwrite_database_id';
   static const String _apiKey = 'appwrite_api_key';
+  static const String _previousDefaultProjectId = '6a4408f300217885fd7b';
+  static const String _previousDefaultDatabaseId = '6a4409b50019dd39dde5';
 
   static String _endpoint = AppwriteConfig.endpoint;
   static String _projectId = AppwriteConfig.projectId;
   static String _databaseId = AppwriteConfig.databaseId;
-  // ✅ استخدم مفتاح API الافتراضي المُدمج كقيمة ابتدائية.
+  // ✅ القيمة الافتراضية لمفتاح API فارغة؛ لا تضمّن مفتاحاً سرياً في التطبيق.
   // عند أول تشغيل، _apiKeyValue = AppwriteConfig.defaultApiKey.
   // إذا أعاد المستخدم تعيينه لاحقاً، تُحفظ القيمة الجديدة في SharedPreferences
   // وتُحمَّل بدلاً من الافتراضي عند بدء التشغيل التالي.
@@ -26,10 +28,22 @@ class AppwriteConfigManager {
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _endpoint = prefs.getString(_endpointKey) ?? AppwriteConfig.endpoint;
-    _projectId = prefs.getString(_projectIdKey) ?? AppwriteConfig.projectId;
-    _databaseId = prefs.getString(_databaseIdKey) ?? AppwriteConfig.databaseId;
-    // ✅ إذا لم يُخزَّن مفتاح API في prefs، نستخدم المفتاح الافتراضي المُدمج.
-    // هذا يضمن أن التطبيق يعمل "out-of-the-box" دون الحاجة لإدخال مفتاح يدوياً.
+    final savedProjectId = prefs.getString(_projectIdKey);
+    _projectId = savedProjectId == _previousDefaultProjectId
+        ? AppwriteConfig.projectId
+        : savedProjectId ?? AppwriteConfig.projectId;
+    if (savedProjectId == _previousDefaultProjectId) {
+      await prefs.setString(_projectIdKey, _projectId);
+    }
+    final savedDatabaseId = prefs.getString(_databaseIdKey);
+    _databaseId = savedDatabaseId == _previousDefaultDatabaseId
+        ? AppwriteConfig.databaseId
+        : savedDatabaseId ?? AppwriteConfig.databaseId;
+    if (savedDatabaseId == _previousDefaultDatabaseId) {
+      await prefs.setString(_databaseIdKey, _databaseId);
+    }
+    // ✅ إذا لم يُخزَّن مفتاح API في prefs، نستخدم القيمة الافتراضية الفارغة.
+    // يعتمد العميل على مصادقة المستخدم وصلاحيات Appwrite، لا على مفتاح خادمي.
     _apiKeyValue = prefs.getString(_apiKey) ?? AppwriteConfig.defaultApiKey;
 
     if (kDebugMode) {
@@ -78,7 +92,7 @@ class AppwriteConfigManager {
     _endpoint = AppwriteConfig.endpoint;
     _projectId = AppwriteConfig.projectId;
     _databaseId = AppwriteConfig.databaseId;
-    // ✅ إعادة التعيين تُعيد المفتاح الافتراضي المُدمج، لا قيمة فارغة
+    // ✅ إعادة التعيين تعيد القيمة الافتراضية الفارغة، لا مفتاحاً خادمياً.
     _apiKeyValue = AppwriteConfig.defaultApiKey;
 
     if (kDebugMode) {

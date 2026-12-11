@@ -163,7 +163,7 @@ class _AppwriteConnectionSettingsScreenState
       _endpointController.text = AppwriteConfig.endpoint;
       _projectIdController.text = AppwriteConfig.projectId;
       _databaseIdController.text = AppwriteConfig.databaseId;
-      // ✅ استعادة المفتاح الافتراضي المُدمج، لا مسحه
+      // ✅ استعادة القيمة الافتراضية الفارغة للمفتاح؛ لا نضمّن سراً في التطبيق.
       _apiKeyController.text = AppwriteConfig.defaultApiKey;
       _hasChanges = false;
     });

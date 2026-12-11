@@ -12,10 +12,10 @@ class AppwriteConfig {
 
   // القيم الافتراضية للمشروع الذي حدده مالك التطبيق؛ يمكن تغييرها
   // يدوياً من شاشة إعدادات اتصال Appwrite.
-  static const String projectId = '6a4408f300217885fd7b';
+  static const String projectId = '6ae118bc00263ddb1cd5';
 
   // Database ID - من لوحة تحكم Appwrite
-  static const String databaseId = '6a4409b50019dd39dde5';
+  static const String databaseId = '6ae119d7001046bbdb3e';
 
   // ═══════════════════════════════════════════════════════════════
   //  API Key اختياري — لا تضع مفتاحاً سرياً في تطبيق الهاتف
