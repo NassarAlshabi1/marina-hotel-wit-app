@@ -1037,14 +1037,12 @@ void main() {
     // الفلتر يسمح بـ NULL ويستبعد 'blacklist' حرفياً.
     expect(kShiftNotesD1ExclusionWhere, contains('created_by IS NULL'));
     expect(kShiftNotesD1ExclusionWhere, contains("created_by <> 'blacklist'"));
-    // ✅ تحديث (2026-10-11) لمعمارية migration 72:
-    // - app_users لم يعد يُرفع إلى D1 إطلاقاً (متزامن عبر Appwrite outbox مباشرة)
-    //   → لا جداول تركيبية في مسار D1 بعد الآن.
-    // - blacklist صار جدول Drift حقيقي ضمن الجداول المتزامنة (بلا صفوف تركيبية).
+    // app_users ليس جدول Drift متزامناً؛ تعرضه شاشة D1 كمصدر تركيبي مبني من
+    // الحسابات والصلاحيات، بينما blacklist جدول Drift حقيقي منذ migration 72.
     expect(
       kD1SyntheticTables,
-      isEmpty,
-      reason: 'لا مصادر تركيبية بعد إزالة app_users من مسار D1',
+      {'app_users'},
+      reason: 'app_users مصدر تركيبي مُصدّر عبر مسار D1',
     );
     expect(kAppwriteSyncedTables, isNot(contains('app_users')));
     expect(
