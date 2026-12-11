@@ -81,6 +81,7 @@ void main() {
 
     expect(restored.state.isAuthenticated, isTrue);
     expect(restored.state.currentUser?.username, 'admin');
+    expect(restored.state.currentUser?.cloudUserId, 'cloud-user-7');
     expect(await OutboxDao(db, AdapterRegistry.testing(db)).count(), 0);
   });
 
@@ -141,6 +142,7 @@ class _SessionTestAuthStore extends AuthLocalStore {
       'full_name': 'مدير اختبار',
       'user_type': 'admin',
       'permissions': <String>['all'],
+      'cloud_user_id': 'cloud-user-7',
     };
   }
 }

@@ -81,6 +81,7 @@ class AuthUser {
     'full_name': fullName,
     'user_type': userType,
     'permissions': permissions,
+    if (cloudUserId != null) 'cloud_user_id': cloudUserId,
   };
 
   AuthUser copyWith({List<String>? permissions}) {
@@ -89,6 +90,7 @@ class AuthUser {
       username: username,
       fullName: fullName,
       userType: userType,
+      cloudUserId: cloudUserId,
       permissions: permissions ?? this.permissions,
     );
   }
