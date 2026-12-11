@@ -638,11 +638,11 @@ void main() {
       await _seedBooking(db, room: room, guest: 'ضيف جداول D1');
       await pumpTab(tester);
 
-      // رأس قائمة الجداول: كل الجداول المتزامنة محددة افتراضياً بمجموع
-      // صفوف مزروع = 2 (غرفة + حجز)
+      // رأس قائمة الجداول: كل الجداول المتزامنة محددة افتراضياً. إضافة
+      // الغرفة والحجز المزروعين إلى صف admin التركيبي في app_users = 3.
       final header =
           tester.widget<Text>(find.textContaining('الجداول (')).data!;
-      expect(header.contains('محددة — 2 صف'), isTrue);
+      expect(header.contains('محددة — 3 صف'), isTrue);
 
       // القائمة الداخلية مصغّرة (200px) — نمرّرها إلى النهاية ثم نعود قليلاً
       // حتى يظهر صف الغرف المزروعة وسط القائمة

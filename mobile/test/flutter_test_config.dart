@@ -62,6 +62,9 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   // نُرجع مساراً مؤقتاً حقيقياً (Directory.systemTemp.createTempSync) ليكون
   // قابلاً للكتابة في CI Linux runners.
   final tempDir = await Directory.systemTemp.createTemp('marina_test_');
+  // Appwrite ClientIO يحفظ ملفات الجلسة في مجلد فرعي باسم cookies، لكنه لا
+  // ينشئه دائماً قبل استخدامه في الاختبارات التي لا تهيئ Appwrite بالكامل.
+  await Directory('${tempDir.path}/cookies').create(recursive: true);
   final tempPath = tempDir.path;
 
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
