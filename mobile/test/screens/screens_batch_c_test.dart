@@ -28,6 +28,7 @@ import 'package:marina_hotel_mobile/screens/reports/salary_withdrawals_report_sc
 import 'package:marina_hotel_mobile/screens/settings/backup/tabs/cloudflare_d1_tab.dart';
 import 'package:marina_hotel_mobile/services/appwrite_sync_manager.dart'
     hide SyncStatus; // تعارض الاسم مع SyncStatus في sync_service.dart
+import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/sync_service.dart';
@@ -62,6 +63,19 @@ class _NoopSyncManager implements AppwriteSyncManager {
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
+
+class _NoopAuthAccountCache implements AuthAccountCache {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<void> write(String key, String value) async {}
+}
+
+AuthLocalStore _offlineAuthLocalStore() => AuthLocalStore(
+  accountCache: _NoopAuthAccountCache(),
+  cloudAccountsLoader: ({bool includeInactive = false}) async => {},
+);
 
 Widget _wrap(List<Override> overrides, Widget child) {
   return ProviderScope(
@@ -606,7 +620,12 @@ void main() {
       await tester.pumpWidget(
         // Scaffold يوفر Material اللازم لـ SwitchListTile/CheckboxListTile
         // (في التطبيق الحقيقي يُستضاف التبويب داخل شاشة إعدادات بـ Scaffold).
-        _wrap(_baseOverrides(db), const Scaffold(body: CloudflareD1Tab())),
+        _wrap(
+          _baseOverrides(db),
+          Scaffold(
+            body: CloudflareD1Tab(authLocalStore: _offlineAuthLocalStore()),
+          ),
+        ),
       );
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 500)),
@@ -644,12 +663,13 @@ void main() {
           tester.widget<Text>(find.textContaining('الجداول (')).data!;
       expect(header.contains('محددة — 3 صف'), isTrue);
 
-      // القائمة الداخلية مصغّرة (200px) — نمرّرها إلى النهاية ثم نعود قليلاً
-      // حتى يظهر صف الغرف المزروعة وسط القائمة
-      await tester.drag(find.byType(ListView).last, const Offset(0, -1400));
-      await tester.pumpAndSettle();
-      await tester.drag(find.byType(ListView).last, const Offset(0, 200));
-      await tester.pumpAndSettle();
+      // القائمة الداخلية مصغّرة (200px) — انتقل حتى يتأكد الاختبار من بناء
+      // صف الغرف فعلياً، بدلاً من تخمين مسافة سحب ثابتة.
+      await tester.scrollUntilVisible(
+        find.text('rooms'),
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.text('rooms'), findsOneWidget);
     });
 

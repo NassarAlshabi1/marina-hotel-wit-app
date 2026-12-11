@@ -64,7 +64,10 @@ bool _isD1ExcludedTable(String name) => _isD1SyncInfrastructure(name);
 /// القيود المطبقة (مثبتة تجريبياً): عبارات حرفية متعددة بلا معاملات في
 /// النداء الواحد — دفعات تصل إلى 800 عبارة، مع حد حجم محسوب ببايتات UTF-8.
 class CloudflareD1Tab extends ConsumerStatefulWidget {
-  const CloudflareD1Tab({super.key});
+  const CloudflareD1Tab({super.key, this.authLocalStore});
+
+  /// مخزن الحسابات قابل للحقن حتى تبقى اختبارات الواجهة مستقلة عن Appwrite.
+  final AuthLocalStore? authLocalStore;
 
   @override
   ConsumerState<CloudflareD1Tab> createState() => _CloudflareD1TabState();
@@ -278,7 +281,8 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
 
       // app_users ليس جدول Drift؛ ننشئ مرآة تركيبية من الحسابات
       // المحلية + Appwrite Cloud + user_permissions قبل عرض الجداول.
-      final authInputs = await AuthLocalStore().loadD1BackupInputs();
+      final authInputs = await (widget.authLocalStore ?? AuthLocalStore())
+          .loadD1BackupInputs();
       final appUsersRows = buildAppUsersBackupRows(authInputs);
       tables.add(
         _LocalTableInfo(
