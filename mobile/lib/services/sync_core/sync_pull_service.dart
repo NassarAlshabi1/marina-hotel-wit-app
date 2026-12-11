@@ -41,11 +41,8 @@ class SyncPullService {
   final OutboxDao outboxDao;
   final AppwriteLogger _logger;
 
-  /// ✅ Audit Fix: AncestorCacheDao للوصول إلى الـ ancestor cache.
-  /// يُحقن lazy من AppwriteSyncManager عبر [setAncestorCacheDao].
-  ///
-  /// يُستخدم كـ ancestor موثوق للدمج الثلاثي عند التعارض المتزامن؛ من دونه
-  /// لا نخمن الفائز، بل نحفظ النسختين ونوقف Outbox للمراجعة.
+  /// مخزن الأسلاف القديم. يبقى الحقن لأجل توافق المستدعين الحاليين؛ سياسة
+  /// التعارض الحالية لا تعتمد عليه، بل تختار أحدث lastModified تلقائياً.
   AncestorCacheDao? _ancestorCacheDao;
 
   /// وصول تشخيصي للـ ancestor cache المُحقن (يمنع unused_field مع بقاء
@@ -71,21 +68,21 @@ class SyncPullService {
 
   // ── Conflict Detection & Resolution ──────────────────────────────────
 
-  /// ✅ Audit Fix (2026-08-06): كشف وحل التعارضات.
+  /// كشف التعارضات وحلها تلقائياً.
   ///
   /// هذه الدالة هي القلب المنطقي للمزامنة — تحدد ما إذا كان يجب تطبيق
-  /// البيانات البعيدة، وتحل التعارضات المتزامنة عبر 3-way merge.
+  /// البيانات البعيدة. عند التعارض المتزامن تحفظ الطرفين وتطبق LWW،
+  /// وتستخدم معرف الجهاز ومحتوى النسخة لكسر تعادل الطوابع الزمنية.
   ///
   /// المعاملات:
-  /// - [remoteData] — بيانات المستند البعيد (من Appwrite). **يُعدَّل in-place**
-  ///   عند الدمج (يُستبدل بالبيانات المدموجة).
+  /// - [remoteData] — بيانات المستند البعيد (من Appwrite).
   /// - [localLastModified] — timestamp آخر تعديل محلي (epoch seconds).
   /// - [localDeletedAt] — timestamp الحذف المحلي (null إذا غير محذوف).
   /// - [remoteUpdatedAtSec] — `$updatedAt` من Appwrite (seconds).
   /// - [localVectorClock] — VC المحلي (JSON string).
-  /// - [entityName] — اسم الكيان (لـ SmartConflictResolver policies).
+  /// - [entityName] — اسم الكيان لتسجيل التعارض.
   /// - [localUuid] — UUID المحلي للسجل.
-  /// - [localData] — البيانات المحلية الكاملة (لـ 3-way merge).
+  /// - [localData] — البيانات المحلية الكاملة لحفظ نسختي التعارض.
   ///
   /// Returns: [RemoteCheckResult] مع `shouldApplyRemote` وبيانات الدمج.
   Future<RemoteCheckResult> checkAndResolveConflict(
@@ -212,9 +209,40 @@ class SyncPullService {
         // ✅ Fix (2026-08-08): لا نرفض السجل صامتاً عند تطابق الـ VC.
         // Appwrite لا يزيد الـ vectorClock تلقائياً عند التخزين، لذا قد يتطابق
         // VC رغم اختلاف البيانات الفعلية (مثل تغيّر status/actualCheckout).
-        // نتحقق من المحتوى الفعلي — إن اختلف → البعيد أحدث ويُطبَّق.
+        // اختلاف المحتوى هنا تعارض فعلي، لذلك يُحسم بالطابع الزمني نفسه.
         if (localData != null && !_contentEquals(localData, remoteData)) {
-          return const RemoteCheckResult(shouldApplyRemote: true);
+          final normalizedLocalTs = _normalizeSyncEpoch(localLastModified);
+          final normalizedRemoteTs = _normalizeSyncEpoch(effectiveRemoteTs);
+          final remoteWins = _remoteWinsLastWrite(
+            remoteData: remoteData,
+            localData: localData,
+            localLastModified: localLastModified,
+            remoteLastModified: effectiveRemoteTs,
+          );
+          if (entityName != null &&
+              entityName.isNotEmpty &&
+              localUuid != null &&
+              localUuid.isNotEmpty) {
+            await _persistConflictAndHoldOutbox(
+              entity: entityName,
+              uuid: localUuid,
+              localData: localData,
+              remoteData: remoteData,
+              resolution: <String, dynamic>{
+                'type': 'last_write_wins',
+                'winner': remoteWins ? 'cloud' : 'local',
+                'localLastModified': normalizedLocalTs,
+                'remoteLastModified': normalizedRemoteTs,
+                'tieBreak': normalizedRemoteTs == normalizedLocalTs
+                    ? 'device_id_then_snapshot'
+                    : null,
+                'resolvedAt': DateTime.now().toIso8601String(),
+              },
+              holdOutbox: false,
+              supersedeOutbox: remoteWins,
+            );
+          }
+          return RemoteCheckResult(shouldApplyRemote: remoteWins);
         }
         return const RemoteCheckResult(shouldApplyRemote: false);
 
@@ -225,9 +253,9 @@ class SyncPullService {
         return const RemoteCheckResult(shouldApplyRemote: false);
 
       case VectorClockComparison.concurrent:
-        // كلا الجهازين عدّلا السجل باستقلال. لا نختار فائزاً ولا نمسح
-        // Outbox: نحفظ الطرفين ذرياً، ونوقف الرفع/التطبيق حتى المراجعة.
-        // نرمي الخطأ عند فشل الحفظ كي لا يعتبر المستدعي الوثيقة معالجة.
+        // كلا الجهازين عدّلا السجل باستقلال. تحفظ النسختان للتدقيق، ثم يفوز
+        // الأحدث وفق lastModified حتى للكيانات المالية. عند التعادل يستخدم
+        // deviceId ومحتوى السجل فاصلًا ثابتًا حتى تتفق الأجهزة على الفائز.
         if (entityName == null ||
             entityName.isEmpty ||
             localUuid == null ||
@@ -239,59 +267,45 @@ class SyncPullService {
           );
         }
 
+        final normalizedLocalTs = _normalizeSyncEpoch(localLastModified);
+        final normalizedRemoteTs = _normalizeSyncEpoch(effectiveRemoteTs);
+        final remoteWins = _remoteWinsLastWrite(
+          remoteData: remoteData,
+          localData: localData,
+          localLastModified: localLastModified,
+          remoteLastModified: effectiveRemoteTs,
+        );
+
         _logger.warning(
-          'CONCURRENT CONFLICT (preserve both / manual review): entity=$entityName, '
+          'CONCURRENT CONFLICT (last-write-wins): entity=$entityName, '
           'uuid=$localUuid, localVectorClock=$localVectorClock, '
           'cloudVectorClock=$remoteVcStr, '
-          'localLastModified=$localLastModified, cloudLastModified=$effectiveRemoteTs',
+          'localLastModified=$normalizedLocalTs, '
+          'cloudLastModified=$normalizedRemoteTs, '
+          'winner=${remoteWins ? "cloud" : "local"}',
           tag: 'CONFLICT',
         );
-
-        final ancestor = await _ancestorCacheDao?.getAncestor(
-          entityName,
-          localUuid,
-        );
-        final merged = ancestor == null
-            ? null
-            : _tryMergeIndependentFields(
-                ancestor: ancestor,
-                local: localData,
-                remote: remoteData,
-                entity: entityName,
-              );
-
-        if (merged != null) {
-          await _persistConflictAndHoldOutbox(
-            entity: entityName,
-            uuid: localUuid,
-            localData: localData,
-            remoteData: remoteData,
-            resolution: <String, dynamic>{
-              'type': 'automatic_three_way_merge',
-              'mergedPayload': merged,
-              'resolvedAt': DateTime.now().toIso8601String(),
-            },
-            holdOutbox: false,
-          );
-          remoteData
-            ..clear()
-            ..addAll(merged);
-          return RemoteCheckResult(
-            shouldApplyRemote: true,
-            mergedData: merged,
-            pushedToRemote: true,
-          );
-        }
 
         await _persistConflictAndHoldOutbox(
           entity: entityName,
           uuid: localUuid,
           localData: localData,
           remoteData: remoteData,
+          resolution: <String, dynamic>{
+            'type': 'last_write_wins',
+            'winner': remoteWins ? 'cloud' : 'local',
+            'localLastModified': normalizedLocalTs,
+            'remoteLastModified': normalizedRemoteTs,
+            'tieBreak': normalizedRemoteTs == normalizedLocalTs
+                ? 'device_id_then_snapshot'
+                : null,
+            'resolvedAt': DateTime.now().toIso8601String(),
+          },
+          holdOutbox: false,
+          supersedeOutbox: remoteWins,
         );
 
-        // لا تطبيق للبعيد أو المحلي ولا enqueue تلقائي قبل قرار صريح.
-        return const RemoteCheckResult(shouldApplyRemote: false);
+        return RemoteCheckResult(shouldApplyRemote: remoteWins);
     }
   }
 
@@ -304,6 +318,7 @@ class SyncPullService {
     required Map<String, dynamic> remoteData,
     Map<String, dynamic>? resolution,
     bool holdOutbox = true,
+    bool supersedeOutbox = false,
   }) async {
     final localSnapshot = Map<String, dynamic>.from(localData)
       ..putIfAbsent('localUuid', () => uuid);
@@ -386,9 +401,33 @@ class SyncPullService {
         );
       }
 
-      if (!holdOutbox && resolution != null) {
-        // إذا كان التعارض قد عُلّق سابقاً، لا نترك العملية محجوبة بعد إنتاج
-        // دمج آمن. أعدها إلى pending بحمولتها الجديدة ذرياً مع سجل الحل.
+      if (supersedeOutbox && resolution != null) {
+        // فوز نسخة السحابة يعني أن أي عملية محلية نشطة لهذا السجل أصبحت
+        // قديمة. علّمها superseded كي لا ترفع بيانات أقدم فوق النسخة الفائزة.
+        await (database.update(database.outbox)..where(
+              (o) =>
+                  o.entity.equals(entity) &
+                  o.localUuid.equals(uuid) &
+                  o.processingStatus.isIn(const [
+                    'pending',
+                    'processing',
+                    'failed',
+                    'conflict_pending_review',
+                  ]),
+            ))
+            .write(
+              const OutboxCompanion(
+                processingStatus: drift.Value('superseded_by_cloud'),
+                processingStartedAt: drift.Value(null),
+                processingWorker: drift.Value(null),
+                processingPayloadVersion: drift.Value(null),
+                lastError: drift.Value(
+                  'superseded_by_cloud: last-write-wins selected cloud snapshot',
+                ),
+              ),
+            );
+      } else if (!holdOutbox && resolution != null) {
+        // فاز المحلي: أعد عمليات Outbox التي كانت معلقة للمراجعة إلى pending.
         final mergedPayload = resolution['mergedPayload'];
         final heldRows =
             await (database.select(database.outbox)..where(
@@ -453,85 +492,46 @@ class SyncPullService {
     });
   }
 
-  /// Field-wise 3-way merge. A result is returned only when every changed
-  /// field has a single unambiguous value and no financial field changed.
-  /// Device-local identifiers and sync metadata remain from the remote record.
-  Map<String, dynamic>? _tryMergeIndependentFields({
-    required Map<String, dynamic> ancestor,
-    required Map<String, dynamic> local,
-    required Map<String, dynamic> remote,
-    required String entity,
-  }) {
-    const metadata = <String>{
-      'id',
-      'serverId',
-      'server_id',
-      'localId',
-      'local_id',
-      'lastModified',
-      'last_modified',
-      'lastModifiedEpoch',
-      'createdAt',
-      'created_at',
-      'updatedAt',
-      'updated_at',
-      'deletedAt',
-      'deleted_at',
-      'version',
-      'vectorClock',
-      'vector_clock',
-      'deviceId',
-      'syncTimestamp',
-      'sync_origin',
-      r'$id',
-      r'$createdAt',
-      r'$updatedAt',
-      r'$permissions',
-    };
-    final keys = <String>{...ancestor.keys, ...local.keys, ...remote.keys}
-      ..removeAll(metadata);
-    const equality = DeepCollectionEquality();
-    final result = Map<String, dynamic>.from(remote);
-    for (final key in keys) {
-      final base = ancestor[key];
-      final localValue = local[key];
-      final remoteValue = remote[key];
-      final localChanged = !equality.equals(base, localValue);
-      final remoteChanged = !equality.equals(base, remoteValue);
-      if (!localChanged) continue;
-      if (remoteChanged && !equality.equals(localValue, remoteValue)) {
-        return null;
+  String _canonicalConflictSnapshot(Map<String, dynamic> snapshot) {
+    dynamic sortValue(dynamic value) {
+      if (value is Map) {
+        final keys = value.keys.map((key) => key.toString()).toList()..sort();
+        return <String, dynamic>{
+          for (final key in keys) key: sortValue(value[key]),
+        };
       }
-      if (_isFinancialConflictField(entity, key)) return null;
-      if (local.containsKey(key)) {
-        result[key] = localValue;
-      } else {
-        result.remove(key);
-      }
+      if (value is List) return value.map(sortValue).toList();
+      return value;
     }
-    return result;
+
+    return jsonEncode(sortValue(snapshot));
   }
 
-  bool _isFinancialConflictField(String entity, String field) {
-    const financialEntities = <String>{
-      'payments',
-      'expenses',
-      'debts',
-      'cash_transactions',
-      'payment_voids',
-      'salary_cycles',
-      'salary_payments',
-      'salary_withdrawals',
-      'salary_carry_over_logs',
-      'price_adjustments',
-      'booking_price_adjustments',
-      'inventory_transactions',
-    };
-    if (financialEntities.contains(entity)) return true;
-    return RegExp(
-      r'(amount|price|paid|balance|total|discount|salary|cost|revenue|financial|payment|debt)',
-      caseSensitive: false,
-    ).hasMatch(field);
+  int _normalizeSyncEpoch(int timestamp) =>
+      timestamp > 10000000000 ? timestamp ~/ 1000 : timestamp;
+
+  bool _remoteWinsLastWrite({
+    required Map<String, dynamic> remoteData,
+    required Map<String, dynamic> localData,
+    required int localLastModified,
+    required int remoteLastModified,
+  }) {
+    final localTs = _normalizeSyncEpoch(localLastModified);
+    final remoteTs = _normalizeSyncEpoch(remoteLastModified);
+    if (remoteTs != localTs) return remoteTs > localTs;
+
+    final remoteDeviceId = (remoteData['deviceId'] as String?) ?? '';
+    final localDeviceId =
+        (localData['deviceId'] as String?) ?? _currentDeviceId ?? '';
+    if (remoteDeviceId.isNotEmpty &&
+        localDeviceId.isNotEmpty &&
+        remoteDeviceId != localDeviceId) {
+      return remoteDeviceId.compareTo(localDeviceId) < 0;
+    }
+    return _canonicalConflictSnapshot(
+          remoteData,
+        ).compareTo(_canonicalConflictSnapshot(localData)) >
+        0;
   }
 
   // ── Helper Methods ─────────────────────────────────────────────────────
@@ -1125,9 +1125,9 @@ class RemoteCheckResult {
   /// هل يجب تطبيق البيانات البعيدة؟
   final bool shouldApplyRemote;
 
-  /// البيانات المدموجة (فقط عند 3-way merge ناجح).
+  /// بيانات مركبة اختيارية لمسارات التوافق القديمة؛ سياسة التعارض الحالية لا تدمج السجل.
   final Map<String, dynamic>? mergedData;
 
-  /// هل يجب رفع النتيجة للسحابة؟ (فقط عند 3-way merge مع pushedToRemote=true).
+  /// هل يجب رفع نتيجة محلية مركبة للسحابة؟ افتراضيًا لا ترفع مسارات السحب بيانات.
   final bool pushedToRemote;
 }

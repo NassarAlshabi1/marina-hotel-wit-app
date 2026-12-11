@@ -8,8 +8,8 @@
 // entry لإعادة رفع النتيجة للسحابة.
 //
 // السيناريوهات المغطاة:
-//  1. تعارض متزامن (concurrent) مع 3-way merge ناجح → pushedToRemote=true
-//  2. تعارض متزامن بدون ancestor → حفظ الطرفين للمراجعة اليدوية
+//  1. تعارض متزامن → أحدث lastModified يفوز تلقائياً
+//  2. عند فوز السحابة، تُحفظ النسختان وتُعلّم عملية المحلي متجاوزة
 //  3. لا تعارض (remote newer) → pushedToRemote=false
 //  4. لا تعارض (local newer) → shouldApplyRemote=false
 //  5. سجل محذوف محلياً → soft delete protection → shouldApplyRemote=false
@@ -56,94 +56,88 @@ void main() {
   });
 
   group('SyncPullService — pushedToRemote behavior', () {
-    test('25. تعارض متزامن → حفظ الطرفين وتعليق Outbox للمراجعة', () async {
-      // تعارض سببي متزامن: لا نختار فائزاً ولا نُسقط النسخة المحلية.
-      const localUuid = 'booking-001';
-      const entity = 'bookings';
+    test(
+      '25. تعارض متزامن متعادل → اختيار حتمي وتعليم Outbox متجاوزاً',
+      () async {
+        // عند تعادل الطوابع يُستخدم deviceId كفاصل ثابت بين الأجهزة.
+        const localUuid = 'booking-001';
+        const entity = 'bookings';
 
-      // محلي: غيّر status من device-A (مع تعديل معلّق في outbox)
-      final localData = {
-        'localUuid': localUuid,
-        'status': 'checked_in', // ← تغيير محلي متعارض
-        'roomNumber': '101',
-        'lastModified': 2000,
-        'vectorClock': '{"device-A": 2, "device-B": 1}',
-      };
-      await outboxDao.merge(
-        entity: entity,
-        op: 'update',
-        localUuid: localUuid,
-        payload: {'status': 'checked_in'},
-        clientTs: 2000,
-      );
+        // محلي: غيّر status من device-A (مع تعديل معلّق في outbox)
+        final localData = {
+          'localUuid': localUuid,
+          'status': 'checked_in', // ← تغيير محلي متعارض
+          'roomNumber': '101',
+          'lastModified': 2000,
+          'vectorClock': '{"device-A": 2, "device-B": 1}',
+        };
+        await outboxDao.merge(
+          entity: entity,
+          op: 'update',
+          localUuid: localUuid,
+          payload: {'status': 'checked_in'},
+          clientTs: 2000,
+        );
 
-      // بعيد: غيّر roomNumber من device-B (في نفس الوقت — concurrent)
-      final remoteData = {
-        'localUuid': localUuid,
-        'status': 'confirmed',
-        'roomNumber': '102', // ← تغيير بعيد
-        'lastModified': 2000,
-        'vectorClock': '{"device-A": 1, "device-B": 2}',
-      };
-
-      // تنفيذ
-      final result = await pullService.checkAndResolveConflict(
-        remoteData,
-        2000, // localLastModified
-        remoteUpdatedAtSec: 2000,
-        localVectorClock: '{"device-A": 2, "device-B": 1}',
-        entityName: entity,
-        localUuid: localUuid,
-        localData: localData,
-      );
-
-      // لا يكتب الساحب فوق أي طرف قبل مراجعة التعارض.
-      expect(
-        result.shouldApplyRemote,
-        isFalse,
-        reason: 'التعارض المعلّق لا يطبّق النسخة البعيدة',
-      );
-      expect(result.mergedData, isNull, reason: 'لا ننتج حمولة مدمجة تخمينية');
-      expect(
-        result.pushedToRemote,
-        isFalse,
-        reason: 'لا يُرفع شيء حتى يختار المستخدم حلاً',
-      );
-      // تُحتفظ بالعملية بدلاً من إسقاطها، لكنها لا تدخل دفعة الرفع.
-      final op = await (db.select(
-        db.outbox,
-      )..where((o) => o.localUuid.equals(localUuid))).getSingle();
-      expect(op.processingStatus, 'conflict_pending_review');
-
-      final conflict =
-          await (db.select(db.syncConflicts)..where(
-                (c) => c.targetTable.equals(entity) & c.uuid.equals(localUuid),
-              ))
-              .getSingle();
-      expect(conflict.resolution, isEmpty);
-      expect(jsonDecode(conflict.localPayload)['localUuid'], localUuid);
-      expect(jsonDecode(conflict.localPayload)['status'], 'checked_in');
-      expect(jsonDecode(conflict.remotePayload)['localUuid'], localUuid);
-      expect(jsonDecode(conflict.remotePayload)['roomNumber'], '102');
-      final log = await (db.select(
-        db.syncLog,
-      )..where((l) => l.id.equals(conflict.logId))).getSingle();
-      expect(log.status, 'conflict_pending_review');
-    });
-
-    test('26. ancestor + تعديلات مستقلة → دمج محافظ ورفع لاحق', () async {
-      const localUuid = 'booking-merge-001';
-      const entity = 'bookings';
-      await ancestorCacheDao.saveAncestor(
-        entity: entity,
-        localUuid: localUuid,
-        data: {
+        // بعيد: غيّر roomNumber من device-B (في نفس الوقت — concurrent)
+        final remoteData = {
           'localUuid': localUuid,
           'status': 'confirmed',
-          'roomNumber': '101',
-          'guestName': 'Guest',
-        },
-      );
+          'roomNumber': '102', // ← تغيير بعيد
+          'lastModified': 2000,
+          'vectorClock': '{"device-A": 1, "device-B": 2}',
+        };
+
+        // تنفيذ
+        final result = await pullService.checkAndResolveConflict(
+          remoteData,
+          2000, // localLastModified
+          remoteUpdatedAtSec: 2000,
+          localVectorClock: '{"device-A": 2, "device-B": 1}',
+          entityName: entity,
+          localUuid: localUuid,
+          localData: localData,
+        );
+
+        // التعارض يُحسم تلقائياً، وتفوز النسخة السحابية في كسر التعادل.
+        expect(
+          result.shouldApplyRemote,
+          isTrue,
+          reason: 'التعادل يُحسم بفاصل ثابت بدلاً من انتظار المراجعة',
+        );
+        expect(
+          result.pushedToRemote,
+          isFalse,
+          reason: 'لا تُرفع عملية محلية أقدم من النسخة السحابية الفائزة',
+        );
+        // النسختان محفوظتان للتدقيق، لكن عملية Outbox القديمة لا تُرفع.
+        final op = await (db.select(
+          db.outbox,
+        )..where((o) => o.localUuid.equals(localUuid))).getSingle();
+        expect(op.processingStatus, 'superseded_by_cloud');
+
+        final conflict =
+            await (db.select(db.syncConflicts)..where(
+                  (c) =>
+                      c.targetTable.equals(entity) & c.uuid.equals(localUuid),
+                ))
+                .getSingle();
+        expect(jsonDecode(conflict.localPayload)['localUuid'], localUuid);
+        expect(jsonDecode(conflict.localPayload)['status'], 'checked_in');
+        expect(jsonDecode(conflict.resolution)['type'], 'last_write_wins');
+        expect(jsonDecode(conflict.resolution)['winner'], 'cloud');
+        expect(jsonDecode(conflict.remotePayload)['localUuid'], localUuid);
+        expect(jsonDecode(conflict.remotePayload)['roomNumber'], '102');
+        final log = await (db.select(
+          db.syncLog,
+        )..where((l) => l.id.equals(conflict.logId))).getSingle();
+        expect(log.status, 'conflict_auto_resolved');
+      },
+    );
+
+    test('26. التعديلات المتزامنة تُحسم لصالح أحدث نسخة', () async {
+      const localUuid = 'booking-merge-001';
+      const entity = 'bookings';
       final local = {
         'localUuid': localUuid,
         'status': 'checked_in',
@@ -170,19 +164,15 @@ void main() {
       );
 
       expect(result.shouldApplyRemote, isTrue);
-      expect(result.pushedToRemote, isTrue);
-      expect(result.mergedData?['status'], 'checked_in');
-      expect(result.mergedData?['roomNumber'], '102');
-      expect(result.mergedData?['localUuid'], localUuid);
+      expect(result.pushedToRemote, isFalse);
+      expect(result.mergedData, isNull);
       final conflict =
           await (db.select(db.syncConflicts)..where(
                 (c) => c.targetTable.equals(entity) & c.uuid.equals(localUuid),
               ))
               .getSingle();
-      expect(
-        jsonDecode(conflict.resolution)['type'],
-        'automatic_three_way_merge',
-      );
+      expect(jsonDecode(conflict.resolution)['type'], 'last_write_wins');
+      expect(jsonDecode(conflict.resolution)['winner'], 'cloud');
       final log = await (db.select(
         db.syncLog,
       )..where((l) => l.id.equals(conflict.logId))).getSingle();
@@ -192,53 +182,51 @@ void main() {
       expect(jsonDecode(conflict.remotePayload)['localUuid'], localUuid);
     });
 
-    test(
-      '26b. تعديل متداخل مع ancestor يبقى للمراجعة ولا يدمج تخمينياً',
-      () async {
-        const localUuid = 'booking-overlap-001';
-        const entity = 'bookings';
-        await ancestorCacheDao.saveAncestor(
-          entity: entity,
-          localUuid: localUuid,
-          data: {'localUuid': localUuid, 'status': 'confirmed'},
-        );
-        final local = {
-          'localUuid': localUuid,
-          'status': 'checked_in',
-          'vectorClock': '{"device-A":2,"device-B":1}',
-        };
-        final remote = <String, dynamic>{
-          'localUuid': localUuid,
-          'status': 'cancelled',
-          'vectorClock': '{"device-A":1,"device-B":2}',
-        };
+    test('26b. تعديل متداخل يحسم تلقائياً لصالح النسخة الأحدث', () async {
+      const localUuid = 'booking-overlap-001';
+      const entity = 'bookings';
+      await ancestorCacheDao.saveAncestor(
+        entity: entity,
+        localUuid: localUuid,
+        data: {'localUuid': localUuid, 'status': 'confirmed'},
+      );
+      final local = {
+        'localUuid': localUuid,
+        'status': 'checked_in',
+        'lastModified': 2000,
+        'vectorClock': '{"device-A":2,"device-B":1}',
+      };
+      final remote = <String, dynamic>{
+        'localUuid': localUuid,
+        'status': 'cancelled',
+        'lastModified': 3000,
+        'vectorClock': '{"device-A":1,"device-B":2}',
+      };
 
-        final result = await pullService.checkAndResolveConflict(
-          remote,
-          2000,
-          remoteUpdatedAtSec: 2000,
-          localVectorClock: '{"device-A":2,"device-B":1}',
-          entityName: entity,
-          localUuid: localUuid,
-          localData: local,
-        );
+      final result = await pullService.checkAndResolveConflict(
+        remote,
+        2000,
+        remoteUpdatedAtSec: 3000,
+        localVectorClock: '{"device-A":2,"device-B":1}',
+        entityName: entity,
+        localUuid: localUuid,
+        localData: local,
+      );
 
-        expect(result.shouldApplyRemote, isFalse);
-        expect(result.pushedToRemote, isFalse);
-        expect(result.mergedData, isNull);
-        final conflict =
-            await (db.select(db.syncConflicts)..where(
-                  (c) =>
-                      c.targetTable.equals(entity) & c.uuid.equals(localUuid),
-                ))
-                .getSingle();
-        expect(conflict.resolution, isEmpty);
-        expect(jsonDecode(conflict.localPayload)['status'], 'checked_in');
-        expect(jsonDecode(conflict.remotePayload)['status'], 'cancelled');
-      },
-    );
+      expect(result.shouldApplyRemote, isTrue);
+      expect(result.pushedToRemote, isFalse);
+      expect(result.mergedData, isNull);
+      final conflict =
+          await (db.select(db.syncConflicts)..where(
+                (c) => c.targetTable.equals(entity) & c.uuid.equals(localUuid),
+              ))
+              .getSingle();
+      expect(jsonDecode(conflict.resolution)['winner'], 'cloud');
+      expect(jsonDecode(conflict.localPayload)['status'], 'checked_in');
+      expect(jsonDecode(conflict.remotePayload)['status'], 'cancelled');
+    });
 
-    test('26b-2. لا يُدمج كيان مالي آلياً حتى مع تعديلات مستقلة', () async {
+    test('26b-2. التعارض المالي يُحسم آلياً حسب lastModified', () async {
       const localUuid = 'payment-conflict-001';
       const entity = 'payments';
       await ancestorCacheDao.saveAncestor(
@@ -250,6 +238,7 @@ void main() {
         'localUuid': localUuid,
         'amount': 100,
         'notes': 'local note',
+        'lastModified': 2000,
         'vectorClock': '{"device-A":2,"device-B":1}',
       };
       final remote = <String, dynamic>{
@@ -257,20 +246,21 @@ void main() {
         'amount': 100,
         'notes': 'base',
         'status': 'settled',
+        'lastModified': 3000,
         'vectorClock': '{"device-A":1,"device-B":2}',
       };
 
       final result = await pullService.checkAndResolveConflict(
         remote,
         2000,
-        remoteUpdatedAtSec: 2000,
+        remoteUpdatedAtSec: 3000,
         localVectorClock: '{"device-A":2,"device-B":1}',
         entityName: entity,
         localUuid: localUuid,
         localData: local,
       );
 
-      expect(result.shouldApplyRemote, isFalse);
+      expect(result.shouldApplyRemote, isTrue);
       expect(result.pushedToRemote, isFalse);
       expect(result.mergedData, isNull);
       final conflict =
@@ -278,12 +268,13 @@ void main() {
                 (c) => c.targetTable.equals(entity) & c.uuid.equals(localUuid),
               ))
               .getSingle();
-      expect(conflict.resolution, isEmpty);
+      expect(jsonDecode(conflict.resolution)['type'], 'last_write_wins');
+      expect(jsonDecode(conflict.resolution)['winner'], 'cloud');
       expect(jsonDecode(conflict.localPayload)['localUuid'], localUuid);
       expect(jsonDecode(conflict.remotePayload)['localUuid'], localUuid);
     });
 
-    test('26c. حل تعارض معلّق يعيد Outbox نفسه للرفع بالـ UUID نفسه', () async {
+    test('26c. فوز المحلي يبقي عملية Outbox قابلة للرفع', () async {
       const localUuid = 'booking-release-001';
       const entity = 'bookings';
       await outboxDao.merge(
@@ -297,58 +288,31 @@ void main() {
         'localUuid': localUuid,
         'status': 'checked_in',
         'roomNumber': '101',
+        'lastModified': 3000,
         'vectorClock': '{"device-A":2,"device-B":1}',
       };
       final remote = <String, dynamic>{
         'localUuid': localUuid,
         'status': 'confirmed',
         'roomNumber': '102',
+        'lastModified': 2000,
         'vectorClock': '{"device-A":1,"device-B":2}',
       };
 
-      final pendingResult = await pullService.checkAndResolveConflict(
+      final result = await pullService.checkAndResolveConflict(
         Map<String, dynamic>.from(remote),
-        2000,
+        3000,
         remoteUpdatedAtSec: 2000,
         localVectorClock: '{"device-A":2,"device-B":1}',
         entityName: entity,
         localUuid: localUuid,
         localData: local,
       );
-      expect(pendingResult.shouldApplyRemote, isFalse);
-      final heldBefore = await (db.select(
+      expect(result.shouldApplyRemote, isFalse);
+      final localOutbox = await (db.select(
         db.outbox,
       )..where((o) => o.localUuid.equals(localUuid))).getSingle();
-      expect(heldBefore.processingStatus, 'conflict_pending_review');
-
-      await ancestorCacheDao.saveAncestor(
-        entity: entity,
-        localUuid: localUuid,
-        data: {
-          'localUuid': localUuid,
-          'status': 'confirmed',
-          'roomNumber': '101',
-        },
-      );
-      final resolvedResult = await pullService.checkAndResolveConflict(
-        Map<String, dynamic>.from(remote),
-        2000,
-        remoteUpdatedAtSec: 2000,
-        localVectorClock: '{"device-A":2,"device-B":1}',
-        entityName: entity,
-        localUuid: localUuid,
-        localData: local,
-      );
-
-      expect(resolvedResult.pushedToRemote, isTrue);
-      expect(resolvedResult.mergedData?['localUuid'], localUuid);
-      final released = await (db.select(
-        db.outbox,
-      )..where((o) => o.localUuid.equals(localUuid))).getSingle();
-      expect(released.id, heldBefore.id);
-      expect(released.processingStatus, 'pending');
-      expect(jsonDecode(released.payload)['status'], 'checked_in');
-      expect(jsonDecode(released.payload)['roomNumber'], '102');
+      expect(localOutbox.processingStatus, 'pending');
       final conflict =
           await (db.select(db.syncConflicts)..where(
                 (c) => c.targetTable.equals(entity) & c.uuid.equals(localUuid),
@@ -357,6 +321,7 @@ void main() {
       final log = await (db.select(
         db.syncLog,
       )..where((l) => l.id.equals(conflict.logId))).getSingle();
+      expect(jsonDecode(conflict.resolution)['winner'], 'local');
       expect(log.status, 'conflict_auto_resolved');
     });
 
@@ -514,7 +479,7 @@ void main() {
 
   group('VectorClockComparator — حالات التعارض', () {
     test(
-      '31. VCs متساوية مع محتوى مختلف → shouldApplyRemote=true (apply remote)',
+      '31. VCs متساوية مع محتوى مختلف → يفوز الطابع الزمني الأحدث',
       () async {
         const localUuid = 'booking-007';
 
@@ -522,11 +487,11 @@ void main() {
           {
             'localUuid': localUuid,
             'status': 'checked_in', // ← مختلف
-            'lastModified': 2000,
+            'lastModified': 3000,
             'vectorClock': '{"device-A": 1, "device-B": 1}',
           },
           2000,
-          remoteUpdatedAtSec: 2000,
+          remoteUpdatedAtSec: 3000,
           localVectorClock: '{"device-A": 1, "device-B": 1}',
           entityName: 'bookings',
           localUuid: localUuid,
@@ -541,10 +506,16 @@ void main() {
         expect(
           result.shouldApplyRemote,
           isTrue,
-          reason:
-              'VC متطابق لكن المحتوى مختلف → البعيد أحدث (appwrite لم '
-              'يزد الـ VC تلقائياً)',
+          reason: 'VC متطابق لكن المحتوى مختلف؛ البعيد يفوز لأنه أحدث',
         );
+        final conflict =
+            await (db.select(db.syncConflicts)..where(
+                  (c) =>
+                      c.targetTable.equals('bookings') &
+                      c.uuid.equals(localUuid),
+                ))
+                .getSingle();
+        expect(jsonDecode(conflict.resolution)['winner'], 'cloud');
       },
     );
 
