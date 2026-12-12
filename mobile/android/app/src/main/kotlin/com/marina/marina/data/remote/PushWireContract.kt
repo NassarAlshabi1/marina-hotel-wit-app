@@ -63,7 +63,12 @@ object PushWireContract {
             entity = entity,
             operation = operation,
             data = data,
-            vector_Clock = vectorClock,
+            // اسم خاصية Kotlin يبقى vectorClock — اسم حقل JSON على السلك
+            // يحدده @SerializedName("vectorClock") في WorkerPushOperation،
+            // وworker (sync.ts validatePushOperation l.103) يشترط vectorClock
+            // حرفياً؛ vector_clock هو عمود D1 الداخلي فقط (database.ts l.20)
+            // ويُشتق من الحقل الوارد، فأي اسم آخر على السلك يُرفض كل الرفع.
+            vectorClock = vectorClock,
             updatedAt = clientTimestampSeconds(row.clientTs),
             deviceId = deviceId.ifBlank { "unknown-origin" }
         )
