@@ -63,7 +63,7 @@ object PushWireContract {
             entity = entity,
             operation = operation,
             data = data,
-            vectorClock = vectorClock,
+            vector_Clock = vectorClock,
             updatedAt = clientTimestampSeconds(row.clientTs),
             deviceId = deviceId.ifBlank { "unknown-origin" }
         )
