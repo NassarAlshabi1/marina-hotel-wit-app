@@ -22,6 +22,14 @@ interface HotelDayLedgerDao {
     @Query("SELECT * FROM hotel_day_ledger WHERE local_uuid = :localUuid LIMIT 1")
     suspend fun getByLocalUuid(localUuid: String): HotelDayLedgerEntity?
 
+    /**
+     * المفتاح الطبيعي لسجل اليوم الفندقي (فريد بـidx_ledger_day) — يُشمل
+     * المحذوف ناعمياً حتى يُحدَّث بدل إنشاء صف ثانٍ لنفس اليوم، وتُستخدمه
+     * أيضاً شبكة الاستيعاب لدمج ما يصل من الأجهزة الأخرى.
+     */
+    @Query("SELECT * FROM hotel_day_ledger WHERE hotel_day_key = :hotelDayKey LIMIT 1")
+    suspend fun getByHotelDayKeyIncludingDeleted(hotelDayKey: String): HotelDayLedgerEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: HotelDayLedgerEntity): Long
 

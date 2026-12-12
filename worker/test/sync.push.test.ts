@@ -84,18 +84,79 @@ describe('push: validation', () => {
     expect(count?.c).toBe(0);
   });
 
-  it('rejects unknown entities including the removed local-only ledger and users (400/failed)', async () => {
+  it('rejects unknown entities including the infrastructure users table (400/failed)', async () => {
     const auth = await adminAuthHeader();
     const res = await pushOperations(auth, [
       pushOp('unknown_entity', 'create', { local_uuid: uniqueUuid() }),
-      pushOp('hotel_day_ledger', 'create', { local_uuid: uniqueUuid() }), // plan D8: no longer mappable
       pushOp('users', 'create', { local_uuid: uniqueUuid() }), // infra table — not an entity
     ]);
     const body = (await res.json()) as PushResponseBody;
-    expect(body.summary.failed).toBe(3);
+    expect(body.summary.failed).toBe(2);
     expect(body.results[0].error).toContain('Unknown entity');
     expect(body.results[1].error).toContain('Unknown entity');
-    expect(body.results[2].error).toContain('Unknown entity');
+  });
+
+  it('accepts the re-enabled hotel_day_ledger entity and stamps it server-side', async () => {
+    // Owner directive 2026-12-13: hotel_day_ledger rejoins the sync scope
+    // (reversal of plan D8) — no longer "Unknown entity".
+    const auth = await adminAuthHeader();
+    const payload = {
+      local_uuid: uniqueUuid(),
+      hotel_day_key: '2026-12-13',
+      total_income: 1250.5,
+      total_expenses: 430.25,
+      pending_balances: 300.0,
+      occupancy_rate: 0.75,
+      status: 'draft',
+    };
+    const res = await pushOperations(auth, [pushOp('hotel_day_ledger', 'create', payload)]);
+    const body = (await res.json()) as PushResponseBody;
+    expect(body.summary.success).toBe(1);
+    expect(body.results[0].entityId).toBe(payload.local_uuid);
+
+    const row = await env.DB.prepare('SELECT * FROM hotel_day_ledger WHERE local_uuid = ?')
+      .bind(payload.local_uuid)
+      .first<Record<string, unknown>>();
+    expect(row).not.toBeNull();
+    expect(row?.hotel_day_key).toBe('2026-12-13');
+    expect(row?.total_income).toBe(1250.5);
+    expect(row?.version).toBe(1);
+    expect(row?.origin).toBe('cloud');
+
+    const pulled = await pull(auth);
+    const change = pulled.changes.find((c) => c.local_uuid === payload.local_uuid);
+    expect(change).toBeTruthy();
+    expect((change as Record<string, unknown>)._entity).toBe('hotel_day_ledger');
+  });
+
+  it('keeps one hotel_day_ledger row per hotel_day_key (unique key is idempotent)', async () => {
+    const auth = await adminAuthHeader();
+    const dayKey = '2026-12-14';
+    const first = pushOp('hotel_day_ledger', 'create', {
+      local_uuid: uniqueUuid(),
+      hotel_day_key: dayKey,
+      total_income: 100,
+    });
+    const res1 = await pushOperations(auth, [first]);
+    expect(((await res1.json()) as PushResponseBody).summary.success).toBe(1);
+
+    // A second device converging on the same day (deterministic UUID would
+    // match here; a distinct UUID still must not insert a second row).
+    const second = pushOp('hotel_day_ledger', 'create', {
+      local_uuid: uniqueUuid(),
+      hotel_day_key: dayKey,
+      total_income: 150,
+    });
+    const res2 = await pushOperations(auth, [second]);
+    const body2 = (await res2.json()) as PushResponseBody;
+    expect(body2.summary.success + body2.summary.failed).toBe(1);
+
+    const count = await env.DB.prepare(
+      'SELECT COUNT(*) AS c FROM hotel_day_ledger WHERE hotel_day_key = ?'
+    )
+      .bind(dayKey)
+      .first<{ c: number }>();
+    expect(count?.c).toBe(1);
   });
 });
 

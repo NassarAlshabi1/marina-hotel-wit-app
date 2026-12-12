@@ -66,7 +66,8 @@ class CloudflareConfig @Inject constructor(
         /**
          * الكيانات المتزامنة — أسماء الكيان = اسم الجدول في D1 (خطة D4:
          * snake_case مرآة 1:1 لجداول Drift). النطاق الافتراضي نفس
-         * migrationOrder في cloudflare_config.dart (24 كياناً).
+         * migrationOrder في cloudflare_config.dart (24 كياناً + سجل اليوم
+         * الفندقي منذ 2026-12-13).
          */
         val SYNC_ENTITIES = listOf(
             "rooms", "employees", "salary_cycles", "cash_transactions",
@@ -75,7 +76,11 @@ class CloudflareConfig @Inject constructor(
             "salary_payments", "salary_withdrawals", "salary_carry_over_logs",
             "audit_logs", "payment_voids", "shift_notes", "price_adjustments",
             "inventory_items", "inventory_transactions", "app_users",
-            "devices", "blacklist"
+            "devices", "blacklist",
+            // ✅ (2026-12-13) توجيه المالك — إلغاء «محلي-فقط» في خطة D8:
+            // سجل اليوم الفندقي يدخل نطاق الرفع الاستشاري أيضاً حتى تُعالَج
+            // الصفوف السابقة المنشأة قبل دخوله المزامنة (بلا عمليات Outbox).
+            "hotel_day_ledger"
         )
     }
 

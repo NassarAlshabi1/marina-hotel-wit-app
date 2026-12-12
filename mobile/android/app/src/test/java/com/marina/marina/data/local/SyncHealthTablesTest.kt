@@ -52,11 +52,13 @@ class SyncHealthTablesTest {
         val report = repository.read()
         val expected = SyncIngestorRegistry.SYNC_ENTITY_TABLES.keys
         assertEquals(expected, report.tables.keys)
-        assertEquals(24, report.tables.size)
+        // 25 كياناً — hotel_day_ledger دخل النطاق منذ 2026-12-13 (إلغاء D8).
+        assertEquals(25, report.tables.size)
         // الجداول التي كانت غائبة تماماً عن الشاشة قبل الإصلاح:
         for (missingBefore in listOf(
             "booking_nights", "salary_cycles", "salary_payments", "salary_carry_over_logs",
-            "inventory_transactions", "blacklist", "app_users", "devices", "audit_logs"
+            "inventory_transactions", "blacklist", "app_users", "devices", "audit_logs",
+            "hotel_day_ledger"
         )) {
             assertTrue("جدول مفقود من الحالة: $missingBefore", report.tables.containsKey(missingBefore))
         }

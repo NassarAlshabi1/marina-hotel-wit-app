@@ -321,8 +321,9 @@ describe('pull: sync_log + stats + conflicts endpoints', () => {
     expect(body.tables.inventory_items).toBe(0);
     expect(body.tables.inventory_transactions).toBe(0);
     expect(body.tables.blacklist).toBe(0);
-    // D8: hotel_day_ledger removed from the entity mapping
-    expect(body.tables.hotel_day_ledger).toBeUndefined();
+    // Owner directive 2026-12-13: hotel_day_ledger rejoined the entity
+    // mapping (reversal of plan D8) so /api/stats counts its table again.
+    expect(body.tables.hotel_day_ledger).toBe(0);
   });
 
   it('/api/sync/conflicts starts empty and stays queryable', async () => {

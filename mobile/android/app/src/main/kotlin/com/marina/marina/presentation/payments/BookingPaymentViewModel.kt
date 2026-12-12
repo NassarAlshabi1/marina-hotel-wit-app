@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -143,7 +144,13 @@ class BookingPaymentViewModel @Inject constructor(
     init {
         combine(
             bookingsRepository.watchById(bookingId).distinctUntilChanged(),
-            paymentsRepository.getByBooking(bookingId).distinctUntilChanged(),
+            // ✅ (2026-12-13) توجيه المالك: الدفعة الملغاة (is_voided) لا تُعرض
+            // ولا تُحتسب في شاشة معالجة المدفوعات — تُصفّى هنا مرة واحدة فلا تصل
+            // إلى قسم سجل المدفوعات ولا كشوف الحساب (PDF/واتساب) ولا عدّاداتها.
+            // الإجماليات كانت تستثنيها أصلاً داخل BookingFinancials.calculate.
+            paymentsRepository.getByBooking(bookingId)
+                .map { list -> list.filterNot { it.isVoided } }
+                .distinctUntilChanged(),
             debtsRepository.getByBooking(bookingId).distinctUntilChanged()
         ) { booking, payments, debts ->
             Triple(booking, payments, debts)

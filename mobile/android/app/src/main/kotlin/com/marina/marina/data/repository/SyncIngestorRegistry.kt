@@ -24,6 +24,7 @@ import com.marina.marina.data.local.dao.DevicesDao
 import com.marina.marina.data.local.dao.EmployeesDao
 import com.marina.marina.data.local.dao.ExpensesDao
 import com.marina.marina.data.local.dao.GuestInfosDao
+import com.marina.marina.data.local.dao.HotelDayLedgerDao
 import com.marina.marina.data.local.dao.InventoryDao
 import com.marina.marina.data.local.dao.PaymentVoidsDao
 import com.marina.marina.data.local.dao.PaymentsDao
@@ -38,6 +39,7 @@ import com.marina.marina.data.local.entity.BaseSyncEntity
 import com.marina.marina.data.local.entity.DebtEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
 import com.marina.marina.data.local.entity.ExpenseEntity
+import com.marina.marina.data.local.entity.HotelDayLedgerEntity
 import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
@@ -81,7 +83,10 @@ import javax.inject.Singleton
  *    انظر `SyncEpochs` لعلّة الميلي ثانية)؛ التعادل للقادم من
  *    الخادم (حسم التعارض خادمياً). الحذفيات تُستوعب ناعمياً.
  *
- * hotel_day_ledger مستبعد عمداً (تأكيد المالك: جدول محلي-فقط — خطة D8).
+ * hotel_day_ledger مُدرَج في النطاق منذ 2026-12-13 (توجيه المالك — إلغاء
+ * قرار «محلي-فقط» في خطة D8): يُدمج بالمفتاح الطبيعي hotel_day_key
+ * (فريد بـidx_ledger_day وخادمياً بقيود UNIQUE) فتتقارب الأجهزة على صفّ
+ * واحد لكل يوم حتى لو وصل نسخة بـlocal_uuid عشوائي قديم.
  */
 
 /** نتيجة تطبيق سجل واحد. */
@@ -165,7 +170,8 @@ class SyncIngestorRegistry @Inject constructor(
     private val paymentVoidsDao: PaymentVoidsDao,
     private val priceAdjustmentsDao: PriceAdjustmentsDao,
     private val inventoryDao: InventoryDao,
-    private val blacklistEntriesDao: BlacklistEntriesDao
+    private val blacklistEntriesDao: BlacklistEntriesDao,
+    private val hotelDayLedgerDao: HotelDayLedgerDao
 ) {
     // Evidence only, never used to apply/replay a financial row. Non-finite
     // parsed numbers get explicit typed markers instead of invalid JSON literals.
@@ -948,6 +954,7 @@ class SyncIngestorRegistry @Inject constructor(
         "inventory_items" -> "inventory_items"
         "inventory_transactions" -> "inventory_transactions"
         "blacklist", "blacklist_entries" -> "blacklist_entries"
+        "hotel_day_ledger" -> "hotel_day_ledger"
         else -> null
     }
 
@@ -989,6 +996,9 @@ class SyncIngestorRegistry @Inject constructor(
                 has("adjustment_type", "effective_hotel_day") -> "booking_price_adjustments"
                 has("note_text", "alert_type") -> "booking_notes"
                 has("guest_name", "id_number") -> "guest_infos"
+                // ملخص اليوم الفندقي — بصمته لا تتعارض مع booking_nights
+                // (الليلة تحمل final_rate ولا تحمل total_income).
+                has("hotel_day_key", "total_income") -> "hotel_day_ledger"
 
                 // Shift & cash
                 has("shift_date", "is_read") -> "shift_notes"
@@ -1021,6 +1031,7 @@ class SyncIngestorRegistry @Inject constructor(
          * واحد** يستعمله اكتشاف «الجداول المسحوبة» في شاشة حالة المزامنة
          * (`SyncHealthRepository`)، بعد أن كانت الشاشة تعرض 8 جداول ثابتة
          * من أصل 24 فلا يرى المستخدم بقية الجداول ولا سجلاتها.
+         * hotel_day_ledger مُدرَج منذ 2026-12-13 (توجيه المالك — إلغاء D8).
          */
         val SYNC_ENTITY_TABLES: Map<String, String> = mapOf(
             "rooms" to "rooms",
@@ -1046,11 +1057,12 @@ class SyncIngestorRegistry @Inject constructor(
             "inventory_transactions" to "inventory_transactions",
             "app_users" to "app_users",
             "devices" to "devices",
-            "blacklist" to "blacklist_entries"
+            "blacklist" to "blacklist_entries",
+            "hotel_day_ledger" to "hotel_day_ledger"
         )
     }
 
-    /** الجلب بـ local_uuid — ثم بالمفتاح الطبيعي لليالي (دمج 398 ليلة). */
+    /** الجلب بـ local_uuid — ثم بالمفتاح الطبيعي (ليالي الحجز وسجل اليوم الفندقي). */
     private suspend fun fetchExisting(entity: String, localUuid: String): BaseSyncEntity? =
         when (entity) {
             "rooms" -> roomsDao.getByLocalUuid(localUuid)
@@ -1077,6 +1089,7 @@ class SyncIngestorRegistry @Inject constructor(
             "inventory_items" -> inventoryDao.getItemByLocalUuid(localUuid)
             "inventory_transactions" -> inventoryDao.getTransactionByLocalUuid(localUuid)
             "blacklist" -> blacklistEntriesDao.getByLocalUuid(localUuid)
+            "hotel_day_ledger" -> hotelDayLedgerDao.getByLocalUuid(localUuid)
             else -> null
         }
 
@@ -1085,10 +1098,19 @@ class SyncIngestorRegistry @Inject constructor(
         entity: String,
         remote: BaseSyncEntity
     ): BaseSyncEntity? {
-        if (entity != "booking_nights") return null
-        val night = remote as? com.marina.marina.data.local.entity.BookingNightEntity
-            ?: return null
-        return bookingNightsDao.getByNaturalKey(night.bookingLocalId, night.hotelDayKey)
+        if (entity == "booking_nights") {
+            val night = remote as? com.marina.marina.data.local.entity.BookingNightEntity
+                ?: return null
+            return bookingNightsDao.getByNaturalKey(night.bookingLocalId, night.hotelDayKey)
+        }
+        // ✅ (2026-12-13) سجل اليوم الفندقي: مفتاحه الطبيعي hotel_day_key
+        // (فريد بـidx_ledger_day) — نسخة بـlocal_uuid جديد لنفس اليوم
+        // (صفّ قديم بمعرّف عشوائي مثلاً) تُدمج LWW بدل صفّ ثانٍ.
+        if (entity == "hotel_day_ledger") {
+            val ledger = remote as? HotelDayLedgerEntity ?: return null
+            return hotelDayLedgerDao.getByHotelDayKeyIncludingDeleted(ledger.hotelDayKey)
+        }
+        return null
     }
 
     /** Preserve the local identity after a natural-key match. */
@@ -1097,17 +1119,29 @@ class SyncIngestorRegistry @Inject constructor(
         existing: BaseSyncEntity,
         remote: BaseSyncEntity
     ): BaseSyncEntity {
-        if (entity != "booking_nights") return remote
-        val current = existing as? com.marina.marina.data.local.entity.BookingNightEntity
-            ?: return remote
-        val incoming = remote as? com.marina.marina.data.local.entity.BookingNightEntity
-            ?: return remote
-        return incoming.copy(
-            localUuid = current.localUuid,
-            createdAt = current.createdAt,
-            createdAtIso = current.createdAtIso,
-            createdAtEpoch = current.createdAtEpoch
-        )
+        if (entity == "booking_nights") {
+            val current = existing as? com.marina.marina.data.local.entity.BookingNightEntity
+                ?: return remote
+            val incoming = remote as? com.marina.marina.data.local.entity.BookingNightEntity
+                ?: return remote
+            return incoming.copy(
+                localUuid = current.localUuid,
+                createdAt = current.createdAt,
+                createdAtIso = current.createdAtIso,
+                createdAtEpoch = current.createdAtEpoch
+            )
+        }
+        if (entity == "hotel_day_ledger") {
+            val current = existing as? HotelDayLedgerEntity ?: return remote
+            val incoming = remote as? HotelDayLedgerEntity ?: return remote
+            return incoming.copy(
+                localUuid = current.localUuid,
+                createdAt = current.createdAt,
+                createdAtIso = current.createdAtIso,
+                createdAtEpoch = current.createdAtEpoch
+            )
+        }
+        return remote
     }
 
     private suspend fun store(entity: String, value: BaseSyncEntity) {
@@ -1136,6 +1170,7 @@ class SyncIngestorRegistry @Inject constructor(
             "inventory_items" -> inventoryDao.insertItem(value as com.marina.marina.data.local.entity.InventoryItemEntity)
             "inventory_transactions" -> inventoryDao.insertTransaction(value as com.marina.marina.data.local.entity.InventoryTransactionEntity)
             "blacklist" -> blacklistEntriesDao.insert(value as com.marina.marina.data.local.entity.BlacklistEntryEntity)
+            "hotel_day_ledger" -> hotelDayLedgerDao.insert(value as HotelDayLedgerEntity)
         }
     }
 
@@ -1336,6 +1371,7 @@ class SyncIngestorRegistry @Inject constructor(
         "inventory_items" -> com.marina.marina.data.local.entity.InventoryItemEntity::class.java
         "inventory_transactions" -> com.marina.marina.data.local.entity.InventoryTransactionEntity::class.java
         "blacklist" -> com.marina.marina.data.local.entity.BlacklistEntryEntity::class.java
+        "hotel_day_ledger" -> com.marina.marina.data.local.entity.HotelDayLedgerEntity::class.java
         else -> null
     }
 }

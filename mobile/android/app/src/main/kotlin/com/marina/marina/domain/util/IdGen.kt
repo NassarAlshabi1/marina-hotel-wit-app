@@ -35,6 +35,17 @@ object IdGen {
         )
     }
 
+    /**
+     * ✅ (2026-12-13) UUID v5 حتمي لسجل اليوم الفندقي ([HotelDayLedger])
+     * مشتق من مفتاح اليوم وحده — مفتاح اليوم الفندقي فريد عالمياً بطبيعته
+     * (فريد في D1 بقيود UNIQUE و محلياً بـidx_ledger_day)، فأي جهازين يحسبان
+     * ملخص اليوم نفسه ينتجان نفس `localUuid` فتتقارب النسخ على صفّ واحد
+     * لكل يوم بدل تكرار صفوف بمعرّفات عشوائية متفرقة. (توجيه المالك
+     * 2026-12-13: سجل اليوم الفندقي يدخل نطاق المزامنة — إلغاء خطة D8).
+     */
+    fun hotelDayLedgerUuid(hotelDayKey: String): String =
+        uuidV5(URL_NAMESPACE, "marina:hotel_day_ledger:${hotelDayKey.trim()}")
+
     /** UUID v5 (name-based, SHA-1) — RFC 4122 §4.3. */
     fun uuidV5(namespace: UUID, name: String): String {
         val nsBytes = ByteBuffer.allocate(16).apply {

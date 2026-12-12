@@ -113,7 +113,12 @@ object SyncWireFields {
         // نفسه (وهي القيمة التي تحملها قاعدة Flutter محلياً في جدولها):
         "blacklist" to mapOf("reported_by" to "police", "active" to true),
         "devices" to mapOf("status" to "active", "is_active" to true),
-        "app_users" to mapOf("active" to true)
+        "app_users" to mapOf("active" to true),
+        // ✅ (2026-12-13) سجل اليوم الفندقي دخل نطاق المزامنة (توجيه المالك —
+        // إلغاء D8): افتراض status من قيد D1 الافتراضي 'draft'. القيم المالية
+        // (total_income/total_expenses/…) مقصودٌ إقصاؤها — لا يُلفَّق صفر مكان
+        // قيمة مالية غائبة فتُعزل الحمولة بحمولتها كما في بقية الكيانات.
+        "hotel_day_ledger" to mapOf("status" to "draft")
     )
 
     /**

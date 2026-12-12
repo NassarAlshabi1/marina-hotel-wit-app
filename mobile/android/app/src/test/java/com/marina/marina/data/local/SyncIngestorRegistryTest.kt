@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
+import com.marina.marina.data.local.entity.HotelDayLedgerEntity
 import com.marina.marina.data.local.entity.RoomEntity
 import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
@@ -29,8 +30,10 @@ import retrofit2.Response
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.HotelDayLedger
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.IdGen
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -114,7 +117,8 @@ class SyncIngestorRegistryTest {
             paymentVoidsDao = db.paymentVoidsDao(),
             priceAdjustmentsDao = db.priceAdjustmentsDao(),
             inventoryDao = db.inventoryDao(),
-            blacklistEntriesDao = db.blacklistEntriesDao()
+            blacklistEntriesDao = db.blacklistEntriesDao(),
+            hotelDayLedgerDao = db.hotelDayLedgerDao()
         )
 
     @After
@@ -290,7 +294,8 @@ class SyncIngestorRegistryTest {
             "inventory_transactions" to mapOf("movement_type" to "adjustment", "balance_after" to 1.0),
             "devices" to mapOf("device_name" to "d"),
             "blacklist" to mapOf("reported_by" to "police"),
-            "app_users" to mapOf("username" to "u", "credentials_version" to 1)
+            "app_users" to mapOf("username" to "u", "credentials_version" to 1),
+            "hotel_day_ledger" to mapOf("hotel_day_key" to "2026-12-13", "total_income" to 1.0)
         )
         // تغطية كاملة: لا كيان مزامَن بلا بصمة (وإلا سقط سجله القديم في العزل).
         assertEquals(SyncIngestorRegistry.SYNC_ENTITY_TABLES.keys, signatures.keys)
@@ -2307,4 +2312,177 @@ class SyncIngestorRegistryTest {
         flow: kotlinx.coroutines.flow.StateFlow<T>,
         expected: (T) -> Boolean
     ): T = withTimeout(10_000) { flow.first(expected) }
+
+    // ─── hotel_day_ledger في نطاق المزامنة (توجيه المالك 2026-12-13 — إلغاء D8) ───
+
+    private fun ledgerRecord(
+        localUuid: String,
+        dayKey: String = "2026-12-13",
+        income: Double = 1000.0,
+        lastModified: Long = 300L,
+        serverId: Int? = 501,
+        deletedAt: Long? = null
+    ): Map<String, Any> {
+        val base = linkedMapOf<String, Any?>(
+            "_entity" to "hotel_day_ledger",
+            "local_uuid" to localUuid,
+            "hotel_day_key" to dayKey,
+            "total_income" to income,
+            "total_expenses" to 250.0,
+            "pending_balances" to 120.0,
+            "occupancy_rate" to 0.8,
+            "status" to "draft",
+            "last_modified" to lastModified,
+            "deleted_at" to deletedAt
+        )
+        if (serverId != null) base["id"] = serverId
+        return base.filterValues { it != null }.mapValues { it.value as Any }
+    }
+
+    /**
+     * الرفع: upsertLedger يختم حقول المزامنة الكاملة ويسجل عملية Outbox بكيان
+     * hotel_day_ledger، والهوية حتمية (UUID v5 من مفتاح اليوم)، والتحديث الثاني
+     * لنفس اليوم يعيد استخدام الصف نفسه (لا صف ثانٍ ولا REPLACE يمحو server_id).
+     */
+    @Test
+    fun ledgerUpsertStampsSyncFieldsAndEnqueuesOutboxWithDeterministicUuid() = runBlocking {
+        val repository = bookingNightsRepository()
+
+        repository.upsertLedger(
+            HotelDayLedger(
+                hotelDayKey = "2026-12-13",
+                totalIncome = 1500.0,
+                totalExpenses = 400.0,
+                pendingBalances = 200.0,
+                occupancyRate = 0.7
+            )
+        )
+
+        val first = db.hotelDayLedgerDao().getAllOnce().single()
+        val expectedUuid = IdGen.hotelDayLedgerUuid("2026-12-13")
+        assertEquals(expectedUuid, first.localUuid)
+        assertEquals(1500.0, first.totalIncome, 0.001)
+        assertEquals("local", first.origin)
+        assertEquals(1, first.version)
+        assertTrue("lastModified يجب أن يكون ثوانٍ", first.lastModified in 1_000_000_000L..100_000_000_000L)
+        assertEquals(first.createdAt, first.lastModified)
+
+        val outbox = db.outboxDao().getPendingPrimary().first()
+        val op = outbox.map { PushWireContract.buildOperation(it, "test-device") }
+            .single { it.entity == "hotel_day_ledger" }
+        assertEquals("create", op.operation)
+        assertEquals(expectedUuid, op.data["local_uuid"])
+        assertEquals(1500.0, op.data["total_income"] as? Double ?: 0.0, 0.001)
+        // الحمولة الكاملة تحمل حقول الأساس (LWW على الخادم يقارن last_modified).
+        assertTrue(op.data.containsKey("last_modified"))
+        assertTrue(op.data.containsKey("version"))
+
+        // تحديث ثانٍ لنفس اليوم: نفس الصف (id و server_id يبقيان)، نفس الـUUID،
+        // عملية update — ولا صف ثانٍ رغم الفريد على hotel_day_key.
+        repository.upsertLedger(
+            HotelDayLedger(
+                hotelDayKey = "2026-12-13",
+                totalIncome = 1800.0,
+                totalExpenses = 400.0,
+                pendingBalances = 200.0,
+                occupancyRate = 0.8
+            )
+        )
+        val rows = db.hotelDayLedgerDao().getAllOnce()
+        assertEquals(1, rows.size)
+        val second = rows.single()
+        assertEquals(first.id, second.id)
+        assertEquals(expectedUuid, second.localUuid)
+        assertEquals(1800.0, second.totalIncome, 0.001)
+        assertEquals(2, second.version)
+        val secondOp = db.outboxDao().getPendingPrimary().first()
+            .map { PushWireContract.buildOperation(it, "test-device") }
+            .filter { it.entity == "hotel_day_ledger" }
+            .last()
+        assertEquals("update", secondOp.operation)
+        assertEquals(expectedUuid, secondOp.data["local_uuid"])
+    }
+
+    /**
+     * الرفع مع صفّ قديم بمعرّف عشوائي (بناء سابق قبل المزامنة): الدمج بالمفتاح
+     * الطبيعي يحفظ هويته وإصداره بدل إنشاء نسخة حتمية ثانية لنفس اليوم.
+     */
+    @Test
+    fun ledgerUpsertAdoptsLegacyRandomUuidRowForTheSameDay() = runBlocking {
+        val legacy = HotelDayLedgerEntity(
+            hotelDayKey = "2026-12-12",
+            totalIncome = 900.0,
+            localUuid = "legacy-random-uuid",
+            serverId = 77,
+            createdAt = 100L,
+            updatedAt = 100L,
+            lastModified = 100L,
+            createdAtEpoch = 100L,
+            lastModifiedEpoch = 100L,
+            version = 3
+        )
+        db.hotelDayLedgerDao().insert(legacy)
+
+        bookingNightsRepository().upsertLedger(
+            HotelDayLedger(hotelDayKey = "2026-12-12", totalIncome = 1100.0)
+        )
+
+        val rows = db.hotelDayLedgerDao().getAllOnce()
+        assertEquals(1, rows.size)
+        val row = rows.single()
+        assertEquals("legacy-random-uuid", row.localUuid)
+        assertEquals(77, row.serverId)
+        assertEquals(100L, row.createdAt)
+        assertEquals(4, row.version)
+        assertEquals(1100.0, row.totalIncome, 0.001)
+    }
+
+    /**
+     * السحب: صف جديد يُطبَّق، ونسخة بـlocal_uuid مختلف لنفس اليوم تُدمج بالمفتاح
+     * الطبيعي (لا صفّين)، وأقدم last_modified تُتخطى، والحذفية تُستوعب ناعمياً.
+     */
+    @Test
+    fun ledgerPullAppliesMergesByNaturalKeyAndHonorsLwwAndTombstones() = runBlocking {
+        // 1) صف جديد يُخزَّن ويُتعلم server_id الظلّي.
+        assertEquals(1, registry.ingestPage(listOf(ledgerRecord("ledger-from-d1"))).applied)
+        val stored = db.hotelDayLedgerDao().getByLocalUuid("ledger-from-d1")!!
+        assertEquals(501, stored.serverId)
+        assertEquals(1000.0, stored.totalIncome, 0.001)
+        assertEquals("draft", stored.status)
+
+        // 2) نسخة من جهاز آخر بنفس اليوم وlocal_uuid مختلف (أحدث) — تُدمج لا تُكرَّر.
+        val merged = registry.ingestPage(listOf(
+            ledgerRecord("ledger-other-device", income = 2000.0, lastModified = 500L, serverId = 502)
+        ))
+        assertEquals(1, merged.applied)
+        val allAfterMerge = db.hotelDayLedgerDao().getAllOnce()
+        assertEquals(1, allAfterMerge.size)
+        // الهوية المحلية تُحفَظ (local_uuid الصف الأصلي)، وظلّ server_id يتتبع
+        // الصف الخادمي المرجعي الأحدث — نفس عقد booking_nights.
+        assertEquals("ledger-from-d1", allAfterMerge.single().localUuid)
+        assertEquals(2000.0, allAfterMerge.single().totalIncome, 0.001)
+        assertEquals(502, allAfterMerge.single().serverId)
+
+        // 3) صف أقدم (last_modified أقل) — يتخطى، لا يرجع للحالة القديمة.
+        assertEquals(1, registry.ingestPage(listOf(
+            ledgerRecord("ledger-other-device", income = 1.0, lastModified = 100L)
+        )).skipped)
+        assertEquals(2000.0, db.hotelDayLedgerDao().getAllOnce().single().totalIncome, 0.001)
+
+        // 4) حذفية من الخادم — soft delete يُطبَّق.
+        assertEquals(1, registry.ingestPage(listOf(
+            ledgerRecord("ledger-from-d1", lastModified = 900L, deletedAt = 900L)
+        )).applied)
+        assertTrue(db.hotelDayLedgerDao().getByLocalUuid("ledger-from-d1")!!.deletedAt != null)
+        // getAllOnce يستثني المحذوف؛ الصف محفوظ ناعمياً فقط.
+        assertTrue(db.hotelDayLedgerDao().getAllOnce().isEmpty())
+    }
+
+    /** بصمة أعمدة سجل اليوم تعمل حين يغيب وسم `_entity` (نشر Worker أقدم). */
+    @Test
+    fun ledgerRecordWithoutEntityTagIsRoutedByItsSignature() = runBlocking {
+        val untagged = ledgerRecord("ledger-untagged").filterKeys { it != "_entity" }
+        assertEquals(1, registry.ingestPage(listOf(untagged)).applied)
+        assertTrue(db.hotelDayLedgerDao().getByLocalUuid("ledger-untagged") != null)
+    }
 }

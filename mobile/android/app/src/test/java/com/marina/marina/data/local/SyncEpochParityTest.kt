@@ -102,7 +102,8 @@ class SyncEpochParityTest {
         paymentVoidsDao = db.paymentVoidsDao(),
         priceAdjustmentsDao = db.priceAdjustmentsDao(),
         inventoryDao = db.inventoryDao(),
-        blacklistEntriesDao = db.blacklistEntriesDao()
+        blacklistEntriesDao = db.blacklistEntriesDao(),
+        hotelDayLedgerDao = db.hotelDayLedgerDao()
     )
 
     private fun derivedRefresh() = BookingDerivedRefreshService(

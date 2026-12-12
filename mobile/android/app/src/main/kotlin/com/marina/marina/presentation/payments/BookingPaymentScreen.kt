@@ -1063,9 +1063,22 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
     }
 }
 
-/** Dart `_buildLastPaymentCard` (l.609-641) — المبلغ فقط بدون زيادات. */
+/**
+ * Dart `_buildLastPaymentCard` (l.609-641) — المبلغ مع تاريخ الدفع
+ * (توجيه المالك 2026-12-13: الشريط يعرض تاريخ الدفع أيضاً)، بالتنسيق
+ * نفسه المستعمل في سجل المدفوعات المفصّل (yyyy/MM/dd) وبصمته على
+ * `payment.paymentDate` كي لا يُعاد الحساب عند كل إعادة تركيب.
+ */
 @Composable
 private fun LastPaymentCard(payment: Payment) {
+    val dateText = remember(payment.paymentDate) {
+        val millis = HotelTimeEngine.parseDate(payment.paymentDate)
+        if (millis != null) {
+            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(millis))
+        } else {
+            payment.paymentDate.take(10)
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1075,11 +1088,18 @@ private fun LastPaymentCard(payment: Payment) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            "آخر مبلغ مدفوع",
-            fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            color = Grey700, modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "آخر مبلغ مدفوع",
+                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                color = Grey700
+            )
+            Text(
+                dateText,
+                fontSize = 9.sp,
+                color = Grey600
+            )
+        }
         Text(
             CurrencyFormatter.formatAmount(payment.amount),
             fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Green800

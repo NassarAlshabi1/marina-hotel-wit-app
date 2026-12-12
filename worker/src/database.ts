@@ -56,7 +56,7 @@ export interface PushOperation {
 
 // ─── Entity table mapping ─────────────────────────────────────
 // 1:1 mapping — entity name = D1 table name (matches Drift SQLite schema)
-// 23 synced entities (plan D7/D8 + user directive 2026-09-05):
+// 24 synced entities (plan D7/D8 + user directives 2026-09-05 / 2026-12-13):
 //   * inventory_items / inventory_transactions / blacklist added — the
 //     Appwrite contract (27 collections) includes them and omitting them
 //     meant inventory & blacklist writes were silently lost.
@@ -66,9 +66,13 @@ export interface PushOperation {
 //     outbox_dao.dart _entityTableMap, auth_local_store outbox ops) but
 //     the Cloudflare layer dropped it entirely; local Drift table
 //     AppUsers added (schemaVersion 66) as the pull landing zone.
-//   * hotel_day_ledger REMOVED (plan D8): it is local-only by design
-//     (Appwrite sync manager never synced it either) — keeping it in the
-//     mapping invited stuck pushes for a table clients never upload.
+//   * hotel_day_ledger re-added (owner directive 2026-12-13, reversing
+//     plan D8's local-only decision): the daily ledger rejoins the sync
+//     scope with pull/push + outbox delta. The D1 table exists since the
+//     initial schema (schema.sql) but stayed empty because no client ever
+//     uploaded the entity — Android now stamps + pushes it deterministically
+//     (UUID v5 keyed by hotel_day_key) so all devices converge on one row
+//     per hotel day.
 
 const ENTITY_TABLES: Record<string, string> = {
   // Core hotel entities
@@ -84,6 +88,10 @@ const ENTITY_TABLES: Record<string, string> = {
   booking_nights: 'booking_nights',
   booking_price_adjustments: 'booking_price_adjustments',
   guest_infos: 'guest_infos',
+
+  // Hotel day ledger (daily summary — owner directive 2026-12-13 reverses
+  // plan D8's local-only decision; D1 table exists since schema.sql)
+  hotel_day_ledger: 'hotel_day_ledger',
 
   // Shift & cash
   shift_notes: 'shift_notes',

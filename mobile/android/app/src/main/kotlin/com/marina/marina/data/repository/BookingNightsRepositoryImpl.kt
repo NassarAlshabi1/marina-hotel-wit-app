@@ -205,17 +205,63 @@ class BookingNightsRepositoryImpl @Inject constructor(
     override fun watchLedger(): Flow<List<HotelDayLedger>> =
         ledgerDao.getAll().map { list -> list.map { it.toDomain() } }
 
+    /**
+     * ✅ (2026-12-13) سجل اليوم الفندقي يدخل نطاق المزامنة (توجيه المالك —
+     * إلغاء «محلي-فقط» في خطة D8): كل upsert يختم حقول المزامنة الكاملة ويسجل
+     * عملية في الـOutbox بكيان `hotel_day_ledger` فترفع إلى D1 وتُسحب على بقية
+     * الأجهزة. الهوية حتمية ([IdGen.hotelDayLedgerUuid] من مفتاح اليوم) فتتقارب
+     * الأجهزة على صفّ واحد لكل يوم؛ والدمج بالمفتاح الطبيعي `hotel_day_key`
+     * (فريد محلياً بـidx_ledger_day وخادمياً بقيود UNIQUE) يحيّد الصفوف القديمة
+     * ذات المعرّف العشوائي بدل إنشاء نسخة ثانية (Room REPLACE كان سيمحوا الصف
+     * القديم مع `server_id` المتعلَّم من الخادم).
+     */
     override suspend fun upsertLedger(entry: HotelDayLedger) {
-        val prepared = entry.copy(localUuid = entry.localUuid.ifBlank { UUID.randomUUID().toString() })
-        ledgerDao.insert(
-            HotelDayLedgerEntity(
-                hotelDayKey = prepared.hotelDayKey,
-                totalIncome = prepared.totalIncome,
-                totalExpenses = prepared.totalExpenses,
-                pendingBalances = prepared.pendingBalances,
-                occupancyRate = prepared.occupancyRate,
-                status = prepared.status
-            ).copy(id = prepared.id, localUuid = prepared.localUuid)
+        val dayKey = entry.hotelDayKey.trim()
+        require(dayKey.isNotEmpty()) { "سجل اليوم الفندقي يحتاج مفتاح يوم صالحاً" }
+
+        val existing = entry.localUuid.takeIf { it.isNotBlank() }
+            ?.let { ledgerDao.getByLocalUuid(it) }
+            ?: ledgerDao.getByHotelDayKeyIncludingDeleted(dayKey)
+        val stableLocalUuid = existing?.localUuid?.takeIf { it.isNotBlank() }
+            ?: entry.localUuid.ifBlank { IdGen.hotelDayLedgerUuid(dayKey) }
+
+        val now = SyncEpochs.nowSeconds()
+        val entity = HotelDayLedgerEntity(
+            hotelDayKey = dayKey,
+            totalIncome = entry.totalIncome,
+            totalExpenses = entry.totalExpenses,
+            pendingBalances = entry.pendingBalances,
+            occupancyRate = entry.occupancyRate,
+            status = entry.status
+        ).copy(
+            id = existing?.id ?: 0L,
+            localUuid = stableLocalUuid,
+            serverId = existing?.serverId,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            deletedAt = null,
+            lastModified = now,
+            createdAtIso = existing?.createdAtIso,
+            createdAtEpoch = existing?.createdAtEpoch ?: now,
+            lastModifiedEpoch = now,
+            version = existing?.version?.takeIf { v -> v < Int.MAX_VALUE }?.inc() ?: 1,
+            origin = "local",
+            vectorClock = existing?.vectorClock ?: "{}",
+            deviceId = existing?.deviceId ?: "",
+            syncTimestamp = existing?.syncTimestamp ?: 0L,
+            idempotencyKey = existing?.idempotencyKey
+        )
+
+        if (existing == null) {
+            ledgerDao.insert(entity)
+        } else {
+            ledgerDao.update(entity)
+        }
+        outboxRepository.enqueueObject(
+            "hotel_day_ledger",
+            if (existing == null) "insert" else "update",
+            entity.localUuid,
+            entity
         )
     }
 }
