@@ -215,6 +215,9 @@ class EnhancedBookingCalculationService @Inject constructor(
      * الليالي)، والمدفوع يستثني الملغاة والأرصدة المعلقة — نفس فلتر
      * BookingFinancials (Dart l.402-433)، والمتبقي يُحفظ سالباً (رصيد دائن).
      */
+    // booking محفوظ توافقيّاً في توقيع الـAPI (المستدعون يمرّره موضعياً) —
+    // الملخص يُشتق حصراً من الليالي المفكّكة والدفعات.
+    @Suppress("UNUSED_PARAMETER")
     fun buildFinancialSummary(
         booking: Booking,
         breakdown: List<NightlyBreakdown>,
@@ -472,8 +475,10 @@ class EnhancedBookingCalculationService @Inject constructor(
 
     /**
      * نصيب ليلة من التعديل: `per_night` المبلغ كاملاً لكل ليلة في النطاق،
-     * و`total` يُوزَّع بالتساوي مع حصّة الكسر على الليلة الأخيرة في النطاق
-     * (نظير توزيع Dart l.504-508) — الإشارة كما هي (سالب = خصم).
+     * و`total` يُوزَّع بالحصة الصحيحة مع حصّة الكسر كاملة على الليلة الأولى
+     * المتأثرة (عقد الاختبار totalAdjustmentRemainderIsPlacedOnFirstAffectedNight
+     * ونظير توزيع Dart) — المجموع يبقى مثبتاً بلا كسور فلسية، والإشارة
+     * تُطبَّق بعد التوزيع من adjustmentType (سالب = خصم).
      */
     private fun BookingPriceAdjustmentEntity.nightAmount(
         key: String,
@@ -483,10 +488,13 @@ class EnhancedBookingCalculationService @Inject constructor(
         if (inRange.isEmpty() || amount == 0.0) return 0.0
         val mode = adjustmentMode?.ifBlank { "per_night" } ?: "per_night"
         val raw = if (mode == "total" && inRange.size > 1) {
-            val share = amount / inRange.size
-            // Put the remainder on the first affected night, matching the
-            // booking-nights contract and preserving the exact total.
-            if (key == inRange.first()) amount - share * (inRange.size - 1) else share
+            // الحصة لكل ليلة مقرّبة لأسفل (floor على القيمة المطلقة) والكسر
+            // المتبقي كله على الليلة الأولى — تقسيم 10 على 3 ليالٍ = 4/3/3
+            // لا 3.33/3.33/3.33. التوزيع على القيمة المطلقة يمنع انحراف
+            // floor للسالب، والإشارة النهائية من adjustmentType أدناه.
+            val total = kotlin.math.abs(amount)
+            val share = kotlin.math.floor(total / inRange.size)
+            if (key == inRange.first()) total - share * (inRange.size - 1) else share
         } else {
             amount
         }

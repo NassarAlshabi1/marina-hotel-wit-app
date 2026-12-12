@@ -178,6 +178,9 @@ object BookingFinancials {
         val isAutoExtended: Boolean
     )
 
+    // nowMillis محفوظ توافقيّاً في توقيع الـAPI (المعامل بقيمة افتراضية والمستدعون
+    // لا يمرّرونه) — الحساب الفعلي يشتق تلقائي التمديد من check-in + الليالي المدفوعة.
+    @Suppress("UNUSED_PARAMETER")
     fun stayBalance(
         booking: Booking,
         roomRate: Double,

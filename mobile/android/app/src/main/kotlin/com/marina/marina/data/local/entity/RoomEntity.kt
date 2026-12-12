@@ -113,6 +113,9 @@ data class RoomEntity(
     @ColumnInfo(name = "sync_timestamp")
     override val syncTimestamp: Long = 0,
 
+    @SerializedName("sync_origin")
+    @ColumnInfo(name = "sync_origin")
+    val syncOrigin: String? = null,
     @SerializedName("idempotency_key")
     @ColumnInfo(name = "idempotency_key")
     override val idempotencyKey: String? = null

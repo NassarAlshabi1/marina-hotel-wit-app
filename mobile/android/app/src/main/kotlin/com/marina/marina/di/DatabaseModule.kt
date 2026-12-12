@@ -290,6 +290,59 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * 79 → 80: إغلاق فجوة «حقول D1 الحي الناقصة محلياً» — مقارنة آلية بين
+     * `worker/schema.sql` (تدقيق 2026-12-10) وأعمدة كيانات Room 79.json
+     * أظهرت ما يلي، وكلها إضافية بحتة بلا إعادة كتابة صف:
+     *
+     *  • `sync_origin TEXT` على 20 جدولاً متزامناً (audit/booking_nights/
+     *    booking_notes/booking_price_adjustments/bookings/cash_transactions/
+     *    debts/employees/expenses/guest_infos/payment_voids/payments/
+     *    price_adjustments/rooms/salary_carry_over_logs/salary_cycles/
+     *    salary_payments/salary_withdrawals/shift_notes/blacklist_entries
+     *    — نظير D1 `blacklist`) — كانت القيمة الواصلة من السحب تُسقَط
+     *    صامتة (Gson يتجاهل الحقل غير المعلن) ولا تُعاد عند الرفع.
+     *  • `guest_infos.entry_date` — نظير هجرة D1 0017 (تقرير المعلومات PDF).
+     *  • `payments.deleted_by_device`/`deleted_by_name` — هوية منفّذ الحذف
+     *    الناعم (تدقيق التوافق #11).
+     *  • `salary_withdrawals.recorder_name` — اسم منفّذ السحب في Dart منذ
+     *    migration 66 (تدقيق التوافق #8).
+     *  • `audit_logs.action` — العمود التوافقي؛ يُعبَّأ من operation_type
+     *    للصفوف القديمة مطابقةً لهجرة D1 0018.
+     *  • `booking_price_adjustments.applied_date`/`hotel_day_key` — عمودا
+     *    D1 الحي التوافقيان.
+     *
+     * بلا فهارس جديدة (لا تعلنها الكيانات، ولا تعرفها D1) — بلا بذر بيانات
+     * عدا backfill التوافقي لـ action حصراً.
+     */
+    val MIGRATION_79_80 = object : Migration(79, 80) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            val syncOriginTables = listOf(
+                "rooms", "bookings", "payments", "expenses", "employees",
+                "debts", "booking_notes", "booking_nights", "cash_transactions",
+                "booking_price_adjustments", "audit_logs", "payment_voids",
+                "guest_infos", "price_adjustments", "salary_cycles",
+                "salary_payments", "salary_withdrawals", "salary_carry_over_logs",
+                "shift_notes", "blacklist_entries"
+            )
+            for (table in syncOriginTables) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN sync_origin TEXT")
+            }
+            db.execSQL("ALTER TABLE guest_infos ADD COLUMN entry_date TEXT")
+            db.execSQL("ALTER TABLE payments ADD COLUMN deleted_by_device TEXT")
+            db.execSQL("ALTER TABLE payments ADD COLUMN deleted_by_name TEXT")
+            db.execSQL("ALTER TABLE salary_withdrawals ADD COLUMN recorder_name TEXT")
+            db.execSQL("ALTER TABLE audit_logs ADD COLUMN action TEXT")
+            // Backfill توافقي — مطابق لهجرة D1 0018 (operation_type → action).
+            db.execSQL(
+                "UPDATE audit_logs SET action = operation_type " +
+                    "WHERE action IS NULL AND operation_type IS NOT NULL AND operation_type != ''"
+            )
+            db.execSQL("ALTER TABLE booking_price_adjustments ADD COLUMN applied_date TEXT")
+            db.execSQL("ALTER TABLE booking_price_adjustments ADD COLUMN hotel_day_key TEXT")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -298,7 +351,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()
     }

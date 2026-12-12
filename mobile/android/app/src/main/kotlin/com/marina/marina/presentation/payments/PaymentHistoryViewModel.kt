@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,6 +64,9 @@ data class PaymentHistoryUiState(
 }
 
 @HiltViewModel
+// flatMapLatest (لا يزال تجريبياً في coroutines 1.8.1) مستخدم في init —
+// opt-in صريح على مستوى الصنف بدل تحذيرين منفصلين.
+@OptIn(ExperimentalCoroutinesApi::class)
 class PaymentHistoryViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,

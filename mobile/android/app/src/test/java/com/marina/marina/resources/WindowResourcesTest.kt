@@ -19,6 +19,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [26, 34], application = Application::class)
 class WindowResourcesTest {
     @Test
+    // الاختبار يقرأ سمة navigationBarColor الملغاة في API 35 عمداً للتحقق من
+    // التباين على SDK القديمة والحديثة معاً — الإهمال مقصود هنا.
+    @Suppress("DEPRECATION")
     fun navigationBarHasAppropriateContrastOnMinimumAndModernSdk() {
         val context = ContextThemeWrapper(
             ApplicationProvider.getApplicationContext<Context>(), R.style.Theme_MarinaHotel_NoActionBar

@@ -163,7 +163,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "marina_hotel.db"
-        /** 78: custom_list_items + withdrawal_uuid + مواءمة blacklist_entries. */
-        const val SCHEMA_VERSION = 79
+        /** 80: sync_origin على 20 جدولاً + حقول D1 الحي الناقصة (تدقيق 2026-12-10). */
+        const val SCHEMA_VERSION = 80
     }
 }

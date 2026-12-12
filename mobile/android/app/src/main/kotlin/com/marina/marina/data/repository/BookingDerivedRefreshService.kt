@@ -198,8 +198,9 @@ class BookingDerivedRefreshService @Inject constructor(
             enqueueOutbox = enqueueOutbox
         )
         val summary = calculation.financialSummary
-        val checkin = calculation.checkin
-        val checkout = calculation.checkout ?: moment
+        // checkin/checkout المحليّان في النسخ القديمة كانا بلا قارئ بعد أن
+        // صار تحديث الكاش يستهلك hotelDayCheckin/hotelDayCheckout مباشرة —
+        // حُذفا ككود ميت يكشفه المترجم (لا أثر على السلوك).
         bookingsDao.updateFinancialCache(
             id = booking.id,
             nights = summary.totalNights,

@@ -132,6 +132,21 @@ data class PaymentEntity(
     @ColumnInfo(name = "received_by_cloud_id")
     val receivedByCloudId: String? = null,
 
+    /**
+     * ✅ (2026-12-12) مواءمة D1 الحي (تدقيق 2026-12-10): هوية منفّذ الحذف
+     * الناعم — عمودان خادميان كانا يُسقَطان صامتاً عند السحب (تدقيق
+     * التوافق #11). Nullable عمودان توافقيان: الصفوف القديمة تبقى بلا
+     * قيمة، والسحب/الرفع ينقلان القيمة كما هي عبر Gson (SerializedName
+     * مطابق للسلك) وحفظ الكيان عبر old.copy(...) في المستودعات.
+     */
+    @SerializedName("deleted_by_device")
+    @ColumnInfo(name = "deleted_by_device")
+    val deletedByDevice: String? = null,
+
+    @SerializedName("deleted_by_name")
+    @ColumnInfo(name = "deleted_by_name")
+    val deletedByName: String? = null,
+
     @SerializedName("local_uuid")
     @ColumnInfo(name = "local_uuid")
     override val localUuid: String = "",
@@ -194,6 +209,9 @@ data class PaymentEntity(
     @ColumnInfo(name = "sync_timestamp")
     override val syncTimestamp: Long = 0,
 
+    @SerializedName("sync_origin")
+    @ColumnInfo(name = "sync_origin")
+    val syncOrigin: String? = null,
     @SerializedName("idempotency_key")
     @ColumnInfo(name = "idempotency_key")
     override val idempotencyKey: String? = null

@@ -100,8 +100,10 @@ class PaymentsViewModel @Inject constructor(
 
     /**
      * Dart `_saveStandalonePayment` (l.831-913) — revenueType 'other', no booking.
-     * رقم المرجع يُجمع في الحوار لكن Dart لا يخزّنه في الدفعة المستقلة.
+     * رقم المرجع يُجمع في الحوار لكن Dart لا يخزّنه في الدفعة المستقلة —
+     * المعامل محفوظ توافقيّاً لتوقيع الـAPI (المستدعون يمرّره موضعياً).
      */
+    @Suppress("UNUSED_PARAMETER")
     fun addStandalonePayment(amount: Double, method: String, notes: String?, reference: String?) {
         if (amount <= 0) {
             _state.value = _state.value.copy(

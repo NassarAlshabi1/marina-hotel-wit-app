@@ -68,6 +68,16 @@ data class SalaryWithdrawalEntity(
     @SerializedName("description")
     val description: String? = null,
 
+    /**
+     * ✅ (2026-12-12) مواءمة D1 الحي (تدقيق 2026-12-10): اسم منفّذ السحب
+     * كما في Dart (migration 66) — كان ناقصاً في Kotlin (تدقيق التوافق
+     * #8). Nullable توافقي: الصفوف القديمة تبقى بلا قيمة، والقيمة تنقل
+     * بالسحب/الرفع كما هي (SerializedName مطابق للسلك).
+     */
+    @SerializedName("recorder_name")
+    @ColumnInfo(name = "recorder_name")
+    val recorderName: String? = null,
+
     @SerializedName("local_uuid")
     @ColumnInfo(name = "local_uuid")
     override val localUuid: String = "",
@@ -130,6 +140,9 @@ data class SalaryWithdrawalEntity(
     @ColumnInfo(name = "sync_timestamp")
     override val syncTimestamp: Long = 0,
 
+    @SerializedName("sync_origin")
+    @ColumnInfo(name = "sync_origin")
+    val syncOrigin: String? = null,
     @SerializedName("idempotency_key")
     @ColumnInfo(name = "idempotency_key")
     override val idempotencyKey: String? = null

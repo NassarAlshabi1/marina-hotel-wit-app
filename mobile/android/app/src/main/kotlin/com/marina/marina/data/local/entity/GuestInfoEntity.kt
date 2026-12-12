@@ -22,6 +22,13 @@ data class GuestInfoEntity(
     @SerializedName("notes") val notes: String? = null,
     @SerializedName("guest_phone") @ColumnInfo(name = "guest_phone") val guestPhone: String? = null,
 
+    /**
+     * ✅ (2026-12-12) مواءمة D1 الحي: تاريخ دخول الضيف المستخدم في تقرير
+     * المعلومات PDF (هجرة D1 0017) — كان يُسقَط صامتاً عند السحب.
+     * Nullable بالتصميم: الصفوف القديمة تبقى بلا تاريخ.
+     */
+    @SerializedName("entry_date") @ColumnInfo(name = "entry_date") val entryDate: String? = null,
+
     @SerializedName("local_uuid") @ColumnInfo(name = "local_uuid") override val localUuid: String = "",
     @SerializedName("server_id") @ColumnInfo(name = "server_id") override val serverId: Int? = null,
     @SerializedName("created_at") @ColumnInfo(name = "created_at") override val createdAt: Long = 0,
@@ -38,5 +45,6 @@ data class GuestInfoEntity(
     @SerializedName("vector_clock") @ColumnInfo(name = "vector_clock") override val vectorClock: String = "{}",
     @SerializedName("device_id") @ColumnInfo(name = "device_id") override val deviceId: String = "",
     @SerializedName("sync_timestamp") @ColumnInfo(name = "sync_timestamp") override val syncTimestamp: Long = 0,
+    @SerializedName("sync_origin") @ColumnInfo(name = "sync_origin") val syncOrigin: String? = null,
     @SerializedName("idempotency_key") @ColumnInfo(name = "idempotency_key") override val idempotencyKey: String? = null
 ) : BaseSyncEntity(id = id, localUuid = localUuid, serverId = serverId, createdAt = createdAt, updatedAt = updatedAt, deletedAt = deletedAt, lastModified = lastModified, createdAtIso = createdAtIso, updatedAtIso = updatedAtIso, deletedAtIso = deletedAtIso, createdAtEpoch = createdAtEpoch, lastModifiedEpoch = lastModifiedEpoch, version = version, origin = origin, vectorClock = vectorClock, deviceId = deviceId, syncTimestamp = syncTimestamp, idempotencyKey = idempotencyKey)

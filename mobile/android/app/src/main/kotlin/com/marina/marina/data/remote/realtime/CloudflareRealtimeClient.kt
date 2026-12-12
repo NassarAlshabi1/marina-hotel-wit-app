@@ -169,7 +169,9 @@ class CloudflareRealtimeClient @Inject constructor(
     /**
      * إشارة تغيير بعيد (WS change أو FCM) — تزيد الشارة وتجدول سحباً
      * مُدمجاً. تُستخدم من خدمة FCM أيضاً حين لا يكون المقبس مفتوحاً.
+     * source محفوظ توافقيّاً في توقيع الـAPI (تشخيص المصدر عند المستدعي).
      */
+    @Suppress("UNUSED_PARAMETER")
     fun noteRemoteChange(source: String) {
         if (!isEnabled()) return
         _realtimeState.update { it.copy(pendingRemoteChanges = it.pendingRemoteChanges + 1) }

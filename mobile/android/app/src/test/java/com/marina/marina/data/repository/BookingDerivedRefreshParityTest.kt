@@ -115,6 +115,14 @@ class BookingDerivedRefreshParityTest {
     private fun todayIso(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
+    /** أمس بصيغة yyyy-MM-dd — لجعل الخروج الفعلي في الماضي بشكل حتمي. */
+    private fun yesterdayIso(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 24 * 3600 * 1000L))
+
+    /** قبل أمس بصيغة yyyy-MM-dd. */
+    private fun dayBeforeYesterdayIso(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 2 * 24 * 3600 * 1000L))
+
     /** اسمح للمحرك بأن ينهي دورته غير المتزامنة داخل runBlocking (Dispatchers.Unconfined). */
     private suspend fun pullOnce(prefs: SyncPreferences, api: CloudflareWorkerApi): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -147,9 +155,13 @@ class BookingDerivedRefreshParityTest {
             roomNumber = "DR-1", type = "single", price = 100.0,
             status = "شاغرة", cleaningStatus = "clean", localUuid = "room-dr-1"
         ))
+        // إقامة منتهية في الماضي بشكل حتمي (actual_checkout قبل اليوم): بذور
+        // قديمة بلا actual_checkout صارت مع دوران التاريخ إقامة نشطة تتوسع
+        // بالصيغة إلى اليوم فأفقدت الاختبار مسار دفتر الليالي المجمد.
         return db.bookingsDao().insert(BookingEntity(
             roomNumber = "DR-1", guestName = "ضيف المشتقات", guestPhone = "700",
-            guestNationality = "يمني", checkinDate = todayIso(), status = "محجوزة",
+            guestNationality = "يمني", checkinDate = dayBeforeYesterdayIso(),
+            actualCheckout = "${yesterdayIso()}T23:00:00", status = "محجوزة",
             expectedNights = 1, localUuid = bookingUuid
         ))
     }

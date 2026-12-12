@@ -392,6 +392,11 @@ private fun rememberThemeSetting(): Boolean {
 }
 
 @Composable
+// التلوين الصريح لشريطي النظام مقصود (سلوك Dart المرجعي)؛ واجهات API 35
+// تُبقيهما فعّالَين مع targetSdk 35، والبديل الحديث (edge-to-edge +
+// WindowInsets) يغيّر سلوك الواجهة ويُعالج في مهمة مستقلة — نكتم تحذير
+// الإهمال بوعي هنا فقط.
+@Suppress("DEPRECATION")
 fun MarinaTheme(
     darkTheme: Boolean = rememberThemeSetting(),
     content: @Composable () -> Unit

@@ -28,6 +28,14 @@ data class BookingPriceAdjustmentEntity(
     @SerializedName("adjustment_mode") @ColumnInfo(name = "adjustment_mode") val adjustmentMode: String? = null,
     @SerializedName("applied_at") @ColumnInfo(name = "applied_at") val appliedAt: Long? = null,
 
+    /**
+     * ✅ (2026-12-12) مواءمة D1 الحي (تدقيق 2026-12-10): عمودان توافقيان
+     * موجودان في D1 الحي — تاريخ التطبيق النصي ومفتاح اليوم الفندقي —
+     * كانا يُسقَطان صامتاً عند السحب. Nullable عمودان توافقيان.
+     */
+    @SerializedName("applied_date") @ColumnInfo(name = "applied_date") val appliedDate: String? = null,
+    @SerializedName("hotel_day_key") @ColumnInfo(name = "hotel_day_key") val hotelDayKey: String? = null,
+
     @SerializedName("local_uuid") @ColumnInfo(name = "local_uuid") override val localUuid: String = "",
     @SerializedName("server_id") @ColumnInfo(name = "server_id") override val serverId: Int? = null,
     @SerializedName("created_at") @ColumnInfo(name = "created_at") override val createdAt: Long = 0,
@@ -44,5 +52,6 @@ data class BookingPriceAdjustmentEntity(
     @SerializedName("vector_clock") @ColumnInfo(name = "vector_clock") override val vectorClock: String = "{}",
     @SerializedName("device_id") @ColumnInfo(name = "device_id") override val deviceId: String = "",
     @SerializedName("sync_timestamp") @ColumnInfo(name = "sync_timestamp") override val syncTimestamp: Long = 0,
+    @SerializedName("sync_origin") @ColumnInfo(name = "sync_origin") val syncOrigin: String? = null,
     @SerializedName("idempotency_key") @ColumnInfo(name = "idempotency_key") override val idempotencyKey: String? = null
 ) : BaseSyncEntity(id = id, localUuid = localUuid, serverId = serverId, createdAt = createdAt, updatedAt = updatedAt, deletedAt = deletedAt, lastModified = lastModified, createdAtIso = createdAtIso, updatedAtIso = updatedAtIso, deletedAtIso = deletedAtIso, createdAtEpoch = createdAtEpoch, lastModifiedEpoch = lastModifiedEpoch, version = version, origin = origin, vectorClock = vectorClock, deviceId = deviceId, syncTimestamp = syncTimestamp, idempotencyKey = idempotencyKey)

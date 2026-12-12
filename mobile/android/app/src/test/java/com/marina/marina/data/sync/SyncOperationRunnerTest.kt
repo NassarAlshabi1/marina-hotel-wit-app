@@ -31,7 +31,7 @@ class SyncOperationRunnerTest {
         }
         val finish = CompletableDeferred<Unit>()
         try {
-            val screen = launch { runner.runIfIdle(onBusy = { -1 }) { finish.await(); 1 } }
+            val screen = launch { runner.runIfIdle(onBusy = { -1 }) { finish.await(); 1 }.let { /* الناتج مقصود إهماله: الشاشة تُلغى عبر screen.cancel() والمهمة مملوكة للتطبيق */ } }
             runCurrent()
             assertEquals(1, leases)
             screen.cancel()
@@ -125,7 +125,7 @@ class SyncOperationRunnerTest {
                     finish.await()
                     completed = true
                     7
-                }
+                }.let { /* الناتج مقصود إهماله — المهمة مملوكة للتطبيق ولا تُلغى مع الشاشة */ }
             }
             runCurrent()
             screen.cancel()
@@ -264,7 +264,7 @@ class SyncOperationRunnerTest {
             screen.launch {
                 runner.launch {
                     connectionReady.await()
-                    runner.runIfIdle(onBusy = { false }) { synced = true; true }
+                    runner.runIfIdle(onBusy = { false }) { synced = true; true }.let { /* الناتج مقصود إهماله */ }
                 }
             }
             runCurrent()

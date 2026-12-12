@@ -195,7 +195,10 @@ class EnhancedBookingCalculationServiceTest {
     @Test
     fun storedNightLedgerWinsOverRoomRate() = runBlocking {
         seedRoom(100.0)
-        val bookingId = seedBooking()
+        // إقامة مكتملة فعلاً (actual_checkout في الماضي) كي يسلك الاختبار
+        // مسار الليالي المخزنة المجمدة بغضّ النظر عن تاريخ التشغيل — البذور
+        // الثابتة القديمة صارت نشطة مع دوران التاريخ فتوسعت بالصيغة لليوم.
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
         seedStoredNight(bookingId)
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
         assertEquals(1, result.breakdown.size)
@@ -208,7 +211,9 @@ class EnhancedBookingCalculationServiceTest {
     @Test
     fun financialSummaryExcludesVoidedAndPendingPayments() = runBlocking {
         seedRoom(100.0)
-        val bookingId = seedBooking()
+        // إقامة مكتملة (actual_checkout في الماضي) — بذور ثابتة متعفنة زمنياً
+        // كانت تتوسع بالصيغة إلى اليوم الحالي فتكسر الأرقام المتوقعة.
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
         seedStoredNight(bookingId)
         db.paymentsDao().insert(
             PaymentEntity(
@@ -241,7 +246,7 @@ class EnhancedBookingCalculationServiceTest {
     @Test
     fun overpaymentKeepsNegativeBalanceAndFullyPaid() = runBlocking {
         seedRoom(100.0)
-        val bookingId = seedBooking()
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
         seedStoredNight(bookingId)
         db.paymentsDao().insert(
             PaymentEntity(
@@ -261,7 +266,7 @@ class EnhancedBookingCalculationServiceTest {
     @Test
     fun recalculateAfterSyncWritesStoredCache() = runBlocking {
         seedRoom(100.0)
-        val bookingId = seedBooking()
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
         seedStoredNight(bookingId)
         db.paymentsDao().insert(
             PaymentEntity(

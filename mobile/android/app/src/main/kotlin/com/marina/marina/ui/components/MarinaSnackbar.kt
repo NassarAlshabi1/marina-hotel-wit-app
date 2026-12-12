@@ -80,7 +80,7 @@ fun MarinaSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifi
                 containsControls = visuals.withDismissAction || visuals.actionLabel != null
             ) ?: visuals.timeoutMillis
             delay(timeout)
-            current?.dismiss()
+            current.dismiss()
         }
     }
     SnackbarHost(hostState, modifier) { data ->

@@ -219,13 +219,15 @@ class CloudflareD1BackupService @Inject constructor(
     suspend fun probe(): D1ProbeBackupResult = withContext(Dispatchers.IO) {
         val conn = settings.load()
         val token = conn.apiToken
-        var tokenValid = false
+        // بلا مهيّئات زائدة: كل المسارات تعيّن قبل القراءة (المسارات المبكرة
+        // تُرجع بقيم حرفية في مُنشئ النتيجة ولا تقرأ المتغيرين).
+        var tokenValid: Boolean
         var accountReachable = false
         var databaseReachable = false
         var databaseName: String? = null
         var dmlAllowed = false
         var ddlAllowed = false
-        var dmlError: String? = null
+        var dmlError: String?
         var fatalError: String? = null
 
         if (token.isBlank()) {
@@ -431,7 +433,10 @@ class CloudflareD1BackupService @Inject constructor(
     /**
      * رفع الجداول المحددة إلى D1 (مخطط + بيانات) بأسلوب INSERT OR
      * REPLACE — نظير uploadData في Dart بنفس المراحل والقيود.
+     * المعاملات محفوظة توافقيّاً لتوقيع الـAPI (المستدعون يمرّرونها
+     * بالأسماء) رغم أن المسار موقوف عمداً بالخطأ أدناه.
      */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun uploadData(
         tables: List<D1SourceTable>,
         deviceLabel: String?,

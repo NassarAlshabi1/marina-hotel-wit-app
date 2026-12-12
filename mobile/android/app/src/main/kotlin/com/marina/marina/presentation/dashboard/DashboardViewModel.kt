@@ -145,8 +145,9 @@ class DashboardViewModel @Inject constructor(
     val roomsError: StateFlow<String?> = combine(
         roomsRepository.getAll(),
         bookingsFlow
-    ) { _, _ -> null as String? }
-        .catch { emit(it.message) }
+    ) { _, _ -> null }
+        // معامل النوع الصريح يثبّت R=String? لسلسلة combine — بلا صب زائف.
+        .catch<String?> { emit(it.message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The current user's receipts within the login session. */

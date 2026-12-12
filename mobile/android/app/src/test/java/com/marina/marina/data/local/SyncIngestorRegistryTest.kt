@@ -1417,10 +1417,19 @@ class SyncIngestorRegistryTest {
     private suspend fun editTestBooking(room: String = "EDIT-101"): Long {
         db.roomsDao().insert(RoomEntity(roomNumber = room, type = "single", price = 1000.0,
             status = "شاغرة", localUuid = "room-$room"))
+        // تواريخ نسبية للوقت الحالي: البذرة القديمة (2026-10-02/03) صارت مع
+        // دوران التاريخ إقامة منتهية فيمسك مسار الليالي المخزنة ولا يُعيد
+        // تسعير الخصومات. الحجز نشط مع خروج فعلي مستقبلي قريب — ليلة واحدة
+        // بسعر 1000 تبقى ثابتة في كل مسارات الاختبار.
+        val checkin = HotelTimeEngine.hotelDayStart(System.currentTimeMillis())
+        // خروج قبل حدّ 14:01 بيوم كامل ودقيقة — عقد nightsWithCutoff:
+        // ليلة واحدة بالضبط (checkout عند 14:01+ يضيف ليلة).
+        val checkout = checkin + 24 * 3600 * 1000L - 60_000L
         return editTestBookingsRepository().insert(com.marina.marina.domain.model.Booking(
             roomNumber = room, guestName = "نفس النزيل", guestPhone = "", guestNationality = "يمني",
-            checkinDate = "2026-10-02T14:01:00", actualCheckout = "2026-10-03T14:00:00",
-            status = "مكتمل", calculatedNights = 1, expectedNights = 1
+            checkinDate = HotelTimeEngine.formatIso(checkin),
+            actualCheckout = HotelTimeEngine.formatIso(checkout),
+            status = "نشط", calculatedNights = 1, expectedNights = 1
         ))
     }
 
@@ -1629,7 +1638,15 @@ class SyncIngestorRegistryTest {
         val bookings = editTestBookingsRepository()
         val original = bookings.getById(id)!!
         assertEquals(1000.0, original.totalDueCached, 0.0)
-        bookings.update(original.copy(actualCheckout = "2026-10-04T14:00:00", expectedNights = 2))
+        bookings.update(original.copy(
+            // خروج فعلي بعد يومين من الدخول (نسبِي للوقت الحالي) — إقامة
+            // نشطة تُعاد تسعيرها فوراً: ليلتان × 1000.
+            actualCheckout = HotelTimeEngine.formatIso(
+                // ليلتان: يومان من بدء اليوم الفندقي ناقص دقيقة (عقد 14:01).
+                HotelTimeEngine.hotelDayStart(System.currentTimeMillis()) + 2 * 24 * 3600 * 1000L - 60_000L
+            ),
+            expectedNights = 2
+        ))
         val updated = bookings.getById(id)!!
         assertEquals(1, bookings.getAll().first().size)
         assertEquals(original.localUuid, updated.localUuid)

@@ -134,7 +134,9 @@ class SyncOperationRunner internal constructor(
                 onFinished(cause)
             } finally {
                 try {
-                    lease?.close()
+                    // lease غير قابل للنل هنا: التعيين تم قبل إنشاء المهمة،
+                    // وinvokeOnCompletion لا يُسجّل إلا بعد نجاح الكتلة try أعلاه.
+                    lease.close()
                 } finally {
                     mutex.unlock(owner)
                 }

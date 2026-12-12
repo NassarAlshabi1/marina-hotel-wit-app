@@ -12,6 +12,14 @@ data class AuditLogEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,
 
     @SerializedName("operation_type") @ColumnInfo(name = "operation_type") val operationType: String,
+
+    /**
+     * ✅ (2026-12-12) مواءمة D1 الحي: العمود التوافقي `action` — يُعبَّأ
+     * من operation_type في هجرة D1 0018 وعملاء الإبلاغ يستخدمونه.
+     * الـmigration المحلية 79→80 تعبّئه من operation_type للصفوف القديمة
+     * مطابقةً لسلوك D1 الحي.
+     */
+    @SerializedName("action") @ColumnInfo(name = "action") val action: String? = null,
     @SerializedName("entity_type") @ColumnInfo(name = "entity_type") val entityType: String,
     @SerializedName("entity_uuid") @ColumnInfo(name = "entity_uuid") val entityUuid: String,
     @SerializedName("entity_id") @ColumnInfo(name = "entity_id") val entityId: Long? = null,
@@ -42,5 +50,6 @@ data class AuditLogEntity(
     @SerializedName("vector_clock") @ColumnInfo(name = "vector_clock") override val vectorClock: String = "{}",
     @SerializedName("device_id") @ColumnInfo(name = "device_id") override val deviceId: String = "",
     @SerializedName("sync_timestamp") @ColumnInfo(name = "sync_timestamp") override val syncTimestamp: Long = 0,
+    @SerializedName("sync_origin") @ColumnInfo(name = "sync_origin") val syncOrigin: String? = null,
     @SerializedName("idempotency_key") @ColumnInfo(name = "idempotency_key") override val idempotencyKey: String? = null
 ) : BaseSyncEntity(id = id, localUuid = localUuid, serverId = serverId, createdAt = createdAt, updatedAt = updatedAt, deletedAt = deletedAt, lastModified = lastModified, createdAtIso = createdAtIso, updatedAtIso = updatedAtIso, deletedAtIso = deletedAtIso, createdAtEpoch = createdAtEpoch, lastModifiedEpoch = lastModifiedEpoch, version = version, origin = origin, vectorClock = vectorClock, deviceId = deviceId, syncTimestamp = syncTimestamp, idempotencyKey = idempotencyKey)
