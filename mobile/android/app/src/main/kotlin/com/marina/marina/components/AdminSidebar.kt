@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bed
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Gavel
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Person
@@ -56,6 +55,11 @@ import com.marina.marina.ui.theme.ReferenceLayout
 /**
  * The sidebar's navigation entries — one per top-level screen, in the
  * Flutter/PHP order. Exposed for unit tests (uniqueness/completeness).
+ *
+ * الموظفون ليسوا هنا (توجيه المالك 2026-12-13): شاشة الموظفين تُفتح من
+ * الإعدادات — بطاقة «إدارة الموظفين» في قسم إدارة البيانات — مطابق
+ * لمرجع Dart (settings_screen.dart → SettingsEmployeesScreen)؛ القائمة
+ * الجانبية لا تحتويها هناك أصلاً.
  */
 val SidebarDestinations = listOf(
     SidebarDestination("لوحة التحكم", Screen.Dashboard.route, Icons.Filled.Dashboard),
@@ -63,7 +67,6 @@ val SidebarDestinations = listOf(
     SidebarDestination("إدارة الحجوزات", Screen.Bookings.route, Icons.AutoMirrored.Filled.Assignment),
     SidebarDestination("إدارة المدفوعات", Screen.Payments.route, Icons.Filled.AttachMoney),
     SidebarDestination("الديون", Screen.Debts.route, Icons.Filled.AccountBalance),
-    SidebarDestination("الموظفون", Screen.Employees.route, Icons.Filled.Groups),
     SidebarDestination("إدارة المصروفات", Screen.Expenses.route, Icons.AutoMirrored.Filled.ReceiptLong),
     SidebarDestination("المخزون", Screen.Inventory.route, Icons.Filled.Inventory2),
     SidebarDestination("الصندوق والمالية", Screen.Finance.route, Icons.Filled.AccountBalanceWallet),

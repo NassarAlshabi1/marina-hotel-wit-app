@@ -17,7 +17,7 @@ class SidebarDestinationsTest {
     fun `every sidebar route is a real Screen route`() {
         val knownRoutes = setOf(
             Screen.Dashboard.route, Screen.Rooms.route, Screen.Bookings.route,
-            Screen.Payments.route, Screen.Debts.route, Screen.Employees.route,
+            Screen.Payments.route, Screen.Debts.route,
             Screen.Expenses.route, Screen.Inventory.route, Screen.Finance.route,
             Screen.Reports.route, Screen.Notes.route, Screen.Blacklist.route,
             Screen.Information.route, Screen.AIChat.route, Screen.Settings.route
@@ -50,18 +50,28 @@ class SidebarDestinationsTest {
     }
 
     @Test
-    fun `all fifteen top-level modules are reachable from the sidebar`() {
-        assertEquals(15, SidebarDestinations.size)
+    fun `all fourteen top-level modules are reachable from the sidebar`() {
+        assertEquals(14, SidebarDestinations.size)
         val routes = SidebarDestinations.map { it.route }.toSet()
         // The complete set of top-level modules (detail/argument routes
         // excluded — they are only reachable from within a module).
+        // الموظفون ليسوا في الشريط الجانبي — تُفتح شاشتهم من الإعدادات
+        // (بطاقة «إدارة الموظفين» في قسم إدارة البيانات، نظير Dart).
         listOf(
             Screen.Dashboard, Screen.Rooms, Screen.Bookings, Screen.Payments,
-            Screen.Debts, Screen.Employees, Screen.Expenses, Screen.Inventory,
+            Screen.Debts, Screen.Expenses, Screen.Inventory,
             Screen.Finance, Screen.Reports, Screen.Notes, Screen.Blacklist,
             Screen.Information, Screen.AIChat, Screen.Settings
         ).forEach { screen ->
             assertTrue("sidebar is missing ${screen.route}", screen.route in routes)
         }
+    }
+
+    @Test
+    fun `employees screen lives in settings, not the sidebar`() {
+        // مسار الموظفين يبقى مسجلاً وقابلاً للوصول (الإعدادات → إدارة الموظفين)
+        // لكنه لا يعود وجهة في القائمة الجانبية.
+        assertEquals("employees", Screen.Employees.route)
+        assertTrue(Screen.Employees.route !in SidebarDestinations.map { it.route })
     }
 }

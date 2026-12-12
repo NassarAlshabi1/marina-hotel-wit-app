@@ -3,27 +3,29 @@ package com.marina.marina.presentation.finance
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Booking
-import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
-import com.marina.marina.domain.repository.RoomsRepository
-import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
 
+/**
+ * مجموعة مدفوعات اليوم الفندقي — نظير تجميع `_buildTodayPayments` في Dart:
+ * `roomNumber` فارغ يعني «مدفوعات عامة» (`__other__` في Dart) وتُعرض آخراً.
+ */
 data class RoomPaymentGroup(
-    val roomNumber: String,
+    val roomNumber: String?,
     val payments: List<Payment>,
     val total: Double
 )
@@ -34,11 +36,9 @@ data class FinanceUiState(
     val isAfterCutoff: Boolean = false,
     val todayIncome: Double = 0.0,
     val todayExpenses: Double = 0.0,
-    val todayPaymentsCount: Int = 0,
-    val roomGroups: List<RoomPaymentGroup> = emptyList(),
-    val generalPayments: List<Payment> = emptyList(),
+    val paymentGroups: List<RoomPaymentGroup> = emptyList(),
+    val paymentsCount: Int = 0,
     val activeBookings: List<Booking> = emptyList(),
-    val roomRemaining: Map<String, Double> = emptyMap(),
     val error: String? = null,
     val message: String? = null
 ) {
@@ -46,49 +46,73 @@ data class FinanceUiState(
     val isDeficit: Boolean get() = balance < 0
 }
 
+/**
+ * شاشة الصندوق والمالية — نفس عقود `finance_screen.dart` (فرع
+ * refactor/performance-fixes-v2):
+ *  • الايراد = مدفوعات اليوم الفندقي غير الملغاة وغير المعلّقة (`is_voided = 0
+ *    AND is_pending_balance = 0` مع حلّ مفتاح اليوم من المفتاح المخزن أو من
+ *    تاريخ الدفعة — نظير `watchTotalByHotelDayKey` الدارتي).
+ *  • المصروفات = غير المحذوفة بمفتاح اليوم أو بتاريخ يبدأ بمفتاح اليوم.
+ *  • تفاصيل المدفوعات مجمّعة حسب الغرفة (الغرف تصاعدياً ثم المدفوعات العامة).
+ *  • بلا دفعات سريعة من الصندوق: المرجع الدارتي لا يوفّر مساراً للدفع
+ *    المستقل خارج الحجز (أُزيل زر الدفع السريع بتوجيه المالك 2026-12-13).
+ */
 @HiltViewModel
 class FinanceViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val expensesRepository: ExpensesRepository,
-    private val bookingsRepository: BookingsRepository,
-    private val roomsRepository: RoomsRepository
+    private val bookingsRepository: BookingsRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FinanceUiState(isLoading = true))
     val state: StateFlow<FinanceUiState> = _state.asStateFlow()
 
+    /** يُصدر مفتاح اليوم الفندقي الآن ثم عند كل انقلاب 14:01 (نظير hotelDayTickerProvider). */
+    private val hotelDayKeyFlow = flow {
+        var last = HotelTimeEngine.currentHotelDayKey()
+        emit(last)
+        while (true) {
+            delay(HOTEL_DAY_TICK_MS)
+            val current = HotelTimeEngine.currentHotelDayKey()
+            if (current != last) {
+                last = current
+                emit(current)
+            }
+        }
+    }
+
     init {
         combine(
+            hotelDayKeyFlow,
             paymentsRepository.getAll(),
             expensesRepository.getAll(),
-            bookingsRepository.getAll(),
-            roomsRepository.getAll()
-        ) { payments, expenses, bookings, rooms ->
-            val todayKey = HotelTimeEngine.currentHotelDayKey()
-
-            val todayPayments = payments.filter { it.hotelDayKey == todayKey }
-            val todayExpensesList = expenses.filter { it.hotelDayKey == todayKey }
-
-            val priceByRoom = rooms.associate { it.roomNumber to it.price }
-            val active = bookings.filter { StatusUtils.isBookingActive(it.status) }
-
-            // Payments grouped by room (Flutter parity: "today's payments grouped by room").
-            val grouped = todayPayments.filter { !it.roomNumber.isNullOrBlank() }
-                .groupBy { it.roomNumber!! }
-                .map { (room, list) -> RoomPaymentGroup(room, list, list.sumOf { it.amount }) }
-                .sortedByDescending { it.total }
-
-            val general = todayPayments.filter { it.roomNumber.isNullOrBlank() }
-
-            // Remaining per active booking (denormalized cache first, recomputed fallback).
-            val remaining = active.associate { booking ->
-                val cached = booking.remainingBalanceCached
-                val price = priceByRoom[booking.roomNumber] ?: 0.0
-                val nights = if (booking.calculatedNights > 0) booking.calculatedNights else booking.expectedNights
-                val paidForBooking = payments.filter { it.bookingLocalId == booking.id }.sumOf { it.amount }
-                val due = if (cached > 0) booking.totalDueCached else nights * price - booking.discount
-                booking.roomNumber to (due - paidForBooking).coerceAtLeast(0.0)
+            bookingsRepository.getAll()
+        ) { todayKey, payments, expenses, bookings ->
+            // مدفوعات اليوم: يستبعد المعلّقة؛ الملغاة والمحذوفة يستبعدها
+            // الـ DAO أصلاً (نفس فلاتر Dart: is_voided/is_pending_balance).
+            val todayPayments = payments.filter {
+                !it.isPendingBalance &&
+                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate) == todayKey
             }
+            val todayExpensesList = expenses.filter {
+                it.hotelDayKey == todayKey ||
+                    (it.hotelDayKey.isNullOrBlank() && it.date.startsWith(todayKey))
+            }
+
+            // ترتيب الدارتي: الغرف تصاعدياً، ثم «مدفوعات عامة» آخراً؛
+            // وداخل المجموعة الدفعات بتسلسل تسجيلها الزمني.
+            val byDate = compareBy<Payment>(
+                { HotelTimeEngine.parseDate(it.paymentDate) ?: Long.MAX_VALUE },
+                { it.id }
+            )
+            val roomGroups = todayPayments
+                .filter { !it.roomNumber.isNullOrBlank() }
+                .groupBy { it.roomNumber!!.trim() }
+                .map { (room, list) -> RoomPaymentGroup(room, list.sortedWith(byDate), list.sumOf { it.amount }) }
+                .sortedBy { it.roomNumber.orEmpty() }
+            val general = todayPayments.filter { it.roomNumber.isNullOrBlank() }
+            val groups = if (general.isEmpty()) roomGroups else roomGroups +
+                RoomPaymentGroup(null, general.sortedWith(byDate), general.sumOf { it.amount })
 
             FinanceUiState(
                 isLoading = false,
@@ -96,11 +120,11 @@ class FinanceViewModel @Inject constructor(
                 isAfterCutoff = HotelTimeEngine.isAfterCutoff(System.currentTimeMillis()),
                 todayIncome = todayPayments.sumOf { it.amount },
                 todayExpenses = todayExpensesList.sumOf { it.amount },
-                todayPaymentsCount = todayPayments.size,
-                roomGroups = grouped,
-                generalPayments = general,
-                activeBookings = active.sortedBy { it.roomNumber },
-                roomRemaining = remaining,
+                paymentGroups = groups,
+                paymentsCount = todayPayments.size,
+                activeBookings = bookings
+                    .filter { StatusUtils.isBookingActive(it.status) }
+                    .sortedBy { it.roomNumber },
                 error = null
             )
         }.onEach { newState ->
@@ -112,29 +136,8 @@ class FinanceViewModel @Inject constructor(
         _state.value = _state.value.copy(message = null)
     }
 
-    /** Quick standalone payment recorded at the cash desk (Dart l.853-1077). */
-    fun addQuickPayment(amount: Double, method: String, notes: String?, reference: String? = null) {
-        if (amount <= 0) {
-            _state.value = _state.value.copy(message = "يرجى إدخال مبلغ صحيح")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                paymentsRepository.insert(
-                    Payment(
-                        amount = amount,
-                        paymentMethod = method,
-                        revenueType = "other",
-                        notes = notes,
-                        referenceNumber = reference?.takeIf { it.isNotBlank() }
-                    )
-                )
-                _state.value = _state.value.copy(
-                    message = "تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح"
-                )
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل تسجيل الدفعة: ${e.message}")
-            }
-        }
+    private companion object {
+        /** نفس إيقاع DashboardViewModel — إعادة بناء عند عبور بداية اليوم الفندقي. */
+        const val HOTEL_DAY_TICK_MS = 30_000L
     }
 }
