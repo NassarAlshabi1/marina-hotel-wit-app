@@ -32,7 +32,13 @@ data class GuestDetailRow(
     val paidNights: Int,
     val autoCheckoutMillis: Long?,
     val isAutoExtended: Boolean,
-    val paidPercent: Double
+    val paidPercent: Double,
+    /** نظير `isAutoOverdue && autoOverdueDays` في Dart (l.1044-1049). */
+    val autoOverdueDays: Int = 0,
+    /** نظير `nightsUntilPlanned`: ليالٍ متبقية حتى المغادرة المخططة. */
+    val nightsUntilPlanned: Int = 0,
+    /** تكلفة التمديد = الأيام الإضافية × سعر الليلة (نظير l.1171-1196). */
+    val overdueCost: Double = 0.0
 )
 
 data class GuestDetailUiState(
@@ -52,7 +58,8 @@ data class GuestDetailUiState(
 class GuestDetailReportViewModel @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val paymentsRepository: PaymentsRepository,
-    private val roomsRepository: RoomsRepository
+    private val roomsRepository: RoomsRepository,
+    private val enhancedCalculation: com.marina.marina.data.repository.EnhancedBookingCalculationService
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuestDetailUiState())
@@ -71,23 +78,51 @@ class GuestDetailReportViewModel @Inject constructor(
         val current = _state.value
         val rows = bookings.filter { !current.showOnlyActive || StatusUtils.isBookingActive(it.status) }
             .map { booking ->
-                val bookingPayments = payments.filter { it.bookingLocalId == booking.id }
+                val bookingPayments = payments.filter {
+                    (it.bookingLocalId == booking.id) ||
+                        (it.bookingUuidCache?.trim()?.takeIf { u -> u.isNotEmpty() }
+                            ?.let { u -> u.equals(booking.localUuid, true) ||
+                                u.replace("-", "").equals(booking.localUuid.replace("-", ""), true) }
+                            == true)
+                }
                 val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
                 val summary = BookingFinancials.calculate(booking, roomRate, bookingPayments)
                 val balance = BookingFinancials.stayBalance(booking, roomRate, summary.paidAmount)
-                val consumedCost = if (summary.nightsCount > 0 && roomRate > 0) {
-                    summary.nightsCount * roomRate
-                } else summary.totalAmount
+                // نظير Dart: consumedCost من دفتر الليالي الفعلي بالتعديلات
+                // (`coverage.consumedCost`) — بسعر الغرفة كأساس، والتعديلات
+                // النشطة تدخل عبر محرك التفكيك الليلي.
+                val consumedCost = try {
+                    enhancedCalculation.buildNightlyBreakdown(booking).sumOf { it.finalRate }
+                } catch (_: Exception) {
+                    if (summary.nightsCount > 0 && roomRate > 0) {
+                        summary.nightsCount * roomRate
+                    } else summary.totalAmount
+                }
+                // نظير `_buildDaysSection` (Dart l.1044-1053): إما ليالٍ
+                // إضافية (تجاوز المغادرة المخططة مع دفعات) أو ليالٍ متبقية.
+                val now = System.currentTimeMillis()
+                val planned = balance.autoCheckoutMillis
+                val isAutoOverdue = planned != null && now > planned && summary.paidAmount > 0
+                val autoOverdueDays = if (isAutoOverdue && planned != null) {
+                    HotelTimeEngine.nightsWithCutoff(planned, now)
+                } else 0
+                val nightsUntilPlanned = if (!isAutoOverdue && planned != null && planned > now) {
+                    HotelTimeEngine.nightsWithCutoff(now, planned)
+                } else 0
+                val effectiveNightly = if (roomRate > 0) roomRate else if (booking.calculatedNights > 0) {
+                    booking.totalDueCached / booking.calculatedNights
+                } else 0.0
                 GuestDetailRow(
                     booking = booking,
-                    nightlyRate = if (roomRate > 0) roomRate else if (booking.calculatedNights > 0) {
-                        booking.totalDueCached / booking.calculatedNights
-                    } else 0.0,
+                    nightlyRate = effectiveNightly,
                     actualDays = summary.nightsCount,
                     paidNights = balance.totalPaidNights,
                     autoCheckoutMillis = balance.autoCheckoutMillis,
                     isAutoExtended = balance.isAutoExtended,
-                    paidPercent = if (consumedCost > 0) (booking.totalPaidCached / consumedCost * 100) else 100.0
+                    paidPercent = if (consumedCost > 0) (booking.totalPaidCached / consumedCost * 100) else 100.0,
+                    autoOverdueDays = autoOverdueDays,
+                    nightsUntilPlanned = nightsUntilPlanned,
+                    overdueCost = autoOverdueDays * effectiveNightly
                 )
             }
         _state.value = current.copy(isLoading = false, rows = rows)

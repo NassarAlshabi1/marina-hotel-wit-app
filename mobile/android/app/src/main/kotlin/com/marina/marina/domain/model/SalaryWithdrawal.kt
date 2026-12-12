@@ -14,6 +14,8 @@ data class SalaryWithdrawal(
     val employeeUuid: String? = null,
     val employeeName: String = "",
     val expenseUuid: String? = null,
+    /** العمود الرقمي expense_id — رابط المرآة المستوى 1 في SalaryMirrorMatcher. */
+    val expenseId: Long? = null,
     val amount: Double = 0.0,
     val withdrawDate: Long = 0,
     val hotelDayKey: String? = null,
@@ -25,5 +27,11 @@ data class SalaryWithdrawal(
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
     val deletedAt: Long? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    /** منفّذ السحب إن وُجد (نظير `recorder_name` على السلك) — سطر الإسناد. */
+    val recorderName: String? = null,
+    /** جهاز الكاتب (BaseSyncEntity على السلك) — سطر الإسناد. */
+    val deviceId: String = "",
+    /** الساعة المتجهية الخام — تُستمد منها بطاقة تعريف الجهاز عند غياب الاسم. */
+    val vectorClock: String = "{}"
 ) : Parcelable

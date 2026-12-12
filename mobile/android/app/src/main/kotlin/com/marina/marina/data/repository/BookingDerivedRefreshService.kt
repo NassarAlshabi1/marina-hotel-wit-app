@@ -53,7 +53,8 @@ class BookingDerivedRefreshService @Inject constructor(
     private val roomsDao: RoomsDao,
     private val paymentsDao: PaymentsDao,
     private val nightsDao: BookingNightsDao,
-    private val enhancedCalculation: EnhancedBookingCalculationService
+    private val enhancedCalculation: EnhancedBookingCalculationService,
+    private val outboxRepository: OutboxRepository
 ) {
 
     /**
@@ -126,16 +127,29 @@ class BookingDerivedRefreshService @Inject constructor(
      * (Dart l.18). يُستدعى بعد تغييرات محلية على الدفعات (نظير
      * `PaymentsRepositoryImpl` الحالي).
      *
+     * توافق Dart (`preserveCompletedStay`): الإقامة المكتملة المجمّدة تبقى
+     * على مسارها المجمّد حتى في مسار التعديل المحلي — أسعارها التاريخية لا
+     * تُعاد تسعيرها بسعر الغرفة الحالي، والفرق أن مسار المستخدم يرفع
+     * الـoutbox.
+     *
      * @return true إذا أُعيد البناء فعلاً (الحجز موجود وغير محذوف ناعمياً).
      */
-    suspend fun refreshForBookingId(id: Long): Boolean {
+    suspend fun refreshForBookingId(id: Long, forceRebuild: Boolean = false): Boolean {
         val booking = bookingsDao.getById(id)?.toDomain() ?: return false
         val moment = System.currentTimeMillis()
-        // مسار التعديل المحلي الصريح يعيد الحساب كاملاً (عقد Dart في تدفق
-        // تعديل الحجز: تغيير التواريخ/الغرفة تسعيرٌ جديد) — منطق الليالي
-        // المجمدة (P0-3) يخص مسار السحب في refreshAllActiveBookings حصراً.
-        db.withTransaction { refreshInTransaction(booking, moment, enqueueOutbox = true) }
+        // نظير `preserveCompletedStay = !forceRebuild && isFrozenCompletedStay`
+        // في Dart: تدفق إنهاء الحجز (أول خروج) يجبر إعادة البناء الكاملة.
+        val frozen = !forceRebuild && isFrozenCompletedStay(booking, moment)
+        db.withTransaction {
+            refreshInTransaction(booking, moment, frozen = frozen, enqueueOutbox = true)
+        }
         return true
+    }
+
+    /** نظير `isFrozenCompletedStay` في Dart: خروج فعلي مضى ⇒ إقامة مجمدة. */
+    private fun isFrozenCompletedStay(booking: Booking, moment: Long): Boolean {
+        val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        return checkout != null && checkout <= moment
     }
 
     /**
@@ -152,32 +166,49 @@ class BookingDerivedRefreshService @Inject constructor(
         frozen: Boolean = false,
         enqueueOutbox: Boolean = false
     ) {
-        val payments = paymentsDao.getByBookingOnce(booking.id).map { it.toDomain() }
+        // نظير Dart `totalPaymentsForBooking`: الدفعات المرتبطة بـ
+        // (localId | booking_uuid_cache) — دفعة عبر جهاز آخر تحمل UUID فقط
+        // قبل حلّ الربط المحلي تُحتسب في الرصيد.
+        val payments = paymentsDao
+            .getByBookingOrUuidOnce(booking.id, booking.localUuid.ifBlank { null })
+            .map { it.toDomain() }
         val nights = nightsDao.getByBooking(booking.id).map { it.toDomain() }
 
         // نظير ترتيب `_refreshCompletedStay` في Dart للحجز المجمّد:
-        // ليالٍ مخزنة → الإجمالي المحسوب محلياً → تقدير مؤقت بالسعر الحالي.
-        if (frozen && nights.isEmpty() && booking.totalDueCached > 0) {
-            val paid = payments
-                .filter { !it.isVoided && !it.isPendingBalance }
-                .sumOf { it.amount }
-            bookingsDao.updateFinancialCache(
-                id = booking.id,
-                nights = booking.calculatedNights,
-                due = booking.totalDueCached,
-                paid = paid,
-                // A negative balance is a guest credit/refund, not zero.
-                remaining = booking.totalDueCached - paid,
-                fullyPaid = booking.totalDueCached - paid <= 0
-            )
-            return
-        }
+        // ليالٍ مخزنة → الإجمالي المحسوب محلياً → تقدير مؤقت بالسعر الحالي
+        // **بلا كتابة ليالٍ جديدة** (المسحوبات السحابية تستبدل التقدير لاحقاً).
         if (frozen && nights.isEmpty()) {
-            Log.w(
-                TAG,
-                "حجز مكتمل ${booking.localUuid} بلا ليالٍ محلية: " +
-                    "تقدير المستحق مؤقتاً بسعر الغرفة الحالي"
-            )
+            if (booking.totalDueCached > 0) {
+                val paid = payments
+                    .filter { !it.isVoided && !it.isPendingBalance }
+                    .sumOf { it.amount }
+                bookingsDao.updateFinancialCache(
+                    id = booking.id,
+                    nights = booking.calculatedNights,
+                    due = booking.totalDueCached,
+                    paid = paid,
+                    // A negative balance is a guest credit/refund, not zero.
+                    remaining = booking.totalDueCached - paid,
+                    fullyPaid = booking.totalDueCached - paid <= 0
+                )
+            } else {
+                Log.w(
+                    TAG,
+                    "حجز مكتمل ${booking.localUuid} بلا ليالٍ محلية: " +
+                        "تقدير المستحق مؤقتاً بسعر الغرفة الحالي بلا كتابة ليالٍ"
+                )
+                val estimate = enhancedCalculation.calculateForBooking(booking, moment)
+                val summary = estimate.financialSummary
+                bookingsDao.updateFinancialCache(
+                    id = booking.id,
+                    nights = summary.totalNights,
+                    due = summary.totalDue,
+                    paid = summary.totalPaid,
+                    remaining = summary.remainingBalance,
+                    fullyPaid = summary.isFullyPaid
+                )
+            }
+            return
         }
 
         // ✅ P0-3 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.3): حجز مجمّد بليالٍ
@@ -186,7 +217,7 @@ class BookingDerivedRefreshService @Inject constructor(
         // مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي (نظير
         // `_refreshCompletedStay` في Dart)، وعدد الليالي يبقى المخزن.
         if (frozen && nights.isNotEmpty() &&
-            enhancedCalculation.refreshCompletedStay(booking)
+            enhancedCalculation.refreshCompletedStay(booking, enqueueOutbox)
         ) {
             return
         }
@@ -213,6 +244,13 @@ class BookingDerivedRefreshService @Inject constructor(
             hotelDayCheckin = calculation.hotelDayCheckin,
             hotelDayCheckout = calculation.hotelDayCheckout
         )
+        // ملاحظة توافق Dart: `refreshForBookingId` في Dart يدمج outbox
+        // `bookings` بعد كتابة الحقول المشتقة — دمج Dart idempotent (صف واحد
+        // لكل entity+localUuid). نموذج الـoutbox في Kotlin هو append لكل
+        // عملية، والمستدعون (BookingsRepositoryImpl.update/insert) يسجّلون
+        // عملية bookings بأنفسهم في المعاملة نفسها قبل الاستدعاء — فالدمج
+        // هنا سيضيف صفاً مكرراً بلا قيمة (الحقول المحسوبة تُشرَط على الدفع
+        // أصلاً عبر stripComputed). التحوّل موثّق ومقصود.
     }
 
     companion object {

@@ -110,6 +110,11 @@ fun GuestDetailReportScreen(
                         SummaryBarItem("المستحق", CurrencyFormatter.formatAmount(state.totalDue))
                         SummaryBarItem("المحصل", CurrencyFormatter.formatAmount(state.totalPaid))
                         SummaryBarItem("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining))
+                        // نظير شريط الملخص في Dart (l.723-730): الزيادة تظهر
+                        // عند وجود أرصدة دائنة للنزلاء.
+                        if (state.totalSurplus > 0) {
+                            SummaryBarItem("زيادة", CurrencyFormatter.formatAmount(state.totalSurplus))
+                        }
                     }
                 }
 
@@ -199,13 +204,30 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MiniStat("المقضية", "${row.actualDays}", Modifier.weight(1f))
+                // نظير `_buildDaysSection` (Dart l.1039-1085): إما تمديد
+                // (+أيام) أو متبقية (حتى المغادرة المخططة)، والمخططة = الليالي
+                // المدفوعة فعلاً لا المتوقعة.
                 MiniStat(
-                    if (row.isAutoExtended) "إضافية (تمديد)" else "المتبقية",
-                    "${(row.actualDays - row.paidNights).coerceAtLeast(0)}",
+                    if (row.autoOverdueDays > 0) "إضافية (تمديد)" else "المتبقية",
+                    if (row.autoOverdueDays > 0) "+${row.autoOverdueDays}" else "${row.nightsUntilPlanned}",
                     Modifier.weight(1f)
                 )
-                MiniStat("المخططة", "${b.expectedNights}", Modifier.weight(1f))
+                MiniStat("المخططة", "${row.paidNights}", Modifier.weight(1f))
                 MiniStat("المدفوع", CurrencyFormatter.formatAmount(b.totalPaidCached), Modifier.weight(1f))
+
+                // تنبيه التأخير (نظير `_buildOverdueAlert` Dart l.1171-1196).
+                if (row.autoOverdueDays > 0) {
+                    Text(
+                        "تجاوز موعد المغادرة بـ ${row.autoOverdueDays} يوم (تكلفة إضافية: " +
+                            "${CurrencyFormatter.formatAmount(row.overdueCost)} ريال)",
+                        fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = AppColors.DangerColor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AppColors.DangerColor.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             // Coverage progress (Dart l.1116+).
@@ -227,10 +249,17 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "إجمالي العقد: ${CurrencyFormatter.formatAmount(b.totalDueCached)} ريال",
-                    fontSize = 10.sp, color = AppColors.TextSecondary
-                )
+                Column {
+                    Text(
+                        "إجمالي العقد: ${CurrencyFormatter.formatAmount(b.totalDueCached)} ريال",
+                        fontSize = 10.sp, color = AppColors.TextSecondary
+                    )
+                    // نظير الصف المالي في Dart (l.1139-1163): إجمالي المدفوع.
+                    Text(
+                        "إجمالي المدفوع: ${CurrencyFormatter.formatAmount(b.totalPaidCached)} ريال",
+                        fontSize = 10.sp, color = AppColors.SuccessColor
+                    )
+                }
                 TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("إرسال كشف (واتساب)", fontSize = 10.sp, color = AppColors.SuccessColor)
                 }

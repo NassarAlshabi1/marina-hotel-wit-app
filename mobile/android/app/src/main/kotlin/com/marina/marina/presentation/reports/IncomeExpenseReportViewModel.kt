@@ -9,7 +9,10 @@ import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
+import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.SalaryExpenseClassifier
+import com.marina.marina.domain.util.SalaryMirrorMatcher
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -28,6 +31,9 @@ import java.util.Calendar
  */
 data class IncomeExpenseEntry(
     val date: Long,
+    /** مفتاح اليوم الفندقي للتجميع — المدفوعات بمفتاح اليوم الفندقي المحلول
+     *  (نظير `resolvePaymentHotelDayKey`)، والمصروفات بتاريخها المخزن. */
+    val dateKey: String,
     val isIncome: Boolean,
     val description: String,
     val amount: Double,
@@ -63,8 +69,11 @@ data class IncomeExpenseReportUiState(
     val net: Double = 0.0,
     val unsettledDebtsAmount: Double = 0.0,
     val activeEmployees: Int = 0,
+    val terminatedEmployees: Int = 0,
     val totalSalaryObligation: Double = 0.0,
-    val bookingsInPeriod: Int = 0
+    val bookingsInPeriod: Int = 0,
+    val activeBookings: Int = 0,
+    val checkoutBookings: Int = 0
 ) {
     // Dart l.463-473 — financial indicators.
     val profitMargin: Double get() = if (incomeTotal > 0) net / incomeTotal * 100 else 0.0
@@ -73,8 +82,9 @@ data class IncomeExpenseReportUiState(
     val debtCoverage: Double get() = if (unsettledDebtsAmount > 0 && net > 0) net / unsettledDebtsAmount else 0.0
 }
 
-private val nonCashDeductionTypes = setOf("خصم راتب", "خصم من الراتب", "خصم", "غياب")
-private val cashSalaryTypes = setOf("رواتب", "سحب راتب", "سحب من الراتب", "سلفة")
+/** نظير `isSalaryExpense` في Dart (l.1245-1249): النقد الخارج للموظف فعلاً. */
+private fun isSalaryExpense(type: String): Boolean =
+    SalaryExpenseClassifier.isSalaryCashOut(type)
 
 private val arabicMonths = mapOf(
     1 to "يناير", 2 to "فبراير", 3 to "مارس", 4 to "أبريل", 5 to "مايو", 6 to "يونيو",
@@ -90,6 +100,7 @@ private val arabicDayNames = mapOf(
 class IncomeExpenseReportViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val expensesRepository: ExpensesRepository,
+    private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val bookingsRepository: BookingsRepository,
     private val debtsRepository: DebtsRepository,
     private val employeesRepository: EmployeesRepository
@@ -130,15 +141,86 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     fromHotelDay = range.fromHotelDayKey,
                     toHotelDay = range.toHotelDayKey
                 )
-                val bookings = bookingsRepository.getAll().firstOrNull() ?: emptyList()
+                val allBookings = bookingsRepository.getAll().firstOrNull() ?: emptyList()
                 val debts = debtsRepository.getAll().firstOrNull() ?: emptyList()
                 val employees = employeesRepository.getAll().firstOrNull() ?: emptyList()
 
-                // Income entries (Dart l.2876): desc from room or generic.
+                // نظير Dart l.148-173: الحجوزات بنطاق checkin (تاريخ فقط)،
+                // وعدّ النشط/المنتهي منها، والموظفون المنتهي خارج النشطين.
+                val bookings = allBookings
+                    .filter { it.deletedAt == null }
+                    .filter { b ->
+                        val day = b.checkinDate.take(10)
+                        day >= range.fromHotelDayKey && day <= range.toHotelDayKey
+                    }
+                val activeEmployees = employees
+                    .filter { it.deletedAt == null }
+                    .filter { StatusUtils.isEmployeeActive(it.status) }
+                val terminatedEmployees = employees
+                    .filter { it.deletedAt == null }
+                    .filter { StatusUtils.isEmployeeTerminated(it.status) }
+
+                // نظير `_loadDirectWithdrawalRows` (Dart l.273-352): السحوبات
+                // المباشرة بلا مصروف مقابل ضمن النطاق — نوعها سلفة/سحب راتب،
+                // مع استبعاد الخصوم والمرايا عبر SalaryMirrorMatcher.
+                val withdrawals = salaryWithdrawalsRepository.getAll().firstOrNull() ?: emptyList()
+                val mirrorCandidates = expenses
+                    .filter { it.deletedAt == null }
+                    .filter { SalaryExpenseClassifier.isSalaryCashOut(it.expenseType) }
+                    .map { SalaryMirrorMatcher.fromExpense(it) }
+                val directWithdrawalEntries = withdrawals
+                    .filter { it.deletedAt == null }
+                    .filter { w ->
+                        val key = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        key >= range.fromHotelDayKey && key <= range.toHotelDayKey
+                    }
+                    .filter { w ->
+                        // الخصوم ليست تدفق نقدي (المرايا السالبة تُهمل).
+                        if (w.amount <= 0) return@filter false
+                        !SalaryMirrorMatcher.isMirrorOfReadExpense(
+                            expenseUuid = w.expenseUuid,
+                            withdrawalLocalUuid = w.localUuid,
+                            expenseId = w.expenseId,
+                            reason = w.reason,
+                            amount = w.amount,
+                            hotelDayKey = w.hotelDayKey,
+                            withdrawDate = HotelTimeEngine.formatIso(w.withdrawDate).take(10),
+                            employeeId = w.employeeId,
+                            expenses = mirrorCandidates
+                        )
+                    }
+                    .map { w ->
+                        val dayKey = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        IncomeExpenseEntry(
+                            date = w.withdrawDate,
+                            dateKey = dayKey,
+                            isIncome = false,
+                            description = w.description?.takeIf { it.isNotBlank() }
+                                ?: "سحب مباشر من شاشة الموظفين",
+                            amount = w.amount,
+                            roomNumber = "",
+                            guestName = "",
+                            paymentMethod = "",
+                            revenueType = if (w.withdrawalType.contains("سلفة")) "سلفة" else "سحب راتب",
+                            isSalary = true
+                        )
+                    }
+
+                // Income entries: مفتاح اليوم الفندقي المحلول للدفعات — نظير
+                // Dart l.148-186 (`resolvePaymentHotelDayKey`) فتُجمَّع دفعة
+                // الصباح تحت يومها الفندقي لا تحت تاريخها التقويمي.
                 val income = payments.mapNotNull { p ->
-                    val date = HotelTimeEngine.parseDate(p.paymentDate) ?: return@mapNotNull null
+                    val date = HotelTimeEngine.parseDate(p.paymentDate)
+                        ?: HotelTimeEngine.parseDate(
+                            (HotelTimeEngine.resolvePaymentHotelDayKey(p.hotelDayKey, p.paymentDate)
+                                ?: p.paymentDate) + " 12:00:00"
+                        )
+                        ?: return@mapNotNull null
+                    val dateKey = HotelTimeEngine.resolvePaymentHotelDayKey(p.hotelDayKey, p.paymentDate)
+                        ?: p.paymentDate.take(10)
                     IncomeExpenseEntry(
                         date = date,
+                        dateKey = dateKey,
                         isIncome = true,
                         description = if (!p.roomNumber.isNullOrBlank()) "دفعة من حجز رقم ${p.roomNumber}" else "دفعة من حجز",
                         amount = p.amount,
@@ -150,12 +232,17 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     )
                 }
 
-                // Expenses: non-cash deductions dropped entirely (l.2897-2899).
+                // ✅ إصلاح المعادلة (نظير Dart l.1296-1311): الخصوم تسويات
+                // استحقاق بلا تدفق نقدي وتسديد السلفة سداد رصيد — لا تدخل
+                // قائمة المصروفات النقدية إطلاقاً (فحص contains الشامل).
                 val expenseEntries = expenses.mapNotNull { e ->
-                    if (e.expenseType.trim() in nonCashDeductionTypes) return@mapNotNull null
+                    val type = e.expenseType.trim()
+                    if (SalaryExpenseClassifier.isSalaryDeduction(type)) return@mapNotNull null
+                    if (SalaryExpenseClassifier.isLoanRepayment(type)) return@mapNotNull null
                     val date = HotelTimeEngine.parseDate(e.date) ?: return@mapNotNull null
                     IncomeExpenseEntry(
                         date = date,
+                        dateKey = e.date.take(10),
                         isIncome = false,
                         description = e.description.ifBlank { e.expenseType },
                         amount = e.amount,
@@ -163,20 +250,17 @@ class IncomeExpenseReportViewModel @Inject constructor(
                         guestName = "",
                         paymentMethod = "",
                         revenueType = e.expenseType,
-                        isSalary = e.expenseType.trim() in cashSalaryTypes
+                        isSalary = isSalaryExpense(type)
                     )
                 }
 
-                val all = (income + expenseEntries).sortedByDescending { it.date }
+                val all = (income + expenseEntries + directWithdrawalEntries)
+                    .sortedByDescending { it.date }
                 val incomeTotal = income.sumOf { it.amount }
-                val expenseTotal = expenseEntries.sumOf { it.amount }
-                val salaryTotal = expenseEntries.filter { it.isSalary }.sumOf { it.amount }
+                val expenseTotal = (expenseEntries + directWithdrawalEntries).sumOf { it.amount }
+                val salaryTotal = (expenseEntries + directWithdrawalEntries)
+                    .filter { it.isSalary }.sumOf { it.amount }
                 val unsettled = debts.filter { !it.isSettled }.sumOf { it.remainingAmount }
-                val activeEmployees = employees.filter { StatusUtils.isEmployeeActive(it.status) }
-                val bookingsInPeriod = bookings.count {
-                    val day = it.checkinDate.take(10)
-                    day >= range.fromHotelDayKey && day <= range.toHotelDayKey
-                }
 
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -187,8 +271,11 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     net = incomeTotal - expenseTotal,
                     unsettledDebtsAmount = unsettled,
                     activeEmployees = activeEmployees.size,
+                    terminatedEmployees = terminatedEmployees.size,
                     totalSalaryObligation = activeEmployees.sumOf { it.basicSalary },
-                    bookingsInPeriod = bookingsInPeriod
+                    bookingsInPeriod = bookings.size,
+                    activeBookings = bookings.count { StatusUtils.isBookingActive(it.status) },
+                    checkoutBookings = bookings.count { it.status == "checked_out" }
                 )
                 regroup()
             } catch (e: Exception) {
@@ -199,21 +286,11 @@ class IncomeExpenseReportViewModel @Inject constructor(
 
     private fun regroup() {
         val current = _state.value
+        // التجميع من مفتاح اليوم الفندقي للقيد نفسه — لا مناطق أجهزة.
         val groups = when (current.groupBy) {
-            "monthly" -> current.entries.groupBy { entry ->
-                val cal = Calendar.getInstance().apply { timeInMillis = entry.date }
-                "%04d-%02d".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
-            }
-            "yearly" -> current.entries.groupBy { entry ->
-                val cal = Calendar.getInstance().apply { timeInMillis = entry.date }
-                "%04d".format(cal.get(Calendar.YEAR))
-            }
-            else -> current.entries.groupBy { entry ->
-                val cal = Calendar.getInstance().apply { timeInMillis = entry.date }
-                "%04d-%02d-%02d".format(
-                    cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH)
-                )
-            }
+            "monthly" -> current.entries.groupBy { entry -> entry.dateKey.take(7) }
+            "yearly" -> current.entries.groupBy { entry -> entry.dateKey.take(4) }
+            else -> current.entries.groupBy { entry -> entry.dateKey.take(10) }
         }.map { (key, list) ->
             val label = groupLabel(key)
             ReportGroup(

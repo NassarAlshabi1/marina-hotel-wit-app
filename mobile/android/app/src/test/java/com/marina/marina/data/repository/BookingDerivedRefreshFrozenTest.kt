@@ -41,8 +41,9 @@ class BookingDerivedRefreshFrozenTest {
             db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
             EnhancedBookingCalculationService(
                 db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
-                db.paymentsDao(), db.bookingPriceAdjustmentsDao()
-            )
+                db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outboxRepository()
+            ),
+            outboxRepository()
         )
     }
 
@@ -145,5 +146,43 @@ class BookingDerivedRefreshFrozenTest {
         )
         assertTrue(BookingDerivedRefreshService.affectsDerived(setOf("payments")))
         assertFalse(BookingDerivedRefreshService.affectsDerived(setOf("guest_infos")))
+    }
+
+    /** بناء OutboxRepository بلا شبكة — نفس نمط RepositoryEpochParityTest. */
+    private fun outboxRepository(): OutboxRepository {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val syncPreferences = com.marina.marina.data.remote.SyncPreferences(
+            com.marina.marina.di.EncryptedSharedPreferencesManager(context)
+        )
+        val workerApi = java.lang.reflect.Proxy.newProxyInstance(
+            com.marina.marina.data.remote.CloudflareWorkerApi::class.java.classLoader,
+            arrayOf(com.marina.marina.data.remote.CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            throw AssertionError("Unexpected network call in frozen test: ${method.name}")
+        } as com.marina.marina.data.remote.CloudflareWorkerApi
+        val syncService = com.marina.marina.data.remote.CloudflareSyncService(
+            api = workerApi,
+            config = com.marina.marina.data.remote.CloudflareConfig(context),
+            preferences = syncPreferences
+        )
+        return OutboxRepository(
+            outboxDao = db.outboxDao(),
+            syncService = syncService,
+            preferences = syncPreferences,
+            syncIngestorRegistry = SyncIngestorRegistry(
+                db = db, roomsDao = db.roomsDao(), bookingsDao = db.bookingsDao(),
+                paymentsDao = db.paymentsDao(), expensesDao = db.expensesDao(), employeesDao = db.employeesDao(),
+                debtsDao = db.debtsDao(), bookingNotesDao = db.bookingNotesDao(), bookingNightsDao = db.bookingNightsDao(),
+                bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao(), guestInfosDao = db.guestInfosDao(),
+                shiftNotesDao = db.shiftNotesDao(), salaryCyclesDao = db.salaryCyclesDao(),
+                salaryPaymentsDao = db.salaryPaymentsDao(), salaryWithdrawalsDao = db.salaryWithdrawalsDao(),
+                salaryCarryOverLogsDao = db.salaryCarryOverLogsDao(), appUsersDao = db.appUsersDao(),
+                devicesDao = db.devicesDao(), cashTransactionsDao = db.cashTransactionsDao(),
+                auditLogsDao = db.auditLogsDao(), paymentVoidsDao = db.paymentVoidsDao(),
+                priceAdjustmentsDao = db.priceAdjustmentsDao(), inventoryDao = db.inventoryDao(),
+                blacklistEntriesDao = db.blacklistEntriesDao()
+            ),
+            syncConflictsDao = db.syncConflictsDao()
+        )
     }
 }

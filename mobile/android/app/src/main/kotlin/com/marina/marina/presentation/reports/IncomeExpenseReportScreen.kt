@@ -131,7 +131,10 @@ fun IncomeExpenseReportScreen(
                                 IndicatorsRow("عدد معاملات المصروفات", "${state.entries.count { !it.isIncome }}")
                                 IndicatorsRow("عدد معاملات الرواتب", "${state.entries.count { !it.isIncome && it.isSalary }}")
                                 IndicatorsRow("حجوزات الفترة", "${state.bookingsInPeriod}")
+                                IndicatorsRow("حجوزات نشطة", "${state.activeBookings}")
+                                IndicatorsRow("حجوزات منتهية", "${state.checkoutBookings}")
                                 IndicatorsRow("موظفون نشطون", "${state.activeEmployees}")
+                                IndicatorsRow("موظفون منتهي خدمتهم", "${state.terminatedEmployees}")
                             }
                         }
                     }
@@ -283,7 +286,10 @@ internal fun exportIncomeExpensePdf(context: android.content.Context, state: Inc
         infoRows = listOf(
             "عدد المعاملات" to "${state.entries.size}",
             "حجوزات الفترة" to "${state.bookingsInPeriod}",
-            "موظفون نشطون" to "${state.activeEmployees}"
+            "حجوزات نشطة" to "${state.activeBookings}",
+            "حجوزات منتهية" to "${state.checkoutBookings}",
+            "موظفون نشطون" to "${state.activeEmployees}",
+            "موظفون منتهي خدمتهم" to "${state.terminatedEmployees}"
         ),
         stats = listOf(
             Triple("إجمالي الإيرادات", CurrencyFormatter.formatAmount(state.incomeTotal), 0xFF2E7D5B.toInt()),

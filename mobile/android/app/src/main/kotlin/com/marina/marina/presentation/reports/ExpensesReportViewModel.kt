@@ -9,6 +9,8 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.SalaryExpenseClassifier
+import com.marina.marina.domain.util.SalaryMirrorMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,55 +52,46 @@ data class ExpensesReportUiState(
     val operationalCount: Int get() = groups.sumOf { it.rows.size } - salaryCount
 }
 
-private val salaryTypes = setOf("رواتب", "سحب راتب", "سحب من الراتب", "سلفة", "خصم راتب", "خصم من الراتب", "خصم", "غياب")
+private val salaryTypes = setOf(
+    "رواتب", "سحب راتب", "سحب من الراتب", "سلفة",
+    "خصم راتب", "خصم من الراتب", "خصم", "غياب"
+)
 private val cashSalaryTypes = setOf("رواتب", "سحب راتب", "سحب من الراتب", "سلفة")
 
-private fun isSalaryType(type: String?) = type != null && type.trim() in salaryTypes
+private fun isSalaryType(type: String?): Boolean =
+    type != null &&
+        (SalaryExpenseClassifier.isSalaryRelated(type) || type.trim() in salaryTypes)
 
 private fun uuidComparable(value: String): String = value.trim().replace("-", "").lowercase()
 
-private fun sameEmployee(expense: Expense, withdrawal: SalaryWithdrawal): Boolean {
-    val expenseUuid = expense.employeeUuid?.trim()?.takeIf { it.isNotEmpty() }
-    val withdrawalUuid = withdrawal.employeeUuid?.trim()?.takeIf { it.isNotEmpty() }
-    if (expenseUuid != null || withdrawalUuid != null) {
-        return expenseUuid != null && withdrawalUuid != null &&
-            uuidComparable(expenseUuid) == uuidComparable(withdrawalUuid)
-    }
-    return expense.relatedId != null && expense.relatedId == withdrawal.employeeId
-}
+/**
+ * ترشيح مصروفات لغرض المطابقة — نظير `expenseCandidates` في Dart:
+ * المرشحون هم مصروفات الرواتب النقدية (سحب/سلفة) ضمن النطاق المقروء.
+ */
+internal fun mirrorCandidates(expenses: List<Expense>): List<SalaryMirrorMatcher.MirrorExpenseCandidate> =
+    expenses.filter { it.deletedAt == null }
+        .filter { SalaryExpenseClassifier.isSalaryCashOut(it.expenseType) }
+        .map { SalaryMirrorMatcher.fromExpense(it) }
 
 /**
- * Dart expenses_report_screen.dart l.1379-1394 — أفضل حالة: كلاهما يحمل
- * hotelDayKey (مساواة مباشرة)؛ احتياطياً مقارنة جزء التاريخ (10 أحرف) للسجلات
- * القديمة التي لا تحمل مفتاح اليوم الفندقي.
+ * نظير استدعاء `SalaryMirrorMatcher.isMirrorOfReadExpense` في Dart
+ * (expenses_report_screen.dart l.429-451): مطابقة المرآة عبر
+ * expenseUuid / الختم العكسي / expense_id / exp_N / مطابقة حتمية.
  */
-private fun hotelDayKeysMatch(
-    expenseHotelDayKey: String?,
-    swHotelDayKey: String?,
-    expenseDate: String,
-    swWithdrawDate: Long
-): Boolean {
-    if (!expenseHotelDayKey.isNullOrEmpty() && !swHotelDayKey.isNullOrEmpty()) {
-        return expenseHotelDayKey == swHotelDayKey
-    }
-    return extractDatePart(expenseDate) == extractDatePart(HotelTimeEngine.formatIso(swWithdrawDate))
-}
-
-/** Dart _extractDatePart (l.1416-1419). */
-private fun extractDatePart(dateStr: String): String =
-    if (dateStr.length >= 10) dateStr.substring(0, 10) else dateStr.trim()
-
-internal fun hasExplicitSalaryMirror(
+internal fun isMirrorOfReadExpense(
     withdrawal: SalaryWithdrawal,
-    expenses: List<Expense>,
-    withdrawals: List<SalaryWithdrawal>
-): Boolean {
-    val source = withdrawal.expenseUuid?.takeIf { it.isNotBlank() } ?: return false
-    val expense = expenses.filter { it.localUuid == source && it.deletedAt == null }.singleOrNull() ?: return false
-    if (withdrawals.count { it.expenseUuid == source && it.deletedAt == null } != 1) return false
-    return sameEmployee(expense, withdrawal) && expense.amount == withdrawal.amount &&
-        hotelDayKeysMatch(expense.hotelDayKey, withdrawal.hotelDayKey, expense.date, withdrawal.withdrawDate)
-}
+    candidates: List<SalaryMirrorMatcher.MirrorExpenseCandidate>
+): Boolean = SalaryMirrorMatcher.isMirrorOfReadExpense(
+    expenseUuid = withdrawal.expenseUuid,
+    withdrawalLocalUuid = withdrawal.localUuid,
+    expenseId = withdrawal.expenseId,
+    reason = withdrawal.reason,
+    amount = withdrawal.amount,
+    hotelDayKey = withdrawal.hotelDayKey,
+    withdrawDate = HotelTimeEngine.formatIso(withdrawal.withdrawDate).take(10),
+    employeeId = withdrawal.employeeId,
+    expenses = candidates
+)
 
 @HiltViewModel
 class ExpensesReportViewModel @Inject constructor(
@@ -158,7 +151,15 @@ class ExpensesReportViewModel @Inject constructor(
                 var unresolvedMirrorCount = 0
                 val showSalary = selectedType == null || isSalaryType(selectedType)
 
+                // ✅ إصلاح المعادلة (نظير Dart l.394-397): الخصوم تسويات
+                // استحقاق بلا تدفق نقدي وتسديد السلفة سداد رصيد — لا تدخل
+                // في مصروفات الصندوق إطلاقاً.
                 expenses.forEach { e ->
+                    if (SalaryExpenseClassifier.isSalaryDeduction(e.expenseType) ||
+                        SalaryExpenseClassifier.isLoanRepayment(e.expenseType)
+                    ) {
+                        return@forEach
+                    }
                     val employee = employeeForLink(e.employeeUuid, e.relatedId)
                     rows.add(
                         ExpenseReportRow(
@@ -175,37 +176,69 @@ class ExpensesReportViewModel @Inject constructor(
                 }
 
                 if (showSalary) {
-                    val withdrawals = salaryWithdrawalsRepository.getAll().firstOrNull() ?: emptyList()
+                    val withdrawals = (salaryWithdrawalsRepository.getAll().firstOrNull() ?: emptyList())
+                        .filter { it.deletedAt == null }
                     val rangeFrom = range.fromHotelDayKey
                     val rangeTo = range.toHotelDayKey
+                    // نظير `expenseCandidates` في Dart: مرشحو المطابقة هم
+                    // مصروفات الرواتب النقدية المقروءة (بما فيها خارج النطاق؟
+                    // لا — نفس القائمة المقروءة بالنطاق كما في Dart).
+                    val candidates = mirrorCandidates(expenses)
                     withdrawals.filter { w ->
                         val key = w.hotelDayKey
                             ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
                         key >= rangeFrom && key <= rangeTo
                     }.forEach { w ->
-                        // Dart l.437-439: السحوبات المباشرة (direct_withdrawal_)
-                        // لا تُطابق أبداً — ليس لها مصروف مقابل أصلاً وتُعرض دائماً.
-                        val isDirectWithdrawal = w.reason?.startsWith("direct_withdrawal_") == true
+                        // ✅ dedup موحّد عبر SalaryMirrorMatcher (نظير Dart
+                        // l.429-451): expenseUuid / الختم العكس / expense_id /
+                        // exp_N / مطابقة حتمية — مع حارس direct_withdrawal_.
+                        val isMirror = isMirrorOfReadExpense(w, candidates)
+                        if (isMirror) return@forEach
 
-                        val hasMatchingExpense = !isDirectWithdrawal && hasExplicitSalaryMirror(w, expenses, withdrawals)
-                        if (!hasMatchingExpense) {
-                            if (!isDirectWithdrawal) unresolvedMirrorCount++
-                            val isDeduction = (w.withdrawalType.contains("خصم") || w.withdrawalType.contains("deduction"))
-                            val displayType = if (isDeduction) "خصم من الراتب" else "سحب راتب"
-                            val employee = employeeForLink(w.employeeUuid, w.employeeId)
-                            rows.add(
-                                ExpenseReportRow(
-                                    date = "",
-                                    displayDate = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate),
-                                    type = displayType,
-                                    description = (w.reason ?: "") + (w.description?.let { " — $it" } ?: ""),
-                                    amount = w.amount,
-                                    employeeId = employee?.id,
-                                    employeeName = employee?.name ?: w.employeeName.ifBlank { null },
-                                    isSalaryWithdrawal = true
-                                )
-                            )
+                        val isDeductionWithdrawal =
+                            SalaryExpenseClassifier.isSalaryDeduction(w.withdrawalType) ||
+                                w.withdrawalType.contains("deduction")
+
+                        // ✅ إصلاح المعادلة (نظير Dart l.468-470): مرايا الخصوم
+                        // تسويات استحقاق بلا تدفق نقدي والمبالغ غير الموجبة
+                        // ليست خرجاً نقدياً — تُستبعد من التقرير النقدي.
+                        if (isDeductionWithdrawal || w.amount <= 0) {
+                            return@forEach
                         }
+
+                        // ✅ (نظير Dart l.472-474): السلفة تُعرض بنوعها الصحيح.
+                        val displayType = if (SalaryExpenseClassifier.isAdvanceWithdrawal(w.withdrawalType)) {
+                            "سلفة"
+                        } else {
+                            "سحب راتب"
+                        }
+
+                        // علامة مرآة لم تحل (رابط أجنبي/يتيم) — تُحصى للتنبيه
+                        // الإضافي المضاف محلياً (لا نظير لها في Dart).
+                        if (SalaryMirrorMatcher.hasMirrorMarker(w.expenseId, w.reason)) {
+                            unresolvedMirrorCount++
+                        }
+
+                        val employee = employeeForLink(w.employeeUuid, w.employeeId)
+                        // نظير Dart l.477-486: reason يُخفى إن كان exp_N.
+                        val descParts = mutableListOf<String>()
+                        val reasonText = w.reason?.trim().orEmpty()
+                        if (reasonText.isNotEmpty() && !reasonText.startsWith("exp_")) {
+                            descParts.add(reasonText)
+                        }
+                        w.description?.trim()?.takeIf { it.isNotEmpty() }?.let { descParts.add(it) }
+                        rows.add(
+                            ExpenseReportRow(
+                                date = "",
+                                displayDate = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate),
+                                type = displayType,
+                                description = descParts.joinToString(" — "),
+                                amount = w.amount,
+                                employeeId = employee?.id,
+                                employeeName = employee?.name ?: w.employeeName.ifBlank { null },
+                                isSalaryWithdrawal = true
+                            )
+                        )
                     }
                 }
 

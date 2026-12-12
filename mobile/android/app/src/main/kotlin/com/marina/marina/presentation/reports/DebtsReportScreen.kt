@@ -138,6 +138,29 @@ fun DebtsReportScreen(
                                     )
                                 }
                                 if (debt.debtReason.isNotBlank()) Text("السبب: ${debt.debtReason}", fontSize = 11.sp, color = AppColors.TextSecondary)
+                                // نظير أعمدة Dart l.381-456: الدخول/الخروج وسعر
+                                // الغرفة (totalDueCached / totalNightsCached).
+                                if (debt.checkinDate.isNotBlank() || debt.checkoutDate.isNotBlank()) {
+                                    Text(
+                                        "الدخول: ${debt.checkinDate.take(10)} • الخروج: ${debt.checkoutDate.take(10)}",
+                                        fontSize = 10.sp, color = AppColors.TextSecondary
+                                    )
+                                }
+                                debt.bookingLocalId?.let { bid ->
+                                    state.roomPriceByBookingId[bid]?.takeIf { it > 0 }?.let { price ->
+                                        Text(
+                                            "سعر الغرفة: ${CurrencyFormatter.formatAmount(price)} ريال",
+                                            fontSize = 10.sp, color = AppColors.TextSecondary
+                                        )
+                                    }
+                                }
+                                // الرهن ونوعه (نظير عمودي الرهن في Dart).
+                                if (!debt.pledge.isNullOrBlank() || !debt.pledgeType.isNullOrBlank()) {
+                                    Text(
+                                        "الرهن: ${debt.pledgeType?.takeIf { it.isNotBlank() } ?: "-"} ${debt.pledge.orEmpty()}".trim(),
+                                        fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1
+                                    )
+                                }
                                 Text(
                                     "التسجيل: ${if (debt.dateRecorded.isNotBlank()) debt.dateRecorded.take(10) else debt.paymentDate.take(10)} • الدفع: ${debt.paymentDate.take(10)}",
                                     fontSize = 10.sp, color = AppColors.TextSecondary
@@ -189,19 +212,23 @@ private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportU
             ),
             PdfExporter.PdfTable(
                 title = "تفاصيل السجلات",
-                headers = listOf("#", "النزيل", "التسجيل", "الإجمالي", "المدفوع", "المتبقي", "الحالة"),
+                // نظير PDF Dart (l.168-209): أعمدة سعر الغرفة والرهن.
+                headers = listOf("#", "النزيل", "التسجيل", "سعر الغرفة", "الإجمالي", "المدفوع", "المتبقي", "الرهن", "الحالة"),
                 rows = state.rows.mapIndexed { i, d ->
+                    val roomPrice = d.bookingLocalId?.let { state.roomPriceByBookingId[it] }
                     listOf(
                         "${i + 1}", d.guestName,
                         (if (d.dateRecorded.isNotBlank()) d.dateRecorded else d.paymentDate).take(10),
+                        roomPrice?.takeIf { it > 0 }?.let { CurrencyFormatter.formatAmount(it) } ?: "-",
                         CurrencyFormatter.formatAmount(d.totalAmount),
                         CurrencyFormatter.formatAmount(d.paidAmount),
                         CurrencyFormatter.formatAmount(d.remainingAmount),
+                        d.pledge?.takeIf { it.isNotBlank() } ?: "-",
                         if (d.isSettled) "مسدد" else "غير مسدد"
                     )
                 },
-                totalRow = listOf("", "الإجمالي", "", CurrencyFormatter.formatAmount(state.totalDebt), CurrencyFormatter.formatAmount(state.totalPaid), CurrencyFormatter.formatAmount(state.totalRemaining), ""),
-                columnWeights = listOf(0.5f, 1.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.9f)
+                totalRow = listOf("", "الإجمالي", "", "", CurrencyFormatter.formatAmount(state.totalDebt), CurrencyFormatter.formatAmount(state.totalPaid), CurrencyFormatter.formatAmount(state.totalRemaining), "", ""),
+                columnWeights = listOf(0.4f, 1.3f, 0.9f, 0.9f, 1.0f, 1.0f, 1.0f, 1.0f, 0.8f)
             )
         ),
         fileName = PdfExporter.generateFileName("تقرير-الديون")

@@ -89,14 +89,37 @@ class BookingDerivedRefreshParityTest {
         blacklistEntriesDao = db.blacklistEntriesDao()
     )
 
+    private fun outboxRepository(): OutboxRepository {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val syncPreferences = preferences()
+        val workerApi = java.lang.reflect.Proxy.newProxyInstance(
+            CloudflareWorkerApi::class.java.classLoader,
+            arrayOf(CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            throw AssertionError("Unexpected network call in derived-refresh parity test: ${method.name}")
+        } as CloudflareWorkerApi
+        val syncService = CloudflareSyncService(
+            api = workerApi,
+            config = CloudflareConfig(context),
+            preferences = syncPreferences
+        )
+        return OutboxRepository(
+            outboxDao = db.outboxDao(),
+            syncService = syncService,
+            preferences = syncPreferences,
+            syncIngestorRegistry = registry,
+            syncConflictsDao = db.syncConflictsDao()
+        )
+    }
+
     private fun enhancedCalculation() = EnhancedBookingCalculationService(
         db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
-        db.paymentsDao(), db.bookingPriceAdjustmentsDao()
+        db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outboxRepository()
     )
 
     private fun derivedRefresh() = BookingDerivedRefreshService(
         db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
-        enhancedCalculation()
+        enhancedCalculation(), outboxRepository()
     )
 
     private fun preferences(): SyncPreferences {

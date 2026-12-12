@@ -17,16 +17,19 @@ import com.marina.marina.domain.model.FinancialSummary
 import com.marina.marina.domain.model.NightlyBreakdown
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.IdGen
 import com.marina.marina.domain.util.StatusUtils
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /**
  * محرك الحساب التفصيلي للحجز — P0-2 من `PLAN_SYNC_FIELDS_CALCULATIONS.md`
  * §2.2، نظير `enhanced_booking_calculation_service.dart` في الفرع المرجعي
- * (مسار التنفيذ في data/repository لا domain/util لأنه يحقن DAOs — نفس
- * قاعدة الطبقات §1: التنفيذات تعيش في data وتُغلف عبر domain).
+ * `refactor/performance-fixes-v2` (مسار التنفيذ في data/repository لا
+ * domain/util لأنه يحقن DAOs — نفس قاعدة الطبقات §1: التنفيذات تعيش في
+ * data وتُغلف عبر domain).
  *
  * ما يضيفه فوق [BookingFinancials.calculate]:
  *  • تفكيك ليلي [NightlyBreakdown] — لكل ليلة مفتاح يومها الفندقي وسعرها
@@ -39,6 +42,25 @@ import javax.inject.Singleton
  *    لياليه مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي (نظير
  *    `isFrozenCompletedStay` + `_refreshCompletedStay` في Dart).
  *
+ * توافق الفرع المرجعي `refactor/performance-fixes-v2` (تدقيق 2026-12):
+ *  • نطاق التعديل بنهاية `null/فارغة` مفتوح على كل الليالي القادمة
+ *    (نظير `_isWithinRange` — لا قص لليلة واحدة).
+ *  • تعديل `total` يُوزَّع بالحصة الصحيحة والباقي **أول `remainder` ليالٍ**
+ *    تأخذ +1 (نظير توزيع Dart الصحيح: 10 على 4 = 3/3/2/2).
+ *  • الخصم القديم (legacy) يسري على كل نوع غير `total` وكل ليلة يوماها
+ *    الفندقي >= يوم بداية الخصم (نظير `_isLegacyDiscountApplicable`)،
+ *    والخصم الكلي (`total`) يُطرح مرة واحدة في الملخص مع قيد `[0, المستحق]`
+ *    (نظير `_buildFinancialSummary`).
+ *  • جلب التعديلات بحماية `_fetchActiveAdjustments`: استبعاد
+ *    `legacy_discount`، مطابقة `roomNumber`، وحارس التعديل اليتيم.
+ *  • المدفوعات الفعلية تُجلب بـ (localId | booking_uuid_cache) — نظير
+ *    `totalPaymentsForBooking` (كل أنواع الإيراد تُحتسب، الاستثناءات:
+ *    ملغاة/معلّقة/محذوفة).
+ *  • معرّف الليلة الحتمي = UUID v5 بنفس خوارزمية Dart
+ *    (`IdGen.bookingNightUuid`) فتتطابق هوية الليلة بين المنصتين.
+ *  • عمليات الـoutbox لليالي إعادة البناء عند `enqueueOutbox=true`
+ *    (نظير دمج outbox في `_replaceBookingNights`).
+ *
  * قرار LWW لا يتأثر: التحديث عبر [BookingsDao.updateFinancialCache] الذي
  * لا يمس طوابع المزامنة ولا يدرج في الـoutbox — نفس عقد DerivedRefresh.
  */
@@ -48,7 +70,8 @@ class EnhancedBookingCalculationService @Inject constructor(
     private val nightsDao: BookingNightsDao,
     private val roomsDao: RoomsDao,
     private val paymentsDao: PaymentsDao,
-    private val bookingPriceAdjustmentsDao: BookingPriceAdjustmentsDao
+    private val bookingPriceAdjustmentsDao: BookingPriceAdjustmentsDao,
+    private val outboxRepository: OutboxRepository
 ) {
 
     private val gson = Gson()
@@ -65,51 +88,52 @@ class EnhancedBookingCalculationService @Inject constructor(
         booking: Booking,
         nowMillis: Long = System.currentTimeMillis()
     ): BookingCalculationResult {
-        val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: nowMillis
-        val checkoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout)
-        val effectiveCheckout = checkoutMillis ?: nowMillis
+        val context = resolveDateRange(booking, nowMillis)
         val breakdown = buildNightlyBreakdown(booking, nowMillis)
-        val summary = buildFinancialSummary(booking, breakdown, loadPayments(booking.id))
+        val summary = buildFinancialSummary(booking, breakdown, loadPayments(booking))
         return BookingCalculationResult(
             breakdown = breakdown,
             financialSummary = summary,
-            checkin = checkinMillis,
-            checkout = checkoutMillis,
-            bookingActive = StatusUtils.isBookingActive(booking.status),
+            checkin = context.checkin,
+            checkout = context.checkout,
+            bookingActive = context.bookingActive,
             stayDurationIso =
-                "${HotelTimeEngine.formatIso(checkinMillis)}/${HotelTimeEngine.formatIso(effectiveCheckout)}",
-            lastNightEpoch = resolveLastNightEpoch(breakdown, effectiveCheckout),
-            hotelDayCheckin = HotelTimeEngine.hotelDayKey(checkinMillis),
-            hotelDayCheckout = HotelTimeEngine.hotelDayKey(effectiveCheckout)
+                "${HotelTimeEngine.formatIso(context.checkin)}/${HotelTimeEngine.formatIso(context.checkout)}",
+            lastNightEpoch = resolveLastNightEpoch(breakdown, context.checkout),
+            hotelDayCheckin = HotelTimeEngine.hotelDayKey(context.checkin),
+            hotelDayCheckout = HotelTimeEngine.hotelDayKey(context.checkout)
         )
     }
 
     // ─── التفكيك الليلي ──────────────────────────────────────────
 
     /**
-     * تفكيك كل ليلة: دفتر الليالي المخزن هو المصدر (أسعار مجمدة فعلها)،
-     * وصف بلا دفتر يُعاد بناؤه من سعر الغرفة الحالي وخصم الحجز وتعديلات
-     * booking_price_adjustments النشطة (نظير `_buildNightlyBreakdown` l.399).
+     * تفكيك كل ليلة: دفتر الليالي المخزن هو المصدر لحجز مكتمل فعلاً
+     * (أسعار مجمدة فعلها، لا تُعاد تسعيرها بسعر الغرفة الحالي)، وصف بلا
+     * دفتر أو إقامة سارية يُعاد بناؤه من سعر الغرفة الحالي وخصم الحجز
+     * وتعديلات booking_price_adjustments النشطة (نظير `_buildNightlyBreakdown`).
      */
     suspend fun buildNightlyBreakdown(
         booking: Booking,
         nowMillis: Long = System.currentTimeMillis()
     ): List<NightlyBreakdown> {
-        val stored = nightsDao.getByBooking(booking.id)
-            .map { it.toDomain() }
-            .sortedBy { it.sequence }
+        val storedEntities = nightsDao.getByBooking(booking.id)
+        val stored = storedEntities.map { it.toDomain() }.sortedBy { it.hotelDayKey }
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: return emptyList()
-        val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        val context = resolveDateRange(booking, nowMillis)
+        val effectiveCheckout = context.checkout
+        val nightsCount = HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckout)
         // Completed stays are historical ledgers: never re-price them from the
-        // current room rate. Active stays must be rebuilt from the current
-        // moment so crossing 14:01 can add a night.
-        if (actualCheckout != null && actualCheckout <= nowMillis && stored.isNotEmpty()) {
+        // current room rate — لكن فقط حين يتطابق عدد الليالي المخزنة مع
+        // النطاق المحلول؛ تعديل تواريخ الحجز (أول خروج يقصّ الإقامة) يفرض
+        // إعادة بناء بالعدد الجديد بدل إبقاء دفتر قديم أطول.
+        val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        if (actualCheckout != null && actualCheckout <= nowMillis &&
+            stored.isNotEmpty() &&
+            storedEntities.count { it.deletedAt == null } == nightsCount
+        ) {
             return stored.map { it.toBreakdown() }
         }
-        val checkoutMillis = actualCheckout ?: nowMillis
-        val effectiveCheckout = if (checkoutMillis > checkinMillis) checkoutMillis
-        else checkinMillis + 60_000L
-        val nightsCount = HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckout)
         if (nightsCount <= 0) return emptyList()
 
         val roomRate = roomsDao.getByNumber(booking.roomNumber)?.price ?: 0.0
@@ -127,82 +151,20 @@ class EnhancedBookingCalculationService @Inject constructor(
         val nightKeys = segments.map { it.key }
         val adjustments = activeAdjustments(booking)
 
-        // الخصم الليلي القديم: أول ليالٍ `discountedNights` تحمل خصم الحجز
-        // (نفس تقسيم BookingFinancials للخطة الاحتياطية).
-        val discountedNights = if (booking.discount > 0 && booking.discountType == "per_night") {
-            HotelTimeEngine.countNightsWithDiscount(checkinMillis, checkoutMillis, booking.discountStartDate)
-        } else {
-            0
-        }
-        val discountedRate = (roomRate - booking.discount).coerceIn(0.0, roomRate)
-
-        return segments.mapIndexed { index, segment ->
+        return segments.map { segment ->
             val key = segment.key
-            var baseRate = roomRate
-            var adjustmentAmount = 0.0
-            val applied = mutableListOf<AppliedAdjustment>()
-
-            if (booking.discount > 0 && booking.discountType == "per_night" && index < discountedNights) {
-                val perNight = -(roomRate - discountedRate)
-                adjustmentAmount += perNight
-                applied.add(
-                    AppliedAdjustment(
-                        uuid = "legacy-discount",
-                        type = "per_night",
-                        amount = perNight,
-                        reason = "discountStartDate: ${booking.discountStartDate.orEmpty()}".trim()
-                    )
-                )
-            }
-
-            // تعديلات booking_price_adjustments النشطة على هذا اليوم الفندقي.
-            adjustments.filter { key.coversHotelDayKey(it) }.forEach { adjustment ->
-                val amount = adjustment.nightAmount(key, nightKeys)
-                if (amount != 0.0) {
-                    adjustmentAmount += amount
-                    applied.add(
-                        AppliedAdjustment(
-                            uuid = adjustment.localUuid.ifBlank { adjustment.effectiveHotelDay },
-                            type = adjustment.adjustmentMode?.ifBlank { "per_night" } ?: "per_night",
-                            amount = amount,
-                            reason = adjustment.reason,
-                            appliedBy = adjustment.appliedBy
-                        )
-                    )
-                }
-            }
-
-            // الخصم الكلي (total) يُوزَّع نصياً على الليالي — نفس توزيع Dart
-            // (l.504-508) مع حصّة الكسر على الليلة الأخيرة، ثم يُقيَّد كل
-            // سعر نهائي عند الصفر.
-            if (booking.discount > 0 && booking.discountType == "total") {
-                val share = booking.discount / nightsCount
-                val appliedShare = if (index == 0) {
-                    booking.discount - share * (nightsCount - 1)
-                } else {
-                    share
-                }
-                adjustmentAmount -= appliedShare
-                applied.add(
-                    AppliedAdjustment(
-                        uuid = "total-discount",
-                        type = "total",
-                        amount = -appliedShare,
-                        reason = "booking total discount"
-                    )
-                )
-            }
-
+            val (adjustmentAmount, applied) =
+                adjustmentsForNight(key, nightKeys, adjustments, booking)
             NightlyBreakdown(
                 hotelDayKey = key,
                 nightStart = HotelTimeEngine.formatIso(segment.start),
                 nightEnd = HotelTimeEngine.formatIso(segment.end),
-                baseRate = baseRate,
+                baseRate = roomRate,
                 adjustmentAmount = adjustmentAmount,
                 // Keep every nightly price within the documented safety band:
                 // [0, 100 * base rate]. This also protects against malformed or
                 // duplicated remote adjustments without hiding the raw ledger.
-                finalRate = (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0),
+                finalRate = (roomRate + adjustmentAmount).coerceIn(0.0, roomRate * 100.0),
                 appliedAdjustments = applied
             )
         }
@@ -211,21 +173,27 @@ class EnhancedBookingCalculationService @Inject constructor(
     // ─── الملخص المالي ───────────────────────────────────────────
 
     /**
-     * الملخص من التفكيك: المستحق = Σ السعر النهائي (الخصم الكلي مثبت داخل
-     * الليالي)، والمدفوع يستثني الملغاة والأرصدة المعلقة — نفس فلتر
-     * BookingFinancials (Dart l.402-433)، والمتبقي يُحفظ سالباً (رصيد دائن).
+     * الملخص من التفكيك: المستحق = Σ السعر النهائي، والخصم الكلي
+     * (`total`) يُطرح مرة واحدة هنا مع قيد `[0, المستحق]` — لا يُوزَّع
+     * على الليالي (نظير `_buildFinancialSummary` l.575-581)، والمدفوع
+     * يستثني الملغاة والأرصدة المعلقة والمحذوفة بلا فلتر نوع إيراد —
+     * كل مبلغ استُلم فعلاً يُحتسب (نظير `totalPaymentsForBooking`)،
+     * والمتبقي يُحفظ سالباً (رصيد دائن للضيف).
      */
-    // booking محفوظ توافقيّاً في توقيع الـAPI (المستدعون يمرّره موضعياً) —
-    // الملخص يُشتق حصراً من الليالي المفكّكة والدفعات.
-    @Suppress("UNUSED_PARAMETER")
     fun buildFinancialSummary(
         booking: Booking,
         breakdown: List<NightlyBreakdown>,
         payments: List<Payment>
     ): FinancialSummary {
         val subtotal = breakdown.sumOf { it.baseRate }
-        val totalAdjustments = breakdown.sumOf { it.adjustmentAmount }
-        val totalDue = breakdown.sumOf { it.finalRate }
+        var totalAdjustments = breakdown.sumOf { it.adjustmentAmount }
+        var totalDue = breakdown.sumOf { it.finalRate }
+        val totalDiscount =
+            if (booking.discount > 0 && booking.discountType == "total") booking.discount else 0.0
+        if (totalDiscount > 0) {
+            totalDue = (totalDue - totalDiscount).coerceIn(0.0, totalDue)
+            totalAdjustments -= totalDiscount
+        }
         val totalPaid = validPayments(payments).sumOf { it.amount }
         val remaining = totalDue - totalPaid
         return FinancialSummary(
@@ -270,7 +238,16 @@ class EnhancedBookingCalculationService @Inject constructor(
         return true
     }
 
-    /** Materialize an active calculation without replacing rows blindly. */
+    /**
+     * Materialize an active calculation without replacing rows blindly:
+     * ليلة موجودة بنفس اليوم تُحدّث في مكانها مع الحفاظ على `localUuid`
+     * (وإحياؤها إن كانت محذوفة ناعمياً)، وليلة جديدة تحصل على معرّف حتمي
+     * `IdGen.bookingNightUuid`، وليلة خارج الحساب الجديد تُحذف حذفاً ناعماً
+     * مع tombstone `delete` في الـoutbox عند `enqueueOutbox=true` (نظير
+     * outbox `_replaceBookingNights` في Dart)، والصف غير المتغير يُتخطى
+     * بلا كتابة. ملاحظة عقد Dart: صفوف الليالي المحدّثة نفسها لا تُسجَّل
+     * في الـoutbox هنا — الرفع يمر عبر عمليات المستودعات/دمج bookings.
+     */
     suspend fun rebuildActiveNights(
         booking: Booking,
         breakdown: List<NightlyBreakdown>,
@@ -279,13 +256,19 @@ class EnhancedBookingCalculationService @Inject constructor(
         val now = System.currentTimeMillis() / 1000L
         val desired = breakdown.map { it.hotelDayKey }.toSet()
         nightsDao.getByBooking(booking.id).forEach { current ->
-            if (current.hotelDayKey !in desired) {
-                nightsDao.update(current.copy(
+            if (current.hotelDayKey !in desired && current.deletedAt == null) {
+                val deleted = current.copy(
                     deletedAt = now,
                     updatedAt = now,
                     lastModified = if (enqueueOutbox) now else current.lastModified,
                     version = current.version + 1
-                ))
+                )
+                nightsDao.update(deleted)
+                if (enqueueOutbox) {
+                    outboxRepository.enqueueObject(
+                        "booking_nights", "delete", deleted.localUuid, deleted.toDomain()
+                    )
+                }
             }
         }
         breakdown.forEachIndexed { index, night ->
@@ -294,9 +277,7 @@ class EnhancedBookingCalculationService @Inject constructor(
                 ?.let { gson.toJson(it) }
             val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
             val stableUuid = current?.localUuid?.takeIf { it.isNotBlank() }
-                ?: UUID.nameUUIDFromBytes(
-                    "${booking.localUuid}|${night.hotelDayKey}".toByteArray(Charsets.UTF_8)
-                ).toString()
+                ?: IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
             val base = current ?: com.marina.marina.data.local.entity.BookingNightEntity(
                 bookingLocalId = booking.id,
                 hotelDayKey = night.hotelDayKey,
@@ -307,7 +288,20 @@ class EnhancedBookingCalculationService @Inject constructor(
                 origin = "derived",
                 bookingUuidCache = booking.localUuid
             )
-            nightsDao.insert(base.copy(
+            // نظير فحص `unchanged` في Dart: صف حي بقيم مطابقة بلا كتابة.
+            if (current != null && current.deletedAt == null &&
+                current.nightlyRate == night.finalRate &&
+                current.baseRate == night.baseRate &&
+                current.adjustment == night.adjustmentAmount &&
+                current.finalRate == night.finalRate &&
+                current.appliedAdjustmentUuid == appliedUuid &&
+                current.appliedAdjustmentsJson == appliedJson &&
+                current.sequence == index &&
+                current.bookingUuidCache == booking.localUuid
+            ) {
+                return@forEachIndexed
+            }
+            val updated = base.copy(
                 id = base.id,
                 bookingLocalId = booking.id,
                 bookingUuidCache = booking.localUuid,
@@ -327,7 +321,8 @@ class EnhancedBookingCalculationService @Inject constructor(
                 version = if (current == null) 1 else current.version + 1,
                 localUuid = stableUuid,
                 origin = if (current == null) "derived" else base.origin
-            ))
+            )
+            nightsDao.insert(updated)
         }
     }
 
@@ -336,57 +331,68 @@ class EnhancedBookingCalculationService @Inject constructor(
     /**
      * حجز مكتمل بليالٍ مخزنة: الإجمالي من الليالي المخزنة فقط — لا يُعاد
      * تسعيرها بسعر الغرفة الحالي (نظير `_refreshCompletedStay` في Dart).
-     * عدد الليالي يبقى [Booking.calculatedNights] المخزن ولا ينمو مع الزمن.
+     * التعديلات النشطة والخصم القديم يُعاد تطبيقها على الأساس التاريخي،
+     * وبغياب مصدر تعديل حالي تُحفظ قيم الليالي المخزنة كما وردت (لا تُمحى).
      * صف مكتمل بلا ليالٍ يتولاه مسار التقدير في BookingDerivedRefreshService.
      *
      * @return true إذا أُعيد البناء من ليالٍ مخزنة فعلاً.
      */
     suspend fun refreshCompletedStay(
-        booking: Booking
+        booking: Booking,
+        enqueueOutbox: Boolean = false
     ): Boolean {
         val stored = nightsDao.getByBooking(booking.id)
         if (stored.isEmpty()) return false
-        val ordered = stored.sortedBy { it.sequence }
+        // نظير ترتيب Dart: `ORDER BY hotel_day_key ASC`.
+        val ordered = stored.sortedBy { it.hotelDayKey }
         val nightKeys = ordered.map { it.hotelDayKey }
         val adjustments = activeAdjustments(booking)
-        val hasCurrentSource = adjustments.isNotEmpty() ||
-            (booking.discount > 0 && booking.discountType != "total")
-        val discountedNights = if (booking.discount > 0 && booking.discountType == "per_night") {
-            val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
-            val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
-            if (checkin != null) HotelTimeEngine.countNightsWithDiscount(
-                checkin, checkout, booking.discountStartDate
-            ) else 0
-        } else 0
+        val legacyDiscount =
+            if (booking.discount > 0 && booking.discountType != "total") booking.discount else 0.0
+        val hasCurrentSource = adjustments.isNotEmpty() || legacyDiscount > 0
         val now = System.currentTimeMillis() / 1000L
-        val breakdown = ordered.mapIndexed { index, entity ->
-            val historicalBase = if (entity.baseRate > 0) entity.baseRate
-            else (entity.finalRate.takeIf { it > 0 } ?: entity.nightlyRate) - entity.adjustment
-            val adjustment = if (!hasCurrentSource) entity.adjustment else {
-                var value = 0.0
-                if (index < discountedNights) value -= kotlin.math.abs(booking.discount)
-                adjustments.filter { entity.hotelDayKey.coversHotelDayKey(it) }
-                    .forEach { value += it.nightAmount(entity.hotelDayKey, nightKeys) }
-                value
+        val breakdown = ordered.map { entity ->
+            val historicalBase = storedBaseRate(entity)
+            val outcome = if (hasCurrentSource) {
+                adjustmentsForNight(entity.hotelDayKey, nightKeys, adjustments, booking)
+            } else {
+                entity.adjustment to emptyList()
             }
+            val adjustment = outcome.first
+            val applied = outcome.second
             val final = (historicalBase + adjustment).coerceIn(0.0, historicalBase * 100.0)
+            // بلا مصدر حالي: JSON وهوية التعديل المخزّنة هما بيانات تاريخية
+            // مسحوبة — لا تُمحى لأن سجل المصدر لم يصل بعد (نظير
+            // `Value.absent` في Dart).
             val json = if (hasCurrentSource) {
-                val applied = adjustments.filter { entity.hotelDayKey.coversHotelDayKey(it) }
-                    .map { AppliedAdjustment(it.localUuid, it.adjustmentMode ?: "per_night", it.amount, it.reason, it.appliedBy) }
                 applied.takeIf { it.isNotEmpty() }?.let { gson.toJson(it) }
             } else entity.appliedAdjustmentsJson
+            val jsonChanged = json != entity.appliedAdjustmentsJson
+            val uuidChanged = hasCurrentSource &&
+                applied.singleOrNull()?.uuid != entity.appliedAdjustmentUuid
             if (entity.baseRate != historicalBase || entity.adjustment != adjustment ||
-                entity.finalRate != final || entity.nightlyRate != final) {
+                entity.finalRate != final || entity.nightlyRate != final ||
+                jsonChanged || uuidChanged
+            ) {
                 nightsDao.update(entity.copy(
                     baseRate = historicalBase,
                     adjustment = adjustment,
                     finalRate = final,
                     nightlyRate = final,
                     appliedAdjustmentsJson = json,
-                    appliedAdjustmentUuid = null,
+                    appliedAdjustmentUuid =
+                        if (hasCurrentSource) applied.singleOrNull()?.uuid
+                        else entity.appliedAdjustmentUuid,
                     updatedAt = now,
-                    lastModified = entity.lastModified
+                    // كتابة مشتقة: الصف لا يبدو أحدث محلياً إلا على مسار
+                    // تعديل المستخدم (نظير `lastModified` المشرط في Dart).
+                    lastModified = if (enqueueOutbox) now else entity.lastModified
                 ))
+                if (enqueueOutbox) {
+                    outboxRepository.enqueueObject(
+                        "booking_nights", "update", entity.localUuid, entity.toDomain()
+                    )
+                }
             }
             NightlyBreakdown(
                 hotelDayKey = entity.hotelDayKey,
@@ -395,10 +401,11 @@ class EnhancedBookingCalculationService @Inject constructor(
                 baseRate = historicalBase,
                 adjustmentAmount = adjustment,
                 finalRate = final,
-                appliedAdjustments = parseAppliedAdjustments(json)
+                appliedAdjustments = if (hasCurrentSource) applied
+                else parseAppliedAdjustments(entity.appliedAdjustmentsJson)
             )
         }
-        val summary = buildFinancialSummary(booking, breakdown, loadPayments(booking.id))
+        val summary = buildFinancialSummary(booking, breakdown, loadPayments(booking))
         bookingsDao.updateFinancialCache(
             id = booking.id,
             nights = ordered.size,
@@ -412,8 +419,8 @@ class EnhancedBookingCalculationService @Inject constructor(
 
     // ─── مساعدات ─────────────────────────────────────────────────
 
-    private suspend fun loadPayments(bookingId: Long): List<Payment> =
-        paymentsDao.getByBookingOnce(bookingId).map { it.toDomain() }
+    private suspend fun loadPayments(booking: Booking): List<Payment> =
+        paymentsDao.getByBookingOrUuidOnce(booking.id, booking.localUuid).map { it.toDomain() }
 
     private fun validPayments(payments: List<Payment>): List<Payment> =
         payments.filter { !it.isVoided && !it.isPendingBalance }
@@ -443,42 +450,139 @@ class EnhancedBookingCalculationService @Inject constructor(
         }
     }
 
+    /**
+     * جلب التعديلات النشطة بحمايات Dart `_fetchActiveAdjustments`:
+     *  ① استبعاد سجلات `legacy_discount` دائماً (الخصم القديم يُطبَّق عبر
+     *     المسار المخصص — تمريرها هنا يسبب تخفيضاً مزدوجاً).
+     *  ② مطابقة `roomNumber` غير الفارغة — تجنب تطبيق تخفيض حجز آخر.
+     *  ③ حارس التعديل اليتيم: تخفيض بلا سبب وحجز بلا خصم ⇒ تجاهل.
+     */
     private suspend fun activeAdjustments(booking: Booking): List<BookingPriceAdjustmentEntity> =
-        booking.localUuid.takeIf { it.isNotBlank() }
-            ?.let { bookingPriceAdjustmentsDao.getActiveByBooking(it) }
-            .orEmpty()
+        bookingPriceAdjustmentsDao
+            .getActiveByBookingOrId(booking.id, booking.localUuid.ifBlank { null })
+            .filter { adj ->
+                if (adj.reason == "legacy_discount") return@filter false
+                val adjRoom = adj.roomNumber?.trim().orEmpty()
+                if (adjRoom.isEmpty()) return@filter false
+                if (adjRoom != booking.roomNumber.trim()) return@filter false
+                if (booking.discount <= 0.0 && adj.adjustmentType == 0 &&
+                    adj.reason.isNullOrBlank()
+                ) return@filter false
+                true
+            }
 
     /**
-     * مفاتيح الأيام الفندقية للليالي: ليلة الدخول يوم فندق الدخول نفسه
-     * (قبل 14:01 يعيده المحرك لليوم السابق — متسق مع nightsWithCutoff)،
-     * وكل ليلة تالية + يوم فندقي. التثبيت عند 14:01 (بداية اليوم الفندقي)
-     * لا منتصف الليل — وإلا انتمى المرساة لليوم السابق وزاحفت المفاتيح.
+     * تعديلات ليلة واحدة: تعديلات الجدول النشطة داخل نطاقها + الخصم القديم
+     * (أي نوع غير `total`) لكل ليلة يوماها الفندقي >= يوم بداية الخصم.
+     * يعيد (المجموع الموقَّع، قائمة المطبَّق) — نظير `_adjustmentsForNight`.
      */
-    private fun buildNightKeys(checkinMillis: Long, nightsCount: Int): List<String> {
-        val firstKey = HotelTimeEngine.hotelDayKey(checkinMillis)
-        val dayStart = HotelTimeEngine.parseDate("$firstKey 14:01:00") ?: checkinMillis
-        return (0 until nightsCount).map { offset ->
-            HotelTimeEngine.hotelDayKey(dayStart + offset * 86_400_000L)
+    private fun adjustmentsForNight(
+        nightKey: String,
+        nightKeys: List<String>,
+        adjustments: List<BookingPriceAdjustmentEntity>,
+        booking: Booking
+    ): Pair<Double, List<AppliedAdjustment>> {
+        var total = 0.0
+        val applied = mutableListOf<AppliedAdjustment>()
+        for (adj in adjustments) {
+            if (!nightKey.coversHotelDayKey(adj)) continue
+            val amount = adj.nightAmount(nightKey, nightKeys)
+            if (amount == 0.0) continue
+            total += amount
+            applied.add(
+                AppliedAdjustment(
+                    uuid = adj.localUuid.ifBlank { adj.effectiveHotelDay },
+                    type = if (adj.adjustmentType == 0) "discount" else "surcharge",
+                    amount = amount,
+                    reason = adj.reason,
+                    appliedBy = adj.appliedBy
+                )
+            )
         }
+        if (booking.discount > 0 && booking.discountType != "total" &&
+            isLegacyDiscountApplicable(nightKey, booking.discountStartDate)
+        ) {
+            val signed = -abs(booking.discount)
+            total += signed
+            applied.add(
+                AppliedAdjustment(
+                    uuid = "legacy_discount",
+                    type = "legacy_discount",
+                    amount = signed
+                )
+            )
+        }
+        return total to applied
     }
 
-    private fun nextNightKey(key: String, nightKeys: List<String>): String =
-        nightKeys.getOrNull(nightKeys.indexOf(key) + 1) ?: key
+    /**
+     * هل تسري لعبة الخصم القديم على هذا اليوم الفندقي؟ بلا تاريخ بداية تسري
+     * على الكل، وإلا يقارَن يوم التقويم (نظير `_isLegacyDiscountApplicable`
+     * في Dart: `!nightDay.isBefore(discountDay)`).
+     */
+    private fun isLegacyDiscountApplicable(nightKey: String, discountStartDate: String?): Boolean {
+        if (discountStartDate.isNullOrBlank()) return true
+        val startDay = discountStartDate.trim().take(10)
+        if (startDay.length < 10) return true
+        return nightKey.take(10) >= startDay
+    }
 
-    /** هل هذا اليوم الفندقي داخل نطاق التعديل؟ [effectiveHotelDay .. endHotelDay] شامل. */
+    /**
+     * سعر الأساس التاريخي لليلة المخزنة — الصفوف القديمة قد تحمل السعر
+     * النهائي فقط فيُستخرج الأساسي بطرح التعديل المخزن منه مع قيد `>= 0`
+     * (نظير `_storedBaseRate` في Dart).
+     */
+    private fun storedBaseRate(entity: com.marina.marina.data.local.entity.BookingNightEntity): Double {
+        if (entity.baseRate > 0) return entity.baseRate
+        val recordedFinal =
+            if (entity.finalRate > 0) entity.finalRate else entity.nightlyRate
+        val derived = recordedFinal - entity.adjustment
+        return if (derived < 0) 0.0 else derived
+    }
+
+    /**
+     * حل نطاق الإقامة — نظير `_resolveDateRange` في Dart:
+     *  1. خروج فعلي موجود ⇒ استخدامه إن كان في الماضي، وإلا لحظة الحساب.
+     *  2. حجز نشط (بلا خروج فعلي) ⇒ لحظة الحساب دائماً (عبور 14:01 يضيف ليلة).
+     *  3. غير ذلك (ملغى/مبدئي) ⇒ الخروج المخطط إن كان في الماضي، وإلا اللحظة.
+     * مع ضمان مقطع موجب (+دقيقة) إن انعكس المجال.
+     */
+    private fun resolveDateRange(booking: Booking, moment: Long): DateRange {
+        val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: moment
+        val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
+        val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        val bookingActive = actualCheckout == null && StatusUtils.isBookingActive(booking.status)
+        val checkout = when {
+            actualCheckout != null -> if (actualCheckout < moment) actualCheckout else moment
+            bookingActive -> moment
+            plannedCheckout != null && plannedCheckout < moment -> plannedCheckout
+            else -> moment
+        }
+        val bounded = if (checkout > checkin) checkout else checkin + 60_000L
+        return DateRange(checkin, bounded, bookingActive)
+    }
+
+    private data class DateRange(
+        val checkin: Long,
+        val checkout: Long,
+        val bookingActive: Boolean
+    )
+
+    /** هل هذا اليوم الفندقي داخل نطاق التعديل؟ [effectiveHotelDay .. endHotelDay] شامل، ونهاية غائبة = مفتوح على الليالي القادمة (نظير `_isWithinRange`). */
     private fun String.coversHotelDayKey(adjustment: BookingPriceAdjustmentEntity): Boolean =
         when {
             this < adjustment.effectiveHotelDay -> false
-            adjustment.endHotelDay.isNullOrBlank() -> this == adjustment.effectiveHotelDay
+            adjustment.endHotelDay.isNullOrBlank() -> true
             else -> this <= adjustment.endHotelDay
         }
 
     /**
      * نصيب ليلة من التعديل: `per_night` المبلغ كاملاً لكل ليلة في النطاق،
-     * و`total` يُوزَّع بالحصة الصحيحة مع حصّة الكسر كاملة على الليلة الأولى
-     * المتأثرة (عقد الاختبار totalAdjustmentRemainderIsPlacedOnFirstAffectedNight
-     * ونظير توزيع Dart) — المجموع يبقى مثبتاً بلا كسور فلسية، والإشارة
-     * تُطبَّق بعد التوزيع من adjustmentType (سالب = خصم).
+     * و`total` يُوزَّع بالحصة الصحيحة (تقريب المبلغ أولاً كي يتطابق مع
+     * `_asInt` في Dart) والباقي +1 على **أول `remainder` ليالٍ متأثرة**
+     * — تقسيم 10 على 4 ليالٍ = 3/3/2/2 وتقسيم 10 على 3 = 4/3/3. المجموع
+     * مثبت بلا كسور فلسية، والإشارة تُطبَّق بعد التوزيع من adjustmentType
+     * (سالب = خصم).
      */
     private fun BookingPriceAdjustmentEntity.nightAmount(
         key: String,
@@ -488,19 +592,18 @@ class EnhancedBookingCalculationService @Inject constructor(
         if (inRange.isEmpty() || amount == 0.0) return 0.0
         val mode = adjustmentMode?.ifBlank { "per_night" } ?: "per_night"
         val raw = if (mode == "total" && inRange.size > 1) {
-            // الحصة لكل ليلة مقرّبة لأسفل (floor على القيمة المطلقة) والكسر
-            // المتبقي كله على الليلة الأولى — تقسيم 10 على 3 ليالٍ = 4/3/3
-            // لا 3.33/3.33/3.33. التوزيع على القيمة المطلقة يمنع انحراف
-            // floor للسالب، والإشارة النهائية من adjustmentType أدناه.
-            val total = kotlin.math.abs(amount)
-            val share = kotlin.math.floor(total / inRange.size)
-            if (key == inRange.first()) total - share * (inRange.size - 1) else share
+            val roundedTotal = abs(amount).roundToLong()
+            val basePart = roundedTotal / inRange.size
+            val remainder = roundedTotal % inRange.size
+            val indexInRange = inRange.indexOf(key)
+            val distributed = basePart + if (indexInRange in 0 until remainder) 1L else 0L
+            distributed.toDouble()
         } else {
             amount
         }
         // The reference stores adjustment amounts as positive values and uses
         // adjustmentType=0 for discounts, 1 for surcharges.
-        return if (adjustmentType == 0) -kotlin.math.abs(raw) else kotlin.math.abs(raw)
+        return if (adjustmentType == 0) -abs(raw) else abs(raw)
     }
 
     private data class NightSegment(val key: String, val start: Long, val end: Long)

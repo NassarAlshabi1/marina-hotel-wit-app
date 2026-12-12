@@ -25,6 +25,19 @@ interface BookingPriceAdjustmentsDao {
     @Query("SELECT * FROM booking_price_adjustments WHERE booking_uuid = :bookingUuid AND is_active = 1 AND deleted_at IS NULL ORDER BY id DESC")
     suspend fun getActiveByBooking(bookingUuid: String): List<BookingPriceAdjustmentEntity>
 
+    /**
+     * نظير استعلام Dart `_fetchActiveAdjustments`: المطابقة بـ
+     * (booking_local_id | booking_local_uuid) — صفوف تعديلات قديمة أو مسحوبة
+     * قد تحمل المعرّف المحلي فقط قبل حلّ الأب.
+     */
+    @Query(
+        "SELECT * FROM booking_price_adjustments WHERE deleted_at IS NULL AND is_active = 1 AND " +
+            "(booking_local_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid != '' AND booking_local_uuid = :bookingUuid)) " +
+            "ORDER BY id DESC"
+    )
+    suspend fun getActiveByBookingOrId(bookingId: Long, bookingUuid: String?): List<BookingPriceAdjustmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: BookingPriceAdjustmentEntity): Long
 

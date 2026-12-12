@@ -246,15 +246,16 @@ fun SalaryWithdrawalsReportScreen(
                         Text("الموظف:", fontSize = 12.sp, color = AppColors.TextSecondary)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
-                                selected = state.selectedEmployeeId == null,
+                                selected = state.selectedEmployeeUuid == null,
                                 onClick = { viewModel.setEmployee(null) },
                                 label = { Text("الكل", fontSize = 11.sp) }
                             )
-                            state.employees.take(12).forEach { (id, name) ->
+                            // النشطون فقط في القائمة (نظير `activeEmployeesForPicker`).
+                            state.employeeOptions.take(12).forEach { option ->
                                 FilterChip(
-                                    selected = state.selectedEmployeeId == id,
-                                    onClick = { viewModel.setEmployee(id) },
-                                    label = { Text(name, fontSize = 11.sp) }
+                                    selected = state.selectedEmployeeUuid == option.uuid,
+                                    onClick = { viewModel.setEmployee(option.uuid) },
+                                    label = { Text(option.name, fontSize = 11.sp) }
                                 )
                             }
                         }
@@ -291,7 +292,7 @@ fun SalaryWithdrawalsReportScreen(
                     item { ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على سحبيات رواتب ضمن النطاق المحدد.") }
                 } else {
                     state.groups.forEach { group ->
-                        item(key = "salary_group_${group.employeeId}") {
+                        item(key = "salary_group_${group.employeeKey}") {
                             OutlinedCard(
                                 colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
                                 shape = RoundedCornerShape(12.dp),
@@ -306,7 +307,7 @@ fun SalaryWithdrawalsReportScreen(
                                     ) {
                                         Text(group.employeeName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AppColors.PrimaryColor)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${group.rows.size} عملية", fontSize = 10.sp, color = AppColors.TextSecondary)
+                                            Text("${group.txCount} عملية", fontSize = 10.sp, color = AppColors.TextSecondary)
                                             Text(
                                                 CurrencyFormatter.formatAmount(group.totalAmount),
                                                 fontWeight = FontWeight.Bold, color = AppColors.InfoColor, fontSize = 14.sp
@@ -333,7 +334,14 @@ fun SalaryWithdrawalsReportScreen(
                                                         ).padding(horizontal = 4.dp, vertical = 1.dp)
                                                     )
                                                     Text(
-                                                        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).format(Date(w.withdrawDate)),
+                                                        // التاريخ من يوم السحبة والوقت الفعلي من
+                                                        // createdAt إن وُجد (نظير Dart l.424-428).
+                                                        run {
+                                                            val dateOnly = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate))
+                                                            row.createdAtMillis?.let {
+                                                                "$dateOnly ${SimpleDateFormat("HH:mm", Locale.US).format(Date(it))}"
+                                                            } ?: dateOnly
+                                                        },
                                                         fontSize = 10.sp, color = AppColors.TextSecondary
                                                     )
                                                 }
@@ -342,6 +350,11 @@ fun SalaryWithdrawalsReportScreen(
                                                 }
                                                 w.description?.let {
                                                     if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1)
+                                                }
+                                                // سطر الإسناد: منفّذ السحب → الجهاز → تلميح الساعة المتجهية
+                                                // (نظير Dart l.443-444 و l.1044-1071).
+                                                row.attribution?.let {
+                                                    Text("سجّله: $it", fontSize = 9.sp, color = AppColors.TextSecondary, maxLines = 1)
                                                 }
                                             }
                                             Text(
@@ -362,7 +375,7 @@ fun SalaryWithdrawalsReportScreen(
 }
 
 private fun exportSalaryPdf(context: android.content.Context, state: SalaryReportUiState) {
-    val isAll = state.selectedEmployeeId == null
+    val isAll = state.selectedEmployeeUuid == null
     val file = PdfExporter.buildReport(
         context = context,
         reportTitle = "تقرير سحبيات الرواتب",
@@ -385,7 +398,7 @@ private fun exportSalaryPdf(context: android.content.Context, state: SalaryRepor
                         SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate)),
                         CurrencyFormatter.formatAmount(w.amount),
                         if (row.isDeduction) "خصم" else "سحب",
-                        row.employeeName,
+                        row.employeeDisplayName,
                         (w.reason?.takeIf { !it.startsWith("exp_") } ?: "-")
                     )
                     if (isAll) base else base.filterIndexed { i, _ -> i != 3 }

@@ -82,6 +82,7 @@ fun SalaryWithdrawalEntity.toDomain(): SalaryWithdrawal = SalaryWithdrawal(
     employeeId = employeeId,
     employeeUuid = employeeUuid,
     expenseUuid = expenseUuid,
+    expenseId = expenseId,
     employeeName = employeeName,
     amount = amount,
     withdrawDate = withdrawDate,
@@ -94,7 +95,10 @@ fun SalaryWithdrawalEntity.toDomain(): SalaryWithdrawal = SalaryWithdrawal(
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
-    version = version
+    version = version,
+    recorderName = recorderName,
+    deviceId = deviceId,
+    vectorClock = vectorClock
 )
 
 fun SalaryWithdrawal.toEntity(): SalaryWithdrawalEntity = SalaryWithdrawalEntity(
@@ -102,6 +106,7 @@ fun SalaryWithdrawal.toEntity(): SalaryWithdrawalEntity = SalaryWithdrawalEntity
     employeeId = employeeId,
     employeeUuid = employeeUuid,
     expenseUuid = expenseUuid,
+    expenseId = expenseId,
     employeeName = employeeName,
     amount = amount,
     withdrawDate = withdrawDate,
@@ -114,5 +119,8 @@ fun SalaryWithdrawal.toEntity(): SalaryWithdrawalEntity = SalaryWithdrawalEntity
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
-    version = version
+    version = version,
+    recorderName = recorderName,
+    deviceId = deviceId,
+    vectorClock = vectorClock
 )

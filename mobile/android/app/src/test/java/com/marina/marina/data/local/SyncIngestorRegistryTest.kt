@@ -1401,8 +1401,10 @@ class SyncIngestorRegistryTest {
     private fun derivedRefresh() = com.marina.marina.data.repository.BookingDerivedRefreshService(
         db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
         com.marina.marina.data.repository.EnhancedBookingCalculationService(
-            db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(), db.bookingPriceAdjustmentsDao()
-        )
+            db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(),
+            db.bookingPriceAdjustmentsDao(), outboxRepository()
+        ),
+        outboxRepository()
     )
 
     private fun editTestBookingsRepository() = com.marina.marina.data.repository.BookingsRepositoryImpl(
@@ -1522,11 +1524,18 @@ class SyncIngestorRegistryTest {
             val originals = ids.map { db.paymentsDao().getById(it)!! }
             assertEquals(3, originals.map { it.localUuid }.toSet().size)
             val bookings = editTestBookingsRepository()
-            val report = com.marina.marina.presentation.reports.PaymentsReportViewModel(repository, bookings)
+            val report = com.marina.marina.presentation.reports.PaymentsReportViewModel(
+                repository, bookings,
+                com.marina.marina.data.repository.RoomsRepositoryImpl(
+                    db.roomsDao(), db.bookingsDao(), outboxRepository())
+            )
             store.put("payments", report)
             val outbox = outboxRepository()
             val income = com.marina.marina.presentation.reports.IncomeExpenseReportViewModel(
-                repository, expensesRepository(), bookings,
+                repository, expensesRepository(),
+                com.marina.marina.data.repository.SalaryWithdrawalsRepositoryImpl(
+                    db, db.expensesDao(), db.salaryWithdrawalsDao(), db.employeesDao(), outbox),
+                bookings,
                 com.marina.marina.data.repository.DebtsRepositoryImpl(db.debtsDao(), db, outbox),
                 com.marina.marina.data.repository.EmployeesRepositoryImpl(db.employeesDao(), outbox)
             )
@@ -1576,7 +1585,11 @@ class SyncIngestorRegistryTest {
                 roomNumber = "EDIT-101", amount = 200.0, paymentMethod = "cash", revenueType = "room"))
             // Establish a correct initial cache, then edit only the payment.
             bookings.update(bookings.getById(bookingId)!!)
-            val report = com.marina.marina.presentation.reports.PaymentsReportViewModel(payments, bookings)
+            val report = com.marina.marina.presentation.reports.PaymentsReportViewModel(
+                payments, bookings,
+                com.marina.marina.data.repository.RoomsRepositoryImpl(
+                    db.roomsDao(), db.bookingsDao(), outboxRepository())
+            )
             store.put("payments", report)
             val before = awaitSettledReport(report.state) { !it.isLoading && it.totalDue == 1000.0 }
             assertEquals(1000.0, before.totalDue, 0.0)
@@ -1607,7 +1620,10 @@ class SyncIngestorRegistryTest {
             val independent = bookings.getById(second)!!
             val report = com.marina.marina.presentation.reports.GuestDetailReportViewModel(
                 bookings, editTestPaymentsRepository(), com.marina.marina.data.repository.RoomsRepositoryImpl(
-                    db.roomsDao(), db.bookingsDao(), outboxRepository())
+                    db.roomsDao(), db.bookingsDao(), outboxRepository()),
+                com.marina.marina.data.repository.EnhancedBookingCalculationService(
+                    db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(),
+                    db.bookingPriceAdjustmentsDao(), outboxRepository())
             )
             store.put("guests", report)
             report.setShowOnlyActive(false)
@@ -1634,16 +1650,26 @@ class SyncIngestorRegistryTest {
 
     @Test
     fun bookingDateEditRecomputesDueOnFirstSaveWithoutDuplicateBooking() = runBlocking {
-        val id = editTestBooking()
+        // ✅ عقد Dart (bookings_repository.dart l.180-203): الخروج الفعلي
+        // يُسجَّل مرة واحدة — «الخروج الأول» (actualCheckout من فراغ) يجبر
+        // إعادة البناء الكاملة (forceRebuild) كي تُسعَّر الإقامة للّيالي
+        // الفعلية. والخروج الفعلي المستقبلي يُقصّ إلى لحظة الحساب في
+        // `_resolveDateRange` — فالليلتان الحتميتان بخروج في الماضي.
+        db.roomsDao().insert(RoomEntity(roomNumber = "EDIT-DATE", type = "single",
+            price = 1000.0, status = "شاغرة", localUuid = "room-EDIT-DATE"))
         val bookings = editTestBookingsRepository()
+        val daysAgo = HotelTimeEngine.hotelDayStart(System.currentTimeMillis()) - 2 * 24 * 3600 * 1000L
+        val id = bookings.insert(com.marina.marina.domain.model.Booking(
+            roomNumber = "EDIT-DATE", guestName = "نفس النزيل", guestPhone = "",
+            guestNationality = "يمني", checkinDate = HotelTimeEngine.formatIso(daysAgo),
+            actualCheckout = null, status = "نشط", calculatedNights = 3, expectedNights = 3
+        ))
         val original = bookings.getById(id)!!
-        assertEquals(1000.0, original.totalDueCached, 0.0)
+        assertEquals("إقامة سارية منذ يومين تُحسب 3 ليالٍ حتى الآن", 3000.0, original.totalDueCached, 0.0)
         bookings.update(original.copy(
-            // خروج فعلي بعد يومين من الدخول (نسبِي للوقت الحالي) — إقامة
-            // نشطة تُعاد تسعيرها فوراً: ليلتان × 1000.
+            // الخروج الأول: اليوم 14:00:59 — ليلتان بالضبط (عقد 14:01).
             actualCheckout = HotelTimeEngine.formatIso(
-                // ليلتان: يومان من بدء اليوم الفندقي ناقص دقيقة (عقد 14:01).
-                HotelTimeEngine.hotelDayStart(System.currentTimeMillis()) + 2 * 24 * 3600 * 1000L - 60_000L
+                HotelTimeEngine.hotelDayStart(System.currentTimeMillis()) - 60_000L
             ),
             expectedNights = 2
         ))
@@ -1651,7 +1677,7 @@ class SyncIngestorRegistryTest {
         assertEquals(1, bookings.getAll().first().size)
         assertEquals(original.localUuid, updated.localUuid)
         assertEquals(2, updated.calculatedNights)
-        assertEquals("Two nights must be reflected on the first edit, not only a later save", 2000.0, updated.totalDueCached, 0.0)
+        assertEquals("Two nights must be reflected on the first checkout, not only a later save", 2000.0, updated.totalDueCached, 0.0)
         assertEquals(2000.0, updated.remainingBalanceCached, 0.0)
     }
 

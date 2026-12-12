@@ -81,6 +81,19 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY payment_date DESC")
     suspend fun getByBookingOnce(bookingId: Long): List<PaymentEntity>
 
+    /**
+     * نظير استعلام Dart `totalPaymentsForBooking`: الدفعات المرتبطة بالحجز
+     * بـ (booking_local_id | booking_uuid_cache) — دفعة عبر جهاز آخر قد تحمل
+     * معرّف UUID فقط قبل حلّ الربط المحلي.
+     */
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid != '' AND booking_uuid_cache = :bookingUuid)) " +
+            "ORDER BY payment_date DESC"
+    )
+    suspend fun getByBookingOrUuidOnce(bookingId: Long, bookingUuid: String?): List<PaymentEntity>
+
     @Query("SELECT * FROM payments WHERE room_number = :roomNumber AND deleted_at IS NULL ORDER BY payment_date DESC")
     fun getByRoom(roomNumber: String): Flow<List<PaymentEntity>>
 

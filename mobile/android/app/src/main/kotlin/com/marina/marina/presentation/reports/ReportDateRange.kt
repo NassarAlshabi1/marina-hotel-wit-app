@@ -31,14 +31,21 @@ data class ReportDateRange(val from: Long, val to: Long) {
             return ReportDateRange(HotelTimeEngine.hotelDayStart(now), HotelTimeEngine.hotelDayEnd(now) - 1)
         }
 
-        /** Dart `computeQuickFilterRange` (l.54-129). */
+        /**
+         * Dart `computeQuickFilterRange` (l.51-129) — كل تواريخ الأساس تُشتق
+         * بتوقيت الفندق `Asia/Aden` (لا المنطقة الزمنية للجهاز)، والأسبوع
+         * يبدأ بالاثنين (Dart `weekday - 1` حيث الاثنين = 1).
+         */
         fun quick(type: String): ReportDateRange {
-            val now = Calendar.getInstance()
+            val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+            val now = Calendar.getInstance(hotelZone, java.util.Locale.US)
             return when (type) {
                 "week" -> {
-                    val weekStart = Calendar.getInstance().apply {
+                    val weekStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
                         timeInMillis = now.timeInMillis
-                        add(Calendar.DAY_OF_YEAR, -(get(Calendar.DAY_OF_WEEK) - 1))
+                        // Kotlin: الأحد=1..السبت=7 → الاثنين=0..الأحد=6.
+                        val daysSinceMonday = (get(Calendar.DAY_OF_WEEK) + 5) % 7
+                        add(Calendar.DAY_OF_YEAR, -daysSinceMonday)
                         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }
@@ -47,7 +54,7 @@ data class ReportDateRange(val from: Long, val to: Long) {
                     ReportDateRange(hotelWeekStart, hotelTodayEnd)
                 }
                 "month" -> {
-                    val monthStart = Calendar.getInstance().apply {
+                    val monthStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
                         set(Calendar.DAY_OF_MONTH, 1)
                         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -56,7 +63,7 @@ data class ReportDateRange(val from: Long, val to: Long) {
                     ReportDateRange(hotelMonthStart, HotelTimeEngine.hotelDayEnd(now.timeInMillis) - 1)
                 }
                 "year" -> {
-                    val yearStart = Calendar.getInstance().apply {
+                    val yearStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
                         set(Calendar.MONTH, Calendar.JANUARY)
                         set(Calendar.DAY_OF_MONTH, 1)
                         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)

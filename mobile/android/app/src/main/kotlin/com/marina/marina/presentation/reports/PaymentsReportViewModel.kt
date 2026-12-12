@@ -6,6 +6,7 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
+import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -39,7 +40,10 @@ data class PaymentsReportUiState(
     val totalRoomPaid: Double = 0.0,
     val totalOtherPaid: Double = 0.0,
     val totalDue: Double = 0.0,
-    val totalRemaining: Double = 0.0
+    val totalRemaining: Double = 0.0,
+    /** دفعات بلا حجز قابل للحل — سجل الاستثناء (نظير banner Dart l.442-491). */
+    val unattributedCount: Int = 0,
+    val unattributedTotal: Double = 0.0
 ) {
     val totalAll: Double get() = totalRoomPaid + totalOtherPaid
 
@@ -52,7 +56,8 @@ data class PaymentsReportUiState(
 @HiltViewModel
 class PaymentsReportViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
-    private val bookingsRepository: BookingsRepository
+    private val bookingsRepository: BookingsRepository,
+    private val roomsRepository: RoomsRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PaymentsReportUiState())
@@ -84,12 +89,38 @@ class PaymentsReportViewModel @Inject constructor(
                     excludePendingBalance = true
                 )
                 val bookings = bookingsRepository.getAll().firstOrNull() ?: emptyList()
-                val rooms = bookings.map { it.roomNumber }.distinct().sorted()
+                // نظير Dart l.85-99: القائمة المنسدلة من جدول الغرف مرتبة.
+                val rooms = (roomsRepository.getAllOnce().map { it.roomNumber }
+                    .filter { it.isNotBlank() }.distinct() + bookings.map { it.roomNumber }
+                    .filter { it.isNotBlank() }).distinct().sorted()
 
+                // خريطة الحل المزدوج — نظير Dart l.182-216 و l.241-248:
+                // localId أولاً، وإلا bookingUuidCache بصيغتيه (مع شرطات /
+                // مضغوط) — دفعة عبر جهاز آخر تحمل UUID فقط تُنسب لحجزها.
+                val bookingByLocalId = bookings.associateBy { it.id }
+                val byDashed = bookings.filter { it.localUuid.isNotBlank() }
+                    .associateBy { it.localUuid.trim().lowercase() }
+                val byCompact = bookings.filter { it.localUuid.isNotBlank() }
+                    .associateBy { it.localUuid.trim().replace("-", "").lowercase() }
+                fun resolveBooking(p: Payment): Booking? {
+                    p.bookingLocalId?.let { bookingByLocalId[it]?.let { b -> return b } }
+                    val uuid = p.bookingUuidCache?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: return null
+                    return byDashed[uuid.lowercase()]
+                        ?: byCompact[uuid.replace("-", "").lowercase()]
+                }
+
+                var unattributedCount = 0
+                var unattributedTotal = 0.0
                 val rows = payments.mapNotNull { p ->
-                    val booking = bookings.find { it.id == p.bookingLocalId }
+                    val booking = resolveBooking(p)
                     // Unparseable paymentDate rows are skipped (Dart l.186-191).
                     if (HotelTimeEngine.parseDate(p.paymentDate) == null) return@mapNotNull null
+                    if (booking == null) {
+                        // سجل الاستثناء: دفعة بلا حجز قابل للحل (Dart l.442-457).
+                        unattributedCount++
+                        unattributedTotal += p.amount
+                    }
                     PaymentReportRow(
                         payment = p,
                         booking = booking,
@@ -122,7 +153,9 @@ class PaymentsReportViewModel @Inject constructor(
                     totalRoomPaid = totalRoomPaid,
                     totalOtherPaid = totalOtherPaid,
                     totalDue = totalDue,
-                    totalRemaining = totalRemaining
+                    totalRemaining = totalRemaining,
+                    unattributedCount = unattributedCount,
+                    unattributedTotal = unattributedTotal
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)

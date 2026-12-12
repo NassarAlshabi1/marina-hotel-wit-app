@@ -97,9 +97,9 @@ class ReportsHubViewModel @Inject constructor(
         ) { payments, expenses, debts, rooms ->
             val hotelDay = HotelTimeEngine.currentHotelDayKey()
             // Dart l.87-116: hotel-day key equality + legacy date LIKE fallback,
-            // voided excluded.
+            // voided + pending-balance excluded (الأرصدة المعلقة ليست نقداً مستلماً).
             val dayIncome = payments.filter {
-                !it.isVoided && (it.hotelDayKey == hotelDay ||
+                !it.isVoided && !it.isPendingBalance && (it.hotelDayKey == hotelDay ||
                     (it.hotelDayKey == null && it.paymentDate.startsWith(hotelDay)))
             }.sumOf { it.amount }
             val dayExpenses = expenses.filter {

@@ -3,6 +3,7 @@ package com.marina.marina.presentation.reports
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Debt
+import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,7 +27,10 @@ data class DebtsReportUiState(
     val guestSummaries: List<DebtGuestSummary> = emptyList(),
     val totalDebt: Double = 0.0,
     val totalPaid: Double = 0.0,
-    val totalRemaining: Double = 0.0
+    val totalRemaining: Double = 0.0,
+    /** سعر الغرفة لكل حجز (totalDueCached / totalNightsCached) — نظير
+     *  `_roomPriceMap` في Dart (l.128-136) لعمود سعر الغرفة. */
+    val roomPriceByBookingId: Map<Long, Double> = emptyMap()
 ) {
     val settledCount: Int get() = rows.count { it.isSettled }
     val unsettledCount: Int get() = rows.count { !it.isSettled }
@@ -42,7 +46,8 @@ data class DebtGuestSummary(
 
 @HiltViewModel
 class DebtsReportViewModel @Inject constructor(
-    private val debtsRepository: DebtsRepository
+    private val debtsRepository: DebtsRepository,
+    private val bookingsRepository: BookingsRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsReportUiState())
@@ -82,13 +87,19 @@ class DebtsReportViewModel @Inject constructor(
                     )
                 }.sortedByDescending { it.remaining }
 
+                // نظير Dart l.127-136: خريطة سعر الغرفة من كل الحجوزات.
+                val roomPrices = (bookingsRepository.getAll().firstOrNull() ?: emptyList())
+                    .filter { it.totalNightsCached > 0 }
+                    .associate { it.id to (it.totalDueCached / it.totalNightsCached) }
+
                 _state.value = _state.value.copy(
                     isLoading = false,
                     rows = rows,
                     guestSummaries = guests,
                     totalDebt = rows.sumOf { it.totalAmount },
                     totalPaid = rows.sumOf { it.paidAmount },
-                    totalRemaining = rows.sumOf { it.remainingAmount }
+                    totalRemaining = rows.sumOf { it.remainingAmount },
+                    roomPriceByBookingId = roomPrices
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)

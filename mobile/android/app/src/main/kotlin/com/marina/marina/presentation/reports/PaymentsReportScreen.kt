@@ -109,6 +109,35 @@ fun PaymentsReportScreen(
                     }
                 }
 
+                // شريط الدفعات غير المنسوبة — نظير Dart l.442-457 و l.464-491.
+                if (state.unattributedCount > 0) {
+                    item {
+                        OutlinedCard(
+                            colors = CardDefaults.cardColors(
+                                containerColor = AppColors.WarningColor.copy(alpha = 0.1f)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "دفوعات بلا حجز قابل للحل: ${state.unattributedCount}",
+                                    fontSize = 11.sp, color = AppColors.WarningColor
+                                )
+                                Text(
+                                    "${CurrencyFormatter.formatAmount(state.unattributedTotal)} ريال",
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    color = AppColors.WarningColor
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (state.rows.isEmpty() && !state.isLoading) {
                     item {
                         ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على دفوعات ضمن النطاق المحدد.")
@@ -139,7 +168,16 @@ private fun PaymentReportCard(row: PaymentReportRow) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    payment.paymentDate.take(16).replace("T", " "),
+                    // نظير Dart l.227-232: تاريخ اليوم الفندقي المحلول + ساعة
+                    // الاستلام — الصباح يظهر يومه الفندقي لا تقويمه.
+                    run {
+                        val dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+                            payment.hotelDayKey, payment.paymentDate
+                        ) ?: payment.paymentDate.take(10)
+                        val time = payment.paymentDate.take(16).replace("T", " ")
+                            .substringAfter(" ", "")
+                        if (time.isNotEmpty()) "$dayKey $time" else dayKey
+                    },
                     fontSize = 11.sp, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold
                 )
                 Text(
@@ -197,7 +235,15 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
                         row.payerName,
                         row.roomNumber,
                         translateMethod(row.payment.paymentMethod),
-                        row.payment.paymentDate.take(16).replace("T", " "),
+                        run {
+                            // نفس اليوم الفندقي المحلول في بطاقة الصف.
+                            val dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+                                row.payment.hotelDayKey, row.payment.paymentDate
+                            ) ?: row.payment.paymentDate.take(10)
+                            val time = row.payment.paymentDate.take(16).replace("T", " ")
+                                .substringAfter(" ", "")
+                            if (time.isNotEmpty()) "$dayKey $time" else dayKey
+                        },
                         CurrencyFormatter.formatAmount(row.payment.amount)
                     )
                 },

@@ -33,6 +33,9 @@ enum class PaymentStatus(val displayName: String, val displayNameAr: String) {
 data class Payment(
     val id: Long = 0,
     val bookingLocalId: Long? = null,
+    /** رابط الحجز العابر للأجهزة (booking_uuid_cache) — حلّ الدفعة لحجزها
+     *  عند غياب الربط المحلي (نظير Dart l.182-216 في payments_report). */
+    val bookingUuidCache: String? = null,
     val roomNumber: String? = null,
     val amount: Double = 0.0,
     val paymentDate: String = "",

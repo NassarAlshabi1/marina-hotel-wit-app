@@ -84,7 +84,12 @@ class BookingsRepositoryImpl @Inject constructor(
                 )
             )
             outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared))
-            derivedRefresh.refreshForBookingId(prepared.id)
+            // نظير Dart bookings_repository.dart update l.269-273:
+            // forceRebuild عند أول خروج فعلي (إنهاء الحجز) — كي تُسعَّر
+            // الإقامة كاملة ولا يُعتمد الإجمالي المحلي المخزن القديم.
+            val isFirstCheckout = existing?.actualCheckout.isNullOrBlank() &&
+                !prepared.actualCheckout.isNullOrBlank()
+            derivedRefresh.refreshForBookingId(prepared.id, forceRebuild = isFirstCheckout)
         }
     }
 

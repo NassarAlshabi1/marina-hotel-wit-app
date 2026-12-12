@@ -4,6 +4,13 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.data.remote.CloudflareConfig
+import com.marina.marina.data.remote.CloudflareSyncService
+import com.marina.marina.data.remote.CloudflareWorkerApi
+import com.marina.marina.data.repository.OutboxRepository
+import com.marina.marina.data.repository.SyncIngestorRegistry
+import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
@@ -46,13 +53,50 @@ class EnhancedBookingCalculationServiceTest {
             nightsDao = db.bookingNightsDao(),
             roomsDao = db.roomsDao(),
             paymentsDao = db.paymentsDao(),
-            bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao()
+            bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao(),
+            outboxRepository = outboxRepository()
         )
     }
 
     @After
     fun closeDatabase() {
         db.close()
+    }
+
+    /** بناء OutboxRepository بلا شبكة — نفس نمط RepositoryEpochParityTest. */
+    private fun outboxRepository(): OutboxRepository {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val syncPreferences = SyncPreferences(EncryptedSharedPreferencesManager(context))
+        val workerApi = java.lang.reflect.Proxy.newProxyInstance(
+            CloudflareWorkerApi::class.java.classLoader,
+            arrayOf(CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            throw AssertionError("Unexpected network call in calculation test: ${method.name}")
+        } as CloudflareWorkerApi
+        val syncService = CloudflareSyncService(
+            api = workerApi,
+            config = CloudflareConfig(context),
+            preferences = syncPreferences
+        )
+        return OutboxRepository(
+            outboxDao = db.outboxDao(),
+            syncService = syncService,
+            preferences = syncPreferences,
+            syncIngestorRegistry = SyncIngestorRegistry(
+                db = db, roomsDao = db.roomsDao(), bookingsDao = db.bookingsDao(),
+                paymentsDao = db.paymentsDao(), expensesDao = db.expensesDao(), employeesDao = db.employeesDao(),
+                debtsDao = db.debtsDao(), bookingNotesDao = db.bookingNotesDao(), bookingNightsDao = db.bookingNightsDao(),
+                bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao(), guestInfosDao = db.guestInfosDao(),
+                shiftNotesDao = db.shiftNotesDao(), salaryCyclesDao = db.salaryCyclesDao(),
+                salaryPaymentsDao = db.salaryPaymentsDao(), salaryWithdrawalsDao = db.salaryWithdrawalsDao(),
+                salaryCarryOverLogsDao = db.salaryCarryOverLogsDao(), appUsersDao = db.appUsersDao(),
+                devicesDao = db.devicesDao(), cashTransactionsDao = db.cashTransactionsDao(),
+                auditLogsDao = db.auditLogsDao(), paymentVoidsDao = db.paymentVoidsDao(),
+                priceAdjustmentsDao = db.priceAdjustmentsDao(), inventoryDao = db.inventoryDao(),
+                blacklistEntriesDao = db.blacklistEntriesDao()
+            ),
+            syncConflictsDao = db.syncConflictsDao()
+        )
     }
 
     private suspend fun seedRoom(price: Double): Long = db.roomsDao().insert(
@@ -123,22 +167,42 @@ class EnhancedBookingCalculationServiceTest {
     fun bookingPriceAdjustmentPerNightAppliesToItsRange() = runBlocking {
         seedRoom(100.0)
         val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
-        // عمود الربط الذي يقرؤه getActiveByBooking هو booking_uuid (المفتاح
-        // العالمي للحجز — يملؤه upsertAdjustment منذ إصلاح P1-5).
+        // نظير حمايات Dart `_fetchActiveAdjustments`: التعديل يحمل رقم الغرفة
+        // المطابق للحجز (تعديل بلا غرفة يُرفض كيتيم).
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
+                roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = null,
                 adjustmentMode = "per_night", localUuid = "adj-per-1"
             )
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
-        // ليلة واحدة فقط في نطاق التعديل (effective بدون نهاية).
+        // ✅ عقد Dart `_isWithinRange`: نهاية غائبة = نطاق مفتوح على كل
+        // الليالي القادمة من تاريخ النفاذ (لا ليلة واحدة).
         val first = result.breakdown.first { it.hotelDayKey == "2026-01-01" }
         assertEquals(20.0, first.adjustmentAmount, 0.001)
         assertEquals(120.0, first.finalRate, 0.001)
-        assertEquals(100.0, result.breakdown.first { it.hotelDayKey == "2026-01-02" }.finalRate, 0.001)
+        assertEquals(120.0, result.breakdown.first { it.hotelDayKey == "2026-01-02" }.finalRate, 0.001)
         assertEquals(1, first.appliedAdjustments.size)
+    }
+
+    @Test
+    fun adjustmentWithoutRoomNumberIsRejectedAsOrphan() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
+        // حماية ② في Dart: تعديل بلا رقم غرفة لا يُطبَّق أبداً.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
+                roomNumber = null,
+                effectiveHotelDay = "2026-01-01", endHotelDay = null,
+                adjustmentMode = "per_night", localUuid = "adj-orphan-room"
+            )
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertTrue(result.breakdown.all { it.adjustmentAmount == 0.0 })
+        assertEquals(200.0, result.financialSummary.totalDue, 0.001)
     }
 
     @Test
@@ -148,6 +212,7 @@ class EnhancedBookingCalculationServiceTest {
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50.0,
+                roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-02",
                 adjustmentMode = "total", localUuid = "adj-total-1"
             )
@@ -165,6 +230,7 @@ class EnhancedBookingCalculationServiceTest {
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 10.0,
+                roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-03",
                 adjustmentMode = "total", localUuid = "adj-total-remainder"
             )
@@ -184,6 +250,7 @@ class EnhancedBookingCalculationServiceTest {
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50_000.0,
+                roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", adjustmentMode = "per_night",
                 localUuid = "adj-cap"
             )

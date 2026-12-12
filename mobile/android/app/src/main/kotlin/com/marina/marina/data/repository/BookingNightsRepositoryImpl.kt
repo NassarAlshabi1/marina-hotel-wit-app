@@ -14,6 +14,7 @@ import com.marina.marina.domain.model.HotelDayLedger
 import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.data.local.entity.HotelDayLedgerEntity
 import com.marina.marina.data.sync.SyncEpochs
+import com.marina.marina.domain.util.IdGen
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -86,9 +87,11 @@ class BookingNightsRepositoryImpl @Inject constructor(
                     "الليلة ${night.hotelDayKey} محذوفة سابقاً ولا يمكن إحياؤها ضمن سياسة حذف المزامنة الحالية"
                 }
 
+                // معرّف حتمي v5 (نظير `IdGen.bookingNightUuid` في Dart) —
+                // الجهازان يولّدان نفس `localUuid` لنفس الليلة فلا تكرار.
                 val stableLocalUuid = existing?.localUuid
                     ?: night.localUuid.takeIf { it.isNotBlank() }
-                    ?: UUID.randomUUID().toString()
+                    ?: IdGen.bookingNightUuid(bookingUuid, night.hotelDayKey)
                 val prepared = night.copy(
                     id = existing?.id ?: 0L,
                     bookingLocalId = bookingId,
