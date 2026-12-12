@@ -1,5 +1,5 @@
 # خطة مطابقة مشروع Android الأصلي لسلوك refactor/performance-fixes-v2
-
+ 
 > المرجع: `refactor/performance-fixes-v2` → `mobile/` (Flutter + Drift + Appwrite).
 > الهدف: `agent/android-cloudflare` → `mobile/android/` (Kotlin + Compose + Room) مع إبقاء مزامنة Cloudflare Worker/D1.
 > تاريخ الجرد: مقارنة ملفات الشاشات 69 (Flutter) مقابل 37 (Kotlin) + 42 Room entity + 54 اختبار وحدة.
