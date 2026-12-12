@@ -1,4 +1,4 @@
-الفرق بين الكود package com.marina.marina.data.local.dao
+ package com.marina.marina.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
