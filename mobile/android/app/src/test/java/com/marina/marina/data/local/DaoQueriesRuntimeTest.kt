@@ -164,4 +164,86 @@ class DaoQueriesRuntimeTest {
             assertTrue(db.salaryPaymentsDao().getByCycle(cycleId = 1L).isEmpty())
         }
     }
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): يثبّت أن `OutboxDao.markProcessing`
+     * (حجز/إنهاء الحالة) لا يزيد `attempts` أبداً، وأن الزيادة الوحيدة تأتي
+     * من `OutboxDao.reserveForProcessing` — واحدة بالضبط لكل استدعاء. قبل
+     * الإصلاح كانت دورة دفع واحدة (حجز processing ثم إنهاء completed)
+     * تستهلك محاولتين من سقف 5، فتُدفن الدفعة بعد ثلاث دورات انقطاع شبكة
+     * متفرقة فقط لا خمس.
+     */
+    @Test
+    fun markProcessingNeverIncrementsAttemptsOnlyReserveForProcessingDoes() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "insert", localUuid = "attempt-row", payload = "{}", clientTs = 1L
+        )
+        val id = db.outboxDao().insert(row)
+
+        // Finalizing the row (pending → failed network cycle) must not bump attempts.
+        db.outboxDao().markProcessing(id, "pending", 1L, "worker")
+        db.outboxDao().markProcessing(id, "completed", 2L, "worker")
+        assertEquals(0, db.outboxDao().getById(id)!!.attempts)
+
+        // Only reserving it for an actual send attempt increments the counter.
+        db.outboxDao().reserveForProcessing(id, 3L, "worker")
+        assertEquals(1, db.outboxDao().getById(id)!!.attempts)
+        db.outboxDao().markProcessing(id, "completed", 4L, "worker")
+        assertEquals(1, db.outboxDao().getById(id)!!.attempts)
+
+        db.outboxDao().reserveForProcessing(id, 5L, "worker")
+        assertEquals(2, db.outboxDao().getById(id)!!.attempts)
+    }
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): يثبّت أن دفن صف (استنفاد محاولات)
+     * يجعله يظهر في `OutboxDao.getDeadLetterPrimary` — قبل
+     * الإصلاح كان `markFailedPrimary` لا يضبط `delivered_to_primary` أبداً
+     * فيبقى الصف غائباً عن قائمة المراجعة رغم دفنه فعلياً.
+     */
+    @Test
+    fun deadLetterPrimaryIsSetAndVisibleAfterBurial() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "insert", localUuid = "buried-row", payload = "{}", clientTs = 1L
+        )
+        val id = db.outboxDao().insert(row)
+        // Exhaust attempts, then bury it exactly like OutboxRepository.processPending() does.
+        repeat(5) { db.outboxDao().reserveForProcessing(id, 1L, "worker") }
+        db.outboxDao().markDeadLetterPrimary(id, "max retry attempts reached (5)")
+        db.outboxDao().markProcessing(id, "completed", 2L, "worker")
+
+        assertTrue(db.outboxDao().getDeadLetterPrimary().first().any { it.id == id })
+        assertTrue(db.outboxDao().getById(id)!!.deliveredToPrimary)
+        // Buried rows must never come back through the normal push queue.
+        assertTrue(db.outboxDao().getPendingPrimary().first().none { it.id == id })
+    }
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): يثبّت أن زر "إعادة المحاولة" يعيد صفاً
+     * مدفوناً فعلياً إلى طابور الدفع. قبل الإصلاح كان `retryDeadLetter` يضبط
+     * أعمدة primary_* فقط ويترك `processing_status` على 'completed' (فلا
+     * يطابقه `getPendingPrimary` أبداً) ويترك `attempts` على قيمته القديمة
+     * المتجاوزة للسقف (فيُدفن الصف فوراً من جديد حتى لو عاد لحظياً) — الصف
+     * كان يختفي صامتاً من كل الطوابير والشاشات بعد الضغط على الزر.
+     */
+    @Test
+    fun retryDeadLetterReArmsRowInPendingPrimaryQueueWithAttemptsReset() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "insert", localUuid = "retry-row", payload = "{}", clientTs = 1L
+        )
+        val id = db.outboxDao().insert(row)
+        repeat(5) { db.outboxDao().reserveForProcessing(id, 1L, "worker") }
+        db.outboxDao().markDeadLetterPrimary(id, "max retry attempts reached (5)")
+        db.outboxDao().markProcessing(id, "completed", 2L, "worker")
+        assertTrue(db.outboxDao().getPendingPrimary().first().none { it.id == id })
+
+        db.outboxDao().retryDeadLetter(id)
+
+        val retried = requireNotNull(db.outboxDao().getById(id))
+        assertEquals("pending", retried.processingStatus)
+        assertEquals(0, retried.attempts)
+        assertTrue(!retried.deliveredToPrimary)
+        assertTrue(db.outboxDao().getPendingPrimary().first().any { it.id == id })
+        assertTrue(db.outboxDao().getDeadLetterPrimary().first().none { it.id == id })
+    }
 }

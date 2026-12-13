@@ -105,8 +105,22 @@ interface OutboxDao {
     /**
      * Retry a dead-letter row by resetting its primary status to pending.
      * The row will be re-pushed on the next sync cycle.
+     *
+     * ✅ تدقيق المزامنة (2026-12-13): كانت تضبط primary_processing_status
+     * فقط، فيبقى العمود العام `processing_status` على 'completed' (القيمة
+     * التي يضبطها الدفن) — و[getPendingPrimary] يشترط `processing_status =
+     * 'pending'`، فالصف لا يعود أبداً إلى طابور الدفع مهما أُعيدت محاولته،
+     * ويختفي صامتاً من كل مكان (لا pending ولا dead-letter بعد أول clear).
+     * كما كانت تُبقي `attempts` (العدّاد المحسوب في [OutboxRepository.
+     * retryLimitReached]) على قيمته القديمة المتجاوزة للسقف، فحتى لو عاد
+     * الصف إلى pending لحظياً فإنه يُدفن فوراً في أول دورة قادمة بلا أي
+     * محاولة إرسال فعلية. يضبط الآن كل الأعمدة الثلاثة معاً.
      */
-    @Query("UPDATE outbox SET delivered_to_primary = 0, primary_processing_status = 'pending', primary_attempts = 0, primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'")
+    @Query(
+        "UPDATE outbox SET processing_status = 'pending', delivered_to_primary = 0, " +
+            "primary_processing_status = 'pending', primary_attempts = 0, attempts = 0, " +
+            "primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'"
+    )
     suspend fun retryDeadLetter(id: Long): Int
 
     /**
