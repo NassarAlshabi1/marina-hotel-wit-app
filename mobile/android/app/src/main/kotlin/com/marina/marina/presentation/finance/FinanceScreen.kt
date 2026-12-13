@@ -62,6 +62,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
+import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
@@ -69,14 +70,15 @@ import com.marina.marina.components.SidebarMenuButton
 /**
  * الصندوق والمالية — مواءمة مرجعية حرفية لـ `mobile/lib/screens/finance/finance_screen.dart`
  * (فرع refactor/performance-fixes-v2):
- *  • بطاقة اليوم الفندقي (تدرّج indigo + أيقونة التقويم + شارة حدّ 14:01).
+ *  • بطاقة اليوم الفندقي (تدرّج ألوان التطبيق Ocean + أيقونة التقويم + شارة حدّ 14:01).
  *  • بطاقة حالة الصندوق: ايراد / مصروفات / متبقي أو عجز في ثلاث خلايا متدرجة.
- *  • «تفاصيل مدفوعات اليوم الفندقي» في بطاقة واحدة: مجموعات الغرف (indigo) ثم
- *    المدفوعات العامة (amber) مع سطر تفصيلي لكل دفعة (ملاحظة + وقت + مبلغ)،
+ *  • «تفاصيل مدفوعات اليوم الفندقي» في بطاقة واحدة: مجموعات الغرف (أساسي) ثم
+ *    المدفوعات العامة (BrassSoft) مع سطر تفصيلي لكل دفعة (ملاحظة + وقت + مبلغ)،
  *    واستبعاد الدفعات المُلغاة والمعلّقة (نظير فلاتر Dart).
  *  • «الحجوزات النشطة» في بطاقة واحدة مع زر دفع يفتح شاشة تسجيل الخروج
  *    (BookingCheckoutScreen في Dart — نفس توجيه NavGraph هنا).
  * لا زر دفع سريع عائم: المرجع الدارتي لا يحتويه (أُزيل بتوجيه المالك 2026-12-13).
+ * الألوان: استُرجعت لوحة الثيم (MarinaPalette) كما كانت قبل المواءمة — توجيه المالك 2026-12-13.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,42 +142,43 @@ fun FinanceScreen(
     }
 }
 
-/** ألوان درجات Flutter المرجعية (indigo/green/red/amber/orange/grey) داخل بطاقات الشاشة. */
+/** ألوان الثيم المسترجعة (توجيه المالك 2026-12-13: «الألوان سيئة أعدها كما كانت»)
+ *  — نفس لوحة الشاشة القديمة قبل مواءمة Dart: Ocean للأساسي، SuccessSoft/DangerSoft
+ *  للخلايا، BrassSoft للمدفوعات العامة، Neutral/Muted للثانوي. الأسماء تبقى بحسب
+ *  الدور (Indigo=أساسي، Green=نجاح، Red=خطر، Orange=حجز عليه رصيد، Amber=عام، Grey=ثانوي). */
 private object FinanceColors {
-    val Indigo50 = Color(0xFFE8EAF6)
-    val Indigo100 = Color(0xFFC5CAE9)
-    val Indigo500 = Color(0xFF3F51B5)
-    val Indigo700 = Color(0xFF303F9F)
-    val Indigo800 = Color(0xFF283593)
-    val Indigo900 = Color(0xFF1A237E)
-    val Green50 = Color(0xFFE8F5E9)
-    val Green100 = Color(0xFFC8E6C9)
-    val Green200 = Color(0xFFA5D6A7)
-    val Green700 = Color(0xFF388E3C)
-    val Green800 = Color(0xFF2E7D32)
-    val Green600 = Color(0xFF43A047)
-    val Red50 = Color(0xFFFFEBEE)
-    val Red100 = Color(0xFFFFCDD2)
-    val Red200 = Color(0xFFEF9A9A)
-    val Red700 = Color(0xFFD32F2F)
-    val Red800 = Color(0xFFC62828)
-    val Red600 = Color(0xFFE53935)
-    val Orange50 = Color(0xFFFFF3E0)
-    val Orange100 = Color(0xFFFFE0B2)
-    val Orange300 = Color(0xFFFFCC80)
-    val Orange700 = Color(0xFFF57C00)
-    val Orange800 = Color(0xFFEF6C00)
-    val Amber50 = Color(0xFFFFF8E1)
-    val Amber100 = Color(0xFFFFECB3)
-    val Amber700 = Color(0xFFFFA000)
-    val Amber800 = Color(0xFFFF8F00)
-    val Amber900 = Color(0xFFF57F17)
-    val Grey200 = Color(0xFFEEEEEE)
-    val Grey400 = Color(0xFFBDBDBD)
-    val Grey500 = Color(0xFF9E9E9E)
-    val Grey600 = Color(0xFF757575)
-    val Grey700 = Color(0xFF616161)
-    val Grey800 = Color(0xFF424242)
+    val Indigo50 = MarinaPalette.OceanSoft
+    val Indigo100 = MarinaPalette.Line
+    val Indigo700 = MarinaPalette.Ocean
+    val Indigo800 = MarinaPalette.OceanDeep
+    val Indigo900 = MarinaPalette.OceanDeep
+    val Green50 = MarinaPalette.SuccessSoft
+    val Green100 = MarinaPalette.SuccessSoft
+    val Green200 = MarinaPalette.Success.copy(alpha = 0.4f)
+    val Green700 = MarinaPalette.Success
+    val Green800 = MarinaPalette.SuccessDeep
+    val Green600 = MarinaPalette.Success
+    val Red50 = MarinaPalette.DangerSoft
+    val Red100 = MarinaPalette.DangerSoft
+    val Red200 = MarinaPalette.Danger.copy(alpha = 0.4f)
+    val Red700 = MarinaPalette.Danger
+    val Red800 = MarinaPalette.DangerDeep
+    val Red600 = MarinaPalette.Danger
+    val Orange50 = MarinaPalette.WarningSoft
+    val Orange100 = MarinaPalette.WarningSoft
+    val Orange700 = MarinaPalette.Warning
+    val Orange800 = MarinaPalette.WarningDeep
+    val Amber50 = MarinaPalette.BrassSoft
+    val Amber100 = MarinaPalette.Line
+    val Amber700 = MarinaPalette.Walnut
+    val Amber800 = MarinaPalette.Walnut
+    val Amber900 = MarinaPalette.WarningDeep
+    val Grey200 = MarinaPalette.NeutralSoft
+    val Grey400 = MarinaPalette.Line
+    val Grey500 = MarinaPalette.Neutral
+    val Grey600 = MarinaPalette.Muted
+    val Grey700 = MarinaPalette.Muted
+    val Grey800 = MarinaPalette.Ink
 }
 
 // ─── بطاقة يوم الفندق ───
@@ -186,7 +189,7 @@ private fun HotelDayCard(hotelDayKey: String, isAfterCutoff: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .background(
-                Brush.linearGradient(listOf(FinanceColors.Indigo700, FinanceColors.Indigo500)),
+                Brush.linearGradient(listOf(MarinaPalette.Ocean, MarinaPalette.OceanDeep)),
                 RoundedCornerShape(12.dp)
             )
             .padding(10.dp)
@@ -223,7 +226,7 @@ private fun HotelDayCard(hotelDayKey: String, isAfterCutoff: Boolean) {
             Box(
                 modifier = Modifier
                     .background(
-                        if (isAfterCutoff) Color(0xE6FF9800) else Color(0xE643A047),
+                        if (isAfterCutoff) MarinaPalette.WarningDeep else MarinaPalette.SuccessDeep,
                         RoundedCornerShape(16.dp)
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp)
@@ -308,12 +311,12 @@ private fun CashDeskCard(income: Double, expenses: Double, balance: Double) {
                 icon = if (positive) Icons.Default.Savings else Icons.Default.WarningAmber,
                 amount = CurrencyFormatter.formatAmount(kotlin.math.abs(balance)),
                 label = if (positive) "المتبقي" else "عجز",
-                container = if (positive) FinanceColors.Indigo50 else FinanceColors.Orange50,
-                containerBottom = if (positive) FinanceColors.Indigo100 else FinanceColors.Orange100,
-                border = if (positive) FinanceColors.Indigo100 else FinanceColors.Orange300,
-                iconTint = if (positive) FinanceColors.Indigo700 else FinanceColors.Orange700,
-                amountTint = if (positive) FinanceColors.Indigo800 else FinanceColors.Orange800,
-                labelTint = if (positive) FinanceColors.Indigo700 else FinanceColors.Orange700
+                container = if (positive) FinanceColors.Indigo50 else FinanceColors.Red50,
+                containerBottom = if (positive) FinanceColors.Indigo100 else FinanceColors.Red100,
+                border = if (positive) FinanceColors.Indigo100 else FinanceColors.Red200,
+                iconTint = if (positive) FinanceColors.Indigo700 else FinanceColors.Red700,
+                amountTint = if (positive) FinanceColors.Indigo800 else FinanceColors.Red800,
+                labelTint = if (positive) FinanceColors.Indigo700 else FinanceColors.Red700
             )
         }
     }
