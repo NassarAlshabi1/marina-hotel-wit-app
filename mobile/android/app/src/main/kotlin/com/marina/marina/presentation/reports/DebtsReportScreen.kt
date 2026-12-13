@@ -8,7 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,6 +21,9 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaTone
 
 /** تقرير الديون — UI port of `debts_report_screen.dart`. */
 @Composable
@@ -56,7 +58,7 @@ fun DebtsReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -71,21 +73,17 @@ fun DebtsReportScreen(
                 // Summary chips (Dart l.529-572).
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        ReportStat("إجمالي الديون", CurrencyFormatter.formatAmount(state.totalDebt), AppColors.DangerColor, Modifier.weight(1f))
-                        ReportStat("المدفوعة", CurrencyFormatter.formatAmount(state.totalPaid), AppColors.SuccessColor, Modifier.weight(1f))
-                        ReportStat("المتبقية", CurrencyFormatter.formatAmount(state.totalRemaining), AppColors.WarningColor, Modifier.weight(1f))
-                        ReportStat("سجلات", "${state.rows.size}", AppColors.PrimaryColor, Modifier.weight(1f))
+                        ReportStat("إجمالي الديون", CurrencyFormatter.formatAmount(state.totalDebt), MarinaTone.Danger, Modifier.weight(1f))
+                        ReportStat("المدفوعة", CurrencyFormatter.formatAmount(state.totalPaid), MarinaTone.Success, Modifier.weight(1f))
+                        ReportStat("المتبقية", CurrencyFormatter.formatAmount(state.totalRemaining), MarinaTone.Warning, Modifier.weight(1f))
+                        ReportStat("سجلات", "${state.rows.size}", MarinaTone.Primary, Modifier.weight(1f))
                     }
                 }
 
                 // Guest summary table (Dart l.591-620).
                 if (state.guestSummaries.isNotEmpty()) {
                     item {
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("ملخص حسب النزلاء", fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor, fontSize = 13.sp)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -114,12 +112,7 @@ fun DebtsReportScreen(
                 } else {
                     items(state.rows.size, key = { state.rows[it].id }) { index ->
                         val debt = state.rows[index]
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(10.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        MarinaCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

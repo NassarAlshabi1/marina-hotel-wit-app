@@ -1,9 +1,6 @@
 package com.marina.marina.presentation.auth
 
 import androidx.compose.material.icons.automirrored.filled.Login
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,8 +29,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.presentation.auth.CloudflareConnectionViewModel.CfSyncStatus
 import com.marina.marina.presentation.auth.CloudflareConnectionViewModel.MessageKind
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
@@ -128,10 +125,9 @@ fun CloudflareLoginScreen(
             }
 
             // ─── بطاقة الاعتمادات ───
-            OutlinedCard(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            MarinaCard(
+                variant = MarinaCardVariant.Section,
+                containerColor = AppColors.SurfaceColor,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -153,6 +149,7 @@ fun CloudflareLoginScreen(
                         label = { Text("اسم المستخدم") },
                         leadingIcon = { Icon(Icons.Default.PersonOutline, contentDescription = null) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         enabled = !state.isLoggingIn,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         modifier = Modifier.fillMaxWidth()
@@ -164,6 +161,7 @@ fun CloudflareLoginScreen(
                         label = { Text("كلمة المرور") },
                         leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                         singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
                         enabled = !state.isLoggingIn,
                         visualTransformation = if (state.obscurePassword) {
                             PasswordVisualTransformation()
@@ -262,16 +260,13 @@ fun CloudflareLoginScreen(
             Spacer(Modifier.height(16.dp))
 
             // ─── شرح مختصر (Container infoColor 8% في Dart) ───
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        color = AppColors.InfoColor.copy(alpha = 0.08f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .padding(12.dp)
+            MarinaCard(
+                variant = MarinaCardVariant.Cell,
+                containerColor = AppColors.InfoContainerColor,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
+                    modifier = Modifier.padding(12.dp),
                     "تُحفظ الاعتمادات على هذا الجهاز فقط وتُستخدم مع كل عمليات " +
                         "المزامنة (دفع/سحب). إذا كان workers.dev محجوباً في شبكتك " +
                         "أضف نطاقاً مخصّصاً من إعدادات المزامنة أولاً.",
@@ -285,14 +280,14 @@ fun CloudflareLoginScreen(
 
 // ═══════════════ مكونات مطابقة لعناصر Dart ═══════════════
 
-/** ألوان حالات SyncStatus في Dart (Colors.blue/green/orange/grey). */
+/** ألوان حالات SyncStatus دلاليًا؛ الفشل Danger لا ذهبي تحذير. */
 private object StatusColors {
     val blue: Color
         @Composable get() = MaterialTheme.colorScheme.primary
     val green: Color
         @Composable get() = MaterialTheme.colorScheme.tertiary
-    val orange: Color
-        @Composable get() = MaterialTheme.colorScheme.secondary
+    val red: Color
+        @Composable get() = MaterialTheme.colorScheme.error
     val grey: Color
         @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 }
@@ -303,14 +298,13 @@ private fun StatusCard(status: CfSyncStatus, workerUrl: String, account: String)
     val (icon, color, label) = when (status) {
         CfSyncStatus.SYNCING -> Triple(Icons.Default.Sync, StatusColors.blue, "جاري المزامنة الآن...")
         CfSyncStatus.SUCCESS -> Triple(Icons.Default.CloudDone, StatusColors.green, "متصل — آخر مزامنة نجحت")
-        CfSyncStatus.FAILED -> Triple(Icons.Default.CloudOff, StatusColors.orange, "آخر مزامنة فشلت — جرّب تسجيل الدخول أدناه")
+        CfSyncStatus.FAILED -> Triple(Icons.Default.CloudOff, StatusColors.red, "آخر مزامنة فشلت — جرّب تسجيل الدخول أدناه")
         CfSyncStatus.IDLE -> Triple(Icons.Outlined.Cloud, StatusColors.grey, "جاهز — لا مزامنة جارية")
     }
 
-    OutlinedCard(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    MarinaCard(
+        variant = MarinaCardVariant.Section,
+        containerColor = AppColors.SurfaceColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -354,22 +348,19 @@ private fun StatusRow(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 /** بانر ملوّن — خلفية 10% + حدود 40% + أيقونة معلومات (نظير _buildBanner). */
 @Composable
 private fun Banner(text: String, color: Color) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = color.copy(alpha = 0.1f),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .border(
-                border = BorderStroke(1.dp, color.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .padding(12.dp),
-        verticalAlignment = Alignment.Top
+    MarinaCard(
+        variant = MarinaCardVariant.Cell,
+        containerColor = color.copy(alpha = 0.1f),
+        borderColor = color.copy(alpha = 0.4f),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Icon(Icons.Default.Info, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = color, fontSize = 13.sp, lineHeight = 19.sp)
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(Icons.Default.Info, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(text, color = color, fontSize = 13.sp, lineHeight = 19.sp)
+        }
     }
 }

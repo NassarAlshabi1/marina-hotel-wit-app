@@ -3,7 +3,6 @@ package com.marina.marina.presentation.reports
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.outlined.Assignment
@@ -32,8 +30,6 @@ import androidx.compose.material.icons.outlined.StackedLineChart
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +65,8 @@ import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
 import java.text.DecimalFormat
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 
 /**
  * التقارير — port 1:1 من `reports_screen.dart` (فرع
@@ -142,7 +140,7 @@ fun ReportsScreen(
                 ) { CircularProgressIndicator() }
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // ─── التقارير المالية ───
@@ -211,14 +209,9 @@ private fun SectionHeader(title: String) {
 /** اختصار تقرير — نظير `_ReportShortcut` (Card + ListTile + دائرة أيقونة). */
 @Composable
 private fun ReportShortcut(icon: ImageVector, label: String, color: Color, onTap: () -> Unit) {
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onTap)
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), onClick = onTap) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -246,13 +239,8 @@ private fun ReportShortcut(icon: ImageVector, label: String, color: Color, onTap
 @Composable
 private fun QuickFinancialSummary(state: ReportsHubUiState) {
     val net = state.income - state.expenses
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
+        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // عنوان اليوم الفندقي
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Today, contentDescription = null, modifier = Modifier.size(12.dp), tint = AppColors.TextSecondary)
@@ -288,11 +276,7 @@ private fun FinIndicator(label: String, value: Double, color: Color, modifier: M
 /** بطاقة خطأ مع إعادة المحاولة — نظير EmptyState + زر «إعادة المحاولة». */
 @Composable
 private fun ErrorRetryCard(message: String, onRetry: () -> Unit) {
-    OutlinedCard(
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
         Column(
             modifier = Modifier.padding(16.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally

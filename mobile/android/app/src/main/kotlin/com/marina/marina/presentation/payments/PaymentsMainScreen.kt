@@ -2,7 +2,6 @@ package com.marina.marina.presentation.payments
 
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,12 +37,8 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Hotel
 import androidx.compose.material.icons.outlined.Payment
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -71,16 +66,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatCard
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -97,23 +95,13 @@ private val Grey600: Color
     @Composable get() = AppColors.TextSecondary
 private val Grey: Color
     @Composable get() = AppColors.TextSecondary
-private val Amber700: Color
-    @Composable get() = AppColors.WarningColor
-private val BluePrimary: Color
-    @Composable get() = AppColors.InfoColor
-private val Blue50: Color
-    @Composable get() = AppColors.InfoContainerColor
 private val OrangePrimary: Color
     @Composable get() = AppColors.WarningColor
 private val Orange700: Color
     @Composable get() = AppColors.WarningColor
-private val Orange800: Color
-    @Composable get() = AppColors.WarningColor
 private val Orange100: Color
     @Composable get() = AppColors.WarningContainerColor
 private val Red700: Color
-    @Composable get() = AppColors.DangerColor
-private val Red800: Color
     @Composable get() = AppColors.DangerColor
 private val Red100: Color
     @Composable get() = AppColors.DangerContainerColor
@@ -273,58 +261,36 @@ private fun OverviewTab(state: PaymentsUiState, onShowAll: () -> Unit) {
 @Composable
 private fun QuickStats(state: PaymentsUiState) {
     Row(modifier = Modifier.fillMaxWidth()) {
-        StatCard(
-            title = "اليوم الفندقي",
+        MarinaStatCard(
+            label = "اليوم الفندقي",
             value = CurrencyFormatter.formatAmount(state.todayTotal),
-            icon = Icons.Filled.Today,
-            color = Amber700,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            tone = MarinaTone.Warning,
+            icon = Icons.Filled.Today
         )
         Spacer(Modifier.width(8.dp))
-        StatCard(
-            title = "الإجمالي",
+        MarinaStatCard(
+            label = "الإجمالي",
             value = CurrencyFormatter.formatAmount(state.grandTotal),
-            icon = Icons.Filled.AccountBalanceWallet,
-            color = GreenPrimary,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            tone = MarinaTone.Success,
+            icon = Icons.Filled.AccountBalanceWallet
         )
         Spacer(Modifier.width(8.dp))
-        StatCard(
-            title = "هذا الشهر",
+        MarinaStatCard(
+            label = "هذا الشهر",
             value = CurrencyFormatter.formatAmount(state.monthTotal),
-            icon = Icons.Filled.CalendarMonth,
-            color = BluePrimary,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f),
+            tone = MarinaTone.Primary,
+            icon = Icons.Filled.CalendarMonth
         )
-    }
-}
-
-@Composable
-private fun StatCard(
-    title: String,
-    value: String,
-    icon: ImageVector,
-    color: Color,
-    modifier: Modifier = Modifier
-) {
-    OutlinedCard(modifier = modifier) {
-        Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(1.dp))
-            Text(title, fontSize = 10.sp, color = Grey600, textAlign = TextAlign.Center)
-        }
     }
 }
 
 /** Dart `_buildRecentPayments` (l.327-384) — مدفوعات اليوم الفندقي (أول 10). */
 @Composable
 private fun RecentPaymentsCard(state: PaymentsUiState, onShowAll: () -> Unit) {
-    OutlinedCard {
+    MarinaCard(variant = MarinaCardVariant.Section) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -363,11 +329,7 @@ private fun TodayPaymentRow(payment: Payment) {
             )
         }
         payment.roomNumber?.let { room ->
-            AssistChip(
-                onClick = {},
-                label = { Text(room) },
-                colors = AssistChipDefaults.assistChipColors(containerColor = Blue50)
-            )
+            MarinaStatusChip(text = room, tone = MarinaTone.Primary)
         }
     }
 }
@@ -429,18 +391,17 @@ private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
         else -> OrangePrimary
     }
 
-    OutlinedCard(
+    MarinaCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(8.dp),
-        border = when {
-            isOverdue -> androidx.compose.foundation.BorderStroke(1.5.dp, Red700)
-            isLate -> androidx.compose.foundation.BorderStroke(1.2.dp, Orange700)
-            else -> androidx.compose.foundation.BorderStroke(1.dp, AppColors.DividerColor)
+        containerColor = AppColors.SurfaceColor,
+        borderColor = when {
+            isOverdue -> Red700
+            isLate -> Orange700
+            else -> AppColors.DividerColor
         }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -459,16 +420,16 @@ private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
                         modifier = Modifier.weight(1f)
                     )
                     if (isLate) {
-                        LateBadge(
+                        MarinaStatusChip(
                             text = "تنبيه 22:00",
-                            bg = Orange100, border = Orange700, fg = Orange800,
-                            icon = Icons.Filled.WarningAmber, iconTint = Orange700
+                            tone = MarinaTone.Warning,
+                            icon = Icons.Filled.WarningAmber
                         )
                     } else if (isOverdue) {
-                        LateBadge(
+                        MarinaStatusChip(
                             text = "متأخر",
-                            bg = Red100, border = Red700, fg = Red800,
-                            icon = Icons.Filled.ErrorOutline, iconTint = Red700
+                            tone = MarinaTone.Danger,
+                            icon = Icons.Filled.ErrorOutline
                         )
                     }
                 }
@@ -496,28 +457,6 @@ private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
                 Text(if (isOverdue) "دفع فوري" else "دفع", fontSize = 13.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun LateBadge(
-    text: String,
-    bg: Color,
-    border: Color,
-    fg: Color,
-    icon: ImageVector,
-    iconTint: Color
-) {
-    Row(
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(8.dp))
-            .border(0.8.dp, border, RoundedCornerShape(8.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, modifier = Modifier.size(10.dp), tint = iconTint)
-        Spacer(Modifier.width(2.dp))
-        Text(text, fontSize = 8.sp, color = fg, fontWeight = FontWeight.Bold)
     }
 }
 

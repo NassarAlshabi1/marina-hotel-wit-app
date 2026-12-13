@@ -24,6 +24,10 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 
 /** تقرير المصروفات — UI port of `expenses_report_screen.dart`. */
 @Composable
@@ -58,7 +62,7 @@ fun ExpensesReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -102,10 +106,10 @@ fun ExpensesReportScreen(
 
                 // Summary strip (Dart _buildDetailedSummary l.1177-1364).
                 item {
-                    OutlinedCard(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = AppColors.WarningColor.copy(alpha = 0.1f)),
-                        modifier = Modifier.fillMaxWidth()
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Section,
+                        containerColor = AppColors.WarningContainerColor
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
@@ -117,21 +121,20 @@ fun ExpensesReportScreen(
                                     "إجمالي المصروفات: ${CurrencyFormatter.formatAmount(state.totalAmount)}",
                                     color = AppColors.WarningColor, fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    "${state.groups.sumOf { it.rows.size }} عملية",
-                                    fontSize = 11.sp, color = AppColors.PrimaryColor,
-                                    modifier = Modifier.background(AppColors.PrimaryLight, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp)
+                                MarinaStatusChip(
+                                    text = "${state.groups.sumOf { it.rows.size }} عملية",
+                                    tone = MarinaTone.Primary
                                 )
                             }
                             if (state.salaryTotal > 0) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     ReportStat(
                                         "سحوبات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal),
-                                        AppColors.InfoColor, Modifier.weight(1f)
+                                        MarinaTone.Primary, Modifier.weight(1f)
                                     )
                                     ReportStat(
                                         "مصروفات تشغيلية", CurrencyFormatter.formatAmount(state.operationalTotal),
-                                        AppColors.PrimaryColor, Modifier.weight(1f)
+                                        MarinaTone.Primary, Modifier.weight(1f)
                                     )
                                 }
                             }
@@ -168,12 +171,7 @@ private fun typeVisual(type: String): Pair<Color, String> = when {
 @Composable
 private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
     val (color, icon) = typeVisual(group.type)
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

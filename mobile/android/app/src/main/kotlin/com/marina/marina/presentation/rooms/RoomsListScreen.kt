@@ -1,29 +1,28 @@
 package com.marina.marina.presentation.rooms
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Room
+import com.marina.marina.domain.model.RoomWithPaymentStatus
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
+import com.marina.marina.ui.components.MarinaRoomTile
+import com.marina.marina.ui.components.MarinaStatCard
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 
@@ -91,10 +90,10 @@ fun RoomsListScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RoomStatChip("الإجمالي", state.total.toString(), AppColors.PrimaryColor, Modifier.weight(1f))
-                    RoomStatChip("شاغرة", state.availableCount.toString(), AppColors.SuccessColor, Modifier.weight(1f))
-                    RoomStatChip("مشغولة", state.occupiedCount.toString(), AppColors.DangerColor, Modifier.weight(1f))
-                    RoomStatChip("صيانة", state.maintenanceCount.toString(), AppColors.WarningColor, Modifier.weight(1f))
+                    MarinaStatCard("الإجمالي", state.total.toString(), Modifier.weight(1f), MarinaTone.Primary)
+                    MarinaStatCard("شاغرة", state.availableCount.toString(), Modifier.weight(1f), MarinaTone.Success)
+                    MarinaStatCard("مشغولة", state.occupiedCount.toString(), Modifier.weight(1f), MarinaTone.Danger)
+                    MarinaStatCard("صيانة", state.maintenanceCount.toString(), Modifier.weight(1f), MarinaTone.Warning)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -227,60 +226,39 @@ private fun RoomTile(room: Room, hasActiveBooking: Boolean, onClick: () -> Unit)
     // Dart room_payment_status_provider l.59-89 — priority: maintenance (orange)
     // FIRST, then active-booking occupancy (red), else available (green). A
     // stale stored 'محجوزة' with no active booking shows GREEN.
+    // Room-status colors are the owner's originals and must not change:
+    // maintenance #FB8C00, occupied #E53935, vacant #43A047 — via
+    // RoomWithPaymentStatus (same source as the Dashboard), never
+    // MarinaTone / strong Marina values.
     val backgroundColor = when {
-        StatusUtils.isRoomUnderMaintenance(room.status) -> AppColors.WarningActionColor
-        hasActiveBooking -> AppColors.DangerActionColor
-        else -> AppColors.SuccessActionColor
+        StatusUtils.isRoomUnderMaintenance(room.status) -> RoomWithPaymentStatus.MaintenanceColor
+        hasActiveBooking -> RoomWithPaymentStatus.OccupiedColor
+        else -> RoomWithPaymentStatus.VacantColor
     }
     val displayStatus = when {
         StatusUtils.isRoomUnderMaintenance(room.status) -> "صيانة"
         hasActiveBooking -> "محجوزة"
         else -> "شاغرة"
     }
-    Box(
-        modifier = Modifier
-            .aspectRatio(1f)
-            .background(backgroundColor, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(modifier = Modifier.aspectRatio(1f)) {
+        MarinaRoomTile(
+            roomNumber = room.roomNumber,
+            containerColor = backgroundColor,
+            modifier = Modifier.fillMaxSize(),
+            statusLabel = displayStatus,
+            onClick = onClick
+        )
+        // MarinaRoomTile shows number + status only; the price stays as
+        // a bottom overlay so no information is lost.
+        if (room.price > 0) {
             Text(
-                room.roomNumber,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
+                "${room.price.toInt()}",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
             )
-            Text(
-                displayStatus,
-                color = Color.White.copy(alpha = 0.9f),
-                fontSize = 10.sp
-            )
-            if (room.price > 0) {
-                Text(
-                    "${room.price.toInt()}",
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 11.sp
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun RoomStatChip(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    OutlinedCard(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(10.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 10.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(value, style = AppTypography.titleMedium, color = color, fontWeight = FontWeight.Bold)
-            Text(label, style = AppTypography.labelSmall, color = AppColors.TextSecondary, textAlign = TextAlign.Center)
         }
     }
 }

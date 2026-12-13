@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,6 +26,9 @@ import com.marina.marina.components.MarinaTopAppBar
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaTone
 
 // ---------------------------------------------------------------------------
 // التقرير المخزني — UI port of `inventory_report_screen.dart`
@@ -64,7 +66,7 @@ fun InventoryReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -98,10 +100,10 @@ fun InventoryReportScreen(
                 // Summary tiles (Dart l.283-289).
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        ReportStat("الأصناف", "${state.rows.size}", AppColors.PrimaryColor, Modifier.weight(1f))
-                        ReportStat("تحت الحد", "${state.lowStockCount}", AppColors.WarningColor, Modifier.weight(1f))
-                        ReportStat("الوارد", CurrencyFormatter.formatAmount(state.totalIn), AppColors.SuccessColor, Modifier.weight(1f))
-                        ReportStat("الصرف", CurrencyFormatter.formatAmount(state.totalOut), AppColors.DangerColor, Modifier.weight(1f))
+                        ReportStat("الأصناف", "${state.rows.size}", MarinaTone.Primary, Modifier.weight(1f))
+                        ReportStat("تحت الحد", "${state.lowStockCount}", MarinaTone.Warning, Modifier.weight(1f))
+                        ReportStat("الوارد", CurrencyFormatter.formatAmount(state.totalIn), MarinaTone.Success, Modifier.weight(1f))
+                        ReportStat("الصرف", CurrencyFormatter.formatAmount(state.totalOut), MarinaTone.Danger, Modifier.weight(1f))
                     }
                 }
 
@@ -110,12 +112,7 @@ fun InventoryReportScreen(
                 } else {
                     items(state.rows.size, key = { state.rows[it].item.id }) { index ->
                         val row = state.rows[index]
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(10.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        MarinaCard(modifier = Modifier.fillMaxWidth()) {
                             Row(
                                 modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -232,7 +229,7 @@ fun SalaryWithdrawalsReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -266,10 +263,10 @@ fun SalaryWithdrawalsReportScreen(
 
                 // Summary strip (Dart l.517-558).
                 item {
-                    OutlinedCard(
-                        colors = CardDefaults.cardColors(containerColor = AppColors.PrimaryColor.copy(alpha = 0.1f)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Section,
+                        containerColor = AppColors.InfoContainerColor
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp).fillMaxWidth(),
@@ -293,12 +290,7 @@ fun SalaryWithdrawalsReportScreen(
                 } else {
                     state.groups.forEach { group ->
                         item(key = "salary_group_${group.employeeKey}") {
-                            OutlinedCard(
-                                colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                                shape = RoundedCornerShape(12.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            MarinaCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),

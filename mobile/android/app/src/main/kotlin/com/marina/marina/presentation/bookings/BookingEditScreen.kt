@@ -35,8 +35,6 @@ import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -84,6 +82,8 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.components.MarinaBackButton
@@ -412,9 +412,9 @@ fun BookingEditScreen(
             ) {
                 // ─── بيانات النزيل ──────────────────────────────────────
                 SectionTitle("بيانات النزيل")
-                OutlinedCard(
-                    colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                    shape = RoundedCornerShape(12.dp)
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedTextField(
@@ -524,9 +524,9 @@ fun BookingEditScreen(
 
                 // ─── تفاصيل الحجز ───────────────────────────────────────
                 SectionTitle("تفاصيل الحجز")
-                OutlinedCard(
-                    colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                    shape = RoundedCornerShape(12.dp)
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         RoomSelector(
@@ -594,11 +594,9 @@ fun BookingEditScreen(
 
                 // ─── الدفع المقدم (اختياري) ─────────────────────────────
                 SectionTitle("الدفع المقدم (اختياري)")
-                OutlinedCard(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (hasAdvancePayment) FLUTTER_GREEN_50 else FLUTTER_GREY_50
-                    ),
-                    shape = RoundedCornerShape(12.dp)
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = if (hasAdvancePayment) FLUTTER_GREEN_50 else FLUTTER_GREY_50
                 ) {
                     Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -654,9 +652,9 @@ fun BookingEditScreen(
 
                 // ─── ملاحظات الحجز ──────────────────────────────────────
                 SectionTitle("ملاحظات الحجز")
-                OutlinedCard(
-                    colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                    shape = RoundedCornerShape(12.dp)
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     OutlinedTextField(
                         value = notes,

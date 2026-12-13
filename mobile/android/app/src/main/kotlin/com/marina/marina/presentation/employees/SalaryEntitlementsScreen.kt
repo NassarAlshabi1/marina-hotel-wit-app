@@ -2,16 +2,12 @@ package com.marina.marina.presentation.employees
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +40,8 @@ import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 
 /** Dart salary_entitlements_screen.dart (l.71-520) — parity port. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,13 +118,8 @@ fun SalaryEntitlementsScreen(
 
 @Composable
 private fun SummaryCard(state: SalaryEntitlementsUiState) {
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("ملخص الاستحقاقات (${state.totalCount} موظف)", style = AppTypography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 StatCell("إجمالي الاستحقاقات", CurrencyFormatter.formatAmount(state.totalEntitlements), AppColors.SuccessColor)
@@ -171,13 +164,8 @@ private fun EntitlementCard(
     onToggle: () -> Unit
 ) {
     val ent = entitlement
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle)
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), onClick = onToggle) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -224,19 +212,19 @@ private fun EntitlementCard(
 
                     // Dart monthly cycle card (l.360-520).
                     cycle?.let { c ->
+                        MarinaCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            variant = MarinaCardVariant.Cell,
+                            containerColor = when {
+                                c.carryOverToNext > 0 -> AppColors.DangerContainerColor
+                                c.carriedOverFromPrevious > 0 -> AppColors.WarningContainerColor
+                                else -> AppColors.InfoContainerColor
+                            },
+                            borderColor = Color.Transparent
+                        ) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    when {
-                                        c.carryOverToNext > 0 -> AppColors.DangerColor.copy(alpha = 0.08f)
-                                        c.carriedOverFromPrevious > 0 -> AppColors.WarningColor.copy(alpha = 0.08f)
-                                        else -> AppColors.PrimaryColor.copy(alpha = 0.06f)
-                                    },
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .padding(10.dp)
+                            modifier = Modifier.fillMaxWidth().padding(12.dp)
                         ) {
                             Text("الدورة الشهرية الحالية", style = AppTypography.titleSmall, fontWeight = FontWeight.Bold)
                             CycleLine("الراتب", CurrencyFormatter.formatAmount(c.basicSalary))
@@ -256,6 +244,7 @@ private fun EntitlementCard(
                                     style = AppTypography.labelSmall, color = AppColors.DangerColor
                                 )
                             }
+                        }
                         }
                     }
 

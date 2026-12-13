@@ -244,13 +244,9 @@ fun MarinaNavGraph(
         }
 
         adminScreen(navController, authViewModel, Screen.Finance.route) {
-            FinanceScreen(
-                // Dart finance_screen l.824-845 — the booking "دفع" button opens
-                // the CHECKOUT screen (not the payment screen).
-                onBookingClick = { bookingId ->
-                    navController.navigate(Screen.BookingCheckout.createRoute(bookingId))
-                }
-            )
+            // No pay button on the finance screen (owner directive
+            // 2026-12-13): active bookings are display-only there.
+            FinanceScreen()
         }
 
         adminScreen(navController, authViewModel, Screen.Information.route) {

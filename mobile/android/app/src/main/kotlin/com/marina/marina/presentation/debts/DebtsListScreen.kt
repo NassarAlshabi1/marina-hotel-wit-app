@@ -44,8 +44,6 @@ import androidx.compose.material.icons.outlined.Hotel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -103,6 +101,9 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaStatCard
+import com.marina.marina.ui.components.MarinaTone
 
 // ─── Flutter Colors.* shades used by debts_list.dart (exact ARGB values) ───
 private val Green50: Color
@@ -492,31 +493,11 @@ private fun QuickStats(state: DebtsUiState) {
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        StatCard("إجمالي الديون", state.totalDebts.toString(), FlutterBlue, Modifier.weight(1f))
+        MarinaStatCard(label = "إجمالي الديون", value = state.totalDebts.toString(), modifier = Modifier.weight(1f), tone = MarinaTone.Primary)
         Spacer(Modifier.width(8.dp))
-        StatCard("معلق", state.pendingDebts.toString(), FlutterOrange, Modifier.weight(1f))
+        MarinaStatCard(label = "معلق", value = state.pendingDebts.toString(), modifier = Modifier.weight(1f), tone = MarinaTone.Warning)
         Spacer(Modifier.width(8.dp))
-        StatCard("القيمة الإجمالية", CurrencyFormatter.formatAmount(state.totalRemaining), FlutterRed, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun StatCard(title: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .background(color.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
-            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-            .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = color)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            title,
-            fontSize = 10.sp,
-            color = color.copy(alpha = 0.8f),
-            textAlign = TextAlign.Center
-        )
+        MarinaStatCard(label = "القيمة الإجمالية", value = CurrencyFormatter.formatAmount(state.totalRemaining), modifier = Modifier.weight(1f), tone = MarinaTone.Danger)
     }
 }
 
@@ -566,13 +547,12 @@ private fun DebtCard(
         cardColor = Orange50; borderColor = Orange300
     }
 
-    OutlinedCard(
+    MarinaCard(
         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, borderColor)
+        containerColor = cardColor,
+        borderColor = borderColor
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             // الرأس
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

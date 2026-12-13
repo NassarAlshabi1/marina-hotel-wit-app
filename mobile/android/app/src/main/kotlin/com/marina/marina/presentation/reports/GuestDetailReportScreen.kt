@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -27,6 +26,10 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 
 /** تقرير مدفوعات النزلاء التفصيلي — UI port of `guest_payments_detail_report_screen.dart`. */
 @Composable
@@ -94,15 +97,15 @@ fun GuestDetailReportScreen(
                 }
 
                 // Summary bar (Dart l.644-680).
-                OutlinedCard(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                MarinaCard(
+                    modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                    variant = MarinaCardVariant.Section,
+                    containerColor = MarinaPalette.OceanDeep,
+                    borderColor = MarinaPalette.OceanDeep
                 ) {
                     Row(
                         modifier = Modifier
-                            .background(Brush.horizontalGradient(listOf(MarinaPalette.OceanDeep, MarinaPalette.OceanDeep)), RoundedCornerShape(12.dp))
-                            .padding(12.dp)
+                            .padding(16.dp)
                             .fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -156,12 +159,7 @@ private fun SummaryBarItem(label: String, value: String) {
 @Composable
 private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
     val b = row.booking
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -169,10 +167,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "غرفة ${b.roomNumber}", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(MarinaPalette.OceanDeep, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                    MarinaStatusChip(text = "غرفة ${b.roomNumber}", tone = MarinaTone.Primary)
                     Text(b.guestName.ifBlank { "ضيف" }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 Column(horizontalAlignment = Alignment.End) {
@@ -270,11 +265,18 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
 
 @Composable
 private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.background(AppColors.LightGray, RoundedCornerShape(8.dp)).padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    MarinaCard(
+        modifier = modifier,
+        variant = MarinaCardVariant.Cell,
+        containerColor = AppColors.LightGray,
+        borderColor = AppColors.LightGray
     ) {
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
-        Text(label, fontSize = 9.sp, color = AppColors.TextSecondary)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+            Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
+        }
     }
 }

@@ -28,12 +28,19 @@ class ThemeContrastTest {
             val pairs = listOf(
                 "body" to (scheme.onSurface to scheme.surface),
                 "secondary text" to (scheme.onSurfaceVariant to scheme.surface),
+                // Secondary text also lands on surfaceVariant (chips, grey
+                // panels); the old light value was only 4.07:1 there.
+                "secondary text on variant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
                 "background" to (scheme.onBackground to scheme.background),
                 "primary" to (scheme.onPrimary to scheme.primary),
                 "primary container" to (scheme.onPrimaryContainer to scheme.primaryContainer),
                 "secondary" to (scheme.onSecondary to scheme.secondary),
+                "secondary container" to (scheme.onSecondaryContainer to scheme.secondaryContainer),
                 "success" to (scheme.onTertiary to scheme.tertiary),
-                "error" to (scheme.onError to scheme.error)
+                "success container" to (scheme.onTertiaryContainer to scheme.tertiaryContainer),
+                "error" to (scheme.onError to scheme.error),
+                "error container" to (scheme.onErrorContainer to scheme.errorContainer),
+                "inverse" to (scheme.inverseOnSurface to scheme.inverseSurface)
             )
             pairs.forEach { (name, pair) ->
                 val ratio = contrast(pair.first, pair.second)
@@ -41,6 +48,22 @@ class ThemeContrastTest {
             }
             assertTrue("Input outlines need 3:1 contrast", contrast(scheme.outline, scheme.surface) >= 3.0)
         }
+    }
+
+    @Test
+    fun darkThemeTextIsBrightWhite() {
+        // Owner directive (2026-12-13): night-mode text is pure bright
+        // white, secondary text near-pure, containers included.
+        val dark = MarinaDarkColorScheme
+        assertEquals(Color.White, dark.onSurface)
+        assertEquals(Color.White, dark.onBackground)
+        assertEquals(Color.White, dark.inverseSurface)
+        assertEquals(Color.White, dark.onPrimaryContainer)
+        assertEquals(Color.White, dark.onSecondaryContainer)
+        assertEquals(Color.White, dark.onTertiaryContainer)
+        assertEquals(Color.White, dark.onErrorContainer)
+        assertEquals(Color(0xFFF5F5FA), dark.onSurfaceVariant)
+        assertEquals(Color(0xFF5A5E7D), MarinaLightColorScheme.onSurfaceVariant)
     }
 
     @Test

@@ -2,7 +2,6 @@ package com.marina.marina.presentation.search
 
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,8 +34,6 @@ import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerDialog
@@ -96,6 +93,9 @@ import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 
 /**
  * شاشة البحث الشامل — port 1:1 من `mobile/lib/screens/search/global_search_screen.dart`
@@ -307,7 +307,7 @@ private fun DateChips(
             .fillMaxWidth()
             .height(38.dp)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -350,7 +350,7 @@ private fun KindChips(
             .fillMaxWidth()
             .height(40.dp)
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -409,7 +409,7 @@ private fun ResultsList(state: GlobalSearchUiState) {
                 }
             }
             items(count = hits.size, key = { i -> "${kind.wireName}_${hits[i].kind.wireName}_${hits[i].id}_$i" }) { i ->
-                Box(modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) {
                     HitCard(hit = hits[i])
                 }
             }
@@ -433,13 +433,8 @@ private fun HitCard(hit: GlobalSearchHit) {
     val color = kindColor(hit.kind)
     var showDetails by remember { mutableStateOf(false) }
 
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        modifier = Modifier.fillMaxWidth().clickable { showDetails = true }
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), onClick = { showDetails = true }) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(kindIcon(hit.kind), contentDescription = null, modifier = Modifier.size(15.dp), tint = color)
                 Spacer(modifier = Modifier.width(6.dp))
@@ -479,14 +474,7 @@ private fun HitCard(hit: GlobalSearchHit) {
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     hit.matchedFields.forEach { field ->
-                        Text(
-                            field,
-                            fontSize = 9.sp,
-                            color = color,
-                            modifier = Modifier
-                                .background(color.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
+                        MarinaStatusChip(text = field, tone = MarinaTone.Neutral)
                     }
                 }
             }

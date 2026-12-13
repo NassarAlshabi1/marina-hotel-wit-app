@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,6 +23,9 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaTone
 
 /** تقرير الدخل والمصروفات — UI port of `income_expense_report_screen.dart`. */
 @Composable
@@ -61,7 +63,7 @@ fun IncomeExpenseReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -102,18 +104,18 @@ fun IncomeExpenseReportScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            ReportStat("إجمالي الدخل", CurrencyFormatter.formatAmount(state.incomeTotal), AppColors.SuccessColor, Modifier.weight(1f))
-                            ReportStat("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.expenseTotal), AppColors.DangerColor, Modifier.weight(1f))
-                            ReportStat("مصروفات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), AppColors.WarningColor, Modifier.weight(1f))
+                            ReportStat("إجمالي الدخل", CurrencyFormatter.formatAmount(state.incomeTotal), MarinaTone.Success, Modifier.weight(1f))
+                            ReportStat("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.expenseTotal), MarinaTone.Danger, Modifier.weight(1f))
+                            ReportStat("مصروفات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), MarinaTone.Warning, Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             ReportStat(
                                 "صافي الربح", CurrencyFormatter.formatAmount(state.net),
-                                if (state.net >= 0) AppColors.PrimaryColor else AppColors.DangerColor,
+                                if (state.net >= 0) MarinaTone.Primary else MarinaTone.Danger,
                                 Modifier.weight(1f), large = true
                             )
-                            ReportStat("ديون مستحقة", CurrencyFormatter.formatAmount(state.unsettledDebtsAmount), AppColors.InfoColor, Modifier.weight(1f), large = true)
-                            ReportStat("التزام الرواتب", CurrencyFormatter.formatAmount(state.totalSalaryObligation), AppColors.PrimaryColor, Modifier.weight(1f), large = true)
+                            ReportStat("ديون مستحقة", CurrencyFormatter.formatAmount(state.unsettledDebtsAmount), MarinaTone.Primary, Modifier.weight(1f), large = true)
+                            ReportStat("التزام الرواتب", CurrencyFormatter.formatAmount(state.totalSalaryObligation), MarinaTone.Primary, Modifier.weight(1f), large = true)
                         }
                     }
                 }
@@ -121,11 +123,7 @@ fun IncomeExpenseReportScreen(
                 // Summary mode counts (Dart _buildStatsList).
                 if (!state.detailedMode) {
                     item {
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 IndicatorsRow("عدد معاملات الدخل", "${state.entries.count { it.isIncome }}")
                                 IndicatorsRow("عدد معاملات المصروفات", "${state.entries.count { !it.isIncome }}")
@@ -142,11 +140,7 @@ fun IncomeExpenseReportScreen(
 
                 // Financial indicators table (Dart l.1080-1133).
                 item {
-                    OutlinedCard(
-                        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("المؤشرات المالية الرئيسية", fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor, fontSize = 13.sp)
                             IndicatorsRow(
@@ -212,12 +206,7 @@ private fun IndicatorsRow(label: String, value: String, valueColor: Color? = nul
 
 @Composable
 private fun IncomeExpenseGroupCard(group: ReportGroup) {
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,12 +221,12 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                ReportStat("الدخل", CurrencyFormatter.formatAmount(group.incomeTotal), AppColors.SuccessColor, Modifier.weight(1f))
-                ReportStat("المصروفات", CurrencyFormatter.formatAmount(group.expenseTotal), AppColors.DangerColor, Modifier.weight(1f))
-                ReportStat("الرواتب", CurrencyFormatter.formatAmount(group.salaryTotal), AppColors.WarningColor, Modifier.weight(1f))
+                ReportStat("الدخل", CurrencyFormatter.formatAmount(group.incomeTotal), MarinaTone.Success, Modifier.weight(1f))
+                ReportStat("المصروفات", CurrencyFormatter.formatAmount(group.expenseTotal), MarinaTone.Danger, Modifier.weight(1f))
+                ReportStat("الرواتب", CurrencyFormatter.formatAmount(group.salaryTotal), MarinaTone.Warning, Modifier.weight(1f))
                 ReportStat(
                     "الصافي", CurrencyFormatter.formatAmount(group.net),
-                    if (group.net >= 0) AppColors.PrimaryColor else AppColors.DangerColor,
+                    if (group.net >= 0) MarinaTone.Primary else MarinaTone.Danger,
                     Modifier.weight(1f)
                 )
             }

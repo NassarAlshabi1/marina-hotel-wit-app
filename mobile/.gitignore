@@ -444,3 +444,4 @@ temp/**
 !android/app/src/test/**
 !android/app/schemas/
 !android/app/schemas/**
+!android/app/src/main/res/values-night/*.xml

@@ -1,6 +1,5 @@
 package com.marina.marina.presentation.employees
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +21,9 @@ import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 
 @Composable
 fun EmployeesListScreen(
@@ -97,11 +99,7 @@ fun EmployeesListScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                OutlinedCard(
-                    colors = CardDefaults.cardColors(containerColor = AppColors.AccentSoft),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                MarinaCard(modifier = Modifier.fillMaxWidth(), containerColor = AppColors.AccentSoft) {
                     Row(
                         modifier = Modifier.padding(12.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -282,13 +280,8 @@ private fun EmployeeCard(
 ) {
     val employee = item.employee
     val isActive = StatusUtils.isEmployeeActive(employee.status)
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -298,21 +291,10 @@ private fun EmployeeCard(
                     Text(employee.name, style = AppTypography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(employee.position, style = AppTypography.bodySmall, color = AppColors.TextSecondary)
                 }
-                Box(
-                    modifier = Modifier
-                        .background(
-                            if (isActive) AppColors.SuccessColor.copy(alpha = 0.15f) else AppColors.DangerColor.copy(alpha = 0.15f),
-                            RoundedCornerShape(6.dp)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    Text(
-                        if (isActive) "نشط" else "منتهي",
-                        fontSize = 11.sp,
-                        color = if (isActive) AppColors.SuccessColor else AppColors.DangerColor,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                MarinaStatusChip(
+                    text = if (isActive) "نشط" else "منتهي",
+                    tone = if (isActive) MarinaTone.Success else MarinaTone.Neutral
+                )
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

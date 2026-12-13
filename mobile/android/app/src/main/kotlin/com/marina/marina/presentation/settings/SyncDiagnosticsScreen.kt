@@ -1,6 +1,5 @@
 package com.marina.marina.presentation.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
@@ -24,11 +22,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +47,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.data.remote.SyncErrorRecord
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
@@ -101,10 +99,9 @@ fun SyncDiagnosticsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                OutlinedCard(
+                MarinaCard(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.outlinedCardColors(containerColor = AppColors.SurfaceColor),
-                    shape = RoundedCornerShape(18.dp)
+                    variant = MarinaCardVariant.Section
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -137,9 +134,9 @@ fun SyncDiagnosticsScreen(
 
             if (state.errors.isEmpty()) {
                 item {
-                    OutlinedCard(
+                    MarinaCard(
                         modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.outlinedCardColors(containerColor = AppColors.SurfaceColor)
+                        variant = MarinaCardVariant.Section
                     ) {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(28.dp),
@@ -191,14 +188,13 @@ private fun SyncErrorCard(
     entry: SyncErrorRecord,
     onCopy: () -> Unit
 ) {
-    OutlinedCard(
+    MarinaCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.outlinedCardColors(containerColor = AppColors.SurfaceColor),
-        border = BorderStroke(1.dp, AppColors.DangerColor.copy(alpha = 0.35f)),
-        shape = RoundedCornerShape(16.dp)
+        variant = MarinaCardVariant.List,
+        borderColor = AppColors.DangerColor.copy(alpha = 0.35f)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -23,6 +23,8 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 
 /** تذكير المتبقي — UI port of `active_bookings_reminder_screen.dart`. */
 @Composable
@@ -67,10 +69,7 @@ fun BookingsReminderScreen(
                 }
             } else if (state.withRemaining.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    OutlinedCard(
-                        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
+                    MarinaCard(variant = MarinaCardVariant.List) {
                         Column(
                             modifier = Modifier.padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -89,10 +88,8 @@ fun BookingsReminderScreen(
                 ) {
                     items(state.withRemaining.size, key = { state.withRemaining[it].id }) { index ->
                         val booking = state.withRemaining[index]
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                        MarinaCard(
+                            variant = MarinaCardVariant.List,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(

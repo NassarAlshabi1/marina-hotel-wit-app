@@ -1,6 +1,5 @@
 package com.marina.marina.presentation.login
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,8 +25,6 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +54,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marina.marina.presentation.auth.AuthViewModel
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.MarinaTheme
@@ -116,12 +115,11 @@ fun LoginScreen(
                         BrandWelcomeCard()
                         Spacer(Modifier.height(18.dp))
 
-                        OutlinedCard(
+                        MarinaCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(26.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            border = BorderStroke(1.dp, AppColors.DividerColor),
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor)
+                            variant = MarinaCardVariant.Hero,
+                            containerColor = AppColors.SurfaceColor,
+                            borderColor = AppColors.DividerColor
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
@@ -161,7 +159,7 @@ fun LoginScreen(
                                         { Text(error) }
                                     },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = loginFieldColors()
                                 )
@@ -186,7 +184,7 @@ fun LoginScreen(
                                         { Text(error) }
                                     },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     visualTransformation = if (passwordVisible) {
                                         VisualTransformation.None
                                     } else {
@@ -264,7 +262,7 @@ fun LoginScreen(
                                         .fillMaxWidth()
                                         .height(54.dp),
                                     enabled = !submitting && !authState.isRestoring,
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = AppColors.PrimaryActionColor,
                                         contentColor = Color.White
@@ -309,14 +307,14 @@ private fun BrandWelcomeCard() {
                 Brush.linearGradient(
                     listOf(MarinaPalette.OceanNight, MarinaPalette.Ocean)
                 ),
-                RoundedCornerShape(26.dp)
+                RoundedCornerShape(20.dp)
             )
             .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         androidx.compose.material3.Surface(
             modifier = Modifier.size(58.dp),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             color = AppColors.AccentColor
         ) {
             androidx.compose.material3.Icon(

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches MarinaDarkColorScheme.background (#0A0E2F): dark splash /
+         system-bar container instead of a light flash at startup. -->
+    <color name="marina_canvas">#0A0E2F</color>
+</resources>

@@ -9,7 +9,6 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,8 +54,6 @@ import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -88,7 +85,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -103,6 +99,10 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -132,27 +132,19 @@ private val BluePrimary: Color
     @Composable get() = AppColors.InfoColor
 private val Blue50: Color
     @Composable get() = AppColors.InfoContainerColor
-private val Blue100: Color
-    @Composable get() = AppColors.InfoContainerColor
 private val Blue200: Color
     @Composable get() = AppColors.DividerColor
 private val OrangePrimary: Color
     @Composable get() = AppColors.WarningColor
 private val Orange50: Color
     @Composable get() = AppColors.WarningContainerColor
-private val Orange100: Color
-    @Composable get() = AppColors.WarningContainerColor
 private val Orange300: Color
     @Composable get() = AppColors.WarningContainerColor
-private val Orange400: Color
-    @Composable get() = AppColors.WarningColor
 private val Orange700: Color
     @Composable get() = AppColors.WarningColor
 private val RedPrimary: Color
     @Composable get() = AppColors.DangerColor
 private val Red50: Color
-    @Composable get() = AppColors.DangerContainerColor
-private val Red100: Color
     @Composable get() = AppColors.DangerContainerColor
 private val Red200: Color
     @Composable get() = AppColors.DangerContainerColor
@@ -829,190 +821,177 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
     val summary = state.summary ?: return
     val fullyPaid = summary.isFullyPaid
 
-    val gradientColors = if (fullyPaid) listOf(Green50, Green100) else listOf(Blue50, Blue100)
     val borderColor = if (fullyPaid) Green200 else Blue200
 
-    Column(
+    MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .background(
-                Brush.linearGradient(gradientColors),
-                RoundedCornerShape(12.dp)
-            )
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        variant = MarinaCardVariant.Section,
+        containerColor = if (fullyPaid) Green50 else Blue50,
+        borderColor = borderColor
     ) {
-        // صف معلومات النزيل.
-        Row(verticalAlignment = Alignment.Top) {
-            Box(
-                modifier = Modifier.size(36.dp).background(AppColors.PrimaryActionColor, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(booking.roomNumber, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(booking.guestName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
-                Text(
-                    "غرفة ${booking.roomNumber}${if (booking.guestPhone.isNotBlank()) " • ${booking.guestPhone}" else ""}",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
-                )
-                // توجيه المالك 2026-12-13: نص نوع الهوية («بطاقة شخصية») أُزيل —
-                // يُعرض رقم الهوية فقط إن وُجد، وسطر الجنسية أُزيل بالكامل.
-                if (booking.guestIdNumber.isNotEmpty()) {
-                    Text(booking.guestIdNumber, fontSize = 11.sp, color = Grey600)
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            // صف معلومات النزيل.
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    modifier = Modifier.size(36.dp).background(AppColors.PrimaryActionColor, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(booking.roomNumber, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
-                val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
-                Text(
-                    "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                    fontSize = 9.sp, color = Grey600
-                )
-                val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
-                if (planned != null) {
-                    Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, color = Grey600)
-                }
-                // سطر المغادرة التلقائية (StayBalanceCalculator) عند وجود دفعات.
-                state.stayBalance?.let { balance ->
-                    val autoCheckoutMillis = balance.autoCheckoutMillis
-                    if (summary.paidAmount > 0 && summary.roomRate > 0 && autoCheckoutMillis != null) {
-                        val extra = if (balance.isAutoExtended) {
-                            " (+${(balance.totalPaidNights - booking.expectedNights).coerceAtLeast(0)})"
-                        } else ""
-                        Text(
-                            "المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(autoCheckoutMillis)} " +
-                                "(${balance.totalPaidNights} ليلة مدفوعة)$extra",
-                            fontSize = 9.sp, color = Grey600
-                        )
-                    }
-                }
-                booking.actualCheckout?.let { raw ->
-                    HotelTimeEngine.parseDate(raw)?.let {
-                        Text(
-                            "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
-                            fontSize = 9.sp, color = GreenPrimary
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            // شارة الحالة.
-            Box(
-                modifier = Modifier
-                    .background(
-                        (if (fullyPaid) GreenPrimary else OrangePrimary).copy(alpha = 0.2f),
-                        RoundedCornerShape(8.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(booking.guestName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+                    Text(
+                        "غرفة ${booking.roomNumber}${if (booking.guestPhone.isNotBlank()) " • ${booking.guestPhone}" else ""}",
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
                     )
-                    .border(1.dp, if (fullyPaid) GreenPrimary else OrangePrimary, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    if (fullyPaid) "مكتمل الدفع" else "دفع جزئي",
-                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                    color = if (fullyPaid) GreenPrimary else OrangePrimary
+                    // توجيه المالك 2026-12-13: نص نوع الهوية («بطاقة شخصية») أُزيل —
+                    // يُعرض رقم الهوية فقط إن وُجد، وسطر الجنسية أُزيل بالكامل.
+                    if (booking.guestIdNumber.isNotEmpty()) {
+                        Text(booking.guestIdNumber, fontSize = 11.sp, color = Grey600)
+                    }
+                    val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
+                    Text(
+                        "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
+                        fontSize = 9.sp, color = Grey600
+                    )
+                    val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
+                    if (planned != null) {
+                        Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, color = Grey600)
+                    }
+                    // سطر المغادرة التلقائية (StayBalanceCalculator) عند وجود دفعات.
+                    state.stayBalance?.let { balance ->
+                        val autoCheckoutMillis = balance.autoCheckoutMillis
+                        if (summary.paidAmount > 0 && summary.roomRate > 0 && autoCheckoutMillis != null) {
+                            val extra = if (balance.isAutoExtended) {
+                                " (+${(balance.totalPaidNights - booking.expectedNights).coerceAtLeast(0)})"
+                            } else ""
+                            Text(
+                                "المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(autoCheckoutMillis)} " +
+                                    "(${balance.totalPaidNights} ليلة مدفوعة)$extra",
+                                fontSize = 9.sp, color = Grey600
+                            )
+                        }
+                    }
+                    booking.actualCheckout?.let { raw ->
+                        HotelTimeEngine.parseDate(raw)?.let {
+                            Text(
+                                "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
+                                fontSize = 9.sp, color = GreenPrimary
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                // شارة الحالة.
+                MarinaStatusChip(
+                    text = if (fullyPaid) "مكتمل الدفع" else "دفع جزئي",
+                    tone = if (fullyPaid) MarinaTone.Success else MarinaTone.Warning
                 )
             }
-        }
 
-        Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
 
-        // صف الرقائق التفصيلية (Dart l.264-329).
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            SummaryDetailChip(Icons.Filled.AttachMoney, "سعر الليلة", CurrencyFormatter.formatAmount(summary.roomRate), BlueGrey)
-            SummaryDetailChip(
-                Icons.Filled.TaskAlt, "الليالي الفعلية", "${summary.nightsCount}",
-                if (summary.nightsCount > summary.expectedNights) OrangePrimary else GreenPrimary
-            )
-            val hasNotCheckedOut = booking.actualCheckout == null
-            val nowIsAfterCutoff = HotelTimeEngine.isAfterCutoff(System.currentTimeMillis())
-            if (hasNotCheckedOut && nowIsAfterCutoff &&
-                summary.nightsCount > summary.expectedNights
-            ) {
-                SummaryInfoBadge(
-                    Icons.Filled.Schedule,
-                    "+${summary.nightsCount - summary.expectedNights} ليلة بعد 14:00",
-                    Orange100, Orange400, Orange700
-                )
-            }
-            if (summary.debtAmount > 0) {
-                SummaryInfoBadge(
-                    Icons.Filled.Warning,
-                    "يوجد دين ${CurrencyFormatter.formatAmount(summary.debtAmount)}",
-                    Red100, Red300, Red700
-                )
-            }
-            if (booking.discount > 0) {
-                SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(booking.discount), PurplePrimary)
-            }
-            if (summary.normalNights > 0) {
-                SummaryDetailChip(Icons.Filled.NightsStay, "ليالي عادية", "${summary.normalNights}", BlueGrey)
-            }
-            if (summary.discountedNights > 0) {
-                SummaryDetailChip(
-                    Icons.AutoMirrored.Filled.TrendingDown, "ليالي مخفضة",
-                    "${summary.discountedNights} (-${CurrencyFormatter.formatAmount(summary.totalDiscount)})",
-                    PurplePrimary
-                )
-            }
-            if (summary.surchargeNights > 0) {
-                SummaryDetailChip(
-                    Icons.AutoMirrored.Filled.TrendingUp, "ليالي مزادة",
-                    "${summary.surchargeNights} (+${CurrencyFormatter.formatAmount(summary.totalSurcharge)})",
-                    TealPrimary
-                )
-            }
-        }
-
-        Spacer(Modifier.height(1.dp))
-
-        // شريط تقدم الدفع (Dart l.332-356).
-        Column {
+            // صف الرقائق التفصيلية (Dart l.264-329).
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                Text("${"%.1f".format(summary.paidPercentage)}%", fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                SummaryDetailChip(Icons.Filled.AttachMoney, "سعر الليلة", CurrencyFormatter.formatAmount(summary.roomRate), BlueGrey)
+                SummaryDetailChip(
+                    Icons.Filled.TaskAlt, "الليالي الفعلية", "${summary.nightsCount}",
+                    if (summary.nightsCount > summary.expectedNights) OrangePrimary else GreenPrimary
+                )
+                val hasNotCheckedOut = booking.actualCheckout == null
+                val nowIsAfterCutoff = HotelTimeEngine.isAfterCutoff(System.currentTimeMillis())
+                if (hasNotCheckedOut && nowIsAfterCutoff &&
+                    summary.nightsCount > summary.expectedNights
+                ) {
+                    MarinaStatusChip(
+                        text = "+${summary.nightsCount - summary.expectedNights} ليلة بعد 14:00",
+                        tone = MarinaTone.Warning,
+                        icon = Icons.Filled.Schedule
+                    )
+                }
+                if (summary.debtAmount > 0) {
+                    MarinaStatusChip(
+                        text = "يوجد دين ${CurrencyFormatter.formatAmount(summary.debtAmount)}",
+                        tone = MarinaTone.Danger,
+                        icon = Icons.Filled.Warning
+                    )
+                }
+                if (booking.discount > 0) {
+                    SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(booking.discount), PurplePrimary)
+                }
+                if (summary.normalNights > 0) {
+                    SummaryDetailChip(Icons.Filled.NightsStay, "ليالي عادية", "${summary.normalNights}", BlueGrey)
+                }
+                if (summary.discountedNights > 0) {
+                    SummaryDetailChip(
+                        Icons.AutoMirrored.Filled.TrendingDown, "ليالي مخفضة",
+                        "${summary.discountedNights} (-${CurrencyFormatter.formatAmount(summary.totalDiscount)})",
+                        PurplePrimary
+                    )
+                }
+                if (summary.surchargeNights > 0) {
+                    SummaryDetailChip(
+                        Icons.AutoMirrored.Filled.TrendingUp, "ليالي مزادة",
+                        "${summary.surchargeNights} (+${CurrencyFormatter.formatAmount(summary.totalSurcharge)})",
+                        TealPrimary
+                    )
+                }
             }
+
             Spacer(Modifier.height(1.dp))
-            LinearProgressIndicator(
-                progress = { (summary.paidPercentage / 100.0).coerceIn(0.0, 1.0).toFloat() },
-                modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = if (fullyPaid) GreenPrimary else BluePrimary,
-                trackColor = Grey300
-            )
-        }
 
-        Spacer(Modifier.height(1.dp))
+            // شريط تقدم الدفع (Dart l.332-356).
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                    Text("${"%.1f".format(summary.paidPercentage)}%", fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                }
+                Spacer(Modifier.height(1.dp))
+                LinearProgressIndicator(
+                    progress = { (summary.paidPercentage / 100.0).coerceIn(0.0, 1.0).toFloat() },
+                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                    color = if (fullyPaid) GreenPrimary else BluePrimary,
+                    trackColor = Grey300
+                )
+            }
 
-        // رقائق المبالغ الأربع (Dart l.358-377).
-        Row(modifier = Modifier.fillMaxWidth()) {
-            SummaryAmountChip("الإجمالي", summary.totalAmount, BluePrimary, Modifier.weight(1f))
-            Spacer(Modifier.width(3.dp))
-            SummaryAmountChip("المدفوع", summary.paidAmount, GreenPrimary, Modifier.weight(1f))
-            Spacer(Modifier.width(3.dp))
-            SummaryAmountChip("المتبقي", summary.remainingAmount, RedPrimary, Modifier.weight(1f))
-            Spacer(Modifier.width(3.dp))
-            SummaryAmountChip("مدفوع اليوم", summary.todayPaidAmount, IndigoPrimary, Modifier.weight(1f))
-        }
+            Spacer(Modifier.height(1.dp))
 
-        Spacer(Modifier.height(2.dp))
+            // رقائق المبالغ الأربع (Dart l.358-377).
+            Row(modifier = Modifier.fillMaxWidth()) {
+                SummaryAmountChip("الإجمالي", summary.totalAmount, BluePrimary, Modifier.weight(1f))
+                Spacer(Modifier.width(3.dp))
+                SummaryAmountChip("المدفوع", summary.paidAmount, GreenPrimary, Modifier.weight(1f))
+                Spacer(Modifier.width(3.dp))
+                SummaryAmountChip("المتبقي", summary.remainingAmount, RedPrimary, Modifier.weight(1f))
+                Spacer(Modifier.width(3.dp))
+                SummaryAmountChip("مدفوع اليوم", summary.todayPaidAmount, IndigoPrimary, Modifier.weight(1f))
+            }
 
-        // زر الرصيد التراكمي (Dart l.380-399).
-        // توجيه المالك 2026-12-13: زر أصغر (ارتفاع 30dp، خط 8sp، أيقونة 10dp).
-        Button(
-            onClick = onAddBalancePayment,
-            modifier = Modifier.fillMaxWidth().height(30.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White),
-            contentPadding = PaddingValues(vertical = 2.dp),
-            shape = RoundedCornerShape(10.dp)
-        ) {
-            Icon(Icons.Filled.AccountBalanceWallet, null, modifier = Modifier.size(10.dp))
-            Spacer(Modifier.width(4.dp))
-            Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 8.sp)
+            Spacer(Modifier.height(2.dp))
+
+            // زر الرصيد التراكمي (Dart l.380-399).
+            // توجيه المالك 2026-12-13: زر أصغر (ارتفاع 30dp، خط 8sp، أيقونة 10dp).
+            Button(
+                onClick = onAddBalancePayment,
+                modifier = Modifier.fillMaxWidth().height(30.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White),
+                contentPadding = PaddingValues(vertical = 2.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.Filled.AccountBalanceWallet, null, modifier = Modifier.size(10.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 8.sp)
+            }
         }
     }
 }
@@ -1034,31 +1013,20 @@ private fun SummaryDetailChip(icon: androidx.compose.ui.graphics.vector.ImageVec
 }
 
 @Composable
-private fun SummaryInfoBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, bg: Color, border: Color, textColor: Color) {
-    Row(
-        modifier = Modifier
-            .background(bg, RoundedCornerShape(6.dp))
-            .border(1.dp, border, RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, modifier = Modifier.size(12.dp), tint = textColor)
-        Spacer(Modifier.width(3.dp))
-        Text(text, fontSize = 9.sp, color = textColor, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
 private fun SummaryAmountChip(label: String, amount: Double, color: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .background(color.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
-            .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 4.dp, vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    MarinaCard(
+        modifier = modifier,
+        variant = MarinaCardVariant.Cell,
+        containerColor = color.copy(alpha = 0.1f),
+        borderColor = color.copy(alpha = 0.3f)
     ) {
-        Text(label, fontSize = 8.sp, color = color, fontWeight = FontWeight.Bold)
-        Text(CurrencyFormatter.formatAmount(amount), fontSize = 11.sp, color = color, fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, fontSize = 8.sp, color = color, fontWeight = FontWeight.Bold)
+            Text(CurrencyFormatter.formatAmount(amount), fontSize = 11.sp, color = color, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -1079,31 +1047,34 @@ private fun LastPaymentCard(payment: Payment) {
             payment.paymentDate.take(10)
         }
     }
-    Row(
+    MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .background(Green50, RoundedCornerShape(10.dp))
-            .border(1.dp, Green200, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 16.dp),
+        containerColor = Green50,
+        borderColor = Green200
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "آخر مبلغ مدفوع",
+                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    color = Grey700
+                )
+                Text(
+                    dateText,
+                    fontSize = 9.sp,
+                    color = Grey600
+                )
+            }
             Text(
-                "آخر مبلغ مدفوع",
-                fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                color = Grey700
-            )
-            Text(
-                dateText,
-                fontSize = 9.sp,
-                color = Grey600
+                CurrencyFormatter.formatAmount(payment.amount),
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Green800
             )
         }
-        Text(
-            CurrencyFormatter.formatAmount(payment.amount),
-            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Green800
-        )
     }
 }
 
@@ -1170,14 +1141,15 @@ private fun NewPaymentTab(
 
 @Composable
 private fun PayMethodCard(method: PayMethodUi, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    OutlinedCard(
-        modifier = modifier.clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    MarinaCard(
+        modifier = modifier,
+        variant = MarinaCardVariant.Cell,
+        borderColor = method.colorForTheme().copy(alpha = 0.3f),
+        onClick = onClick
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, method.colorForTheme().copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -1254,37 +1226,33 @@ private fun ActionsTab(
     ) {
         // شريط المتبقي / الدين (Dart l.106-152).
         if (hasRemainingBalance || hasUnsettledDebt) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        if (hasUnsettledDebt) Red50 else Orange50,
-                        RoundedCornerShape(6.dp)
-                    )
-                    .border(
-                        1.dp,
-                        if (hasUnsettledDebt) Red300 else Orange300,
-                        RoundedCornerShape(6.dp)
-                    )
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            MarinaCard(
+                modifier = Modifier.fillMaxWidth(),
+                variant = MarinaCardVariant.Cell,
+                containerColor = if (hasUnsettledDebt) Red50 else Orange50,
+                borderColor = if (hasUnsettledDebt) Red300 else Orange300
             ) {
-                Icon(
-                    if (hasUnsettledDebt) Icons.Filled.ErrorOutline else Icons.Filled.WarningAmber,
-                    null,
-                    tint = if (hasUnsettledDebt) Red700 else Orange700,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    if (hasUnsettledDebt) {
-                        "دين سابق: ${CurrencyFormatter.formatAmount(summary.debtAmount)} • متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
-                    } else {
-                        "متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
-                    },
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    color = if (hasUnsettledDebt) Red900 else AppColors.WarningColor
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (hasUnsettledDebt) Icons.Filled.ErrorOutline else Icons.Filled.WarningAmber,
+                        null,
+                        tint = if (hasUnsettledDebt) Red700 else Orange700,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (hasUnsettledDebt) {
+                            "دين سابق: ${CurrencyFormatter.formatAmount(summary.debtAmount)} • متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
+                        } else {
+                            "متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
+                        },
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = if (hasUnsettledDebt) Red900 else AppColors.WarningColor
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1372,8 +1340,8 @@ private fun ActionsTab(
         Spacer(Modifier.height(12.dp))
 
         // بطاقة معلومات الحجز (Dart l.166-199).
-        OutlinedCard {
-            Column(modifier = Modifier.padding(10.dp)) {
+        MarinaCard(variant = MarinaCardVariant.Section) {
+            Column(modifier = Modifier.padding(16.dp)) {
                 Text("معلومات الحجز", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 InfoRow("رقم الحجز", booking.localUuid.ifBlank { "${booking.id}" })
@@ -1400,10 +1368,10 @@ private fun ActionCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    OutlinedCard(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(8.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    MarinaCard(
+        modifier = modifier,
+        variant = MarinaCardVariant.Cell,
+        onClick = onClick
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(6.dp),
@@ -1701,26 +1669,27 @@ private fun CheckoutConfirmDialog(
         text = {
             Column {
                 if (hasRemaining) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Red50, RoundedCornerShape(8.dp))
-                            .border(1.dp, Red200, RoundedCornerShape(8.dp))
-                            .padding(12.dp)
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Red50,
+                        borderColor = Red200
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.MoneyOff, null, tint = RedPrimary)
-                            Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.MoneyOff, null, tint = RedPrimary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "المبلغ المتبقي: ${CurrencyFormatter.formatAmount(effectiveRemaining)}",
+                                    fontWeight = FontWeight.Bold, color = RedPrimary, fontSize = 16.sp
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                "المبلغ المتبقي: ${CurrencyFormatter.formatAmount(effectiveRemaining)}",
-                                fontWeight = FontWeight.Bold, color = RedPrimary, fontSize = 16.sp
+                                "⚠️ سيتم خصم المبلغ من راتبكم",
+                                fontWeight = FontWeight.Bold, color = RedPrimary, fontSize = 14.sp
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "⚠️ سيتم خصم المبلغ من راتبكم",
-                            fontWeight = FontWeight.Bold, color = RedPrimary, fontSize = 14.sp
-                        )
                     }
                     Spacer(Modifier.height(16.dp))
                 }
@@ -1785,33 +1754,36 @@ private fun EarlyCheckoutDialog(
                 RefundInfoRow("تكلفة الليالي المستخدمة", CurrencyFormatter.formatAmount(early.actualNightsCost))
                 if (early.refundAmount > 0) {
                     Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Green50, RoundedCornerShape(8.dp))
-                            .border(1.dp, Green300, RoundedCornerShape(8.dp))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Green50,
+                        borderColor = Green300
                     ) {
-                        Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "المبلغ المردود: ${CurrencyFormatter.formatAmount(kotlin.math.round(early.refundAmount))}",
-                            fontWeight = FontWeight.Bold, color = GreenPrimary, fontSize = 16.sp
-                        )
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "المبلغ المردود: ${CurrencyFormatter.formatAmount(kotlin.math.round(early.refundAmount))}",
+                                fontWeight = FontWeight.Bold, color = GreenPrimary, fontSize = 16.sp
+                            )
+                        }
                     }
                 } else {
                     Spacer(Modifier.height(12.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Orange50, RoundedCornerShape(8.dp))
-                            .border(1.dp, Orange300, RoundedCornerShape(8.dp))
-                            .padding(12.dp)
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Orange50,
+                        borderColor = Orange300
                     ) {
                         Text(
                             "لا يوجد مردود — المدفوع يساوي تكلفة الليالي المستخدمة",
-                            fontWeight = FontWeight.Bold, color = OrangePrimary, fontSize = 13.sp
+                            fontWeight = FontWeight.Bold, color = OrangePrimary, fontSize = 13.sp,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -1907,21 +1879,22 @@ private fun CancelTodayDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Red50, RoundedCornerShape(8.dp))
-                        .border(1.dp, Red200, RoundedCornerShape(8.dp))
-                        .padding(12.dp)
+                MarinaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = MarinaCardVariant.Cell,
+                    containerColor = Red50,
+                    borderColor = Red200
                 ) {
-                    Text("اليوم الفندقي: $hotelDay", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("عدد المدفوعات المراد إلغاؤها: ${todays.size}", fontSize = 13.sp)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "إجمالي المبلغ المراد إلغاؤه: ${CurrencyFormatter.formatAmount(todayTotal)}",
-                        fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RedPrimary
-                    )
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("اليوم الفندقي: $hotelDay", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("عدد المدفوعات المراد إلغاؤها: ${todays.size}", fontSize = 13.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "إجمالي المبلغ المراد إلغاؤه: ${CurrencyFormatter.formatAmount(todayTotal)}",
+                            fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RedPrimary
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -2077,30 +2050,31 @@ private fun StatementDialog(
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 // 1) بطاقة معلومات العميل (Dart l.3069-3109).
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Orange50, RoundedCornerShape(8.dp))
-                        .border(1.dp, AppColors.WarningColor, RoundedCornerShape(8.dp))
-                        .padding(12.dp)
+                MarinaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = MarinaCardVariant.Cell,
+                    containerColor = Orange50,
+                    borderColor = AppColors.WarningColor
                 ) {
-                    StatementPreviewRow("العميل", booking.guestName)
-                    StatementPreviewRow("الغرفة", booking.roomNumber)
-                    StatementPreviewRow("الهاتف", booking.guestPhone)
-                    StatementPreviewRow(
-                        "الإجمالي",
-                        "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
-                    )
-                    StatementPreviewRow(
-                        "المدفوع",
-                        "${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال",
-                        GreenPrimary
-                    )
-                    StatementPreviewRow(
-                        "المتبقي",
-                        "${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال",
-                        if (summary.remainingAmount > 0) RedPrimary else GreenPrimary
-                    )
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        StatementPreviewRow("العميل", booking.guestName)
+                        StatementPreviewRow("الغرفة", booking.roomNumber)
+                        StatementPreviewRow("الهاتف", booking.guestPhone)
+                        StatementPreviewRow(
+                            "الإجمالي",
+                            "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
+                        )
+                        StatementPreviewRow(
+                            "المدفوع",
+                            "${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال",
+                            GreenPrimary
+                        )
+                        StatementPreviewRow(
+                            "المتبقي",
+                            "${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال",
+                            if (summary.remainingAmount > 0) RedPrimary else GreenPrimary
+                        )
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
 
@@ -2127,22 +2101,27 @@ private fun StatementDialog(
 
                 if (showFullPreview && message != null) {
                     Spacer(Modifier.height(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 260.dp)
-                            .background(AppColors.SuccessContainerColor, RoundedCornerShape(8.dp))
-                            .border(1.dp, Green300, RoundedCornerShape(8.dp))
-                            .padding(10.dp)
-                            .verticalScroll(rememberScrollState())
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = AppColors.SuccessContainerColor,
+                        borderColor = Green300
                     ) {
-                        Text(
-                            message,
-                            fontSize = 12.sp,
-                            lineHeight = 19.sp,
-                            fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.End
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .padding(10.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Text(
+                                message,
+                                fontSize = 12.sp,
+                                lineHeight = 19.sp,
+                                fontFamily = FontFamily.Monospace,
+                                textAlign = TextAlign.End
+                            )
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     Row(
@@ -2206,17 +2185,20 @@ private fun StatementDialog(
 @Composable
 private fun DialogPaymentsTable(state: BookingPaymentUiState) {
     if (state.payments.isEmpty()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Grey100, RoundedCornerShape(8.dp))
-                .border(1.dp, Grey300, RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
+        MarinaCard(
+            modifier = Modifier.fillMaxWidth(),
+            variant = MarinaCardVariant.Cell,
+            containerColor = Grey100,
+            borderColor = Grey300
         ) {
-            Icon(Icons.Filled.Info, null, modifier = Modifier.size(18.dp), tint = Grey600)
-            Spacer(Modifier.width(8.dp))
-            Text("لا توجد دفعات مسجّلة بعد", fontSize = 13.sp, color = Grey600)
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Info, null, modifier = Modifier.size(18.dp), tint = Grey600)
+                Spacer(Modifier.width(8.dp))
+                Text("لا توجد دفعات مسجّلة بعد", fontSize = 13.sp, color = Grey600)
+            }
         }
         return
     }

@@ -3,7 +3,6 @@ package com.marina.marina.presentation.debts
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,8 +25,6 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -35,7 +33,6 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -65,8 +62,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
-import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import java.util.Calendar
@@ -219,6 +217,7 @@ fun CreateDebtFromBookingScreen(
                         label = { Text("مبلغ الدين", style = LabelStyle) },
                         leadingIcon = { Icon(Icons.Filled.AttachMoney, contentDescription = null) },
                         textStyle = FieldStyle,
+                        shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
@@ -230,6 +229,7 @@ fun CreateDebtFromBookingScreen(
                         label = { Text("ملاحظات", style = LabelStyle) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.Note, contentDescription = null) },
                         textStyle = FieldStyle,
+                        shape = RoundedCornerShape(12.dp),
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -288,13 +288,13 @@ private fun BookingSelector(
     onSelect: (Long) -> Unit
 ) {
     if (bookings.isEmpty()) {
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+        MarinaCard(modifier = Modifier.fillMaxWidth()) {
             Text("لا توجد حجوزات نشطة", modifier = Modifier.padding(16.dp))
         }
         return
     }
     var expanded by remember { mutableStateOf(false) }
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    MarinaCard(variant = MarinaCardVariant.Section, modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text("اختر الحجز", style = TitleStyle)
             Spacer(Modifier.height(8.dp))
@@ -307,6 +307,7 @@ private fun BookingSelector(
                     onValueChange = {},
                     readOnly = true,
                     enabled = false,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                     textStyle = TextStyle(
                         fontSize = 12.sp,
@@ -348,7 +349,7 @@ private fun BookingSelector(
 
 @Composable
 private fun BookingInfo(booking: Booking) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text("معلومات الحجز", style = TitleStyle)
             Spacer(Modifier.height(8.dp))
@@ -411,7 +412,7 @@ private fun DateRangeSelector(
         }
     }
 
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text("فترة الدين", style = TitleStyle)
             Spacer(Modifier.height(8.dp))
@@ -435,6 +436,7 @@ private fun DateField(label: String, value: String) {
         onValueChange = {},
         readOnly = true,
         enabled = false,
+        shape = RoundedCornerShape(12.dp),
         label = { Text(label, style = LabelStyle) },
         textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
         modifier = Modifier.fillMaxWidth(),
@@ -452,9 +454,9 @@ private fun DateField(label: String, value: String) {
 
 @Composable
 private fun DebtSummary(data: DebtComputation) {
-    OutlinedCard(
+    MarinaCard(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = AppColors.WarningContainerColor)
+        containerColor = AppColors.WarningContainerColor
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text("ملخص الدين", style = TitleStyle)

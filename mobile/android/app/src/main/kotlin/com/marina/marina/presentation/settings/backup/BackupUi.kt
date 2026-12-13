@@ -21,7 +21,5 @@ object BackupUi {
     const val spacingSM = 8
     const val spacingMD = 16
     const val spacingLG = 24
-    const val radiusMD = 8
-    const val radiusLG = 12
     const val iconSizeMD = 24
 }

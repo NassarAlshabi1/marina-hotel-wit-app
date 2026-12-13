@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.navigation.Screen
+import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.theme.ReferenceLayout
 
 /**
@@ -176,40 +177,45 @@ private fun SidebarHeader(currentUser: AuthUser?) {
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SidebarColors.CardOverlay, RoundedCornerShape(12.dp))
-                .padding(12.dp)
+        MarinaCard(
+            containerColor = SidebarColors.CardOverlay,
+            borderColor = SidebarColors.Divider,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Surface(
-                color = Color(0x33FFFFFF),
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.size(32.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Person,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = currentUser?.name?.ifEmpty { "مستخدم" } ?: "مستخدم",
-                    fontSize = 14.sp,
-                    color = Color.White,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (currentUser?.isAdmin == true) "مدير النظام" else "موظف",
-                    fontSize = 11.sp,
-                    color = SidebarColors.Inactive
-                )
+                Surface(
+                    color = Color(0x33FFFFFF),
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = currentUser?.name?.ifEmpty { "مستخدم" } ?: "مستخدم",
+                        fontSize = 14.sp,
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (currentUser?.isAdmin == true) "مدير النظام" else "موظف",
+                        fontSize = 11.sp,
+                        color = SidebarColors.Inactive
+                    )
+                }
             }
         }
     }

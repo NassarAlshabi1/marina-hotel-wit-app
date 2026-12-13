@@ -103,14 +103,17 @@ object DartPalette {
         @Composable get() = MaterialTheme.colorScheme.errorContainer
     val red400: Color
         @Composable get() = MaterialTheme.colorScheme.error
+    // Warning text/icons must not use the decorative brass `secondary`
+    // (#FABA3E is 1.73:1 on white); WarningColor is the readable warning
+    // tone in both themes, paired with its container.
     val orange: Color
-        @Composable get() = MaterialTheme.colorScheme.secondary
+        @Composable get() = AppColors.WarningColor
     val orange50: Color
-        @Composable get() = MaterialTheme.colorScheme.secondaryContainer
+        @Composable get() = AppColors.WarningContainerColor
     val orange400: Color
-        @Composable get() = MaterialTheme.colorScheme.secondary
+        @Composable get() = AppColors.WarningColor
     val orange800: Color
-        @Composable get() = MaterialTheme.colorScheme.secondary
+        @Composable get() = AppColors.WarningColor
     val green700: Color
         @Composable get() = MaterialTheme.colorScheme.tertiary
     val blue50: Color

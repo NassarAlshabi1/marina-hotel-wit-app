@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -89,6 +88,8 @@ import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 
 /**
  * شاشة سجل المعلومية — نقل 1:1 لـ information_screen.dart (فرع
@@ -420,7 +421,7 @@ private fun InformationTable(
         InfoColumn("الملاحظات", 170.dp)
     )
 
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Column {
                 Row(

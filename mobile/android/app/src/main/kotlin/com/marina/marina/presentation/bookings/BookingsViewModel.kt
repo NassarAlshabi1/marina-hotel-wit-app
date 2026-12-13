@@ -32,10 +32,17 @@ import kotlinx.coroutines.launch
  *  • totalAmount = الليالي الفعلية × سعر الغرفة.
  *  • paid = مجموع المدفوعات غير الملغاة (watchTotalPaidForBooking في Dart).
  *  • remaining = (الإجمالي − المدفوع) محصور في [0, الإجمالي].
- *  • لون/نص حالة الدفعة: مسددة (أخضر) / جزئياً (برتقالي) / غير مسددة (أحمر).
- *  • شارة حالة الحجز: مؤقت/محجوزة/مكتمل/ملغي/غير معروف بنفس ألوان Dart
- *    (Colors.orange.shade100, green.shade100, blue.shade100, red.shade100, grey.shade100).
+ *  • حالة الدفعة: مسددة / جزئياً / غير مسددة، وحالة الحجز: مؤقت/محجوزة/
+ *    مكتمل/ملغي/غير معروف — تُمرَّر كحالات دلالية فقط، والواجهة تختار
+ *    ألوان الحاوية والنص من الثيم (حتى لا تختفي الشارات في الوضع الداكن).
  */
+
+/** حالة الدفعة الدلالية — اللون قرار الواجهة والثيم، لا الـViewModel. */
+enum class BookingPaymentStatus { PAID, PARTIAL, UNPAID }
+
+/** حالة الحجز الدلالية لشارة الجدول العريض. */
+enum class BookingStatusTone { PROVISIONAL, ACTIVE, COMPLETED, CANCELLED, UNKNOWN }
+
 data class BookingRowUi(
     val booking: Booking,
     val index: Int,
@@ -49,11 +56,9 @@ data class BookingRowUi(
     val plannedText: String?,
     val actualText: String?,
     val paymentStatusText: String,
-    /** ARGB لون حالة الدفعة (Colors.green/orange/red في Dart). */
-    val paymentStatusColor: Long,
+    val paymentStatus: BookingPaymentStatus,
     val bookingStatusText: String,
-    /** ARGB خلفية شارة حالة الحجز (shade100 في Dart). */
-    val bookingStatusColor: Long
+    val bookingStatusTone: BookingStatusTone
 )
 
 /** رسالة سناك-بار مع لون الخلفية (نظير رسائل SnackBar في Dart). */
@@ -161,41 +166,41 @@ class BookingsViewModel @Inject constructor(
             val plannedText = plannedCheckout?.let { formatDate(it) }
             val actualText = actualCheckout?.let { formatDate(it) }
 
-            // حالة الدفعة — Dart l.560-566.
-            val paymentStatusColor: Long
+            // حالة الدفعة — Dart l.560-566 (دلالة فقط؛ اللون من الثيم في الواجهة).
+            val paymentStatus: BookingPaymentStatus
             val paymentStatusText: String
             if (remaining <= 0.0) {
-                paymentStatusColor = GREEN
+                paymentStatus = BookingPaymentStatus.PAID
                 paymentStatusText = "مسددة"
             } else if (paid > 0) {
-                paymentStatusColor = ORANGE
+                paymentStatus = BookingPaymentStatus.PARTIAL
                 paymentStatusText = "جزئياً"
             } else {
-                paymentStatusColor = RED
+                paymentStatus = BookingPaymentStatus.UNPAID
                 paymentStatusText = "غير مسددة"
             }
 
             // شارة حالة الحجز — Dart _buildBookingStatusChip l.707-737.
-            val bookingStatusColor: Long
+            val bookingStatusTone: BookingStatusTone
             val bookingStatusText: String
             if (isProvisional(booking.status)) {
-                bookingStatusColor = ORANGE_100
+                bookingStatusTone = BookingStatusTone.PROVISIONAL
                 bookingStatusText = "مؤقت"
             } else if (StatusUtils.isBookingActive(booking.status)) {
-                bookingStatusColor = GREEN_100
+                bookingStatusTone = BookingStatusTone.ACTIVE
                 bookingStatusText = "محجوزة"
             } else {
                 when (booking.status.lowercase()) {
                     "completed", "مكتمل" -> {
-                        bookingStatusColor = BLUE_100
+                        bookingStatusTone = BookingStatusTone.COMPLETED
                         bookingStatusText = "مكتمل"
                     }
                     "cancelled", "ملغي" -> {
-                        bookingStatusColor = RED_100
+                        bookingStatusTone = BookingStatusTone.CANCELLED
                         bookingStatusText = "ملغي"
                     }
                     else -> {
-                        bookingStatusColor = GREY_100
+                        bookingStatusTone = BookingStatusTone.UNKNOWN
                         bookingStatusText = booking.status
                     }
                 }
@@ -214,9 +219,9 @@ class BookingsViewModel @Inject constructor(
                 plannedText = plannedText,
                 actualText = actualText,
                 paymentStatusText = paymentStatusText,
-                paymentStatusColor = paymentStatusColor,
+                paymentStatus = paymentStatus,
                 bookingStatusText = bookingStatusText,
-                bookingStatusColor = bookingStatusColor
+                bookingStatusTone = bookingStatusTone
             )
         }
     }
@@ -301,15 +306,4 @@ class BookingsViewModel @Inject constructor(
     private fun formatDate(millis: Long): String =
         HotelTimeEngine.formatDisplayDateOnly(millis)
 
-    companion object {
-        // ألوان Flutter Material المستخدمة في القائمة (Dart bookings_list.dart).
-        const val GREEN = 0xFF4CAF50L   // Colors.green
-        const val ORANGE = 0xFFFF9800L  // Colors.orange
-        const val RED = 0xFFF44336L     // Colors.red
-        const val GREEN_100 = 0xFFC8E6C9L  // Colors.green.shade100
-        const val ORANGE_100 = 0xFFFFE0B2L // Colors.orange.shade100
-        const val BLUE_100 = 0xFFBBDEFBL   // Colors.blue.shade100
-        const val RED_100 = 0xFFFFCDD2L    // Colors.red.shade100
-        const val GREY_100 = 0xFFF5F5F5L   // Colors.grey.shade100
-    }
 }

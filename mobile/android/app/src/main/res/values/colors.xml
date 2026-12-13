@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="marina_canvas">#F5F4EF</color>
+    <!-- Matches MarinaLightColorScheme.background so system bars / splash
+         do not flash a warmer tone before Compose mounts. -->
+    <color name="marina_canvas">#F8F8FC</color>
+    <!-- Launcher icon background stays light in both modes (no values-night
+         override), unlike marina_canvas which follows the theme. -->
+    <color name="marina_launcher_background">#F8F8FC</color>
     <!-- API 26 has white navigation icons and cannot request dark ones. -->
     <color name="marina_navigation_legacy">#242476</color>
 </resources>

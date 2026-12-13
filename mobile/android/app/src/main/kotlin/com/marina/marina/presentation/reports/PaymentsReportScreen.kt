@@ -6,12 +6,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +24,10 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatCard
+import com.marina.marina.ui.components.MarinaTone
 
 /** تقرير دفوعات النزلاء — UI port of `payments_report_screen.dart`. */
 @Composable
@@ -60,7 +62,7 @@ fun PaymentsReportScreen(
         ) { padding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = ReferenceLayout.ReportPadding,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(ReferenceLayout.ReportSectionGap)
             ) {
                 item {
@@ -95,14 +97,14 @@ fun PaymentsReportScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            ReportStat("مدفوعات الغرفة", CurrencyFormatter.formatAmount(state.totalRoomPaid), AppColors.SuccessColor, Modifier.weight(1f))
-                            ReportStat("مدفوعات أخرى", CurrencyFormatter.formatAmount(state.totalOtherPaid), AppColors.PrimaryColor, Modifier.weight(1f))
+                            ReportStat("مدفوعات الغرفة", CurrencyFormatter.formatAmount(state.totalRoomPaid), MarinaTone.Success, Modifier.weight(1f))
+                            ReportStat("مدفوعات أخرى", CurrencyFormatter.formatAmount(state.totalOtherPaid), MarinaTone.Primary, Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            ReportStat("إجمالي المدفوعات", CurrencyFormatter.formatAmount(state.totalAll), AppColors.PrimaryColor, Modifier.weight(1f), large = true)
+                            ReportStat("إجمالي المدفوعات", CurrencyFormatter.formatAmount(state.totalAll), MarinaTone.Primary, Modifier.weight(1f), large = true)
                             ReportStat(
                                 "المبلغ المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining),
-                                if (state.totalRemaining > 0) AppColors.DangerColor else AppColors.SuccessColor,
+                                if (state.totalRemaining > 0) MarinaTone.Danger else MarinaTone.Success,
                                 Modifier.weight(1f), large = true
                             )
                         }
@@ -112,15 +114,9 @@ fun PaymentsReportScreen(
                 // شريط الدفعات غير المنسوبة — نظير Dart l.442-457 و l.464-491.
                 if (state.unattributedCount > 0) {
                     item {
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = AppColors.WarningColor.copy(alpha = 0.1f)
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                        MarinaCard(modifier = Modifier.fillMaxWidth(), containerColor = AppColors.WarningContainerColor) {
                             Row(
-                                modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                                modifier = Modifier.padding(12.dp).fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -155,12 +151,7 @@ fun PaymentsReportScreen(
 @Composable
 private fun PaymentReportCard(row: PaymentReportRow) {
     val payment = row.payment
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(10.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -261,32 +252,16 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
 internal fun ReportStat(
     label: String,
     value: String,
-    color: Color,
+    tone: MarinaTone,
     modifier: Modifier = Modifier,
     large: Boolean = false
 ) {
-    OutlinedCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = if (large) 16.dp else 10.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = if (large) 18.sp else 14.sp)
-            Text(label, fontSize = 10.sp, color = AppColors.TextSecondary)
-        }
-    }
+    MarinaStatCard(label = label, value = value, modifier = modifier, tone = tone, large = large)
 }
 
 @Composable
 internal fun ReportEmptyCard(title: String, message: String) {
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
         Column(
             modifier = Modifier.padding(24.dp).fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,

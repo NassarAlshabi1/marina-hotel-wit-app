@@ -52,7 +52,9 @@ object MarinaPalette {
     val Canvas = Color(0xFFF8F8FC)
     val Paper = Color(0xFFFFFFFF)
     val Ink = Color(0xFF0A0E2F)
-    val Muted = Color(0xFF6C6F8F)
+    // Darkened from #6C6F8F: secondary text must stay >=4.5:1 even on
+    // surfaceVariant (#EAEAF2), where the old value gave only 4.07:1.
+    val Muted = Color(0xFF5A5E7D)
     val Neutral = Color(0xFF8495A5)
     val NeutralSoft = Color(0xFFEAEAF2)
     val Line = Color(0xFFD3D3E4)
@@ -177,31 +179,34 @@ val MarinaDarkColorScheme = darkColorScheme(
     primary = Color(0xFFBDBDFF),
     onPrimary = MarinaPalette.OceanDeep,
     primaryContainer = Color(0xFF29295C),
-    onPrimaryContainer = Color(0xFFEAEAF2),
+    // Owner directive: night-mode text is bright pure white. Every dark
+    // container below is dark enough for white at >=8.5:1 (see contrast test).
+    onPrimaryContainer = Color(0xFFFFFFFF),
     secondary = MarinaPalette.Brass,
     onSecondary = Color(0xFF32250D),
     secondaryContainer = Color(0xFF5A4727),
-    onSecondaryContainer = Color(0xFFFFF3DC),
+    onSecondaryContainer = Color(0xFFFFFFFF),
     tertiary = Color(0xFF9BD0B1),
     onTertiary = Color(0xFF15392D),
     tertiaryContainer = Color(0xFF204B3B),
-    onTertiaryContainer = Color(0xFFE1F1E8),
+    onTertiaryContainer = Color(0xFFFFFFFF),
     surface = Color(0xFF11142B),
-    onSurface = Color(0xFFE8E8F0),
+    onSurface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFF20233C),
-    onSurfaceVariant = Color(0xFFAAAAD0),
+    // Near-pure white: a whisper of hierarchy below primary text, still 14:1+.
+    onSurfaceVariant = Color(0xFFF5F5FA),
     surfaceTint = Color(0xFFBDBDFF),
-    inverseSurface = Color(0xFFE8E8F0),
+    inverseSurface = Color(0xFFFFFFFF),
     inverseOnSurface = Color(0xFF20233C),
     inversePrimary = MarinaPalette.Ocean,
     outline = Color(0xFF8A8AA8),
     outlineVariant = Color(0xFF2A2D4A),
     background = Color(0xFF0A0E2F),
-    onBackground = Color(0xFFE8E8F0),
+    onBackground = Color(0xFFFFFFFF),
     error = Color(0xFFFFB4AA),
     onError = Color(0xFF5C2522),
     errorContainer = Color(0xFF7A3935),
-    onErrorContainer = Color(0xFFFFDAD4),
+    onErrorContainer = Color(0xFFFFFFFF),
     scrim = Color(0xFF000000)
 )
 

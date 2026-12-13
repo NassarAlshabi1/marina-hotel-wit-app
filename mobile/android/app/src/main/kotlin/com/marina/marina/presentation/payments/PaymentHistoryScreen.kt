@@ -22,6 +22,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.AppTypography
@@ -106,9 +110,9 @@ fun PaymentHistoryScreen(
                 ) {
                     item {
                         // Total banner (Dart l.180-218) — green gradient card.
-                        OutlinedCard(
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                        MarinaCard(
+                            containerColor = Color.Transparent,
+                            borderColor = Color.Transparent,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(
@@ -201,12 +205,10 @@ fun PaymentHistoryScreen(
 @Composable
 private fun HistoryPaymentRow(payment: Payment, onTap: () -> Unit) {
     val (color, icon) = methodVisual(payment.paymentMethod)
-    OutlinedCard(
-        onClick = onTap,
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(10.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
+    MarinaCard(
+        containerColor = AppColors.SurfaceColor,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = onTap
     ) {
         Row(
             modifier = Modifier.padding(12.dp).fillMaxWidth(),
@@ -236,10 +238,7 @@ private fun HistoryPaymentRow(payment: Payment, onTap: () -> Unit) {
                 }
             }
             payment.roomNumber?.let { room ->
-                Text(
-                    room, fontSize = 12.sp, color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(AppColors.PrimaryLight, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp)
-                )
+                MarinaStatusChip(text = room, tone = MarinaTone.Primary)
             }
         }
     }
@@ -355,9 +354,9 @@ private fun HistoryDetailRow(label: String, value: String, valueColor: Color? = 
 
 @Composable
 private fun EmptyHistoryCard(message: String) {
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        shape = RoundedCornerShape(12.dp),
+    MarinaCard(
+        variant = MarinaCardVariant.Section,
+        containerColor = AppColors.SurfaceColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

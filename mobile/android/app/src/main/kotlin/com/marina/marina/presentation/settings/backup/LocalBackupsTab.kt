@@ -37,8 +37,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
@@ -71,6 +69,10 @@ import java.util.Date
 import java.util.Locale
 
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 /**
  * تبويب النسخ المحلية — نقل LocalBackupsTab (local_backups_tab.dart)
  * 1:1: بطاقة معلومات التخزين، أزرار الإجراءات السريعة (نسخ الآن /
@@ -102,7 +104,7 @@ fun LocalBackupsTab(
             verticalArrangement = Arrangement.spacedBy(BackupUi.spacingSM.dp)
         ) {
             item {
-                OutlinedCard(Modifier.fillMaxWidth()) {
+                MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
                     Text(
                         "نسخ محلية دون الحاجة إلى رفع سحابي\n\n" +
                             "أنشئ نسخة JSON.gz أو استورد ملف JSON / JSON.gz من نسخ التطبيق، ثم اختر استعادة من قائمة الملف. الاستيراد وحده لا يستعيد البيانات.\n\n" +
@@ -261,11 +263,8 @@ fun LocalBackupsTab(
 /** بطاقة معلومات التخزين — نظير _buildStorageInfoCard. */
 @Composable
 private fun StorageInfoCard(state: BackupState, viewModel: BackupViewModel) {
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(BackupUi.radiusLG.dp)
-    ) {
-        Column(Modifier.padding(BackupUi.spacingMD.dp)) {
+    MarinaCard(variant = MarinaCardVariant.Section) {
+        Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.SdStorage,
@@ -362,11 +361,8 @@ private fun QuickActionsRow(
 /** بطاقة آخر نسخة محلية — نظير _buildLastBackupCard. */
 @Composable
 private fun LastBackupCard(lastBackupTime: Long, viewModel: BackupViewModel) {
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(BackupUi.radiusLG.dp)
-    ) {
-        Row(Modifier.padding(BackupUi.spacingMD.dp), verticalAlignment = Alignment.CenterVertically) {
+    MarinaCard(variant = MarinaCardVariant.List) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 Icons.Filled.History,
                 contentDescription = null,
@@ -390,10 +386,7 @@ private fun LastBackupCard(lastBackupTime: Long, viewModel: BackupViewModel) {
 /** حالة فارغة — نظير _buildEmptyState. */
 @Composable
 private fun EmptyBackupsCard() {
-    OutlinedCard(
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(BackupUi.radiusLG.dp)
-    ) {
+    MarinaCard(variant = MarinaCardVariant.Section) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -436,16 +429,17 @@ private fun BackupItem(
     var menuOpen by remember { mutableStateOf(false) }
     val formatLabel = if (backup.format == BackupFormat.SQLITE) "SQLite" else "JSON"
 
-    OutlinedCard(
+    MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = BackupUi.spacingSM.dp)
+            .padding(bottom = BackupUi.spacingSM.dp),
+        variant = MarinaCardVariant.List
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             // leading — أيقونة الملف على خلفية خضراء شفافة
             Box(
                 Modifier
-                    .background(AppColors.SuccessColor.copy(alpha = 0.10f), RoundedCornerShape(BackupUi.radiusMD.dp))
+                    .background(AppColors.SuccessColor.copy(alpha = 0.10f), RoundedCornerShape(8.dp))
                     .padding(BackupUi.spacingSM.dp)
             ) {
                 Icon(Icons.Filled.FilePresent, contentDescription = null, tint = AppColors.SuccessColor)
@@ -461,18 +455,7 @@ private fun BackupItem(
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Box(
-                        Modifier
-                            .background(AppColors.InfoColor.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            formatLabel,
-                            fontSize = 10.sp,
-                            color = AppColors.PrimaryColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    MarinaStatusChip(text = formatLabel, tone = MarinaTone.Primary)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(formatDateTime(backup.createdTime), fontSize = 12.sp)

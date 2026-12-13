@@ -1,11 +1,8 @@
 package com.marina.marina.presentation.payments
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,6 +14,11 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatCard
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -116,10 +118,9 @@ fun BookingCheckoutScreen(
 
                     // Booking info card (Dart l.196-278).
                     item {
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                            shape = RoundedCornerShape(12.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                        MarinaCard(
+                            variant = MarinaCardVariant.Section,
+                            containerColor = AppColors.SurfaceColor,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -170,12 +171,23 @@ fun BookingCheckoutScreen(
                     // Payments summary (Dart l.280-386).
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            CheckoutStatBox("المبلغ المستحق", CurrencyFormatter.formatAmount(state.totalDue), AppColors.PrimaryColor, Modifier.weight(1f))
-                            CheckoutStatBox("إجمالي المدفوع", CurrencyFormatter.formatAmount(state.totalPaid), AppColors.SuccessColor, Modifier.weight(1f))
-                            CheckoutStatBox(
-                                "المتبقي", CurrencyFormatter.formatAmount(state.remaining),
-                                if (state.remaining > 0) AppColors.DangerColor else AppColors.SuccessColor,
-                                Modifier.weight(1f)
+                            MarinaStatCard(
+                                label = "المبلغ المستحق",
+                                value = CurrencyFormatter.formatAmount(state.totalDue),
+                                modifier = Modifier.weight(1f),
+                                tone = MarinaTone.Primary
+                            )
+                            MarinaStatCard(
+                                label = "إجمالي المدفوع",
+                                value = CurrencyFormatter.formatAmount(state.totalPaid),
+                                modifier = Modifier.weight(1f),
+                                tone = MarinaTone.Success
+                            )
+                            MarinaStatCard(
+                                label = "المتبقي",
+                                value = CurrencyFormatter.formatAmount(state.remaining),
+                                modifier = Modifier.weight(1f),
+                                tone = if (state.remaining > 0) MarinaTone.Danger else MarinaTone.Success
                             )
                         }
                     }
@@ -186,10 +198,7 @@ fun BookingCheckoutScreen(
 
                     if (state.payments.isEmpty()) {
                         item {
-                            OutlinedCard(
-                                colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
+                            MarinaCard(containerColor = AppColors.SurfaceColor) {
                                 Box(modifier = Modifier.padding(20.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                     Text("لا توجد دفعات سابقة", style = AppTypography.bodyMedium, color = AppColors.TextSecondary)
                                 }
@@ -198,10 +207,8 @@ fun BookingCheckoutScreen(
                     } else {
                         items(state.payments.size) { index ->
                             val p = state.payments[index]
-                            OutlinedCard(
-                                colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-                                shape = RoundedCornerShape(10.dp),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                            MarinaCard(
+                                containerColor = AppColors.SurfaceColor,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -217,9 +224,9 @@ fun BookingCheckoutScreen(
                                         Text("${p.paymentMethod} • ${p.paymentDate.take(16).replace("T", " ")}", fontSize = 10.sp, color = AppColors.TextSecondary)
                                         p.notes?.let { if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary) }
                                     }
-                                    Text(
-                                        revenueLabelShort(p.revenueType), fontSize = 10.sp, color = AppColors.WarningColor,
-                                        modifier = Modifier.background(AppColors.AccentSoft, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)
+                                    MarinaStatusChip(
+                                        text = revenueLabelShort(p.revenueType),
+                                        tone = MarinaTone.Warning
                                     )
                                 }
                             }
@@ -281,23 +288,6 @@ private fun CheckoutDetailRow(label: String, value: String, valueColor: Color? =
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, style = AppTypography.bodySmall, color = AppColors.TextSecondary)
         Text(value, style = AppTypography.bodySmall, color = valueColor ?: AppColors.TextPrimary, fontWeight = FontWeight.SemiBold)
-    }
-}
-
-@Composable
-private fun CheckoutStatBox(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    OutlinedCard(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(value, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(label, fontSize = 10.sp, color = AppColors.TextSecondary)
-        }
     }
 }
 

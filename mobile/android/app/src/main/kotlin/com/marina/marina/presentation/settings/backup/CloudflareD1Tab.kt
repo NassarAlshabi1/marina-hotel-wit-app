@@ -1,6 +1,5 @@
 package com.marina.marina.presentation.settings.backup
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
@@ -28,8 +26,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -58,6 +54,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 /**
  * تبويب رفع بيانات جداول المزامنة إلى Cloudflare D1 — نقل
  * CloudflareD1Tab (cloudflare_d1_tab.dart) 1:1: بطاقة الاتصال،
@@ -81,13 +79,12 @@ fun CloudflareD1Tab(
     ) {
         // بطاقة الاتصال التلقائي — نظير CloudflareAutoConnectionCard
         item {
-            OutlinedCard(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
+            MarinaCard(
+                variant = MarinaCardVariant.Section,
+                containerColor = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Row(
-                    Modifier.padding(12.dp),
+                    Modifier.padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.CloudUpload, contentDescription = null)
@@ -108,10 +105,9 @@ fun CloudflareD1Tab(
             }
         }
         item {
-            OutlinedCard(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
+            MarinaCard(
+                variant = MarinaCardVariant.Section,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.padding(top = 8.dp)
             ) {
                 Row(
@@ -159,7 +155,7 @@ fun CloudflareD1Tab(
 
         // ── الإعدادات ──
         item {
-            OutlinedCard(Modifier.padding(top = 16.dp)) {
+            MarinaCard(modifier = Modifier.padding(top = 16.dp), variant = MarinaCardVariant.Section) {
                 Column(Modifier.padding(16.dp)) {
                     Text("إعدادات الاتصال", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(12.dp))
@@ -248,7 +244,7 @@ fun CloudflareD1Tab(
         // ── نتيجة الفحص ──
         state.probeResult?.let { probe ->
             item {
-                OutlinedCard(Modifier.padding(top = 12.dp)) {
+                MarinaCard(modifier = Modifier.padding(top = 12.dp), variant = MarinaCardVariant.List) {
                     Column(Modifier.padding(12.dp)) {
                         ProbeRow(probe.tokenValid, "التوكن صالح وفعّال", "التوكن غير صالح")
                         ProbeRow(
@@ -282,7 +278,7 @@ fun CloudflareD1Tab(
 
         // ── الجداول المحلية ──
         item {
-            OutlinedCard(Modifier.padding(top = 16.dp)) {
+            MarinaCard(modifier = Modifier.padding(top = 16.dp), variant = MarinaCardVariant.Section) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -409,11 +405,10 @@ fun CloudflareD1Tab(
         // ── نتيجة الرفع ──
         state.result?.let { result ->
             item {
-                OutlinedCard(
-                    Modifier.padding(top = 16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (result.ok) AppColors.SuccessContainerColor else AppColors.DangerContainerColor
-                    )
+                MarinaCard(
+                    modifier = Modifier.padding(top = 16.dp),
+                    variant = MarinaCardVariant.List,
+                    containerColor = if (result.ok) AppColors.SuccessContainerColor else AppColors.DangerContainerColor
                 ) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
@@ -450,7 +445,7 @@ fun CloudflareD1Tab(
         // ── سجل الأخطاء ──
         if (state.logs.isNotEmpty()) {
             item {
-                OutlinedCard(Modifier.padding(top = 8.dp)) {
+                MarinaCard(modifier = Modifier.padding(top = 8.dp), variant = MarinaCardVariant.List) {
                     Column(Modifier.padding(12.dp)) {
                         state.logs.forEach { line ->
                             Text(

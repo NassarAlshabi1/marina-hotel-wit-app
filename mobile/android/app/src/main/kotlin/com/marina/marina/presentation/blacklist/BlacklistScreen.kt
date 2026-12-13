@@ -15,8 +15,6 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -36,13 +34,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.BlacklistEntry
 
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.ui.components.MarinaCard
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlacklistScreen(
@@ -91,18 +89,17 @@ fun BlacklistScreen(
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
                     items(state.entries, key = { it.id }) { entry ->
-                        OutlinedCard(
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (entry.active) AppColors.DangerContainerColor else AppColors.LightGray
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        MarinaCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            containerColor = if (entry.active) AppColors.DangerContainerColor else AppColors.LightGray,
+                            borderColor = if (entry.active) AppColors.DangerColor else AppColors.DividerColor
                         ) {
                             Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(entry.name)
                                     Text(
                                         listOfNotNull(entry.nationalId, entry.phone).joinToString(" • "),
-                                        color = Color.Gray
+                                        color = AppColors.TextSecondary
                                     )
                                     entry.reason?.let { Text(it, color = AppColors.DangerColor) }
                                 }

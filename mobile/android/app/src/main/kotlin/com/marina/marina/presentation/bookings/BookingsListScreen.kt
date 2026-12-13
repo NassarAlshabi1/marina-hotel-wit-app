@@ -1,9 +1,7 @@
 package com.marina.marina.presentation.bookings
 
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -31,8 +28,6 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Hotel
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -68,6 +63,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.components.SidebarMenuButton
@@ -396,38 +394,17 @@ private fun WideBookingRow(row: BookingRowUi, tableWidth: Dp, onClick: () -> Uni
             CellText(CurrencyFormatter.formatAmount(row.remaining), Modifier.weight(1f))
             // حالة الدفعة — حبة بحدود ملونة (Dart l.682-701).
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                val statusColor = Color(row.paymentStatusColor)
-                Box(
-                    modifier = Modifier
-                        .border(
-                            border = BorderStroke(1.dp, statusColor),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .background(statusColor.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        row.paymentStatusText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.TextPrimary
-                    )
-                }
+                MarinaStatusChip(
+                    text = row.paymentStatusText,
+                    tone = paymentStatusTone(row.paymentStatus)
+                )
             }
             // حالة الحجز — شارة ملونة (Dart _buildBookingStatusChip l.739-762).
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Box(
-                    modifier = Modifier
-                        .background(Color(row.bookingStatusColor), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        row.bookingStatusText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.W500,
-                        color = AppColors.TextPrimary
-                    )
-                }
+                MarinaStatusChip(
+                    text = row.bookingStatusText,
+                    tone = bookingStatusTone(row.bookingStatusTone)
+                )
             }
         }
         // Subtle theme-aware divider to separate booking rows.
@@ -455,13 +432,10 @@ private fun CellText(value: String, modifier: Modifier = Modifier) {
 @Composable
 private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
     val booking = row.booking
-    OutlinedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(12.dp)
+    MarinaCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = AppColors.SurfaceColor,
+        onClick = onClick
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -496,24 +470,15 @@ private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
                     if (booking.guestPhone.isNotEmpty()) {
                         Text(
                             booking.guestPhone,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = AppColors.TextPrimary
                         )
                     }
                 }
-                val statusColor = Color(row.paymentStatusColor)
-                Box(
-                    modifier = Modifier
-                        .background(statusColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        row.paymentStatusText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
-                    )
-                }
+                MarinaStatusChip(
+                    text = row.paymentStatusText,
+                    tone = paymentStatusTone(row.paymentStatus)
+                )
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -527,7 +492,7 @@ private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
                 Text(
                     formatDate(booking.checkinDate) +
                         (row.plannedText?.let { " • حتى $it" } ?: ""),
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = AppColors.TextPrimary
                 )
@@ -544,7 +509,7 @@ private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "خروج فعلي ${row.actualText}",
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.TextPrimary
                     )
@@ -554,6 +519,22 @@ private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
             // (الليالي/السعر/المدفوع/المتبقي/الإجمالي) أُزيل في Dart صراحةً.
         }
     }
+}
+
+/** نغمة شارة حالة الدفعة — نفس أزواج الحاوية/النص السابقة عبر MarinaTone. */
+private fun paymentStatusTone(status: BookingPaymentStatus): MarinaTone = when (status) {
+    BookingPaymentStatus.PAID -> MarinaTone.Success
+    BookingPaymentStatus.PARTIAL -> MarinaTone.Warning
+    BookingPaymentStatus.UNPAID -> MarinaTone.Danger
+}
+
+/** نغمة شارة حالة الحجز — نفس أزواج الحاوية/النص السابقة عبر MarinaTone. */
+private fun bookingStatusTone(tone: BookingStatusTone): MarinaTone = when (tone) {
+    BookingStatusTone.PROVISIONAL -> MarinaTone.Warning
+    BookingStatusTone.ACTIVE -> MarinaTone.Success
+    BookingStatusTone.COMPLETED -> MarinaTone.Primary
+    BookingStatusTone.CANCELLED -> MarinaTone.Danger
+    BookingStatusTone.UNKNOWN -> MarinaTone.Neutral
 }
 
 /**

@@ -1,7 +1,6 @@
 package com.marina.marina.presentation.dashboard
 
 import androidx.compose.foundation.background
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,12 +40,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -63,7 +60,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -75,6 +71,9 @@ import com.a.a.BuildConfig
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.model.RoomWithPaymentStatus
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaRoomTile
 import com.marina.marina.ui.components.SyncProgressBanner
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
@@ -82,11 +81,9 @@ import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.components.SidebarMenuButton
 /**
  * Dashboard — a reference-aligned Compose adaptation of the Flutter `DashboardScreen`
@@ -285,13 +282,13 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel) {
             Text(
                 text = "⬇️ تغييرات جديدة من أجهزة أخرى (${realtimeState.pendingRemoteChanges}) — جارٍ السحب خلال ثوانٍ",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF2196F3)
+                color = AppColors.PrimaryColor
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DashboardSyncAction(
                 text = "سحب التغييرات (Delta)", icon = Icons.Filled.CloudDownload,
-                color = Color(0xFF2196F3), enabled = !syncState.isSyncing,
+                color = MarinaPalette.Ocean, enabled = !syncState.isSyncing,
                 onClick = viewModel::pullDeltaChanges, modifier = Modifier.weight(1f)
             )
             DashboardSyncAction(
@@ -300,7 +297,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel) {
                     pendingChanges == 0 -> "محدّث"
                     else -> "رفع التغييرات ($pendingChanges)"
                 },
-                icon = Icons.Filled.CloudUpload, color = Color(0xFF9C27B0),
+                icon = Icons.Filled.CloudUpload, color = MarinaPalette.OceanMid,
                 enabled = !syncState.isSyncing && pendingChanges > 0,
                 onClick = viewModel::pushChanges, modifier = Modifier.weight(1f)
             )
@@ -318,13 +315,13 @@ private fun DashboardHeader(
         // (renders nothing on wide screens where the sidebar is permanent).
         SidebarMenuButton()
 
-        // Gradient hotel badge (Flutter: blue.shade600 → blue.shade400).
+        // Gradient hotel badge (Marina Ocean → OceanMid).
         Box(
             modifier = Modifier
                 .size(24.dp)
                 .background(
                     brush = Brush.linearGradient(
-                        listOf(Color(0xFF1E88E5), Color(0xFF42A5F5))
+                        listOf(MarinaPalette.Ocean, MarinaPalette.OceanMid)
                     ),
                     shape = RoundedCornerShape(9.dp)
                 ),
@@ -341,8 +338,8 @@ private fun DashboardHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "فندق مارينا",
-                fontSize = 9.sp,
-                lineHeight = 12.sp,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = DashboardColors.TextPrimary
             )
@@ -379,10 +376,10 @@ private fun DashboardSyncAction(
     onClick: () -> Unit,
     modifier: Modifier
 ) {
-    val fill = if (enabled) color else Color(0xFF757575)
+    val fill = if (enabled) color else MarinaPalette.Slate
     Row(
         modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-            .background(Brush.linearGradient(listOf(fill.copy(alpha = 0.85f), fill)))
+            .background(Brush.linearGradient(listOf(fill.copy(alpha = 0.9f), fill)))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center,
@@ -399,8 +396,8 @@ private fun DashboardSyncAction(
 private fun VersionChip(version: String) {
     Text(
         text = "v$version",
-        fontSize = 9.sp,
-        lineHeight = 12.sp,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
         fontWeight = FontWeight.W600,
         fontFamily = FontFamily.Monospace,
         color = DashboardColors.PrimaryBlueDark,
@@ -444,7 +441,7 @@ private fun SyncIndicatorIcon(
             )
             Text(
                 text = "$pendingChanges",
-                fontSize = 8.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier
@@ -530,15 +527,19 @@ private fun StatCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    Box(
-        modifier = modifier
-            .shadow(2.dp, MaterialTheme.shapes.medium)
-            .clip(MaterialTheme.shapes.medium)
-            .background(MaterialTheme.colorScheme.surface)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 10.dp)
+    // MarinaCard (List) rather than MarinaStatCard: this dense 3-up row is
+    // start-aligned with 11sp value/label and two of the cards are
+    // clickable, which MarinaStatCard (centered, titleMedium, no onClick)
+    // does not match. Padding normalized to the 12dp list standard.
+    MarinaCard(
+        modifier = modifier,
+        variant = MarinaCardVariant.List,
+        onClick = onClick
     ) {
-        Column(horizontalAlignment = androidx.compose.ui.Alignment.Start) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.Start
+        ) {
             Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
             Spacer(modifier = Modifier.height(6.dp))
             Text(
@@ -552,7 +553,7 @@ private fun StatCard(
             Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = title,
-                fontSize = 9.sp, lineHeight = 12.sp,
+                fontSize = 11.sp, lineHeight = 14.sp,
                 color = DashboardColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -581,11 +582,9 @@ private fun RoomsSection(
     onRoomTap: (String, Room?) -> Unit,
     onRoomLongPress: (Room) -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = MaterialTheme.shapes.large,
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    MarinaCard(
+        modifier = Modifier.fillMaxWidth(),
+        variant = MarinaCardVariant.Section
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -678,19 +677,28 @@ private fun RoomTile(
     val isOverdue = rws?.isPaymentOverdue == true
     val isLatePayment = rws?.isLatePayment == true
 
+    // Room-status colors are the owner's originals and must not change:
+    // vacant #43A047, occupied #E53935, maintenance #FB8C00, 22:00 late
+    // #FF9800 (border #F57C00), overdue #C62828 (border #B71C1C),
+    // unregistered #BDBDBD — all via RoomWithPaymentStatus, never
+    // MarinaTone / strong Marina values. The outer Box keeps owning the
+    // fill/gradient/border and the long-press (MarinaRoomTile supports
+    // neither gradients nor long-press); the tile itself is transparent
+    // so these exact colors show through unchanged. Corner radius follows
+    // MarinaRoomTile (12dp, was 10dp).
     val decoration: (Modifier) -> Modifier = when {
         isOverdue -> { m ->
-            m.border(width = 2.dp, color = RoomWithPaymentStatus.OverdueDark, shape = RoundedCornerShape(10.dp))
+            m.border(width = 2.dp, color = RoomWithPaymentStatus.OverdueDark, shape = RoundedCornerShape(12.dp))
                 .background(
                     brush = Brush.horizontalGradient(
                         listOf(Color(0xFFEF5350), RoomWithPaymentStatus.OccupiedColor,
                             RoomWithPaymentStatus.OverdueColor)
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 )
         }
         isLatePayment -> { m ->
-            m.border(width = 1.5.dp, color = DashboardColors.WarningOrangeDark, shape = RoundedCornerShape(10.dp))
+            m.border(width = 1.5.dp, color = DashboardColors.WarningOrangeDark, shape = RoundedCornerShape(12.dp))
                 .background(
                     // RTL split: 55% red on the right, 45% orange on the left.
                     brush = Brush.horizontalGradient(
@@ -701,17 +709,17 @@ private fun RoomTile(
                             1f to RoomWithPaymentStatus.OccupiedColor
                         )
                     ),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 )
         }
-        else -> { m -> m.background(rws?.roomColor ?: RoomWithPaymentStatus.UnregisteredColor, RoundedCornerShape(10.dp)) }
+        else -> { m -> m.background(rws?.roomColor ?: RoomWithPaymentStatus.UnregisteredColor, RoundedCornerShape(12.dp)) }
     }
 
     Box(
         modifier = modifier
             .aspectRatio(1.2f)
             .let(decoration)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .semantics {
                 stateDescription = when {
                     isOverdue -> "متأخر في السداد"
@@ -722,11 +730,15 @@ private fun RoomTile(
             .combinedClickable(onClick = onTap, onLongClick = if (rws != null) onLongPress else null),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = roomNumber,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp
+        // No statusLabel here: at aspectRatio 1.2 a tile on a 360dp-wide
+        // screen is ~55dp tall, while number + label + the tile's 10dp
+        // vertical padding need ~60dp — the label would squeeze/clip.
+        // Status stays available via the legend, the corner icons and
+        // the semantics stateDescription above.
+        MarinaRoomTile(
+            roomNumber = roomNumber,
+            containerColor = Color.Transparent,
+            modifier = Modifier.fillMaxWidth()
         )
         // Early-warning (22:00) corner icon.
         if (isLatePayment && !isOverdue) {
@@ -763,14 +775,14 @@ private fun RoomTile(
 private fun OtherUsersReceiptsCard(
     summaries: List<com.marina.marina.domain.model.PaymentUserHotelDaySummary>
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(12.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFBBDEFB)),
-        shadowElevation = 2.dp,
-        modifier = Modifier.fillMaxWidth()
+    // Main section panel, unified with the rooms section: Section (16dp)
+    // shape and 16dp padding (was 12dp shape, 14/12dp padding).
+    MarinaCard(
+        modifier = Modifier.fillMaxWidth(),
+        variant = MarinaCardVariant.Section,
+        borderColor = AppColors.DividerColor
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Outlined.Groups2,
@@ -779,18 +791,19 @@ private fun OtherUsersReceiptsCard(
                     modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "استلامات المستخدمين",
-                    fontSize = 9.sp, lineHeight = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DashboardColors.TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "إجمالي اليوم الفندقي الحالي مهما كان عدد الجلسات",
-                    fontSize = 9.sp, lineHeight = 12.sp,
-                    color = DashboardColors.TextSecondary
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "استلامات المستخدمين",
+                        fontSize = 11.sp, lineHeight = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DashboardColors.TextPrimary
+                    )
+                    Text(
+                        text = "إجمالي اليوم الفندقي الحالي مهما كان عدد الجلسات",
+                        fontSize = 11.sp, lineHeight = 14.sp,
+                        color = DashboardColors.TextSecondary
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
             when {
@@ -815,7 +828,7 @@ private fun OtherUsersReceiptsCard(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "${summary.paymentCount} دفعة",
-                            fontSize = 9.sp, lineHeight = 12.sp,
+                            fontSize = 11.sp, lineHeight = 14.sp,
                             color = DashboardColors.TextSecondary
                         )
                         Spacer(modifier = Modifier.width(10.dp))
@@ -957,21 +970,34 @@ internal fun formatHourMinute(epochMillis: Long): String = DashboardFormatters.h
 /** Dashboard aliases follow the active Material color scheme. */
 internal object DashboardColors {
     val Background: Color
-        @Composable get() = if (AppColors.BackgroundColor == Color(0xFFF8F8FC)) Color(0xFFF5F5F5) else AppColors.BackgroundColor
+        @Composable get() = AppColors.BackgroundColor
     val TextPrimary: Color
         @Composable get() = AppColors.TextPrimary
     val TextSecondary: Color
         @Composable get() = AppColors.TextSecondary
-    val Indigo = Color(0xFF3F51B5)
-    val SuccessGreen = Color(0xFF43A047)
-    val DangerRed = Color(0xFFE53935)
-    val WarningOrange = Color(0xFFFF9800)
-    val WarningOrangeDark = Color(0xFFF57C00)
-    val PrimaryBlue = Color(0xFF2196F3)
-    val PrimaryBlueDark = Color(0xFF1976D2)
-    val PrimaryBlueLight = Color(0xFFE3F2FD)
-    val PrimaryBlueBorder = Color(0xFF90CAF9)
-    val InfoBlue = Color(0xFF2196F3)
+    // Text/icon tones follow the theme: strong Marina values on light
+    // surfaces, their light counterparts on dark surfaces (a fixed
+    // #2E7D5B/#AF3E49/#242476 would sink into the dark surface).
+    val Indigo: Color
+        @Composable get() = AppColors.PrimaryColor
+    val SuccessGreen: Color
+        @Composable get() = AppColors.SuccessColor
+    val DangerRed: Color
+        @Composable get() = AppColors.DangerColor
+    val WarningOrange: Color
+        @Composable get() = AppColors.WarningColor
+    /** Late-tile (22:00) border only: the owner's original #F57C00. */
+    val WarningOrangeDark: Color = Color(0xFFF57C00)
+    val PrimaryBlue: Color
+        @Composable get() = AppColors.PrimaryColor
+    val PrimaryBlueDark: Color
+        @Composable get() = AppColors.PrimaryColor
+    val PrimaryBlueLight: Color
+        @Composable get() = AppColors.InfoContainerColor
+    val PrimaryBlueBorder: Color
+        @Composable get() = MaterialTheme.colorScheme.outline
+    val InfoBlue: Color
+        @Composable get() = AppColors.InfoColor
 }
 
 /** App version label — BuildConfig-driven, parity with package_info_plus. */

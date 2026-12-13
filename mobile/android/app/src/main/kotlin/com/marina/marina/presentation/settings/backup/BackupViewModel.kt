@@ -330,8 +330,11 @@ class BackupViewModel @Inject constructor(
     fun formatSize(bytes: Long): String = FileSizeFormatter.formatBytes(bytes)
 
     companion object {
-        const val GREEN = 0xFF4CAF50L
-        const val RED = 0xFFF44336L
-        const val ORANGE = 0xFFFF9800L
+        // Marina semantic tones: white snackbar text stays >=4.5:1
+        // (success 5.00, danger 5.82, warning 6.05; old Flutter tones
+        // were 2.78 / 3.68 / 2.16).
+        const val GREEN = 0xFF2E7D5BL
+        const val RED = 0xFFAF3E49L
+        const val ORANGE = 0xFF875918L
     }
 }

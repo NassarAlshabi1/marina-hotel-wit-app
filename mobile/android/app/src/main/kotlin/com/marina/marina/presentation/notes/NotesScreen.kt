@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +24,7 @@ import com.marina.marina.components.SidebarMenuButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.marina.marina.ui.components.MarinaCard
 
 @Composable
 fun NotesScreen(
@@ -171,12 +171,7 @@ private fun NoteCard(
         "medium" -> AppColors.WarningColor
         else -> AppColors.SuccessColor
     }
-    OutlinedCard(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.height(intrinsicSize = IntrinsicSize.Min)) {
             Box(
                 modifier = Modifier

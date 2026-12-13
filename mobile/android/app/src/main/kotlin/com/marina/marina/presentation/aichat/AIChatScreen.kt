@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.ChatMessage
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -159,7 +161,7 @@ fun AIChatScreen(
                             containerColor = AppColors.PrimaryActionColor,
                             contentColor = Color.White
                         ),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Text("ضبط المفتاح", color = Color.White)
                     }
@@ -202,10 +204,11 @@ fun AIChatScreen(
                         value = state.apiKey,
                         onValueChange = viewModel::updateApiKeyDraft,
                         label = { Text("مفتاح API") },
+                        shape = RoundedCornerShape(12.dp),
                         singleLine = true
                     )
                     if (state.isConfigured) {
-                        Text("✓ المفتاح مضبوط", style = AppTypography.bodySmall, color = AppColors.SuccessColor)
+                        MarinaStatusChip(text = "✓ المفتاح مضبوط", tone = MarinaTone.Success)
                     }
                 }
             },

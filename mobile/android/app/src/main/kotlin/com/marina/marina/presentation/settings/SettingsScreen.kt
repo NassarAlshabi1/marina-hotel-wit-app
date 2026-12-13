@@ -2,11 +2,9 @@ package com.marina.marina.presentation.settings
 
 import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.Assignment
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -43,8 +40,6 @@ import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -67,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +74,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.a.a.BuildConfig
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaStatusChip
+import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.ui.theme.ThemePrefs
 import com.marina.marina.util.PdfExporter
@@ -195,7 +195,7 @@ fun SettingsScreen(
                                 Icon(
                                     Icons.Default.Sync,
                                     contentDescription = "مزامنة مع Cloudflare",
-                                    tint = if (state.isError) Color(0xFFFF5252) else MaterialTheme.colorScheme.onSurface
+                                    tint = if (state.isError) AppColors.DangerColor else MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -357,17 +357,37 @@ fun SettingsScreen(
 
 // ═══════════════ مكونات مطابقة لعناصر Dart ═══════════════
 
-/** Flutter section/icon accents; neutral text and borders still follow the active theme. */
+/**
+ * Section/icon accents, theme-aware: every value keeps >=4.5:1 as text on
+ * the surface in BOTH themes (the old fixed Flutter palette failed one
+ * theme or the other for every hue). Scheme roles cover most sections;
+ * purple/brown/teal keep their identity via a light/dark pair each.
+ */
 private object DartColors {
-    val blue = Color(0xFF2196F3)
-    val green = Color(0xFF4CAF50)
-    val orange = Color(0xFFFF9800)
-    val purple = Color(0xFF9C27B0)
-    val indigo = Color(0xFF3F51B5)
-    val red = Color(0xFFF44336)
-    val brown = Color(0xFF795548)
-    val teal = Color(0xFF009688)
-    val amber700 = Color(0xFFFFA000)
+    val blue: Color
+        @Composable get() = MaterialTheme.colorScheme.primary
+    val green: Color
+        @Composable get() = MaterialTheme.colorScheme.tertiary
+    val orange: Color
+        @Composable get() = AppColors.WarningColor
+    val purple: Color
+        @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+            Color(0xFF71617E) // MarinaPalette.Violet, 5.66:1 on white
+        } else Color(0xFFD0BCFF) // 10.63:1 on the dark surface
+    val indigo: Color
+        @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
+    val red: Color
+        @Composable get() = MaterialTheme.colorScheme.error
+    val brown: Color
+        @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+            Color(0xFF705B43) // MarinaPalette.Walnut, 6.43:1 on white
+        } else Color(0xFFD8BFA3) // 10.27:1 on the dark surface
+    val teal: Color
+        @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+            Color(0xFF00695C) // 6.61:1 on white
+        } else Color(0xFF80CBC4) // 9.71:1 on the dark surface
+    val amber700: Color
+        @Composable get() = AppColors.WarningColor
     val grey: Color
         @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 }
@@ -391,15 +411,12 @@ private fun QuickStatsCard(
     users: Int,
     modifier: Modifier = Modifier
 ) {
-    OutlinedCard(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+    MarinaCard(
+        variant = MarinaCardVariant.Section,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            modifier = Modifier.padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Dashboard, contentDescription = null, tint = DartColors.blue, modifier = Modifier.size(18.dp))
@@ -448,13 +465,7 @@ private fun SectionHeader(title: String, icon: ImageVector, count: Int, subtitle
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .background(DartColors.blue.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text("$count", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = DartColors.blue)
-            }
+            MarinaStatusChip(text = "$count", tone = MarinaTone.Primary)
         }
         if (subtitle != null) {
             Spacer(Modifier.height(2.dp))
@@ -485,24 +496,19 @@ private fun SettingsGrid(items: List<HubItem>, onClick: (HubItem) -> Unit) {
     }
 }
 
-/** بطاقة عنصر — Card elevation 1 + padding 10 + عمود متمركز (Dart). */
+/** بطاقة عنصر شبكة — MarinaCard قائمة + عمود متمركز. */
 @Composable
 private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifier = Modifier) {
-    OutlinedCard(
+    MarinaCard(
+        variant = MarinaCardVariant.List,
         onClick = { onClick(item) },
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
         modifier = modifier
             .height(130.dp * maxOf(1f, LocalDensity.current.fontScale))
-            .padding(8.dp)
-
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(10.dp),
+                .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
