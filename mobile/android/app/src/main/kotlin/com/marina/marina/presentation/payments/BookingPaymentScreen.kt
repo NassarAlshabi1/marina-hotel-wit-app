@@ -858,21 +858,19 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     "غرفة ${booking.roomNumber}${if (booking.guestPhone.isNotBlank()) " • ${booking.guestPhone}" else ""}",
                     fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
                 )
-                val identityLine = if (booking.guestIdNumber.isEmpty()) {
-                    booking.guestIdType
-                } else {
-                    "${booking.guestIdType} • ${booking.guestIdNumber}"
+                // توجيه المالك 2026-12-13: نص نوع الهوية («بطاقة شخصية») أُزيل —
+                // يُعرض رقم الهوية فقط إن وُجد، وسطر الجنسية أُزيل بالكامل.
+                if (booking.guestIdNumber.isNotEmpty()) {
+                    Text(booking.guestIdNumber, fontSize = 11.sp, color = Grey600)
                 }
-                Text(identityLine, fontSize = 11.sp, color = Grey600)
-                Text("الجنسية: ${booking.guestNationality}", fontSize = 11.sp, color = Grey600)
                 val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
                 Text(
                     "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                    fontSize = 11.sp, color = Grey600
+                    fontSize = 9.sp, color = Grey600
                 )
                 val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
                 if (planned != null) {
-                    Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 11.sp, color = Grey600)
+                    Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, color = Grey600)
                 }
                 // سطر المغادرة التلقائية (StayBalanceCalculator) عند وجود دفعات.
                 state.stayBalance?.let { balance ->
@@ -884,7 +882,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                         Text(
                             "المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(autoCheckoutMillis)} " +
                                 "(${balance.totalPaidNights} ليلة مدفوعة)$extra",
-                            fontSize = 11.sp, color = Grey600
+                            fontSize = 9.sp, color = Grey600
                         )
                     }
                 }
@@ -892,7 +890,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     HotelTimeEngine.parseDate(raw)?.let {
                         Text(
                             "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
-                            fontSize = 11.sp, color = GreenPrimary
+                            fontSize = 9.sp, color = GreenPrimary
                         )
                     }
                 }
@@ -1004,16 +1002,17 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
         Spacer(Modifier.height(2.dp))
 
         // زر الرصيد التراكمي (Dart l.380-399).
+        // توجيه المالك 2026-12-13: زر أصغر (ارتفاع 30dp، خط 8sp، أيقونة 10dp).
         Button(
             onClick = onAddBalancePayment,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(30.dp),
             colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White),
-            contentPadding = PaddingValues(vertical = 3.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
             shape = RoundedCornerShape(10.dp)
         ) {
-            Icon(Icons.Filled.AccountBalanceWallet, null, modifier = Modifier.size(12.dp))
+            Icon(Icons.Filled.AccountBalanceWallet, null, modifier = Modifier.size(10.dp))
             Spacer(Modifier.width(4.dp))
-            Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 9.sp)
+            Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 8.sp)
         }
     }
 }
@@ -1068,6 +1067,7 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
  * (توجيه المالك 2026-12-13: الشريط يعرض تاريخ الدفع أيضاً)، بالتنسيق
  * نفسه المستعمل في سجل المدفوعات المفصّل (yyyy/MM/dd) وبصمته على
  * `payment.paymentDate` كي لا يُعاد الحساب عند كل إعادة تركيب.
+ * توجيه المالك 2026-12-13: ارتفاع أصغر — حشو رأسي 8→4dp والمبلغ 13→12sp.
  */
 @Composable
 private fun LastPaymentCard(payment: Payment) {
@@ -1085,7 +1085,7 @@ private fun LastPaymentCard(payment: Payment) {
             .padding(horizontal = 16.dp)
             .background(Green50, RoundedCornerShape(10.dp))
             .border(1.dp, Green200, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1102,7 +1102,7 @@ private fun LastPaymentCard(payment: Payment) {
         }
         Text(
             CurrencyFormatter.formatAmount(payment.amount),
-            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Green800
+            fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Green800
         )
     }
 }
