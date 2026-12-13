@@ -340,12 +340,12 @@ fun BookingPaymentScreen(
                             }
                         )
                         state.summary?.lastPayment?.let { LastPaymentCard(it) }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         // شريط التبويبات الدائري (Dart l.539-561).
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
+                                .padding(horizontal = 8.dp)
                                 .background(
                                     androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
                                     RoundedCornerShape(25.dp)
@@ -826,12 +826,12 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
     MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         variant = MarinaCardVariant.Section,
         containerColor = if (fullyPaid) Green50 else Blue50,
         borderColor = borderColor
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             // صف معلومات النزيل.
             Row(verticalAlignment = Alignment.Top) {
                 Box(
@@ -1050,12 +1050,12 @@ private fun LastPaymentCard(payment: Payment) {
     MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 8.dp),
         containerColor = Green50,
         borderColor = Green200
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -1105,10 +1105,10 @@ private fun NewPaymentTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(10.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         Text("إضافة دفعة جديدة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
         // بطاقتا الطريقة (نقدي/تحويل فقط — Dart l.771-794).
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1116,7 +1116,7 @@ private fun NewPaymentTab(
             PayMethodCard(PayMethodUi.TRANSFER, Modifier.weight(1f)) { onPay(PayMethodUi.TRANSFER, null, null) }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text("دفعات سريعة", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
 
@@ -1222,7 +1222,7 @@ private fun ActionsTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(10.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
     ) {
         // شريط المتبقي / الدين (Dart l.106-152).
         if (hasRemainingBalance || hasUnsettledDebt) {
@@ -1337,13 +1337,13 @@ private fun ActionsTab(
             )
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         // بطاقة معلومات الحجز (Dart l.166-199).
         MarinaCard(variant = MarinaCardVariant.Section) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text("معلومات الحجز", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 InfoRow("رقم الحجز", booking.localUuid.ifBlank { "${booking.id}" })
                 InfoRow("تاريخ الوصول", booking.checkinDate.split(" ").firstOrNull() ?: booking.checkinDate)
                 booking.checkoutDate?.let {
