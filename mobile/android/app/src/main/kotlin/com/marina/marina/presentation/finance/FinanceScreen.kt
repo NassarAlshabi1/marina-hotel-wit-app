@@ -18,13 +18,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.NightlightRound
 import androidx.compose.material.icons.filled.Savings
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Payments
@@ -238,7 +238,7 @@ private fun CashDeskCard(income: Double, expenses: Double, balance: Double) {
         Row(modifier = Modifier.fillMaxWidth()) {
             CashCell(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Default.TrendingUp,
+                icon = Icons.AutoMirrored.Filled.TrendingUp,
                 amount = CurrencyFormatter.formatAmount(income),
                 label = "الايراد",
                 container = AppColors.SuccessContainerColor,
@@ -247,7 +247,7 @@ private fun CashDeskCard(income: Double, expenses: Double, balance: Double) {
             Spacer(modifier = Modifier.width(4.dp))
             CashCell(
                 modifier = Modifier.weight(1f),
-                icon = Icons.Default.TrendingDown,
+                icon = Icons.AutoMirrored.Filled.TrendingDown,
                 amount = CurrencyFormatter.formatAmount(expenses),
                 label = "المصروفات",
                 container = AppColors.DangerContainerColor,

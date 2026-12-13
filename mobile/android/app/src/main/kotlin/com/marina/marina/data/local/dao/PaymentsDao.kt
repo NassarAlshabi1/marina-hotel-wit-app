@@ -35,8 +35,9 @@ interface PaymentsDao {
     /**
      * Canonical report query, ported 1:1 from the Dart
      * `PaymentsDao.listFilteredByHotelDay` (payments_dao.dart:194-245):
-     * hotel-day range on `hotel_day_key` with a legacy fallback to
-     * `payment_date` (from >= , to < next-day-start via prefix bound).
+     * hotel-day range on `hotel_day_key`; legacy timestamps use a one-day
+     * lower and two-day upper calendar cushion, then the repository resolves
+     * their exact hotel-day keys.
      */
     @Query(
         """
@@ -46,10 +47,15 @@ interface PaymentsDao {
           AND (:excludePendingBalance = 0 OR is_pending_balance = 0)
           AND (:fromHotelDay IS NULL
                OR hotel_day_key IS NOT NULL AND hotel_day_key >= :fromHotelDay
-               OR hotel_day_key IS NULL AND payment_date >= :fromHotelDay)
+               OR (hotel_day_key IS NULL AND
+                   (payment_date >= date(:fromHotelDay, '-1 day')
+                    OR payment_date NOT GLOB '????-??-??*')))
           AND (:toHotelDay IS NULL
                OR hotel_day_key IS NOT NULL AND hotel_day_key <= :toHotelDay
-               OR hotel_day_key IS NULL AND payment_date < :toHotelDayExclusive)
+               OR (hotel_day_key IS NULL AND
+                   (:toHotelDayExclusive IS NULL
+                    OR payment_date < :toHotelDayExclusive
+                    OR payment_date NOT GLOB '????-??-??*')))
           AND (:roomNumber IS NULL OR room_number = :roomNumber)
         ORDER BY payment_date DESC
         """

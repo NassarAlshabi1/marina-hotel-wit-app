@@ -51,9 +51,9 @@ interface ExpensesDao {
 
     /**
      * Report query ported from Dart `ExpensesDao.listFilteredByHotelDay`
-     * (expenses_dao.dart:111-174): hotel-day range with legacy `date`
-     * fallback, optional type filter (salary contract: 'رواتب' also matches
-     * the derived salary types), optional search on description/type.
+     * (expenses_dao.dart:111-174): hotel-day range with a one-day lower and
+     * two-day upper calendar cushion for legacy `date` values; the repository
+     * resolves exact hotel-day keys. Includes optional type/search filters.
      */
     @Query(
         """
@@ -61,10 +61,15 @@ interface ExpensesDao {
         WHERE deleted_at IS NULL
           AND (:fromHotelDay IS NULL
                OR hotel_day_key IS NOT NULL AND hotel_day_key >= :fromHotelDay
-               OR hotel_day_key IS NULL AND date >= :fromHotelDay)
+               OR (hotel_day_key IS NULL AND
+                   (date >= date(:fromHotelDay, '-1 day')
+                    OR date NOT GLOB '????-??-??*')))
           AND (:toHotelDay IS NULL
                OR hotel_day_key IS NOT NULL AND hotel_day_key <= :toHotelDay
-               OR hotel_day_key IS NULL AND date < :toHotelDayExclusive)
+               OR (hotel_day_key IS NULL AND
+                   (:toHotelDayExclusive IS NULL
+                    OR date < :toHotelDayExclusive
+                    OR date NOT GLOB '????-??-??*')))
           AND (:expenseType IS NULL
                OR (:isSalaryType = 1 AND (expense_kind IN ('salary_advance','salary_installment','salary_withdrawal','salary_deduction','unclassified') OR (expense_kind IS NULL AND expense_type IN ('رواتب','سحب راتب','سحب من الراتب','سلفة','خصم راتب','خصم من الراتب','خصم','غياب'))))
                OR (:isSalaryType = 0 AND expense_type = :expenseType))

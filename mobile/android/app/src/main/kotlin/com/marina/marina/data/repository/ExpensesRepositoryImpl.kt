@@ -135,18 +135,12 @@ class ExpensesRepositoryImpl @Inject constructor(
         expenseType: String?,
         search: String?
     ): List<Expense> {
-        // Dart SqlDateRange.forDay(toHotelDay).endExclusive — next calendar day.
-        val toExclusive = toHotelDay?.let { key ->
-            HotelTimeEngine.parseDate("$key 00:00:00")?.let { ms ->
-                val cal = java.util.Calendar.getInstance()
-                cal.timeInMillis = ms
-                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
-                HotelTimeEngine.formatIso(cal.timeInMillis).replace("T", " ").substring(0, 10)
-            }
-        }
+        // Legacy timestamps can spill into adjacent calendar dates around the
+        // 14:01 cutoff. The DAO fetches candidates; exact keys are resolved below.
+        val toExclusive = HotelTimeEngine.shiftCalendarDateKey(toHotelDay, 2)
         val isSalaryType = expenseType != null && salaryTypes.contains(expenseType)
         val trimmedSearch = search?.trim()?.takeIf { it.isNotEmpty() }
-        return expensesDao.listFilteredByHotelDay(
+        val candidates = expensesDao.listFilteredByHotelDay(
             fromHotelDay = fromHotelDay,
             toHotelDay = toHotelDay,
             toHotelDayExclusive = toExclusive,
@@ -154,6 +148,12 @@ class ExpensesRepositoryImpl @Inject constructor(
             isSalaryType = isSalaryType,
             search = trimmedSearch
         ).map { it.toDomain() }
+        return candidates.filter { expense ->
+            val key = HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)
+                ?: return@filter false
+            (fromHotelDay == null || key >= fromHotelDay) &&
+                (toHotelDay == null || key <= toHotelDay)
+        }
     }
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =

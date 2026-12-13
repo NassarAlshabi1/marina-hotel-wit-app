@@ -268,6 +268,17 @@ object HotelTimeEngine {
         return cal.timeInMillis
     }
 
+    /** Calendar-date offset for SQL candidate windows, pinned to the hotel zone. */
+    fun shiftCalendarDateKey(dateKey: String?, days: Int): String? {
+        val date = dateKey?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val instant = parseDate("$date 00:00:00") ?: return null
+        val calendar = newCalendar().apply {
+            timeInMillis = instant
+            add(Calendar.DAY_OF_YEAR, days)
+        }
+        return synchronized(hotelDayFormat) { hotelDayFormat.format(calendar.time) }
+    }
+
     // ---------------------------------------------------------------------------
     // Pricing
     // ---------------------------------------------------------------------------

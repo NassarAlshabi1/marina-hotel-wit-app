@@ -142,6 +142,9 @@ class PaymentsRepositoryImpl @Inject constructor(
             val nowMillis = System.currentTimeMillis()
             val now = SyncEpochs.nowSeconds()
             val originalEntity = paymentsDao.getById(id) ?: return@withTransaction
+            // Idempotency: repeated cancellation requests must not create
+            // duplicate audit rows or duplicate outbox operations.
+            if (originalEntity.isVoided) return@withTransaction
             val entity = withBookingUuid(originalEntity)
             if (entity != originalEntity) paymentsDao.update(entity)
             val domain = entity.toDomain()
@@ -198,16 +201,11 @@ class PaymentsRepositoryImpl @Inject constructor(
         excludeVoided: Boolean,
         excludePendingBalance: Boolean
     ): List<Payment> {
-        // Dart SqlDateRange.forDay(toHotelDay).endExclusive — next calendar day.
-        val toExclusive = toHotelDay?.let {
-            val cal = java.util.Calendar.getInstance()
-            HotelTimeEngine.parseDate("$it 00:00:00")?.let { ms ->
-                cal.timeInMillis = ms
-                cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
-                HotelTimeEngine.formatIso(cal.timeInMillis).replace("T", " ").substring(0, 10)
-            }
-        }
-        return paymentsDao.listFilteredByHotelDay(
+        // Legacy payment_date can belong to the requested hotel day from the
+        // prior date at 14:01 through the following date before 14:01. Fetch
+        // a bounded superset, then resolve exact hotel-day keys below.
+        val toExclusive = HotelTimeEngine.shiftCalendarDateKey(toHotelDay, 2)
+        val candidates = paymentsDao.listFilteredByHotelDay(
             fromHotelDay = fromHotelDay,
             toHotelDay = toHotelDay,
             toHotelDayExclusive = toExclusive,
@@ -215,6 +213,12 @@ class PaymentsRepositoryImpl @Inject constructor(
             excludeVoided = excludeVoided,
             excludePendingBalance = excludePendingBalance
         ).map { it.toDomain() }
+        return candidates.filter { payment ->
+            val key = HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate)
+                ?: return@filter false
+            (fromHotelDay == null || key >= fromHotelDay) &&
+                (toHotelDay == null || key <= toHotelDay)
+        }
     }
 
     override suspend fun softDelete(id: Long, voidReason: String) {

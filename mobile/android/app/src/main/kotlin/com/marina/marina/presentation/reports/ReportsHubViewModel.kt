@@ -167,23 +167,30 @@ class ReportsHubViewModel @Inject constructor(
                 // 3) إيرادات ومصروفات الشهر الفندقي الحالي (عقد التقارير نفسه)
                 val monthStartHotelDay = firstOfMonthHotelDay()
                 val todayHotelDay = HotelTimeEngine.currentHotelDayKey()
+                val monthEndExclusive = HotelTimeEngine.shiftCalendarDateKey(todayHotelDay, 2)
                 val monthPayments = paymentsDao.listFilteredByHotelDay(
                     fromHotelDay = monthStartHotelDay,
                     toHotelDay = todayHotelDay,
-                    toHotelDayExclusive = null,
+                    toHotelDayExclusive = monthEndExclusive,
                     roomNumber = null,
                     excludeVoided = true,
                     excludePendingBalance = true
-                )
+                ).filter { payment ->
+                    val key = HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate)
+                    key != null && key >= monthStartHotelDay && key <= todayHotelDay
+                }
                 val monthExpenses = expensesDao.listFilteredByHotelDay(
                     fromHotelDay = monthStartHotelDay,
                     toHotelDay = todayHotelDay,
-                    toHotelDayExclusive = null,
+                    toHotelDayExclusive = monthEndExclusive,
                     expenseType = null,
                     isSalaryType = false,
                     excludeAdvance = false,
                     search = null
-                )
+                ).filter { expense ->
+                    val key = HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)
+                    key != null && key >= monthStartHotelDay && key <= todayHotelDay
+                }
                 val monthIncome = monthPayments.sumOf { it.amount }
                 val monthExpense = monthExpenses.sumOf { it.amount }
 
@@ -226,14 +233,16 @@ class ReportsHubViewModel @Inject constructor(
 
     /** مفتاح اليوم الفندقي قبل [days] يوم — نفس عقد Dart getHotelDayKey(dateTime:). */
     private fun hotelDayKeyDaysAgo(days: Int): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID))
         cal.add(Calendar.DAY_OF_YEAR, -days)
         return HotelTimeEngine.hotelDayKey(cal.timeInMillis)
     }
 
     /** مفتاح اليوم الفندقي لأول الشهر الحالي (اليوم 1 عند 14:01 → بعد القطع). */
     private fun firstOfMonthHotelDay(): String {
-        val cal = Calendar.getInstance()
+        val cal = Calendar.getInstance(java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)).apply {
+            timeInMillis = HotelTimeEngine.hotelDayStart(System.currentTimeMillis())
+        }
         cal.set(Calendar.DAY_OF_MONTH, 1)
         cal.set(Calendar.HOUR_OF_DAY, 14)
         cal.set(Calendar.MINUTE, 1)

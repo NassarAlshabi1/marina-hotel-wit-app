@@ -207,6 +207,13 @@ class HotelTimeEngineTest {
         assertNull(HotelTimeEngine.resolvePaymentHotelDayKey(null, ""))
     }
 
+    @Test
+    fun `calendar candidate bounds shift across month and year in hotel zone`() {
+        assertEquals("2026-11-01", HotelTimeEngine.shiftCalendarDateKey("2026-10-30", 2))
+        assertEquals("2027-01-01", HotelTimeEngine.shiftCalendarDateKey("2026-12-30", 2))
+        assertNull(HotelTimeEngine.shiftCalendarDateKey(null, 2))
+    }
+
     // -------------------------------------------------------------------------
     // Expense hotelDayKey (parity with Flutter HotelDayKeyFixService)
     // -------------------------------------------------------------------------

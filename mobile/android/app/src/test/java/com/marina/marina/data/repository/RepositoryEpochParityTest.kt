@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.data.local.entity.ExpenseEntity
+import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
@@ -353,9 +355,58 @@ class RepositoryEpochParityTest {
         assertSeconds("payments.void.voided_at", requireNotNull(voided.voidedAt))
         assertEquals(2, voided.version)
 
+        val voidAuditCount = db.paymentVoidsDao().getAllOnce().size
+        val paymentOutbox = outbox.getPending().first()
+            .filter { it.entity == "payments" || it.entity == "payment_voids" }
+        payments.void(id, voidedBy = "مدير", voidReason = "طلب مكرر")
+        assertEquals("إعادة الإلغاء لا تنشئ سجل تدقيق إضافياً", voidAuditCount, db.paymentVoidsDao().getAllOnce().size)
+        assertEquals(
+            "إعادة الإلغاء لا تنشئ عمليات outbox إضافية",
+            paymentOutbox,
+            outbox.getPending().first().filter { it.entity == "payments" || it.entity == "payment_voids" }
+        )
+
         payments.softDelete(id)
         val deleted = requireNotNull(db.paymentsDao().getByLocalUuid(inserted.localUuid))
         assertSeconds("payments.softDelete.last_modified", deleted.lastModified)
+    }
+
+    @Test
+    fun legacyPaymentAndExpenseCandidatesAreFilteredByResolvedHotelDay() = runBlocking {
+        val requestedDay = "2026-10-07"
+        val inRange = HotelTimeEngine.formatIso(HotelTimeEngine.atHotelTime(2026, 10, 8, 10, 0))
+        val nextHotelDay = HotelTimeEngine.formatIso(HotelTimeEngine.atHotelTime(2026, 10, 8, 14, 1))
+        db.paymentsDao().insert(PaymentEntity(amount = 10.0, paymentDate = inRange,
+            paymentMethod = "cash", revenueType = "room", localUuid = "legacy-payment-in"))
+        db.paymentsDao().insert(PaymentEntity(amount = 20.0, paymentDate = nextHotelDay,
+            paymentMethod = "cash", revenueType = "room", localUuid = "legacy-payment-out"))
+        val paymentCandidates = db.paymentsDao().listFilteredByHotelDay(
+            fromHotelDay = requestedDay,
+            toHotelDay = requestedDay,
+            toHotelDayExclusive = HotelTimeEngine.shiftCalendarDateKey(requestedDay, 2),
+            roomNumber = null, excludeVoided = true, excludePendingBalance = true
+        )
+        val paymentKeys = paymentCandidates.mapNotNull {
+            HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate)
+        }
+        assertEquals(listOf(requestedDay, "2026-10-08"), paymentKeys.sorted())
+        assertEquals(listOf(requestedDay), paymentKeys.filter { it >= requestedDay && it <= requestedDay })
+
+        db.expensesDao().insert(ExpenseEntity(expenseType = "misc", description = "legacy-in",
+            amount = 1.0, date = inRange, localUuid = "legacy-expense-in"))
+        db.expensesDao().insert(ExpenseEntity(expenseType = "misc", description = "legacy-out",
+            amount = 2.0, date = nextHotelDay, localUuid = "legacy-expense-out"))
+        val expenseCandidates = db.expensesDao().listFilteredByHotelDay(
+            fromHotelDay = requestedDay,
+            toHotelDay = requestedDay,
+            toHotelDayExclusive = HotelTimeEngine.shiftCalendarDateKey(requestedDay, 2),
+            expenseType = null, isSalaryType = false, excludeAdvance = false, search = null
+        )
+        val expenseKeys = expenseCandidates.mapNotNull {
+            HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date)
+        }
+        assertEquals(listOf(requestedDay, "2026-10-08"), expenseKeys.sorted())
+        assertEquals(listOf(requestedDay), expenseKeys.filter { it >= requestedDay && it <= requestedDay })
     }
 
     @Test

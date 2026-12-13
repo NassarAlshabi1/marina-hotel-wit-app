@@ -35,41 +35,46 @@ data class ReportDateRange(val from: Long, val to: Long) {
          * Dart `computeQuickFilterRange` (l.51-129) — كل تواريخ الأساس تُشتق
          * بتوقيت الفندق `Asia/Aden` (لا المنطقة الزمنية للجهاز)، والأسبوع
          * يبدأ بالاثنين (Dart `weekday - 1` حيث الاثنين = 1).
-         */
-        fun quick(type: String): ReportDateRange {
+        */
+        fun quick(type: String, nowMillis: Long = System.currentTimeMillis()): ReportDateRange {
             val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
-            val now = Calendar.getInstance(hotelZone, java.util.Locale.US)
+            // The selected period follows the active hotel-day date. Before
+            // 14:01, a calendar date is still part of the previous hotel day.
+            val currentHotelDayStart = HotelTimeEngine.hotelDayStart(nowMillis)
             return when (type) {
                 "week" -> {
                     val weekStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
-                        timeInMillis = now.timeInMillis
+                        timeInMillis = currentHotelDayStart
                         // Kotlin: الأحد=1..السبت=7 → الاثنين=0..الأحد=6.
                         val daysSinceMonday = (get(Calendar.DAY_OF_WEEK) + 5) % 7
                         add(Calendar.DAY_OF_YEAR, -daysSinceMonday)
-                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                        set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
+                        set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }
-                    val hotelWeekStart = HotelTimeEngine.hotelDayStart(weekStart.timeInMillis)
-                    val hotelTodayEnd = HotelTimeEngine.hotelDayEnd(now.timeInMillis) - 1
-                    ReportDateRange(hotelWeekStart, hotelTodayEnd)
+                    val hotelTodayEnd = HotelTimeEngine.hotelDayEnd(nowMillis) - 1
+                    ReportDateRange(weekStart.timeInMillis, hotelTodayEnd)
                 }
                 "month" -> {
                     val monthStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
+                        timeInMillis = currentHotelDayStart
                         set(Calendar.DAY_OF_MONTH, 1)
-                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                        set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
+                        set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }
-                    val hotelMonthStart = HotelTimeEngine.hotelDayStart(monthStart.timeInMillis)
-                    ReportDateRange(hotelMonthStart, HotelTimeEngine.hotelDayEnd(now.timeInMillis) - 1)
+                    ReportDateRange(monthStart.timeInMillis, HotelTimeEngine.hotelDayEnd(nowMillis) - 1)
                 }
                 "year" -> {
                     val yearStart = Calendar.getInstance(hotelZone, java.util.Locale.US).apply {
+                        timeInMillis = currentHotelDayStart
                         set(Calendar.MONTH, Calendar.JANUARY)
                         set(Calendar.DAY_OF_MONTH, 1)
-                        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                        set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
+                        set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE)
                         set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }
-                    ReportDateRange(HotelTimeEngine.hotelDayStart(yearStart.timeInMillis), HotelTimeEngine.hotelDayEnd(now.timeInMillis) - 1)
+                    ReportDateRange(yearStart.timeInMillis, HotelTimeEngine.hotelDayEnd(nowMillis) - 1)
                 }
                 else -> defaultHotelDay()
             }
