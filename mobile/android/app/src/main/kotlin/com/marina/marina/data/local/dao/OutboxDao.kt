@@ -25,8 +25,27 @@ interface OutboxDao {
     @Update
     suspend fun update(outbox: OutboxEntity)
 
-    @Query("UPDATE outbox SET processing_status = :status, processing_started_at = :startedAt, processing_worker = :worker, attempts = attempts + 1 WHERE id = :id")
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): كانت `attempts = attempts + 1` هنا تُحسب
+     * على كل استدعاء — ودورة دفع واحدة لصف واحد تستدعي markProcessing مرتين
+     * (حجز processing ثم إنهاء completed/pending)، فتُستهلك محاولتان من سقف
+     * [OutboxRepository.MAX_ATTEMPTS_BEFORE_BACKOFF] (=5) في دورة واحدة فقط.
+     * ثلاث دورات انقطاع شبكة متفرقة كانت تكفي لدفن الدفعة في الدورة الرابعة
+     * (٦ محاولات محسوبة لـ٣ محاولات إرسال فعلية فقط). الآن لا تزيد هذا
+     * الاستعلام العدّاد؛ الزيادة الوحيدة في [reserveForProcessing] أدناه، التي
+     * تُستدعى مرة واحدة فقط لكل محاولة إرسال فعلية.
+     */
+    @Query("UPDATE outbox SET processing_status = :status, processing_started_at = :startedAt, processing_worker = :worker WHERE id = :id")
     suspend fun markProcessing(id: Long, status: String, startedAt: Long, worker: String): Int
+
+    /**
+     * يحجز الصف لمحاولة إرسال فعلية واحدة: يحوّله إلى processing ويزيد
+     * attempts بمقدار واحد بالضبط. استدعِها مرة واحدة فقط لكل محاولة دفع
+     * حقيقية — الإنهاء (نجاح/فشل/إرجاع pending) يمر عبر [markProcessing] أعلاه
+     * الذي لا يزيد العدّاد.
+     */
+    @Query("UPDATE outbox SET processing_status = 'processing', processing_started_at = :startedAt, processing_worker = :worker, attempts = attempts + 1 WHERE id = :id")
+    suspend fun reserveForProcessing(id: Long, startedAt: Long, worker: String): Int
 
     @Query("UPDATE outbox SET delivered_to_primary = 1, primary_processing_status = 'completed' WHERE id = :id")
     suspend fun markDeliveredPrimary(id: Long): Int
@@ -36,6 +55,23 @@ interface OutboxDao {
 
     @Query("UPDATE outbox SET primary_processing_status = 'failed', primary_attempts = primary_attempts + 1, primary_last_error = :error WHERE id = :id")
     suspend fun markFailedPrimary(id: Long, error: String): Int
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): الدفن (استنفاد المحاولات أو رفض دائم)
+     * كان يمر عبر [markFailedPrimary] فقط، الذي لا يضبط delivered_to_primary
+     * أبداً — فيبقى الصف خارج [getDeadLetterPrimary] (يشترط delivered_to_primary
+     * = 1) رغم أنه دُفن فعلاً. الصف يظل ظاهراً محلياً وكأنه لا يزال قيد
+     * المحاولة، ولا يظهر في شاشة التشخيص، ولا يمكن استرجاعه. هذا الاستعلام
+     * هو الدفن الوحيد الصحيح: يضبط delivered_to_primary=1 صراحة (فلا يُعاد
+     * دفعه أبداً عبر getPendingPrimary) مع primary_processing_status='failed'
+     * حتى يظهر في getDeadLetterPrimary للمراجعة/إعادة المحاولة اليدوية.
+     * لا تستخدمها للفشل المؤقت (شبكة/خطأ داخلي) — فقط للدفن النهائي.
+     */
+    @Query(
+        "UPDATE outbox SET primary_processing_status = 'failed', primary_attempts = primary_attempts + 1, " +
+            "primary_last_error = :error, delivered_to_primary = 1 WHERE id = :id"
+    )
+    suspend fun markDeadLetterPrimary(id: Long, error: String): Int
 
     @Query("DELETE FROM outbox WHERE delivered_to_primary = 1 AND delivered_to_secondary = 1")
     suspend fun cleanupDelivered(): Int
@@ -72,4 +108,14 @@ interface OutboxDao {
      */
     @Query("UPDATE outbox SET delivered_to_primary = 0, primary_processing_status = 'pending', primary_attempts = 0, primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'")
     suspend fun retryDeadLetter(id: Long): Int
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): يستخدمها مسار السحب (pull LWW) ليعرف
+     * — قبل أن يكتب فوق صف محلي بنسخة خادمية "أحدث" — هل كان لهذا الصف
+     * تعديل محلي لم يُرفع بعد. صفوف outbox تُحذف فقط عند تسليم كامل
+     * (delivered_to_primary=1)، فوجود صف غير مُسلَّم لنفس (entity, local_uuid)
+     * يعني أن الكتابة القادمة ستُفقد قيمها المحلية صامتاً بلا هذا الفحص.
+     */
+    @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid AND delivered_to_primary = 0)")
+    suspend fun hasPendingLocalEdit(entity: String, localUuid: String): Boolean
 }

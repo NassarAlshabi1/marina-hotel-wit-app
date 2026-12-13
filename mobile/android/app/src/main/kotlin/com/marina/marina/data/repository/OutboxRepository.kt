@@ -120,7 +120,7 @@ class OutboxRepository @Inject constructor(
             // ✅ P0-15: استنفاد المحاولات = تباعد صامت أيضاً؛ يُسجَّل تعارضاً
             // قابلاً للمراجعة قبل الدفن في dead-letter.
             recordConflict(row, "max_attempts", "max retry attempts reached (${row.attempts})")
-            outboxDao.markFailedPrimary(row.id, "max retry attempts reached (${row.attempts})")
+            outboxDao.markDeadLetterPrimary(row.id, "max retry attempts reached (${row.attempts})")
             outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
         }
 
@@ -144,7 +144,7 @@ class OutboxRepository @Inject constructor(
             // 1) حجز الصفوف (processing) قبل الإرسال — استرداد الانهيار
             //    يعيدها pending عند الإقلاع القادم (عقد P0-H في Flutter).
             batch.forEach { row ->
-                outboxDao.markProcessing(row.id, "processing", System.currentTimeMillis(), WORKER_NAME)
+                outboxDao.reserveForProcessing(row.id, System.currentTimeMillis(), WORKER_NAME)
             }
 
             val operations = batch.map { row -> PushWireContract.buildOperation(row, deviceId) }
@@ -200,7 +200,7 @@ class OutboxRepository @Inject constructor(
                                 if (!reconciled) {
                                     recordConflict(row, opResult.status ?: "rejected", errorText)
                                 }
-                                outboxDao.markFailedPrimary(row.id, errorText)
+                                outboxDao.markDeadLetterPrimary(row.id, errorText)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                             }
                             else -> {

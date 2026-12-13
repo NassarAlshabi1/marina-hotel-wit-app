@@ -19,6 +19,7 @@ import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.data.diagnostics.SyncHealthLevel
+import com.marina.marina.data.local.entity.OutboxEntity
 import com.marina.marina.domain.util.HotelTimeEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -33,6 +34,7 @@ fun SyncHealthScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sync by viewModel.syncState.collectAsStateWithLifecycle()
+    val deadLetter by viewModel.deadLetter.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, viewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -129,6 +131,20 @@ fun SyncHealthScreen(
                     }
                 }
             }
+            if (deadLetter.isNotEmpty()) {
+                item {
+                    HealthCard("تغييرات مدفونة (dead-letter) — ${deadLetter.size}") {
+                        Text(
+                            "استُنفدت محاولات إرسالها أو رُفضت نهائياً من الخادم — لن تُعاد تلقائياً. " +
+                                "راجع الخطأ ثم أعد المحاولة يدوياً، أو تجاهلها إن لم تعد مطلوبة.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        deadLetter.forEach { row ->
+                            DeadLetterRow(row = row, onRetry = { viewModel.retryDeadLetter(row) })
+                        }
+                    }
+                }
+            }
             item {
                 HealthCard("أدوات المتابعة") {
                     TextButton(onClick = onOpenDiagnostics) { Text("سجل أخطاء المزامنة (${state.errorCount})") }
@@ -148,6 +164,24 @@ private fun HealthCard(title: String, content: @Composable ColumnScope.() -> Uni
             Text(title, style = MaterialTheme.typography.titleMedium)
             content()
         }
+    }
+}
+
+@Composable
+private fun DeadLetterRow(row: OutboxEntity, onRetry: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("${row.entity} · ${row.op}", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    row.primaryLastError ?: "خطأ غير معروف",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
+        }
+        HorizontalDivider()
     }
 }
 

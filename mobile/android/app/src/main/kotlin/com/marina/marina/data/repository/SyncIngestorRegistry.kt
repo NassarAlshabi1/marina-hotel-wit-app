@@ -26,6 +26,7 @@ import com.marina.marina.data.local.dao.ExpensesDao
 import com.marina.marina.data.local.dao.GuestInfosDao
 import com.marina.marina.data.local.dao.HotelDayLedgerDao
 import com.marina.marina.data.local.dao.InventoryDao
+import com.marina.marina.data.local.dao.OutboxDao
 import com.marina.marina.data.local.dao.PaymentVoidsDao
 import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.local.dao.PriceAdjustmentsDao
@@ -35,6 +36,7 @@ import com.marina.marina.data.local.dao.SalaryCyclesDao
 import com.marina.marina.data.local.dao.SalaryPaymentsDao
 import com.marina.marina.data.local.dao.SalaryWithdrawalsDao
 import com.marina.marina.data.local.dao.ShiftNotesDao
+import com.marina.marina.data.local.dao.SyncConflictsDao
 import com.marina.marina.data.local.entity.BaseSyncEntity
 import com.marina.marina.data.local.entity.DebtEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
@@ -45,6 +47,7 @@ import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
 import com.marina.marina.data.local.entity.SalaryPaymentEntity
 import com.marina.marina.data.local.entity.SalaryWithdrawalEntity
+import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
 import kotlinx.coroutines.CancellationException
@@ -171,7 +174,9 @@ class SyncIngestorRegistry @Inject constructor(
     private val priceAdjustmentsDao: PriceAdjustmentsDao,
     private val inventoryDao: InventoryDao,
     private val blacklistEntriesDao: BlacklistEntriesDao,
-    private val hotelDayLedgerDao: HotelDayLedgerDao
+    private val hotelDayLedgerDao: HotelDayLedgerDao,
+    private val outboxDao: OutboxDao,
+    private val syncConflictsDao: SyncConflictsDao
 ) {
     // Evidence only, never used to apply/replay a financial row. Non-finite
     // parsed numbers get explicit typed markers instead of invalid JSON literals.
@@ -830,6 +835,10 @@ class SyncIngestorRegistry @Inject constructor(
                 // بناء سابق) لا يجوز أن يفوز على تحديث خادمي أحدث زمنياً.
                 (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) >=
                     (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
+                    // ✅ تدقيق المزامنة (2026-12-13): قبل الاستبدال — إن كان
+                    // لهذا الصف تعديل محلي لم يُرفع بعد (outbox غير مُسلَّم)،
+                    // فالاستبدال التالي يُسقط ذلك التعديل صامتاً بلا أي أثر.
+                    recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
                     // استبدال الصف المحلي نفسه (REPLACE بذات المفتاح).
                     store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
                     ApplyOutcome.Applied
@@ -845,6 +854,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // دلتا قادمة). التطابق مع Dart: `remoteVersion > localVersion`
                 // ⇒ مضيّ بالوارد، وإلا تخطٍّ (المحلي يفوز).
                 remote.version > existing.version -> {
+                    recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
                     store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
                     ApplyOutcome.Applied
                 }
@@ -855,6 +865,44 @@ class SyncIngestorRegistry @Inject constructor(
             throw cancelled
         } catch (e: Exception) {
             ApplyOutcome.Failed("${entity}: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * ✅ تدقيق المزامنة (2026-12-13): حسم تعارض LWW على مسار السحب كان —
+     * ولا يزال، خارج هذه الدالة — صامتاً تماماً: لا سجل مرئي ولا إشعار
+     * للمستخدم أن تعديله على هذا الجهاز استُبدل بنسخة من جهاز آخر. هذا
+     * يكتب سجلاً إلى `sync_conflicts` (نفس الجدول/المسار الذي يستخدمه رفض
+     * الدفع الدائم في [OutboxRepository.recordConflict]) **فقط** عندما كان
+     * للصف المحلي تعديل لم يُرفع بعد (outbox غير مُسلَّم لنفس الكيان/UUID) —
+     * أي عندما يكون الاستبدال فعلاً إسقاطاً لعمل المستخدم، لا مجرد استيعاب
+     * عادي لصف لم يُعدَّل محلياً. يظهر الصف في شاشة "حالة المزامنة" ضمن
+     * قائمة التعارضات القابلة للمراجعة.
+     */
+    private suspend fun recordPullOverwriteConflict(
+        entity: String,
+        localUuid: String,
+        existing: BaseSyncEntity,
+        remote: BaseSyncEntity
+    ) {
+        if (localUuid.isBlank()) return
+        if (!outboxDao.hasPendingLocalEdit(entity, localUuid)) return
+        runCatching {
+            val clazz = entityClass(entity) ?: return@runCatching
+            val gson = gsonFor(clazz)
+            syncConflictsDao.insert(
+                SyncConflictEntity(
+                    logId = 0L,
+                    targetTable = entity,
+                    uuid = localUuid,
+                    resolution = "pull_overwrite_local_pending",
+                    localPayload = gson.toJson(existing),
+                    remotePayload = gson.toJson(remote).take(2_000),
+                    createdAt = HotelTimeEngine.formatIso(System.currentTimeMillis())
+                )
+            )
+        }.onFailure {
+            Log.w("SyncIngestorRegistry", "Could not record pull-overwrite sync conflict ($entity/$localUuid)", it)
         }
     }
 

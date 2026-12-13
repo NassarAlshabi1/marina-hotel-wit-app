@@ -113,7 +113,9 @@ class SyncPullParityTest {
         priceAdjustmentsDao = db.priceAdjustmentsDao(),
         inventoryDao = db.inventoryDao(),
         blacklistEntriesDao = db.blacklistEntriesDao(),
-        hotelDayLedgerDao = db.hotelDayLedgerDao()
+        hotelDayLedgerDao = db.hotelDayLedgerDao(),
+        outboxDao = db.outboxDao(),
+        syncConflictsDao = db.syncConflictsDao()
     )
 
     private fun preferences(): SyncPreferences {

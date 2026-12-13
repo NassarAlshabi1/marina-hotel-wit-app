@@ -130,46 +130,56 @@ class PaymentsRepositoryImpl @Inject constructor(
         // 1) a payment_voids audit record, 2) the payment row flip
         // (isVoided + version+1 + isImmutable), 3) outbox entries for both so
         // the void propagates to the cloud and other devices.
-        val nowMillis = System.currentTimeMillis()
-        val now = SyncEpochs.nowSeconds()
-        val originalEntity = paymentsDao.getById(id) ?: return
-        val entity = withBookingUuid(originalEntity)
-        if (entity != originalEntity) paymentsDao.update(entity)
-        val domain = entity.toDomain()
-        val voidRecord = PaymentVoid(
-            originalPaymentUuid = domain.localUuid,
-            originalPaymentId = domain.id,
-            bookingUuid = entity.bookingUuidCache ?: "",
-            voidedAmount = kotlin.math.round(domain.amount).toLong(),
-            // أعمدة العقد على السلك (D1 payment_voids): payment_uuid مفتاح
-            // الدفعة الأصلية العابر للأجهزة، وoriginal_amount قيمتها لحظة
-            // الإلغاء — بلا هما يفقد تدقيق الإلغاء مرجعيه المستقرين.
-            paymentUuid = domain.localUuid,
-            originalAmount = domain.amount,
-            voidReason = voidReason,
-            voidedBy = voidedBy,
-            voidedAt = now,
-            voidedAtIso = HotelTimeEngine.formatIso(nowMillis),
-            hotelDayKey = domain.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
-            localUuid = UUID.randomUUID().toString()
-        )
-        // نظير Dart (`payment_void_service.dart` l.132-152): سجل الإلغاء نفسه
-        // يُختم `createdAt/updatedAt/lastModified = nowEpoch` — كان `toEntity()`
-        // يكتبها أصفاراً (نموذج المجال بلا حقول مزامنة).
-        paymentVoidsDao.insert(
-            voidRecord.toEntity().copy(
-                createdAt = now,
-                updatedAt = now,
-                lastModified = now,
-                lastModifiedEpoch = now
+        //
+        // ✅ تدقيق المزامنة (2026-12-13): كانت هذه الكتابات الست (قراءة/تحديث
+        // bookingUuid، إدراج سجل الإلغاء، enqueue الإلغاء، قلب حالة الدفعة،
+        // تحديث bookingUuid الثاني، enqueue التحديث) متسلسلة بلا معاملة واحدة
+        // — انهيار التطبيق بين أي خطوتين (مثلاً بعد voidPayment وقبل الـ
+        // enqueue الثاني) يترك الدفعة ملغاة محلياً بلا أي أثر في outbox، فلا
+        // يصل الإلغاء إلى D1 أبداً وتتباعد الأجهزة صامتاً. الآن كل الكتابات
+        // داخل db.withTransaction واحدة: إما تكتمل جميعاً أو لا شيء منها.
+        db.withTransaction {
+            val nowMillis = System.currentTimeMillis()
+            val now = SyncEpochs.nowSeconds()
+            val originalEntity = paymentsDao.getById(id) ?: return@withTransaction
+            val entity = withBookingUuid(originalEntity)
+            if (entity != originalEntity) paymentsDao.update(entity)
+            val domain = entity.toDomain()
+            val voidRecord = PaymentVoid(
+                originalPaymentUuid = domain.localUuid,
+                originalPaymentId = domain.id,
+                bookingUuid = entity.bookingUuidCache ?: "",
+                voidedAmount = kotlin.math.round(domain.amount).toLong(),
+                // أعمدة العقد على السلك (D1 payment_voids): payment_uuid مفتاح
+                // الدفعة الأصلية العابر للأجهزة، وoriginal_amount قيمتها لحظة
+                // الإلغاء — بلا هما يفقد تدقيق الإلغاء مرجعيه المستقرين.
+                paymentUuid = domain.localUuid,
+                originalAmount = domain.amount,
+                voidReason = voidReason,
+                voidedBy = voidedBy,
+                voidedAt = now,
+                voidedAtIso = HotelTimeEngine.formatIso(nowMillis),
+                hotelDayKey = domain.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+                localUuid = UUID.randomUUID().toString()
             )
-        )
-        outboxRepository.enqueueObject("payment_voids", "insert", voidRecord.localUuid, voidRecord)
-        paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now)
-        val voidedEntity = requireNotNull(paymentsDao.getById(id))
-        val linkedEntity = withBookingUuid(voidedEntity)
-        if (linkedEntity != voidedEntity) paymentsDao.update(linkedEntity)
-        outboxRepository.enqueueObject("payments", "update", linkedEntity.localUuid, linkedEntity)
+            // نظير Dart (`payment_void_service.dart` l.132-152): سجل الإلغاء نفسه
+            // يُختم `createdAt/updatedAt/lastModified = nowEpoch` — كان `toEntity()`
+            // يكتبها أصفاراً (نموذج المجال بلا حقول مزامنة).
+            paymentVoidsDao.insert(
+                voidRecord.toEntity().copy(
+                    createdAt = now,
+                    updatedAt = now,
+                    lastModified = now,
+                    lastModifiedEpoch = now
+                )
+            )
+            outboxRepository.enqueueObject("payment_voids", "insert", voidRecord.localUuid, voidRecord)
+            paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now)
+            val voidedEntity = requireNotNull(paymentsDao.getById(id))
+            val linkedEntity = withBookingUuid(voidedEntity)
+            if (linkedEntity != voidedEntity) paymentsDao.update(linkedEntity)
+            outboxRepository.enqueueObject("payments", "update", linkedEntity.localUuid, linkedEntity)
+        }
     }
 
     override suspend fun getByBookingOnce(bookingId: Long): List<Payment> =
