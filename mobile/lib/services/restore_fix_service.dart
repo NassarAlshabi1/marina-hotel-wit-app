@@ -735,6 +735,33 @@ class RestoreFixService {
     int bookingNightCount = 0;
     int paymentsProcessed = 0;
 
+    // ✅ (2026-11-26 — عقد فرع الأداء) الليالي الباقية في الناتج تحافظ على
+    // localUuid/serverId/طوابع القبول القائمة فالرفع يحدّث مستند السحابة
+    // نفسه بدل تكراره؛ المفاتيح تغطي الربط بالمعرّف الرقمي وبـ UUID (كامل
+    // ومضغوط بلا شرطات) لأن الحجز المستعاد قد يربط بأي منهما.
+    final existingNights = await db.select(db.bookingNights).get();
+    final existingNightByKey = <String, BookingNight>{};
+    for (final n in existingNights) {
+      existingNightByKey.putIfAbsent(
+        'id:${n.bookingLocalId}|${n.hotelDayKey}',
+        () => n,
+      );
+      final cachedUuid = (n.bookingUuidCache ?? '').trim().toLowerCase();
+      if (cachedUuid.isNotEmpty) {
+        existingNightByKey.putIfAbsent(
+          'uuid:$cachedUuid|${n.hotelDayKey}',
+          () => n,
+        );
+        existingNightByKey.putIfAbsent(
+          'uuid:${cachedUuid.replaceAll('-', '')}|${n.hotelDayKey}',
+          () => n,
+        );
+      }
+    }
+
+    // ✅ (2026-11-26) حذف محلي فقط — بقرار المالك «لا حذف من السحابة»:
+    // لا نُدخل عناصر outbox delete ولا tombstone للليالي التي اختفت من
+    // الناتج؛ نسخ السحابة تبقى (قد تعود عند السحب التالي — مُفاضلة مقبولة).
     await db.delete(db.bookingNights).go();
 
     for (final booking in context.bookings) {
@@ -756,6 +783,7 @@ class RestoreFixService {
         room: room,
         restoreMoment: context.restoreMoment,
         ledger: ledger,
+        existingNightByKey: existingNightByKey,
       );
 
       nightRows.addAll(bookingResult.nightRows);
@@ -770,7 +798,11 @@ class RestoreFixService {
     if (nightRows.isNotEmpty) {
       await db.batch((batch) {
         for (final row in nightRows) {
-          batch.insert(db.bookingNights, row);
+          batch.insert(
+            db.bookingNights,
+            row,
+            mode: InsertMode.insertOrReplace,
+          );
         }
       });
     }
@@ -792,6 +824,7 @@ class RestoreFixService {
     required Room room,
     required DateTime restoreMoment,
     required Map<String, _LedgerAccumulator> ledger,
+    Map<String, BookingNight> existingNightByKey = const {},
   }) async {
     final calcService = EnhancedBookingCalculationService(db);
     final calculation = await calcService.calculateForBooking(
@@ -802,6 +835,7 @@ class RestoreFixService {
 
     final List<BookingNightsCompanion> nightRows = [];
     int sequence = 0;
+    final String lowerUuid = booking.localUuid.trim().toLowerCase();
 
     for (final night in breakdown) {
       sequence++;
@@ -816,23 +850,37 @@ class RestoreFixService {
           ? night.appliedAdjustments.first.uuid
           : null;
 
+      // ✅ هدّة الهوية: ليالٍ بنفس (الحجز، اليوم) تحتفظ بـ localUuid وطوابع
+      // القبول/الإصدار القائمة — إعادة البناء تحدّث نفس الصف/مستند السحابة.
+      final String compactLower = lowerUuid.replaceAll('-', '');
+      final BookingNight? existingNight =
+          existingNightByKey['id:${booking.id}|${night.hotelDayKey}'] ??
+          existingNightByKey['uuid:$lowerUuid|${night.hotelDayKey}'] ??
+          existingNightByKey['uuid:$compactLower|${night.hotelDayKey}'];
+
       nightRows.add(
         BookingNightsCompanion(
           localUuid: Value(
-            IdGen.bookingNightUuid(
-              bookingUuid: booking.localUuid,
-              hotelDayKey: night.hotelDayKey,
-            ),
+            existingNight?.localUuid ??
+                IdGen.bookingNightUuid(
+                  bookingUuid: booking.localUuid,
+                  hotelDayKey: night.hotelDayKey,
+                ),
           ),
-          createdAt: Value(rowEpoch),
+          serverId: existingNight?.serverId != null
+              ? Value(existingNight!.serverId)
+              : const Value.absent(),
+          createdAt: Value(existingNight?.createdAt ?? rowEpoch),
           updatedAt: Value(rowEpoch),
-          lastModified: Value(rowEpoch),
-          createdAtIso: Value(rowIso),
+          lastModified: Value(existingNight?.lastModified ?? rowEpoch),
+          createdAtIso: Value(existingNight?.createdAtIso ?? rowIso),
           updatedAtIso: Value(rowIso),
-          createdAtEpoch: Value(rowEpoch),
-          lastModifiedEpoch: Value(rowEpoch),
-          version: const Value(1),
-          origin: const Value('auto_fix'),
+          createdAtEpoch: Value(existingNight?.createdAtEpoch ?? rowEpoch),
+          lastModifiedEpoch: Value(
+            existingNight?.lastModifiedEpoch ?? rowEpoch,
+          ),
+          version: Value(existingNight?.version ?? 1),
+          origin: Value(existingNight?.origin ?? 'auto_fix'),
           bookingLocalId: Value(booking.id),
           bookingUuidCache: Value(booking.localUuid),
           hotelDayKey: Value(night.hotelDayKey),

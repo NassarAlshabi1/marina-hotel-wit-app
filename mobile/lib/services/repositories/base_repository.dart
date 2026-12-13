@@ -99,6 +99,40 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       return -1; // إشارة إلى أن السجل تم تخطيه
     }
 
+    // ✅ (من فرع الأداء — 2026-11-30) تبنّي هوية الليلة القائمة: مزامنة
+    // بمعرّف بعيد بديل لنفس (الحجز، اليوم الفندقي) تُحدّث الصف القائم
+    // ولا تُنشئ ثانياً. القيد UNIQUE (booking_local_id, hotel_day_key)
+    // يفرض ذلك، والهوية العابرة للأجهزة هي local_uuid المحلي المستقر —
+    // وليست المعرّف البديل القادم من السحابة (نفس عقد _syncBookingNights).
+    if ((src == Source.appwrite || src == Source.drive) &&
+        table.actualTableName == 'booking_nights' &&
+        json['id'] == null &&
+        refs.bookingLocalId != null) {
+      final hotelDayKey =
+          (json['hotelDayKey'] ?? json['hotel_day_key'])?.toString() ?? '';
+      if (hotelDayKey.isNotEmpty) {
+        final existingByDay = await db
+            .customSelect(
+              'SELECT id, local_uuid FROM booking_nights '
+              'WHERE booking_local_id = ? AND hotel_day_key = ? LIMIT 1',
+              variables: [
+                Variable.withInt(refs.bookingLocalId!),
+                Variable.withString(hotelDayKey),
+              ],
+              readsFrom: {table},
+            )
+            .getSingleOrNull();
+        if (existingByDay != null) {
+          json['id'] = existingByDay.data['id'] as int?;
+          final adoptedUuid = existingByDay.data['local_uuid']?.toString();
+          if (adoptedUuid != null && adoptedUuid.isNotEmpty) {
+            json['localUuid'] = adoptedUuid;
+            json['local_uuid'] = adoptedUuid;
+          }
+        }
+      }
+    }
+
     final comp = adapter.fromJson(json, src: src, refs: refs);
     final targets = await _resolveConflictTargets();
     Object? lastError;

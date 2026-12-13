@@ -206,6 +206,7 @@ class SalaryExpenseService {
           hotelDayKey: draft.hotelDayKey,
           // فارغ = مسح الرابط عند التحويل لغير الراتب (يمنع رابطاً يتيماً).
           employeeUuid: draft.isSalaryFamily ? resolvedEmployee!.localUuid : '',
+          clearRelatedId: !draft.isSalaryFamily,
         );
         expenseId = existing.id;
         final row = await (_db.select(
@@ -216,14 +217,11 @@ class SalaryExpenseService {
 
       // 3) المرآة — إنشاء/تحديث/حذف حسب العائلة.
       if (!draft.isSalaryFamily) {
-        if (wasSalary) {
-          // تحويل مصروف راتبي قديم إلى غير راتبي: حذف مرآته في المعاملة
-          // نفسها (§6.3) — بتمرير موظف المصروف القديم كي لا تُمسّ مرآة
-          // أجنبية تصادم الرقم (R3).
+        if (existing != null) {
+          // حذف أي مرآة باقية للمصروف في المعاملة نفسها، حتى لو كان نوعه
+          // الحالي غير راتبي بسبب بيانات legacy غير متسقة.
           await _salaryRepo.deleteByExpenseId(
             expenseId,
-            // existing غير null هنا (wasSalary مشتق من existing != null)
-            // والتحليل السكاني يعرف ذلك — بلا حاجة لـ '!'.
             employeeId: existing.relatedId,
             employeeUuid: existing.employeeUuid,
           );
@@ -360,34 +358,38 @@ class SalaryExpenseService {
         );
       }
 
-      // المصروف: UUID + الرقم المحلي المشتق من الأب (cache محلي §1.1).
-      await (_db.update(
-        _db.expenses,
-      )..where((e) => e.localUuid.equals(eu))).write(
-        ExpensesCompanion(
-          employeeUuid: d.Value(nu),
-          relatedId: d.Value(employee.id),
-        ),
+      // تحديث المصروف عبر المستودع لإدراج لقطة التعديل في outbox.
+      final updatedRows = await _expensesRepo.update(
+        expense.id,
+        employeeUuid: nu,
+        relatedId: employee.id,
       );
-
-      // المرآة بالهوية: كل مرآة نشطة تعلن ارتباطها بهذا المصروف.
-      final mirrors = await (_db.select(
-        _db.salaryWithdrawals,
-      )..where((w) => w.expenseUuid.equals(eu) & w.deletedAt.isNull())).get();
-      for (final m in mirrors) {
-        await (_db.update(
-          _db.salaryWithdrawals,
-        )..where((w) => w.localUuid.equals(m.localUuid))).write(
-          SalaryWithdrawalsCompanion(
-            employeeUuid: d.Value(nu),
-            employeeId: d.Value(employee.id),
-          ),
-        );
+      if (updatedRows != 1) {
+        throw StateError('تعذر تحديث رابط موظف المصروف');
       }
+
+      // saveFromExpense يحدّث المرآة بهوية المصروف الدائمة، ويكتب outbox
+      // للطرفين داخل المعاملة نفسها.
+      final signedAmount =
+          SalaryExpenseClassifier.isSalaryDeduction(expense.expenseType) ||
+              SalaryExpenseClassifier.isLoanRepayment(expense.expenseType)
+          ? -expense.amount
+          : expense.amount;
+      await _salaryRepo.saveFromExpense(
+        expenseId: expense.id,
+        employeeId: employee.id,
+        action: expense.expenseType,
+        amount: signedAmount,
+        date: expense.date,
+        note: expense.description,
+        hotelDayKey: expense.hotelDayKey,
+        previousAmount: signedAmount,
+        previousEmployeeId: expense.relatedId,
+      );
       dlog(
         () =>
             '✅ SalaryExpenseService: إعادة إسناد ذرية $eu → $nu '
-            '(mirrors=${mirrors.length})',
+            '(expense + mirror outbox updated)',
       );
     });
   }

@@ -663,14 +663,15 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
     );
   }
 
-  /// ✅ تعديل حجز فردي — يفتح BookingEditScreen مع `existing: booking`
-  /// التعديل/الحذف على سجلات الحجوزات مقيّد بالدور — مدير/مشرف فقط.
-  bool _canManageRecords() {
+  /// ✅ (منزولة من فرع الأداء) التحقق من الفعل الدقيق على الحجوزات،
+  /// كما تعرضه مصفوفة الصلاحيات: bookings.update / bookings.delete —
+  /// مع السماح للأدوار الإدارية (admin/manager/supervisor) كالعادة.
+  bool _canPerformBookingAction(String action) {
     final user = ref.read(authProvider).currentUser;
-    if (user?.canManageRecords ?? false) return true;
+    if (user?.canPerform('bookings', action) ?? false) return true;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('⚠️ التعديل والحذف متاحان للمدير والمشرف فقط'),
+        content: Text('ليست لديك صلاحية لتنفيذ هذا الإجراء على الحجوزات'),
         backgroundColor: Colors.red,
       ),
     );
@@ -678,7 +679,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
   }
 
   Future<void> _editBooking(BuildContext context, Booking booking) async {
-    if (!_canManageRecords()) return;
+    if (!_canPerformBookingAction('update')) return;
     final result = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => BookingEditScreen(existing: booking),
@@ -699,7 +700,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
     Booking booking,
     GuestInfo guest,
   ) async {
-    if (!_canManageRecords()) return;
+    if (!_canPerformBookingAction('delete')) return;
     final isActive = StatusUtils.isActiveBooking(booking.status);
 
     final confirmed = await showDialog<bool>(

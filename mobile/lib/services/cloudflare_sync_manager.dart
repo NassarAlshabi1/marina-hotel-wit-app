@@ -325,6 +325,48 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   static const String _kTombstoneSweepCursorKey =
       'cf_tombstone_sweep_v1_cursor';
 
+  // ─── ✅ (2026-12-11) إصلاح «جدول الزيادة والتخفيض لا يُسحَب» ───
+  //
+  // الجذر: مؤشر السحب على الـ Worker عامّ (cursor واحد عبر كل الجداول
+  // مرتّبة بـ updated_at). صفوف booking_price_adjustments /
+  // price_adjustments التي وصلت D1 بطوابع أقدم من مؤشر الجهاز (ترحيل،
+  // استعادة نسخة احتياطية، تطبيع طوابع، أو جهاز آخر رفعها أثناء تعطل
+  // سحب هذا الجهاز) لا تعود في الدلتا أبداً — المؤشر تجاوزها — فتبقى
+  // الزيادات/التخفيضات غير موجودة محلياً رغم أنها على الخادم.
+  //
+  // العلاج: سحب مجدول (entity-scoped) للجدولين — الـ Worker يدعم
+  // ?entity=… في /api/sync/pull — من cursor=0 دون لمس المؤشر العام.
+  // التطبيق idempotent (LWW عبر local_uuid) والجداول صغيرة، فالكلفة
+  // مهملة. يُنفَّذ مرة واحدة لكل جهاز (علم v1) بعد أول دورة سحب
+  // ناجحة، ويمكن استدعاؤه يدوياً عبر [repullAdjustmentTables].
+  static const List<String> _adjustmentRepullEntities = [
+    'booking_price_adjustments',
+    'price_adjustments',
+  ];
+  static const String _kAdjustmentsRepullDoneKey =
+      'cf_adjustments_repull_v1_done';
+
+  /// ✅ (2026-12-11) كيانات أبلغ الـ Worker عن تعذّر قراءة جدولها بسبب
+  /// مخطط مفقود («no such table») — الجدول خادمياً فارغ بالكامل، فلا
+  /// بيانات يمكن فقدانها بالاستمرار، والعلة تتشافى تلقائياً بعد تطبيق
+  /// ترحيل الـ worker الناقص على D1 الحي (سكربتات db:migrate:* في
+  /// worker/package.json) دون أي إجراء محلي.
+  /// تُعرض عبر [schemaBrokenEntities] وتُسجَّل تحذيراً لا فشلاً للدورة.
+  final Set<String> _schemaBrokenEntities = <String>{};
+
+  /// الكيانات التي أفاد الخادم بفقدان جدولها في آخر دورة سحب
+  /// (تشخيص مباشر لشاشة حالة المزامنة والأدوات).
+  Set<String> get schemaBrokenEntities =>
+      Set<String>.unmodifiable(_schemaBrokenEntities);
+
+  /// هل نص الخطأ خادمي يشير إلى جدول مفقود كلياً؟ («no such table»)
+  /// فقط هذا الصنف دائم وآمن التخطي: جدول غير موجود = صفر صفوف خادمياً
+  /// بين أي مؤشرين. أما «no such column» فتبقى فشلاً صارماً لأن الصفوف
+  /// موجودة وقراءتها معطوبة — تخطيها كان فقداناً صامتاً.
+  static bool _isMissingTableError(String errorText) => errorText
+      .toLowerCase()
+      .contains('no such table');
+
   // ✅ (مراجعة 2026-09-09 #14) سقفا المحاولات على مسار الرفع:
   // - سقف اختيار الحلقة (يطابق reclaimForPush.maxFailedAttempts) —
   //   failed فوقه يُترك للمؤقت الدوري retryFailedWithBackoff.
@@ -2072,11 +2114,22 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // في هذه الصفحة تُطبق، والدورة التالية تعيد المحاولة من المؤشر
         // نفسه (idempotent عبر local_uuid) حتى يُشفي الخادم.
         final tableErrors = data['errors'] as List? ?? [];
+        // ✅ (2026-12-11) الجداول المفقودة («no such table») لا تدخل
+        // _failedCollectionsInLastSync — جدول مفقود = صفر صفوف خادمياً،
+        // لا بيانات تضيع بالاستمرار، وإدخاله هنا كان يجعل كل دورة
+        // «فاشلة» إلى الأبد رغم سلامة بقية الجداول (تجميد المزامنة).
         for (final e in tableErrors) {
           debugPrint('⚠️ Pull: server skipped table: $e');
           try {
             final map = Map<String, dynamic>.from(e as Map);
             final ent = map['entity']?.toString();
+            final msg = map['error']?.toString() ?? e.toString();
+            if (_isMissingTableError(msg)) {
+              _schemaBrokenEntities.add(
+                (ent != null && ent.isNotEmpty) ? ent : 'unknown-table-error',
+              );
+              continue;
+            }
             if (ent != null && ent.isNotEmpty) {
               _failedCollectionsInLastSync.add(ent);
             }
@@ -2085,33 +2138,91 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           }
         }
         if (tableErrors.isNotEmpty) {
-          // ✅ (2026-09-08) سياسة refactor/cloudflare-sync-pipeline:
-          // صفحة بها جداول مُتخطّاة توقف السحب فوراً — البيانات ناقصة
-          // والاستمرار على السليم يوهم بالاكتمال. لا يتحرك المؤشر إطلاقاً
-          // (التراجع لما قبل الدورة) وترمى الدورة كفاشلة.
-          hadError = true;
-          final skipDetail =
-              'Pull skipped ${tableErrors.length} remote table(s): '
-              '${tableErrors.join('; ')}';
-          errorMessage = skipDetail;
-          _failedCollectionsInLastSync.addAll(
-            tableErrors.map((e) {
-              if (e is Map && e['entity'] != null) {
-                return e['entity'].toString();
+          // ✅ (2026-12-11 إصلاح «جدول الزيادة والتخفيض لا يُسحَب») تصنيف
+          // أخطاء الجداول الخادمية قبل الفصل:
+          //
+          // • «no such table» (جدول مفقود كلياً على D1 — ترحيل لم يُطبَّق):
+          //   الجدول فارغ خادمياً بالتعريف، فلا صفوف بين المؤشرين يمكن
+          //   فقدانها بالاستمرار. تجميد السحب كله إلى الأبد بسبب جدول
+          //   فارغ كان يقفل «كل» المزامنة (وهو العَرَض المُبلَّغ:
+          //   الزيادات والتخفيضات لا تصل). الآن: يُسجَّل تحذيراً مسمّى
+          //   (schemaBrokenEntities + مركز الأخطاء مع تلميح الترحيل)
+          //   وتتقدم الدورة على السليم — وتتشافى تلقائياً بعد تطبيق
+          //   ترحيلات الـ worker بلا أي إجراء محلي.
+          //
+          // • أي خطأ آخر (no such column، SQL مفاجئ، …): الصفوف موجودة
+          //   وقراءتها معطوبة — تبقى السياسة الصارمة القديمة (2026-09-08):
+          //   فشل الدورة وعدم تحرك المؤشر إطلاقاً حتى يُشفى الخادم.
+          final missingTableEntities = <String>[];
+          final strictErrorEntries = <dynamic>[];
+          for (final e in tableErrors) {
+            final message = e is Map
+                ? (e['error']?.toString() ?? e.toString())
+                : e.toString();
+            final entityName = e is Map && e['entity'] != null
+                ? e['entity'].toString()
+                : null;
+            if (_isMissingTableError(message)) {
+              if (entityName != null) {
+                missingTableEntities.add(entityName);
               }
-              return 'pull';
-            }),
-          );
-          // ✅ (2026-09-09) تسجيل أخطاء Worker في مركز أخطاء المزامنة:
-          // أخطاء errors[] الخادمية = الجداول التي تخطاها الـ Worker
-          // (سبب مباشر لـ«البيانات غير مكتملة») — تُعرض للمستخدم مع
-          // اسم الجدول ورسالة الخادم الأصلية.
-          logError(
-            title: 'Worker تجاوز ${tableErrors.length} جدولاً أثناء السحب',
-            message: skipDetail,
-            category: ErrorCategory.worker,
-            source: 'worker:pull',
-          );
+              _schemaBrokenEntities.add(entityName ?? 'unknown-table-error');
+            } else {
+              strictErrorEntries.add(e);
+            }
+          }
+          if (missingTableEntities.isNotEmpty) {
+            logError(
+              title:
+                  'جدول(ات) مفقودة على الخادم — السحب مستمر على بقية '
+                  'الجداول (${missingTableEntities.join(', ')})',
+              message:
+                  'الـ Worker أفاد بـ no such table لـ '
+                  '${missingTableEntities.join(', ')} — الجدول فارغ '
+                  'خادمياً (ترحيل مفقود). السحب يكمل بقية الجداول ولا '
+                  'يتجمد، والعلة تُحل بتطبيق الترحيل الناقص على D1 الحي '
+                  '(مثال: wrangler d1 execute marina-hotel-db --remote '
+                  '--file=./migrations/0005_schema_parity.sql — أنظر '
+                  'سكربتات db:migrate:* في worker/package.json) — بعدها '
+                  'يتعافى الجدول تلقائياً في الدورة التالية بلا إجراء محلي.',
+              category: ErrorCategory.worker,
+              source: 'worker:pull',
+              severity: LogLevel.warning,
+            );
+            debugPrint(
+              '⚠️ Pull: missing-table entities skipped (cycle continues): '
+              '${missingTableEntities.join(', ')}',
+            );
+          }
+          if (strictErrorEntries.isNotEmpty) {
+            // ✅ (2026-09-08) سياسة refactor/cloudflare-sync-pipeline:
+            // صفحة بها جداول مُتخطّاة توقف السحب فوراً — البيانات ناقصة
+            // والاستمرار على السليم يوهم بالاكتمال. لا يتحرك المؤشر إطلاقاً
+            // (التراجع لما قبل الدورة) وترمى الدورة كفاشلة.
+            hadError = true;
+            final skipDetail =
+                'Pull skipped ${strictErrorEntries.length} remote table(s): '
+                '${strictErrorEntries.join('; ')}';
+            errorMessage = skipDetail;
+            _failedCollectionsInLastSync.addAll(
+              strictErrorEntries.map((e) {
+                if (e is Map && e['entity'] != null) {
+                  return e['entity'].toString();
+                }
+                return 'pull';
+              }),
+            );
+            // ✅ (2026-09-09) تسجيل أخطاء Worker في مركز أخطاء المزامنة:
+            // أخطاء errors[] الخادمية = الجداول التي تخطاها الـ Worker
+            // (سبب مباشر لـ«البيانات غير مكتملة») — تُعرض للمستخدم مع
+            // اسم الجدول ورسالة الخادم الأصلية.
+            logError(
+              title: 'Worker تجاوز ${strictErrorEntries.length} جدولاً أثناء السحب',
+              message: skipDetail,
+              category: ErrorCategory.worker,
+              source: 'worker:pull',
+            );
+          }
         }
         // ✅ (2026-09-09) تسجيل حالة تطبيع الطوابع الزمنية الخادمية:
         // remaining > 0 يعني أن الخادم ما زال يعالج صفوفاً مسموومة
@@ -2659,6 +2770,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       await _refreshDerivedAfterPull();
     }
 
+    // ✅ (2026-12-11) بوابة إصلاح «جدول الزيادة والتخفيض لا يُسحَب» —
+    // مرة واحدة لكل جهاز بعد أول دورة سحب ناجحة: صفوف الزيادات/التخفيضات
+    // التي فاتها مؤشر الدلتا (ترحيل/استعادة/تعطل سحب سابق) تُجلب مجدولةً
+    // خارج المؤشر وتُطبَّق idempotent. فشله لا يفسد الدورة (العلم لا
+    // يُضبط إلا على نجاح كامل فيُعاد تلقائياً).
+    try {
+      final repairPrefs = await SharedPreferences.getInstance();
+      final needsAdjustmentsRepull =
+          !(repairPrefs.getBool(_kAdjustmentsRepullDoneKey) ?? false) &&
+          (_fullSyncCompleted || _lastPullCursor > 0);
+      if (needsAdjustmentsRepull) {
+        await _repullAdjustmentTables(prefs: repairPrefs);
+      }
+    } catch (e) {
+      debugPrint('⚠️ adjustments repull gate failed (pull continues): $e');
+    }
+
     // Record wall-clock time only after a successful pull and checkpoint
     // commit. This is shared by manual, realtime, foreground, and WorkManager
     // pulls so the one-hour interval survives process death.
@@ -2689,6 +2817,10 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     required bool excludeOwnDevice,
     bool includeRemaining = false,
     bool includeNormalization = false,
+    // ✅ (2026-12-11) سحب مجدول لكيان واحد (?entity=…) — يستخدمه
+    // إصلاح «جدول الزيادة والتخفيض لا يُسحَب» (repullAdjustmentTables)
+    // خارج المؤشر العام. null = السحب العام على كل الجداول كما كان.
+    String? entity,
   }) {
     return _httpClient
         .get(
@@ -2706,6 +2838,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               // (مؤشر التقدم الدقيق) — الدلتا بلا كلفة إضافية.
               if (includeRemaining) 'include_remaining': '1',
               if (includeNormalization) 'normalize_timestamps': '1',
+              if (entity != null) 'entity': entity,
             },
           ),
           headers: {'Authorization': 'Bearer $_token'},
@@ -2717,6 +2850,244 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // على الشبكات المتدهورة (تقرير الإنتاج 2026-09-16 05:43). الصفحة
         // 200 صف × 22 جدولاً + تطبيع الصفحة الأولى تستحق الرحلة الكاملة.
         .timeout(const Duration(seconds: 60));
+  }
+
+  // ─── ✅ (2026-12-11) إصلاح «جدول الزيادة والتخفيض لا يُسحَب» ───────
+
+  /// سحب مجدول (entity-scoped) لجدولي الزيادة والتخفيض خارج المؤشر العام.
+  ///
+  /// **لماذا**: مؤشر السحب عامّ على كل الجداول؛ أي صف وصل D1 بطابع
+  /// `updated_at` أقدم من مؤشر الجهاز (ترحيل/استعادة/تطبيع طوابع/تعطل
+  /// سحب سابق) لا يعود في الدلتا أبداً — وهو بالضبط عَرَض «الزيادات
+  /// والتخفيضات لا تصل الأجهزة» رغم أن السحب «يعمل». الجدولان صغيران
+  /// والتطبيق idempotent (LWW عبر local_uuid + ترجمة FK + شفاء من
+  /// booking_uuid)، فسحبهما من cursor=0 كلفته مهملة.
+  ///
+  /// **العقد**:
+  /// - لا يلمس المؤشر العام ولا علامة full sync إطلاقاً.
+  /// - لا يُفشل الدورة أبداً — فشله يؤجل الإصلاح للدورة التالية
+  ///   (العلم [_kAdjustmentsRepullDoneKey] لا يُضبط إلا على نجاح كامل).
+  /// - الصفوف المؤجلة/المتعارضة تدخل سجل الانتظار/الحجر نفسه (شفاء
+  ///   تلقائي عند وصول الأب)، والحقول المشتقة تُعاد بعد التطبيق.
+  /// - تغيّر جيل الخادم (epoch) يجهض الإصلاح بصمت — الدورة الرئيسية
+  ///   تعيد السحب الكامل وتُعيد الإصلاح بعدها.
+  Future<int> _repullAdjustmentTables({SharedPreferences? prefs}) async {
+    if (_db == null || _token == null) return 0;
+    final store = prefs ?? await SharedPreferences.getInstance();
+    int appliedTotal = 0;
+    final touchedEntities = <String>{};
+
+    try {
+      debugPrint(
+        '🔧 Adjustments repull: بدء السحب المجدول لجداول الزيادة والتخفيض',
+      );
+      // FK OFF أثناء التطبيق — نفس عقد حلقة السحب الرئيسية (الأب قد
+      // يصل في صفحة لاحقة).
+      try {
+        await _db!.customStatement('PRAGMA foreign_keys = OFF');
+      } catch (_) {}
+
+      final pageLimit = WeakDeviceOptimizer.instance.syncDeltaPullPageSize;
+
+      for (final entity in _adjustmentRepullEntities) {
+        if (CloudflareConfig.tableNameFor(entity) == null) continue;
+        var cursor = 0;
+        var guard = 0;
+        while (guard < 200) {
+          guard++;
+          final http.Response response;
+          try {
+            response = await _fetchPullPage(
+              cursor,
+              pageLimit,
+              // يشمل صفوف هذا الجهاز أيضاً — reconciliation كامل يبني
+              // ظلّ server_id لأي صف فاته الجهاز.
+              excludeOwnDevice: false,
+              entity: entity,
+            );
+          } catch (e) {
+            // شبكة/مهلة — يُؤجل الإصلاح كله للدورة القادمة (بلا علم).
+            debugPrint('⚠️ Adjustments repull: network error — deferred: $e');
+            return appliedTotal;
+          }
+          if (response.statusCode != 200) {
+            logHttpError(
+              title: 'Adjustments repull: فشل HTTP',
+              statusCode: response.statusCode,
+              responseBody: response.body,
+              source: 'sync:pull-repair',
+            );
+            return appliedTotal;
+          }
+          final Map<String, dynamic> data;
+          try {
+            data = jsonDecode(response.body) as Map<String, dynamic>;
+          } catch (e) {
+            debugPrint('⚠️ Adjustments repull: JSON parse error — deferred');
+            return appliedTotal;
+          }
+
+          // جيل الخادم تغيّر → الدورة الرئيسية ستعيد السحب الكامل؛
+          // اجهض الإصلاح بلا علم كي يُعاد بعد الاستقرار.
+          if (await _handleServerEpoch(
+            data['epoch'],
+            pageBuiltFromZero: true,
+          )) {
+            debugPrint(
+              '🔁 Adjustments repull: server epoch changed — aborting '
+              '(main pull will restart from zero, repair re-runs later)',
+            );
+            return 0;
+          }
+
+          final tableErrors = data['errors'] as List? ?? [];
+          if (tableErrors.isNotEmpty) {
+            // جدول الجدول نفسه مفقود خادمياً (ترحيل لم يُطبَّق) — لا
+            // إصلاح ممكن الآن؛ يُحل بتطبيق ترحيلات الـ worker ثم يعاد.
+            logError(
+              title:
+                  'Adjustments repull: الخادم تخطى $entity '
+                  '(${tableErrors.take(1).join('; ')})',
+              message:
+                  'لا يمكن إصلاح سحب جدول الزيادة والتخفيض قبل تطبيق '
+                  'الترحيل الناقص على D1 الحي: wrangler d1 execute '
+                  'marina-hotel-db --remote '
+                  '--file=./migrations/0005_schema_parity.sql '
+                  '(أو الترحيل المقابل للجدول المفقود).',
+              category: ErrorCategory.worker,
+              source: 'sync:pull-repair',
+              severity: LogLevel.warning,
+            );
+            return appliedTotal;
+          }
+
+          final changes = data['changes'] as List? ?? [];
+          final batchRecords =
+              <({String entity, Map<String, dynamic> record})>[];
+          for (final change in changes) {
+            try {
+              final record = Map<String, dynamic>.from(change as Map);
+              final recEntity =
+                  record['_entity'] as String? ?? _detectEntity(record);
+              record.remove('_entity');
+              if (recEntity == entity) {
+                batchRecords.add((entity: entity, record: record));
+              }
+            } catch (_) {
+              // سجل مشوّه — يُسقط هنا فقط (الصفحة مصدرها الجدول نفسه).
+            }
+          }
+
+          final deferredRecords =
+              <({String entity, Map<String, dynamic> record})>[];
+          final conflictedRecords =
+              <({String entity, Map<String, dynamic> record})>[];
+          final repairErrors = <String>[];
+          final report = await _db!.transaction(
+            () => _applyPulledRecords(
+              batchRecords,
+              deferredSink: deferredRecords,
+              conflictedSink: conflictedRecords,
+            ),
+          );
+          appliedTotal += report.appliedCount;
+          touchedEntities.addAll(report.touchedEntities);
+
+          // إعادة محاولة المؤجل بعد اكتمال الصفحات (الأب ربما وصل).
+          final remaining = await _retryDeferredRecords(
+            deferredRecords,
+            onApplied: (touchedEntity) {
+              appliedTotal++;
+              touchedEntities.add(touchedEntity);
+            },
+            errors: repairErrors,
+            conflictedSink: conflictedRecords,
+          );
+
+          // محاسبة ما بقي (انتظار → حجر) — نفس سلّم الدورة الرئيسية.
+          final poolByIdentity =
+              <String, ({String entity, Map<String, dynamic> record})>{
+                for (final item in [...remaining, ...conflictedRecords])
+                  PullQuarantine.identity(
+                    item.entity,
+                    item.record['local_uuid']?.toString(),
+                  ): item,
+              };
+          if (poolByIdentity.isNotEmpty) {
+            final accounted = _quarantine.accountBlocked(poolByIdentity);
+            final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+            if (accounted.toQuarantine.isNotEmpty) {
+              _quarantine.promote(accounted.toQuarantine, nowSec);
+            }
+            if (accounted.toWait.isNotEmpty) {
+              _quarantine.stageWaiting(accounted.toWait);
+              _quarantine.evictWaitingOverflow(nowSec);
+            }
+            await _quarantine.persist(store);
+          }
+          if (repairErrors.isNotEmpty) {
+            debugPrint(
+              '⚠️ Adjustments repull: ${repairErrors.length} apply '
+              'failure(s) — first: ${repairErrors.first}',
+            );
+          }
+
+          final serverCursor =
+              int.tryParse(data['cursor']?.toString() ?? '0') ?? 0;
+          final hasMore = data['has_more'] as bool? ?? false;
+          if (serverCursor > cursor) cursor = serverCursor;
+          // نفاد صفحات هذا الجدول → انتقل للجدول التالي (لا تخرج من
+          // حلقة الكيانات كلها).
+          if (!hasMore || changes.isEmpty) break;
+        }
+      }
+
+      if (touchedEntities.any(_derivedRefreshEntities.contains)) {
+        await _refreshDerivedAfterPull();
+      }
+
+      // نجاح كامل — اضبط العلم (لن يعاد تلقائياً).
+      await store.setBool(_kAdjustmentsRepullDoneKey, true);
+      debugPrint(
+        '🔧 Adjustments repull done: $appliedTotal applied '
+        '(${touchedEntities.join(', ')})',
+      );
+      if (appliedTotal > 0) {
+        logError(
+          title: 'إصلاح سحب جدول الزيادة والتخفيض: $appliedTotal سجلاً',
+          message:
+              'نُفِّذ السحب المجدول لـ ${_adjustmentRepullEntities.join(' و ')} '
+              'خارج المؤشر العام وطُبّق $appliedTotal سجلاً (صفوف فاتها '
+              'مؤشر الدلتا: ترحيل/استعادة/تعطل سحب سابق). الحقول المشتقة '
+              'أُعيد بناؤها محلياً — لا حاجة لأي إجراء آخر.',
+          category: ErrorCategory.sync,
+          source: 'sync:pull-repair',
+          severity: LogLevel.info,
+        );
+      }
+      return appliedTotal;
+    } catch (e) {
+      // أي فشل غير متوقع يبقى بلا علم — يُعاد الإصلاح في الدورة التالية.
+      debugPrint('⚠️ Adjustments repull failed (will retry next cycle): $e');
+      return appliedTotal;
+    } finally {
+      try {
+        await _db!.customStatement('PRAGMA foreign_keys = ON');
+      } catch (_) {}
+    }
+  }
+
+  /// ✅ إصلاح يدوي/برمجي لسحب جدولي الزيادة والتخفيض (تصحيح الجلسة):
+  /// يعيد السحب المجدول من cursor=0 حتى لو نُفِّذ سابقاً — يُستدعى من
+  /// شاشات الإعدادات/التشخيص أو بعد تطبيق ترحيلات الـ worker.
+  /// يعيد عدد الصفوف المطبقة.
+  Future<int> repullAdjustmentTables() async {
+    if (_db == null) return 0;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kAdjustmentsRepullDoneKey);
+    } catch (_) {}
+    return _repullAdjustmentTables();
   }
 
   /// أعمدة الجدول المحلي (PRAGMA table_info) مع كاش — أساس الفلترة

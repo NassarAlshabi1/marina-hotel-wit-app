@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/providers/auth_provider.dart';
@@ -5,6 +7,7 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/password_hasher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -13,7 +16,22 @@ void main() {
   late AppDatabase db;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    // ✅ الحساب الثابت admin بات بكلمة سرية مشفّرة (v2 من فرع الأداء)
+    // فلا يمكن اختباره بنص معروف؛ نثبت عقد الجلسة/التحقق عبر حساب
+    // محلي مخصص بكلمة مرور معروفة (PBKDF2).
+    SharedPreferences.setMockInitialValues({
+      'custom_accounts': jsonEncode({
+        'frontdesk': {
+          'password': PasswordHasher.hash('local-pass'),
+          'user_type': 'employee',
+          'full_name': 'موظف الاستقبال',
+          'id': 12,
+        },
+      }),
+      'user_permissions': jsonEncode({
+        'frontdesk': ['dashboard', 'bookings'],
+      }),
+    });
     db = AppDatabase.forTesting(NativeDatabase.memory());
   });
 
@@ -42,7 +60,7 @@ void main() {
     final first = AuthNotifier(restoreSessionOnCreate: false);
     addTearDown(first.dispose);
 
-    await first.login('admin', 'admin');
+    await first.login('frontdesk', 'local-pass');
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('remember_me'), isTrue);
@@ -53,7 +71,7 @@ void main() {
     await restored.restoreSession();
 
     expect(restored.state.isAuthenticated, isTrue);
-    expect(restored.state.currentUser?.username, 'admin');
+    expect(restored.state.currentUser?.username, 'frontdesk');
     expect(await OutboxDao(db, AdapterRegistry.testing(db)).count(), 0);
   });
 
@@ -61,7 +79,7 @@ void main() {
     final first = AuthNotifier(restoreSessionOnCreate: false);
     addTearDown(first.dispose);
 
-    await first.login('admin', 'admin', rememberMe: false);
+    await first.login('frontdesk', 'local-pass', rememberMe: false);
 
     final restored = AuthNotifier(restoreSessionOnCreate: false);
     addTearDown(restored.dispose);
@@ -75,10 +93,10 @@ void main() {
     final store = AuthLocalStore();
     final outbox = OutboxDao(db, AdapterRegistry.testing(db));
 
-    final user = await store.validateCredentials('admin', 'admin');
+    final user = await store.validateCredentials('frontdesk', 'local-pass');
 
     expect(user, isNotNull);
-    expect(user?['username'], 'admin');
+    expect(user?['username'], 'frontdesk');
     expect(await outbox.count(), 0);
   });
 

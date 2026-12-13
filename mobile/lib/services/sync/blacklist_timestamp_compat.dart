@@ -17,7 +17,6 @@ import '../cloudflare_sdk_compat.dart';
 // (مطابقة للمخطط)، فالمسار كله متسق: int في السحابة ↔ int عند الدفع،
 // وint → ISO string عند السحب (توافق مع عقد المحلل القائم).
 
-
 /// طوابع blacklist التي تعرّفها السحابة integer ويقرؤها مسار السحب
 /// كـ ISO strings.
 const _kTimestampKeys = <String>{'createdAt', 'updatedAt', 'deletedAt'};

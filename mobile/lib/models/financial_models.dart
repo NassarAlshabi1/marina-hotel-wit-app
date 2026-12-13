@@ -40,6 +40,7 @@ class NightlyBreakdown {
     required this.adjustmentAmount,
     required this.finalRate,
     required this.appliedAdjustments,
+    this.derivedFromContract = false,
   });
 
   factory NightlyBreakdown.fromJson(Map<String, dynamic> json) {
@@ -59,6 +60,7 @@ class NightlyBreakdown {
               )
               .toList() ??
           [],
+      derivedFromContract: (json['derivedFromContract'] as bool?) ?? false,
     );
   }
   final String hotelDayKey;
@@ -69,6 +71,13 @@ class NightlyBreakdown {
   final int finalRate;
   final List<AppliedAdjustment> appliedAdjustments;
 
+  /// ✅ (محاذاة فرع الأداء 2026-12) ليلة سُعّرت من العقد المخبأ في جدول
+  /// bookings (totalDueCached/calculatedNights) عند غياب حساب الليالي من
+  /// booking_nights وغياب سعر الغرفة معاً. القيمة تشمل أثر التعديلات
+  /// والخصومات أصلاً — المستهلكون (ملخص المحرك) لا يطبّقون الخصم
+  /// الإجمالي فوقها ثانية (منع الاشتقاق المزدوج).
+  final bool derivedFromContract;
+
   Map<String, dynamic> toJson() => {
     'hotelDayKey': hotelDayKey,
     'nightStart': nightStart.toIso8601String(),
@@ -77,6 +86,7 @@ class NightlyBreakdown {
     'adjustmentAmount': adjustmentAmount,
     'finalRate': finalRate,
     'appliedAdjustments': appliedAdjustments.map((a) => a.toJson()).toList(),
+    'derivedFromContract': derivedFromContract,
   };
 }
 

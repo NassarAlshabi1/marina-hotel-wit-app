@@ -1,0 +1,98 @@
+name: Cloudflare D1 Migration and Worker Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: 'preflight يعرض الحالة فقط؛ apply_and_deploy يطبق 0018 ثم ينشر Worker'
+        type: choice
+        options:
+          - preflight
+          - apply_and_deploy
+        default: preflight
+        required: true
+      production_confirmation:
+        description: 'اكتب APPLY_0018_AND_DEPLOY للتطبيق والنشر الإنتاجي'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-d1-production
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: D1 preflight (read-only)
+    if: github.ref == 'refs/heads/feat/cloudflare-payments-performance-merge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install Worker dependencies
+        run: npm ci
+      - name: Inspect current remote D1 state (no writes)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo '### Remote D1 migration preflight' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Database: marina-hotel-db; migration: 0018_app_settings_and_data_fixes.sql' >> "$GITHUB_STEP_SUMMARY"
+          echo '#### Existing app_settings table' >> "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings';" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '#### Rows requiring the 0018 data fixes' >> "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT COUNT(*) AS employee_id_candidates FROM employees WHERE (employee_id IS NULL OR employee_id = '') AND employee_i_d IS NOT NULL AND employee_i_d != '';" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT COUNT(*) AS audit_action_candidates FROM audit_logs WHERE (action IS NULL OR action = '') AND operation_type IS NOT NULL AND operation_type != '';" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo 'No database changes were made by this preflight.' >> "$GITHUB_STEP_SUMMARY"
+
+  migrate-and-deploy:
+    name: Apply D1 migration 0018 and deploy Worker
+    if: >-
+      github.ref == 'refs/heads/feat/cloudflare-payments-performance-merge' &&
+      inputs.operation == 'apply_and_deploy' &&
+      inputs.production_confirmation == 'APPLY_0018_AND_DEPLOY'
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - name: Install Worker dependencies
+        run: npm ci
+      - name: Apply idempotent D1 migration 0018
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run db:migrate:app-settings:remote
+      - name: Verify migration results
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo '### Post-migration verification' >> "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT COUNT(*) AS app_settings_table FROM sqlite_master WHERE type='table' AND name='app_settings';" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT COUNT(*) AS employee_id_candidates_remaining FROM employees WHERE (employee_id IS NULL OR employee_id = '') AND employee_i_d IS NOT NULL AND employee_i_d != '';" | tee -a "$GITHUB_STEP_SUMMARY"
+          npx wrangler d1 execute marina-hotel-db --remote --command "SELECT COUNT(*) AS audit_action_candidates_remaining FROM audit_logs WHERE (action IS NULL OR action = '') AND operation_type IS NOT NULL AND operation_type != '';" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Deploy Worker to Cloudflare production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npm run deploy

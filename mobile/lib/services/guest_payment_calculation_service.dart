@@ -6,6 +6,7 @@ import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
+import 'stay_balance_calculator.dart';
 
 /// نموذج تفصيلي لحسابات المدفوعات والأيام للنزيل الواحد
 class GuestPaymentCalculation {
@@ -173,8 +174,16 @@ class GuestPaymentCalculationService {
       );
     }
 
-    // حساب سعر الليلة الواحدة بناءً على السعر المخزن في الغرفة
-    final nightlyRate = room?.price ?? 0;
+    // حساب سعر الليلة الواحدة: سعر الغرفة أولاً، وعند غيابه (صف الغرفة
+    // مفقود أو سعره صفر) يُشتق محلياً من العقد المخبأ في جدول bookings —
+    // قاعدة «الحساب المحلي عند غياب حساب الليالي من booking_nights»
+    // (StayBalanceCalculator.deriveNightlyRateFromBooking). القيمة
+    // المشتقة تشمل أثر التعديلات والخصومات أصلاً — انظر الحارس أدناه.
+    final double roomPrice = room?.price ?? 0;
+    final bool rateDerivedFromContract = roomPrice <= 0;
+    final double nightlyRate = roomPrice > 0
+        ? roomPrice
+        : (StayBalanceCalculator.deriveNightlyRateFromBooking(booking) ?? 0);
 
     // ✅ (محاذاة refactor) استخدم نفس محرك التسعير المعتمد في شاشة
     // المدفوعات والتقارير؛ فهو يطبق تعديلات الأسعار والخصومات القديمة
@@ -226,13 +235,18 @@ class GuestPaymentCalculationService {
       }
     } else {
       // توافق مع الحجوزات القديمة التي لا تحتوي على سجلات ليالي.
+      // ✅ عندما يُشتق السعر من العقد المخبأ فالخصومات مُضمّنة أصلاً —
+      // لا تُطبَّق ثانية (منع الاشتقاق المزدوج).
       costSoFar = actualDaysSpent * nightlyRate;
-      if (booking.discountType == 'per_night' && booking.discount > 0) {
+      if (!rateDerivedFromContract &&
+          booking.discountType == 'per_night' &&
+          booking.discount > 0) {
         costSoFar = (costSoFar - booking.discount * actualDaysSpent).clamp(
           0.0,
           costSoFar,
         );
-      } else if (booking.discountType == 'total' &&
+      } else if (!rateDerivedFromContract &&
+          booking.discountType == 'total' &&
           booking.discount > 0 &&
           totalPlannedDays > 0) {
         final allocatedDiscount =

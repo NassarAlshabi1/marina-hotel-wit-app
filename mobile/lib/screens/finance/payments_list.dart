@@ -3,12 +3,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart' show Payment;
 import '../../utils/currency_formatter.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/stream_helpers.dart';
 
@@ -156,9 +158,15 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                     );
                   }
 
-                  final payments = snapshot.data ?? [];
+                  final payments = (snapshot.data ?? <Payment>[])
+                      .where(
+                        (payment) =>
+                            !payment.isVoided && !payment.isPendingBalance,
+                      )
+                      .toList(growable: false);
 
-                  // تطبيق الفلاتر
+                  // تُعرض الدفعات الفعلية فقط؛ سجلات الإلغاء تبقى محفوظة
+                  // للتدقيق والمزامنة ولا تدخل في إجماليات التحصيل.
                   final filtered = _applyFilters(payments);
 
                   if (payments.isEmpty) {
@@ -192,6 +200,7 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                         // ─── القائمة ───
                         Expanded(
                           child: ListView.separated(
+                            scrollCacheExtent: optimizedScrollCacheExtent,
                             padding: const EdgeInsets.only(
                               top: 8,
                               right: 12,
@@ -354,15 +363,17 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   // ═══════════════════════════════════════════
 
   Widget _buildStatsBar(List<Payment> payments) {
-    final total = payments.fold<double>(0, (s, p) => s + p.amount);
-    final now = DateTime.now();
-    final today = payments.where((p) {
-      try {
-        final d = DateTime.parse(p.paymentDate);
-        return d.year == now.year && d.month == now.month && d.day == now.day;
-      } catch (_) {
-        return false;
-      }
+    final activePayments = payments.where(
+      (payment) => !payment.isVoided && !payment.isPendingBalance,
+    );
+    final total = activePayments.fold<double>(0, (s, p) => s + p.amount);
+    final hotelDayKey = HotelTimeEngine.getHotelDayKey();
+    final today = activePayments.where((payment) {
+      return HotelTimeEngine.paymentBelongsToHotelDay(
+        storedHotelDayKey: payment.hotelDayKey,
+        paymentDate: payment.paymentDate,
+        hotelDayKey: hotelDayKey,
+      );
     });
     final todayTotal = today.fold<double>(0, (s, p) => s + p.amount);
     final cashTotal = payments
@@ -470,8 +481,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     final methodColor = _getMethodColor(payment.paymentMethod);
     final methodIcon = _getMethodIcon(payment.paymentMethod);
     final revenueLabel = _getRevenueLabel(payment.revenueType);
-    final formattedDate = _formatDate(payment.paymentDate);
-    final isToday = _isToday(payment.paymentDate);
+    final formattedDate = _formatDate(payment);
+    final isToday = _isToday(payment);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -673,8 +684,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   void _showPaymentDetails(Payment payment) {
     final methodColor = _getMethodColor(payment.paymentMethod);
     final revenueLabel = _getRevenueLabel(payment.revenueType);
-    final formattedDate = _formatDate(payment.paymentDate);
-    final isToday = _isToday(payment.paymentDate);
+    final formattedDate = _formatDate(payment);
+    final isToday = _isToday(payment);
 
     unawaited(
       showDialog<void>(
@@ -939,24 +950,21 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     }
   }
 
-  String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr);
-      return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return dateStr;
-    }
+  String _formatDate(Payment payment) {
+    final date = HotelTimeEngine.paymentHotelDateTime(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return date == null
+        ? payment.paymentDate
+        : DateFormat('yyyy/MM/dd HH:mm').format(date);
   }
 
-  bool _isToday(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr);
-      final now = DateTime.now();
-      return date.year == now.year &&
-          date.month == now.month &&
-          date.day == now.day;
-    } catch (_) {
-      return false;
-    }
+  bool _isToday(Payment payment) {
+    return HotelTimeEngine.paymentBelongsToHotelDay(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+      hotelDayKey: HotelTimeEngine.getHotelDayKey(),
+    );
   }
 }

@@ -262,6 +262,33 @@ void main() {
       );
     });
 
+    test('debts — softDelete يرسل tombstone والطوابع كاملة', () async {
+      final debtId = await debtsDao.insertOne(
+        const DebtsCompanion(
+          guestName: d.Value('مدين العقد'),
+          checkinDate: d.Value('2026-12-01'),
+          checkoutDate: d.Value('2026-12-02'),
+          totalAmount: d.Value(1200),
+          paidAmount: d.Value(0),
+          remainingAmount: d.Value(1200),
+          paymentDate: d.Value('2026-12-01'),
+        ),
+      );
+      await clearOutbox();
+
+      await debtsDao.softDelete(debtId);
+
+      final operations = await pushedOperations();
+      expect(operations.single['entity'], 'debts');
+      expect(operations.single['operation'], 'update');
+      final tombstone = operations.single['data'] as Map<String, dynamic>;
+      expect(tombstone['deleted_at'], isNotNull);
+      expect(tombstone['updated_at'], isNotNull);
+      expect(tombstone['last_modified'], isNotNull);
+      expect(tombstone['last_modified_epoch'], isNotNull);
+      expect(tombstone['version'], 2);
+    });
+
     test('bookings — adapter camelCase (كان مكسوراً)', () async {
       final bookingId = await seedBooking();
       expect(bookingId, greaterThan(0));

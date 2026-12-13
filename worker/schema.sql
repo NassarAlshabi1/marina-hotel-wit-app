@@ -6,6 +6,10 @@
 --    * id INTEGER PRIMARY KEY AUTOINCREMENT (server-generated,
 --      never referenced by clients — clients strip `id` on pull)
 --    * SyncFields columns identical to the Drift mixin
+--    * ✅ Audit (2026-12-10): sync_timestamp/sync_origin on all 20
+--      business tables + app_settings table + legacy/compat columns
+--      (employee_i_d, action, deleted_by_device, deleted_by_name,
+--      applied_date, hotel_day_key, recorder_name) — matching live D1
 --    * NO FOREIGN KEY constraints: the migration client intentionally
 --      sends reference columns as-is and D1 enforces FKs by default;
 --      referential integrity is owned by the app layer.
@@ -162,7 +166,9 @@ CREATE TABLE IF NOT EXISTS rooms (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_rooms_updated ON rooms(updated_at);
 CREATE INDEX IF NOT EXISTS idx_rooms_status ON rooms(status, cleaning_status);
@@ -180,6 +186,9 @@ CREATE TABLE IF NOT EXISTS employees (
   termination_date TEXT,
   termination_reason TEXT,
   employee_id TEXT,
+  -- ✅ Audit (2026-12-10): العمود القديم (legacy) — بيانات 9 صفوف
+  -- رُحِّلت إلى employee_id في migration 0018؛ يبقى للتوافق والرجوع
+  employee_i_d TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -195,7 +204,9 @@ CREATE TABLE IF NOT EXISTS employees (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_employees_updated ON employees(updated_at);
 CREATE INDEX IF NOT EXISTS idx_employees_name ON employees(name);
@@ -232,6 +243,8 @@ CREATE TABLE IF NOT EXISTS salary_cycles (
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT,
   UNIQUE (employee_id, cycle_key)
 );
 CREATE INDEX IF NOT EXISTS idx_salary_cycles_updated ON salary_cycles(updated_at);
@@ -263,7 +276,9 @@ CREATE TABLE IF NOT EXISTS cash_transactions (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_cash_trans_updated ON cash_transactions(updated_at);
 CREATE INDEX IF NOT EXISTS idx_cash_trans_type_time ON cash_transactions(transaction_type, transaction_time);
@@ -322,7 +337,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_bookings_updated ON bookings(updated_at);
 CREATE INDEX IF NOT EXISTS idx_bookings_status_day ON bookings(status, hotel_day_checkin);
@@ -361,7 +378,9 @@ CREATE TABLE IF NOT EXISTS guest_infos (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_guest_infos_updated ON guest_infos(updated_at);
 CREATE INDEX IF NOT EXISTS idx_guest_infos_room ON guest_infos(room_number);
@@ -390,6 +409,8 @@ CREATE TABLE IF NOT EXISTS booking_notes (
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT,
   booking_uuid_cache TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_booking_notes_updated ON booking_notes(updated_at);
@@ -430,6 +451,8 @@ CREATE TABLE IF NOT EXISTS booking_nights (
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT,
   UNIQUE (booking_local_id, hotel_day_key)
 );
 CREATE INDEX IF NOT EXISTS idx_booking_nights_updated ON booking_nights(updated_at);
@@ -454,6 +477,9 @@ CREATE TABLE IF NOT EXISTS booking_price_adjustments (
   -- ✅ Parity (2026-09-05): Drift BookingPriceAdjustments
   booking_uuid TEXT,
   applied_at INTEGER,
+  -- ✅ Audit (2026-12-10): موجودة في D1 الحي
+  applied_date TEXT,
+  hotel_day_key TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -469,7 +495,9 @@ CREATE TABLE IF NOT EXISTS booking_price_adjustments (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_bpa_updated ON booking_price_adjustments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_bpa_booking ON booking_price_adjustments(booking_local_uuid, is_active);
@@ -508,6 +536,9 @@ CREATE TABLE IF NOT EXISTS payments (
   received_by_name TEXT,
   received_session_uuid TEXT,
   received_by_cloud_id TEXT,
+  -- ✅ Audit (2026-12-10): موجودة في D1 الحي — هوية منفّذ الحذف الناعم
+  deleted_by_device TEXT,
+  deleted_by_name TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -523,7 +554,9 @@ CREATE TABLE IF NOT EXISTS payments (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_payments_updated ON payments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_local_id, hotel_day_key);
@@ -565,7 +598,9 @@ CREATE TABLE IF NOT EXISTS expenses (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_expenses_updated ON expenses(updated_at);
 CREATE INDEX IF NOT EXISTS idx_expenses_hotel_day ON expenses(hotel_day_key);
@@ -621,7 +656,9 @@ CREATE TABLE IF NOT EXISTS debts (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_debts_updated ON debts(updated_at);
 CREATE INDEX IF NOT EXISTS idx_debts_status ON debts(is_settled, is_from_auto_fix);
@@ -658,7 +695,9 @@ CREATE TABLE IF NOT EXISTS salary_payments (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_salary_payments_updated ON salary_payments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid ON salary_payments(employee_uuid);
@@ -678,6 +717,8 @@ CREATE TABLE IF NOT EXISTS salary_withdrawals (
   hotel_day_key TEXT,
   withdrawal_type TEXT,
   description TEXT,
+  -- ✅ Audit (2026-12-10): موجودة في D1 الحي
+  recorder_name TEXT,
   expense_id INTEGER,
   expense_uuid TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
@@ -695,7 +736,9 @@ CREATE TABLE IF NOT EXISTS salary_withdrawals (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_updated ON salary_withdrawals(updated_at);
 CREATE INDEX IF NOT EXISTS idx_salary_withdrawals_employee ON salary_withdrawals(employee_id);
@@ -736,7 +779,9 @@ CREATE TABLE IF NOT EXISTS salary_carry_over_logs (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_salary_carryover_updated ON salary_carry_over_logs(updated_at);
 CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee ON salary_carry_over_logs(employee_id);
@@ -767,7 +812,9 @@ CREATE TABLE IF NOT EXISTS shift_notes (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_shift_notes_updated ON shift_notes(updated_at);
 CREATE INDEX IF NOT EXISTS idx_shift_notes_created_by ON shift_notes(created_by);
@@ -843,7 +890,9 @@ CREATE TABLE IF NOT EXISTS price_adjustments (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_price_adj_updated ON price_adjustments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_price_adj_target ON price_adjustments(target_type, target_uuid);
@@ -853,6 +902,9 @@ CREATE INDEX IF NOT EXISTS idx_price_adj_day ON price_adjustments(hotel_day_key)
 CREATE TABLE IF NOT EXISTS audit_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   operation_type TEXT NOT NULL,
+  -- ✅ Audit (2026-12-10): العمود التوافقي — عُبِّئ من operation_type
+  -- في migration 0018
+  action TEXT,
   entity_type TEXT NOT NULL,
   entity_uuid TEXT NOT NULL,
   entity_id INTEGER,
@@ -881,7 +933,9 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_updated ON audit_logs(updated_at);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entity_type, entity_uuid);
@@ -920,17 +974,21 @@ CREATE TABLE IF NOT EXISTS payment_voids (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_payment_voids_updated ON payment_voids(updated_at);
 CREATE INDEX IF NOT EXISTS idx_void_booking ON payment_voids(booking_uuid);
 CREATE INDEX IF NOT EXISTS idx_void_day ON payment_voids(hotel_day_key);
 --        whitelist) converted camelCase → snake_case.
 --
---  Conventions identical to schema.sql (no sync_timestamp — that column
---  is Appwrite-only and does not exist in the Drift SyncFields mixin;
---  booleans stored as INTEGER NOT NULL DEFAULT 0/1; last_modified
---  NOT NULL DEFAULT 0; idx_<table>_updated / idx_<table>_deleted).
+--  Conventions identical to schema.sql (booleans stored as INTEGER NOT
+--  NULL DEFAULT 0/1; last_modified NOT NULL DEFAULT 0;
+--  idx_<table>_updated / idx_<table>_deleted).
+--  ✅ Audit (2026-12-10): sync_timestamp/sync_origin أضيفت لاحقاً إلى
+--  جداول الأعمال (بما فيها blacklist) لمطابقة D1 الحي — عمودان
+--  قابلان للـ NULL خارج عقد Drift SyncFields الأساسي.
 --
 --    * id INTEGER PRIMARY KEY AUTOINCREMENT (server-generated)
 --    * local_uuid TEXT NOT NULL UNIQUE (client identity)
@@ -1042,12 +1100,62 @@ CREATE TABLE IF NOT EXISTS blacklist (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_blacklist_updated ON blacklist(updated_at);
 CREATE INDEX IF NOT EXISTS idx_blacklist_deleted ON blacklist(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_blacklist_national_id ON blacklist(national_id);
 CREATE INDEX IF NOT EXISTS idx_blacklist_guest_id_number ON blacklist(guest_id_number);
+
+-- ─── app_settings ─────────────────────────────────────────────
+-- إعدادات التطبيق (مفاتيح WhatsApp/Telegram/الفندق + SyncFields).
+-- ✅ Audit (2026-12-10): أُضيفت لمطابقة D1 الحي (migration 0018)؛
+-- ليست كيان مزامنة D1 في ENTITY_TABLES حالياً — تنشأ للتطابق ولأي
+-- تفعيل مستقبلي.
+CREATE TABLE IF NOT EXISTS app_settings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  local_uuid TEXT NOT NULL UNIQUE,
+  key TEXT,
+  value TEXT,
+  hotel_name TEXT,
+  hotel_cutoff_hour INTEGER,
+  dark_mode INTEGER,
+  wa_api_type TEXT,
+  wa_api_base_url TEXT,
+  wa_api_instance_id TEXT,
+  wa_custom_url_template TEXT,
+  wa_sendzen_api_key TEXT,
+  wa_sendzen_from_number TEXT,
+  telegram_enabled INTEGER,
+  telegram_chat_id TEXT,
+  telegram_notifications_enabled INTEGER,
+  telegram_daily_report_enabled INTEGER,
+  telegram_daily_report_time TEXT,
+  appwrite_sync_interval INTEGER,
+  -- SyncFields (مطابق لباقي الجداول)
+  server_id INTEGER,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  deleted_at INTEGER,
+  last_modified INTEGER NOT NULL DEFAULT 0,
+  created_at_iso TEXT,
+  updated_at_iso TEXT,
+  deleted_at_iso TEXT,
+  created_at_epoch INTEGER NOT NULL DEFAULT 0,
+  last_modified_epoch INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  origin TEXT NOT NULL DEFAULT 'local',
+  vector_clock TEXT NOT NULL DEFAULT '{}',
+  device_id TEXT NOT NULL DEFAULT '',
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_app_settings_key ON app_settings("key");
+CREATE INDEX IF NOT EXISTS idx_app_settings_updated ON app_settings(updated_at);
+CREATE INDEX IF NOT EXISTS idx_app_settings_deleted ON app_settings(deleted_at);
 
 -- ─── app_users ──────────────────────────────────────────────
 -- App users (auth accounts) — user directive 2026-09-05: default sync

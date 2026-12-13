@@ -113,6 +113,15 @@ class AutoOutboxSyncWatcher {
     _debounceTimer = Timer(SyncConstants.outboxDebounceWindow, _doPush);
   }
 
+  /// ✅ إعادة جدولة الدفع بعد تنازع القفل — حين يُخطئ _doPush فرصته بسبب
+  /// دفع جارٍ أو مزامنة أخرى نشطة، يُعاد المحاولة بعد مهلة قصيرة حتى لا
+  /// تبقى إدخالات الـ outbox عالقة إلى الأبد بانتظار تغيير جديد.
+  void _scheduleRetryAfterContention() {
+    if (!_started || !_isOnline) return;
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(const Duration(seconds: 5), _doPush);
+  }
+
   Future<void> _doPush() async {
     // ✅ Offline check: don't attempt push if no internet
     if (!_isOnline) {
@@ -122,6 +131,7 @@ class AutoOutboxSyncWatcher {
 
     if (_pushing) {
       dlog('⏭️ AutoSync: push already in progress');
+      _scheduleRetryAfterContention();
       return;
     }
 
@@ -131,6 +141,7 @@ class AutoOutboxSyncWatcher {
       dlog(
         '⏸️ AutoSync skipped — another sync active (${SyncGuard.activeLabel})',
       );
+      _scheduleRetryAfterContention();
       return;
     }
 

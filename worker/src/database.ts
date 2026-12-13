@@ -38,10 +38,19 @@ export interface PullResult {
   /**
    * Tables that failed this round (typically schema drift: a migration
    * applied to code but not to live D1). Their rows are skipped for now.
-   * The mobile client treats a non-empty list as a failed sync and does not
-   * advance its checkpoint, so fixing D1 and retrying backfills the rows.
+   * ✅ (2026-12-11) ملاحظة محدثة: العميل يفصل الآن أخطاء «no such table»
+   * (kind: 'missing_table' — جدول فارغ خادمياً بلا بيانات فاقدة) فيُكمل
+   * السحب على بقية الجداول ويعرض الجدول المفقود تحذيراً مسمّى مع
+   * [hint]، بينما تبقى بقية الأخطاء فشل دورة صارماً بلا تحرك checkpoint.
    */
-  errors: Array<{ entity: string; error: string }>;
+  errors: Array<{
+    entity: string;
+    error: string;
+    /** 'missing_table' | 'missing_column' | undefined — تصنيف سبب التخطي. */
+    kind?: 'missing_table' | 'missing_column';
+    /** إجراء الإصلاح الخادمي المقترح (ترحيلات الـ worker). */
+    hint?: string;
+  }>;
 }
 
 export interface PushOperation {
@@ -406,9 +415,27 @@ export class Database {
         // missing table or column) must not fail the entire pull for all
         // devices. Skip it this round and name it in `errors` so clients
         // and server logs point at the exact table to fix.
-        const msg = String(err).slice(0, 300);
+        const raw = String(err);
+        const msg = raw.slice(0, 300);
         console.error(`[SYNC/PULL] table ${table} failed, skipping:`, msg);
-        return { ent, rows: [], error: { entity: ent, error: msg } };
+        // ✅ (2026-12-11 إصلاح «جدول الزيادة والتخفيض لا يُسحَب») صنّف
+        // الخطأ للعميل: جدول مفقود كلياً («no such table») يعني صفر صفوف
+        // خادمياً — العميل الحاصل على هذا التصنيف يُكمل السحب على بقية
+        // الجداول ويخفي الجدول المفقود كتحذير مسمّى بدل تجميد المزامنة
+        // كلها إلى الأبد. تلميح الترحيل يظهر نصاً في مركز الأخطاء.
+        const kind = raw.toLowerCase().includes('no such table')
+          ? 'missing_table'
+          : raw.toLowerCase().includes('no such column')
+            ? 'missing_column'
+            : undefined;
+        const hint = kind
+          ? `apply missing D1 migration for "${table}" (wrangler d1 execute marina-hotel-db --remote --file=./migrations/XXXX.sql — see package.json db:migrate:* scripts)`
+          : undefined;
+        return {
+          ent,
+          rows: [],
+          error: { entity: ent, error: msg, ...(hint ? { hint, kind } : {}) },
+        };
       }
     };
 

@@ -29,7 +29,10 @@ void main() {
         expect(opt.isWeakDevice, isTrue);
         expect(opt.isCriticalLowMemoryDevice, isTrue);
         expect(opt.optimizationLevel, equals(3));
-        expect(opt.maxListItemsBeforePagination, equals(15));
+        // ✅ (2026-09-30) أرضية مصحّحة: 150 (لا 15) — لا ترقيم صفحات
+        // حقيقياً في التطبيق وحد أصغر كان سيخفي بيانات بلا استرجاع
+        // (راجع weak_device_optimizer.dart: maxListItemsBeforePagination).
+        expect(opt.maxListItemsBeforePagination, equals(150));
         expect(opt.maxDataCacheSizeMB, equals(2));
         expect(opt.syncConcurrency, equals(1));
       });

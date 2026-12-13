@@ -101,8 +101,15 @@ class SalaryTransaction {
 }
 
 class SalaryEntitlementService {
-  SalaryEntitlementService(this._db);
+  // ✅ (D4 — ملحق مراجعة النطاق الموسع 2026-12-10) حقن الساعة (نمط
+  // refactor/performance-fixes-v2): يوحّد أسلوب الاختبارات الحتمية عبر
+  // الخدمات — تثبيت الزمن من المنشئ بدل تاريخ التشغيل. معامل
+  // [calculateEmployeeEntitlement.now] يبقى للتوافق مع الاستدعاءات
+  // الحالية ويتقدم على الساعة المحقونة عند تمريره.
+  SalaryEntitlementService(this._db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
   final AppDatabase _db;
+  final DateTime Function() _clock;
 
   Future<List<SalaryEntitlement>> calculateAllEntitlements() async {
     final employees =
@@ -125,7 +132,7 @@ class SalaryEntitlementService {
     // يسمح للاختبارات بتثبيت الزمن بدل الاعتماد على تاريخ تشغيلها.
     DateTime? now,
   }) async {
-    now ??= DateTime.now();
+    now ??= _clock();
     DateTime hireDate;
     try {
       hireDate = employee.hireDate.isNotEmpty

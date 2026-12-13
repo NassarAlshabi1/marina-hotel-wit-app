@@ -159,22 +159,41 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
       if (existing == null) {
         return 0;
       }
+      final stampIso = DateTime.fromMillisecondsSinceEpoch(
+        now * 1000,
+        isUtc: true,
+      ).toIso8601String();
+      final nextVersion = existing.version + 1;
       final rows = await (update(debts)..where((t) => t.id.equals(id))).write(
         DebtsCompanion(
           deletedAt: Value(now),
+          deletedAtIso: Value(stampIso),
           updatedAt: Value(now),
+          updatedAtIso: Value(stampIso),
           lastModified: Value(now),
+          lastModifiedEpoch: Value(now),
+          version: Value(nextVersion),
         ),
       );
       if (rows > 0 && !originIsServer) {
-        // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
-        // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
+        // الحذف الناعم تحديثٌ متزامن، لذا يجب إرسال tombstone والطوابع
+        // والإصدار كاملة كي يطبقه Worker والأجهزة الأخرى.
         await outboxDao.merge(
           entity: 'debts',
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {'debt_id': existing.serverId},
+          payload: {
+            'local_uuid': existing.localUuid,
+            if (existing.serverId != null) 'debt_id': existing.serverId,
+            'deleted_at': now,
+            'deleted_at_iso': stampIso,
+            'updated_at': now,
+            'updated_at_iso': stampIso,
+            'last_modified': now,
+            'last_modified_epoch': now,
+            'version': nextVersion,
+          },
           clientTs: now,
         );
       }

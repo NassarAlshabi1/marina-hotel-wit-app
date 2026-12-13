@@ -85,8 +85,7 @@ void main() {
         );
   }
 
-  test(
-      '①+②+③ الحجز النشط والمكتمل المدفوعان زيادة يحفظان رصيداً دائناً سالباً '
+  test('①+②+③ الحجز النشط والمكتمل المدفوعان زيادة يحفظان رصيداً دائناً سالباً '
       'ودون كتابة lastModified', () async {
     // ── حجز نشط: 3 ليالٍ حتى الآن × 100 = 300 مستحق، مدفوع 500 (دائن 200)
     final activeId = await bookingsRepo.create(
@@ -130,8 +129,11 @@ void main() {
       activeAfter.totalDueCached - 500.0,
       reason: 'الثابت المالي remaining = due − paid بلا قصّ',
     );
-    expect(activeAfter.remainingBalanceCached, lessThan(0),
-        reason: 'الدائن يظهر سالباً في مسار الاستعادة النشط');
+    expect(
+      activeAfter.remainingBalanceCached,
+      lessThan(0),
+      reason: 'الدائن يظهر سالباً في مسار الاستعادة النشط',
+    );
 
     // ② مسار إعادة البناء (المكتمل): المتبقي السالف يُكتب كما هو
     final doneAfter = await fetchBooking(doneId);
@@ -141,68 +143,91 @@ void main() {
       doneAfter.totalDueCached - 600.0,
       reason: 'كان هذا المسار يصفّر السالب (`if (remaining < 0) 0`)',
     );
-    expect(doneAfter.remainingBalanceCached, lessThan(0),
-        reason: 'دائن المكتمل لم يعد يُقصّ في مسار إعادة البناء');
+    expect(
+      doneAfter.remainingBalanceCached,
+      lessThan(0),
+      reason: 'دائن المكتمل لم يعد يُقصّ في مسار إعادة البناء',
+    );
 
     // ③ لا كتابة lastModified في مسارات الاشتقاق
-    expect(activeAfter.lastModified, activeLastModifiedBefore,
-        reason: 'إعادة الحساب ليست تعديل مستخدم ولا تُرفع كذلك');
+    expect(
+      activeAfter.lastModified,
+      activeLastModifiedBefore,
+      reason: 'إعادة الحساب ليست تعديل مستخدم ولا تُرفع كذلك',
+    );
     expect(doneAfter.lastModified, doneLastModifiedBefore);
   });
 
-  test('④ عند غياب الليالي: الاشتقاق بالمحرك الموحد (يشمل التعديلات)', () async {
-    // حجز نشط بلا ليالي مخزنة، سعر الغرفة 100، خصم ليلي 20 من أول ليلة
-    final id = await bookingsRepo.create(
-      roomNumber: '101',
-      guestName: 'نزيل تقدير المحرك',
-      guestPhone: '0500000002',
-      guestNationality: 'يمني',
-      checkinDate: day(4).toIso8601String(),
-      status: 'نشط',
-      expectedNights: 4,
-    );
-    final booking = await fetchBooking(id);
-    // سيناريو «غياب الليالي المخزنة» (فقدان جهاز/استعادة): نزيل ما ولّده
-    // الإنشاء التلقائي كي يشتق المستحق من المحرك (السعر + التعديلات).
-    await (db.delete(
-      db.bookingNights,
-    )..where((n) => n.bookingLocalId.equals(id))).go();
-    final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    await db.into(db.bookingPriceAdjustments).insert(
-          BookingPriceAdjustmentsCompanion.insert(
-            localUuid: 'adj-engine-$nowEpoch',
-            bookingLocalUuid: booking.localUuid,
-            createdAt: nowEpoch,
-            updatedAt: nowEpoch,
-            lastModified: nowEpoch,
-            bookingLocalId: d.Value(id),
-            roomNumber: const d.Value('101'),
-            amount: const d.Value(20.0),
-            effectiveHotelDay: booking.checkinDate.substring(0, 10),
-            reason: const d.Value('خصم ليلي موثق للاختبار'),
-            adjustmentType: const d.Value(0),
-            adjustmentMode: const d.Value('per_night'),
-          ),
-        );
-    await insertRawPayment(id, booking.localUuid, 320);
+  test(
+    '④ عند غياب الليالي: الاشتقاق بالمحرك الموحد (يشمل التعديلات)',
+    () async {
+      // حجز نشط بلا ليالي مخزنة، سعر الغرفة 100، خصم ليلي 20 من أول ليلة
+      final id = await bookingsRepo.create(
+        roomNumber: '101',
+        guestName: 'نزيل تقدير المحرك',
+        guestPhone: '0500000002',
+        guestNationality: 'يمني',
+        checkinDate: day(4).toIso8601String(),
+        status: 'نشط',
+        expectedNights: 4,
+      );
+      final booking = await fetchBooking(id);
+      // سيناريو «غياب الليالي المخزنة» (فقدان جهاز/استعادة): نزيل ما ولّده
+      // الإنشاء التلقائي كي يشتق المستحق من المحرك (السعر + التعديلات).
+      await (db.delete(
+        db.bookingNights,
+      )..where((n) => n.bookingLocalId.equals(id))).go();
+      final nowEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      await db
+          .into(db.bookingPriceAdjustments)
+          .insert(
+            BookingPriceAdjustmentsCompanion.insert(
+              localUuid: 'adj-engine-$nowEpoch',
+              bookingLocalUuid: booking.localUuid,
+              createdAt: nowEpoch,
+              updatedAt: nowEpoch,
+              lastModified: nowEpoch,
+              bookingLocalId: d.Value(id),
+              roomNumber: const d.Value('101'),
+              amount: const d.Value(20.0),
+              effectiveHotelDay: booking.checkinDate.substring(0, 10),
+              reason: const d.Value('خصم ليلي موثق للاختبار'),
+              adjustmentType: const d.Value(0),
+              adjustmentMode: const d.Value('per_night'),
+            ),
+          );
+      await insertRawPayment(id, booking.localUuid, 320);
 
-    // المرجع: المحرك الموحد نفسه
-    final engineDue = await EnhancedBookingCalculationService(db)
-        .calculateFinancials(booking);
+      // المرجع: المحرك الموحد نفسه
+      final engineDue = await EnhancedBookingCalculationService(
+        db,
+      ).calculateFinancials(booking);
 
-    await restoreFix.runAutoFixAfterRestore();
-    final after = await fetchBooking(id);
+      await restoreFix.runAutoFixAfterRestore();
+      final after = await fetchBooking(id);
 
-    expect(after.totalDueCached, engineDue.totalDue.toDouble(),
-        reason: 'المستحق من المحرك الموحد (يشمل الخصم الليلي 20) — '
-            'لا من تقدير السعر الحالي × الليالي');
-    // حتمي عبر أوقات التشغيل: كل ليلة = 100 − 20 = 80 بعد تطبيق الخصم
-    expect(engineDue.totalNights, greaterThanOrEqualTo(4));
-    expect(engineDue.totalDue, engineDue.totalNights * 80,
-        reason: 'الخصم الليلي مطبق على كل ليلة (100−20=80) — '
-            'لا تقدير السعر الحالي × الليالي');
-    expect(after.remainingBalanceCached, engineDue.totalDue - 320.0);
-    expect(after.lastModified, booking.lastModified,
-        reason: 'لا lastModified في مسار الاشتقاق');
-  });
+      expect(
+        after.totalDueCached,
+        engineDue.totalDue.toDouble(),
+        reason:
+            'المستحق من المحرك الموحد (يشمل الخصم الليلي 20) — '
+            'لا من تقدير السعر الحالي × الليالي',
+      );
+      // حتمي عبر أوقات التشغيل: كل ليلة = 100 − 20 = 80 بعد تطبيق الخصم
+      expect(engineDue.totalNights, greaterThanOrEqualTo(4));
+      expect(
+        engineDue.totalDue,
+        engineDue.totalNights * 80,
+        reason:
+            'الخصم الليلي مطبق على كل ليلة (100−20=80) — '
+            'لا تقدير السعر الحالي × الليالي',
+      );
+      expect(after.remainingBalanceCached, engineDue.totalDue - 320.0);
+      expect(
+        after.lastModified,
+        booking.lastModified,
+        reason: 'لا lastModified في مسار الاشتقاق',
+      );
+    },
+  );
 }

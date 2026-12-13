@@ -192,6 +192,49 @@ void main() {
       expect(active.first.expenseUuid, first.expenseLocalUuid);
     });
 
+    test('تنظيف مرآة يتيمة لمصروف أصبح غير راتبي', () async {
+      await _insertEmployee(database);
+      final created = await service.saveSalaryExpense(
+        const SalaryExpenseDraft(
+          expenseType: 'سحب راتب',
+          amount: 110,
+          date: day,
+          hotelDayKey: day,
+          description: 'مرآة يتيمة',
+          isSalaryFamily: true,
+          employeeUuid: 'emp-uuid-svc',
+        ),
+      );
+      await (database.update(database.expenses)
+            ..where((e) => e.id.equals(created.expenseId!)))
+          .write(const ExpensesCompanion(expenseType: d.Value('صيانة')));
+      final nowNonSalary = await (database.select(
+        database.expenses,
+      )..where((e) => e.id.equals(created.expenseId!))).getSingle();
+
+      await service.saveSalaryExpense(
+        SalaryExpenseDraft(
+          existing: nowNonSalary,
+          expenseType: 'صيانة',
+          amount: 110,
+          date: day,
+          hotelDayKey: day,
+          description: 'مصروف صيانة',
+          isSalaryFamily: false,
+        ),
+      );
+
+      final currentExpense = await (database.select(
+        database.expenses,
+      )..where((e) => e.id.equals(created.expenseId!))).getSingle();
+      expect(currentExpense.employeeUuid, isNull);
+      expect(currentExpense.relatedId, isNull);
+      final activeMirrors = await (database.select(
+        database.salaryWithdrawals,
+      )..where((w) => w.deletedAt.isNull())).get();
+      expect(activeMirrors, isEmpty);
+    });
+
     test('موظف غير محلول → لا أي كتابة (§5.2)', () async {
       await expectLater(
         service.saveSalaryExpense(
@@ -306,6 +349,7 @@ void main() {
         ),
       );
       expect(created.expenseId, isNotNull);
+      await database.delete(database.outbox).go();
 
       await service.reassignEmployee(
         expenseUuid: created.expenseLocalUuid,
@@ -325,6 +369,13 @@ void main() {
               .getSingle();
       expect(mirror.employeeUuid, 'uuid-B', reason: 'المرآة تبعت المصروف');
       expect(mirror.employeeId, isNot(empA));
+
+      final outboxRows = await database.select(database.outbox).get();
+      expect(
+        outboxRows.map((row) => row.entity).toSet(),
+        containsAll(['expenses', 'salary_withdrawals']),
+        reason: 'إعادة الإسناد يجب أن ترفع المصروف والمرآة معاً',
+      );
     });
 
     test('إعادة إسناد بموظف غير موجود تفشل بلا أي كتابة (§5.2)', () async {
