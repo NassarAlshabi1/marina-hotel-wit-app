@@ -28,6 +28,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   bool _saveLogsEnabled = false;
   int _logRetentionDays = 7;
   bool _isSavingLogSettings = false;
+  bool _isExporting = false;
 
   static const _saveLogsKey = 'appwrite_file_logging_enabled';
   static const _logRetentionKey = 'appwrite_log_retention_days';
@@ -613,46 +614,53 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
   // تصدير أي شيء فعلياً. الآن يستدعي AppwriteLogger().exportLogs() الحقيقية
   // ويشارك الملف الناتج، مع رسالة فشل حقيقية إن تعذّر التصدير.
   Future<void> _exportLogs() async {
-    final messenger = ScaffoldMessenger.of(context);
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Row(
-          children: [
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-              ),
-            ),
-            SizedBox(width: 12),
-            Text('جاري تصدير السجلات...'),
-          ],
-        ),
-        duration: Duration(seconds: 3),
-      ),
-    );
-
-    final file = await AppwriteLogger().exportLogs();
-
-    if (!mounted) return;
-    messenger.hideCurrentSnackBar();
-
-    if (file == null) {
+    // ✅ منع الضغط المتكرر أثناء التصدير (قد يفتح مشاركة مزدوجة).
+    if (_isExporting) return;
+    _isExporting = true;
+    try {
+      final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
         const SnackBar(
-          content: Text('تعذّر تصدير السجلات'),
-          backgroundColor: Colors.red,
+          content: Row(
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+              SizedBox(width: 12),
+              Text('جاري تصدير السجلات...'),
+            ],
+          ),
+          duration: Duration(seconds: 3),
         ),
       );
-      return;
-    }
 
-    messenger.showSnackBar(
-      const SnackBar(content: Text('تم تصدير السجلات بنجاح')),
-    );
-    await Share.shareXFiles([XFile(file.path)], text: 'سجلات التطبيق');
+      final file = await AppwriteLogger().exportLogs();
+
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+
+      if (file == null) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('تعذّر تصدير السجلات'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      messenger.showSnackBar(
+        const SnackBar(content: Text('تم تصدير السجلات بنجاح')),
+      );
+      await Share.shareXFiles([XFile(file.path)], text: 'سجلات التطبيق');
+    } finally {
+      _isExporting = false;
+    }
   }
 
   // ✅ إصلاح: كان هذا الزر يعرض رسالة "تم المسح" دون أن يمسح أي شيء
@@ -663,7 +671,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
       builder: (dialogContext) => AlertDialog(
         title: const Text('تحذير'),
         content: const Text(
-          'هل تريد حذف جميع السجلات؟ لا يمكن التراجع عن هذا الإجراء.',
+          'هل تريد حذف سجلات الذاكرة الحالية؟ لن تُحذف ملفات السجل المحفوظة على القرص.',
         ),
         actions: [
           TextButton(
@@ -677,7 +685,9 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
               if (!mounted) return;
               setState(() {});
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('تم مسح جميع السجلات')),
+                const SnackBar(
+                  content: Text('تم مسح سجلات الذاكرة الحالية'),
+                ),
               );
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
