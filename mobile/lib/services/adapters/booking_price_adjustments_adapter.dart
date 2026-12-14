@@ -32,10 +32,16 @@ class BookingPriceAdjustmentsAdapter
     Map<String, dynamic> json, {
     required Source src,
   }) async {
-    final bookingUuid =
+    final rawBookingUuid =
         _asString(json, 'bookingLocalUuid', src) ??
         _asString(json, 'booking_local_uuid', src) ??
         _asString(json, 'booking_uuid', src);
+    // ✅ إصلاح: تطبيع UUID القياسي (lowercase + بشرطات) قبل الحفظ/الربط،
+    // لأن بعض السجلات القديمة على السحابة تستخدم صيغة مضغوطة بلا شرطات
+    // أو أحرفاً كبيرة، مما يفشل ربط FK مع bookings.localUuid.
+    final bookingUuid = rawBookingUuid == null || rawBookingUuid.trim().isEmpty
+        ? null
+        : IdResolver.normalizeUuid(rawBookingUuid).toLowerCase();
     final localId =
         _asInt(json, 'bookingLocalId', src) ??
         _asInt(json, 'booking_local_id', src);
@@ -89,17 +95,18 @@ class BookingPriceAdjustmentsAdapter
             IdGen.uuid(),
       ),
       serverId: _vInt(json, 'serverId', src),
-      bookingLocalUuid: _vStr(
-        json,
-        'bookingLocalUuid',
-        src,
-        altKey: 'booking_local_uuid',
-        // ✅ إصلاح FK: لا نستخدم fallback فارغ لأن bookingLocalUuid هو FK NOT NULL
-        // إذا لم يكن bookingUuidCache موجوداً، نستخدم القيمة الأصلية من JSON
-        // وإذا لم تكن موجودة أيضاً، ستكون Value.absent() مما يسمح لـ Drift
-        // برفع خطأ FK الذي يُعالج بنمط التأجيل في SyncManager
-        fallback: refs.bookingUuidCache,
-      ),
+      // ✅ إصلاح FK: نفضّل الـ UUID القياسي المحسوب في resolveRefs (lowercase
+      // + بشرطات) بدل القيمة الخام القادمة من السحابة، لتجنّب فشل FK مع
+      // bookings.localUuid إذا كانت القيمة الخام مضغوطة أو بأحرف كبيرة.
+      bookingLocalUuid: (refs.bookingUuidCache != null &&
+              refs.bookingUuidCache!.trim().isNotEmpty)
+          ? d.Value(refs.bookingUuidCache!.trim().toLowerCase())
+          : _vStr(
+              json,
+              'bookingLocalUuid',
+              src,
+              altKey: 'booking_local_uuid',
+            ),
       // ✅ إصلاح حرج: لا نستخدم bookingLocalId الخام من الجهاز البعيد
       // معرّف الزيادة التلقائية يختلف بين الأجهزة — bookingLocalId=5 على جهاز A ≠ جهاز B
       // إذا فشل resolveBooking، نترك الحقل فارغاً و bookingUuidCache/bookingLocalUuid يُحفظ لإعادة الربط لاحقاً

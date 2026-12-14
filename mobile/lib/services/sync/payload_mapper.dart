@@ -871,6 +871,8 @@ class PayloadMapper {
     BookingPriceAdjustment adj,
   ) {
     final now = Time.nowEpoch();
+    final bookingLocalUuid =
+        _normalizeUuid(adj.bookingLocalUuid).toLowerCase();
     final data = <String, dynamic>{
       'localUuid': adj.localUuid,
       'createdAt': adj.createdAt,
@@ -885,10 +887,13 @@ class PayloadMapper {
       'vectorClock': adj.vectorClock,
       'deviceId': adj.deviceId,
       // تمت إزالة 'id'
-      'bookingLocalUuid': adj.bookingLocalUuid,
+      // ✅ إصلاح: تطبيع UUID وتوسيع الصيغة المضغوطة قبل الإرسال ليطابق
+      // bookings.localUuid على السحابة (FK) ويتجنّب تكرار UUID بصيغ مختلفة.
+      'bookingLocalUuid': bookingLocalUuid,
       'adjustmentType': adj.adjustmentType,
       'adjustmentMode': adj.adjustmentMode,
-      'amount': adj.amount.round(),
+      // ✅ إصلاح دقة مالية: عدم تقريب المبلغ أثناء الرفع (مثل 1500.75).
+      'amount': adj.amount,
       'effectiveHotelDay': adj.effectiveHotelDay,
       // ✅ إصلاح 2026-07-26: hotelDayKey مطلوب على Appwrite Cloud (required attribute,
       // created 2026-07-03). محلياً BookingPriceAdjustments لا يملك عمود hotelDayKey
@@ -901,7 +906,14 @@ class PayloadMapper {
     };
 
     // حقول v2 الجديدة
-    putIfStringNotEmpty(data, 'bookingUuid', adj.bookingUuid);
+    final bookingUuid = adj.bookingUuid;
+    putIfStringNotEmpty(
+      data,
+      'bookingUuid',
+      bookingUuid == null
+          ? null
+          : _normalizeUuid(bookingUuid).toLowerCase(),
+    );
     putIfNotNull(data, 'appliedAt', adj.appliedAt);
     putIfStringNotEmpty(data, 'idempotencyKey', adj.idempotencyKey);
 
