@@ -136,7 +136,14 @@ class SyncPullService {
         _asIntNullable(remoteData['lastModified']) ??
         _asIntNullable(remoteData['last_modified']) ??
         _asIntNullable(remoteData['lastModifiedEpoch']);
-    final effectiveRemoteTs = remoteLastModified ?? remoteUpdatedAtSec;
+    // استخدم أحدث طابع متاح؛ قد يكون lastModified وقت كتابة الجهاز، بينما
+    // remoteUpdatedAtSec يعكس تحديث Appwrite اللاحق الذي يجب ألا نتجاهله.
+    final effectiveRemoteTs = [
+      remoteLastModified,
+      remoteUpdatedAtSec,
+    ].whereType<int>().fold<int?>(null, (latest, value) {
+      return latest == null || value > latest ? value : latest;
+    });
 
     if (effectiveRemoteTs == null) {
       // لا timestamp متاح → تطبيق البعيد كحل آمن
@@ -253,9 +260,9 @@ class SyncPullService {
         return const RemoteCheckResult(shouldApplyRemote: false);
 
       case VectorClockComparison.concurrent:
-        // كلا الجهازين عدّلا السجل باستقلال. تحفظ النسختان للتدقيق، ثم يفوز
-        // الأحدث وفق lastModified حتى للكيانات المالية. عند التعادل يستخدم
-        // deviceId ومحتوى السجل فاصلًا ثابتًا حتى تتفق الأجهزة على الفائز.
+        // كلا الجهازين عدّلا السجل باستقلال. المصروفات تتطلب مراجعة يدوية
+        // حتى لا يُحسم أثر مالي تلقائياً، بينما تحافظ بقية الكيانات على
+        // سياسة LWW الحتمية المتوافقة مع دورة المزامنة الحالية.
         if (entityName == null ||
             entityName.isEmpty ||
             localUuid == null ||
@@ -269,13 +276,36 @@ class SyncPullService {
 
         final normalizedLocalTs = _normalizeSyncEpoch(localLastModified);
         final normalizedRemoteTs = _normalizeSyncEpoch(effectiveRemoteTs);
+        final requiresManualReview = entityName == 'expenses';
+        if (requiresManualReview) {
+          _logger.warning(
+            'CONCURRENT CONFLICT (manual review): entity=$entityName, '
+            'uuid=$localUuid, localVectorClock=$localVectorClock, '
+            'cloudVectorClock=$remoteVcStr, '
+            'localLastModified=$normalizedLocalTs, '
+            'cloudLastModified=$normalizedRemoteTs, '
+            'winner=manual_review',
+            tag: 'CONFLICT',
+          );
+
+          await _persistConflictAndHoldOutbox(
+            entity: entityName,
+            uuid: localUuid,
+            localData: localData,
+            remoteData: remoteData,
+            resolution: null,
+            holdOutbox: true,
+          );
+
+          return const RemoteCheckResult(shouldApplyRemote: false);
+        }
+
         final remoteWins = _remoteWinsLastWrite(
           remoteData: remoteData,
           localData: localData,
           localLastModified: localLastModified,
           remoteLastModified: effectiveRemoteTs,
         );
-
         _logger.warning(
           'CONCURRENT CONFLICT (last-write-wins): entity=$entityName, '
           'uuid=$localUuid, localVectorClock=$localVectorClock, '
@@ -305,7 +335,9 @@ class SyncPullService {
           supersedeOutbox: remoteWins,
         );
 
-        return RemoteCheckResult(shouldApplyRemote: remoteWins);
+        return RemoteCheckResult(
+          shouldApplyRemote: remoteWins,
+        );
     }
   }
 
