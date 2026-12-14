@@ -27,6 +27,8 @@ class PriceAdjustmentService {
     final effectiveHotelDay = HotelTimeEngine.getHotelDayKey(
       dateTime: effectiveDate,
     );
+    final oldPriceInt = oldPrice.round();
+    final newPriceInt = newPrice.round();
 
     final room = await (db.select(
       db.rooms,
@@ -48,10 +50,8 @@ class PriceAdjustmentService {
       targetType: const Value('room'),
       targetUuid: Value(room.localUuid),
       adjustmentType: const Value('price_change'),
-      previousValue: Value(
-        oldPrice,
-      ), // ✅ Wave 6b: double (no .round() truncation)
-      newValue: Value(newPrice), // ✅ Wave 6b: double (no .round() truncation)
+      previousValue: Value(oldPriceInt.toDouble()),
+      newValue: Value(newPriceInt.toDouble()),
       reason: Value(reason),
       effectiveDate: Value(effectiveDate.toIso8601String()),
       appliedBy: Value(appliedBy),
@@ -72,8 +72,8 @@ class PriceAdjustmentService {
         'targetType': 'room',
         'targetUuid': room.localUuid,
         'adjustmentType': 'price_change',
-        'previousValue': oldPrice, // ✅ Wave 6b: double (no .round() truncation)
-        'newValue': newPrice, // ✅ Wave 6b: double (no .round() truncation)
+        'previousValue': oldPriceInt,
+        'newValue': newPriceInt,
         'reason': reason,
         'effectiveDate': effectiveDate.toIso8601String(),
         'appliedBy': appliedBy,
@@ -96,7 +96,7 @@ class PriceAdjustmentService {
       db.rooms,
     )..where((r) => r.roomNumber.equals(roomNumber))).write(
       RoomsCompanion(
-        price: Value(newPrice),
+        price: Value(newPriceInt.toDouble()),
         updatedAt: Value(Time.nowEpoch()),
         lastModified: Value(Time.nowEpoch()),
         version: Value(room.version + 1),
@@ -109,7 +109,7 @@ class PriceAdjustmentService {
       op: 'update',
       localUuid: room.localUuid,
       serverId: room.serverId,
-      payload: {'room_number': roomNumber, 'price': newPrice},
+      payload: {'room_number': roomNumber, 'price': newPriceInt},
       clientTs: Time.nowEpoch(),
     );
 
@@ -130,9 +130,9 @@ class PriceAdjustmentService {
                 ))
               .get();
 
-      final oldTotal = nightsBefore.fold<double>(
+      final oldTotal = nightsBefore.fold<int>(
         0,
-        (sum, n) => sum + n.nightlyRate,
+        (sum, n) => sum + n.nightlyRate.round(),
       );
 
       // ─── إعادة حساب عبر EnhancedBookingCalculationService ───
@@ -154,13 +154,13 @@ class PriceAdjustmentService {
                 ..where((n) => n.deletedAt.isNull()))
               .get();
 
-      final newTotal = nightsAfter.fold<double>(
+      final newTotal = nightsAfter.fold<int>(
         0,
-        (sum, n) => sum + n.nightlyRate,
+        (sum, n) => sum + n.nightlyRate.round(),
       );
       final nightsAffected = nightsBefore.length;
 
-      if (nightsAffected > 0 && (oldTotal - newTotal).abs() > 0.01) {
+      if (nightsAffected > 0 && oldTotal != newTotal) {
         bookingsAffected++;
         nightsUpdated += nightsAffected;
         auditEntries.add(
@@ -272,45 +272,79 @@ class PriceAdjustmentService {
     final effectiveHotelDay = HotelTimeEngine.getHotelDayKey(
       dateTime: effectiveDate,
     );
-
+    final newPriceInt = newPrice.round();
     final activeBookings = await _getActiveBookingsForRoom(roomNumber);
 
     int totalNightsAffected = 0;
-    double totalOldAmount = 0;
-    double totalNewAmount = 0;
+    int totalOldAmount = 0;
+    int totalNewAmount = 0;
     final bookingPreviews = <Map<String, dynamic>>[];
 
     for (final booking in activeBookings) {
-      final nights =
-          await (db.select(db.bookingNights)
-                ..where((n) => n.bookingLocalId.equals(booking.id))
-                ..where((n) => n.deletedAt.isNull())
-                ..where(
-                  (n) => n.hotelDayKey.isBiggerOrEqualValue(effectiveHotelDay),
-                ))
-              .get();
+      final nights = await (db.select(db.bookingNights)
+            ..where((n) => n.bookingLocalId.equals(booking.id))
+            ..where((n) => n.deletedAt.isNull())
+            ..where((n) => n.hotelDayKey.isBiggerOrEqualValue(effectiveHotelDay)))
+          .get();
+      if (nights.isEmpty) continue;
 
-      if (nights.isEmpty) {
-        continue;
+      final adjustments = await (db.select(db.bookingPriceAdjustments)
+            ..where((a) => a.bookingLocalUuid.equals(booking.localUuid))
+            ..where((a) => a.isActive.equals(true))
+            ..where((a) => a.deletedAt.isNull()))
+          .get();
+
+      int bookingOldTotal = 0;
+      int bookingNewTotal = 0;
+      for (final night in nights) {
+        final nightDate = DateTime.tryParse(night.hotelDayKey);
+        if (nightDate == null) continue;
+        bookingOldTotal += night.nightlyRate.round();
+
+        var adjustedRate = newPriceInt;
+        if (booking.discount > 0 && booking.discountType != 'total') {
+          adjustedRate -= booking.discount.round();
+        }
+
+        for (final adjustment in adjustments) {
+          final start = DateTime.tryParse(adjustment.effectiveHotelDay);
+          if (start == null || nightDate.isBefore(start)) continue;
+          final end = adjustment.endHotelDay == null
+              ? null
+              : DateTime.tryParse(adjustment.endHotelDay!);
+          if (end != null && nightDate.isAfter(end)) continue;
+
+          var amount = adjustment.amount.round();
+          if (adjustment.adjustmentMode == 'total') {
+            final rangeNights = nights.where((candidate) {
+              final date = DateTime.tryParse(candidate.hotelDayKey);
+              return date != null &&
+                  !date.isBefore(start) &&
+                  (end == null || !date.isAfter(end));
+            }).toList();
+            if (rangeNights.isNotEmpty) {
+              final index = rangeNights.indexWhere(
+                (candidate) => candidate.hotelDayKey == night.hotelDayKey,
+              );
+              final base = amount ~/ rangeNights.length;
+              amount =
+                  base + (index >= 0 && index < amount % rangeNights.length ? 1 : 0);
+            }
+          }
+          adjustedRate += adjustment.adjustmentType == 0 ? -amount : amount;
+        }
+        bookingNewTotal += adjustedRate.clamp(0, 1 << 31).toInt();
       }
 
-      double bookingOldTotal = 0;
-      double bookingNewTotal = 0;
-
-      for (final night in nights) {
-        bookingOldTotal += night.nightlyRate;
-
-        double adjustedRate = newPrice;
-        if (booking.discount > 0 && booking.discountType != 'total') {
-          adjustedRate = (newPrice - booking.discount).clamp(0.0, newPrice);
-        }
-        bookingNewTotal += adjustedRate;
+      if (booking.discountType == 'total') {
+        bookingNewTotal = (bookingNewTotal - booking.discount.round())
+            .clamp(0, 1 << 31)
+            .toInt();
       }
 
       totalNightsAffected += nights.length;
       totalOldAmount += bookingOldTotal;
       totalNewAmount += bookingNewTotal;
-
       bookingPreviews.add({
         'guestName': booking.guestName,
         'bookingUuid': booking.localUuid,
@@ -333,6 +367,7 @@ class PriceAdjustmentService {
       'bookings': bookingPreviews,
     };
   }
+
 }
 
 class PriceAdjustmentResult {

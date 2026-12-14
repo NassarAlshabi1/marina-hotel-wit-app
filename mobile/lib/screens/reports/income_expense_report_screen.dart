@@ -65,6 +65,7 @@ class _IncomeExpenseReportScreenState
   int _activeEmployeesCount = 0;
   int _terminatedEmployeesCount = 0;
   double _totalSalaryObligation = 0;
+  int _reportGeneration = 0;
 
   @override
   void initState() {
@@ -77,6 +78,7 @@ class _IncomeExpenseReportScreenState
   }
 
   Future<void> _fetchReport() async {
+    final generation = ++_reportGeneration;
     setState(() => _loading = true);
     try {
       final db = ref.read(databaseProvider);
@@ -223,7 +225,7 @@ class _IncomeExpenseReportScreenState
         ),
       );
 
-      if (mounted) {
+      if (mounted && generation == _reportGeneration) {
         setState(() {
           _incomeEntries = result.incomeEntries;
           _expenseEntries = result.expenseEntries;
@@ -242,7 +244,7 @@ class _IncomeExpenseReportScreenState
       }
     } catch (e) {
       dlog(() => '⚠️ فشل بناء تقرير الدخل والمصروفات: $e');
-      if (mounted) {
+      if (mounted && generation == _reportGeneration) {
         setState(() => _loading = false);
         // ✅ إصلاح: الفشل الصامت كان يعرض «لا توجد بيانات» وكأن الفترة
         // فارغة فعلاً — الآن يظهر سبب واضح للمستخدم. الالتقاط هنا بعد
@@ -413,32 +415,37 @@ class _IncomeExpenseReportScreenState
   /// غلاف موحد لأعمال التصدير الطويلة: حوار انتظار غير قابل للإغلاق
   /// + معالجة أي خطأ برسالة واضحة بدل انهيار صامت للتطبيق.
   Future<void> _runLongExport(Future<void> Function() job) async {
-    final navigator = Navigator.of(context);
+    BuildContext? dialogContext;
     final messenger = ScaffoldMessenger.of(context);
     unawaited(
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => const Dialog(
-          backgroundColor: Colors.transparent,
-          child: Center(
-            child: Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 16),
-                    Text('جاري تجهيز ملف PDF...'),
-                  ],
+        builder: (ctx) {
+          dialogContext = ctx;
+          return const Dialog(
+            backgroundColor: Colors.transparent,
+            child: Center(
+              child: Card(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 16),
+                      Text('جاري تجهيز ملف PDF...'),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
+    // ضمان تركيب Route الحوار قبل بدء مهمة قد تنتهي فوراً.
+    await Future<void>.delayed(Duration.zero);
     try {
       await job();
     } catch (e) {
@@ -451,8 +458,8 @@ class _IncomeExpenseReportScreenState
         );
       }
     } finally {
-      if (navigator.canPop()) {
-        navigator.pop();
+      if (dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
       }
     }
   }
