@@ -37,6 +37,7 @@ object PushWireContract {
                 if (entity == "bookings") com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload) else payload
             }
             .toMutableMap()
+        normalizeEntityFieldAliases(entity, data)
         val operation = mapOperation(row.op)
         val localUuid = data["local_uuid"]?.toString()?.takeIf { it.isNotBlank() } ?: row.localUuid
         data["local_uuid"] = localUuid
@@ -78,6 +79,23 @@ object PushWireContract {
     fun canonicalEntity(entity: String): String = when (entity.trim()) {
         "blacklist_entries" -> "blacklist"
         else -> entity.trim()
+    }
+
+    /** Map Android legacy column names to the canonical D1 columns before push. */
+    private fun normalizeEntityFieldAliases(entity: String, data: MutableMap<String, Any>) {
+        val aliases = when (entity) {
+            // Android persists current_quantity locally; D1 calls the same field quantity.
+            "inventory_items" -> listOf("current_quantity" to "quantity")
+            // Android persists transaction_type locally; D1 calls it movement_type.
+            "inventory_transactions" -> listOf("transaction_type" to "movement_type")
+            else -> emptyList()
+        }
+        aliases.forEach { (legacyName, canonicalName) ->
+            if (!data.containsKey(canonicalName)) {
+                data[legacyName]?.let { data[canonicalName] = it }
+            }
+            data.remove(legacyName)
+        }
     }
 
     /** "insert" → "create"؛ الخادم يقبل create|update|delete حصراً. */

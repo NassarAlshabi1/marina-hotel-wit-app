@@ -146,6 +146,53 @@ class PushWireContractTest {
     }
 
     @Test
+    fun `inventory item current quantity maps to canonical D1 quantity`() {
+        val op = PushWireContract.buildOperation(
+            outboxRow(
+                entity = "inventory_items",
+                payload = mapOf("local_uuid" to "item-1", "name" to "ماء", "current_quantity" to 12.5)
+            ),
+            deviceId = "cf_dev_1"
+        )
+
+        assertEquals(12.5, op.data["quantity"])
+        assertFalse(op.data.containsKey("current_quantity"))
+    }
+
+    @Test
+    fun `inventory transaction type maps to canonical D1 movement type`() {
+        val op = PushWireContract.buildOperation(
+            outboxRow(
+                entity = "inventory_transactions",
+                payload = mapOf(
+                    "local_uuid" to "tx-1",
+                    "transaction_type" to "in",
+                    "quantity" to 3.0,
+                    "balance_after" to 13.0
+                )
+            ),
+            deviceId = "cf_dev_1"
+        )
+
+        assertEquals("in", op.data["movement_type"])
+        assertFalse(op.data.containsKey("transaction_type"))
+    }
+
+    @Test
+    fun `canonical inventory field wins when both local and D1 aliases are present`() {
+        val op = PushWireContract.buildOperation(
+            outboxRow(
+                entity = "inventory_items",
+                payload = mapOf("current_quantity" to 2.0, "quantity" to 7.0)
+            ),
+            deviceId = "cf_dev_1"
+        )
+
+        assertEquals(7.0, op.data["quantity"])
+        assertFalse(op.data.containsKey("current_quantity"))
+    }
+
+    @Test
     fun `explicit blank expense employee UUID becomes a clear-link marker`() {
         val op = PushWireContract.buildOperation(
             outboxRow(

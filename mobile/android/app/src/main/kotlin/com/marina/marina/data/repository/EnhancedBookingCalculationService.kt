@@ -245,8 +245,7 @@ class EnhancedBookingCalculationService @Inject constructor(
      * `IdGen.bookingNightUuid`، وليلة خارج الحساب الجديد تُحذف حذفاً ناعماً
      * مع tombstone `delete` في الـoutbox عند `enqueueOutbox=true` (نظير
      * outbox `_replaceBookingNights` في Dart)، والصف غير المتغير يُتخطى
-     * بلا كتابة. ملاحظة عقد Dart: صفوف الليالي المحدّثة نفسها لا تُسجَّل
-     * في الـoutbox هنا — الرفع يمر عبر عمليات المستودعات/دمج bookings.
+     * بلا كتابة أو عملية outbox.
      */
     suspend fun rebuildActiveNights(
         booking: Booking,
@@ -323,6 +322,14 @@ class EnhancedBookingCalculationService @Inject constructor(
                 origin = if (current == null) "derived" else base.origin
             )
             nightsDao.insert(updated)
+            if (enqueueOutbox) {
+                outboxRepository.enqueueObject(
+                    "booking_nights",
+                    if (current == null) "insert" else "update",
+                    updated.localUuid,
+                    updated.toDomain()
+                )
+            }
         }
     }
 

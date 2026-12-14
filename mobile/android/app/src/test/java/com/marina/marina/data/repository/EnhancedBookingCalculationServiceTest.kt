@@ -19,6 +19,8 @@ import com.marina.marina.data.local.entity.RoomEntity
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.model.BookingCalculationResult
 import com.marina.marina.domain.model.FinancialSummary
+import com.marina.marina.domain.model.NightlyBreakdown
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -377,5 +379,52 @@ class EnhancedBookingCalculationServiceTest {
         val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59", status = "مكتمل")
         val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
         assertFalse(service.refreshCompletedStay(booking))
+    }
+
+    @Test
+    fun rebuildActiveNightsQueuesInsertAndUpdateWhenEnabled() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val initial = NightlyBreakdown(
+            hotelDayKey = "2026-01-01",
+            nightStart = "2026-01-01T14:01:00",
+            nightEnd = "2026-01-02T14:00:59",
+            baseRate = 100.0,
+            adjustmentAmount = 0.0,
+            finalRate = 100.0,
+            appliedAdjustments = emptyList()
+        )
+
+        service.rebuildActiveNights(booking, listOf(initial), enqueueOutbox = true)
+        service.rebuildActiveNights(booking, listOf(initial.copy(finalRate = 110.0)), enqueueOutbox = true)
+
+        val rows = db.outboxDao().getPendingPrimary().first()
+        assertEquals(2, rows.size)
+        assertEquals(listOf("insert", "update"), rows.map { it.op })
+        assertTrue(rows.all { it.entity == "booking_nights" })
+        assertEquals(rows[0].localUuid, rows[1].localUuid)
+        assertEquals(110.0, db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!.finalRate, 0.001)
+    }
+
+    @Test
+    fun rebuildActiveNightsDoesNotQueueWhenDisabled() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val night = NightlyBreakdown(
+            hotelDayKey = "2026-01-01",
+            nightStart = "2026-01-01T14:01:00",
+            nightEnd = "2026-01-02T14:00:59",
+            baseRate = 100.0,
+            adjustmentAmount = 0.0,
+            finalRate = 100.0,
+            appliedAdjustments = emptyList()
+        )
+
+        service.rebuildActiveNights(booking, listOf(night), enqueueOutbox = false)
+
+        assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
+        assertEquals(100.0, db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!.finalRate, 0.001)
     }
 }
