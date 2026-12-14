@@ -888,8 +888,8 @@ class PayloadMapper {
       'bookingLocalUuid': adj.bookingLocalUuid,
       'adjustmentType': adj.adjustmentType,
       'adjustmentMode': adj.adjustmentMode,
-      // النظام المالي يستخدم مبالغ صحيحة فقط؛ تُرسل القيمة مقربة إلى أقرب وحدة.
-      'amount': adj.amount.round(),
+      // عقد المزامنة يعرّف amount كـ double؛ القيمة المالية نفسها صحيحة بلا كسور.
+      'amount': adj.amount.round().toDouble(),
       'effectiveHotelDay': adj.effectiveHotelDay,
       // ✅ إصلاح 2026-07-26: hotelDayKey مطلوب على Appwrite Cloud (required attribute,
       // created 2026-07-03). محلياً BookingPriceAdjustments لا يملك عمود hotelDayKey
