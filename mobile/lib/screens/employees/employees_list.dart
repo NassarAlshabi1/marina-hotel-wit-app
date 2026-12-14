@@ -377,6 +377,9 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
     String terminationType = 'مفصول';
     DateTime? terminationDate = DateTime.now();
     final reasonController = TextEditingController();
+    // ✅ يعيش خارج builder الـ StatefulBuilder حتى لا يُعاد تصفيره إلى
+    // false عند كل إعادة بناء ناتجة عن setButtonState نفسه.
+    var isSubmitting = false;
 
     showDialog<void>(
       context: context,
@@ -578,49 +581,62 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
               onPressed: () => Navigator.pop(ctx),
               child: const Text('إلغاء'),
             ),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () async {
-                final dateStr = terminationDate != null
-                    ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
-                    : DateTime.now().toString().split(' ')[0];
+            // ✅ إصلاح: إضافة حارس ضغط متكرر — الزر كان بلا أي علم "جارٍ
+            // التنفيذ"، فضغطتان سريعتان قد تستدعيان repo.terminate مرتين.
+            StatefulBuilder(
+              builder: (context, setButtonState) {
+                return FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                  onPressed: isSubmitting
+                      ? null
+                      : () async {
+                          setButtonState(() => isSubmitting = true);
+                          final dateStr = terminationDate != null
+                              ? '${terminationDate!.year}-${terminationDate!.month.toString().padLeft(2, '0')}-${terminationDate!.day.toString().padLeft(2, '0')}'
+                              : DateTime.now().toString().split(' ')[0];
 
-                try {
-                  final repo = ref.read(employeesRepoProvider);
-                  await repo.terminate(
-                    id: employee.id,
-                    terminationType: terminationType,
-                    terminationDate: dateStr,
-                    terminationReason: reasonController.text.trim(),
-                  );
+                          try {
+                            final repo = ref.read(employeesRepoProvider);
+                            await repo.terminate(
+                              id: employee.id,
+                              terminationType: terminationType,
+                              terminationDate: dateStr,
+                              terminationReason: reasonController.text.trim(),
+                            );
 
-                  if (ctx.mounted) {
-                    Navigator.pop(ctx);
-                  }
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'تم إنهاء خدمة ${employee.name} ($terminationType)',
-                        ),
-                        backgroundColor: Colors.orange,
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('فشل إنهاء الخدمة: $e'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
-                  }
-                }
+                            if (ctx.mounted) {
+                              Navigator.pop(ctx);
+                            }
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'تم إنهاء خدمة ${employee.name} ($terminationType)',
+                                  ),
+                                  backgroundColor: Colors.orange,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text('فشل إنهاء الخدمة: $e'),
+                                  backgroundColor: Colors.red,
+                                ),
+                              );
+                            }
+                          } finally {
+                            if (ctx.mounted) {
+                              setButtonState(() => isSubmitting = false);
+                            }
+                          }
+                        },
+                  icon: const Icon(Icons.person_off, size: 18),
+                  label: const Text('إنهاء الخدمة'),
+                );
               },
-              icon: const Icon(Icons.person_off, size: 18),
-              label: const Text('إنهاء الخدمة'),
             ),
           ],
         ),

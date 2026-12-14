@@ -32,6 +32,7 @@ class ChatMessage {
     this.isUser = false,
     this.pendingCommand,
     this.isExecuted = false,
+    this.isExecuting = false,
     this.executionResult,
     DateTime? timestamp,
   }) : timestamp = timestamp ?? DateTime.now();
@@ -41,20 +42,30 @@ class ChatMessage {
   final bool isUser;
   final AiCommand? pendingCommand;
   final bool isExecuted;
+  // ✅ true أثناء تنفيذ الأمر فعلياً — يعطّل زري "تأكيد"/"إلغاء" لمنع
+  // الضغط المتكرر من تنفيذ أمر مالي/تشغيلي أكثر من مرة.
+  final bool isExecuting;
   final String? executionResult;
   final DateTime timestamp;
 
+  /// ✅ إصلاح: السماح بتصفير pendingCommand صراحة (clearPendingCommand)،
+  /// بدلاً من إعادته دائماً كما هو — كان هذا يجعل زري "تأكيد التنفيذ"/
+  /// "إلغاء" يبقيان ظاهرين وفعّالين حتى بعد الضغط على "إلغاء"، فيمكن
+  /// تنفيذ أمر "مُلغى" لاحقاً بالخطأ.
   ChatMessage copyWith({
     String? text,
     bool? isExecuted,
+    bool? isExecuting,
     String? executionResult,
+    bool clearPendingCommand = false,
   }) {
     return ChatMessage(
       id: id,
       text: text ?? this.text,
       isUser: isUser,
-      pendingCommand: pendingCommand,
+      pendingCommand: clearPendingCommand ? null : pendingCommand,
       isExecuted: isExecuted ?? this.isExecuted,
+      isExecuting: isExecuting ?? this.isExecuting,
       executionResult: executionResult ?? this.executionResult,
       timestamp: timestamp,
     );
@@ -215,32 +226,43 @@ class _AiChatScreenState extends State<AiChatScreen>
 
   Future<void> _confirmCommand(ChatMessage message) async {
     if (message.pendingCommand == null) return;
+    // ✅ حارس ضد الضغط المزدوج: لو التنفيذ جارٍ بالفعل لنفس الرسالة
+    // لا ننفّذ الأمر مرة ثانية (يمنع تنفيذ أمر مالي مرتين).
+    if (message.isExecuting) return;
+
+    final pendingCommand = message.pendingCommand!;
+    final messageId = message.id;
 
     setState(() {
-      final idx = _messages.indexOf(message);
+      // ✅ إصلاح: البحث بالـ id وليس بمطابقة الكائن (identity) — بعد أول
+      // استبدال للعنصر في _messages لم يعد `message` الأصلي موجوداً فيها،
+      // فكان `indexOf(message)` يُعيد -1 ويُسقط تحديث نتيجة التنفيذ النهائي
+      // بصمت (الأزرار تبقى عالقة في حالة "⏳ جاري التنفيذ..." للأبد).
+      final idx = _messages.indexWhere((m) => m.id == messageId);
       if (idx >= 0) {
-        _messages[idx] = message.copyWith(
+        _messages[idx] = _messages[idx].copyWith(
           text: '${message.text}\n⏳ جاري التنفيذ...',
+          isExecuting: true,
         );
       }
     });
 
     final result = await GeminiService.instance.executeCommand(
-      message.pendingCommand!,
+      pendingCommand,
     );
 
     // تسجيل في سجل التدقيق
     GeminiService.instance.logToAudit(
       userMessage: _lastUserMessage ?? '',
       aiResponse: message.text,
-      command: message.pendingCommand,
+      command: pendingCommand,
       executionResult: result,
       wasConfirmed: true,
     );
 
     if (mounted) {
       setState(() {
-        final idx = _messages.indexOf(message);
+        final idx = _messages.indexWhere((m) => m.id == messageId);
         if (idx >= 0) {
           _messages[idx] = ChatMessage(
             id: message.id,
@@ -255,6 +277,10 @@ class _AiChatScreenState extends State<AiChatScreen>
   }
 
   Future<void> _cancelCommand(ChatMessage message) async {
+    // ✅ حارس: لا تلغِ أمراً قيد التنفيذ فعلياً (الزر يُفترض أن يكون
+    // معطّلاً أثناء isExecuting، لكن نحمي من أي استدعاء متأخر مكرر).
+    if (message.isExecuting) return;
+
     GeminiService.instance.logToAudit(
       userMessage: _lastUserMessage ?? '',
       aiResponse: message.text,
@@ -265,10 +291,14 @@ class _AiChatScreenState extends State<AiChatScreen>
 
     if (mounted) {
       setState(() {
-        final idx = _messages.indexOf(message);
+        final idx = _messages.indexWhere((m) => m.id == message.id);
         if (idx >= 0) {
+          // ✅ إصلاح: تصفير pendingCommand فعلياً عند الإلغاء — كان يبقى
+          // كما هو فيظل زرا "تأكيد التنفيذ"/"إلغاء" ظاهرين وفعّالين بعد
+          // الإلغاء، فيمكن تنفيذ الأمر "المُلغى" لاحقاً بالخطأ.
           _messages[idx] = message.copyWith(
             text: '${message.text}\n❌ تم الإلغاء',
+            clearPendingCommand: true,
           );
         }
       });
@@ -740,7 +770,11 @@ class _AiChatScreenState extends State<AiChatScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   ElevatedButton.icon(
-                    onPressed: () => _confirmCommand(message),
+                    // ✅ تعطيل الزرّين أثناء التنفيذ الفعلي لمنع الضغط
+                    // المتكرر من تنفيذ الأمر أكثر من مرة.
+                    onPressed: message.isExecuting
+                        ? null
+                        : () => _confirmCommand(message),
                     icon: const Icon(Icons.check, size: 16),
                     label: const Text(
                       'تأكيد التنفيذ',
@@ -760,7 +794,9 @@ class _AiChatScreenState extends State<AiChatScreen>
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
-                    onPressed: () => _cancelCommand(message),
+                    onPressed: message.isExecuting
+                        ? null
+                        : () => _cancelCommand(message),
                     icon: const Icon(Icons.close, size: 16),
                     label: const Text('إلغاء', style: TextStyle(fontSize: 12)),
                     style: OutlinedButton.styleFrom(

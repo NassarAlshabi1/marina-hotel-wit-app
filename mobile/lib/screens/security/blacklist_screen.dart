@@ -542,6 +542,8 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
       text: isEdit ? (entry.notes ?? '') : '',
     );
     final formKey = GlobalKey<FormState>();
+    // ✅ يعيش خارج builder الزر حتى لا يُعاد تصفيره عند كل إعادة بناء.
+    var isSubmitting = false;
 
     showDialog<void>(
       context: context,
@@ -623,61 +625,78 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
             onPressed: () => Navigator.pop(ctx),
             child: const Text('إلغاء'),
           ),
-          FilledButton.icon(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) {
-                return;
-              }
-              final navigator = Navigator.of(ctx);
-              try {
-                if (isEdit) {
-                  await repo.updateEntry(
-                    id: entry.id,
-                    name: nameCtrl.text,
-                    nationality: nationalityCtrl.text,
-                    nationalId: nationalIdCtrl.text,
-                    phone: phoneCtrl.text,
-                    reason: reasonCtrl.text,
-                    notes: notesCtrl.text,
-                  );
-                } else {
-                  await repo.addEntry(
-                    name: nameCtrl.text,
-                    nationality: nationalityCtrl.text,
-                    nationalId: nationalIdCtrl.text,
-                    phone: phoneCtrl.text,
-                    reason: reasonCtrl.text,
-                    notes: notesCtrl.text,
-                  );
-                }
-                navigator.pop();
-                if (!mounted) {
-                  return;
-                }
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isEdit
-                          ? 'تم تعديل: ${nameCtrl.text}'
-                          : 'تمت الإضافة: ${nameCtrl.text}',
-                    ),
-                    backgroundColor: isEdit ? Colors.blue : Colors.green,
-                  ),
-                );
-              } catch (e) {
-                if (!mounted) {
-                  return;
-                }
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('خطأ: $e'),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
+          // ✅ إصلاح: إضافة حارس ضغط متكرر — الزر كان بلا أي علم "جارٍ
+          // الحفظ"، فضغطتان سريعتان قد تُنشئان سجلّين مكررين لنفس الشخص.
+          StatefulBuilder(
+            builder: (context, setButtonState) {
+              return FilledButton.icon(
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) {
+                          return;
+                        }
+                        setButtonState(() => isSubmitting = true);
+                        final navigator = Navigator.of(ctx);
+                        try {
+                          if (isEdit) {
+                            await repo.updateEntry(
+                              id: entry.id,
+                              name: nameCtrl.text,
+                              nationality: nationalityCtrl.text,
+                              nationalId: nationalIdCtrl.text,
+                              phone: phoneCtrl.text,
+                              reason: reasonCtrl.text,
+                              notes: notesCtrl.text,
+                            );
+                          } else {
+                            await repo.addEntry(
+                              name: nameCtrl.text,
+                              nationality: nationalityCtrl.text,
+                              nationalId: nationalIdCtrl.text,
+                              phone: phoneCtrl.text,
+                              reason: reasonCtrl.text,
+                              notes: notesCtrl.text,
+                            );
+                          }
+                          navigator.pop();
+                          if (!mounted) {
+                            return;
+                          }
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isEdit
+                                    ? 'تم تعديل: ${nameCtrl.text}'
+                                    : 'تمت الإضافة: ${nameCtrl.text}',
+                              ),
+                              backgroundColor: isEdit
+                                  ? Colors.blue
+                                  : Colors.green,
+                            ),
+                          );
+                        } catch (e) {
+                          if (!mounted) {
+                            return;
+                          }
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('خطأ: $e'),
+                              backgroundColor: Colors.red,
+                            ),
+                          );
+                        } finally {
+                          // الحوار يُغلق عند النجاح، فـ StatefulBuilder قد
+                          // يكون غير مثبّت حينها — نتحقق قبل استدعاء setState.
+                          if (ctx.mounted) {
+                            setButtonState(() => isSubmitting = false);
+                          }
+                        }
+                      },
+                icon: Icon(isEdit ? Icons.save : Icons.person_add),
+                label: Text(isEdit ? 'حفظ التعديلات' : 'إضافة'),
+              );
             },
-            icon: Icon(isEdit ? Icons.save : Icons.person_add),
-            label: Text(isEdit ? 'حفظ التعديلات' : 'إضافة'),
           ),
         ],
       ),

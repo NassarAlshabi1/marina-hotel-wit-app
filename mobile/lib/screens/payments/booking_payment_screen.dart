@@ -1565,8 +1565,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
-            onPressed: () =>
-                _processDailyPayment(amount, notesController.text, nights),
+            // ✅ حارس ضد الضغط المتكرر: هذا الحوار لم يكن يملك أي علم
+            // "جارٍ الحفظ" إطلاقاً، فالضغط المزدوج كان ينشئ دفعتين لنفس
+            // الليالي الإضافية. _isSavingPayment مشترك مع بقية حوارات
+            // هذه الشاشة (مُهيَّأ إلى false دائماً هنا لأن هذا الحوار لا
+            // يفتح إلا من مسار منفصل عن _processPayment).
+            onPressed: _isSavingPayment
+                ? null
+                : () =>
+                    _processDailyPayment(amount, notesController.text, nights),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
             child: const Text('تسجيل الدفعة'),
           ),
@@ -1584,27 +1591,35 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     String notes,
     int nights,
   ) async {
-    final paymentsRepo = ref.read(paymentsRepoProvider);
+    // ✅ حارس ضد الضغط المتكرر — انظر التعليق عند الزر أعلاه.
+    if (_isSavingPayment) return;
+    _isSavingPayment = true;
 
-    await paymentsRepo.create(
-      bookingLocalId: widget.booking.id,
-      serverBookingId: widget.booking.serverBookingId,
-      roomNumber: widget.booking.roomNumber,
-      amount: amount,
-      paymentDate: Time.nowPaymentIso(),
-      notes: notes.isEmpty
-          ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية'
-          : notes,
-      paymentMethod: 'نقدي', // افتراضي، يمكن تحسينه لاحقاً
-      revenueType: 'room', // رسوم غرفة للليالي الإضافية
-    );
+    try {
+      final paymentsRepo = ref.read(paymentsRepoProvider);
 
-    // ✅ رفع فوري للدفعة اليومية (إلغاء يوم إضافي / دفع ليلة إضافية).
-    // قبل الإصلاح: لم يكن هناك push بعد هذه الدالة، فكانت التغييرات
-    // تنتظر debounce الافتراضي (15s) أو مغادرة الشاشة.
-    unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      await paymentsRepo.create(
+        bookingLocalId: widget.booking.id,
+        serverBookingId: widget.booking.serverBookingId,
+        roomNumber: widget.booking.roomNumber,
+        amount: amount,
+        paymentDate: Time.nowPaymentIso(),
+        notes: notes.isEmpty
+            ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية'
+            : notes,
+        paymentMethod: 'نقدي', // افتراضي، يمكن تحسينه لاحقاً
+        revenueType: 'room', // رسوم غرفة للليالي الإضافية
+      );
 
-    Navigator.pop(context);
+      // ✅ رفع فوري للدفعة اليومية (إلغاء يوم إضافي / دفع ليلة إضافية).
+      // قبل الإصلاح: لم يكن هناك push بعد هذه الدالة، فكانت التغييرات
+      // تنتظر debounce الافتراضي (15s) أو مغادرة الشاشة.
+      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+
+      if (!mounted) {
+        return;
+      }
+      Navigator.pop(context);
 
     // حساب المتبقي الجديد
     final roomsRepo = ref.read(roomsRepoProvider);
@@ -1665,6 +1680,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         duration: const Duration(seconds: 3),
       ),
     );
+    } finally {
+      if (mounted) {
+        _isSavingPayment = false;
+      } else {
+        _isSavingPayment = false;
+      }
+    }
   }
 
   /// رسالة واتساب للدفع اليومي/الليالي الإضافية

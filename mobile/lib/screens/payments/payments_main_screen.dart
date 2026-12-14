@@ -65,11 +65,18 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     return wrapWithSyncOnExit(
       child: AppScaffold(
         title: 'إدارة المدفوعات',
-        fab: FloatingActionButton.extended(
-          onPressed: _isSavingPayment.value ? null : _showNewPaymentDialog,
-          icon: const Icon(Icons.add_card),
-          label: const Text('دفعة جديدة'),
-          backgroundColor: Colors.green,
+        // ✅ إصلاح: `.value` كان يُقرأ مرة واحدة فقط أثناء build() ولا
+        // ينعكس بصرياً لاحقاً (لا يوجد ما يُعيد بناء هذا الـ FAB عند تغيّر
+        // _isSavingPayment). لفّه بـ ValueListenableBuilder ليُعطَّل فعلياً
+        // أثناء حفظ دفعة أخرى بالخلفية.
+        fab: ValueListenableBuilder<bool>(
+          valueListenable: _isSavingPayment,
+          builder: (context, isSaving, _) => FloatingActionButton.extended(
+            onPressed: isSaving ? null : _showNewPaymentDialog,
+            icon: const Icon(Icons.add_card),
+            label: const Text('دفعة جديدة'),
+            backgroundColor: Colors.green,
+          ),
         ),
         body: Column(
           children: [
@@ -802,22 +809,29 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                   onPressed: () => Navigator.pop(ctx),
                   child: const Text('إلغاء'),
                 ),
-                ElevatedButton(
-                  onPressed: _isSavingPayment.value
-                      ? null
-                      : () => _saveStandalonePayment(
-                          ctx,
-                          amountController.text,
-                          notesController.text,
-                          referenceController.text,
-                          selectedMethod,
-                        ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                  ),
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _isSavingPayment,
-                    builder: (context, isSaving, _) => isSaving
+                // ✅ إصلاح: onPressed كان يُحسب مرة واحدة فقط عند بناء
+                // الحوار (قيمة _isSavingPayment.value وقت البناء)، ولا
+                // يُعاد تقييمه عند تغيّرها لاحقاً لأن ValueListenableBuilder
+                // كان يلفّ محتوى الزر فقط وليس الزر نفسه — فالضغط السريع
+                // المتكرر كان يستدعي _saveStandalonePayment أكثر من مرة
+                // بالتوازي وينشئ دفعات مكررة فعلياً. الآن onPressed نفسه
+                // يُعاد بناؤه مع كل تغيّر في _isSavingPayment.
+                ValueListenableBuilder<bool>(
+                  valueListenable: _isSavingPayment,
+                  builder: (context, isSaving, _) => ElevatedButton(
+                    onPressed: isSaving
+                        ? null
+                        : () => _saveStandalonePayment(
+                            ctx,
+                            amountController.text,
+                            notesController.text,
+                            referenceController.text,
+                            selectedMethod,
+                          ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
+                    ),
+                    child: isSaving
                         ? const SizedBox(
                             width: 20,
                             height: 20,
@@ -848,6 +862,9 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     String reference,
     PaymentMethod method,
   ) async {
+    // ✅ حارس إضافي ضد الضغط المتكرر (دفاع في العمق مع إصلاح الزر نفسه).
+    if (_isSavingPayment.value) return;
+
     final parsedAmount = CurrencyFormatter.parseAmount(amountText);
     if (parsedAmount == null || parsedAmount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
