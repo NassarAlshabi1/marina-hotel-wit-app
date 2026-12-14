@@ -314,7 +314,15 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
                   subtitle: const Text('تغيير السعر والنوع والحالة'),
                   onTap: () {
                     Navigator.pop(ctx);
-                    _editRoom(context, ref, existing: room);
+                    // ✅ إصلاح: فتح حوار التعديل بعد إطار كامل من إغلاق
+                    // القائمة السفلية — فتحه فوراً في نفس الدورة المتزامنة
+                    // قد يجعل أزرار الحوار الجديد (حفظ/إلغاء) غير مستجيبة
+                    // على بعض الأجهزة لأن انتقال إغلاق القائمة لم يكتمل بعد.
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (context.mounted) {
+                        _editRoom(context, ref, existing: room);
+                      }
+                    });
                   },
                 ),
                 ListTile(
