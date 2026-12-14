@@ -628,7 +628,9 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                               );
                             }
                           } finally {
-                            setButtonState(() => isSubmitting = false);
+                            if (ctx.mounted) {
+                              setButtonState(() => isSubmitting = false);
+                            }
                           }
                         },
                   icon: const Icon(Icons.person_off, size: 18),
