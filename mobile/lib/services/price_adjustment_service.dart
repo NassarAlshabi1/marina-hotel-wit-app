@@ -72,8 +72,9 @@ class PriceAdjustmentService {
         'targetType': 'room',
         'targetUuid': room.localUuid,
         'adjustmentType': 'price_change',
-        'previousValue': oldPriceInt,
-        'newValue': newPriceInt,
+        // نوعا الحقلين في عقد المزامنة double؛ القيمة نفسها صحيحة بلا كسور.
+        'previousValue': oldPriceInt.toDouble(),
+        'newValue': newPriceInt.toDouble(),
         'reason': reason,
         'effectiveDate': effectiveDate.toIso8601String(),
         'appliedBy': appliedBy,
@@ -109,7 +110,8 @@ class PriceAdjustmentService {
       op: 'update',
       localUuid: room.localUuid,
       serverId: room.serverId,
-      payload: {'room_number': roomNumber, 'price': newPriceInt},
+      // نوع price في عقد المزامنة double؛ لا نرسل قيمة كسرية.
+      payload: {'room_number': roomNumber, 'price': newPriceInt.toDouble()},
       clientTs: Time.nowEpoch(),
     );
 
