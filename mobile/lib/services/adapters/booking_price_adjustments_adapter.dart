@@ -36,6 +36,9 @@ class BookingPriceAdjustmentsAdapter
         _asString(json, 'bookingLocalUuid', src) ??
         _asString(json, 'booking_local_uuid', src) ??
         _asString(json, 'booking_uuid', src);
+    final canonicalBookingUuid = bookingUuid == null
+        ? null
+        : IdResolver.normalizeUuid(bookingUuid);
     final localId =
         _asInt(json, 'bookingLocalId', src) ??
         _asInt(json, 'booking_local_id', src);
@@ -60,7 +63,7 @@ class BookingPriceAdjustmentsAdapter
 
     return ResolveResult(
       bookingLocalId: resolvedId,
-      bookingUuidCache: bookingUuid,
+      bookingUuidCache: canonicalBookingUuid,
       createdAtEpoch: createdAt,
       lastModifiedEpoch: lastModified,
       shouldSkip: shouldSkip,
@@ -89,17 +92,16 @@ class BookingPriceAdjustmentsAdapter
             IdGen.uuid(),
       ),
       serverId: _vInt(json, 'serverId', src),
-      bookingLocalUuid: _vStr(
-        json,
-        'bookingLocalUuid',
-        src,
-        altKey: 'booking_local_uuid',
-        // ✅ إصلاح FK: لا نستخدم fallback فارغ لأن bookingLocalUuid هو FK NOT NULL
-        // إذا لم يكن bookingUuidCache موجوداً، نستخدم القيمة الأصلية من JSON
-        // وإذا لم تكن موجودة أيضاً، ستكون Value.absent() مما يسمح لـ Drift
-        // برفع خطأ FK الذي يُعالج بنمط التأجيل في SyncManager
-        fallback: refs.bookingUuidCache,
-      ),
+      // عند توفر UUID محلول/مطبّع، يتقدم على القيمة الخام (قد تكون بلا شرطات
+      // أو بحروف كبيرة) حتى يطابق bookings.localUuid وقيود FK.
+      bookingLocalUuid: refs.bookingUuidCache != null
+          ? d.Value(refs.bookingUuidCache!)
+          : _vStr(
+              json,
+              'bookingLocalUuid',
+              src,
+              altKey: 'booking_local_uuid',
+            ),
       // ✅ إصلاح حرج: لا نستخدم bookingLocalId الخام من الجهاز البعيد
       // معرّف الزيادة التلقائية يختلف بين الأجهزة — bookingLocalId=5 على جهاز A ≠ جهاز B
       // إذا فشل resolveBooking، نترك الحقل فارغاً و bookingUuidCache/bookingLocalUuid يُحفظ لإعادة الربط لاحقاً

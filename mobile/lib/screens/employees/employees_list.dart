@@ -1247,13 +1247,24 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
         ),
       ),
     );
+    if (ok != true) {
+      nameCtrl.dispose();
+      salaryCtrl.dispose();
+      positionCtrl.dispose();
+      phoneCtrl.dispose();
+      return;
+    }
+
+    final name = nameCtrl.text.trim();
+    final basicSalary = CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0;
+    final position = positionCtrl.text.trim().isEmpty
+        ? 'موظف'
+        : positionCtrl.text.trim();
+    final phone = phoneCtrl.text.trim();
     nameCtrl.dispose();
     salaryCtrl.dispose();
     positionCtrl.dispose();
     phoneCtrl.dispose();
-    if (ok != true) {
-      return;
-    }
 
     setState(() => _isLoading = true);
     final repo = ref.read(employeesRepoProvider);
@@ -1266,12 +1277,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
 
       if (existing == null) {
         await repo.create(
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );
@@ -1287,12 +1296,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
       } else {
         await repo.update(
           existing.id,
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );

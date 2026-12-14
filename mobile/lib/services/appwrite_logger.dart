@@ -376,6 +376,21 @@ class AppwriteLogger {
     _logs.clear();
   }
 
+  /// يمسح السجلات الموجودة في الذاكرة وملفات السجل المحلية.
+  Future<void> clearLogsAndFiles() async {
+    clearLogs();
+    final directory = await getApplicationDocumentsDirectory();
+    final logsDir = Directory('${directory.path}/appwrite_logs');
+    if (!await logsDir.exists()) return;
+    final namePattern = RegExp(r'^appwrite_\d{4}-\d{2}-\d{2}\.log$');
+    await for (final entity in logsDir.list()) {
+      if (entity is File && namePattern.hasMatch(entity.uri.pathSegments.last)) {
+        await entity.delete();
+      }
+    }
+    _logFile = null;
+  }
+
   /// تصدير السجلات
   Future<File?> exportLogs() async {
     try {

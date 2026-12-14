@@ -888,6 +888,7 @@ class PayloadMapper {
       'bookingLocalUuid': adj.bookingLocalUuid,
       'adjustmentType': adj.adjustmentType,
       'adjustmentMode': adj.adjustmentMode,
+      // النظام المالي يستخدم مبالغ صحيحة فقط؛ تُرسل القيمة مقربة إلى أقرب وحدة.
       'amount': adj.amount.round(),
       'effectiveHotelDay': adj.effectiveHotelDay,
       // ✅ إصلاح 2026-07-26: hotelDayKey مطلوب على Appwrite Cloud (required attribute,

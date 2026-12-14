@@ -709,7 +709,7 @@ class _UnifiedSyncSettingsScreenState
       },
     );
 
-    if (saved == null) return;
+    if (!mounted || saved == null) return;
     await _savePullScope(saved);
   }
 

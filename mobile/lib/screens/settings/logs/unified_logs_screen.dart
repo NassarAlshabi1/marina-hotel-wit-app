@@ -223,132 +223,35 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     );
   }
 
+  List<Map<String, String>> _liveAppwriteLogs() {
+    return AppwriteLogger().getLogs().map((log) => {
+      'level': log.level.name,
+      'source': log.tag,
+      'message': log.message,
+      'timestamp': log.timestamp.toIso8601String(),
+    }).toList(growable: false);
+  }
+
   Widget _buildAllLogsTab() {
-    return _buildLogsList([
-      _createLogEntry(
-        'info',
-        'Appwrite',
-        'Connection established successfully',
-        '2024-01-29T18:00:00',
-      ),
-      _createLogEntry(
-        'success',
-        'Sync',
-        'Sync completed: 42 items',
-        '2024-01-29T17:55:00',
-      ),
-      _createLogEntry(
-        'warning',
-        'Google Drive',
-        'Low storage space',
-        '2024-01-29T17:50:00',
-      ),
-      _createLogEntry(
-        'error',
-        'Appwrite',
-        'Failed to sync table: guests',
-        '2024-01-29T17:45:00',
-      ),
-      _createLogEntry(
-        'info',
-        'Sync',
-        'Starting automatic sync',
-        '2024-01-29T17:40:00',
-      ),
-      _createLogEntry(
-        'success',
-        'Google Drive',
-        'Backup uploaded successfully',
-        '2024-01-29T17:35:00',
-      ),
-    ]);
+    return _buildLogsList(_liveAppwriteLogs());
   }
 
   Widget _buildAppwriteLogsTab() {
-    return _buildLogsList([
-      _createLogEntry(
-        'info',
-        'Appwrite',
-        'Connection established successfully',
-        '2024-01-29T18:00:00',
-      ),
-      _createLogEntry(
-        'error',
-        'Appwrite',
-        'Failed to sync table: guests',
-        '2024-01-29T17:45:00',
-      ),
-      _createLogEntry(
-        'info',
-        'Appwrite',
-        'API call: GET /databases',
-        '2024-01-29T17:30:00',
-      ),
-      _createLogEntry(
-        'warning',
-        'Appwrite',
-        'Slow response: 2.5s',
-        '2024-01-29T17:25:00',
-      ),
-    ]);
+    return _buildLogsList(_liveAppwriteLogs());
   }
 
   Widget _buildGoogleDriveLogsTab() {
-    return _buildLogsList([
-      _createLogEntry(
-        'warning',
-        'Google Drive',
-        'Low storage space',
-        '2024-01-29T17:50:00',
-      ),
-      _createLogEntry(
-        'success',
-        'Google Drive',
-        'Backup uploaded successfully',
-        '2024-01-29T17:35:00',
-      ),
-      _createLogEntry(
-        'info',
-        'Google Drive',
-        'Connected to account',
-        '2024-01-29T17:20:00',
-      ),
-      _createLogEntry(
-        'error',
-        'Google Drive',
-        'Upload failed: network error',
-        '2024-01-29T17:15:00',
-      ),
-    ]);
+    return const EmptyStateWidget(
+      message: 'لا توجد سجلات Google Drive متاحة حالياً',
+      icon: Icons.cloud_off,
+    );
   }
 
   Widget _buildSyncLogsTab() {
-    return _buildLogsList([
-      _createLogEntry(
-        'success',
-        'Sync',
-        'Sync completed: 42 items',
-        '2024-01-29T17:55:00',
-      ),
-      _createLogEntry(
-        'info',
-        'Sync',
-        'Starting automatic sync',
-        '2024-01-29T17:40:00',
-      ),
-      _createLogEntry(
-        'warning',
-        'Sync',
-        'Conflict detected: guest_123',
-        '2024-01-29T17:30:00',
-      ),
-      _createLogEntry(
-        'success',
-        'Sync',
-        'Conflict resolved automatically',
-        '2024-01-29T17:29:00',
-      ),
-    ]);
+    return const EmptyStateWidget(
+      message: 'لا توجد سجلات مزامنة متاحة حالياً',
+      icon: Icons.sync_disabled,
+    );
   }
 
   Widget _buildLogsList(List<Map<String, String>> logs) {
@@ -671,14 +574,21 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(dialogContext);
-              AppwriteLogger().clearLogs();
-              if (!mounted) return;
-              setState(() {});
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('تم مسح جميع السجلات')),
-              );
+              try {
+                await AppwriteLogger().clearLogsAndFiles();
+                if (!mounted) return;
+                setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تم مسح جميع سجلات Appwrite')),
+                );
+              } catch (_) {
+                if (!mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تعذر مسح ملفات السجلات')),
+                );
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             child: const Text('حذف', style: TextStyle(color: Colors.white)),

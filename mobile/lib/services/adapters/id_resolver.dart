@@ -80,7 +80,7 @@ class IdResolver {
   /// إذا كان 32 حرف بدون شرطات، يضيف الشرطات.
   /// إذا كان بالشرطات بالفعل، يُرجعه كما هو.
   static String normalizeUuid(String uuid) {
-    final trimmed = uuid.trim();
+    final trimmed = uuid.trim().toLowerCase();
     if (trimmed.length == 32 && !trimmed.contains('-')) {
       // 32 حرف بدون شرطات → أضف الشرطات: 8-4-4-4-12
       return '${trimmed.substring(0, 8)}-${trimmed.substring(8, 12)}-'
@@ -92,7 +92,7 @@ class IdResolver {
 
   /// يحوّل UUID إلى الصيغة بدون شرطات (32 حرف متصل).
   static String stripDashes(String uuid) {
-    return uuid.replaceAll('-', '');
+    return uuid.trim().toLowerCase().replaceAll('-', '');
   }
 
   Future<int?> resolveBooking({
