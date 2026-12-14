@@ -1247,6 +1247,15 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
         ),
       ),
     );
+    // ✅ إصلاح: التقاط القيم قبل dispose() — كان الكود يقرأ
+    // nameCtrl.text/positionCtrl.text بعد التخلص منها في `repo.create/update`
+    // فيرفع TextEditingController used after being disposed.
+    final name = nameCtrl.text.trim();
+    final basicSalary = CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0;
+    final positionText = positionCtrl.text.trim();
+    final position = positionText.isEmpty ? 'موظف' : positionText;
+    final phone = phoneCtrl.text.trim();
+
     nameCtrl.dispose();
     salaryCtrl.dispose();
     positionCtrl.dispose();
@@ -1266,12 +1275,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
 
       if (existing == null) {
         await repo.create(
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );
@@ -1287,12 +1294,10 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
       } else {
         await repo.update(
           existing.id,
-          name: nameCtrl.text.trim(),
-          basicSalary: CurrencyFormatter.parseAmount(salaryCtrl.text) ?? 0,
-          position: positionCtrl.text.trim().isEmpty
-              ? 'موظف'
-              : positionCtrl.text.trim(),
-          phone: phoneCtrl.text.trim(),
+          name: name,
+          basicSalary: basicSalary,
+          position: position,
+          phone: phone,
           hireDate: hireDateStr,
           status: status,
         );
