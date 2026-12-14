@@ -2068,13 +2068,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       Navigator.pop(context);
 
-      if (mounted) {
-        setState(() {
-          _remainingAmount = newRemaining;
-        });
-      } else {
-        _remainingAmount = newRemaining;
+      // ✅ إصلاح: فصل إغلاق حوار إدخال الدفعة عن فتح حوار النجاح بإطار
+      // فاصل آمن. فتح showDialog فوراً بعد pop في نفس الدورة المتزامنة قد
+      // يجعل زر "إغلاق" في الحوار الجديد غير مستجيب على بعض الأجهزة لأن
+      // انتقال إغلاق الحوار القديم لم يكتمل بعد عند بناء الحوار الجديد.
+      await Future<void>.delayed(Duration.zero);
+
+      if (!mounted) {
+        return;
       }
+
+      setState(() {
+        _remainingAmount = newRemaining;
+      });
 
       final receipt = Payment(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -2093,10 +2099,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       _showReceiptDialog(receipt);
-
-      if (!mounted) {
-        return;
-      }
 
       final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
