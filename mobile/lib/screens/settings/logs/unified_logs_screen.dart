@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../components/app_scaffold.dart';
@@ -608,8 +609,12 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     );
   }
 
-  void _exportLogs() {
-    ScaffoldMessenger.of(context).showSnackBar(
+  // ✅ إصلاح: كان هذا الزر يعرض رسالة نجاح وهمية فقط لمدة 5 دقائق دون
+  // تصدير أي شيء فعلياً. الآن يستدعي AppwriteLogger().exportLogs() الحقيقية
+  // ويشارك الملف الناتج، مع رسالة فشل حقيقية إن تعذّر التصدير.
+  Future<void> _exportLogs() async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
       const SnackBar(
         content: Row(
           children: [
@@ -625,27 +630,52 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
             Text('جاري تصدير السجلات...'),
           ],
         ),
-        duration: Duration(minutes: 5),
+        duration: Duration(seconds: 3),
       ),
     );
+
+    final file = await AppwriteLogger().exportLogs();
+
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+
+    if (file == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('تعذّر تصدير السجلات'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    messenger.showSnackBar(
+      const SnackBar(content: Text('تم تصدير السجلات بنجاح')),
+    );
+    await Share.shareXFiles([XFile(file.path)], text: 'سجلات التطبيق');
   }
 
+  // ✅ إصلاح: كان هذا الزر يعرض رسالة "تم المسح" دون أن يمسح أي شيء
+  // فعلياً (AppwriteLogger.clearLogs() لم تكن تُستدعى إطلاقاً).
   void _clearLogs() {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('تحذير'),
         content: const Text(
           'هل تريد حذف جميع السجلات؟ لا يمكن التراجع عن هذا الإجراء.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
+              AppwriteLogger().clearLogs();
+              if (!mounted) return;
+              setState(() {});
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(content: Text('تم مسح جميع السجلات')),
               );
