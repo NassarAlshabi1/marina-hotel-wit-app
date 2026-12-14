@@ -45,7 +45,8 @@ object VectorClock {
 
     /**
      * True when neither clock dominates the other — i.e. both devices edited
-     * the row independently and a human must decide.
+     * the row independently. The caller records the conflict and applies the
+     * configured winner policy; this helper does not resolve or mutate data.
      */
     fun isConcurrent(a: String?, b: String?): Boolean {
         val left = parse(a)

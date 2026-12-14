@@ -1,5 +1,7 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BlacklistEntriesDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
@@ -16,7 +18,8 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class BlacklistRepositoryImpl @Inject constructor(
     private val dao: BlacklistEntriesDao,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val db: AppDatabase? = null
 ) : BlacklistRepository {
 
     override fun getActive(): Flow<List<BlacklistEntry>> =
@@ -66,52 +69,79 @@ class BlacklistRepositoryImpl @Inject constructor(
     }
 
     override suspend fun insert(entry: BlacklistEntry): Long {
-        val now = SyncEpochs.nowSeconds()
-        val prepared = entry.copy(
-            localUuid = entry.localUuid.ifBlank { UUID.randomUUID().toString() },
-            createdAt = if (entry.createdAt == 0L) now else entry.createdAt,
-            updatedAt = now
-        )
-        val id = dao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("blacklist", "insert", prepared.localUuid, prepared)
-        return id
+        return databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val prepared = entry.copy(
+                localUuid = entry.localUuid.ifBlank { UUID.randomUUID().toString() },
+                createdAt = if (entry.createdAt == 0L) now else entry.createdAt,
+                updatedAt = now
+            )
+            val id = dao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
+            outboxRepository.enqueueObject("blacklist", "insert", prepared.localUuid, prepared)
+            return@databaseTransaction id
+
+        }
     }
 
     override suspend fun update(entry: BlacklistEntry) {
-        // عقد Dart `updateById`: updatedAt/lastModified = now(ثوانٍ) وversion+1.
-        // كان `last_modified` يُكتب صفراً (نموذج المجال لا يحمله) ⇒ أي صف خادمي
-        // يفوز على تعديلنا في «آخر كتابة تفوز» فيُطمَس صامتاً.
-        val now = SyncEpochs.nowSeconds()
-        val existing = dao.getById(entry.id)
-        val prepared = entry.copy(updatedAt = now)
-        dao.update(
-            prepared.toEntity().copy(
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
-                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                lastModified = now,
-                lastModifiedEpoch = now,
-                version = (existing?.version ?: 1) + 1
+        databaseTransaction {
+            // عقد Dart `updateById`: updatedAt/lastModified = now(ثوانٍ) وversion+1.
+            // كان `last_modified` يُكتب صفراً (نموذج المجال لا يحمله) ⇒ أي صف خادمي
+            // يفوز على تعديلنا في «آخر كتابة تفوز» فيُطمَس صامتاً.
+            val now = SyncEpochs.nowSeconds()
+            val existing = dao.getById(entry.id)
+            val prepared = entry.copy(updatedAt = now)
+            dao.update(
+                prepared.toEntity().copy(
+                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = (existing?.version ?: 1) + 1
+                )
             )
-        )
-        outboxRepository.enqueueObject("blacklist", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("blacklist", "update", prepared.localUuid, prepared)
+
+        }
     }
 
     override suspend fun setActive(id: Long, active: Boolean) {
-        val current = dao.getById(id) ?: return
-        val now = SyncEpochs.nowSeconds()
-        dao.update(
-            current.copy(
+        databaseTransaction {
+            val current = dao.getById(id) ?: return@databaseTransaction
+            val now = SyncEpochs.nowSeconds()
+            val updated = current.copy(
                 active = active,
                 updatedAt = now,
                 lastModified = now,
                 lastModifiedEpoch = now,
                 version = current.version + 1
             )
-        )
+            dao.update(updated)
+            outboxRepository.enqueueObject("blacklist", "update", updated.localUuid, updated.toDomain())
+
+        }
     }
 
     override suspend fun softDelete(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        dao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+        databaseTransaction {
+            val current = dao.getById(id) ?: return@databaseTransaction
+            val now = SyncEpochs.nowSeconds()
+            val deleted = current.copy(
+                deletedAt = now,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = current.version + 1
+            )
+            dao.update(deleted)
+            outboxRepository.enqueueObject("blacklist", "delete", deleted.localUuid, deleted)
+
+        }
     }
+
+    private suspend fun <T> databaseTransaction(block: suspend () -> T): T {
+        val database = db ?: return block()
+        return database.withTransaction { block() }
+    }
+
 }

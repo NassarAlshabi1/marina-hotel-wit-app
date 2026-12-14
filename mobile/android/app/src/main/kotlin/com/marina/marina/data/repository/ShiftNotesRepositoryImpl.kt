@@ -1,5 +1,7 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.ShiftNotesDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
@@ -15,7 +17,8 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class ShiftNotesRepositoryImpl @Inject constructor(
     private val shiftNotesDao: ShiftNotesDao,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val db: AppDatabase? = null
 ) : ShiftNotesRepository {
 
     override fun getAll(): Flow<List<ShiftNote>> =
@@ -25,32 +28,38 @@ class ShiftNotesRepositoryImpl @Inject constructor(
         shiftNotesDao.getUnread().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun insert(note: ShiftNote): Long {
-        val now = SyncEpochs.nowSeconds()
-        val prepared = note.copy(
-            localUuid = note.localUuid.ifBlank { UUID.randomUUID().toString() },
-            createdAt = if (note.createdAt == 0L) now else note.createdAt
-        )
-        val id = shiftNotesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("shift_notes", "insert", prepared.localUuid, prepared)
-        return id
+        return databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val prepared = note.copy(
+                localUuid = note.localUuid.ifBlank { UUID.randomUUID().toString() },
+                createdAt = if (note.createdAt == 0L) now else note.createdAt
+            )
+            val id = shiftNotesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
+            outboxRepository.enqueueObject("shift_notes", "insert", prepared.localUuid, prepared)
+            return@databaseTransaction id
+
+        }
     }
 
     override suspend fun update(note: ShiftNote) {
-        // عقد Dart `updateById`: updatedAt/lastModified = now(ثوانٍ) وversion+1
-        // (كان `last_modified` يُكتب صفراً ⇒ صف خادمي أقدم يطمس تعديلنا).
-        val now = SyncEpochs.nowSeconds()
-        val existing = shiftNotesDao.getById(note.id)
-        val prepared = note.copy(updatedAt = now)
-        shiftNotesDao.update(
-            prepared.toEntity().copy(
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
-                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                lastModified = now,
-                lastModifiedEpoch = now,
-                version = (existing?.version ?: prepared.version) + 1
+        databaseTransaction {
+            // عقد Dart `updateById`: updatedAt/lastModified = now(ثوانٍ) وversion+1
+            // (كان `last_modified` يُكتب صفراً ⇒ صف خادمي أقدم يطمس تعديلنا).
+            val now = SyncEpochs.nowSeconds()
+            val existing = shiftNotesDao.getById(note.id)
+            val prepared = note.copy(updatedAt = now)
+            shiftNotesDao.update(
+                prepared.toEntity().copy(
+                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = (existing?.version ?: prepared.version) + 1
+                )
             )
-        )
-        outboxRepository.enqueueObject("shift_notes", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("shift_notes", "update", prepared.localUuid, prepared)
+
+        }
     }
 
     /**
@@ -59,11 +68,14 @@ class ShiftNotesRepositoryImpl @Inject constructor(
      * devices.
      */
     override suspend fun markRead(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        val entity = shiftNotesDao.getById(id) ?: return
-        shiftNotesDao.markRead(id, updatedAt = now, lastModified = now)
-        val read = entity.toDomain().copy(isRead = true, version = entity.version + 1, updatedAt = now)
-        outboxRepository.enqueueObject("shift_notes", "update", read.localUuid, read)
+        databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val entity = shiftNotesDao.getById(id) ?: return@databaseTransaction
+            shiftNotesDao.markRead(id, updatedAt = now, lastModified = now)
+            val read = entity.toDomain().copy(isRead = true, version = entity.version + 1, updatedAt = now)
+            outboxRepository.enqueueObject("shift_notes", "update", read.localUuid, read)
+
+        }
     }
 
     /**
@@ -71,10 +83,19 @@ class ShiftNotesRepositoryImpl @Inject constructor(
      * cloud — never a local-only hard DELETE.
      */
     override suspend fun delete(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        val entity = shiftNotesDao.getById(id) ?: return
-        shiftNotesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-        outboxRepository.enqueueObject("shift_notes", "delete", deleted.localUuid, deleted)
+        databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val entity = shiftNotesDao.getById(id) ?: return@databaseTransaction
+            shiftNotesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            outboxRepository.enqueueObject("shift_notes", "delete", deleted.localUuid, deleted)
+
+        }
     }
+
+    private suspend fun <T> databaseTransaction(block: suspend () -> T): T {
+        val database = db ?: return block()
+        return database.withTransaction { block() }
+    }
+
 }

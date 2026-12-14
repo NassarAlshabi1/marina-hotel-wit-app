@@ -1,5 +1,6 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.DebtsDao
 import com.marina.marina.data.mapper.toDomain
@@ -34,53 +35,59 @@ class DebtsRepositoryImpl @Inject constructor(
         debtsDao.getById(id)?.toDomain()
 
     override suspend fun insert(debt: Debt): Long {
-        val now = SyncEpochs.nowSeconds()
-        val localUuid = debt.localUuid.ifBlank { UUID.randomUUID().toString() }
-        // مفتاحا الربط العابر للأجهزة (هجرة 0005): booking_uuid_cache من الحجز
-        // الأب، وdebt_uuid كونّه هوية الدين نفسها — كلاهما يُملأ عند الكتابة
-        // حتى يستقبل الـWorker المفتاح العالمي لا رقم الجهاز المحلي.
-        val bookingUuid = debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
-            ?.trim()?.takeIf { it.isNotEmpty() }
-        val prepared = debt.copy(
-            localUuid = localUuid,
-            debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() } ?: localUuid,
-            bookingUuidCache = debt.bookingUuidCache?.takeIf { it.isNotBlank() } ?: bookingUuid,
-            createdAt = if (debt.createdAt == 0L) now else debt.createdAt,
-            updatedAt = now
-        )
-        val id = debtsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("debts", "insert", prepared.localUuid, prepared)
-        return id
+        return db.withTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val localUuid = debt.localUuid.ifBlank { UUID.randomUUID().toString() }
+            // مفتاحا الربط العابر للأجهزة (هجرة 0005): booking_uuid_cache من الحجز
+            // الأب، وdebt_uuid كونّه هوية الدين نفسها — كلاهما يُملأ عند الكتابة
+            // حتى يستقبل الـWorker المفتاح العالمي لا رقم الجهاز المحلي.
+            val bookingUuid = debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            val prepared = debt.copy(
+                localUuid = localUuid,
+                debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() } ?: localUuid,
+                bookingUuidCache = debt.bookingUuidCache?.takeIf { it.isNotBlank() } ?: bookingUuid,
+                createdAt = if (debt.createdAt == 0L) now else debt.createdAt,
+                updatedAt = now
+            )
+            val id = debtsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
+            outboxRepository.enqueueObject("debts", "insert", prepared.localUuid, prepared)
+            return@withTransaction id
+
+        }
     }
 
     override suspend fun update(debt: Debt) {
-        val now = SyncEpochs.nowSeconds()
-        val existing = debtsDao.getById(debt.id)
-        val localUuid = debt.localUuid.ifBlank { existing?.localUuid.orEmpty() }
-        // @Update يكتب الصف كاملاً — أعمدة UUID التي يحملها الصف الموجود (من
-        // السحابة أو كتابة سابقة) يجب أن تُعاد إلى الصف الجديد وإلا محاها التعديل.
-        val bookingUuid = debt.bookingUuidCache?.takeIf { it.isNotBlank() }
-            ?: existing?.bookingUuidCache?.takeIf { it.isNotBlank() }
-            ?: debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
-                ?.trim()?.takeIf { it.isNotEmpty() }
-        val prepared = debt.copy(
-            localUuid = localUuid,
-            debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() }
-                ?: existing?.debtUuid?.takeIf { it.isNotBlank() }
-                ?: localUuid,
-            bookingUuidCache = bookingUuid,
-            updatedAt = now
-        )
-        debtsDao.update(
-            prepared.toEntity().copy(
+        db.withTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val existing = debtsDao.getById(debt.id)
+            val localUuid = debt.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+            // @Update يكتب الصف كاملاً — أعمدة UUID التي يحملها الصف الموجود (من
+            // السحابة أو كتابة سابقة) يجب أن تُعاد إلى الصف الجديد وإلا محاها التعديل.
+            val bookingUuid = debt.bookingUuidCache?.takeIf { it.isNotBlank() }
+                ?: existing?.bookingUuidCache?.takeIf { it.isNotBlank() }
+                ?: debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+            val prepared = debt.copy(
                 localUuid = localUuid,
-                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                lastModified = now,
-                lastModifiedEpoch = now,
-                version = (existing?.version ?: prepared.version) + 1
+                debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() }
+                    ?: existing?.debtUuid?.takeIf { it.isNotBlank() }
+                    ?: localUuid,
+                bookingUuidCache = bookingUuid,
+                updatedAt = now
             )
-        )
-        outboxRepository.enqueueObject("debts", "update", prepared.localUuid, prepared)
+            debtsDao.update(
+                prepared.toEntity().copy(
+                    localUuid = localUuid,
+                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = (existing?.version ?: prepared.version) + 1
+                )
+            )
+            outboxRepository.enqueueObject("debts", "update", prepared.localUuid, prepared)
+
+        }
     }
 
     /**
@@ -89,29 +96,35 @@ class DebtsRepositoryImpl @Inject constructor(
      * (repo update + outbox).
      */
     override suspend fun markSettled(id: Long, paidAmount: Double) {
-        val entity = debtsDao.getById(id) ?: return
-        val today = HotelTimeEngine.currentHotelDayKey()
-        val now = SyncEpochs.nowSeconds()
-        debtsDao.updateSettlement(
-            id, paidAmount = paidAmount, remainingAmount = 0.0, isSettled = 1,
-            paymentDate = today, updatedAt = now, lastModified = now
-        )
-        val settled = entity.toDomain().copy(
-            paidAmount = paidAmount,
-            remainingAmount = 0.0,
-            isSettled = true,
-            paymentDate = today,
-            updatedAt = now
-        )
-        outboxRepository.enqueueObject("debts", "update", settled.localUuid, settled)
+        db.withTransaction {
+            val entity = debtsDao.getById(id) ?: return@withTransaction
+            val today = HotelTimeEngine.currentHotelDayKey()
+            val now = SyncEpochs.nowSeconds()
+            debtsDao.updateSettlement(
+                id, paidAmount = paidAmount, remainingAmount = 0.0, isSettled = 1,
+                paymentDate = today, updatedAt = now, lastModified = now
+            )
+            val settled = entity.toDomain().copy(
+                paidAmount = paidAmount,
+                remainingAmount = 0.0,
+                isSettled = true,
+                paymentDate = today,
+                updatedAt = now
+            )
+            outboxRepository.enqueueObject("debts", "update", settled.localUuid, settled)
+
+        }
     }
 
     override suspend fun softDelete(id: Long) {
-        // Dart debts_dao l.169-180 — delete is soft AND syncs to the cloud.
-        val now = SyncEpochs.nowSeconds()
-        val entity = debtsDao.getById(id) ?: return
-        debtsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-        outboxRepository.enqueueObject("debts", "delete", deleted.localUuid, deleted)
+        db.withTransaction {
+            // Dart debts_dao l.169-180 — delete is soft AND syncs to the cloud.
+            val now = SyncEpochs.nowSeconds()
+            val entity = debtsDao.getById(id) ?: return@withTransaction
+            debtsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            outboxRepository.enqueueObject("debts", "delete", deleted.localUuid, deleted)
+
+        }
     }
 }

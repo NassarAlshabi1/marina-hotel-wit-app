@@ -295,7 +295,10 @@ class CloudflareSyncService @Inject constructor(
      * عقد النتيجة: نجاح الاستدعاء ≠ نجاح كل عملية — يُقرأ results لكل
      * عملية على حدة (success/skipped/status).
      */
-    suspend fun push(operations: List<WorkerPushOperation>): Result<WorkerPushResponse> =
+    suspend fun push(
+        operations: List<WorkerPushOperation>,
+        beforePushRequest: suspend () -> Unit = {}
+    ): Result<WorkerPushResponse> =
         withContext(Dispatchers.IO) {
             if (operations.isEmpty()) {
                 return@withContext Result.success(
@@ -318,6 +321,9 @@ class CloudflareSyncService @Inject constructor(
                         "يلزم تحديث Worker وترحيل D1 رقم 0015 قبل رفع أنواع المصروفات؛ بقيت التغييرات محلياً"
                     }
                 }
+                // Do not charge a retry for local validation/auth/capability
+                // failures above; account only at the outbound push boundary.
+                beforePushRequest()
                 var response = api.push(WorkerPushRequest(operations)).execute()
                 var body = response.body()
                 
@@ -328,6 +334,7 @@ class CloudflareSyncService @Inject constructor(
                     val loginResult = login(config.username, config.password)
                     if (loginResult.isSuccess) {
                         // Retry the push with new token
+                        beforePushRequest()
                         response = api.push(WorkerPushRequest(operations)).execute()
                         body = response.body()
                     } else {

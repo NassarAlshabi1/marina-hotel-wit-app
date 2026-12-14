@@ -83,6 +83,52 @@ class DaoQueriesRuntimeTest {
     }
 
     @Test
+    fun outboxStateTransitionsDoNotIncrementPushAttempts() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "insert", localUuid = "attempt-count",
+            payload = "{}", clientTs = 1L, attempts = 4
+        )
+        val id = db.outboxDao().insert(row)
+
+        db.outboxDao().markProcessing(id, "pending", 2L, "test-worker")
+        assertEquals(4, db.outboxDao().getById(id)!!.attempts)
+        db.outboxDao().markProcessing(id, "processing", 3L, "test-worker")
+        assertEquals(4, db.outboxDao().getById(id)!!.attempts)
+
+        // Only the explicit outbound-request boundary consumes retry budget.
+        db.outboxDao().recordPushAttempt(id)
+        assertEquals(5, db.outboxDao().getById(id)!!.attempts)
+        db.outboxDao().markProcessing(id, "completed", 4L, "test-worker")
+        assertEquals(5, db.outboxDao().getById(id)!!.attempts)
+    }
+
+    @Test
+    fun retryDeadLetterRestoresPendingProcessingStatusAndQueueVisibility() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "insert", localUuid = "retry-dead-letter",
+            payload = "{}", clientTs = 1L, attempts = 5,
+            processingStatus = "completed", processingStartedAt = 2L,
+            processingWorker = "test-worker", deliveredToPrimary = true,
+            primaryProcessingStatus = "failed", primaryAttempts = 5,
+            primaryLastError = "rejected"
+        )
+        val id = db.outboxDao().insert(row)
+
+        assertEquals(1, db.outboxDao().retryDeadLetter(id))
+
+        val retried = db.outboxDao().getById(id)!!
+        assertEquals("pending", retried.processingStatus)
+        assertNull(retried.processingStartedAt)
+        assertNull(retried.processingWorker)
+        assertEquals(0, retried.attempts)
+        assertEquals(false, retried.deliveredToPrimary)
+        assertEquals("pending", retried.primaryProcessingStatus)
+        assertEquals(0, retried.primaryAttempts)
+        assertNull(retried.primaryLastError)
+        assertTrue(db.outboxDao().getPendingPrimary().first().any { it.id == id })
+    }
+
+    @Test
     fun syncHealthSnapshotUsesAcknowledgementsLegacyTimesAndPrimaryFailures() = runBlocking {
         val now = 1_800_000_000_000L
         val row = com.marina.marina.data.local.entity.OutboxEntity(

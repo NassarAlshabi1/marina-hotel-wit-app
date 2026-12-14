@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.data.remote.SyncErrorRecord
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.components.MarinaCard
@@ -70,7 +71,7 @@ fun SyncDiagnosticsScreen(
         containerColor = AppColors.BackgroundColor,
         topBar = {
             MarinaTopAppBar(
-                title = { Text("سجل أخطاء المزامنة", style = MaterialTheme.typography.titleLarge) },
+                title = { Text("تشخيص المزامنة", style = MaterialTheme.typography.titleLarge) },
                 navigationIcon = {
                     MarinaBackButton(onClick = onBack)
                 },
@@ -111,20 +112,24 @@ fun SyncDiagnosticsScreen(
                             Icon(
                                 Icons.Default.ErrorOutline,
                                 contentDescription = null,
-                                tint = if (state.errors.isEmpty()) AppColors.SuccessColor else AppColors.DangerColor,
+                                tint = when {
+                                    state.errors.isNotEmpty() -> AppColors.DangerColor
+                                    state.conflicts.isNotEmpty() -> AppColors.WarningColor
+                                    else -> AppColors.SuccessColor
+                                },
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (state.errors.isEmpty()) "لا توجد أخطاء محفوظة"
-                                else "الأخطاء المحفوظة: ${state.errors.size}",
+                                if (state.errors.isEmpty() && state.conflicts.isEmpty()) "لا توجد أخطاء أو تعارضات محفوظة"
+                                else "الأخطاء: ${state.errors.size} · التعارضات: ${state.conflicts.size}",
                                 fontWeight = FontWeight.Bold,
                                 color = AppColors.TextPrimary
                             )
                         }
                         Text(
-                            "يحفظ التطبيق محلياً آخر 40 خطأ من عمليات السحب والرفع وتسجيل الدخول. " +
-                                "لا تُحفظ حمولة السجلات أو رموز الدخول. افتح أي خطأ لنسخ تفاصيله وإرسالها للدعم.",
+                            "يحفظ التطبيق محلياً آخر 40 خطأ، كما يسجل تعارضات تعديلات الأجهزة المتزامنة بعد حسمها تلقائياً. " +
+                                "نسخ تفاصيل التعارض يتضمن حمولة السجل المحلي والبعيد؛ راجعها قبل مشاركتها. لا تُرسل البيانات تلقائياً.",
                             fontSize = 12.sp,
                             color = AppColors.TextSecondary
                         )
@@ -132,7 +137,7 @@ fun SyncDiagnosticsScreen(
                 }
             }
 
-            if (state.errors.isEmpty()) {
+            if (state.errors.isEmpty() && state.conflicts.isEmpty()) {
                 item {
                     MarinaCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -142,17 +147,34 @@ fun SyncDiagnosticsScreen(
                             modifier = Modifier.fillMaxWidth().padding(28.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("ستظهر هنا تفاصيل الخطأ عند تعذّر المزامنة.", color = AppColors.TextSecondary)
+                            Text("لا توجد أخطاء أو تعارضات مزامنة محفوظة حالياً.", color = AppColors.TextSecondary)
                         }
                     }
                 }
-            } else {
+            }
+            if (state.errors.isNotEmpty()) {
                 items(state.errors, key = { it.id.ifBlank { "${it.occurredAtMillis}-${it.operation}" } }) { entry ->
                     SyncErrorCard(
                         entry = entry,
                         onCopy = {
                             clipboard.setText(AnnotatedString(entry.toDiagnosticText()))
                         }
+                    )
+                }
+            }
+            if (state.conflicts.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "تعارضات المزامنة المحفوظة",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = AppColors.TextPrimary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                items(state.conflicts, key = { "conflict-${it.id}" }) { entry ->
+                    SyncConflictCard(
+                        entry = entry,
+                        onCopy = { clipboard.setText(AnnotatedString(entry.toDiagnosticText())) }
                     )
                 }
             }
@@ -252,6 +274,60 @@ private fun SyncErrorCard(
     }
 }
 
+@Composable
+private fun SyncConflictCard(
+    entry: SyncConflictEntity,
+    onCopy: () -> Unit
+) {
+    MarinaCard(
+        modifier = Modifier.fillMaxWidth(),
+        variant = MarinaCardVariant.List,
+        borderColor = AppColors.WarningColor.copy(alpha = 0.45f)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "${entry.targetTable} · ${entry.resolution}",
+                fontWeight = FontWeight.Bold,
+                color = AppColors.WarningColor,
+                fontSize = 14.sp
+            )
+            SelectionContainer {
+                Text(
+                    text = "UUID: ${entry.uuid}",
+                    color = AppColors.TextPrimary,
+                    fontSize = 12.sp
+                )
+            }
+            Text(
+                text = "اُكتشف تعديلان متزامنان وحُسما تلقائياً. لنسخ اللقطتين المحلية والخادمية، انتبه إلى أن الحمولة قد تحتوي بيانات تشغيلية حساسة.",
+                color = AppColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp
+            )
+            Text(
+                text = "وقت التسجيل: ${entry.createdAt}",
+                color = AppColors.TextSecondary,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onCopy) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("نسخ تفاصيل التعارض", fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
 private fun operationLabel(operation: String): String = when (operation) {
     "pull_delta" -> "فشل سحب التغييرات"
     "pull_full" -> "فشل السحب الكامل"
@@ -270,4 +346,16 @@ private fun SyncErrorRecord.toDiagnosticText(): String = buildString {
     appendLine("آخر مؤشر سحب معتمد: $pullCursor")
     deviceId?.takeIf { it.isNotBlank() }?.let { appendLine("الجهاز: $it") }
     append("الخطأ: $message")
+}
+
+private fun SyncConflictEntity.toDiagnosticText(): String = buildString {
+    appendLine("تعارض مزامنة محفوظ")
+    appendLine("الكيان: $targetTable")
+    appendLine("UUID: $uuid")
+    appendLine("الحسم: $resolution")
+    appendLine("وقت التسجيل: $createdAt")
+    appendLine("الحمولة المحلية:")
+    appendLine(localPayload)
+    appendLine("الحمولة الخادمية:")
+    append(remotePayload)
 }

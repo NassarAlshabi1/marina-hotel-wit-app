@@ -8,6 +8,7 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPullResponse
+import com.marina.marina.data.local.entity.OutboxEntity
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.data.repository.OutboxRepository
@@ -690,6 +691,55 @@ class SyncPullParityTest {
             // وبعد آخر صفحة يُعلن الـ bootstrap مكتملاً (بعكس مسار الدلتا).
             assertTrue(prefs.isFullSyncComplete())
             assertFalse(prefs.isFullReplayPending())
+        } finally {
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun explicitFullPullWaitsForPendingOutboxAndPreservesLocalCheckpoint() = runBlocking {
+        registry.ingestPage(listOf(roomPayload("pending-room", "LOCAL", updatedAt = 100L)))
+        db.outboxDao().insert(OutboxEntity(
+            entity = "rooms", op = "update", localUuid = "pending-room",
+            payload = "{}", clientTs = 1_000L
+        ))
+        // A retry-exhausted row is marked delivered to free the push queue,
+        // but its server mutation was never accepted and must still protect local data.
+        db.outboxDao().insert(OutboxEntity(
+            entity = "rooms", op = "update", localUuid = "pending-room",
+            payload = "{}", clientTs = 1_001L, processingStatus = "failed",
+            deliveredToPrimary = true, primaryProcessingStatus = "failed",
+            primaryLastError = "retry limit reached"
+        ))
+
+        val prefs = preferences()
+        prefs.saveAuthToken("test-worker-token")
+        prefs.saveDeviceId("full-device")
+        prefs.saveLastPullCursor(123L)
+        prefs.saveSyncEpoch("parity")
+        prefs.setFullReplayPending(false)
+        prefs.setFullSyncComplete(true)
+
+        var apiCalls = 0
+        val api = Proxy.newProxyInstance(
+            CloudflareWorkerApi::class.java.classLoader, arrayOf(CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            apiCalls++
+            error("Full pull must be gated before API call: ${method.name}")
+        } as CloudflareWorkerApi
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val subject = manager(prefs, api, scope)
+            assertEquals(0, subject.fullPull())
+            assertEquals(0, apiCalls)
+            // Deferring the pull does not clear the checkpoint or alter replay state.
+            assertEquals(123L, prefs.getLastPullCursor())
+            assertFalse(prefs.isFullReplayPending())
+            assertTrue(prefs.isFullSyncComplete())
+            // The server copy cannot overwrite the row while its local update waits to push.
+            assertEquals("LOCAL", db.roomsDao().getByLocalUuid("pending-room")!!.roomNumber)
+            assertTrue(subject.syncState.value.lastMessage.contains("2 عملية محلية تنتظر تأكيد الخادم"))
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
         }

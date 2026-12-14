@@ -64,9 +64,9 @@ class SyncManager @Inject constructor(
 
     override suspend fun pullOnly(): Int = runOwned(onBusy = { -1 }) {
         // ✅ P0-17: Outbox pull gate for manual pull too
-        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
-        if (pending > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${pending} عملية محلية تنتظر الرفع") }
+        val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+        if (unacknowledged > 0) {
+            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
             return@runOwned 0
         }
         performPullOnly()
@@ -81,9 +81,9 @@ class SyncManager @Inject constructor(
         } else {
             // ✅ P0-17: Outbox pull gate - don't pull if local edits waiting to push
             // Mirrors Flutter OutboxPullPolicy (sync/outbox_pull_policy.dart:6)
-            val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
-            if (pending > 0) {
-                _syncState.update { it.copy(lastMessage = "سحب معلق: ${pending} عملية محلية تنتظر الرفع") }
+            val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+            if (unacknowledged > 0) {
+                _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
                 return@runOwned 0
             }
             performPullOnly()
@@ -112,9 +112,9 @@ class SyncManager @Inject constructor(
     suspend fun pullOnRealtimeEvent(): Boolean {
         if (_syncState.value.isSyncing) return false
         // ✅ P0-17: Outbox pull gate for realtime pulls too
-        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
-        if (pending > 0) {
-            _syncState.update { it.copy(lastMessage = "Realtime سحب معلق: ${pending} عملية محلية") }
+        val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+        if (unacknowledged > 0) {
+            _syncState.update { it.copy(lastMessage = "Realtime سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
             return false
         }
         val pulled = runCatching { pullOnly() }.getOrNull() ?: -1
@@ -205,6 +205,18 @@ class SyncManager @Inject constructor(
         preferences.saveLastPushTs(System.currentTimeMillis())
 
         // ---- Phase 2: pull -------------------------------------------------
+        val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+        if (unacknowledged > 0) {
+            _syncState.update {
+                it.copy(
+                    isSyncing = false,
+                    isError = false,
+                    pushedCount = pushed,
+                    lastMessage = "تم الدفع؛ أُجّل السحب لحماية ${unacknowledged} عملية محلية لم يؤكدها الخادم"
+                )
+            }
+            return _syncState.value
+        }
         _syncState.value = _syncState.value.copy(lastMessage = "جارٍ السحب...", pushedCount = pushed)
         val pulled = try {
             pullDelta()
@@ -237,9 +249,9 @@ class SyncManager @Inject constructor(
      */
     private suspend fun performPullOnly(): Int {
         // ✅ P0-17: Outbox pull gate - final safety net
-        val pending = outboxRepository.pendingCount().firstOrNull() ?: 0
-        if (pending > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب معلق: ${pending} عملية محلية") }
+        val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+        if (unacknowledged > 0) {
+            _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
             return 0
         }
         _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب...")
@@ -316,6 +328,17 @@ class SyncManager @Inject constructor(
      */
     private suspend fun performFullPull(): Int {
         _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب الكامل...")
+        // Local-first: like manual/automatic delta pulls, do not apply any
+        // server page while local mutations are waiting in the outbox.
+        // Check before resetting the cursor/replay flags so a deferred full
+        // pull leaves the user's current checkpoint untouched.
+        val unacknowledged = outboxRepository.pullProtectionCount().firstOrNull() ?: 0
+        if (unacknowledged > 0) {
+            _syncState.update {
+                it.copy(lastMessage = "سحب كامل معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم")
+            }
+            return 0
+        }
         if (!syncService.ensureLoggedIn()) {
             finishWithError("فشل تسجيل الدخول إلى الخادم", operation = "login")
             return -1

@@ -18,6 +18,21 @@ interface SyncConflictsDao {
     @Query("SELECT * FROM sync_conflicts WHERE id = :id")
     suspend fun getById(id: Long): SyncConflictEntity?
 
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM sync_conflicts
+            WHERE logId = 0 AND targetTable = :targetTable AND uuid = :uuid
+              AND resolution = 'last_write_wins'
+              AND localPayload = :localPayload AND remotePayload = :remotePayload
+        )
+    """)
+    suspend fun hasPullConflict(
+        targetTable: String,
+        uuid: String,
+        localPayload: String,
+        remotePayload: String
+    ): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SyncConflictEntity): Long
 

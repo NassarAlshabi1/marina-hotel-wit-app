@@ -31,9 +31,9 @@ interface OutboxDao {
      * (حجز processing ثم إنهاء completed/pending)، فتُستهلك محاولتان من سقف
      * [OutboxRepository.MAX_ATTEMPTS_BEFORE_BACKOFF] (=5) في دورة واحدة فقط.
      * ثلاث دورات انقطاع شبكة متفرقة كانت تكفي لدفن الدفعة في الدورة الرابعة
-     * (٦ محاولات محسوبة لـ٣ محاولات إرسال فعلية فقط). الآن لا تزيد هذا
-     * الاستعلام العدّاد؛ الزيادة الوحيدة في [reserveForProcessing] أدناه، التي
-     * تُستدعى مرة واحدة فقط لكل محاولة إرسال فعلية.
+     * (٦ محاولات محسوبة لـ٣ محاولات إرسال فعلية فقط). الآن لا تزيد استعلامات
+     * تغيير الحالة العدّاد؛ مسار الإرسال يسجل الزيادة عبر [recordPushAttempt]
+     * عند حد طلب HTTP، ولا يستهلكها فشل تسجيل الدخول أو فحوص ما قبل الإرسال.
      */
     @Query("UPDATE outbox SET processing_status = :status, processing_started_at = :startedAt, processing_worker = :worker WHERE id = :id")
     suspend fun markProcessing(id: Long, status: String, startedAt: Long, worker: String): Int
@@ -46,6 +46,10 @@ interface OutboxDao {
      */
     @Query("UPDATE outbox SET processing_status = 'processing', processing_started_at = :startedAt, processing_worker = :worker, attempts = attempts + 1 WHERE id = :id")
     suspend fun reserveForProcessing(id: Long, startedAt: Long, worker: String): Int
+
+    /** Count only when CloudflareSyncService is about to issue an HTTP push request. */
+    @Query("UPDATE outbox SET attempts = attempts + 1 WHERE id = :id")
+    suspend fun recordPushAttempt(id: Long): Int
 
     @Query("UPDATE outbox SET delivered_to_primary = 1, primary_processing_status = 'completed' WHERE id = :id")
     suspend fun markDeliveredPrimary(id: Long): Int
@@ -83,6 +87,10 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0")
     fun undeliveredCount(): Flow<Int>
 
+    /** Protect pending, processing, and dead-letter local mutations from any pull overwrite. */
+    @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND (delivered_to_primary = 0 OR primary_processing_status = 'failed')")
+    fun pullProtectionCount(): Flow<Int>
+
     /**
      * ✅ (2026-09-25) استرداد الانهيار — عقد P0-H في Flutter: صفوف حُجزت
      * processing قبل الدفع وانهار التطبيق قبل إتمامه تبقى معلقة للأبد لأن
@@ -117,7 +125,7 @@ interface OutboxDao {
      * محاولة إرسال فعلية. يضبط الآن كل الأعمدة الثلاثة معاً.
      */
     @Query(
-        "UPDATE outbox SET processing_status = 'pending', delivered_to_primary = 0, " +
+        "UPDATE outbox SET processing_status = 'pending', processing_started_at = NULL, processing_worker = NULL, delivered_to_primary = 0, " +
             "primary_processing_status = 'pending', primary_attempts = 0, attempts = 0, " +
             "primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'"
     )

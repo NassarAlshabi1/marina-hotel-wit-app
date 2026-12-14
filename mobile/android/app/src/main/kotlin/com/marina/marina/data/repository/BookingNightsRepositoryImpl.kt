@@ -155,51 +155,57 @@ class BookingNightsRepositoryImpl @Inject constructor(
         adjustmentsDao.getActiveByBooking(bookingUuid).map { it.toDomain() }
 
     override suspend fun upsertAdjustment(adjustment: BookingPriceAdjustment): Long {
-        // نظير Dart `applyTemporaryAdjustment` (booking_price_adjustment_service.dart
-        // l.258-280): create/updated/lastModified = now (ثوانٍ) على الصف الجديد.
-        val now = SyncEpochs.nowSeconds()
-        // عمود booking_uuid على السلك (هجرة 0005) مفتاح الربط العابر للأجهزة —
-        // يُحلّ من الحجز الأب قبل الكتابة، وbooking_local_uuid يبقى المفتاح
-        // الطبيعي المحلي كما في replaceNights أعلاه.
-        val parent = adjustment.bookingLocalId?.let { bookingsDao.getById(it) }
-            ?: bookingsDao.getByLocalUuid(adjustment.bookingLocalUuid.trim())
-            ?: throw IllegalArgumentException("لا يمكن تطبيق تعديل السعر قبل تثبيت الحجز الأب محلياً")
-        val parentUuid = parent.localUuid.trim()
-        require(parentUuid.isNotEmpty()) {
-            "لا يمكن مزامنة تعديل السعر قبل تثبيت local_uuid للحجز"
-        }
-        val prepared = adjustment.copy(
-            bookingLocalUuid = parentUuid,
-            bookingLocalId = adjustment.bookingLocalId ?: parent.id,
-            bookingUuid = parentUuid,
-            localUuid = adjustment.localUuid.ifBlank { UUID.randomUUID().toString() }
-        )
-        // نموذج المجال لا يحمل createdAt/updatedAt (لا مقابل لهما فيه) فتُختم
-        // على الصف نفسه — نظير Companion Dart أعلاه.
-        val id = adjustmentsDao.insert(
-            prepared.toEntity().copy(
-                createdAt = now,
-                updatedAt = now,
-                lastModified = now,
-                lastModifiedEpoch = now
+        return db.withTransaction {
+            // نظير Dart `applyTemporaryAdjustment` (booking_price_adjustment_service.dart
+            // l.258-280): create/updated/lastModified = now (ثوانٍ) على الصف الجديد.
+            val now = SyncEpochs.nowSeconds()
+            // عمود booking_uuid على السلك (هجرة 0005) مفتاح الربط العابر للأجهزة —
+            // يُحلّ من الحجز الأب قبل الكتابة، وbooking_local_uuid يبقى المفتاح
+            // الطبيعي المحلي كما في replaceNights أعلاه.
+            val parent = adjustment.bookingLocalId?.let { bookingsDao.getById(it) }
+                ?: bookingsDao.getByLocalUuid(adjustment.bookingLocalUuid.trim())
+                ?: throw IllegalArgumentException("لا يمكن تطبيق تعديل السعر قبل تثبيت الحجز الأب محلياً")
+            val parentUuid = parent.localUuid.trim()
+            require(parentUuid.isNotEmpty()) {
+                "لا يمكن مزامنة تعديل السعر قبل تثبيت local_uuid للحجز"
+            }
+            val prepared = adjustment.copy(
+                bookingLocalUuid = parentUuid,
+                bookingLocalId = adjustment.bookingLocalId ?: parent.id,
+                bookingUuid = parentUuid,
+                localUuid = adjustment.localUuid.ifBlank { UUID.randomUUID().toString() }
             )
-        )
-        outboxRepository.enqueueObject("booking_price_adjustments", "insert", prepared.localUuid, prepared)
-        return id
+            // نموذج المجال لا يحمل createdAt/updatedAt (لا مقابل لهما فيه) فتُختم
+            // على الصف نفسه — نظير Companion Dart أعلاه.
+            val id = adjustmentsDao.insert(
+                prepared.toEntity().copy(
+                    createdAt = now,
+                    updatedAt = now,
+                    lastModified = now,
+                    lastModifiedEpoch = now
+                )
+            )
+            outboxRepository.enqueueObject("booking_price_adjustments", "insert", prepared.localUuid, prepared)
+            return@withTransaction id
+
+        }
     }
 
     override suspend fun deactivateAdjustment(id: Long) {
-        val current = adjustmentsDao.getById(id) ?: return
-        val now = SyncEpochs.nowSeconds()
-        adjustmentsDao.update(
-            current.copy(
+        db.withTransaction {
+            val current = adjustmentsDao.getById(id) ?: return@withTransaction
+            val now = SyncEpochs.nowSeconds()
+            val updated = current.copy(
                 isActive = false,
                 updatedAt = now,
                 lastModified = now,
                 lastModifiedEpoch = now,
                 version = current.version + 1
             )
-        )
+            adjustmentsDao.update(updated)
+            outboxRepository.enqueueObject("booking_price_adjustments", "update", updated.localUuid, updated.toDomain())
+
+        }
     }
 
     override fun watchLedger(): Flow<List<HotelDayLedger>> =
@@ -216,52 +222,55 @@ class BookingNightsRepositoryImpl @Inject constructor(
      * القديم مع `server_id` المتعلَّم من الخادم).
      */
     override suspend fun upsertLedger(entry: HotelDayLedger) {
-        val dayKey = entry.hotelDayKey.trim()
-        require(dayKey.isNotEmpty()) { "سجل اليوم الفندقي يحتاج مفتاح يوم صالحاً" }
+        db.withTransaction {
+            val dayKey = entry.hotelDayKey.trim()
+            require(dayKey.isNotEmpty()) { "سجل اليوم الفندقي يحتاج مفتاح يوم صالحاً" }
 
-        val existing = entry.localUuid.takeIf { it.isNotBlank() }
-            ?.let { ledgerDao.getByLocalUuid(it) }
-            ?: ledgerDao.getByHotelDayKeyIncludingDeleted(dayKey)
-        val stableLocalUuid = existing?.localUuid?.takeIf { it.isNotBlank() }
-            ?: entry.localUuid.ifBlank { IdGen.hotelDayLedgerUuid(dayKey) }
+            val existing = entry.localUuid.takeIf { it.isNotBlank() }
+                ?.let { ledgerDao.getByLocalUuid(it) }
+                ?: ledgerDao.getByHotelDayKeyIncludingDeleted(dayKey)
+            val stableLocalUuid = existing?.localUuid?.takeIf { it.isNotBlank() }
+                ?: entry.localUuid.ifBlank { IdGen.hotelDayLedgerUuid(dayKey) }
 
-        val now = SyncEpochs.nowSeconds()
-        val entity = HotelDayLedgerEntity(
-            hotelDayKey = dayKey,
-            totalIncome = entry.totalIncome,
-            totalExpenses = entry.totalExpenses,
-            pendingBalances = entry.pendingBalances,
-            occupancyRate = entry.occupancyRate,
-            status = entry.status
-        ).copy(
-            id = existing?.id ?: 0L,
-            localUuid = stableLocalUuid,
-            serverId = existing?.serverId,
-            createdAt = existing?.createdAt ?: now,
-            updatedAt = now,
-            deletedAt = null,
-            lastModified = now,
-            createdAtIso = existing?.createdAtIso,
-            createdAtEpoch = existing?.createdAtEpoch ?: now,
-            lastModifiedEpoch = now,
-            version = existing?.version?.takeIf { v -> v < Int.MAX_VALUE }?.inc() ?: 1,
-            origin = "local",
-            vectorClock = existing?.vectorClock ?: "{}",
-            deviceId = existing?.deviceId ?: "",
-            syncTimestamp = existing?.syncTimestamp ?: 0L,
-            idempotencyKey = existing?.idempotencyKey
-        )
+            val now = SyncEpochs.nowSeconds()
+            val entity = HotelDayLedgerEntity(
+                hotelDayKey = dayKey,
+                totalIncome = entry.totalIncome,
+                totalExpenses = entry.totalExpenses,
+                pendingBalances = entry.pendingBalances,
+                occupancyRate = entry.occupancyRate,
+                status = entry.status
+            ).copy(
+                id = existing?.id ?: 0L,
+                localUuid = stableLocalUuid,
+                serverId = existing?.serverId,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                deletedAt = null,
+                lastModified = now,
+                createdAtIso = existing?.createdAtIso,
+                createdAtEpoch = existing?.createdAtEpoch ?: now,
+                lastModifiedEpoch = now,
+                version = existing?.version?.takeIf { v -> v < Int.MAX_VALUE }?.inc() ?: 1,
+                origin = "local",
+                vectorClock = existing?.vectorClock ?: "{}",
+                deviceId = existing?.deviceId ?: "",
+                syncTimestamp = existing?.syncTimestamp ?: 0L,
+                idempotencyKey = existing?.idempotencyKey
+            )
 
-        if (existing == null) {
-            ledgerDao.insert(entity)
-        } else {
-            ledgerDao.update(entity)
+            if (existing == null) {
+                ledgerDao.insert(entity)
+            } else {
+                ledgerDao.update(entity)
+            }
+            outboxRepository.enqueueObject(
+                "hotel_day_ledger",
+                if (existing == null) "insert" else "update",
+                entity.localUuid,
+                entity
+            )
+
         }
-        outboxRepository.enqueueObject(
-            "hotel_day_ledger",
-            if (existing == null) "insert" else "update",
-            entity.localUuid,
-            entity
-        )
     }
 }

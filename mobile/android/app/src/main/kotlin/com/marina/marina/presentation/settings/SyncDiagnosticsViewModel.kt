@@ -2,6 +2,8 @@ package com.marina.marina.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.local.dao.SyncConflictsDao
+import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.data.remote.SyncErrorRecord
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.domain.repository.SyncRepository
@@ -15,11 +17,13 @@ import kotlinx.coroutines.flow.onEach
 @HiltViewModel
 class SyncDiagnosticsViewModel @Inject constructor(
     private val syncPreferences: SyncPreferences,
-    syncRepository: SyncRepository
+    syncRepository: SyncRepository,
+    syncConflictsDao: SyncConflictsDao
 ) : ViewModel() {
 
     data class UiState(
-        val errors: List<SyncErrorRecord> = emptyList()
+        val errors: List<SyncErrorRecord> = emptyList(),
+        val conflicts: List<SyncConflictEntity> = emptyList()
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -27,6 +31,9 @@ class SyncDiagnosticsViewModel @Inject constructor(
 
     init {
         refresh()
+        syncConflictsDao.getAll().onEach { conflicts ->
+            _state.value = _state.value.copy(conflicts = conflicts)
+        }.launchIn(viewModelScope)
         syncRepository.syncState.onEach { sync ->
             if (sync.isError) refresh()
         }.launchIn(viewModelScope)

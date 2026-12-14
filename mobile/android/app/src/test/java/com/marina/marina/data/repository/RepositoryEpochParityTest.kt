@@ -142,13 +142,13 @@ class RepositoryEpochParityTest {
         assertTrue("$label يجب أن يبقى بالميلي: $value", value > SyncEpochs.MILLIS_THRESHOLD)
     }
 
-    private fun blacklist() = BlacklistRepositoryImpl(db.blacklistEntriesDao(), outbox)
-    private fun cash() = CashRepositoryImpl(db.cashTransactionsDao(), outbox)
+    private fun blacklist() = BlacklistRepositoryImpl(db.blacklistEntriesDao(), outbox, db)
+    private fun cash() = CashRepositoryImpl(db.cashTransactionsDao(), outbox, db)
     private fun debts() = DebtsRepositoryImpl(db.debtsDao(), db, outbox)
-    private fun employees() = EmployeesRepositoryImpl(db.employeesDao(), outbox)
-    private fun guestInfos() = GuestInfosRepositoryImpl(db.guestInfosDao(), outbox)
-    private fun shiftNotes() = ShiftNotesRepositoryImpl(db.shiftNotesDao(), outbox)
-    private fun inventory() = InventoryRepositoryImpl(db.inventoryDao(), outbox)
+    private fun employees() = EmployeesRepositoryImpl(db.employeesDao(), outbox, db)
+    private fun guestInfos() = GuestInfosRepositoryImpl(db.guestInfosDao(), outbox, db)
+    private fun shiftNotes() = ShiftNotesRepositoryImpl(db.shiftNotesDao(), outbox, db)
+    private fun inventory() = InventoryRepositoryImpl(db.inventoryDao(), outbox, db)
 
     private fun withdrawals() = SalaryWithdrawalsRepositoryImpl(
         db, db.expensesDao(), db.salaryWithdrawalsDao(), db.employeesDao(), outbox
@@ -157,7 +157,7 @@ class RepositoryEpochParityTest {
     private fun expenses() = ExpensesRepositoryImpl(db, withdrawals(), db.expensesDao(), db.employeesDao(), outbox)
 
     private fun salaries() = SalaryRepositoryImpl(
-        db.employeesDao(), db.salaryCyclesDao(), db.salaryPaymentsDao(), db.salaryCarryOverLogsDao(), outbox
+        db.employeesDao(), db.salaryCyclesDao(), db.salaryPaymentsDao(), db.salaryCarryOverLogsDao(), outbox, db
     )
 
     // ─── 1) القائمة البسيطة: إدراج/تحديث/حذف ناعم ────────────────────────────
@@ -177,10 +177,17 @@ class RepositoryEpochParityTest {
         assertEquals("version+1 في التحديث", 2, updated.version)
         assertEquals("ضيف ب", updated.name)
 
+        repo.setActive(id, false)
+        assertEquals(false, requireNotNull(db.blacklistEntriesDao().getById(id)).active)
+        assertTrue(
+            db.outboxDao().getPendingPrimary().first().any { it.entity == "blacklist" && it.op == "update" }
+        )
+
         repo.softDelete(id)
         val deleted = requireNotNull(db.blacklistEntriesDao().getById(id))
         assertSeconds("blacklist.softDelete.deleted_at", requireNotNull(deleted.deletedAt))
         assertSeconds("blacklist.softDelete.last_modified", deleted.lastModified)
+        assertTrue(db.outboxDao().getPendingPrimary().first().any { it.entity == "blacklist" && it.op == "delete" })
     }
 
     @Test
@@ -195,6 +202,9 @@ class RepositoryEpochParityTest {
         val deleted = requireNotNull(db.cashTransactionsDao().getById(id))
         assertSeconds("cash.softDelete.deleted_at", requireNotNull(deleted.deletedAt))
         assertSeconds("cash.softDelete.last_modified", deleted.lastModified)
+        assertTrue(
+            db.outboxDao().getPendingPrimary().first().any { it.entity == "cash_transactions" && it.op == "delete" }
+        )
     }
 
     @Test
@@ -264,6 +274,7 @@ class RepositoryEpochParityTest {
         repo.softDelete(id)
         val deleted = requireNotNull(db.guestInfosDao().getById(id))
         assertSeconds("guest_infos.softDelete.last_modified", deleted.lastModified)
+        assertTrue(db.outboxDao().getPendingPrimary().first().any { it.entity == "guest_infos" && it.op == "delete" })
     }
 
     @Test
@@ -445,6 +456,33 @@ class RepositoryEpochParityTest {
         val softDeleted = requireNotNull(db.inventoryDao().listAllIncludingDeleted().firstOrNull { it.id == itemId })
         assertSeconds("inventory_items.softDelete.last_modified", softDeleted.lastModified)
         assertSeconds("inventory_items.softDelete.deleted_at", requireNotNull(softDeleted.deletedAt))
+    }
+
+    @Test
+    fun inventoryMovementRollsBackBusinessRowsAndFirstOutboxEventWhenSecondEnqueueFails() = runBlocking {
+        val repo = inventory()
+        val itemId = repo.addItem(InventoryItem(name = "صنف ذري", unit = "قطعة"))
+        val priorOutbox = db.outboxDao().getPendingPrimary().first()
+        assertEquals(1, priorOutbox.count { it.entity == "inventory_items" && it.op == "insert" })
+
+        // Fail only the item-balance event, after the movement event has been enqueued.
+        db.openHelper.writableDatabase.execSQL(
+            """CREATE TRIGGER fail_inventory_item_update_outbox
+                BEFORE INSERT ON outbox
+                WHEN NEW.entity = 'inventory_items' AND NEW.op = 'update'
+                BEGIN SELECT RAISE(ABORT, 'forced outbox failure'); END""".trimIndent()
+        )
+
+        val result = repo.recordMovement(itemId, type = "in", quantity = 7.0, note = "rollback")
+        assertTrue("expected the injected enqueue failure", result.isFailure)
+
+        val item = requireNotNull(db.inventoryDao().getItemById(itemId))
+        assertEquals(0.0, item.currentQuantity, 0.0)
+        assertTrue(db.inventoryDao().getTransactionsForItem(itemId).first().isEmpty())
+        val afterFailure = db.outboxDao().getPendingPrimary().first()
+        assertEquals(1, afterFailure.count { it.entity == "inventory_items" && it.op == "insert" })
+        assertEquals(0, afterFailure.count { it.entity == "inventory_transactions" })
+        assertEquals(0, afterFailure.count { it.entity == "inventory_items" && it.op == "update" })
     }
 
     /**

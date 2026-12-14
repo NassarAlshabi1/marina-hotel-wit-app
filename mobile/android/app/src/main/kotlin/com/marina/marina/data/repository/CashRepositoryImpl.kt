@@ -1,5 +1,7 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.CashTransactionsDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
@@ -15,7 +17,8 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class CashRepositoryImpl @Inject constructor(
     private val dao: CashTransactionsDao,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val db: AppDatabase? = null
 ) : CashRepository {
 
     override fun getAll(): Flow<List<CashTransaction>> =
@@ -27,19 +30,40 @@ class CashRepositoryImpl @Inject constructor(
     override suspend fun sumByType(type: String): Double = dao.sumByType(type)
 
     override suspend fun insert(transaction: CashTransaction): Long {
-        val now = SyncEpochs.nowSeconds()
-        val prepared = transaction.copy(
-            localUuid = transaction.localUuid.ifBlank { UUID.randomUUID().toString() },
-            createdAt = if (transaction.createdAt == 0L) now else transaction.createdAt,
-            updatedAt = now
-        )
-        val id = dao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("cash_transactions", "insert", prepared.localUuid, prepared)
-        return id
+        return databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val prepared = transaction.copy(
+                localUuid = transaction.localUuid.ifBlank { UUID.randomUUID().toString() },
+                createdAt = if (transaction.createdAt == 0L) now else transaction.createdAt,
+                updatedAt = now
+            )
+            val id = dao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
+            outboxRepository.enqueueObject("cash_transactions", "insert", prepared.localUuid, prepared)
+            return@databaseTransaction id
+
+        }
     }
 
     override suspend fun softDelete(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        dao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+        databaseTransaction {
+            val current = dao.getById(id) ?: return@databaseTransaction
+            val now = SyncEpochs.nowSeconds()
+            val deleted = current.copy(
+                deletedAt = now,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = current.version + 1
+            )
+            dao.update(deleted)
+            outboxRepository.enqueueObject("cash_transactions", "delete", deleted.localUuid, deleted)
+
+        }
     }
+
+    private suspend fun <T> databaseTransaction(block: suspend () -> T): T {
+        val database = db ?: return block()
+        return database.withTransaction { block() }
+    }
+
 }

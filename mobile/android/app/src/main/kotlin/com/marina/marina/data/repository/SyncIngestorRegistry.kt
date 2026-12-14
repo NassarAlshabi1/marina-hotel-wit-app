@@ -50,6 +50,7 @@ import com.marina.marina.data.local.entity.SalaryWithdrawalEntity
 import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
+import com.marina.marina.data.sync.VectorClock
 import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -522,6 +523,10 @@ class SyncIngestorRegistry @Inject constructor(
         val mapped = record.toMutableMap()
         mapped.remove("_entity")
         (record["id"] as? Number)?.let { mapped["server_id"] = it.toLong() }
+        // D1's `id` is never a Room primary key. Keeping it here lets an
+        // incoming row REPLACE an unrelated local row whose autoincrement id
+        // happens to match, silently destroying offline-first data.
+        mapped.remove("id")
         com.marina.marina.data.sync.SyncWireFields.applyLocalAliases(entity, mapped)
         // ✅ (2026-10-06) افتراضيات الحقول الناقصة/الفارغة — نظير `?? fallback`
         // في محوّلات Dart. بلا هذا: حقل Kotlin غير قابل للـnull يصل null
@@ -804,6 +809,39 @@ class SyncIngestorRegistry @Inject constructor(
             val existing = fetchExisting(entity, remote.localUuid)
                 ?: fetchByNaturalKey(entity, remote)
 
+            val concurrentLocal = existing?.takeIf {
+                remote.deletedAt == null && VectorClock.isConcurrent(it.vectorClock, remote.vectorClock)
+            }
+            // Keep pull's established LWW/version winner policy below, but
+            // retain evidence when independent device histories compete.
+            // Tombstones keep their existing terminal/staleness contract.
+            if (concurrentLocal != null) {
+                val localPayload = gsonFor(concurrentLocal.javaClass).toJson(concurrentLocal)
+                val remotePayload = quarantineGson.toJson(record.toSortedMap())
+                val conflictsDao = db.syncConflictsDao()
+                if (!conflictsDao.hasPullConflict(
+                        targetTable = entity,
+                        uuid = concurrentLocal.localUuid,
+                        localPayload = localPayload,
+                        remotePayload = remotePayload
+                    )
+                ) {
+                    conflictsDao.insert(
+                        SyncConflictEntity(
+                            // Pull has no corresponding outbox operation id; zero
+                            // is the no-outbox sentinel (this field has no FK).
+                            logId = 0L,
+                            targetTable = entity,
+                            uuid = concurrentLocal.localUuid,
+                            resolution = "last_write_wins",
+                            localPayload = localPayload,
+                            remotePayload = remotePayload,
+                            createdAt = HotelTimeEngine.formatIso(System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+
             when {
                 existing == null -> {
                     store(entity, remote)
@@ -840,7 +878,13 @@ class SyncIngestorRegistry @Inject constructor(
                     // فالاستبدال التالي يُسقط ذلك التعديل صامتاً بلا أي أثر.
                     recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
                     // استبدال الصف المحلي نفسه (REPLACE بذات المفتاح).
-                    store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
+                    val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
+                    store(
+                        entity,
+                        if (concurrentLocal == null) applied else applied.copyWithVectorClock(
+                            VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
+                        )
+                    )
                     ApplyOutcome.Applied
                 }
                 // ✅ (2026-10-07) حارس انزياح الساعة — نظير Dart (M3 في
@@ -855,7 +899,13 @@ class SyncIngestorRegistry @Inject constructor(
                 // ⇒ مضيّ بالوارد، وإلا تخطٍّ (المحلي يفوز).
                 remote.version > existing.version -> {
                     recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
-                    store(entity, preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id))
+                    val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
+                    store(
+                        entity,
+                        if (concurrentLocal == null) applied else applied.copyWithVectorClock(
+                            VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
+                        )
+                    )
                     ApplyOutcome.Applied
                 }
                 // المحلي أحدث (تعديل محلي لم يُرفع بعد) — نحتفظ به.
@@ -1391,6 +1441,15 @@ class SyncIngestorRegistry @Inject constructor(
             .toMutableMap()
         map["id"] = newId
         return entityGson.fromJson(entityGson.toJson(map), this.javaClass) as T
+    }
+
+    /** Merge conflict histories on a remote LWW win, mirroring Worker resolution. */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : BaseSyncEntity> T.copyWithVectorClock(vectorClock: String): T {
+        val entityGson = gsonFor(this.javaClass)
+        val json = entityGson.toJsonTree(this).asJsonObject
+        json.addProperty("vector_clock", vectorClock)
+        return entityGson.fromJson(json, this.javaClass) as T
     }
 
     /** خريطة الكيان → صنف الـ Room المطابق (مرآة جدول D1). */

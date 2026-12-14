@@ -182,6 +182,8 @@ class PaymentsRepositoryImpl @Inject constructor(
             val linkedEntity = withBookingUuid(voidedEntity)
             if (linkedEntity != voidedEntity) paymentsDao.update(linkedEntity)
             outboxRepository.enqueueObject("payments", "update", linkedEntity.localUuid, linkedEntity)
+            entity.bookingLocalId?.let { bookingsRepository.refreshFinancialCache(it) }
+
         }
     }
 
@@ -229,9 +231,10 @@ class PaymentsRepositoryImpl @Inject constructor(
         if (user?.canVoidPayments != true) {
             throw IllegalStateException("إلغاء الدفعات متاح للمدير والمشرف فقط")
         }
-        val entity = paymentsDao.getById(id) ?: return
+        if (paymentsDao.getById(id) == null) return
+        // void owns one transaction for the payment, audit row, cache rebuild,
+        // and both outbox events.
         void(id, voidedBy = user.name, voidReason = voidReason)
-        entity.bookingLocalId?.let { bookingsRepository.refreshFinancialCache(it) }
     }
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =

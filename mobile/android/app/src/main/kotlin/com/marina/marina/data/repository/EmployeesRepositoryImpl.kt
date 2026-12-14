@@ -1,5 +1,7 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.EmployeesDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
@@ -17,38 +19,45 @@ import kotlinx.coroutines.flow.map
 @Singleton
 class EmployeesRepositoryImpl @Inject constructor(
     private val employeesDao: EmployeesDao,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    private val db: AppDatabase? = null
 ) : EmployeesRepository {
 
     override fun getAll(): Flow<List<Employee>> =
         employeesDao.getAll().map { entities -> entities.map { it.toDomain() } }
 
     override suspend fun insert(employee: Employee): Long {
-        val now = SyncEpochs.nowSeconds()
-        val prepared = employee.copy(
-            localUuid = employee.localUuid.ifBlank { UUID.randomUUID().toString() },
-            createdAt = if (employee.createdAt == 0L) now else employee.createdAt,
-            updatedAt = now
-        )
-        val id = employeesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-        outboxRepository.enqueueObject("employees", "insert", prepared.localUuid, prepared)
-        return id
+        return databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val prepared = employee.copy(
+                localUuid = employee.localUuid.ifBlank { UUID.randomUUID().toString() },
+                createdAt = if (employee.createdAt == 0L) now else employee.createdAt,
+                updatedAt = now
+            )
+            val id = employeesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
+            outboxRepository.enqueueObject("employees", "insert", prepared.localUuid, prepared)
+            return@databaseTransaction id
+
+        }
     }
 
     override suspend fun update(employee: Employee) {
-        val now = SyncEpochs.nowSeconds()
-        val existing = employeesDao.getById(employee.id)
-        val prepared = employee.copy(updatedAt = now)
-        employeesDao.update(
-            prepared.toEntity().copy(
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
-                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                lastModified = now,
-                lastModifiedEpoch = now,
-                version = (existing?.version ?: prepared.version) + 1
+        databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val existing = employeesDao.getById(employee.id)
+            val prepared = employee.copy(updatedAt = now)
+            employeesDao.update(
+                prepared.toEntity().copy(
+                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = (existing?.version ?: prepared.version) + 1
+                )
             )
-        )
-        outboxRepository.enqueueObject("employees", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("employees", "update", prepared.localUuid, prepared)
+
+        }
     }
 
     /**
@@ -58,47 +67,56 @@ class EmployeesRepositoryImpl @Inject constructor(
      * written through the outbox so it syncs to the cloud.
      */
     override suspend fun terminate(id: Long, terminationType: String, terminationDate: String, reason: String?) {
-        val canonical = StatusUtils.canonicalEmployeeStatus(terminationType)
-        val now = SyncEpochs.nowSeconds()
-        employeesDao.terminate(
-            id,
-            status = canonical,
-            terminationDate = terminationDate,
-            terminationReason = reason,
-            updatedAt = now,
-            lastModified = now
-        )
-        val entity = employeesDao.getById(id) ?: return
-        val terminated = entity.toDomain().copy(
-            status = canonical,
-            terminationDate = terminationDate,
-            terminationReason = reason,
-            updatedAt = now
-        )
-        outboxRepository.enqueueObject("employees", "update", terminated.localUuid, terminated)
+        databaseTransaction {
+            val canonical = StatusUtils.canonicalEmployeeStatus(terminationType)
+            val now = SyncEpochs.nowSeconds()
+            employeesDao.terminate(
+                id,
+                status = canonical,
+                terminationDate = terminationDate,
+                terminationReason = reason,
+                updatedAt = now,
+                lastModified = now
+            )
+            val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            val terminated = entity.toDomain().copy(
+                status = canonical,
+                terminationDate = terminationDate,
+                terminationReason = reason,
+                updatedAt = now
+            )
+            outboxRepository.enqueueObject("employees", "update", terminated.localUuid, terminated)
+
+        }
     }
 
     /** Dart reactivate (employees_repository.dart l.353-383) — status `active` + clear termination fields + outbox. */
     override suspend fun reactivate(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        employeesDao.reactivate(id, updatedAt = now, lastModified = now)
-        val entity = employeesDao.getById(id) ?: return
-        val reactivated = entity.toDomain().copy(
-            status = "active",
-            terminationDate = null,
-            terminationReason = null,
-            updatedAt = now
-        )
-        outboxRepository.enqueueObject("employees", "update", reactivated.localUuid, reactivated)
+        databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            employeesDao.reactivate(id, updatedAt = now, lastModified = now)
+            val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            val reactivated = entity.toDomain().copy(
+                status = "active",
+                terminationDate = null,
+                terminationReason = null,
+                updatedAt = now
+            )
+            outboxRepository.enqueueObject("employees", "update", reactivated.localUuid, reactivated)
+
+        }
     }
 
     /** Dart delete flow (employees_list.dart l.567-650) — soft delete + outbox. */
     override suspend fun softDelete(id: Long) {
-        val now = SyncEpochs.nowSeconds()
-        val entity = employeesDao.getById(id) ?: return
-        employeesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-        outboxRepository.enqueueObject("employees", "delete", deleted.localUuid, deleted)
+        databaseTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            employeesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            outboxRepository.enqueueObject("employees", "delete", deleted.localUuid, deleted)
+
+        }
     }
 
     /**
@@ -123,4 +141,10 @@ class EmployeesRepositoryImpl @Inject constructor(
     /** Raw lookup — includes soft-deleted rows (Dart archived-employee protection). */
     override suspend fun getByIdIncludingDeleted(id: Long): Employee? =
         employeesDao.getByIdIncludingDeleted(id)?.toDomain()
+
+    private suspend fun <T> databaseTransaction(block: suspend () -> T): T {
+        val database = db ?: return block()
+        return database.withTransaction { block() }
+    }
+
 }

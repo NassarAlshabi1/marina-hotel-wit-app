@@ -2272,6 +2272,84 @@ class SyncIngestorRegistryTest {
         assertEquals(250.0, requireNotNull(db.roomsDao().getByLocalUuid("skew-keep")).price, 0.0)
     }
 
+    @Test
+    fun pulledServerIdCannotReplaceDifferentLocalRoomWithSameAutoincrementId() = runBlocking {
+        val now = SyncEpochs.nowSeconds()
+        val localId = db.roomsDao().insert(
+            RoomEntity(
+                roomNumber = "LOCAL-1",
+                type = "single",
+                price = 100.0,
+                status = "available",
+                localUuid = "local-room-before-pull",
+                lastModified = now,
+                version = 2
+            )
+        )
+        assertEquals(1L, localId)
+
+        val report = registry.ingestPage(listOf(
+            roomSwapRecord("server-room-with-id-one", now + 10L, 1, 250.0) + ("id" to localId)
+        ))
+
+        assertEquals(1, report.applied)
+        assertEquals("local-room-before-pull", db.roomsDao().getById(localId)?.localUuid)
+        val pulled = requireNotNull(db.roomsDao().getByLocalUuid("server-room-with-id-one"))
+        assertTrue("Remote id must not become the local Room primary key", pulled.id != localId)
+        assertEquals(localId.toInt(), pulled.serverId)
+    }
+
+    @Test
+    fun concurrentPullRecordsConflictAndKeepsExistingLwwWinnerPolicy() = runBlocking {
+        val now = SyncEpochs.nowSeconds()
+        val future = now + 86_400L
+        assertEquals(3, registry.ingestPage(listOf(
+            roomSwapRecord("concurrent-remote-wins", now, 4, 100.0) +
+                ("vector_clock" to "{\"device-A\":1}"),
+            roomSwapRecord("concurrent-local-wins", future, 6, 200.0) +
+                ("vector_clock" to "{\"device-C\":1}"),
+            roomSwapRecord("ordered-history", now, 2, 300.0) +
+                ("vector_clock" to "{\"device-E\":1}")
+        )).applied)
+
+        val report = registry.ingestPage(listOf(
+            roomSwapRecord("concurrent-remote-wins", now + 10L, 4, 150.0) +
+                ("vector_clock" to "{\"device-B\":1}"),
+            roomSwapRecord("concurrent-local-wins", future - 3_600L, 6, 999.0) +
+                ("vector_clock" to "{\"device-D\":1}"),
+            roomSwapRecord("ordered-history", now + 20L, 2, 350.0) +
+                ("vector_clock" to "{\"device-E\":2}")
+        ))
+
+        assertEquals(2, report.applied)
+        assertEquals(1, report.skipped)
+        val remoteWinner = requireNotNull(db.roomsDao().getByLocalUuid("concurrent-remote-wins"))
+        assertEquals(150.0, remoteWinner.price, 0.0)
+        assertTrue(remoteWinner.vectorClock.contains("device-A"))
+        assertTrue(remoteWinner.vectorClock.contains("device-B"))
+        val localWinner = requireNotNull(db.roomsDao().getByLocalUuid("concurrent-local-wins"))
+        assertEquals(200.0, localWinner.price, 0.0)
+        assertEquals("{\"device-C\":1}", localWinner.vectorClock)
+        assertEquals(350.0, requireNotNull(db.roomsDao().getByLocalUuid("ordered-history")).price, 0.0)
+
+        val conflicts = db.syncConflictsDao().getAllOnce().associateBy { it.uuid }
+        assertEquals(setOf("concurrent-remote-wins", "concurrent-local-wins"), conflicts.keys)
+        val remoteConflict = requireNotNull(conflicts["concurrent-remote-wins"])
+        assertEquals("rooms", remoteConflict.targetTable)
+        assertEquals("last_write_wins", remoteConflict.resolution)
+        assertEquals(0L, remoteConflict.logId)
+        assertTrue(remoteConflict.localPayload.contains("device-A"))
+        assertTrue(remoteConflict.remotePayload.contains("device-B"))
+        assertTrue(requireNotNull(conflicts["concurrent-local-wins"]).remotePayload.contains("device-D"))
+
+        val replay = registry.ingestPage(listOf(
+            roomSwapRecord("concurrent-local-wins", future - 3_600L, 6, 999.0) +
+                ("vector_clock" to "{\"device-D\":1}")
+        ))
+        assertEquals(1, replay.skipped)
+        assertEquals(2, db.syncConflictsDao().getAllOnce().size)
+    }
+
     /**
      * الطابع المسموم بالميلي (بناء قديم، قبل إصلاح الوحدة) على السلك: يُطبَّع
      * إلى ثوانٍ قبل قرار LWW — نظير `SyncEpochs.toSeconds` في شرط المقارنة.

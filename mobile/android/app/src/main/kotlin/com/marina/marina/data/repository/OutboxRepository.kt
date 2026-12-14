@@ -65,6 +65,7 @@ class OutboxRepository @Inject constructor(
 
     fun pendingCount(): Flow<Int> = outboxDao.pendingCount()
     fun undeliveredCount(): Flow<Int> = outboxDao.undeliveredCount()
+    fun pullProtectionCount(): Flow<Int> = outboxDao.pullProtectionCount()
 
     suspend fun enqueue(entity: String, op: String, localUuid: String, payload: Map<String, Any>): Long {
         // ✅ (2026-10-06) أسماء السلك: بعض الأعمدة الخادمية تختلف تسميتها عن
@@ -130,10 +131,8 @@ class OutboxRepository @Inject constructor(
         // الدخول الكسول: أول دفعة تضمن توكن JWT خادمياً (admin/admin
         // افتراضياً من CloudflareConfig) — تكافؤ lazy init في Flutter.
         if (!syncService.ensureLoggedIn()) {
-            // لا شبكة الآن — كل الصفوف تبقى pending للدورة القادمة.
-            pending.forEach { row ->
-                outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
-            }
+            // لا شبكة الآن — الصفوف بقيت pending أصلاً. لا تُسجّل محاولة دفع
+            // ولا تغيّر الحالة ما لم يبدأ طلب دفع فعلي.
             return 0
         }
 
@@ -144,11 +143,17 @@ class OutboxRepository @Inject constructor(
             // 1) حجز الصفوف (processing) قبل الإرسال — استرداد الانهيار
             //    يعيدها pending عند الإقلاع القادم (عقد P0-H في Flutter).
             batch.forEach { row ->
-                outboxDao.reserveForProcessing(row.id, System.currentTimeMillis(), WORKER_NAME)
+                outboxDao.markProcessing(row.id, "processing", System.currentTimeMillis(), WORKER_NAME)
             }
 
             val operations = batch.map { row -> PushWireContract.buildOperation(row, deviceId) }
-            val response = syncService.push(operations)
+            // Status bookkeeping is not a retry. The callback runs at the
+            // actual push-request boundary (and again only if a 401 triggers
+            // the service's one-time HTTP retry). Persisted idempotency keys
+            // remain unchanged and are reused on every request.
+            val response = syncService.push(operations) {
+                batch.forEach { row -> outboxDao.recordPushAttempt(row.id) }
+            }
 
             response.fold(
                 onSuccess = { body ->
