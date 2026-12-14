@@ -362,20 +362,6 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     );
   }
 
-  Map<String, String> _createLogEntry(
-    String level,
-    String source,
-    String message,
-    String timestamp,
-  ) {
-    return {
-      'level': level,
-      'source': source,
-      'message': message,
-      'timestamp': timestamp,
-    };
-  }
-
   void _showFilterDialog() {
     showDialog<void>(
       context: context,
