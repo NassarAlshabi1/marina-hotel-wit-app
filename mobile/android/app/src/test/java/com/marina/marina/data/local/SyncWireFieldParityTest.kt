@@ -14,6 +14,7 @@ import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.data.repository.SyncManager
 import com.marina.marina.data.sync.SyncOperationRunner
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope
@@ -68,7 +69,7 @@ class SyncWireFieldParityTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = newRegistry()

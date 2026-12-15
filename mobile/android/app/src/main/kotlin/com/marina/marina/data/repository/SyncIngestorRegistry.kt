@@ -1788,6 +1788,16 @@ class SyncIngestorRegistry @Inject constructor(
         if (entity == "booking_nights") {
             val night = remote as? com.marina.marina.data.local.entity.BookingNightEntity
                 ?: return null
+            // مفتاح القيد الفريد الجزئي أولاً: صف حي بنفس
+            // (booking_uuid_cache, hotel_day_key) لكن برقمي محلي آخر
+            // يجب أن يُدمج LWW في مكانه، وإلا اصطدم إدراج الوارد
+            // بالقيد وحُجر صف سليم. الرقمي المحلي احتياطي لصفوف بلا
+            // ذاكرة (خارج القيد). كلا الاستعلامين يفضّل الحي حتمياً.
+            val cache = night.bookingUuidCache?.trim()?.takeIf { it.isNotEmpty() }
+            if (cache != null && night.hotelDayKey.isNotBlank()) {
+                bookingNightsDao.getByBookingUuidDay(cache, night.hotelDayKey)
+                    ?.let { return it }
+            }
             return bookingNightsDao.getByNaturalKey(night.bookingLocalId, night.hotelDayKey)
         }
         // ✅ (2026-12-13) سجل اليوم الفندقي: مفتاحه الطبيعي hotel_day_key
@@ -1861,7 +1871,16 @@ class SyncIngestorRegistry @Inject constructor(
             "employees" -> employeesDao.insert(value as com.marina.marina.data.local.entity.EmployeeEntity)
             "debts" -> debtsDao.insert(value as com.marina.marina.data.local.entity.DebtEntity)
             "booking_notes" -> bookingNotesDao.insert(value as com.marina.marina.data.local.entity.BookingNoteEntity)
-            "booking_nights" -> bookingNightsDao.insert(value as com.marina.marina.data.local.entity.BookingNightEntity)
+            // تحديث في المكان للصف القائم (id محلي معروف) وإدراج
+            // للجديد فقط: insert الليالي ABORT لا REPLACE حتى لا يحذف
+            // تعارضُ القيد الفريد الجزئي صفاً حياً آخر صامتاً؛ تعارض
+            // غير متوقع يرمي فيُحجر الوارد بحمولته (ApplyOutcome.Failed)
+            // بدل فقد صامت.
+            "booking_nights" -> {
+                val night = value as com.marina.marina.data.local.entity.BookingNightEntity
+                if (night.id == 0L) bookingNightsDao.insert(night)
+                else bookingNightsDao.update(night)
+            }
             "booking_price_adjustments" -> bookingPriceAdjustmentsDao.insert(value as com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity)
             "guest_infos" -> guestInfosDao.insert(value as com.marina.marina.data.local.entity.GuestInfoEntity)
             "shift_notes" -> shiftNotesDao.insert(value as com.marina.marina.data.local.entity.ShiftNoteEntity)

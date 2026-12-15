@@ -18,6 +18,7 @@ import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.RoomsRepositoryImpl
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.data.sync.SyncEpochs
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Room as DomainRoom
@@ -65,7 +66,7 @@ class SyncEpochParityTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = newRegistry()

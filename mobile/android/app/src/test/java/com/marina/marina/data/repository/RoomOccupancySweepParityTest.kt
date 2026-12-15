@@ -11,6 +11,7 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.sync.SyncEpochs
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.lang.reflect.Proxy
 import java.text.SimpleDateFormat
@@ -53,7 +54,7 @@ class RoomOccupancySweepParityTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = newRegistry()

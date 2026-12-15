@@ -2,7 +2,6 @@
 
 import androidx.room.Dao
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.marina.marina.data.local.entity.BookingNightEntity
@@ -58,7 +57,16 @@ suspend fun getByBookingFromDay(bookingId: Long, hotelDayKey: String): List<Book
 @Query("DELETE FROM booking_nights WHERE booking_local_id = :bookingId")  
 suspend fun deleteByBooking(bookingId: Long)  
 
-@Insert(onConflict = OnConflictStrategy.REPLACE)  
+/**
+ * إدراج صارم (ABORT) لا REPLACE: مع القيد الفريد الجزئي
+ * (booking_uuid_cache, hotel_day_key) كان REPLACE يحذف الصف الحي
+ * المتعارض صامتاً عند أي إدراج مكرر — فقد بيانات بلا أثر. الآن
+ * التعارض يرمي SQLiteConstraintException فيفشل المسار مغلقاً أو
+ * يُحجر، والمستدعون يحدّثون الصف القائم في مكانه (update) بدل
+ * الإدراج فوقه. كل مستدعي insert الحاليين يدرجون صفاً جديداً فعلاً
+ * بعد بحث بالمفتاح الطبيعي/UUID.
+ */
+@Insert
 suspend fun insert(entity: BookingNightEntity): Long  
 
 @Update  
@@ -70,20 +78,61 @@ suspend fun softDelete(id: Long, deletedAt: Long, updatedAt: Long, lastModified:
 @Query("DELETE FROM booking_nights WHERE id = :id")  
 suspend fun delete(id: Long)  
 
-/**  
- * ✅ (2026-09-25) المفتاح الطبيعي الفريد لليلة — (booking_local_id,  
- * hotel_day_key) نفس عقد _naturalUniqueKeys في Dart (إصلاح تجميد  
- * 398 ليلة): صف خادمي يصل بـ local_uuid جديد لكن بنفس المفتاح  
- * الطبيعي = نسخة مكررة منطقياً تُدمج LWW بدل إدراج صف ثانٍ.  
- */  
-@Query(  
-    """  
-    SELECT * FROM booking_nights  
-    WHERE booking_local_id = :bookingLocalId AND hotel_day_key = :hotelDayKey  
-    LIMIT 1  
-    """  
-)  
-suspend fun getByNaturalKey(bookingLocalId: Long, hotelDayKey: String): BookingNightEntity?  
+/**
+ * ✅ (2026-09-25) المفتاح الطبيعي الفريد لليلة — (booking_local_id,
+ * hotel_day_key) نفس عقد _naturalUniqueKeys في Dart (إصلاح تجميد
+ * 398 ليلة): صف خادمي يصل بـ local_uuid جديد لكن بنفس المفتاح
+ * الطبيعي = نسخة مكررة منطقياً تُدمج LWW بدل إدراج صف ثانٍ.
+ *
+ * الترتيب حتمي ويفضّل الحي: بلا ORDER BY كان LIMIT 1 قد يعيد قبراً
+ * رغم وجود نسخة حية، فيُحيا القبر فوق الحي ويصطدم بالقيد الفريد
+ * الجزئي (أو يحذفه REPLACE سابقاً صامتاً). كسر التعادل بقاعدة
+ * dedupe نفسها (updated_at ثم version ثم local_uuid) بلا id.
+ */
+@Query(
+    """
+    SELECT * FROM booking_nights
+    WHERE booking_local_id = :bookingLocalId AND hotel_day_key = :hotelDayKey
+    ORDER BY (deleted_at IS NOT NULL) ASC, updated_at DESC, version DESC, local_uuid ASC
+    LIMIT 1
+    """
+)
+suspend fun getByNaturalKey(bookingLocalId: Long, hotelDayKey: String): BookingNightEntity?
+
+/**
+ * المفتاح الطبيعي بالـUUID — نفس مفتاح القيد الفريد الجزئي
+ * (idx_booking_nights_booking_uuid_day) ونظير D1 0019. يُستعمل قبل
+ * أي إدراج/إحياء حتى يُحدَّث الصف الحي القائم في مكانه ولو كان
+ * booking_local_id المحلي يشير لحجز آخر (رابط قديم/مكرر): البحث
+ * بالرقمي وحده كان يفوّت ذلك الصف فيصطدم الإدراج بالقيد.
+ * شرطا TRIM يطابقان predicate الفهرس الجزئي حرفياً فيستعمله المخطط.
+ */
+@Query(
+    """
+    SELECT * FROM booking_nights
+    WHERE booking_uuid_cache = :bookingUuid AND hotel_day_key = :hotelDayKey
+      AND TRIM(booking_uuid_cache) <> '' AND TRIM(hotel_day_key) <> ''
+    ORDER BY (deleted_at IS NOT NULL) ASC, updated_at DESC, version DESC, local_uuid ASC
+    LIMIT 1
+    """
+)
+suspend fun getByBookingUuidDay(bookingUuid: String, hotelDayKey: String): BookingNightEntity?
+
+/** كل ليالي حجز بذاكرة UUID — بما فيها المدفونة، ولو اختلف الرقمي المحلي. */
+@Query(
+    """
+    SELECT * FROM booking_nights
+    WHERE booking_uuid_cache = :bookingUuid AND TRIM(booking_uuid_cache) <> ''
+    ORDER BY sequence ASC
+    """
+)
+suspend fun getAllByBookingUuidCacheIncludingDeleted(
+    bookingUuid: String
+): List<BookingNightEntity>
+
+/** إعادة ربط الظل الرقمي المحلي فقط — لا طوابع مزامنة ولا outbox. */
+@Query("UPDATE booking_nights SET booking_local_id = :bookingId WHERE id = :id")
+suspend fun relinkBookingLocalId(id: Long, bookingId: Long): Int
 
 /** الليالي الناقصة UUID حجزها — نفس استعلام Dart حرفياً (JOIN على bookings). */  
 @Query(  

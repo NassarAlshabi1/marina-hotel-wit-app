@@ -276,13 +276,34 @@ class EnhancedBookingCalculationService @Inject constructor(
         // نظير مطابقة Dart (l.746-758): كل الصفوف بما فيها المحذوفة،
         // والمختار لكل يوم هو الحي إن وُجد وإلا القبر (للإحياء) — لا
         // getByNaturalKey بلا ترتيب قد يعيد القبر رغم وجود نسخة حية.
-        val allExisting = nightsDao.getAllByBookingIncludingDeleted(booking.id)
+        // صفوف الحجز بالرقمي المحلي وصفوفه بذاكرة UUID معاً: ليلة حية
+        // بنفس (booking_uuid_cache, hotel_day_key) لكن booking_local_id
+        // يشير لحجز آخر (رابط قديم) يجب أن تُرى هنا، وإلا اصطدم
+        // الإدراج/الإحياء بالقيد الفريد الجزئي أو بقي مكرر حي خارج
+        // دفتر الحجز. الذاكرة هي الرابط الحاكم (مبدأ المالك).
+        val allExisting = (
+            nightsDao.getAllByBookingIncludingDeleted(booking.id) +
+                if (booking.localUuid.isNotBlank()) {
+                    nightsDao.getAllByBookingUuidCacheIncludingDeleted(booking.localUuid)
+                } else {
+                    emptyList()
+                }
+            ).distinctBy { it.id }
         val existingByDay = mutableMapOf<String, com.marina.marina.data.local.entity.BookingNightEntity>()
         for (row in allExisting) {
             val prev = existingByDay[row.hotelDayKey]
-            if (prev == null || (prev.deletedAt != null && row.deletedAt == null)) {
-                existingByDay[row.hotelDayKey] = row
-            }
+            // المختار لكل يوم: الحي قبل القبر، وبين الأحياء/القبور
+            // قاعدة dedupe الحتمية (updated_at ثم version ثم
+            // local_uuid) بلا id — نفس فائز ترحيل 81→82 وD1 0019.
+            val rowWins = prev == null ||
+                (prev.deletedAt != null && row.deletedAt == null) ||
+                ((prev.deletedAt == null) == (row.deletedAt == null) &&
+                    (row.updatedAt > prev.updatedAt ||
+                        (row.updatedAt == prev.updatedAt &&
+                            (row.version > prev.version ||
+                                (row.version == prev.version &&
+                                    row.localUuid < prev.localUuid)))))
+            if (rowWins) existingByDay[row.hotelDayKey] = row
         }
         // ③ الزائدة والمكررة الحية غير المختارة → حذف ناعم + tombstone
         // عند enqueueOutbox فقط (نظير Dart l.762-799).
@@ -312,7 +333,13 @@ class EnhancedBookingCalculationService @Inject constructor(
         breakdown.forEachIndexed { index, night ->
             // نظير Dart l.801-804: sequence يبدأ من 1 لا 0.
             val sequence = index + 1
+            // صف بالمعرّف الحتمي لهذا (حجز، يوم) خارج مجموعتي البحث
+            // (ذاكرة/رقمي قديمان) يُحدَّث في مكانه بدل إدراج يصطدم
+            // بفهرس local_uuid الفريد.
             val current = existingByDay[night.hotelDayKey]
+                ?: nightsDao.getByLocalUuid(
+                    IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
+                )
             val appliedJson = night.appliedAdjustments.takeIf { it.isNotEmpty() }
                 ?.let { gson.toJson(it) }
             val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
@@ -338,7 +365,8 @@ class EnhancedBookingCalculationService @Inject constructor(
                 current.appliedAdjustmentUuid == appliedUuid &&
                 current.appliedAdjustmentsJson == appliedJson &&
                 current.sequence == sequence &&
-                current.bookingUuidCache == booking.localUuid
+                current.bookingUuidCache == booking.localUuid &&
+                current.bookingLocalId == booking.id
             ) {
                 return@forEachIndexed
             }
@@ -379,10 +407,17 @@ class EnhancedBookingCalculationService @Inject constructor(
                 localUuid = stableUuid,
                 origin = if (current == null) "derived" else base.origin
             )
-            val writtenId = nightsDao.insert(updated)
-            // يوم مكرر داخل breakdown نفسه: الإدخال الثاني يطابق الصف
-            // المكتوب تواً (نظير insertOrReplace بنفس UUID الحتمي في Dart)
-            // فلا يبقى صفان حيان لليوم نفسه.
+            // تحديث في المكان للصف القائم (حي أو قبر يُحيا) وإدراج
+            // للجديد فقط: insert الآن ABORT لا REPLACE، فالإدراج فوق
+            // قائم كان سيحذف المتعارض صامتاً أو يرمي تعارضاً.
+            val writtenId = if (current == null) {
+                nightsDao.insert(updated)
+            } else {
+                nightsDao.update(updated)
+                updated.id
+            }
+            // يوم مكرر داخل breakdown نفسه: الكتابة الثانية تحدّث الصف
+            // المكتوب تواً في مكانه فلا يبقى صفان حيان لليوم نفسه.
             existingByDay[night.hotelDayKey] = updated.copy(id = writtenId)
             if (enqueueOutbox) {
                 outboxRepository.enqueueObject(

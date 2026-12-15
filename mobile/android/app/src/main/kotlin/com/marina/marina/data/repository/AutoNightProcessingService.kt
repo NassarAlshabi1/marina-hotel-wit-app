@@ -156,14 +156,37 @@ class AutoNightProcessingService internal constructor(
         val nowSeconds = now / 1000L
         db.withTransaction {
             // ⑤ الناقص = مفاتيح breakdown بلا ليلة حية بنفس اليوم.
-            val existing = nightsDao.getAllByBookingIncludingDeleted(booking.id)
-            val liveKeys = existing.filter { it.deletedAt == null }
-                .map { it.hotelDayKey }.toSet()
+            // البحث بالرقمي المحلي وبذاكرة UUID معاً: ليلة حية بنفس
+            // (booking_uuid_cache, hotel_day_key) لكن برقمي محلي آخر
+            // ليست ناقصة، وإدراج نسخة ثانية يصطدم بالقيد الفريد
+            // الجزئي فيفشل الحجز وتُحجب العلامة كل دورة. تُعاد ربط
+            // ظلها الرقمي محلياً فقط (لا طوابع ولا outbox).
+            val existing = (
+                nightsDao.getAllByBookingIncludingDeleted(booking.id) +
+                    if (booking.localUuid.isNotBlank()) {
+                        nightsDao.getAllByBookingUuidCacheIncludingDeleted(booking.localUuid)
+                    } else {
+                        emptyList()
+                    }
+                ).distinctBy { it.id }
+            val liveByDay = existing.filter { it.deletedAt == null }
+                .groupBy { it.hotelDayKey }
             calculation.breakdown.forEachIndexed { index, night ->
-                if (night.hotelDayKey in liveKeys) return@forEachIndexed
+                val live = liveByDay[night.hotelDayKey]?.firstOrNull()
+                if (live != null) {
+                    if (live.bookingLocalId != booking.id) {
+                        nightsDao.relinkBookingLocalId(live.id, booking.id)
+                    }
+                    return@forEachIndexed
+                }
+                // مدفونة لنفس اليوم — أو صف بالمعرّف الحتمي لهذا
+                // (حجز، يوم) برابط قديم — تُحيا/تُحدَّث في مكانها بدل
+                // إدراج يصطدم بفهرس local_uuid الفريد.
                 val buried = existing.firstOrNull {
                     it.hotelDayKey == night.hotelDayKey && it.deletedAt != null
-                }
+                } ?: nightsDao.getByLocalUuid(
+                    IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
+                )
                 val appliedJson = night.appliedAdjustments
                     .takeIf { it.isNotEmpty() }?.let { gson.toJson(it) }
                 val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid

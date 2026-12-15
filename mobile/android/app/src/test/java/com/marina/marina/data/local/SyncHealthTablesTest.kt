@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.marina.marina.data.diagnostics.SyncHealthRepository
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
 import com.marina.marina.data.repository.SyncIngestorRegistry
+import com.marina.marina.di.DatabaseModule
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,7 +37,7 @@ class SyncHealthTablesTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         repository = SyncHealthRepository(db)

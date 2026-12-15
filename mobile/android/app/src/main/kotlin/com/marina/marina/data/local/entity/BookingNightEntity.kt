@@ -6,8 +6,32 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
+/**
+ * القيد الفريد الطبيعي لليلة: (booking_uuid_cache, hotel_day_key) على
+ * الصفوف الحية ذات المفاتيح غير الفارغة فقط — نظير فهرس D1 في ترحيل
+ * 0019 (`idx_booking_nights_booking_uuid_day`).
+ *
+ * Room 2.6.1 لا يدعم WHERE جزئياً في `@Index`، لذا يُعلَن الفهرس هنا
+ * بلا شرط (حتى يعرفه تحقق مخطط Room ويظهر في schema 82.json)، بينما
+ * الإنشاء الفعلي جزئي: MIGRATION_81_82 ينشئه بـWHERE على القواعد
+ * القائمة، و`DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK`
+ * يستبدل الفهرس غير الجزئي الذي ينشئه Room عند التثبيت الجديد
+ * بالجزئي — فلا يكون التثبيت الجديد أشدّ (قبر + حي لنفس اليوم، أو
+ * صفوف بمفاتيح فارغة، تبقى مسموحة كما في D1). تحقق Room يقارن
+ * الاسم/unique/الأعمدة فقط (TableInfo.Index لا يحمل شرط WHERE أصلاً
+ * وقراءة الفهارس تتجاهل عمود partial في PRAGMA index_list)، فالفهرس
+ * الجزئي بنفس الاسم والأعمدة يجتاز التحقق.
+ */
 @Entity(tableName = "booking_nights",
-    indices = [Index(value = ["booking_local_id"], name = "idx_booking_nights_booking"), Index(value = ["local_uuid"], unique = true)],
+    indices = [
+        Index(value = ["booking_local_id"], name = "idx_booking_nights_booking"),
+        Index(value = ["local_uuid"], unique = true),
+        Index(
+            value = ["booking_uuid_cache", "hotel_day_key"],
+            unique = true,
+            name = "idx_booking_nights_booking_uuid_day"
+        )
+    ],
 )
 data class BookingNightEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

@@ -11,6 +11,7 @@ import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
 import com.marina.marina.data.local.entity.SalaryPaymentEntity
 import com.marina.marina.data.sync.SyncOperationRunner
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.session.UserSessionManager
 import java.io.IOException
@@ -45,7 +46,7 @@ class MaintenanceRepairServiceTest {
 
     @Before fun setup() = runBlocking {
         context = ApplicationProvider.getApplicationContext()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK).allowMainThreadQueries().build()
         sessions = UserSessionManager()
         sessions.startSession(AuthUser(id = 1, username = "test-admin", fullName = "Test", userType = "admin"))
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

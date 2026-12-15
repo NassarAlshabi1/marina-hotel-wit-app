@@ -1,5 +1,6 @@
 package com.marina.marina.data.sync
 
+import android.database.sqlite.SQLiteConstraintException
 import android.util.Log
 import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
@@ -66,9 +67,37 @@ class BookingChildUuidBackfillService @Inject constructor(
     suspend fun backfillNights(): Int {
         val rows = nightsDao.listMissingBookingUuid()
         if (rows.isEmpty()) return 0
+        var queued = 0
         db.withTransaction {
             for (row in rows) {
-                nightsDao.setBookingUuidCache(row.id, row.bookingUuid)
+                val before = nightsDao.getById(row.id) ?: continue
+                // تعبئة الذاكرة قد تصطدم بالقيد الفريد الجزئي إن وُجدت
+                // ليلة حية أخرى بنفس (ذاكرة، يوم) — مكرر قديم لم
+                // يُدمج بعد. تُتخطى هذه الليلة وحدها (تبقى بلا ذاكرة
+                // خارج القيد، تُراجع/تُدمج بمسار إعادة البناء) بدل أن
+                // يُسقط الاستثناء الدفعة كلها ويمنع بقية الخدمة.
+                if (before.hotelDayKey.isNotBlank()) {
+                    val conflict = nightsDao.getByBookingUuidDay(
+                        row.bookingUuid, before.hotelDayKey
+                    )
+                    if (conflict != null && conflict.id != row.id &&
+                        conflict.deletedAt == null
+                    ) {
+                        Log.w(
+                            TAG,
+                            "تخطي تعبئة ذاكرة ليلة ${row.localUuid}: ليلة حية " +
+                                "${conflict.localUuid} بنفس الحجز واليوم ${before.hotelDayKey}"
+                        )
+                        continue
+                    }
+                }
+                try {
+                    nightsDao.setBookingUuidCache(row.id, row.bookingUuid)
+                } catch (conflict: SQLiteConstraintException) {
+                    // سباق/تعارض لم يره الفحص المسبق: تخطٍّ موثق لا رمي.
+                    Log.w(TAG, "تخطي تعبئة ذاكرة ليلة ${row.localUuid} لتعارض قيد", conflict)
+                    continue
+                }
                 // ✅ (فجوة #26) حمولة كاملة: كانت localUuid فقط فلا تصل
                 // قيمة booking_uuid_cache — وهي علة وجود الـbackfill —
                 // إلى D1 أبداً من هذا المسار. الكيان الكامل بعد الترقيع.
@@ -79,9 +108,10 @@ class BookingChildUuidBackfillService @Inject constructor(
                     localUuid = row.localUuid,
                     payloadObject = night
                 )
+                queued++
             }
         }
-        return rows.size
+        return queued
     }
 
     /** Repair legacy payments from their still-valid local Room booking FK. */

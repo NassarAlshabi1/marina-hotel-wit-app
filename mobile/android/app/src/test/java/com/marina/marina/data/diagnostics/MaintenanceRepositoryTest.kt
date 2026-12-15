@@ -9,6 +9,7 @@ import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
 import com.marina.marina.data.local.entity.SalaryPaymentEntity
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
+import com.marina.marina.di.DatabaseModule
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -30,7 +31,7 @@ class MaintenanceRepositoryTest {
     @Before
     fun setup() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK).allowMainThreadQueries().build()
         repository = MaintenanceRepository(db)
     }
 

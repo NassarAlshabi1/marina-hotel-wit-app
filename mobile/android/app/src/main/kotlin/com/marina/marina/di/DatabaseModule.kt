@@ -2,6 +2,7 @@ package com.marina.marina.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.marina.marina.data.local.AppDatabase
@@ -576,6 +577,173 @@ object DatabaseModule {
         }
     }
 
+    /** اسم فهرس القيد الطبيعي لليلة — نفس اسم فهرس D1 في ترحيل 0019. */
+    const val BOOKING_NIGHT_UNIQUE_INDEX = "idx_booking_nights_booking_uuid_day"
+
+    /**
+     * إنشاء الفهرس جزئياً: حيّ + مفتاحا UUID/يوم غير فارغين (بعد TRIM).
+     * الصفوف المدفونة أو بلا مفتاح تبقى خارج القيد بلا فقد — قبر + حي
+     * لنفس (حجز، يوم) مسموح كما في D1، وصف قديم بلا ذاكرة لا يُحذف
+     * ولا يمنع غيره. الفرق الوحيد عن D1 0019: استبعاد hotel_day_key
+     * الفارغ أيضاً (عمود NOT NULL قد يحمل '' محلياً) حتى لا تصطدم
+     * صفوف قديمة بلا يوم صالح.
+     */
+    private const val CREATE_BOOKING_NIGHT_PARTIAL_INDEX =
+        "CREATE UNIQUE INDEX IF NOT EXISTS $BOOKING_NIGHT_UNIQUE_INDEX " +
+            "ON booking_nights(booking_uuid_cache, hotel_day_key) " +
+            "WHERE deleted_at IS NULL " +
+            "AND booking_uuid_cache IS NOT NULL AND TRIM(booking_uuid_cache) <> '' " +
+            "AND TRIM(hotel_day_key) <> ''"
+
+    /** صف ليلة حية مرشح لـdedupe ترحيل 81→82. */
+    private data class LiveNightRow(
+        val localUuid: String,
+        val cache: String,
+        val day: String,
+        val updatedAt: Long,
+        val version: Int
+    )
+
+    /**
+     * 81 → 82: القيد الفريد (booking, hotel_day_key) محلياً — نظير
+     * فهرس D1 الجزئي الذي أنشأه ترحيل 0019 أصلاً على
+     * (booking_uuid_cache, hotel_day_key) مع dedupe، فلا ترحيل D1
+     * جديد. ترتيب النشر الإلزامي: 0019 على D1 أولاً، ثم Worker، ثم
+     * Android بهذا الترحيل (عميل أقدم بلا القيد قد يدفع مكرراً حياً
+     * يرفضه D1 بعد 0019؛ وAndroid الجديد قبل 0019 يمنع المكرر
+     * محلياً لكن الخادم بلا قيد بعد).
+     *
+     * الخطوات:
+     *  1) backfill ذاكرة UUID الفارغة من bookings عبر booking_local_id
+     *     المحلي الموثوق (كل الصفوف، حية ومدفونة — اكتمال هوية).
+     *  2) dedupe الحي المكرر (نفس الذاكرة+اليوم، مفاتيح غير فارغة):
+     *     يبقى الأحدث بقاعدة D1 0019 الحتمية نفسها — updated_at ثم
+     *     version ثم local_uuid، بلا id في القرار — والزائد حذف ناعم
+     *     بطابع فوق كل updated_at القائم (مطبَّعاً للثواني) كي يفوز
+     *     tombstone على النسخة الحية عند أي مقارنة LWW لاحقة. لا حذف
+     *     صلب ولا فقد: الصف باقٍ قابلاً للفحص/الإحياء. بلا outbox من
+     *     الترحيل: نظير dedupe الخادمي في 0019 يطابق القاعدة نفسها
+     *     فيُدفن الزائد على D1 أيضاً، وكل جهاز يرحّل يصل للنتيجة ذاتها.
+     *  3) إنشاء الفهرس الجزئي.
+     *
+     * صفوف بلا مفتاح (ذاكرة لم تُردم لأن الحجز غائب محلياً، أو يوم
+     * فارغ) تبقى خارج القيد كما هي — لا تخمين ولا فقد.
+     *
+     * fail-closed: بلا fallback تدميري؛ تعارض غير متوقع يُفشل الترحيل
+     * ويبقى الملف على 81. حلقات Kotlin بوسائط مربوطة بدل
+     * UPDATE...FROM/ROW_NUMBER: محرك SQLite على minSdk 26 أقدم من
+     * دوال النوافذ (نفس قيد MIGRATION_80_81).
+     */
+    val MIGRATION_81_82 = object : Migration(81, 82) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // ── 1) backfill booking_uuid_cache من الحجز الأب ──
+            val bookingUuidById = mutableMapOf<Long, String>()
+            db.query(
+                "SELECT id, local_uuid FROM bookings " +
+                    "WHERE local_uuid IS NOT NULL AND TRIM(local_uuid) <> ''"
+            ).use { c -> while (c.moveToNext()) bookingUuidById[c.getLong(0)] = c.getString(1) }
+            for ((bookingId, uuid) in bookingUuidById) {
+                db.execSQL(
+                    "UPDATE booking_nights SET booking_uuid_cache = ? " +
+                        "WHERE booking_local_id = ? " +
+                        "AND (booking_uuid_cache IS NULL OR TRIM(booking_uuid_cache) = '')",
+                    arrayOf<Any>(uuid, bookingId)
+                )
+            }
+
+            // ── 2) dedupe الحي المكرر قبل فرض الفهرس ──
+            val live = mutableListOf<LiveNightRow>()
+            db.query(
+                "SELECT local_uuid, booking_uuid_cache, hotel_day_key, updated_at, version " +
+                    "FROM booking_nights WHERE deleted_at IS NULL " +
+                    "AND booking_uuid_cache IS NOT NULL AND TRIM(booking_uuid_cache) <> '' " +
+                    "AND TRIM(hotel_day_key) <> ''"
+            ).use { c ->
+                while (c.moveToNext()) {
+                    live += LiveNightRow(
+                        localUuid = c.getString(0),
+                        cache = c.getString(1),
+                        day = c.getString(2),
+                        updatedAt = c.getLong(3),
+                        version = c.getInt(4)
+                    )
+                }
+            }
+            val losers = live.groupBy { it.cache to it.day }.values
+                .filter { it.size > 1 }
+                .flatMap { group ->
+                    // الفائز أولاً: updated_at DESC, version DESC, local_uuid ASC.
+                    group.sortedWith(
+                        compareByDescending<LiveNightRow> { it.updatedAt }
+                            .thenByDescending { it.version }
+                            .thenBy { it.localUuid }
+                    ).drop(1)
+                }
+                .sortedBy { it.localUuid }
+            if (losers.isNotEmpty()) {
+                // طابع فوق أحدث updated_at (مطبَّعاً من ميلي لثوانٍ بنفس
+                // عتبة SyncEpochs) وفوق الآن — نظير sync_clock في D1.
+                var maxUpdated = 0L
+                db.query(
+                    "SELECT COALESCE(MAX(CASE WHEN updated_at > 100000000000 " +
+                        "THEN updated_at / 1000 ELSE updated_at END), 0) FROM booking_nights"
+                ).use { c -> if (c.moveToFirst()) maxUpdated = c.getLong(0) }
+                val base = maxOf(System.currentTimeMillis() / 1000L, maxUpdated)
+                losers.forEachIndexed { index, loser ->
+                    val stamp = base + index + 1
+                    val stampIso = java.time.Instant.ofEpochSecond(stamp).toString()
+                    db.execSQL(
+                        "UPDATE booking_nights SET deleted_at = ?, deleted_at_iso = ?, " +
+                            "updated_at = ?, updated_at_iso = ?, last_modified = ?, " +
+                            "last_modified_epoch = ?, version = version + 1 " +
+                            "WHERE local_uuid = ? AND deleted_at IS NULL",
+                        arrayOf<Any>(
+                            stamp, stampIso, stamp, stampIso, stamp, stamp, loser.localUuid
+                        )
+                    )
+                }
+            }
+
+            // ── 3) الفهرس الفريد الجزئي ──
+            db.execSQL(CREATE_BOOKING_NIGHT_PARTIAL_INDEX)
+        }
+    }
+
+    /**
+     * يستبدل فهرس الليالي غير الجزئي الذي ينشئه Room من `@Index`
+     * (لا دعم WHERE في Room 2.6.1) بالجزئي المطابق لـD1/MIGRATION_81_82.
+     *
+     *  • تثبيت جديد: onCreate بعد إنشاء الجداول — الجدول فارغ فالاستبدال
+     *    آمن، وبدونه يكون القيد أشد من الإنتاج المرحَّل (قبر+حي أو
+     *    مفاتيح فارغة مكررة تُرفض).
+     *  • onOpen: إن وُجد الفهرس جزئياً (قاعدة مرحَّلة) لا يُمس؛ وإن وُجد
+     *    غير جزئي (قاعدة أُنشئت بلا هذا الـcallback) يُستبدل — الصفوف
+     *    القائمة اجتازت الأشد أصلاً فالجزئي الأوسع ينجح حتماً. غياب
+     *    الفهرس كلياً يُنشئه جزئياً ويفشل مغلقاً إن وُجد مكرر حي.
+     *
+     * تحقق مخطط Room لا يرفض الجزئي: TableInfo.Index يقارن
+     * الاسم/unique/الأعمدة فقط، وقراءة الفهارس (PRAGMA index_list)
+     * تتجاهل عمود partial — فلا حقل WHERE في المقارنة أصلاً.
+     * كل بنّاء AppDatabase (إنتاج واختبارات) يجب أن يسجّل هذا
+     * الـcallback حتى لا تختلف دلالة القيد بين المسارات.
+     */
+    val BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK = object : RoomDatabase.Callback() {
+        override fun onCreate(db: SupportSQLiteDatabase) = ensurePartialIndex(db)
+
+        override fun onOpen(db: SupportSQLiteDatabase) = ensurePartialIndex(db)
+
+        private fun ensurePartialIndex(db: SupportSQLiteDatabase) {
+            var existingSql: String? = null
+            db.query(
+                "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+                arrayOf<Any>(BOOKING_NIGHT_UNIQUE_INDEX)
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) existingSql = c.getString(0) }
+            if (existingSql?.contains("WHERE", ignoreCase = true) == true) return
+            db.execSQL("DROP INDEX IF EXISTS $BOOKING_NIGHT_UNIQUE_INDEX")
+            db.execSQL(CREATE_BOOKING_NIGHT_PARTIAL_INDEX)
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -584,7 +752,8 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82)
+            .addCallback(BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()
     }

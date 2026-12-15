@@ -81,8 +81,17 @@ class BookingNightsRepositoryImpl @Inject constructor(
             }
 
             normalizedNights.forEachIndexed { index, night ->
+                // البحث بذاكرة UUID (مفتاح القيد الفريد الجزئي) قبل
+                // الرقمي: صف حي بنفس (ذاكرة، يوم) لكن برقمي محلي آخر
+                // يُحدَّث في مكانه ويُعاد ربطه، وإلا اصطدم الإدراج
+                // بالقيد. وبالمعرّف الحتمي/المقدم أخيراً حتى لا يصطدم
+                // الإدراج بفهرس local_uuid الفريد.
+                val candidateUuid = night.localUuid.takeIf { it.isNotBlank() }
+                    ?: IdGen.bookingNightUuid(bookingUuid, night.hotelDayKey)
                 val existing = currentByDay[night.hotelDayKey]?.singleOrNull()
+                    ?: nightsDao.getByBookingUuidDay(bookingUuid, night.hotelDayKey)
                     ?: nightsDao.getByNaturalKey(bookingId, night.hotelDayKey)
+                    ?: nightsDao.getByLocalUuid(candidateUuid)
                 check(existing?.deletedAt == null) {
                     "الليلة ${night.hotelDayKey} محذوفة سابقاً ولا يمكن إحياؤها ضمن سياسة حذف المزامنة الحالية"
                 }

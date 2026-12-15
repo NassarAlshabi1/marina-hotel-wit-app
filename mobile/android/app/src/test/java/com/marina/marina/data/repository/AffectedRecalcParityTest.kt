@@ -7,6 +7,7 @@ import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.local.entity.PaymentVoidEntity
+import com.marina.marina.di.DatabaseModule
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +35,7 @@ class AffectedRecalcParityTest {
     @Before
     fun openInMemoryDatabase() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = SyncIngestorRegistry(

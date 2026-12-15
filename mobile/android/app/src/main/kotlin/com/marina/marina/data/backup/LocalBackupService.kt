@@ -418,15 +418,63 @@ class LocalBackupService @Inject constructor(
         return value
     }
 
+    /**
+     * نسخة قديمة قد تحمل ليالي حية مكررة لنفس (booking_uuid_cache,
+     * hotel_day_key): إدراجها كما هي يصطدم بالقيد الفريد الجزئي، و
+     * INSERT OR REPLACE كان سيحذف إحداها صامتاً. تُدفن الزائدة حذفاً
+     * ناعماً قبل الإدراج بقاعدة dedupe الحتمية نفسها (updated_at ثم
+     * version ثم local_uuid، بلا id) كما في ترحيل 81→82 وD1 0019 —
+     * لا فقد، والاستعادة لا تُحجب. صفوف بلا مفتاح خارج القيد كما هي.
+     */
+    private fun dedupeRestoredNights(rows: List<MutableMap<String, Any?>>) {
+        fun number(row: Map<String, Any?>, key: String): Long =
+            (row[key] as? Number)?.toLong() ?: 0L
+        val live = rows.filter { row ->
+            val deleted = row["deleted_at"]
+            val cache = row["booking_uuid_cache"]?.toString()?.trim().orEmpty()
+            val day = row["hotel_day_key"]?.toString()?.trim().orEmpty()
+            (deleted == null || number(row, "deleted_at") == 0L) &&
+                cache.isNotEmpty() && day.isNotEmpty()
+        }
+        val losers = live.groupBy {
+            it["booking_uuid_cache"].toString().trim() to
+                it["hotel_day_key"].toString().trim()
+        }.values.filter { it.size > 1 }.flatMap { group ->
+            group.sortedWith(
+                compareByDescending<MutableMap<String, Any?>> { number(it, "updated_at") }
+                    .thenByDescending { number(it, "version") }
+                    .thenBy { it["local_uuid"]?.toString().orEmpty() }
+            ).drop(1)
+        }.sortedBy { it["local_uuid"]?.toString().orEmpty() }
+        if (losers.isEmpty()) return
+        val maxUpdated = rows.maxOfOrNull {
+            val updated = number(it, "updated_at")
+            if (updated > 100_000_000_000L) updated / 1000L else updated
+        } ?: 0L
+        val base = maxOf(System.currentTimeMillis() / 1000L, maxUpdated)
+        losers.forEachIndexed { index, row ->
+            val stamp = base + index + 1
+            val stampIso = java.time.Instant.ofEpochSecond(stamp).toString()
+            row["deleted_at"] = stamp
+            row["deleted_at_iso"] = stampIso
+            row["updated_at"] = stamp
+            row["updated_at_iso"] = stampIso
+            row["last_modified"] = stamp
+            row["last_modified_epoch"] = stamp
+            row["version"] = number(row, "version") + 1
+        }
+    }
+
     private suspend fun clearAndInsertRows(table: String, rows: List<*>) {
         currentCoroutineContext().ensureActive()
         val sq = db.openHelper.writableDatabase
         val safe = table.replace("\"", "\"\"")
         sq.execSQL("DELETE FROM \"$safe\"")
-        for (raw in rows) {
+        @Suppress("UNCHECKED_CAST")
+        val preparedRows = rows.map { (it as Map<String, Any?>).toMutableMap() }
+        if (table == "booking_nights") dedupeRestoredNights(preparedRows)
+        for (row in preparedRows) {
             currentCoroutineContext().ensureActive()
-            @Suppress("UNCHECKED_CAST")
-            val row = (raw as Map<String, Any?>).toMutableMap()
             if (table == "expenses") {
                 val kind = row["expense_kind"]
                 row["expense_kind"] = if (kind != null) {

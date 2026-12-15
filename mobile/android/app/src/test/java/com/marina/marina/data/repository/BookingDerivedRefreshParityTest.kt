@@ -13,6 +13,7 @@ import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPullResponse
 import com.marina.marina.data.sync.SyncOperationRunner
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,7 +65,7 @@ class BookingDerivedRefreshParityTest {
         // (علم full sync / مسح الحذفيات / المؤشر كان يتسرب ويغيّر المسار).
         context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = newRegistry()

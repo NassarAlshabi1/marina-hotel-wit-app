@@ -18,6 +18,7 @@ import com.marina.marina.data.repository.SalaryWithdrawalsRepositoryImpl
 import com.marina.marina.data.local.entity.ExpenseEntity
 import com.marina.marina.data.local.entity.SalaryWithdrawalEntity
 import com.marina.marina.data.mapper.toDomain
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.data.repository.BookingNightsRepositoryImpl
 import com.marina.marina.data.repository.OutboxRepository
@@ -87,7 +88,7 @@ class SyncIngestorRegistryTest {
     @Before
     fun openInMemoryDatabase() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         registry = newRegistry()
@@ -388,7 +389,7 @@ class SyncIngestorRegistryTest {
         val name = "pull-quarantine-restart.db"
         context.deleteDatabase(name)
         db.close()
-        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name)
+        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries().build()
         db = open()
         try {
@@ -1986,7 +1987,7 @@ class SyncIngestorRegistryTest {
         val name = "pending-links-regression.db"
         db.close()
         context.deleteDatabase(name)
-        db = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+        db = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK).allowMainThreadQueries().build()
         registry = newRegistry()
         try {
             val employeeId = db.employeesDao().insert(EmployeeEntity(name = "A", basicSalary = 1000.0, status = "active", localUuid = "employee-a"))
@@ -2003,7 +2004,7 @@ class SyncIngestorRegistryTest {
             assertEquals(1, db.pendingSyncLinksDao().getAll().size)
             assertEquals(100.0, db.expensesDao().getByLocalUuid("expense-move")!!.amount, 0.0)
             db.close()
-            db = Room.databaseBuilder(context, AppDatabase::class.java, name).allowMainThreadQueries().build()
+            db = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK).allowMainThreadQueries().build()
             registry = newRegistry()
             val newId = db.employeesDao().insert(EmployeeEntity(name = "B", basicSalary = 1000.0, status = "active", localUuid = "employee-b"))
             assertEquals(1, registry.retryPendingLinks().applied)

@@ -10,6 +10,7 @@ import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
@@ -47,7 +48,7 @@ class EnhancedBookingCalculationServiceTest {
     @Before
     fun openInMemoryDatabase() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .allowMainThreadQueries()
             .build()
         service = EnhancedBookingCalculationService(
@@ -474,6 +475,10 @@ class EnhancedBookingCalculationServiceTest {
         val bookingId = seedBooking()
         val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
         // Tombstone first (lowest sequence), then two live duplicates.
+        // The extra live duplicate carries no booking_uuid_cache: with
+        // the partial unique index (82) two live rows sharing
+        // (cache, day) can no longer be seeded — legacy duplicates
+        // outside the index are exactly what rebuild must still dedupe.
         db.bookingNightsDao().insert(
             BookingNightEntity(
                 bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
@@ -493,7 +498,7 @@ class EnhancedBookingCalculationServiceTest {
             BookingNightEntity(
                 bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
                 nightStart = "s2", nightEnd = "e2", sequence = 6,
-                localUuid = "dup-extra", bookingUuidCache = "calc-b1"
+                localUuid = "dup-extra", bookingUuidCache = null
             )
         )
         service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = false)
