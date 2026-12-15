@@ -218,7 +218,7 @@ class RepositorySyncGapsTest {
 
     @Test
     fun ownerDefaultsMatchD1() {
-        assertEquals("موظف", EmployeeEntity(name = "أ", basicSalary = 0.0).position)
+        assertEquals("موظف", EmployeeEntity(name = "أ", basicSalary = 0.0, status = "active").position)
         val adjustment = BookingPriceAdjustmentEntity(
             bookingLocalUuid = "b", amount = 1.0, effectiveHotelDay = "2026-12-10"
         )
