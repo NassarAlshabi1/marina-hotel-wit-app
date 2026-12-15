@@ -8,8 +8,10 @@ import android.os.SystemClock
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.realtime.CloudflareRealtimeClient
+import com.marina.marina.data.repository.AutoNightProcessingService
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncManager
+import com.marina.marina.domain.util.HotelDayTicker
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -43,7 +45,9 @@ class AutoSyncEngine @Inject constructor(
     private val preferences: SyncPreferences,
     private val serviceProvider: Lazy<CloudflareSyncService>,
     private val realtimeProvider: Lazy<CloudflareRealtimeClient>,
-    private val uuidBackfillProvider: Lazy<BookingChildUuidBackfillService>
+    private val uuidBackfillProvider: Lazy<BookingChildUuidBackfillService>,
+    private val autoNightProvider: Lazy<AutoNightProcessingService>,
+    private val hotelDayTicker: HotelDayTicker
 ) {
     private val syncManager: SyncManager get() = syncManagerProvider.get()
     /**
@@ -110,6 +114,16 @@ class AutoSyncEngine @Inject constructor(
                 if (count > 0) schedulePush(3_000L)
             }
         }
+        // معالجة الليالي التلقائية (خوارزمية المالك): عند البدء، وعند
+        // عودة الواجهة، وعند نبضة حد 14:01 — بلا Alarm/WorkManager.
+        // بوابة العلامة الدائمة وقفل الخدمة يجعلان تعدد المحفّزات آمناً:
+        // أول دورة ناجحة تكتب العلامة والبقية تتخطّى.
+        appScope.launch { recover { autoNightProvider.get().processIfNeeded() } }
+        appScope.launch {
+            hotelDayTicker.ticks().collect {
+                recover { autoNightProvider.get().processIfNeeded() }
+            }
+        }
         appScope.launch { periodicLoop(appScope) }
         appScope.launch { pendingPushMonitor(appScope) }
         registerNetworkCallback(appScope)
@@ -135,6 +149,8 @@ class AutoSyncEngine @Inject constructor(
             schedulePush(0L)
         }
         if (preferences.getSyncOnStartup()) requestPullCheck(probeWhenFresh = true)
+        // عودة الواجهة محفّز معالجة ليلية أيضاً (عبور 14:01 أثناء الغياب).
+        scope?.launch { recover { autoNightProvider.get().processIfNeeded() } }
     }
 
     fun onBackground() {

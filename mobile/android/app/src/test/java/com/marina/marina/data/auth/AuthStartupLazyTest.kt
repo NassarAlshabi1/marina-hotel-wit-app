@@ -10,6 +10,7 @@ import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerLoginResponse
 import com.marina.marina.data.remote.WorkerLoginUser
 import com.marina.marina.data.sync.AutoSyncEngine
+import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.session.UserSessionManager
@@ -145,7 +146,9 @@ class AuthStartupLazyTest {
             preferences,
             Lazy { resolutions++; error("Probe service resolved during construction") },
             Lazy { resolutions++; error("Realtime client resolved during construction") },
-            Lazy { resolutions++; error("UUID backfill resolved during construction") }
+            Lazy { resolutions++; error("UUID backfill resolved during construction") },
+            Lazy { resolutions++; error("Auto night resolved during construction") },
+            HotelDayTicker()
         )
         assertEquals(0, resolutions)
     }

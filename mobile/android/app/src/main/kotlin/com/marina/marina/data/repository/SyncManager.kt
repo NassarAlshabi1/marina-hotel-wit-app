@@ -12,7 +12,6 @@ import com.marina.marina.data.sync.isServerCursorRejected
 import com.marina.marina.data.sync.tombstoneSweepDue
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.SyncRepository
-import com.marina.marina.domain.util.HotelTimeEngine
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,15 +55,6 @@ class SyncManager @Inject constructor(
     private val _syncState = MutableStateFlow(SyncUiState())
     override val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
-    /**
-     * حارس ذاكرة تجديد اليوم الفندقي — نظير `_lastRenewedHotelDay` في
-     * Dart (`auto_backup_manager.dart`): آخر يوم فندقي جُدّدت فيه
-     * الحجوزات النشطة داخل هذه العملية. ذاكرة فقط بلا تخزين: إعادة
-     * تشغيل العملية تعيد التجديد مرة واحدة في أول دورة سحب تفاضلية
-     * تلقائية مستحقة، وهو إعادة اشتقاق idempotent بلا outbox فلا ضرر.
-     */
-    @Volatile
-    private var _lastRenewedHotelDay: String? = null
 
     /**
      * بوابة السحب الموحدة: قبل عدّ الصفوف الحاجبة يُسترد `processing`
@@ -108,10 +98,8 @@ class SyncManager @Inject constructor(
                 return@runOwned 0
             }
             val pulled = performPullOnly()
-            // بند 10: تجديد اليوم الفندقي داخل مسار السحب التفاضلي
-            // التلقائي القائم بشروطه أعلاه (لا مسار AutoBackup مقابل) —
-            // بعد الدورة ولو فشلت شبكياً: التجديد اشتقاق محلي صامت.
-            _autoRenewActiveBookings()
+            // تجديد اليوم الفندقي صار في AutoNightProcessingService
+            // (علامة دائمة، محفّزات إقلاع/واجهة/نبضة) — لا مسار ثانٍ هنا.
             pulled
         }
     }
@@ -742,47 +730,6 @@ class SyncManager @Inject constructor(
             throw cancelled
         } catch (error: Exception) {
             android.util.Log.w("SyncManager", "تعذّر إعادة حساب الحقول المشتقة للمتأثرين بعد السحب", error)
-        }
-    }
-
-    /**
-     * تجديد الحجوزات النشطة مرة واحدة في اليوم الفندقي — بند النقل 10،
-     * نظير `_autoRenewActiveBookings` في Dart
-     * (`auto_backup_manager.dart:644-660`): عند أول نشاط بعد عبور حد
-     * 14:01 يعيد بناء الحقول المشتقة لكل النشطين (الليلة الجديدة تدخل
-     * إجمالياتهم) بشرط حارس الذاكرة `_lastRenewedHotelDay != currentHotelDay`
-     * وحده، وبـ`enqueueOutbox=false, promoteProvisional=false`.
-     *
-     * **لا مقابل AutoBackup في Kotlin** (لا مدير نسخ تلقائي دوري أصلاً)،
-     * فأقرب نظير قائم هو مسار السحب التفاضلي التلقائي
-     * [pullAutomaticallyIfDue] بشروطه القائمة حرفياً (المزامنة مفعّلة +
-     * التلقائي مفعّل + استحقاق الساعة + بوابة outbox خالية)، ويُستدعى
-     * في نهايته بعد دورة الدلتا ولو فشلت شبكياً (التجديد اشتقاق محلي)،
-     * بنفس شرط الحارس، دون خدمة عامة جديدة ودون sweep مستقل عند
-     * الإقلاع أو العودة للواجهة ودون Alarm/WorkManager/lease، ودون
-     * توسيعه للسحب اليدوي/الكامل/Realtime. حدّ صريح لهذا النظير: جهاز
-     * بمزامنة تلقائية معطّلة أو بلا دورة مستحقة بعد عبور الحد لا يجدّد
-     * حتى أول دورة تفاضلية تلقائية مستحقة، خلاف Dart الذي يجدّد بنشاط
-     * النسخ التلقائي المستقل عن المزامنة.
-     *
-     * الحارس يُضبط بعد نجاح التجديد فقط: فشلٌ يبقيه على اليوم السابق
-     * فتُعاد المحاولة في الدورة التلقائية التالية. وفشل التجديد لا
-     * يُفشل دورة السحب (نفس سياسة [refreshDerivedAfterCycle]) ولا
-     * يبتلع الإلغاء.
-     */
-    private suspend fun _autoRenewActiveBookings() {
-        val currentHotelDay = HotelTimeEngine.currentHotelDayKey()
-        if (_lastRenewedHotelDay == currentHotelDay) return
-        try {
-            derivedRefresh.refreshAllActiveBookings(
-                enqueueOutbox = false,
-                promoteProvisional = false
-            )
-            _lastRenewedHotelDay = currentHotelDay
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            android.util.Log.w("SyncManager", "تعذّر تجديد الحجوزات النشطة لليوم الفندقي $currentHotelDay", error)
         }
     }
 

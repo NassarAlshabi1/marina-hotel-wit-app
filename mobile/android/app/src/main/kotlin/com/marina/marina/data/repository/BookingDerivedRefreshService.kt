@@ -69,9 +69,10 @@ class BookingDerivedRefreshService @Inject constructor(
 
     /**
      * إعادة بناء الحقول المشتقة لكل الحجوزات النشطة — نظير
-     * `refreshAllActiveBookings` (Dart l.172). تُستدعى لتجديد اليوم
-     * الفندقي (`_autoRenewActiveBookings` في SyncManager) لا بعد كل سحب:
-     * السحب يعيد حساب المتأثرين فقط عبر [refreshAffectedBookings].
+     * `refreshAllActiveBookings` (Dart l.172). لا تُستدعى بعد كل سحب:
+     * السحب يعيد حساب المتأثرين فقط عبر [refreshAffectedBookings]،
+     * وتجديد اليوم الفندقي في [AutoNightProcessingService] بعلامته
+     * الدائمة (استبدل حارس ذاكرة SyncManager السابق).
      *
      * المعاملة واحدة لكل الدفعة (فلسفة Dart الصريحة: «معالجة جميع الحجوزات
      * داخل معاملة واحدة لتفادي SQLITE_BUSY»)، وفشل حجز واحد لا يُسقط البقية

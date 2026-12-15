@@ -57,4 +57,16 @@ interface DebtsDao {
             "WHERE id = :id AND (booking_uuid_cache IS NULL OR booking_uuid_cache = '')"
     )
     suspend fun setBookingUuidCache(id: Long, uuid: String): Int
+
+    /**
+     * ربط محلي مشتق من UUID فقط (معالجة ليلية ⑥): دين يحمل
+     * booking_uuid_cache بلا booking_local_id صحيح يُربط بصف الحجز
+     * المحلي صاحب ذلك UUID — الرقم المحلي لا يأتي من السلك أبداً.
+     */
+    @Query(
+        "UPDATE debts SET booking_local_id = :bookingLocalId " +
+            "WHERE booking_uuid_cache = :bookingUuid " +
+            "AND (booking_local_id IS NULL OR booking_local_id != :bookingLocalId)"
+    )
+    suspend fun relinkBookingLocalId(bookingUuid: String, bookingLocalId: Long): Int
 }

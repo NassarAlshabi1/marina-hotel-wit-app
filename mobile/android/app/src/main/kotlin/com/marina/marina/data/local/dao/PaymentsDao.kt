@@ -215,4 +215,16 @@ interface PaymentsDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM payments")
     suspend fun listAllIncludingDeleted(): List<PaymentEntity>
+
+    /**
+     * ربط محلي مشتق من UUID فقط (معالجة ليلية ⑥): دفعة تحمل
+     * booking_uuid_cache بلا booking_local_id صحيح تُربط بصف الحجز
+     * المحلي صاحب ذلك UUID — الرقم المحلي لا يأتي من السلك أبداً.
+     */
+    @Query(
+        "UPDATE payments SET booking_local_id = :bookingLocalId " +
+            "WHERE booking_uuid_cache = :bookingUuid " +
+            "AND (booking_local_id IS NULL OR booking_local_id != :bookingLocalId)"
+    )
+    suspend fun relinkBookingLocalId(bookingUuid: String, bookingLocalId: Long): Int
 }
