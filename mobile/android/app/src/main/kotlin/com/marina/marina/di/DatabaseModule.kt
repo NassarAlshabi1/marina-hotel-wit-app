@@ -500,33 +500,42 @@ object DatabaseModule {
                 arrayOf("payments", "booking_uuid_cache", "booking_local_id", "bookings"),
                 arrayOf("booking_price_adjustments", "booking_uuid", "booking_local_id", "bookings")
             )
+            // حلقات Kotlin بوسائط مربوطة بدل UPDATE مترابط باستعلام
+            // فرعي: مستقلة عن محرك SQLite (جهاز/Robolectric LEGACY)
+            // وآمنة على minSdk 26 بلا UPDATE...FROM.
+            fun uuidById(target: String, uuidColumn: String = "local_uuid"): Map<Long, String> {
+                val out = mutableMapOf<Long, String>()
+                db.query(
+                    "SELECT id, $uuidColumn FROM $target " +
+                        "WHERE $uuidColumn IS NOT NULL AND TRIM($uuidColumn) <> ''"
+                ).use { c -> while (c.moveToNext()) out[c.getLong(0)] = c.getString(1) }
+                return out
+            }
+            fun fillCompanion(
+                table: String, uuidColumn: String, numericColumn: String,
+                values: Map<Long, String>, extraWhere: String = ""
+            ) {
+                for ((id, uuid) in values) {
+                    db.execSQL(
+                        "UPDATE $table SET $uuidColumn = ? WHERE $numericColumn = ? " +
+                            "AND ($uuidColumn IS NULL OR TRIM($uuidColumn) = '')$extraWhere",
+                        arrayOf<Any>(uuid, id)
+                    )
+                }
+            }
             for ((table, uuidColumn, numericColumn, target) in backfills) {
-                db.execSQL(
-                    "UPDATE $table SET $uuidColumn = " +
-                        "(SELECT local_uuid FROM $target WHERE $target.id = $table.$numericColumn) " +
-                        "WHERE ($uuidColumn IS NULL OR TRIM($uuidColumn) = '') " +
-                        "AND $numericColumn IS NOT NULL " +
-                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = $table.$numericColumn " +
-                        "AND TRIM($target.local_uuid) <> '')"
-                )
+                fillCompanion(table, uuidColumn, numericColumn, uuidById(target))
             }
             // expenses.related_id هو رقم الموظف ورفيقه employee_uuid القائم —
             // بلا إحياء ربط فُصل صراحةً (employee_link_cleared).
-            db.execSQL(
-                "UPDATE expenses SET employee_uuid = " +
-                    "(SELECT local_uuid FROM employees WHERE employees.id = expenses.related_id) " +
-                    "WHERE (employee_uuid IS NULL OR TRIM(employee_uuid) = '') " +
-                    "AND related_id IS NOT NULL AND employee_link_cleared = 0 " +
-                    "AND EXISTS (SELECT 1 FROM employees WHERE employees.id = expenses.related_id " +
-                    "AND TRIM(employees.local_uuid) <> '')"
+            fillCompanion(
+                "expenses", "employee_uuid", "related_id", uuidById("employees"),
+                extraWhere = " AND employee_link_cleared = 0"
             )
             // salary_payments بلا رقم موظف — يُشتق من دورته بعد تعبئتها أعلاه.
-            db.execSQL(
-                "UPDATE salary_payments SET employee_uuid = " +
-                    "(SELECT employee_uuid FROM salary_cycles WHERE salary_cycles.id = salary_payments.cycle_id) " +
-                    "WHERE (employee_uuid IS NULL OR TRIM(employee_uuid) = '') " +
-                    "AND EXISTS (SELECT 1 FROM salary_cycles WHERE salary_cycles.id = salary_payments.cycle_id " +
-                    "AND salary_cycles.employee_uuid IS NOT NULL AND TRIM(salary_cycles.employee_uuid) <> '')"
+            fillCompanion(
+                "salary_payments", "employee_uuid", "cycle_id",
+                uuidById("salary_cycles", "employee_uuid")
             )
             // روابط متعددة الأشكال: (النوع، الرقمي) → reference_uuid/entity_uuid
             // لأنواع معروفة حصراً؛ النوع غير المعروف يبقى NULL (احتياطي محلي).
@@ -546,21 +555,14 @@ object DatabaseModule {
                 "blacklist" to "blacklist_entries", "blacklist_entries" to "blacklist_entries"
             )
             for ((type, target) in polymorphicTargets) {
-                db.execSQL(
-                    "UPDATE cash_transactions SET reference_uuid = " +
-                        "(SELECT local_uuid FROM $target WHERE $target.id = cash_transactions.reference_id) " +
-                        "WHERE (reference_uuid IS NULL OR TRIM(reference_uuid) = '') " +
-                        "AND reference_type = '$type' AND reference_id IS NOT NULL " +
-                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = cash_transactions.reference_id " +
-                        "AND TRIM($target.local_uuid) <> '')"
+                val values = uuidById(target)
+                fillCompanion(
+                    "cash_transactions", "reference_uuid", "reference_id", values,
+                    extraWhere = " AND reference_type = '$type'"
                 )
-                db.execSQL(
-                    "UPDATE audit_logs SET entity_uuid = " +
-                        "(SELECT local_uuid FROM $target WHERE $target.id = audit_logs.entity_id) " +
-                        "WHERE TRIM(entity_uuid) = '' " +
-                        "AND entity_type = '$type' AND entity_id IS NOT NULL " +
-                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = audit_logs.entity_id " +
-                        "AND TRIM($target.local_uuid) <> '')"
+                fillCompanion(
+                    "audit_logs", "entity_uuid", "entity_id", values,
+                    extraWhere = " AND entity_type = '$type'"
                 )
             }
 

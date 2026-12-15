@@ -200,7 +200,9 @@ class SyncWireFieldParityTest {
         assertEquals("in", tx.transactionType)
         assertEquals(5.0, tx.quantity, 0.0)
         assertEquals(45.0, tx.balanceAfter, 0.0)
-        assertEquals(7L, tx.userId)
+        // ✅ فجوة #14: user_id الوارد رقم جهاز آخر بلا user_uuid ⇒
+        // يُسقط ولا يُحفظ خاماً؛ الاسم التاريخي يبقى للعرض.
+        assertNull(tx.userId)
         assertEquals("سالم", tx.userName)
         assertEquals("item-7", tx.itemLocalUuid)
         // الوصلة المحلية الصحيحة إلى الصنف (لا الرقم الوارد من الجهاز الآخر).
@@ -302,7 +304,9 @@ class SyncWireFieldParityTest {
         assertEquals(1, report.applied)
         val row = db.salaryWithdrawalsDao().getByLocalUuid("wd-1")
         assertNotNull(row)
-        assertEquals(77L, row!!.expenseId)
+        // ✅ فجوة #14: expense_id الوارد رقم جهاز آخر ومصروفه غير
+        // موجود محلياً ⇒ الظل الرقمي NULL والرابط expense_uuid وحده.
+        assertNull(row!!.expenseId)
         assertEquals("exp-9", row.expenseUuid)
     }
 

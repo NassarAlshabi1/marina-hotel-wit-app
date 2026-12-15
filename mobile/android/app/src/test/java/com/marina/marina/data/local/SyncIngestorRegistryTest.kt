@@ -268,7 +268,7 @@ class SyncIngestorRegistryTest {
     /**
      * جدول بصمات الأعمدة منقول حرفياً من `_detectEntity`
      * (`cloudflare_sync_manager.dart:3798`@`ac283c6c`) — كل كيان مزامَن
-     * (24) له بصمة، والترتيب داخل الدالة يمنع التعارض بين البصمات.
+     * (26) له بصمة، والترتيب داخل الدالة يمنع التعارض بين البصمات.
      */
     @Test
     fun everySyncEntityHasAnInferenceSignatureIdenticalToDart() {
@@ -297,7 +297,8 @@ class SyncIngestorRegistryTest {
             "devices" to mapOf("device_name" to "d"),
             "blacklist" to mapOf("reported_by" to "police"),
             "app_users" to mapOf("username" to "u", "credentials_version" to 1),
-            "hotel_day_ledger" to mapOf("hotel_day_key" to "2026-12-13", "total_income" to 1.0)
+            "hotel_day_ledger" to mapOf("hotel_day_key" to "2026-12-13", "total_income" to 1.0),
+            "custom_list_items" to mapOf("list_key" to "k", "name" to "n")
         )
         // تغطية كاملة: لا كيان مزامَن بلا بصمة (وإلا سقط سجله القديم في العزل).
         assertEquals(SyncIngestorRegistry.SYNC_ENTITY_TABLES.keys, signatures.keys)
@@ -1736,6 +1737,8 @@ class SyncIngestorRegistryTest {
             linkedDebtUuid = "retained-debt-reference", syncTimestamp = 1234L
         )
         db.paymentsDao().update(before)
+        SyncPreferences(EncryptedSharedPreferencesManager(
+            ApplicationProvider.getApplicationContext<Context>())).saveDeviceId("device-b")
         val bookingOutbox = db.outboxDao().getPendingPrimary().first().filter { it.entity == "bookings" }
         payments.update(before.toDomain().copy(bookingLocalId = secondBooking, roomNumber = "MOVE-102",
             amount = 150.0, localUuid = "must-not-create-new-identity"))
@@ -1743,7 +1746,9 @@ class SyncIngestorRegistryTest {
         assertEquals(before.localUuid, after.localUuid)
         assertEquals(beforeSecond.localUuid, after.bookingUuidCache)
         assertEquals(before.serverPaymentId, after.serverPaymentId)
-        assertEquals(before.vectorClock, after.vectorClock)
+        // ✅ فجوة #19: النقل تعديل محلي يرفع عدّاد هذا الجهاز في
+        // الساعة ويُحفظ في الصف؛ هوية الجهاز مزروعة أدناه قبل النقل.
+        assertEquals("{\"device-a\":7,\"device-b\":1}", after.vectorClock)
         assertEquals(before.deviceId, after.deviceId)
         assertEquals(before.origin, after.origin)
         assertEquals(before.linkedDebtUuid, after.linkedDebtUuid)
@@ -2486,7 +2491,10 @@ class SyncIngestorRegistryTest {
             .map { PushWireContract.buildOperation(it, "test-device") }
             .filter { it.entity == "hotel_day_ledger" }
             .last()
-        assertEquals("update", secondOp.operation)
+        // ✅ فجوة #17: التعديل الثاني قبل أي إرسال يُجمَّع في صف
+        // الإنشاء المعلّق بحمولة أحدث (1800) لا عملية update منفصلة.
+        assertEquals("create", secondOp.operation)
+        assertEquals(1800.0, (secondOp.data["total_income"] as Number).toDouble(), 0.001)
         assertEquals(expectedUuid, secondOp.data["local_uuid"])
     }
 

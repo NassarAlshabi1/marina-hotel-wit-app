@@ -1,6 +1,6 @@
 package com.marina.marina.data.remote
 
-import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.marina.marina.data.local.entity.OutboxEntity
 import com.marina.marina.data.repository.OutboxRepository
@@ -37,9 +37,11 @@ class PushWireNullClearTest {
             deviceId = "device-a"
         )
         assertTrue(operation.data["checkout_date"] is JsonNull)
-        // Gson الافتراضي (Retrofit) يحذف null الخام من الخرائط لكن
-        // JsonNull قيمة حقيقية تُسلسَل null صريحاً على السلك.
-        assertTrue(Gson().toJson(operation).contains(""""checkout_date":null"""))
+        // حدود التسلسل الإنتاجية مهيأة serializeNulls (Retrofit في
+        // AppModule وOutboxRepository)؛ Gson الافتراضي يحذف null
+        // حتى بصيغة JsonNull — وهذا كان كسر فجوة #10 على السلك.
+        assertTrue(GsonBuilder().serializeNulls().create().toJson(operation)
+            .contains(""""checkout_date":null"""))
     }
 
     @Test
@@ -104,13 +106,14 @@ class PushWireNullClearTest {
 
     @Test
     fun decodePayloadPreservesExplicitNullForCoalescingReserialize() {
-        // تكامل #10/#17: دمج حمولة سابقة ثم إعادة تسلسلها بـGson
-        // الافتراضي كان يحذف null الخام فيضيع قصد المسح.
+        // تكامل #10/#17: دمج حمولة سابقة ثم إعادة تسلسلها بتهيئة
+        // الإنتاج serializeNulls يُبقي قصد المسح (الافتراضي يحذفه).
         val decoded = PushWireContract.decodePayload(
             """{"local_uuid":"uuid-1","checkout_date":null}"""
         )
         assertTrue(decoded["checkout_date"] is JsonNull)
-        assertTrue(Gson().toJson(decoded).contains(""""checkout_date":null"""))
+        assertTrue(GsonBuilder().serializeNulls().create().toJson(decoded)
+            .contains(""""checkout_date":null"""))
     }
 
     @Test
@@ -156,7 +159,7 @@ class PushWireNullClearTest {
 
     @Test
     fun droppedFieldsParsedFromWorkerResult() {
-        val result = Gson().fromJson(
+        val result = GsonBuilder().create().fromJson(
             """{"success":true,"status":"ok","dropped_fields":["foo","bar"]}""",
             WorkerPushResult::class.java
         )

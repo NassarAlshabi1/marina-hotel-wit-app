@@ -139,7 +139,7 @@ class DaoQueriesRuntimeTest {
         db.outboxDao().insert(row.copy(localUuid = "processing", processingStatus = "processing",
             processingStartedAt = (now - 301_000) / 1000, clientTs = (now - 301_000) / 1000))
         db.outboxDao().insert(row.copy(localUuid = "delivered", deliveredToPrimary = true,
-            primaryProcessingStatus = "failed"))
+            primaryProcessingStatus = "completed"))
         db.outboxDao().insert(row.copy(localUuid = "remote", source = "remote"))
         val report = com.marina.marina.data.diagnostics.SyncHealthRepository(db).read(now)
         assertEquals(1L, report.pending)

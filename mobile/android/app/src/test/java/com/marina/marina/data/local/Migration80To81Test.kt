@@ -99,15 +99,17 @@ class Migration80To81Test {
                 mapOf("list_key" to "expense_type", "name" to "صيانة", "local_uuid" to "")
             )
             // رفقاء: مصروف مرتبط رقمياً بحركة صندوق، ودفعة بمستخدم.
-            val cashId = insertRow(db, "cash_transactions", mapOf("local_uuid" to "cash-uuid"))
+            // معرّفات صريحة: لا اعتماد على قيمة إرجاع insertOrThrow
+            // (تختلف في محرك Robolectric LEGACY عن SQLite الجهاز).
+            insertRow(db, "cash_transactions", mapOf("id" to 1L, "local_uuid" to "cash-uuid"))
             insertRow(
                 db, "expenses",
-                mapOf("local_uuid" to "expense-uuid", "cash_transaction_id" to cashId)
+                mapOf("local_uuid" to "expense-uuid", "cash_transaction_id" to 1L)
             )
-            val userId = insertRow(db, "app_users", mapOf("local_uuid" to "user-uuid"))
+            insertRow(db, "app_users", mapOf("id" to 1L, "local_uuid" to "user-uuid"))
             insertRow(
                 db, "payments",
-                mapOf("local_uuid" to "payment-uuid", "received_by_user_id" to userId)
+                mapOf("local_uuid" to "payment-uuid", "received_by_user_id" to 1L)
             )
             // تعديلات أسعار بقيم NULL قديمة يجب أن تُملأ افتراضياً لا أن تفشل.
             insertRow(

@@ -179,7 +179,7 @@ class EnhancedBookingCalculationServiceTest {
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
                 roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = null,
-                adjustmentMode = "per_night", localUuid = "adj-per-1"
+                adjustmentMode = "per_night", adjustmentType = 1, localUuid = "adj-per-1"
             )
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
@@ -219,7 +219,7 @@ class EnhancedBookingCalculationServiceTest {
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50.0,
                 roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-02",
-                adjustmentMode = "total", localUuid = "adj-total-1"
+                adjustmentMode = "total", adjustmentType = 1, localUuid = "adj-total-1"
             )
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
@@ -237,7 +237,7 @@ class EnhancedBookingCalculationServiceTest {
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 10.0,
                 roomNumber = "101",
                 effectiveHotelDay = "2026-01-01", endHotelDay = "2026-01-03",
-                adjustmentMode = "total", localUuid = "adj-total-remainder"
+                adjustmentMode = "total", adjustmentType = 1, localUuid = "adj-total-remainder"
             )
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
@@ -256,7 +256,7 @@ class EnhancedBookingCalculationServiceTest {
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50_000.0,
                 roomNumber = "101",
-                effectiveHotelDay = "2026-01-01", adjustmentMode = "per_night",
+                effectiveHotelDay = "2026-01-01", adjustmentMode = "per_night", adjustmentType = 1,
                 localUuid = "adj-cap"
             )
         )
@@ -400,10 +400,12 @@ class EnhancedBookingCalculationServiceTest {
         service.rebuildActiveNights(booking, listOf(initial.copy(finalRate = 110.0)), enqueueOutbox = true)
 
         val rows = db.outboxDao().getPendingPrimary().first()
-        assertEquals(2, rows.size)
-        assertEquals(listOf("insert", "update"), rows.map { it.op })
+        // ✅ فجوة #17: التحديث الثاني يُجمَّع في صف الإدراج المعلّق
+        // غير المُرسل (يبقى insert بحمولة أحدث) لا صفّاً ثانياً.
+        assertEquals(1, rows.size)
+        assertEquals(listOf("insert"), rows.map { it.op })
         assertTrue(rows.all { it.entity == "booking_nights" })
-        assertEquals(rows[0].localUuid, rows[1].localUuid)
+        assertTrue(rows.single().payload.contains("110"))
         assertEquals(110.0, db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!.finalRate, 0.001)
     }
 

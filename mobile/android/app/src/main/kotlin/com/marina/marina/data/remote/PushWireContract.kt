@@ -52,8 +52,9 @@ object PushWireContract {
         // (null صريح لعمود NOT NULL يفشل الإدراج)، وعند الحذف الحمولة
         // tombstone لا لقطة قيم. الـWorker يطبّق المفاتيح الحاضرة شاملة
         // null الصريح فيصل المسح D1 بدل عودة القيمة القديمة عند السحب.
-        // JsonNull (لا null خام) لأن Gson الافتراضي في Retrofit يحذف
-        // قيم null من الخرائط، بينما JsonNull يُسلسَل `null` صريحاً.
+        // JsonNull (لا null خام) وحدود التسلسل مهيأة serializeNulls
+        // (OutboxRepository وRetrofit في AppModule) — Gson الافتراضي
+        // يحذف null حتى بصيغة JsonNull فيضيع قصد المسح.
         val clearable = com.marina.marina.data.sync.SyncWireFields
         if (operation == "update") {
             // مرايا أسماء السلك (current_quantity→quantity …): مسح المحلي

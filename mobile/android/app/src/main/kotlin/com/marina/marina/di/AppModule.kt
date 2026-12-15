@@ -8,6 +8,7 @@ import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.WorkerAuthInterceptor
 import com.marina.marina.data.remote.WorkerEndpoints
+import com.google.gson.GsonBuilder
 import com.marina.marina.data.remote.WorkerFailoverInterceptor
 import dagger.Module
 import dagger.Provides
@@ -72,7 +73,10 @@ object AppModule {
         return Retrofit.Builder()
             .baseUrl(CloudflareConfig.BUILTIN_WORKER_URL + "/")
             .client(client)
-            .addConverterFactory(GsonConverterFactory.create())
+            // ✅ فجوة #10: serializeNulls حتى يخرج مسح الحقل الصريح
+            // (JsonNull) على السلك — Gson الافتراضي يحذفه فيعود
+            // الخادم بالقيمة القديمة عند السحب التالي.
+            .addConverterFactory(GsonConverterFactory.create(GsonBuilder().serializeNulls().create()))
             .build()
     }
 

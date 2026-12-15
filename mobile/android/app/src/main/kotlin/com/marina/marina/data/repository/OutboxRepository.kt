@@ -1,7 +1,7 @@
 package com.marina.marina.data.repository
 
 import android.util.Log
-import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonNull
 import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.dao.OutboxDao
@@ -113,7 +113,10 @@ class OutboxRepository @Inject constructor(
         internal fun isDuplicateStatus(status: String?): Boolean = status == "duplicate"
     }
 
-    private val gson = Gson()
+    // ✅ فجوة #10: serializeNulls حتى يبقى قصد المسح الصريح
+    // (JsonNull) عند تخزين الحمولة ودمج التجميع #17 — Gson
+    // الافتراضي يحذف null حتى بصيغة JsonNull فيضيع المسح.
+    private val gson = GsonBuilder().serializeNulls().create()
 
     fun getPending(): Flow<List<OutboxEntity>> = outboxDao.getPendingPrimary()
 
