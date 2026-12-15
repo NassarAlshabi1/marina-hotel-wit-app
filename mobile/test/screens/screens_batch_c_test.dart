@@ -259,6 +259,35 @@ Future<void> _flushTimers(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 400));
 }
 
+class _PaymentRouteHost extends StatelessWidget {
+  const _PaymentRouteHost({required this.booking});
+
+  final Booking booking;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: ElevatedButton(
+          key: const ValueKey<String>('open-payment-screen'),
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => BookingPaymentScreen(
+                  booking: booking,
+                  refreshDerivedFieldsOnInit: false,
+                  listenToHotelDayTicker: false,
+                ),
+              ),
+            );
+          },
+          child: const Text('فتح شاشة الدفع'),
+        ),
+      ),
+    );
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -443,6 +472,53 @@ void main() {
       // إغلاق نافذة الإيصال
       await tester.tap(find.text('إغلاق'));
       await tester.pumpAndSettle();
+
+      await _flushTimers(tester);
+    });
+
+    testWidgets('زر إغلاق إيصال الدفع يغلق شاشة تسجيل الدفع ولا يعيد فتح النموذج',
+        (tester) async {
+      final room = await _seedRoom(db, number: '106');
+      final booking =
+          await _seedBooking(db, room: room, guest: 'اختبار إغلاق إيصال الدفع');
+      PaymentSessionContext.start(
+        userId: 1,
+        userName: 'admin',
+        sessionUuid: 'test-session-close-receipt',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ..._baseOverrides(db),
+            ..._paymentOverrides(booking: booking, room: room),
+            appwriteSyncManagerProvider.overrideWithValue(_NoopSyncManager()),
+          ],
+          child: MaterialApp(home: _PaymentRouteHost(booking: booking)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey<String>('open-payment-screen')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingPaymentScreen), findsOneWidget);
+
+      await tester.ensureVisible(find.text('25%'));
+      await tester.tap(find.text('25%'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تسجيل الدفعة'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 600)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('تم تسجيل الدفعة بنجاح'), findsOneWidget);
+      await tester.tap(find.text('إغلاق'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BookingPaymentScreen), findsNothing);
+      expect(find.byKey(const ValueKey<String>('open-payment-screen')),
+          findsOneWidget);
 
       await _flushTimers(tester);
     });
