@@ -752,8 +752,9 @@ object DatabaseModule {
             // الجزئي الصحيح يُترك؛ غير الجزئي أو صيغة TRIM القديمة
             // (مرفوضة من SQLite أصلاً فلا توجد في قاعدة سليمة، احتياطاً)
             // يُستبدل.
-            if (existingSql?.contains("WHERE", ignoreCase = true) == true &&
-                !existingSql.contains("TRIM(", ignoreCase = true)
+            val sql = existingSql
+            if (sql != null && sql.contains("WHERE", ignoreCase = true) &&
+                !sql.contains("TRIM(", ignoreCase = true)
             ) return
             db.execSQL("DROP INDEX IF EXISTS $BOOKING_NIGHT_UNIQUE_INDEX")
             db.execSQL(CREATE_BOOKING_NIGHT_PARTIAL_INDEX)
