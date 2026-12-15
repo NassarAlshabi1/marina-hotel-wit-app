@@ -169,29 +169,34 @@ class AutoNightProcessingService internal constructor(
                 val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
                 if (buried != null) {
                     // إحياء المدفونة في مكانها بقيم breakdown الحالية —
-                    // هويتها القائمة تُحفَظ فلا صف ثانٍ لنفس اليوم.
-                    nightsDao.update(
-                        buried.copy(
-                            bookingLocalId = booking.id,
-                            bookingUuidCache = booking.localUuid,
-                            nightStart = night.nightStart,
-                            nightEnd = night.nightEnd,
-                            nightlyRate = night.finalRate,
-                            baseRate = night.baseRate,
-                            adjustment = night.adjustmentAmount,
-                            finalRate = night.finalRate,
-                            appliedAdjustmentUuid = appliedUuid,
-                            appliedAdjustmentsJson = appliedJson,
-                            sequence = index,
-                            deletedAt = null,
-                            deletedAtIso = null,
-                            updatedAt = nowSeconds,
-                            lastModified = nowSeconds,
-                            version = buried.version + 1,
-                            localUuid = buried.localUuid.ifBlank {
-                                IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
-                            }
-                        )
+                    // هويتها القائمة تُحفَظ فلا صف ثانٍ لنفس اليوم،
+                    // وoutbox(booking_nights/update) كالإدراج تماماً
+                    // (خوارزمية المالك ⑤: الإحياء والإدراج كلاهما بعملية
+                    // رفع، وإلا بقيت tombstone على بقية الأجهزة).
+                    val revived = buried.copy(
+                        bookingLocalId = booking.id,
+                        bookingUuidCache = booking.localUuid,
+                        nightStart = night.nightStart,
+                        nightEnd = night.nightEnd,
+                        nightlyRate = night.finalRate,
+                        baseRate = night.baseRate,
+                        adjustment = night.adjustmentAmount,
+                        finalRate = night.finalRate,
+                        appliedAdjustmentUuid = appliedUuid,
+                        appliedAdjustmentsJson = appliedJson,
+                        sequence = index + 1,
+                        deletedAt = null,
+                        deletedAtIso = null,
+                        updatedAt = nowSeconds,
+                        lastModified = nowSeconds,
+                        version = buried.version + 1,
+                        localUuid = buried.localUuid.ifBlank {
+                            IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
+                        }
+                    )
+                    nightsDao.update(revived)
+                    outboxRepository.enqueueObject(
+                        "booking_nights", "update", revived.localUuid, revived.toDomain()
                     )
                 } else {
                     // إدراج الغائبة بمعرّف حتمي + outbox(booking_nights/update)
@@ -202,7 +207,7 @@ class AutoNightProcessingService internal constructor(
                         nightStart = night.nightStart,
                         nightEnd = night.nightEnd,
                         nightlyRate = night.finalRate,
-                        sequence = index,
+                        sequence = index + 1,
                         baseRate = night.baseRate,
                         adjustment = night.adjustmentAmount,
                         finalRate = night.finalRate,

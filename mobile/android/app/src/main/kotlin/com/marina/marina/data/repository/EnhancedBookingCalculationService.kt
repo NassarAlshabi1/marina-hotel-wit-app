@@ -96,7 +96,7 @@ class EnhancedBookingCalculationService @Inject constructor(
      */
     suspend fun calculateForBooking(
         booking: Booking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = HotelTimeEngine.calculationMoment()
     ): BookingCalculationResult {
         val context = resolveDateRange(booking, nowMillis)
         val breakdown = buildNightlyBreakdown(booking, nowMillis)
@@ -125,12 +125,14 @@ class EnhancedBookingCalculationService @Inject constructor(
      */
     suspend fun buildNightlyBreakdown(
         booking: Booking,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = HotelTimeEngine.calculationMoment()
     ): List<NightlyBreakdown> {
         val storedEntities = nightsDao.getByBooking(booking.id)
         val stored = storedEntities.map { it.toDomain() }.sortedBy { it.hotelDayKey }
-        val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: return emptyList()
         val context = resolveDateRange(booking, nowMillis)
+        // نظير Dart: دخول غير قابل للتحليل يسقط إلى لحظة الحساب في
+        // _resolveDateRange (l.924) فتُبنى ليلة واحدة — لا قائمة فارغة.
+        val checkinMillis = context.checkin
         val effectiveCheckout = context.checkout
         val nightsCount = HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckout)
         // Completed stays are historical ledgers: never re-price them from the
@@ -150,12 +152,16 @@ class EnhancedBookingCalculationService @Inject constructor(
         val firstDayStart = HotelTimeEngine.hotelDayStart(checkinMillis)
         val segments = (0 until nightsCount).map { index ->
             val start = if (index == 0) checkinMillis else firstDayStart + index * DAY_MILLIS
-            val end = if (index == nightsCount - 1) effectiveCheckout
-            else firstDayStart + (index + 1) * DAY_MILLIS
+            // نظير _buildNightSegments (l.1105-1113): أرضية +دقيقة للشريحة
+            // الأخيرة فقط؛ البينية تنتهي عند بداية اليوم الفندقي التالي
+            // حرفياً حتى لو دخل النزيل قبلها بأقل من دقيقة.
+            val end = if (index == nightsCount - 1) {
+                if (effectiveCheckout > start) effectiveCheckout else start + 60_000L
+            } else firstDayStart + (index + 1) * DAY_MILLIS
             NightSegment(
                 key = HotelTimeEngine.hotelDayKey(firstDayStart + index * DAY_MILLIS),
                 start = start,
-                end = maxOf(end, start + 60_000L)
+                end = end
             )
         }
         val nightKeys = segments.map { it.key }
@@ -229,7 +235,7 @@ class EnhancedBookingCalculationService @Inject constructor(
      */
     suspend fun recalculateAfterSync(
         bookingId: Long,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = HotelTimeEngine.calculationMoment()
     ): Boolean {
         val booking = bookingsDao.getById(bookingId)?.toDomain() ?: return false
         val result = calculateForBooking(booking, nowMillis)
@@ -265,28 +271,48 @@ class EnhancedBookingCalculationService @Inject constructor(
         // ذرّية #11: حذف القبور + كتابة الليالي + enqueue في معاملة واحدة —
         // فشل منتصف إعادة البناء لا يترك دفتراً نصف مكتوب بلا رفع.
         val now = System.currentTimeMillis() / 1000L
+        val nowIso = java.time.Instant.ofEpochSecond(now).toString()
         val desired = breakdown.map { it.hotelDayKey }.toSet()
-        nightsDao.getByBooking(booking.id).forEach { current ->
-            if (current.hotelDayKey !in desired && current.deletedAt == null) {
-                val deleted = current.copy(
-                    localUuid = current.localUuid.ifBlank {
-                        IdGen.bookingNightUuid(booking.localUuid, current.hotelDayKey)
-                    },
-                    deletedAt = now,
-                    updatedAt = now,
-                    lastModified = if (enqueueOutbox) now else current.lastModified,
-                    version = current.version + 1
+        // نظير مطابقة Dart (l.746-758): كل الصفوف بما فيها المحذوفة،
+        // والمختار لكل يوم هو الحي إن وُجد وإلا القبر (للإحياء) — لا
+        // getByNaturalKey بلا ترتيب قد يعيد القبر رغم وجود نسخة حية.
+        val allExisting = nightsDao.getAllByBookingIncludingDeleted(booking.id)
+        val existingByDay = mutableMapOf<String, com.marina.marina.data.local.entity.BookingNightEntity>()
+        for (row in allExisting) {
+            val prev = existingByDay[row.hotelDayKey]
+            if (prev == null || (prev.deletedAt != null && row.deletedAt == null)) {
+                existingByDay[row.hotelDayKey] = row
+            }
+        }
+        // ③ الزائدة والمكررة الحية غير المختارة → حذف ناعم + tombstone
+        // عند enqueueOutbox فقط (نظير Dart l.762-799).
+        for (current in allExisting) {
+            if (current.deletedAt != null) continue
+            val chosen = existingByDay[current.hotelDayKey]
+            if (current.hotelDayKey in desired && chosen?.id == current.id) continue
+            val deleted = current.copy(
+                localUuid = current.localUuid.ifBlank {
+                    IdGen.bookingNightUuid(booking.localUuid, current.hotelDayKey)
+                },
+                deletedAt = now,
+                updatedAt = now,
+                lastModified = if (enqueueOutbox) now else current.lastModified,
+                lastModifiedEpoch = if (enqueueOutbox) now else current.lastModifiedEpoch,
+                // كتابة مشتقة لا ترفع version إلا على مسار التعديل المحلي —
+                // نظير حراسة lastModified في Dart وrefreshCompletedStay.
+                version = if (enqueueOutbox) current.version + 1 else current.version
+            )
+            nightsDao.update(deleted)
+            if (enqueueOutbox) {
+                outboxRepository.enqueueObject(
+                    "booking_nights", "delete", deleted.localUuid, deleted.toDomain()
                 )
-                nightsDao.update(deleted)
-                if (enqueueOutbox) {
-                    outboxRepository.enqueueObject(
-                        "booking_nights", "delete", deleted.localUuid, deleted.toDomain()
-                    )
-                }
             }
         }
         breakdown.forEachIndexed { index, night ->
-            val current = nightsDao.getByNaturalKey(booking.id, night.hotelDayKey)
+            // نظير Dart l.801-804: sequence يبدأ من 1 لا 0.
+            val sequence = index + 1
+            val current = existingByDay[night.hotelDayKey]
             val appliedJson = night.appliedAdjustments.takeIf { it.isNotEmpty() }
                 ?.let { gson.toJson(it) }
             val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
@@ -302,7 +328,8 @@ class EnhancedBookingCalculationService @Inject constructor(
                 origin = "derived",
                 bookingUuidCache = booking.localUuid
             )
-            // نظير فحص `unchanged` في Dart: صف حي بقيم مطابقة بلا كتابة.
+            // نظير فحص `unchanged` في Dart (l.816-828): صف حي بقيم مطابقة
+            // بلا كتابة ولا outbox. nightStart/nightEnd لا يدخلان الفحص.
             if (current != null && current.deletedAt == null &&
                 current.nightlyRate == night.finalRate &&
                 current.baseRate == night.baseRate &&
@@ -310,7 +337,7 @@ class EnhancedBookingCalculationService @Inject constructor(
                 current.finalRate == night.finalRate &&
                 current.appliedAdjustmentUuid == appliedUuid &&
                 current.appliedAdjustmentsJson == appliedJson &&
-                current.sequence == index &&
+                current.sequence == sequence &&
                 current.bookingUuidCache == booking.localUuid
             ) {
                 return@forEachIndexed
@@ -320,23 +347,43 @@ class EnhancedBookingCalculationService @Inject constructor(
                 bookingLocalId = booking.id,
                 bookingUuidCache = booking.localUuid,
                 hotelDayKey = night.hotelDayKey,
-                nightStart = night.nightStart,
-                nightEnd = night.nightEnd,
+                // نظير Dart l.831-854: تحديث الصف القائم لا يمس
+                // nightStart/nightEnd (تُكتب عند الإدراج فقط، l.877-878).
+                nightStart = base.nightStart,
+                nightEnd = base.nightEnd,
                 nightlyRate = night.finalRate,
                 baseRate = night.baseRate,
                 adjustment = night.adjustmentAmount,
                 finalRate = night.finalRate,
                 appliedAdjustmentUuid = appliedUuid,
                 appliedAdjustmentsJson = appliedJson,
-                sequence = index,
+                sequence = sequence,
+                // إحياء القبر: مسح deletedAt وdeletedAtIso معاً (Dart l.835-836).
                 deletedAt = null,
+                deletedAtIso = null,
+                createdAtIso = if (current == null) nowIso else base.createdAtIso,
                 updatedAt = now,
+                updatedAtIso = nowIso,
+                createdAtEpoch = if (current == null) now else base.createdAtEpoch,
                 lastModified = if (enqueueOutbox) now else base.lastModified,
-                version = if (current == null) 1 else current.version + 1,
+                lastModifiedEpoch = when {
+                    enqueueOutbox -> now
+                    current == null -> 0L
+                    else -> base.lastModifiedEpoch
+                },
+                version = when {
+                    current == null -> 1
+                    enqueueOutbox -> current.version + 1
+                    else -> current.version
+                },
                 localUuid = stableUuid,
                 origin = if (current == null) "derived" else base.origin
             )
-            nightsDao.insert(updated)
+            val writtenId = nightsDao.insert(updated)
+            // يوم مكرر داخل breakdown نفسه: الإدخال الثاني يطابق الصف
+            // المكتوب تواً (نظير insertOrReplace بنفس UUID الحتمي في Dart)
+            // فلا يبقى صفان حيان لليوم نفسه.
+            existingByDay[night.hotelDayKey] = updated.copy(id = writtenId)
             if (enqueueOutbox) {
                 outboxRepository.enqueueObject(
                     "booking_nights",

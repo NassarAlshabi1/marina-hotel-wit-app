@@ -75,6 +75,14 @@ object HotelTimeEngine {
     // background row preparation and UI formatting run concurrently.
     private val hotelDayFormat = formatter("yyyy-MM-dd")
 
+    /**
+     * لحظة الحساب الموحدة — نظير Dart `HotelTimeEngine.calculationMoment`
+     * (hotel_time_engine.dart:56-57): لحظة ملتقطة مسبقاً [asOf] تُعاد كما
+     * هي، وإلا الآن. تُلتقط مرة واحدة لكل دورة وتُمرر صراحة، حتى لا تعبر
+     * خطوات الدورة حدّ 14:01 بلحظات مختلفة.
+     */
+    fun calculationMoment(asOf: Long? = null): Long = asOf ?: System.currentTimeMillis()
+
     // ---------------------------------------------------------------------------
     // Core day resolution
     // ---------------------------------------------------------------------------
@@ -129,44 +137,21 @@ object HotelTimeEngine {
     /**
      * Calculates the number of hotel days between [checkIn] and [checkOut].
      *
-     * If [checkOut] is `null` (or in the past relative to check-in), the current
-     * instant is used. Uses calendar-date difference plus a boundary-hour
-     * adjustment:
-     * - First compute the raw calendar-day difference.
-     * - If the result is 0, treat it as 1 (minimum one day).
-     * - If checkout time is at or after 14:01:00, add 1 extra day.
+     * نظير Dart `HotelTimeEngine.calculateDays` (hotel_time_engine.dart:274-276)
+     * حرفياً: تفويض مباشر إلى [nightsWithCutoff] — لا خوارزمية تقويمية
+     * منفصلة. (النسخة السابقة: فرق أيام تقويمية +1 عند خروج بعد 14:01،
+     * فكانت إقامة اليوم نفسه بعد القطع تُحسب ليلتين بدل ليلة، والدخول
+     * الصباحي يفقد ليلة اليوم الفندقي السابق.)
      *
      * Verification:
      * | Check-in   | Check-out   | Result |
      * |------------|-------------|--------|
      * | 01/01 14:01| 02/01 14:00 | 1 day  |
      * | 01/01 14:01| 02/01 14:01 | 2 days |
+     * | 01/01 15:00| 01/01 20:00 | 1 day  |
      */
-    fun calculateDays(checkIn: Long, checkOut: Long? = null): Int {
-        val end = checkOut ?: System.currentTimeMillis()
-
-        val checkInCal = newCalendar().apply { timeInMillis = checkIn }
-        val checkOutCal = newCalendar().apply { timeInMillis = end }
-
-        val checkInDay = newCalendar().apply {
-            set(checkInCal.get(Calendar.YEAR), checkInCal.get(Calendar.MONTH), checkInCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val checkOutDay = newCalendar().apply {
-            set(checkOutCal.get(Calendar.YEAR), checkOutCal.get(Calendar.MONTH), checkOutCal.get(Calendar.DAY_OF_MONTH), 0, 0, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-
-        var days = ((checkOutDay.timeInMillis - checkInDay.timeInMillis) / (24L * 60 * 60 * 1000)).toInt()
-
-        // A stay that starts and ends on the same calendar date is at least 1 day.
-        if (days == 0) days = 1
-
-        // If checkout time is at or after 14:01:00, add 1 day.
-        if (isAfterCutoff(checkOutCal)) days += 1
-
-        return days
-    }
+    fun calculateDays(checkIn: Long, checkOut: Long? = null): Int =
+        nightsWithCutoff(checkIn, checkOut)
 
     // ---------------------------------------------------------------------------
     // Night counting — Dart `Time.nightsWithCutoff` (lib/utils/time.dart)
@@ -187,12 +172,9 @@ object HotelTimeEngine {
      * return max(nights, 1);
      * ```
      *
-     * Key differences from [calculateDays] (which mirrors the *other* Dart
-     * algorithm, `HotelTimeEngine.calculateDays`):
-     * - A check-in **before 14:01** belongs to the *previous* hotel day
-     *   (a morning check-in therefore bills one extra night vs calculateDays).
+     * - A check-in **before 14:01** belongs to the *previous* hotel day.
      * - A same-day stay with both check-in and check-out after 14:01 counts
-     *   as **1** night (calculateDays would say 2).
+     *   as **1** night. [calculateDays] delegates here, as in Dart.
      */
     fun nightsWithCutoff(checkIn: Long, checkOut: Long? = null): Int {
         val end = checkOut ?: System.currentTimeMillis()
@@ -211,10 +193,12 @@ object HotelTimeEngine {
             startCal.add(Calendar.DAY_OF_YEAR, -1)
         }
 
-        val totalSeconds = ((end - startCal.timeInMillis) / 1000L).toInt()
+        // Long arithmetic like Dart's 64-bit int: an Int cast here overflowed
+        // (and could go negative) for spans beyond ~68 years.
+        val totalSeconds = (end - startCal.timeInMillis) / 1000L
         if (totalSeconds <= 0) return 1
-        val nights = totalSeconds / (24 * 3600) + 1
-        return if (nights > 0) nights else 1
+        val nights = totalSeconds / (24L * 3600L) + 1L
+        return if (nights > 0) nights.toInt() else 1
     }
 
     /**
@@ -266,6 +250,17 @@ object HotelTimeEngine {
         val cal = newCalendar().apply { timeInMillis = hotelDayStart(time) }
         cal.add(Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis
+    }
+
+    /**
+     * نطاق اليوم الفندقي الذي تقع فيه [time] — نظير Dart
+     * `HotelTimeEngine.getHotelDayRange` (hotel_time_engine.dart:67-118):
+     * البداية 14:01:00 والنهاية **شاملة** 14:00:59.999 من اليوم التالي
+     * (لا 14:01 الحصرية التي يعيدها [hotelDayEnd]).
+     */
+    fun hotelDayRange(time: Long): Pair<Long, Long> {
+        val start = hotelDayStart(time)
+        return start to (hotelDayEnd(time) - 1L)
     }
 
     /** Calendar-date offset for SQL candidate windows, pinned to the hotel zone. */

@@ -150,7 +150,8 @@ fun BookingCheckoutScreen(
                                     )
                                 }
                                 CheckoutDetailRow("الليالي المتوقعة", "${state.expectedNights}")
-                                CheckoutDetailRow("الليالي الفعلية", "${state.actualNights}")
+                                // Dart يعرض nightsCount (المخزّن النظيف أو الحي).
+                                CheckoutDetailRow("الليالي الفعلية", "${state.nightsCount}")
                                 if (state.hasExtraNightsAfterCutoff) {
                                     val extra = state.actualNights - state.expectedNights
                                     Text(

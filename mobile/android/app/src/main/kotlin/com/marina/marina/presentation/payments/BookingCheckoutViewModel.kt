@@ -3,6 +3,7 @@ package com.marina.marina.presentation.payments
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.Payment
@@ -25,10 +26,12 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /**
- * دفع الحجز — 1:1 port of `booking_checkout_screen.dart` (l.119-186):
- * expected/actual nights via `nightsWithCutoff`, per-night ledger preferred
- * with the per-night-discount fallback formula, remaining clamped to
- * [0, totalDue], payments loaded live, and the hard completion gate.
+ * دفع الحجز — 1:1 port of `booking_checkout_screen.dart` (build l.188-260):
+ * expected/actual nights via `nightsWithCutoff`, the per-night ledger
+ * preferred only when it passes the Dart integrity guard (otherwise the
+ * per-night-discount fallback formula), paid excluding voided **and**
+ * pending-balance payments, a signed remaining balance (negative = guest
+ * credit), payments loaded live, and the hard completion gate.
  */
 data class CheckoutUiState(
     val isLoading: Boolean = true,
@@ -60,11 +63,19 @@ data class CheckoutUiState(
             HotelTimeEngine.nightsWithCutoff(checkin, effective)
         } ?: expectedNights
 
-    /** Dart l.128-158 — ledger first, per-night discount fallback otherwise. */
+    /** Dart `nightsAreClean` — integrity guard over the stored ledger. */
+    val nightsAreClean: Boolean
+        get() = BookingFinancials.validateNightsIntegrity(nights, actualNights)
+
+    /** Dart `nightsCount` — stored count when clean, else live [actualNights]. */
+    val nightsCount: Int
+        get() = if (nightsAreClean && nights.isNotEmpty()) nights.size else actualNights
+
+    /** Dart l.220-244 — clean ledger first, per-night discount fallback otherwise. */
     val nightTotal: Double
         get() {
             val booking = booking ?: return 0.0
-            if (nights.isNotEmpty()) {
+            if (nightsAreClean && nights.isNotEmpty()) {
                 return nights.sumOf { if (it.finalRate > 0) it.finalRate else it.nightlyRate }
             }
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
@@ -89,10 +100,12 @@ data class CheckoutUiState(
             } else nightTotal
         }
 
-    val totalPaid: Double get() = payments.filter { !it.isVoided }.sumOf { it.amount }
+    /** Dart l.251-254: actual payments only — not voided, not pending-balance. */
+    val totalPaid: Double
+        get() = payments.filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount }
 
-    /** Dart l.183: `(totalDue - totalPaid).clamp(0, totalDue)`. */
-    val remaining: Double get() = (totalDue - totalPaid).coerceIn(0.0, totalDue)
+    /** Dart l.255-256: signed balance — negative is guest credit, never clamped. */
+    val remaining: Double get() = totalDue - totalPaid
 
     val hasExtraNightsAfterCutoff: Boolean
         get() = booking?.let { b ->
@@ -109,6 +122,7 @@ class BookingCheckoutViewModel @Inject constructor(
     private val nightsRepository: BookingNightsRepository,
     private val roomsRepository: RoomsRepository,
     private val syncRepository: SyncRepository,
+    private val derivedRefresh: BookingDerivedRefreshService,
     private val hotelDayTicker: HotelDayTicker
 ) : ViewModel() {
 
@@ -131,8 +145,12 @@ class BookingCheckoutViewModel @Inject constructor(
                 _state.value = _state.value.copy(isLoading = false, booking = null)
                 return@onEach
             }
+            // عند فتح الشاشة: إعادة حساب الحجز الحالي مرة واحدة غير متزامن
+            // (نظير Dart initState → _refreshBookingNights، l.56-60 و
+            // refreshForBookingId(enqueueOutbox: false)) — عرض فقط، لا Outbox.
             if (openBookingUuid == null && booking.localUuid.isNotBlank()) {
                 openBookingUuid = booking.localUuid
+                refreshOpenBooking(booking.localUuid)
             }
             val nights = nightsRepository.getByBooking(booking.id)
             val price = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
@@ -146,16 +164,40 @@ class BookingCheckoutViewModel @Inject constructor(
             )
         }.launchIn(viewModelScope)
 
-        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
-        // hotelDayTickerProvider): إعادة عرض الحجز المفتوح فقط عند
-        // النبضة؛ الليالي/المجاميع getters حيّة تستخدم لحظة العرض.
+        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker): إعادة عرض الحجز
+        // المفتوح وإعادة حساب حقوله المشتقة بلا Outbox — نظير Dart
+        // (l.64-70: setState + _refreshBookingNights).
         hotelDayTicker.ticks().onEach { tick ->
             val openUuid = openBookingUuid
             val current = _state.value.booking
             if (openUuid != null && current != null && current.localUuid == openUuid) {
                 _state.value = _state.value.copy(hotelDayBoundaryMillis = tick.boundaryMillis)
+                refreshOpenBooking(openUuid)
             }
         }.launchIn(viewModelScope)
+    }
+
+    /**
+     * إعادة حساب الحجز المفتوح (المطابق بـ[uuid]) دون Outbox، غير متزامن —
+     * نظير `_refreshBookingNights` في Dart (l.79-87). كتابة الكاش/الليالي
+     * تُعيد إصدار التدفقات فيُعاد العرض بالحساب الحي.
+     */
+    private fun refreshOpenBooking(uuid: String) {
+        val current = _state.value.booking
+        val targetId = when {
+            current != null && current.localUuid == uuid -> current.id
+            openBookingUuid == uuid -> bookingId
+            else -> return
+        }
+        viewModelScope.launch {
+            try {
+                derivedRefresh.refreshForBookingId(targetId, enqueueOutbox = false)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // إعادة حساب عرضية: فشلها لا يعطّل الشاشة (الحساب الحي قائم).
+            }
+        }
     }
 
     fun consumeMessage() {

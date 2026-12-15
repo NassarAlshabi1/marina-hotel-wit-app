@@ -136,6 +136,54 @@ class BookingDerivedRefreshFrozenTest {
     }
 
     @Test
+    fun refreshAllPromotesProvisionalAfterCutoffAndWritesDerivedFlags() = runBlocking {
+        db.roomsDao().insert(
+            RoomEntity(roomNumber = "102", type = "single", price = 100.0, status = "محجوزة", localUuid = "promo-room")
+        )
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "102", guestName = "مؤقت", guestPhone = "", guestNationality = "يمني",
+                checkinDate = "2026-01-01T14:01:00", checkoutDate = "2026-01-02T14:00:00",
+                actualCheckout = null, status = "مؤقت", localUuid = "promo-b1",
+                calculatedNights = 1, expectedNights = 1
+            )
+        )
+        // لحظة بعد حدّ 14:01 والمخطط مضى: ترقية + expected ينمو + overdue/review.
+        val moment = com.marina.marina.domain.util.HotelTimeEngine
+            .atHotelTime(2026, 1, 3, 15, 0, 0)
+        derived.refreshAllActiveBookings(
+            enqueueOutbox = false, promoteProvisional = true, nowMillis = moment
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!
+        assertEquals("محجوزة", booking.status)
+        assertEquals(booking.calculatedNights, booking.expectedNights)
+        assertTrue(booking.calculatedNights >= 2)
+        assertTrue(booking.isOverdue)
+        assertTrue(booking.needsCheckoutReview)
+    }
+
+    @Test
+    fun refreshAllWithoutPromoteKeepsProvisionalStatus() = runBlocking {
+        db.roomsDao().insert(
+            RoomEntity(roomNumber = "103", type = "single", price = 100.0, status = "محجوزة", localUuid = "promo-room-2")
+        )
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "103", guestName = "مؤقت", guestPhone = "", guestNationality = "يمني",
+                checkinDate = "2026-01-01T14:01:00", checkoutDate = "2026-01-02T14:00:00",
+                actualCheckout = null, status = "provisional", localUuid = "promo-b2",
+                calculatedNights = 1, expectedNights = 1
+            )
+        )
+        val moment = com.marina.marina.domain.util.HotelTimeEngine
+            .atHotelTime(2026, 1, 3, 15, 0, 0)
+        derived.refreshAllActiveBookings(
+            enqueueOutbox = false, promoteProvisional = false, nowMillis = moment
+        )
+        assertEquals("provisional", db.bookingsDao().getById(bookingId)!!.status)
+    }
+
+    @Test
     fun derivedRefreshGateCoversTheSevenSyncEntities() {
         // ستة Dart + rooms: تغيّر سعر الغرفة يعيد حساب نشطيها فقط (بند 9).
         assertEquals(

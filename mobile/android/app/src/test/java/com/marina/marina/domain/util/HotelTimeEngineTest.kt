@@ -102,14 +102,37 @@ class HotelTimeEngineTest {
     }
 
     @Test
-    fun `same-day checkout after cutoff bills two days`() {
-        // Flutter contract parity: calendar diff 0 → 1, checkout 20:00 is at
-        // or after 14:01 → +1 surcharge = 2 days (identical to Dart engine).
+    fun `same-day checkout after cutoff bills one day`() {
+        // Dart parity: calculateDays delegates to Time.nightsWithCutoff
+        // (hotel_time_engine.dart:274-276) — same hotel day = 1 night,
+        // no calendar-diff + cutoff surcharge.
         val days = HotelTimeEngine.calculateDays(
             millis(2026, 9, 1, 15, 0, 0),
             millis(2026, 9, 1, 20, 0, 0)
         )
-        assertEquals(2, days)
+        assertEquals(1, days)
+        assertEquals(
+            HotelTimeEngine.nightsWithCutoff(millis(2026, 9, 1, 1, 0, 0), millis(2026, 9, 2, 14, 1, 0)),
+            HotelTimeEngine.calculateDays(millis(2026, 9, 1, 1, 0, 0), millis(2026, 9, 2, 14, 1, 0))
+        )
+    }
+
+    @Test
+    fun `calculation moment returns captured instant unchanged`() {
+        val captured = millis(2026, 9, 18, 14, 1, 0)
+        assertEquals(captured, HotelTimeEngine.calculationMoment(captured))
+    }
+
+    @Test
+    fun `hotel day range ends at 1400 59 999 inclusive`() {
+        // Dart getHotelDayRange: 14:00:59 belongs to the day that started
+        // yesterday 14:01 and ends today 14:00:59.999.
+        val (start, end) = HotelTimeEngine.hotelDayRange(millis(2026, 9, 18, 14, 0, 59))
+        assertEquals(millis(2026, 9, 17, 14, 1, 0), start)
+        assertEquals(millis(2026, 9, 18, 14, 1, 0) - 1L, end)
+        val (start2, end2) = HotelTimeEngine.hotelDayRange(millis(2026, 9, 18, 14, 1, 0))
+        assertEquals(millis(2026, 9, 18, 14, 1, 0), start2)
+        assertEquals(millis(2026, 9, 19, 14, 1, 0) - 1L, end2)
     }
 
     @Test

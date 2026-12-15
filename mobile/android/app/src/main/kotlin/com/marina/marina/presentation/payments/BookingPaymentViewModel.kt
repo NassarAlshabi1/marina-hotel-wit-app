@@ -190,8 +190,16 @@ class BookingPaymentViewModel @Inject constructor(
             }
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
             val liveNights = if (checkin != null) {
-                val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
-                HotelTimeEngine.nightsWithCutoff(checkin, checkout)
+                // Dart `_calculateStay`: خروج فعلي مستقبلي لا يوقف التراكم —
+                // الفعّال هو الماضي فقط، وإلا الآن.
+                val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+                val now = System.currentTimeMillis()
+                val effective = if (actualCheckout != null && actualCheckout <= now) {
+                    actualCheckout
+                } else {
+                    now
+                }
+                HotelTimeEngine.nightsWithCutoff(checkin, effective)
             } else booking.calculatedNights
             val refreshed = booking.copy(
                 calculatedNights = liveNights,
@@ -321,12 +329,14 @@ class BookingPaymentViewModel @Inject constructor(
 
     /**
      * اختيار «تمديد الإقامة» من حوار معالجة الفائض — نفس حساب الليالي
-     * الإضافية الذي كان يُنفّذ تلقائياً سابقاً (Dart `_SurplusAction.extend`,
-     * l.1854-1871، مبسّط بسعر الغرفة الأساسي بدل السعر الفعلي للّيلة).
+     * الإضافية الذي كان يُنفّذ تلقائياً سابقاً (Dart `_SurplusAction.extend`:
+     * السعر الفعلي للّيلة `effectiveNightlyRate` من `_calculateStay`،
+     * l.1877 وl.1917، لا سعر الغرفة الأساسي).
      */
     fun chooseExtendStay() {
         val choice = _state.value.surplusChoice ?: return
-        val rate = _state.value.roomPrice
+        val rate = _state.value.summary?.effectiveNightlyRate
+            ?.takeIf { it > 0 } ?: _state.value.roomPrice
         if (rate <= 0) {
             _state.value = _state.value.copy(
                 surplusChoice = null,

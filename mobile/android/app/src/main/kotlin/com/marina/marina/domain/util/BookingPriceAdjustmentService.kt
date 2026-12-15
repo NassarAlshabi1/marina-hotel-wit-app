@@ -142,7 +142,7 @@ class BookingPriceAdjustmentService @Inject constructor(
                     nightStart = HotelTimeEngine.formatIso(nightStart),
                     nightEnd = HotelTimeEngine.formatIso(nightStart + NIGHT_MILLIS),
                     nightlyRate = roomRate,
-                    sequence = index,
+                    sequence = index + 1,
                     baseRate = roomRate,
                     adjustment = increase,
                     finalRate = roomRate + increase,

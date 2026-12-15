@@ -95,7 +95,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 val prepared = night.copy(
                     id = existing?.id ?: 0L,
                     bookingLocalId = bookingId,
-                    sequence = index,
+                    sequence = index + 1,
                     bookingUuidCache = bookingUuid,
                     serverBookingId = booking.serverBookingId ?: night.serverBookingId,
                     localUuid = stableLocalUuid

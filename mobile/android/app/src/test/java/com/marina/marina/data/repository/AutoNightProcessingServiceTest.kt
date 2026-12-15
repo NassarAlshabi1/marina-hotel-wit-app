@@ -223,6 +223,13 @@ class AutoNightProcessingServiceTest {
         val revived = all.single { it.hotelDayKey == todayKey }
         assertNull(revived.deletedAt)
         assertEquals(IdGen.bookingNightUuid("auto-b1", todayKey), revived.localUuid)
+        // خوارزمية المالك ⑤: الإحياء كالإدراج — outbox(update) وإلا
+        // بقيت الليلة tombstone على بقية الأجهزة.
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertTrue(pending.any {
+            it.entity == "booking_nights" && it.op == "update" &&
+                it.localUuid == revived.localUuid
+        })
     }
 
     @Test

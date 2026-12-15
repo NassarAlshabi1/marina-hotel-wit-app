@@ -37,23 +37,41 @@ interface BookingsDao {
     @Update
     suspend fun update(booking: BookingEntity)
 
-    /** Local derived values only: do not rewrite sync metadata or enqueue a booking mutation. */
+    /**
+     * Local derived values only: do not rewrite sync metadata or enqueue a
+     * booking mutation. Nullable parameters are `COALESCE`d — null leaves
+     * the stored value untouched (Dart `Value.absent()`), which the frozen
+     * completed-stay path relies on for night counts.
+     */
     @Query("""
-        UPDATE bookings SET calculated_nights = :nights, total_due_cached = :due,
+        UPDATE bookings SET
+            calculated_nights = COALESCE(:nights, calculated_nights),
+            total_due_cached = :due,
             total_paid_cached = :paid, remaining_balance_cached = :remaining,
-            total_nights_cached = :nights, is_fully_paid = :fullyPaid,
+            total_nights_cached = COALESCE(:nights, total_nights_cached),
+            is_fully_paid = :fullyPaid,
+            expected_nights = COALESCE(:expectedNights, expected_nights),
+            is_overdue = COALESCE(:isOverdue, is_overdue),
+            needs_checkout_review = COALESCE(:needsCheckoutReview, needs_checkout_review),
             stay_duration_iso = COALESCE(:stayDurationIso, stay_duration_iso),
             last_night_epoch = COALESCE(:lastNightEpoch, last_night_epoch),
             hotel_day_checkin = COALESCE(:hotelDayCheckin, hotel_day_checkin),
             hotel_day_checkout = COALESCE(:hotelDayCheckout, hotel_day_checkout)
         WHERE id = :id AND deleted_at IS NULL
     """)
-    suspend fun updateFinancialCache(id: Long, nights: Int, due: Double, paid: Double,
+    suspend fun updateFinancialCache(id: Long, nights: Int?, due: Double, paid: Double,
                                     remaining: Double, fullyPaid: Boolean,
                                     stayDurationIso: String? = null,
                                     lastNightEpoch: Long? = null,
                                     hotelDayCheckin: String? = null,
-                                    hotelDayCheckout: String? = null)
+                                    hotelDayCheckout: String? = null,
+                                    expectedNights: Int? = null,
+                                    isOverdue: Boolean? = null,
+                                    needsCheckoutReview: Boolean? = null)
+
+    /** ترقية حالة فقط (مؤقت → محجوزة) — نظير `_promoteProvisionalBooking` في Dart. */
+    @Query("UPDATE bookings SET status = :status WHERE id = :id AND deleted_at IS NULL")
+    suspend fun updateBookingStatus(id: Long, status: String)
 
     /**
      * مرشّحو إعادة بناء الحقول المشتقة — نفس استعلام Dart في
@@ -65,9 +83,11 @@ interface BookingsDao {
     suspend fun listDerivedRefreshCandidates(): List<BookingEntity>
 
     /**
-     * الحجوزات المنتهية فعلاً (لها `actual_checkout`) — نظير الاستعلام
-     * الثاني في `refreshAllActiveBookings` على الفرع المرجعي: تُرشَّح بعدها
-     * بـ `isFrozenCompletedStay` (checkout ماضٍ لا مستقبلي).
+     * الحجوزات المنتهية فعلاً (لها `actual_checkout`) — تُرشَّح بعدها
+     * بـ `isFrozenCompletedStay` (checkout ماضٍ لا مستقبلي). لا نظير لهذا
+     * الاستعلام في `refreshAllActiveBookings` الدارتي (مرشّحوه بلا خروج
+     * فعلي فقط)؛ إضافته هنا مقصودة لمسار السحب في Kotlin حتى لا تبقى
+     * إجماليات إقامة منتهية مسحوبة بلا ليالٍ على صفر.
      */
     @Query("SELECT * FROM bookings WHERE deleted_at IS NULL AND actual_checkout IS NOT NULL AND actual_checkout != ''")
     suspend fun listFrozenCompletedCandidates(): List<BookingEntity>

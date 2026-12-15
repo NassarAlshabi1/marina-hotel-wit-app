@@ -7,26 +7,39 @@ import java.util.Calendar
 
 /**
  * The single financial calculation used by the payment-processing screens,
- * ported 1:1 from `booking_payment_screen.dart` (build(), l.257-447) and
- * shared with `booking_checkout_screen.dart` (l.119-186).
+ * ported 1:1 from `booking_payment_screen.dart` `_calculateStay`
+ * (l.273-407) and shared with `booking_checkout_screen.dart` (l.188-260).
  *
  * Priority of night totals:
- * 1. Per-night ledger (`BookingNight`) when non-empty — sum of
- *    `finalRate > 0 ? finalRate : nightlyRate`.
+ * 1. Per-night ledger (`BookingNight`) **only when it passes the Dart
+ *    integrity guard** ([validateNightsIntegrity]: contiguous sequence
+ *    1..n, no future extras, positive rates) — sum of
+ *    `finalRate > 0 ? finalRate : nightlyRate`, and `nightsCount` is the
+ *    stored count even when it trails the live night count.
  * 2. Fallback formula using [HotelTimeEngine.nightsWithCutoff] and the
  *    per-night discount split (`_countNightsWithDiscount`).
  *
- * `totalAmount` then applies a `total`-type discount with a clamp to
- * `[0, nightTotal]`.
+ * `actualNights` is live (Dart `_calculateStay`): nights from check-in to
+ * the actual checkout when it has passed, otherwise to **now** — the
+ * planned checkout never stops accrual, and the cached
+ * `calculatedNights` is not consulted. `totalAmount` then applies a
+ * `total`-type discount with a clamp to `[0, nightTotal]`.
  */
 object BookingFinancials {
 
     data class Summary(
         val roomRate: Double,
+        /** Dart `_StayCalculation.actualNights` — live nights to now/past checkout. */
+        val actualNights: Int,
+        /** Dart `nightsCount` — stored count when the ledger is clean, else [actualNights]. */
         val nightsCount: Int,
         val expectedNights: Int,
         val nightTotal: Double,
         val totalAmount: Double,
+        /** Dart `effectiveNightlyRate` — ledger average or fallback average. */
+        val effectiveNightlyRate: Double,
+        /** Dart `nightsAreClean` — whether the stored ledger passed integrity. */
+        val nightsAreClean: Boolean,
         val paidAmount: Double,
         val todayPaidAmount: Double,
         val remainingAmount: Double,
@@ -56,30 +69,51 @@ object BookingFinancials {
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
         val actualCheckoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout)
 
-        // actualNights = booking.calculatedNights (Dart l.305 — refreshed by the
-        // derived-fields service with nightsWithCutoff).
-        val actualNights = if (booking.calculatedNights > 0) booking.calculatedNights else booking.expectedNights
+        // Dart `_calculateStay` (l.287-298): the planned checkout never stops
+        // accrual — effective checkout is the actual checkout only once it
+        // has passed, otherwise now. Live, never the cached calculatedNights.
+        val effectiveCheckoutMillis =
+            if (actualCheckoutMillis != null && actualCheckoutMillis <= nowMillis) {
+                actualCheckoutMillis
+            } else {
+                nowMillis
+            }
+        val actualNights = if (checkinMillis != null) {
+            HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckoutMillis)
+        } else if (booking.calculatedNights > 0) {
+            booking.calculatedNights
+        } else {
+            booking.expectedNights
+        }
 
         val discount = booking.discount
         val discountType = booking.discountType
 
+        // Dart integrity guard: a dirty ledger (duplicate/gapped sequence,
+        // future extras, non-positive rates) is ignored wholesale.
+        val nightsAreClean = validateNightsIntegrity(nights, actualNights)
+        val useLedger = nightsAreClean && nights.isNotEmpty()
+        val nightsCount = if (useLedger) nights.size else actualNights
+
         // ------------------------------------------------------------------
-        // nightTotal — per-night ledger preferred, fallback formula otherwise.
+        // nightTotal — clean per-night ledger preferred, fallback otherwise.
         // ------------------------------------------------------------------
-        val nightTotal: Double = if (nights.isNotEmpty()) {
-            nights.sumOf { if (it.finalRate > 0) it.finalRate else it.nightlyRate }
+        val nightTotal: Double
+        val effectiveNightlyRate: Double
+        if (useLedger) {
+            nightTotal = nights.sumOf { if (it.finalRate > 0) it.finalRate else it.nightlyRate }
+            effectiveNightlyRate = if (nightsCount > 0) nightTotal / nightsCount else roomRate
+        } else if (discount > 0 && discountType == "per_night" && checkinMillis != null) {
+            val discounted = HotelTimeEngine.countNightsWithDiscount(
+                checkinMillis, effectiveCheckoutMillis, booking.discountStartDate
+            )
+            val fullNights = (actualNights - discounted).coerceAtLeast(0)
+            val discountedRate = (roomRate - discount).coerceIn(0.0, roomRate)
+            nightTotal = (fullNights * roomRate) + (discounted * discountedRate)
+            effectiveNightlyRate = if (actualNights > 0) nightTotal / actualNights else roomRate
         } else {
-            val checkout = actualCheckoutMillis ?: nowMillis
-            if (discount > 0 && discountType == "per_night" && checkinMillis != null) {
-                val discountedNights = HotelTimeEngine.countNightsWithDiscount(
-                    checkinMillis, checkout, booking.discountStartDate
-                )
-                val fullNights = (actualNights - discountedNights).coerceAtLeast(0)
-                val discountedRate = (roomRate - discount).coerceIn(0.0, roomRate)
-                (fullNights * roomRate) + (discountedNights * discountedRate)
-            } else {
-                actualNights * roomRate
-            }
+            nightTotal = actualNights * roomRate
+            effectiveNightlyRate = roomRate
         }
 
         // totalAmount with total-type discount (clamped to [0, nightTotal]).
@@ -94,7 +128,9 @@ object BookingFinancials {
         var surchargeNights = 0
         var totalDiscount = 0.0
         var totalSurcharge = 0.0
-        if (nights.isNotEmpty()) {
+        var legacyDiscountZeroed = false
+        // Dart: the adjustment breakdown comes from the clean ledger only.
+        if (useLedger) {
             discountedNights = nights.count { it.adjustment < 0 }
             surchargeNights = nights.count { it.adjustment > 0 }
             totalDiscount = nights.filter { it.adjustment < 0 }.sumOf { -it.adjustment }
@@ -110,20 +146,25 @@ object BookingFinancials {
                 if (!hasValidBaseRates || allRatesMatchBase) {
                     totalDiscount = 0.0
                     discountedNights = 0
+                    legacyDiscountZeroed = true
                 }
             }
-        } else if (discount > 0) {
-            if (discountType == "per_night" && checkinMillis != null) {
-                val checkout = actualCheckoutMillis ?: nowMillis
-                discountedNights = HotelTimeEngine.countNightsWithDiscount(
-                    checkinMillis, checkout, booking.discountStartDate
-                )
-                totalDiscount = discountedNights * discount
-            } else {
-                totalDiscount = discount
-            }
+        } else if (discount > 0 && discountType == "per_night" && checkinMillis != null) {
+            discountedNights = HotelTimeEngine.countNightsWithDiscount(
+                checkinMillis, effectiveCheckoutMillis, booking.discountStartDate
+            )
+            totalDiscount = discountedNights * discount
+        } else if (discount > 0 && discountType == "total") {
+            totalDiscount = discount
         }
-        val normalNights = (actualNights - discountedNights - surchargeNights).coerceAtLeast(0)
+        // Dart bases normalNights on nightsCount (stored count when clean),
+        // not on the live actualNights; the legacy guard resets it to the
+        // full nightsCount.
+        val normalNights = if (legacyDiscountZeroed) {
+            nightsCount
+        } else {
+            (nightsCount - discountedNights - surchargeNights).coerceAtLeast(0)
+        }
 
         // ------------------------------------------------------------------
         // Paid amounts (voided + pending-balance excluded — Dart l.402-433):
@@ -143,14 +184,15 @@ object BookingFinancials {
         // `enhanced_booking_calculation_service.dart:586`.
         val remainingAmount = totalAmount - paidAmount
 
-        val nightsCount = if (nights.isNotEmpty()) nights.size else actualNights
-
         return Summary(
             roomRate = roomRate,
+            actualNights = actualNights,
             nightsCount = nightsCount,
             expectedNights = booking.expectedNights,
             nightTotal = nightTotal,
             totalAmount = totalAmount,
+            effectiveNightlyRate = effectiveNightlyRate,
+            nightsAreClean = nightsAreClean,
             paidAmount = paidAmount,
             todayPaidAmount = todayPaidAmount,
             remainingAmount = remainingAmount,
@@ -163,6 +205,25 @@ object BookingFinancials {
             hasDebt = debtRemaining > 0,
             debtAmount = debtRemaining
         )
+    }
+
+    /**
+     * Dart `_validateNightsIntegrity` (booking_payment_screen.dart
+     * l.410-448, duplicated in booking_checkout_screen.dart l.94-132):
+     * the stored ledger is trusted only when sequences are exactly 1..n
+     * with no duplicates or gaps, the count does not exceed the live
+     * [expectedNights] (no future extras), and every night carries a
+     * positive rate (`finalRate > 0 ? finalRate : nightlyRate`).
+     */
+    fun validateNightsIntegrity(nights: List<BookingNight>, expectedNights: Int): Boolean {
+        if (nights.isEmpty()) return false
+        val sequences = nights.map { it.sequence }.sorted()
+        if (sequences.size != sequences.toSet().size) return false
+        for (index in sequences.indices) {
+            if (sequences[index] != index + 1) return false
+        }
+        if (nights.size > expectedNights) return false
+        return nights.all { (if (it.finalRate > 0) it.finalRate else it.nightlyRate) > 0 }
     }
 
     /**

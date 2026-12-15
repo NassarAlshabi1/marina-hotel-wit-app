@@ -137,19 +137,27 @@ class PaymentsCalculationTest {
     private fun booking(
         checkin: String = "2026-09-01 14:01",
         checkout: String? = "2026-09-03 14:00",
+        actualCheckout: String? = null,
         discount: Double = 0.0,
         discountType: String = "per_night",
         discountStartDate: String? = null,
         calculatedNights: Int = 2
     ) = com.marina.marina.domain.model.Booking(
-        checkinDate = checkin, checkoutDate = checkout, discount = discount,
+        checkinDate = checkin, checkoutDate = checkout, actualCheckout = actualCheckout,
+        discount = discount,
         discountType = discountType, discountStartDate = discountStartDate,
         calculatedNights = calculatedNights, expectedNights = 2
     )
 
+    // لحظة ثابتة: ليلتان من 09-01 14:01 إلى 09-03 14:00 (الحساب حيّ).
+    private val twoNightNow: Long get() = millis(2026, 9, 3, 14, 0)
+
     @Test
     fun `two nights at room price with no discount`() {
-        val summary = BookingFinancials.calculate(booking(), roomRate = 5000.0, payments = emptyList())
+        val summary = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = emptyList(), nowMillis = twoNightNow
+        )
+        assertEquals(2, summary.actualNights)
         assertEquals(10000.0, summary.totalAmount, 0.001)
         assertEquals(10000.0, summary.remainingAmount, 0.001)
     }
@@ -157,7 +165,8 @@ class PaymentsCalculationTest {
     @Test
     fun `total discount is subtracted once and clamped to zero`() {
         val summary = BookingFinancials.calculate(
-            booking(discount = 3000.0, discountType = "total"), roomRate = 5000.0, payments = emptyList()
+            booking(discount = 3000.0, discountType = "total"),
+            roomRate = 5000.0, payments = emptyList(), nowMillis = twoNightNow
         )
         assertEquals(7000.0, summary.totalAmount, 0.001)
     }
@@ -183,12 +192,93 @@ class PaymentsCalculationTest {
             com.marina.marina.domain.model.Payment(amount = 2000.0, isVoided = true),
             com.marina.marina.domain.model.Payment(amount = 5000.0, isVoided = false)
         )
-        val summary = BookingFinancials.calculate(booking(), roomRate = 5000.0, payments = payments)
+        val summary = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = payments, nowMillis = twoNightNow
+        )
         assertEquals(11000.0, summary.paidAmount, 0.001)
         // 10000 due - 11000 paid = -1000 credit for the guest (Flutter parity).
         assertEquals(-1000.0, summary.remainingAmount, 0.001)
         assertEquals(1000.0, summary.creditAmount, 0.001)
         assertTrue(summary.isFullyPaid)
+    }
+
+    // Dart `_calculateStay` + `_validateNightsIntegrity` parity.
+
+    private fun night(sequence: Int, finalRate: Double, adjustment: Double = 0.0) =
+        com.marina.marina.domain.model.BookingNight(
+            sequence = sequence, nightlyRate = finalRate, baseRate = 5000.0,
+            adjustment = adjustment, finalRate = finalRate
+        )
+
+    @Test
+    fun `live nights ignore cached calculatedNights and planned checkout`() {
+        // Cached says 2 and planned checkout passed, but at 09-05 14:00 the
+        // stay has accrued 4 live nights (Dart: planned never stops accrual).
+        val summary = BookingFinancials.calculate(
+            booking(calculatedNights = 2), roomRate = 5000.0, payments = emptyList(),
+            nowMillis = millis(2026, 9, 5, 14, 0)
+        )
+        assertEquals(4, summary.actualNights)
+        assertEquals(4, summary.nightsCount)
+        assertEquals(20000.0, summary.totalAmount, 0.001)
+    }
+
+    @Test
+    fun `future actual checkout does not stop accrual`() {
+        val summary = BookingFinancials.calculate(
+            booking(actualCheckout = "2026-09-10 14:00"),
+            roomRate = 5000.0, payments = emptyList(), nowMillis = twoNightNow
+        )
+        assertEquals(2, summary.actualNights)
+        assertEquals(10000.0, summary.totalAmount, 0.001)
+    }
+
+    @Test
+    fun `clean ledger trailing live nights wins count and total`() {
+        // 4 live nights, only 2 clean stored nights: Dart bills the ledger.
+        val summary = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = emptyList(),
+            nights = listOf(night(1, 4000.0, -1000.0), night(2, 4000.0, -1000.0)),
+            nowMillis = millis(2026, 9, 5, 14, 0)
+        )
+        assertTrue(summary.nightsAreClean)
+        assertEquals(4, summary.actualNights)
+        assertEquals(2, summary.nightsCount)
+        assertEquals(8000.0, summary.totalAmount, 0.001)
+        assertEquals(4000.0, summary.effectiveNightlyRate, 0.001)
+        assertEquals(2, summary.discountedNights)
+        assertEquals(0, summary.normalNights)
+    }
+
+    @Test
+    fun `dirty ledger falls back to rate formula`() {
+        // Gap in sequence (1,3) and a duplicate variant both fail integrity.
+        val gapped = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = emptyList(),
+            nights = listOf(night(1, 4000.0), night(3, 4000.0)),
+            nowMillis = twoNightNow
+        )
+        assertEquals(false, gapped.nightsAreClean)
+        assertEquals(2, gapped.nightsCount)
+        assertEquals(10000.0, gapped.totalAmount, 0.001)
+
+        // Future extras: 3 stored nights for a 2-night stay.
+        val future = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = emptyList(),
+            nights = listOf(night(1, 4000.0), night(2, 4000.0), night(3, 4000.0)),
+            nowMillis = twoNightNow
+        )
+        assertEquals(false, future.nightsAreClean)
+        assertEquals(10000.0, future.totalAmount, 0.001)
+
+        // Non-positive rate.
+        val zeroRate = BookingFinancials.calculate(
+            booking(), roomRate = 5000.0, payments = emptyList(),
+            nights = listOf(night(1, 0.0), night(2, 4000.0)),
+            nowMillis = twoNightNow
+        )
+        assertEquals(false, zeroRate.nightsAreClean)
+        assertEquals(10000.0, zeroRate.totalAmount, 0.001)
     }
 
     // -------------------------------------------------------------------------

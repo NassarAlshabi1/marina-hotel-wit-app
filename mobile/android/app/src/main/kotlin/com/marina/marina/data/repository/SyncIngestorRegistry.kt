@@ -38,6 +38,7 @@ import com.marina.marina.data.local.dao.SalaryWithdrawalsDao
 import com.marina.marina.data.local.dao.ShiftNotesDao
 import com.marina.marina.data.local.dao.SyncConflictsDao
 import com.marina.marina.data.local.entity.BaseSyncEntity
+import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
 import com.marina.marina.data.local.entity.DebtEntity
@@ -390,6 +391,20 @@ class SyncIngestorRegistry @Inject constructor(
                 if (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped) {
                     db.pendingSyncLinksDao().remove(entity, uuid)
                 }
+                // تسوية إلغاء الدفعات (Dart `_applyVoidToLocalPayment`
+                // l.11910 + `_reconcilePaymentWithLocalVoids` l.11969):
+                // سجل إلغاء مسحوب يعلّم دفعته الأصلية ملغاة محلياً حتى
+                // لو تخطّى LWW صف الإلغاء نفسه (l.12030-12032) أو لم
+                // يصل تحديث صف الدفعة بعد — بلا هذا تبقى الإجماليات
+                // المعاد حسابها محتسبةً دفعة ملغاة. ودفعة مطبَّقة بعد
+                // وصول إلغائها لا تُحييها نسخة أحدث بلا علم إلغاء.
+                if (entity == "payment_voids" &&
+                    (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped)
+                ) {
+                    affectedBookingUuids += reconcilePaymentVoid(record)
+                } else if (entity == "payments" && outcome is ApplyOutcome.Applied) {
+                    reconcilePaymentWithLocalVoids(uuid)
+                }
                 when (outcome) {
                     is ApplyOutcome.Applied -> {
                         applied++
@@ -547,13 +562,20 @@ class SyncIngestorRegistry @Inject constructor(
      * لاسترجاع UUID حجزٍ قائم محلياً حين تكون ذاكرة UUID فارغة (صفوف
      * إرثية) — لا هوية عابرة للأجهزة ولا اعتماد على id الواصل.
      *
-     * المسارات: `bookings` نفسه؛ `payments`/`booking_nights` عبر
-     * `booking_uuid_cache`؛ `booking_price_adjustments` عبر
+     * المسارات: `bookings` نفسه بشرط Dart حرفياً (نشط بلا خروج فعلي أو
+     * إقامة مجمّدة خروجها مضى — `appwrite_sync_manager.dart` l.2715-2728؛
+     * غير النشط بلا خروج لا تُعاد بناء لياليه)؛ `payments` عبر
+     * `booking_uuid_cache` بطرفَي إعادة الربط؛ `booking_nights`
+     * للإقامات المكتملة فقط (خروج فعلي غير فارغ وغير محذوفة —
+     * `_refreshCompletedStaysForNights` l.10760-10764؛ ليلة حجز نشط
+     * وحدها لا تعيد حسابه في المرجع)؛ `booking_price_adjustments` عبر
      * `booking_local_uuid`/`booking_uuid`؛ `price_adjustments` عبر
-     * `booking_uuid` أو هدفه (حجز/غرفة)؛ `payment_voids` عبر
+     * `booking_uuid` أو هدفه (حجز/غرفة — وللغرفة: حجوزاتها بلا خروج
+     * فعلي `IS NULL` بلا شرط حالة، l.11554-11567)؛ `payment_voids` عبر
      * `booking_uuid` أو دفعته الأصلية/العكسية؛ `rooms` فقط عند تغيّر
      * السعر/رقم الغرفة أو حذفها/إنشائها، وللحجوزات النشطة في الغرفة
-     * وحدها (المجمّدة لا تُعاد تسعيرها بسعر الغرفة الحالي).
+     * وحدها (المجمّدة لا تُعاد تسعيرها بسعر الغرفة الحالي؛ مسار غرفة
+     * Dart نفسه بلا إعادة حساب — إضافة موثّقة سابقة).
      */
     private suspend fun affectedBookingUuids(
         entity: String,
@@ -572,10 +594,27 @@ class SyncIngestorRegistry @Inject constructor(
                 .filter { it.roomNumber == roomNumber && StatusUtils.isBookingActive(it.status) }
                 .forEach { add(it.localUuid) }
         }
+        // نظير استعلام سعر الغرفة في Dart (l.11554-11559): غرفة مطابقة،
+        // غير محذوف، `actual_checkout IS NULL` حصراً (الفارغ مستبعَد)،
+        // وبلا شرط حالة — ملغى بلا خروج يدخل إعادة الحساب هناك.
+        suspend fun addRoomPriceBookingsForRoom(roomNumber: String) {
+            bookingsDao.listDerivedRefreshCandidates()
+                .filter { it.roomNumber == roomNumber && it.actualCheckout == null }
+                .forEach { add(it.localUuid) }
+        }
         when (entity) {
             "bookings" -> {
-                add(existing?.localUuid)
-                add(remote?.localUuid)
+                // الحالة بعد التطبيق هي الحاسمة (Dart يفحص الصف المحفوظ):
+                // remote غائب = tombstone مبكر، وحذفيته لا تعيد حساباً
+                // (`refreshForBookingId` يستبعد المحذوف أصلاً).
+                val booking = remote as? BookingEntity
+                if (booking != null && booking.deletedAt == null) {
+                    val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
+                    val frozen = checkout != null && checkout <= System.currentTimeMillis()
+                    val active = booking.actualCheckout.isNullOrEmpty() &&
+                        StatusUtils.isBookingActive(booking.status)
+                    if (frozen || active) add(booking.localUuid)
+                }
             }
             "payments" -> listOfNotNull(existing as? PaymentEntity, remote as? PaymentEntity)
                 .forEach { payment ->
@@ -587,9 +626,19 @@ class SyncIngestorRegistry @Inject constructor(
             "booking_nights" ->
                 listOfNotNull(existing as? BookingNightEntity, remote as? BookingNightEntity)
                     .forEach { night ->
-                        add(night.bookingUuidCache)
-                        if (night.bookingUuidCache.isNullOrBlank()) {
-                            addByLocalBookingId(night.bookingLocalId)
+                        // Dart `_refreshCompletedStaysForNights`: الليلة
+                        // تعيد حساب حجزها فقط إن كان مكتملاً (خروج فعلي
+                        // غير فارغ) وغير محذوف — نشطاً كان فلا إعادة
+                        // حساب من مسار الليالي وحده. الطرفان عند إعادة
+                        // الربط (أوسع من Dart الذي يرى الطرف الجديد فقط).
+                        val booking = night.bookingUuidCache
+                            ?.trim()?.takeIf { it.isNotEmpty() }
+                            ?.let { bookingsDao.getByLocalUuid(it) }
+                            ?: bookingsDao.getById(night.bookingLocalId)
+                        if (booking != null && booking.deletedAt == null &&
+                            !booking.actualCheckout.isNullOrEmpty()
+                        ) {
+                            add(booking.localUuid)
                         }
                     }
             "booking_price_adjustments" -> listOfNotNull(
@@ -607,7 +656,7 @@ class SyncIngestorRegistry @Inject constructor(
                 when (adjustment.targetType.trim().lowercase()) {
                     "booking", "bookings" -> add(adjustment.targetUuid)
                     "room", "rooms" -> roomsDao.getByLocalUuid(adjustment.targetUuid)
-                        ?.roomNumber?.let { addActiveBookingsForRoom(it) }
+                        ?.roomNumber?.let { addRoomPriceBookingsForRoom(it) }
                 }
             }
             "payment_voids" -> listOfNotNull(
@@ -644,6 +693,89 @@ class SyncIngestorRegistry @Inject constructor(
             }
         }
         return affected
+    }
+
+    /**
+     * نظير `_applyVoidToLocalPayment` في Dart (l.11910-11974): يعلّم
+     * الدفعة الأصلية (بالـUUID، بصيغتيه المعيارية/المضغوطة) ملغاة
+     * وثابتة بلا مساس بـ`last_modified`/`version` (ليست تعديلاً محلياً
+     * جديداً ولا تُرفع — إعادة اشتقاق من سجل مسحوب)، ويعيد UUID حجزها
+     * ليدخل إعادة الحساب حتى عند تخطّي صف الإلغاء بـLWW. حذفيّة
+     * الإلغاء نفسها لا تعلّم شيئاً (لا إحياء ولا إلغاء من tombstone).
+     */
+    private suspend fun reconcilePaymentVoid(record: Map<String, Any>): Set<String> {
+        if ((asLong(record["deleted_at"]) ?: 0L) > 0L ||
+            (asLong(record["deletedAt"]) ?: 0L) > 0L
+        ) {
+            return emptySet()
+        }
+        val originalUuid = asString(record["original_payment_uuid"])
+            ?: asString(record["originalPaymentUuid"])
+            ?: asString(record["payment_uuid"])
+            ?: return emptySet()
+        val payment = findPaymentByUuidVariants(originalUuid) ?: return emptySet()
+        markPaymentVoided(
+            payment = payment,
+            voidedAt = asLong(record["voided_at"]) ?: asLong(record["voidedAt"])
+                ?: (System.currentTimeMillis() / 1_000L),
+            voidedBy = asString(record["voided_by"]) ?: asString(record["voidedBy"]),
+            voidReason = asString(record["void_reason"]) ?: asString(record["voidReason"])
+        )
+        val affected = mutableSetOf<String>()
+        payment.bookingUuidCache?.trim()?.takeIf { it.isNotEmpty() }?.let { affected += it }
+        if (affected.isEmpty() && payment.bookingLocalId != null) {
+            bookingsDao.getById(payment.bookingLocalId)?.localUuid
+                ?.takeIf { it.isNotBlank() }?.let { affected += it }
+        }
+        asString(record["booking_uuid"])?.let { affected += it }
+        return affected
+    }
+
+    /**
+     * نظير `_reconcilePaymentWithLocalVoids` في Dart (l.11969-12000):
+     * دفعة طُبّقت للتو وإلغاؤها معروف محلياً (غير محذوف) تبقى ملغاة
+     * ولو حملت النسخة الواصلة `is_voided=false`.
+     */
+    private suspend fun reconcilePaymentWithLocalVoids(paymentUuid: String) {
+        if (paymentUuid.isBlank()) return
+        val voidRecord = paymentVoidsDao.getAllOnce().firstOrNull {
+            uuidComparable(it.originalPaymentUuid) == uuidComparable(paymentUuid) ||
+                it.paymentUuid?.let { p -> uuidComparable(p) == uuidComparable(paymentUuid) } == true
+        } ?: return
+        val payment = findPaymentByUuidVariants(paymentUuid) ?: return
+        markPaymentVoided(
+            payment = payment,
+            voidedAt = voidRecord.voidedAt,
+            voidedBy = voidRecord.voidedBy,
+            voidReason = voidRecord.voidReason
+        )
+    }
+
+    /** بحث دفعة بالـUUID بصيغتيه (شرطات/مضغوط، بلا حساسية حالة). */
+    private suspend fun findPaymentByUuidVariants(uuid: String): PaymentEntity? {
+        paymentsDao.getByLocalUuid(uuid.trim())?.let { return it }
+        val comparable = uuidComparable(uuid)
+        return paymentsDao.getAllIncludingVoided()
+            .firstOrNull { uuidComparable(it.localUuid) == comparable }
+    }
+
+    /** تعليم الإلغاء فقط — لا طوابع مزامنة ولا version (عقد Dart). */
+    private suspend fun markPaymentVoided(
+        payment: PaymentEntity,
+        voidedAt: Long,
+        voidedBy: String?,
+        voidReason: String?
+    ) {
+        if (payment.isVoided && payment.isImmutable) return
+        paymentsDao.update(
+            payment.copy(
+                isVoided = true,
+                voidedAt = voidedAt,
+                voidedBy = voidedBy ?: payment.voidedBy,
+                voidReason = voidReason ?: payment.voidReason,
+                isImmutable = true
+            )
+        )
     }
 
     // ─── تطبيق سجل واحد ─────────────────────────────────────────

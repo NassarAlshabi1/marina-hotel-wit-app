@@ -429,4 +429,120 @@ class EnhancedBookingCalculationServiceTest {
         assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
         assertEquals(100.0, db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!.finalRate, 0.001)
     }
+
+    @Test
+    fun segmentEndIsNextHotelDayStartEvenWhenCheckinWithinLastMinute() = runBlocking {
+        // Dart _buildNightSegments: +1min floor applies to the last segment
+        // only; the first segment ends exactly at the next 14:01 even when
+        // check-in was 14:00:30 (30s before the boundary).
+        seedRoom(100.0)
+        val bookingId = seedBooking(
+            checkin = "2026-01-01T14:00:30",
+            actualCheckout = "2026-01-02T15:00:00",
+            status = "مكتمل"
+        )
+        val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
+        assertEquals("2025-12-31", result.breakdown[0].hotelDayKey)
+        assertEquals("2026-01-01T14:01:00", result.breakdown[0].nightEnd)
+    }
+
+    @Test
+    fun unparseableCheckinFallsBackToCalculationMomentOneNight() = runBlocking {
+        // Dart _resolveDateRange: unparseable check-in -> moment, one night.
+        seedRoom(100.0)
+        val bookingId = seedBooking(checkin = "garbage")
+        val result = service.calculateForBooking(
+            db.bookingsDao().getById(bookingId)!!.toDomain(),
+            System.currentTimeMillis()
+        )
+        assertEquals(1, result.breakdown.size)
+    }
+
+    private fun night(day: String, rate: Double = 100.0) = NightlyBreakdown(
+        hotelDayKey = day,
+        nightStart = "${day}T14:01:00",
+        nightEnd = "${day}T23:59:59",
+        baseRate = rate,
+        adjustmentAmount = 0.0,
+        finalRate = rate,
+        appliedAdjustments = emptyList()
+    )
+
+    @Test
+    fun rebuildTombstonesDuplicateLiveRowsAndKeepsChosenLiveRow() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        // Tombstone first (lowest sequence), then two live duplicates.
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
+                nightStart = "s", nightEnd = "e", sequence = 0,
+                localUuid = "dup-tomb", bookingUuidCache = "calc-b1", deletedAt = 10L
+            )
+        )
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
+                nightStart = "keep-start", nightEnd = "keep-end", sequence = 5,
+                nightlyRate = 90.0, baseRate = 90.0, finalRate = 90.0,
+                localUuid = "dup-chosen", bookingUuidCache = "calc-b1", version = 7
+            )
+        )
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
+                nightStart = "s2", nightEnd = "e2", sequence = 6,
+                localUuid = "dup-extra", bookingUuidCache = "calc-b1"
+            )
+        )
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = false)
+        val all = db.bookingNightsDao().getAllByBookingIncludingDeleted(bookingId)
+        val live = all.filter { it.deletedAt == null }
+        assertEquals(1, live.size)
+        assertEquals("dup-chosen", live.single().localUuid)
+        // Dart sequence is 1-based; existing nightStart/nightEnd are kept;
+        // a derived (enqueueOutbox=false) write does not bump version.
+        assertEquals(1, live.single().sequence)
+        assertEquals("keep-start", live.single().nightStart)
+        assertEquals(7, live.single().version)
+        assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
+    }
+
+    @Test
+    fun rebuildRevivesTombstoneClearingDeletedIso() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
+                nightStart = "s", nightEnd = "e", sequence = 3,
+                localUuid = "revive-me", bookingUuidCache = "calc-b1",
+                deletedAt = 10L, deletedAtIso = "2026-01-01T00:00:10Z"
+            )
+        )
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = false)
+        val row = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
+        assertEquals("revive-me", row.localUuid)
+        assertEquals(null, row.deletedAt)
+        assertEquals(null, row.deletedAtIso)
+        assertEquals(1, row.sequence)
+    }
+
+    @Test
+    fun rebuildUnchangedRowWritesNothingAndQueuesNothing() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking()
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true)
+        val first = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
+        assertEquals(1, first.sequence)
+        assertTrue(first.createdAtIso != null && first.createdAtEpoch > 0)
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true)
+        val second = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
+        assertEquals(first.version, second.version)
+        assertEquals(first.updatedAt, second.updatedAt)
+        assertEquals(1, db.outboxDao().getPendingPrimary().first().size)
+    }
 }

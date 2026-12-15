@@ -44,11 +44,15 @@ import kotlinx.coroutines.CancellationException
  * (ستة Dart + `rooms` لسعر الغرفة)، و[`affectsDerived`] بوابتها الخشنة؛
  * البوابة الدقيقة في SyncManager هي مجموعة المتأثرين غير الفارغة.
  *
- * الفرق المقصود الوحيد: Dart يعيد الحساب لكل **الحقول المشتقة** الاثني عشر
- * (منها `isOverdue` و`needsCheckoutReview` و`hotel_day_checkin/out`)، وأندرويد
- * يعيد الحساب للأعمدة المخزَّنة الخمسة التي تقرأها واجهاته فعلاً (تحقّق بحثاً
- * في طبقة `presentation`: لا قارئ لـ`isOverdue`/`needsCheckoutReview` في الحجز).
- * التوسيع لاحقاً لا يغيّر هذا العقد — يُضاف عمود لاستعلام [BookingsDao.updateFinancialCache].
+ * الحقول المكتوبة هي مجموعة Dart نفسها: `expected_nights` (ينمو مع
+ * الزمن للحجز بلا خروج فعلي) و`calculated_nights`/`total_nights_cached`
+ * و`stay_duration_iso` و`last_night_epoch` و`is_overdue` و
+ * `needs_checkout_review` والإجماليات الأربعة و`hotel_day_checkin/out`.
+ * الفروق المقصودة المتبقية: لا يُكتب `updated_at`/`updated_at_iso`
+ * (Dart يختمهما؛ هنا الكاش لا يمس بيانات المزامنة أصلاً)، ولا تُدرج
+ * عملية `bookings` في الـoutbox من هذه الخدمة (نموذج Dart دمجٌ
+ * idempotent، ونموذج Kotlin إلحاقي والمستدعون المحليون يسجّلون
+ * عمليتهم بأنفسهم — انظر ملاحظة نهاية [refreshInTransaction]).
  */
 @Singleton
 class BookingDerivedRefreshService @Inject constructor(
@@ -78,22 +82,27 @@ class BookingDerivedRefreshService @Inject constructor(
      * داخل معاملة واحدة لتفادي SQLITE_BUSY»)، وفشل حجز واحد لا يُسقط البقية
      * (يُسجَّل ويُتابع — نفس `try/catch` الداخلي في Dart).
      *
-     * @param enqueueOutbox سياسة الرفع: false (الافتراضي ومسار التجديد)
-     *   إعادة اشتقاق محلية صامتة بلا outbox؛ true يمرَّر لليالي المعاد
-     *   بناؤها كما في مسار التعديل المحلي.
-     * @param promoteProvisional عقد Dart: false يعني لا ترقية لحالة
-     *   «مؤقت» أثناء التجديد — وهو السلوك القائم في Kotlin أصلاً (لا
-     *   خطوة ترقية حالة في إعادة الاشتقاق)، فالمعامل يثبّت العقد صراحة
-     *   عند الاستدعاء ولا يغيّر شيئاً اليوم.
-     * @return عدد الحجوزات التي أُعيد بناؤها فعلاً.
+     * الافتراضيات نظير Dart حرفياً (`enqueueOutbox: true`،
+     * `promoteProvisional: true`)؛ مسار السحب لا يستدعي هذه الدالة أصلاً
+     * (يستخدم [refreshAffectedBookings] بـfalse)، و[AutoNightProcessingService]
+     * لا يستخدمها أيضاً — خوارزميته بالعلامة الدائمة مستقلة.
+     *
+     * @param enqueueOutbox true يمرَّر لليالي المعاد بناؤها ولترقية
+     *   «مؤقت»؛ false إعادة اشتقاق محلية صامتة بلا outbox.
+     * @param promoteProvisional true يرقّي «مؤقت»/provisional إلى
+     *   «محجوزة» بعد حدّ 14:01 قبل إعادة الحساب (نظير
+     *   `_promoteProvisionalBooking` في Dart).
+     * @return عدد الحجوزات التي أُعيد بناؤها فعلاً (نشطة + مجمّدة).
      */
     suspend fun refreshAllActiveBookings(
-        enqueueOutbox: Boolean = false,
-        promoteProvisional: Boolean = false
+        enqueueOutbox: Boolean = true,
+        promoteProvisional: Boolean = true,
+        nowMillis: Long? = null
     ): Int {
         if (!running.compareAndSet(false, true)) return 0
         try {
-            val moment = System.currentTimeMillis()
+            // لحظة حساب واحدة للدفعة كلها — نظير Dart `now ?? calculationMoment()`.
+            val moment = HotelTimeEngine.calculationMoment(nowMillis)
             val active = bookingsDao.listDerivedRefreshCandidates()
                 .filter { StatusUtils.isBookingActive(it.status) }
                 .map { it.toDomain() }
@@ -104,7 +113,7 @@ class BookingDerivedRefreshService @Inject constructor(
             val frozen = bookingsDao.listFrozenCompletedCandidates()
                 .map { it.toDomain() }
                 .filter { isFrozenCompletedStay(it, moment) }
-            val refreshed = refreshBatch(active, frozen, moment, enqueueOutbox)
+            val refreshed = refreshBatch(active, frozen, moment, enqueueOutbox, promoteProvisional)
             if (refreshed > 0) {
                 Log.d(TAG, "أُعيد بناء الحقول المشتقة لـ$refreshed حجز نشط")
             }
@@ -130,12 +139,13 @@ class BookingDerivedRefreshService @Inject constructor(
      */
     suspend fun refreshAffectedBookings(
         bookingUuids: Set<String>,
-        enqueueOutbox: Boolean = false
+        enqueueOutbox: Boolean = false,
+        nowMillis: Long? = null
     ): Int {
         if (bookingUuids.isEmpty()) return 0
         if (!running.compareAndSet(false, true)) return 0
         try {
-            val moment = System.currentTimeMillis()
+            val moment = HotelTimeEngine.calculationMoment(nowMillis)
             val active = mutableListOf<Booking>()
             val frozen = mutableListOf<Booking>()
             val seenIds = mutableSetOf<Long>()
@@ -144,9 +154,11 @@ class BookingDerivedRefreshService @Inject constructor(
                 if (entity.deletedAt != null || !seenIds.add(entity.id)) continue
                 val booking = entity.toDomain()
                 when {
-                    booking.actualCheckout.isNullOrEmpty() &&
-                        StatusUtils.isBookingActive(booking.status) -> active += booking
                     isFrozenCompletedStay(booking, moment) -> frozen += booking
+                    // Dart refreshForBookingId يستبعد المحذوف فقط: متأثر
+                    // المدفوعات/التعديلات/الإلغاء لحجز ملغى أو خروج
+                    // مستقبلي يُعاد حسابه أيضاً (التصفية عند الجمع).
+                    else -> active += booking
                 }
             }
             val refreshed = refreshBatch(active, frozen, moment, enqueueOutbox)
@@ -164,12 +176,22 @@ class BookingDerivedRefreshService @Inject constructor(
         active: List<Booking>,
         frozen: List<Booking>,
         moment: Long,
-        enqueueOutbox: Boolean
+        enqueueOutbox: Boolean,
+        promoteProvisional: Boolean = false
     ): Int {
         var refreshed = 0
+        var promoted = 0
         db.withTransaction {
             for (booking in active) {
                 try {
+                    // نظير Dart: الترقية قبل إعادة الحساب، وبنفس لحظة الدفعة.
+                    if (promoteProvisional &&
+                        isProvisionalStatus(booking.status) &&
+                        HotelTimeEngine.isAfterCutoff(moment)
+                    ) {
+                        promoteProvisionalBooking(booking, enqueueOutbox)
+                        promoted++
+                    }
                     refreshInTransaction(booking, moment, frozen = false, enqueueOutbox)
                     refreshed++
                 } catch (cancelled: CancellationException) {
@@ -189,7 +211,29 @@ class BookingDerivedRefreshService @Inject constructor(
                 }
             }
         }
+        if (promoted > 0) {
+            Log.d(TAG, "تم تثبيت $promoted حجز مؤقت → محجوزة")
+        }
         return refreshed
+    }
+
+    /** نظير `StatusUtils.isProvisional` في Dart: «مؤقت»/provisional بعد التطبيع. */
+    private fun isProvisionalStatus(status: String): Boolean =
+        status.trim().lowercase() in PROVISIONAL_STATUSES
+
+    /**
+     * نظير `_promoteProvisionalBooking` في Dart: الحالة تصبح «محجوزة»،
+     * وعند [enqueueOutbox] تُدرج عملية `bookings` update بهوية UUID
+     * حصراً (الحقول المحسوبة تُشرَط عند الرفع في PushWireContract).
+     * إعادة الحساب التالية تستخدم كائن الحجز قبل الترقية كما في Dart.
+     */
+    private suspend fun promoteProvisionalBooking(booking: Booking, enqueueOutbox: Boolean) {
+        bookingsDao.updateBookingStatus(booking.id, PROMOTED_STATUS)
+        if (!enqueueOutbox || booking.localUuid.isBlank()) return
+        outboxRepository.enqueueObject(
+            "bookings", "update", booking.localUuid,
+            booking.copy(status = PROMOTED_STATUS)
+        )
     }
 
     /**
@@ -210,10 +254,11 @@ class BookingDerivedRefreshService @Inject constructor(
     suspend fun refreshForBookingId(
         id: Long,
         forceRebuild: Boolean = false,
-        enqueueOutbox: Boolean = true
+        enqueueOutbox: Boolean = true,
+        nowMillis: Long? = null
     ): Boolean {
         val booking = bookingsDao.getById(id)?.toDomain() ?: return false
-        val moment = System.currentTimeMillis()
+        val moment = HotelTimeEngine.calculationMoment(nowMillis)
         // نظير `preserveCompletedStay = !forceRebuild && isFrozenCompletedStay`
         // في Dart: تدفق إنهاء الحجز (أول خروج) يجبر إعادة البناء الكاملة.
         val frozen = !forceRebuild && isFrozenCompletedStay(booking, moment)
@@ -261,12 +306,14 @@ class BookingDerivedRefreshService @Inject constructor(
                     .sumOf { it.amount }
                 bookingsDao.updateFinancialCache(
                     id = booking.id,
-                    nights = booking.calculatedNights,
+                    // Dart: totalNights absent here — stored counts stay.
+                    nights = null,
                     due = booking.totalDueCached,
                     paid = paid,
                     // A negative balance is a guest credit/refund, not zero.
                     remaining = booking.totalDueCached - paid,
-                    fullyPaid = booking.totalDueCached - paid <= 0
+                    fullyPaid = booking.totalDueCached - paid <= 0,
+                    needsCheckoutReview = booking.totalDueCached - paid > 0
                 )
             } else {
                 Log.w(
@@ -282,7 +329,8 @@ class BookingDerivedRefreshService @Inject constructor(
                     due = summary.totalDue,
                     paid = summary.totalPaid,
                     remaining = summary.remainingBalance,
-                    fullyPaid = summary.isFullyPaid
+                    fullyPaid = summary.remainingBalance <= 0,
+                    needsCheckoutReview = summary.remainingBalance > 0
                 )
             }
             return
@@ -296,6 +344,20 @@ class BookingDerivedRefreshService @Inject constructor(
         if (frozen && nights.isNotEmpty() &&
             enhancedCalculation.refreshCompletedStay(booking, enqueueOutbox)
         ) {
+            // Dart يكتب بعدها needsCheckoutReview = remaining > 0؛ المحرك
+            // كتب الإجماليات للتوّ فتُقرأ كما هي ويُختم العلم وحده.
+            val stored = bookingsDao.getById(booking.id)
+            if (stored != null) {
+                bookingsDao.updateFinancialCache(
+                    id = booking.id,
+                    nights = null,
+                    due = stored.totalDueCached,
+                    paid = stored.totalPaidCached,
+                    remaining = stored.remainingBalanceCached,
+                    fullyPaid = stored.remainingBalanceCached <= 0,
+                    needsCheckoutReview = stored.remainingBalanceCached > 0
+                )
+            }
             return
         }
 
@@ -306,9 +368,21 @@ class BookingDerivedRefreshService @Inject constructor(
             enqueueOutbox = enqueueOutbox
         )
         val summary = calculation.financialSummary
-        // checkin/checkout المحليّان في النسخ القديمة كانا بلا قارئ بعد أن
-        // صار تحديث الكاش يستهلك hotelDayCheckin/hotelDayCheckout مباشرة —
-        // حُذفا ككود ميت يكشفه المترجم (لا أثر على السلوك).
+        // نظير Dart (l.105-154): expectedNights ينمو مع الزمن ما دام لا
+        // خروج فعلي (نشط أو مخطط مغادرة موجود)، وإلا يبقى المخزّن؛
+        // isOverdue/needsCheckoutReview بصيغتيهما الحرفيتين.
+        val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
+        val expectedNightsValue = if (actualCheckout == null &&
+            (StatusUtils.isBookingActive(booking.status) || plannedCheckout != null)
+        ) {
+            summary.totalNights
+        } else {
+            booking.expectedNights
+        }
+        val isOverdue = calculation.bookingActive &&
+            plannedCheckout != null && moment > plannedCheckout
+        val needsReview = isOverdue || summary.remainingBalance > 0
         bookingsDao.updateFinancialCache(
             id = booking.id,
             nights = summary.totalNights,
@@ -319,7 +393,10 @@ class BookingDerivedRefreshService @Inject constructor(
             stayDurationIso = calculation.stayDurationIso,
             lastNightEpoch = calculation.lastNightEpoch,
             hotelDayCheckin = calculation.hotelDayCheckin,
-            hotelDayCheckout = calculation.hotelDayCheckout
+            hotelDayCheckout = calculation.hotelDayCheckout,
+            expectedNights = expectedNightsValue,
+            isOverdue = isOverdue,
+            needsCheckoutReview = needsReview
         )
         // ملاحظة توافق Dart: `refreshForBookingId` في Dart يدمج outbox
         // `bookings` بعد كتابة الحقول المشتقة — دمج Dart idempotent (صف واحد
@@ -332,6 +409,12 @@ class BookingDerivedRefreshService @Inject constructor(
 
     companion object {
         private const val TAG = "BookingDerivedRefresh"
+
+        /** حالة ما بعد الترقية — نظير `'محجوزة'` في Dart. */
+        private const val PROMOTED_STATUS = "محجوزة"
+
+        /** نظير `_provisionalStatuses` في Dart (بعد trim + lowercase). */
+        private val PROVISIONAL_STATUSES = setOf("مؤقت", "provisional")
 
         /**
          * الكيانات التي قد يؤثر صفها المسحوب على الحقول المشتقة —
