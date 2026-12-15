@@ -4,14 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../providers/repository_providers.dart';
 import '../../../../services/cloudflare_d1_service.dart';
-import '../../../../services/cloudflare_d1_app_users_source.dart';
-import '../../../../services/auth_local_store.dart';
 import '../../../../services/daos/outbox_dao.dart';
 
 /// الجداول المحلية المطابقة لمجموعات Appwrite Cloud (collections) —
 /// مشتقة من خريطة `_entityToCollectionId` في AppwriteSyncManager ومن دورة
 /// السحب الفعلية. blacklist جدول Drift مستقل (منذ migration 72).
-/// app_users يُبنى كمصدر تركيبي من الحسابات المحلية/السحابية وصلاحيات المستخدمين.
 const Set<String> kAppwriteSyncedTables = <String>{
   'rooms',
   'bookings',
@@ -37,9 +34,8 @@ const Set<String> kAppwriteSyncedTables = <String>{
   'inventory_transactions',
 };
 
-/// blacklist جدول Drift مستقل (منذ migration 72) — يُرفع إلى D1 كجدول مستقل.
-/// app_users يُبنى كمصدر تركيبي من الحسابات المحلية/السحابية وصلاحيات المستخدمين.
-const Set<String> kD1SyntheticTables = <String>{'app_users'};
+/// لا توجد جداول تركيبية تُرفع إلى D1؛ app_users خاص بمسار Appwrite فقط.
+const Set<String> kD1SyntheticTables = <String>{};
 
 /// ✅ استبعاد صفوف القائمة السوداء القديمة من رفع shift_notes.
 /// الهجرة 72 تنسخ صفوف created_by='blacklist' إلى جدول blacklist المستقل
@@ -53,8 +49,7 @@ const String kShiftNotesD1ExclusionWhere =
 bool _isD1SyncInfrastructure(String name) =>
     name == 'outbox' || name.startsWith('sync_');
 
-/// استبعاد بنية المزامنة الداخلية فقط؛ app_users مصدر تركيبي مسموح
-/// لأنه يحتوي بيانات الحسابات وصلاحياتها بعد تنقيح كلمات المرور.
+/// استبعاد بنية المزامنة الداخلية فقط.
 bool _isD1ExcludedTable(String name) => _isD1SyncInfrastructure(name);
 
 /// تبويب رفع البيانات المحلية (المسحوبة من Appwrite) إلى Cloudflare D1.
@@ -78,13 +73,11 @@ class _LocalTableInfo {
     required this.name,
     required this.rowCount,
     required this.createSqlList,
-    this.syntheticRows,
   });
 
   final String name;
   final int rowCount;
   final List<String> createSqlList;
-  final List<Map<String, Object?>>? syntheticRows;
 }
 
 class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
@@ -107,7 +100,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   CloudflareD1ProbeResult? _probeResult;
   List<String>? _d1Tables;
   List<_LocalTableInfo> _localTables = const [];
-  List<Map<String, Object?>> _appUsersRows = const [];
   final Set<String> _selected = <String>{};
 
   double _progress = 0;
@@ -279,24 +271,10 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         );
       }
 
-      // app_users ليس جدول Drift؛ ننشئ مرآة تركيبية من الحسابات
-      // المحلية + Appwrite Cloud + user_permissions قبل عرض الجداول.
-      final authInputs = await (widget.authLocalStore ?? AuthLocalStore())
-          .loadD1BackupInputs();
-      final appUsersRows = buildAppUsersBackupRows(authInputs);
-      tables.add(
-        _LocalTableInfo(
-          name: 'app_users',
-          rowCount: appUsersRows.length,
-          createSqlList: const <String>[kAppUsersD1CreateSql],
-          syntheticRows: appUsersRows,
-        ),
-      );
 
       if (!mounted) return;
       setState(() {
         _localTables = tables;
-        _appUsersRows = appUsersRows;
         _selected
           ..clear()
           ..addAll(_visibleTables.map((t) => t.name));
@@ -312,7 +290,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
   }
 
   /// الجداول الظاهرة حسب وضع التصفية (مزامنة Appwrite فقط / الكل).
-  /// app_users جدول تركيبي يعرض الحسابات وصلاحياتها ضمن مرآة D1.
   List<_LocalTableInfo> get _visibleTables {
     if (!_appwriteOnly) {
       return _localTables.where((t) => !_isD1ExcludedTable(t.name)).toList();
@@ -369,7 +346,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                     'D1 المحددة.\n\n'
                     '• لا يُحذف أي سجل موجود في D1 (لا حذف، فقط إضافة${changesOnly || _overwriteOnConflict ? ' أو تحديث المتطابق' : ''}).\n'
                     '• تُرفع الجداول أبأً قبل أبناءها وفق المفاتيح الأجنبية (D1 يفرضها ولا يمكن إيقافها) — يُنصح باختيار كل الجداول المتزامنة معاً حتى توجد صفوف الأب عند رفع الأبناء.\n'
-                    '• يتضمن app_users أسماء الحسابات والأدوار وصلاحيات كل مستخدم؛ كلمات المرور لا تُصدّر كنص صريح، بل تجزئات PBKDF2 فقط للحسابات التي لديها تجزئة.\n'
                     '• قد تظهر تحذيرات للسجلات التاريخية التي تحتاج مراجعة.',
         ),
         actions: [
@@ -404,24 +380,11 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
 
     // ✅ (migration 72) blacklist جدول Drift حقيقي منذ migration 72 — يُرفع
     // عبر المسار العام أدناه من sqlite_master (بلا صفوف تركيبية).
-    // app_users يُرفع كمرآة تركيبية — متزامن عبر Appwrite مباشرة (outbox → app_users collection).
     for (final t in _localTables) {
       if (!_selected.contains(t.name) || _isD1ExcludedTable(t.name)) {
         continue;
       }
       final table = t;
-      if (table.name == 'app_users') {
-        final rows = _appUsersRows;
-        sources.add(
-          CloudflareD1SourceTable(
-            name: 'app_users',
-            rowCount: rows.length,
-            createSqlList: const <String>[kAppUsersD1CreateSql],
-            readChunk: (limit, offset) async => sliceRows(rows, limit, offset),
-          ),
-        );
-        continue;
-      }
       final quotedTable = table.name.replaceAll('"', '""');
       final infoRows = await db
           .customSelect('PRAGMA table_info("$quotedTable")')

@@ -1302,6 +1302,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               onPressed: _isSavingPayment
                   ? null
                   : () => _processPayment(
+                      context,
                       method,
                       amountController.text,
                       notesController.text,
@@ -1793,6 +1794,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   }
 
   Future<void> _processPayment(
+    BuildContext dialogContext,
     PaymentMethod method,
     String amountText,
     String notes,
@@ -2088,7 +2090,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         await _sendPaymentConfirmation(amount, newRemaining, cleanedPhone);
       }
 
-      Navigator.pop(context);
+      // أغلق حوار الدفع نفسه قبل عرض إيصال النجاح. استخدام سياق الشاشة
+      // هنا قد يترك حوار «دفع نقدي» مكدساً خلف الإيصال؛ عند الضغط على
+      // «إغلاق» سيظهر الحوار القديم مرة أخرى بدلاً من العودة للشاشة.
+      if (dialogContext.mounted) {
+        Navigator.of(dialogContext).pop();
+      }
 
       // ✅ إصلاح: فصل إغلاق حوار إدخال الدفعة عن فتح حوار النجاح بإطار
       // فاصل آمن. فتح showDialog فوراً بعد pop في نفس الدورة المتزامنة قد

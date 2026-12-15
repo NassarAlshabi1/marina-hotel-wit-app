@@ -472,6 +472,9 @@ void main() {
       // إغلاق نافذة الإيصال
       await tester.tap(find.text('إغلاق'));
       await tester.pumpAndSettle();
+      // يجب العودة إلى شاشة معالجة المدفوعات، لا إعادة إظهار حوار «دفع نقدي»
+      // الذي كان أسفل نافذة الإيصال.
+      expect(find.text('دفع نقدي'), findsNothing);
 
       await _flushTimers(tester);
     });
