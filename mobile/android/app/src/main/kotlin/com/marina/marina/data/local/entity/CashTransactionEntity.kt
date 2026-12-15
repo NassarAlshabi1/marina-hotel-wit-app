@@ -10,7 +10,11 @@ import com.google.gson.annotations.SerializedName
     tableName = "cash_transactions",
     indices = [
         Index(value = ["transaction_type", "transaction_time"], name = "idx_cash_trans_type_time"),
-        Index(value = ["reference_type", "reference_id"], name = "idx_cash_trans_ref")
+        Index(value = ["reference_type", "reference_id"], name = "idx_cash_trans_ref"),
+        Index(value = ["reference_uuid"], name = "idx_cash_trans_reference_uuid"),
+        Index(value = ["register_uuid"], name = "idx_cash_trans_register_uuid"),
+        Index(value = ["created_by_uuid"], name = "idx_cash_trans_created_by_uuid"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class CashTransactionEntity(
@@ -21,6 +25,14 @@ data class CashTransactionEntity(
     @SerializedName("register_id")
     @ColumnInfo(name = "register_id")
     val registerId: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    // لا جدول سجلات نقدية متزامناً بعد — يُملأ من المستودع عند توفر هوية
+    // السجل، وbackfill الترحيل غير ممكن بلا جدول هدف (الرقمي احتياطي محلي).
+    @SerializedName("register_uuid")
+    @ColumnInfo(name = "register_uuid")
+    val registerUuid: String? = null,
 
     @SerializedName("transaction_type")
     @ColumnInfo(name = "transaction_type")
@@ -37,6 +49,14 @@ data class CashTransactionEntity(
     @ColumnInfo(name = "reference_id")
     val referenceId: Long? = null,
 
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    // يُحلّ مع reference_type: (النوع، reference_uuid) هو الرابط العابر
+    // للأجهزة؛ (النوع، reference_id) احتياطي محلي للصفوف القديمة فقط.
+    @SerializedName("reference_uuid")
+    @ColumnInfo(name = "reference_uuid")
+    val referenceUuid: String? = null,
+
     @SerializedName("description")
     val description: String? = null,
 
@@ -47,6 +67,12 @@ data class CashTransactionEntity(
     @SerializedName("created_by")
     @ColumnInfo(name = "created_by")
     val createdBy: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    @SerializedName("created_by_uuid")
+    @ColumnInfo(name = "created_by_uuid")
+    val createdByUuid: String? = null,
 
     @SerializedName("local_uuid")
     @ColumnInfo(name = "local_uuid")

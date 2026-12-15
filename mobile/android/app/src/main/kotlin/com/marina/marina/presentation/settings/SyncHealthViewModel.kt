@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.diagnostics.SyncHealthReport
 import com.marina.marina.data.diagnostics.SyncHealthRepository
 import com.marina.marina.data.local.entity.OutboxEntity
+import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.data.remote.WorkerConflict
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.domain.repository.SyncRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,12 +27,17 @@ class SyncHealthViewModel @Inject constructor(
     private val health: SyncHealthRepository,
     private val preferences: SyncPreferences,
     private val outboxRepository: OutboxRepository,
+    // ✅ (فجوة #7) تعارضات الخادم تُجلب لعرضها هنا — كانت خلف endpoint
+    // للمدير ولا شاشة عميل تقرؤها فالخاسر يختفي بلا أثر.
+    private val cloudflare: CloudflareSyncService,
     sync: SyncRepository
 ) : ViewModel() {
     data class State(
         val report: SyncHealthReport? = null, val loading: Boolean = true, val error: String? = null,
         val lastPush: Long = 0, val lastPull: Long = 0, val enabled: Boolean? = null,
-        val errorCount: Int = 0
+        val errorCount: Int = 0,
+        val serverConflicts: List<WorkerConflict> = emptyList(),
+        val serverConflictsError: String? = null
     )
     private val mutable = MutableStateFlow(State())
     val state = mutable.asStateFlow()
@@ -53,10 +60,15 @@ class SyncHealthViewModel @Inject constructor(
             mutable.value = mutable.value.copy(loading = true, error = null)
             try {
                 val report = health.read()
+                // تعارضات الخادم أفضل جهد: فشلها (شبكة/صلاحية) لا يحجب
+                // بقية الشاشة ويُعلن صراحة بدل قائمة فارغة مضللة.
+                val serverConflicts = cloudflare.fetchServerConflicts()
                 mutable.value = withContext(Dispatchers.IO) {
                     State(report = report, loading = false, lastPush = preferences.getLastPushTs(),
                         lastPull = preferences.getLastPullTs(), enabled = preferences.getCloudflareSyncEnabled(),
-                        errorCount = preferences.getSyncErrorHistory().size)
+                        errorCount = preferences.getSyncErrorHistory().size,
+                        serverConflicts = serverConflicts.getOrDefault(emptyList()),
+                        serverConflictsError = serverConflicts.exceptionOrNull()?.message)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -70,6 +82,17 @@ class SyncHealthViewModel @Inject constructor(
     fun retryDeadLetter(row: OutboxEntity) {
         viewModelScope.launch {
             outboxRepository.retryDeadLetter(row.id)
+        }
+    }
+
+    /**
+     * تجاهل صف مدفون نهائياً بعد تأكيد المستخدم في الواجهة — بدونه يبقى
+     * الصف مجمّداً لبوابة السحب للأبد إن تعذّرت إعادة إرساله.
+     */
+    fun discardDeadLetter(row: OutboxEntity) {
+        viewModelScope.launch {
+            outboxRepository.discardDeadLetter(row.id)
+            refresh()
         }
     }
 }

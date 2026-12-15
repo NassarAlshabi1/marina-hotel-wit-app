@@ -165,7 +165,8 @@ fun BookingPriceAdjustment.toEntity(): BookingPriceAdjustmentEntity = BookingPri
     roomNumber = roomNumber,
     amount = amount, effectiveHotelDay = effectiveHotelDay, endHotelDay = endHotelDay,
     isActive = isActive, reason = reason,
-    adjustmentType = adjustmentType, adjustmentMode = adjustmentMode,
+    // توافق D1 NOT NULL (#23): غياب النوع/الوضع = الافتراضي الخادمي.
+    adjustmentType = adjustmentType ?: 0, adjustmentMode = adjustmentMode ?: "per_night",
     appliedBy = appliedBy, appliedAt = appliedAt
 ).copy(id = id, localUuid = localUuid)
 

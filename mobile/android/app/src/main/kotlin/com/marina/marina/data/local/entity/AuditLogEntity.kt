@@ -7,6 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "audit_logs",
+    indices = [Index(value = ["local_uuid"], unique = true)],
 )
 data class AuditLogEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

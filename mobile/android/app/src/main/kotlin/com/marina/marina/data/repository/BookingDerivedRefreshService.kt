@@ -123,6 +123,76 @@ class BookingDerivedRefreshService @Inject constructor(
     }
 
     /**
+     * دوران اليوم الفندقي (توجيه المالك 2026-12-14، بنفس طريقة الفرع
+     * المرجعي `refactor/performance-fixes-v2`): عند انتهاء اليوم الفندقي
+     * (عبور 14:01) تُولَّد ليلة جديدة تلقائياً لكل حجز نشط مستحق ويُضاف
+     * مبلغها (سعر الليلة الساري مع تعديلات السعر) على مستحق النزيل.
+     *
+     * آلية المرجع نفسها: الحجز النشط بلا خروج فعلي يُحسب حتى لحظة الحساب
+     * (`_resolveDateRange`: نشط ⇒ الآن، وعبور 14:01 يضيف ليلة — حتى بعد
+     * تاريخ المغادرة المخطط، فالمتأخر يستمر في توليد الليالي حتى المغادرة
+     * الفعلية)، و`rebuildActiveNights` يُجسّد الليالي في الدفتر. الفجوة
+     * التي يسدّها هذا المسار: لم يكن يوجد مشغّل عند الإقلاع أو عبور الحدّ،
+     * فلا تتولد الليلة إلا بتعديل حجز/دفع/سحب مؤثر.
+     *
+     * Idempotent تماماً: المفتاح الطبيعي (booking_uuid, hotel_day_key)
+     * والمعرّف الحتمي `IdGen.bookingNightUuid` وفحص «unchanged» يجعلون
+     * إعادة التشغيل وفتح التطبيق مراراً بلا تكرار ليلة أو مبلغ، وعبور
+     * أيام متعددة دون فتح يُولّد الليالي الفائتة كلها دفعة واحدة
+     * (catch-up لأن الحساب من الدخول حتى اللحظة). تصادم جهازين على
+     * الليلة نفسها يُحسم بالمفتاح الطبيعي والمعرّف الحتمي نفسه فلا
+     * مضاعفة مبلغ. الربط بالـUUID حصراً — `id` الرقمي لا يدخل هوية
+     * الليلة ولا قرارها.
+     *
+     * ذرّي: توليد الليالي + تحديث إجماليات الحجز + enqueue في معاملة
+     * واحدة لكل الدفعة، وفشل حجز واحد لا يُسقط البقية. الليلة المولّدة
+     * تُدرج في outbox كأي ليلة (`enqueueOutbox=true` خلاف مسار ما بعد
+     * السحب) حتى تصل بقية الأجهزة ولو لم تولّدها بعد.
+     *
+     * @return عدد الليالي الجديدة المولّدة فعلاً، أو ‎-1‎ إن كانت إعادة
+     * بناء أخرى جارية (يُعاد المحاولة لاحقاً).
+     */
+    suspend fun rolloverActiveBookings(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int {
+        if (!running.compareAndSet(false, true)) return -1
+        try {
+            val active = bookingsDao.listDerivedRefreshCandidates()
+                .filter { StatusUtils.isBookingActive(it.status) }
+                .map { it.toDomain() }
+            var generated = 0
+            db.withTransaction {
+                for (booking in active) {
+                    try {
+                        val before = nightsDao.getByBooking(booking.id)
+                            .filter { it.deletedAt == null }
+                            .map { it.hotelDayKey }
+                            .toSet()
+                        refreshInTransaction(
+                            booking, nowMillis, frozen = false, enqueueOutbox = true
+                        )
+                        val after = nightsDao.getByBooking(booking.id)
+                            .filter { it.deletedAt == null }
+                            .map { it.hotelDayKey }
+                            .toSet()
+                        generated += (after - before).size
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.w(TAG, "تعذّر دوران اليوم الفندقي للحجز ${booking.localUuid}", error)
+                    }
+                }
+            }
+            if (generated > 0) {
+                Log.d(TAG, "دوران اليوم الفندقي: وُلّدت $generated ليلة جديدة")
+            }
+            return generated
+        } finally {
+            running.set(false)
+        }
+    }
+
+    /**
      * إعادة بناء حجز واحد بمعرّفه المحلي — نظير `refreshForBookingId`
      * (Dart l.18). يُستدعى بعد تغييرات محلية على الدفعات (نظير
      * `PaymentsRepositoryImpl` الحالي).

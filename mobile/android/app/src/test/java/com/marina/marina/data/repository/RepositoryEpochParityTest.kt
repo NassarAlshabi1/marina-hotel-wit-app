@@ -179,8 +179,9 @@ class RepositoryEpochParityTest {
 
         repo.setActive(id, false)
         assertEquals(false, requireNotNull(db.blacklistEntriesDao().getById(id)).active)
+        // #17: التعديلات قبل إرسال الإنشاء تُجمَّع في صف insert واحد.
         assertTrue(
-            db.outboxDao().getPendingPrimary().first().any { it.entity == "blacklist" && it.op == "update" }
+            db.outboxDao().getPendingPrimary().first().any { it.entity == "blacklist" && it.op == "insert" }
         )
 
         repo.softDelete(id)
@@ -449,7 +450,9 @@ class RepositoryEpochParityTest {
         // الصنف أُنشئ بلا كمية (0) + إدخال 10 ⇒ 10.0
         assertEquals(10.0, itemAfter.currentQuantity, 0.0)
         val pendingOps = db.outboxDao().getPendingPrimary().first().map { "${it.entity}:${it.op}" }
-        assertTrue("يجب رفع تحديث الصنف مع الحركة: $pendingOps", pendingOps.contains("inventory_items:update"))
+        // #17: تحديث رصيد الصنف قبل إرسال إنشائه يُجمَّع في insert
+        // واحد بالحمولة الأحدث (الكمية الجديدة) لا صف update منفصل.
+        assertTrue("يجب رفع الصنف مع الحركة: $pendingOps", pendingOps.contains("inventory_items:insert"))
         assertTrue("يجب رفع الحركة نفسها: $pendingOps", pendingOps.contains("inventory_transactions:insert"))
 
         repo.softDeleteItem(itemId)
@@ -466,10 +469,12 @@ class RepositoryEpochParityTest {
         assertEquals(1, priorOutbox.count { it.entity == "inventory_items" && it.op == "insert" })
 
         // Fail only the item-balance event, after the movement event has been enqueued.
+        // #17: تحديث الصنف يُجمَّع بتحديث صف insert القائم في outbox
+        // (لا INSERT جديد) — الزناد على UPDATE الصف نفسه.
         db.openHelper.writableDatabase.execSQL(
             """CREATE TRIGGER fail_inventory_item_update_outbox
-                BEFORE INSERT ON outbox
-                WHEN NEW.entity = 'inventory_items' AND NEW.op = 'update'
+                BEFORE UPDATE ON outbox
+                WHEN OLD.entity = 'inventory_items'
                 BEGIN SELECT RAISE(ABORT, 'forced outbox failure'); END""".trimIndent()
         )
 

@@ -10,7 +10,8 @@ import com.google.gson.annotations.SerializedName
     tableName = "employees",
     indices = [
         Index(value = ["name"], name = "idx_employees_name"),
-        Index(value = ["status"], name = "idx_employees_status")
+        Index(value = ["status"], name = "idx_employees_status"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class EmployeeEntity(
@@ -26,7 +27,8 @@ data class EmployeeEntity(
     val basicSalary: Double,
 
     @SerializedName("position")
-    val position: String = "-employed",
+    // ✅ (2026-12-13) توحيد مع D1/Dart: الافتراضي 'موظف' لا "-employed".
+    val position: String = "موظف",
 
     @SerializedName("phone")
     val phone: String = "",

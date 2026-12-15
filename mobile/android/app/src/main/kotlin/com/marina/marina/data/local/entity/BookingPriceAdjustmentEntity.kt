@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "booking_price_adjustments",
-    indices = [Index(value = ["booking_local_uuid", "is_active"], name = "idx_booking_price_adj_booking"), Index(value = ["effective_hotel_day", "end_hotel_day"], name = "idx_booking_price_adj_dates")],
+    indices = [Index(value = ["booking_local_uuid", "is_active"], name = "idx_booking_price_adj_booking"), Index(value = ["effective_hotel_day", "end_hotel_day"], name = "idx_booking_price_adj_dates"), Index(value = ["local_uuid"], unique = true)],
 )
 data class BookingPriceAdjustmentEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,
@@ -24,8 +24,11 @@ data class BookingPriceAdjustmentEntity(
     @SerializedName("cancelled_at") @ColumnInfo(name = "cancelled_at") val cancelledAt: String? = null,
     @SerializedName("cancelled_by") @ColumnInfo(name = "cancelled_by") val cancelledBy: String? = null,
     @SerializedName("booking_uuid") @ColumnInfo(name = "booking_uuid") val bookingUuid: String? = null,
-    @SerializedName("adjustment_type") @ColumnInfo(name = "adjustment_type") val adjustmentType: Int? = null,
-    @SerializedName("adjustment_mode") @ColumnInfo(name = "adjustment_mode") val adjustmentMode: String? = null,
+    // ✅ (2026-12-13) توحيد مع D1: NOT NULL بافتراضي 0/'per_night' خادمياً،
+    // فغياب النوع كان يصبح 0 دلالياً والسحب لا يعيد null — غير nullable هنا
+    // بنفس الافتراضيين (هجرة 80→81 تعبّئ NULL القديم بهما).
+    @SerializedName("adjustment_type") @ColumnInfo(name = "adjustment_type") val adjustmentType: Int = 0,
+    @SerializedName("adjustment_mode") @ColumnInfo(name = "adjustment_mode") val adjustmentMode: String = "per_night",
     @SerializedName("applied_at") @ColumnInfo(name = "applied_at") val appliedAt: Long? = null,
 
     /**

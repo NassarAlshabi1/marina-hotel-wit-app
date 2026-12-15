@@ -35,6 +35,7 @@ fun SyncHealthScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sync by viewModel.syncState.collectAsStateWithLifecycle()
     val deadLetter by viewModel.deadLetter.collectAsStateWithLifecycle()
+    var discardCandidate by remember { mutableStateOf<OutboxEntity?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle, viewModel) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -108,7 +109,7 @@ fun SyncHealthScreen(
                             // -1 = الجدول غير موجود محلياً (ترحيل ناقص/نسخة أقدم)
                             HealthRow(entity, count, unknown = count < 0)
                         }
-                        Text("كل الكيانات الـ24 التي يسحبها المحرك — لا قائمة جزئية.", style = MaterialTheme.typography.bodySmall)
+                        Text("كل الكيانات الـ26 التي يسحبها المحرك — لا قائمة جزئية.", style = MaterialTheme.typography.bodySmall)
                         Text("يشمل السجلات المحذوفة ناعماً؛ ليست أحجاماً بالبايت.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -135,12 +136,40 @@ fun SyncHealthScreen(
                 item {
                     HealthCard("تغييرات مدفونة (dead-letter) — ${deadLetter.size}") {
                         Text(
-                            "استُنفدت محاولات إرسالها أو رُفضت نهائياً من الخادم — لن تُعاد تلقائياً. " +
-                                "راجع الخطأ ثم أعد المحاولة يدوياً، أو تجاهلها إن لم تعد مطلوبة.",
+                            "العدد: ${deadLetter.size} — استُنفدت محاولات إرسالها أو رُفضت نهائياً " +
+                                "من الخادم ولن تُعاد تلقائياً، وبقاؤها يجمّد سحب التحديثات. " +
+                                "راجع الخطأ ثم أعد المحاولة يدوياً، أو تجاهلها نهائياً إن لم تعد مطلوبة.",
                             style = MaterialTheme.typography.bodySmall
                         )
                         deadLetter.forEach { row ->
-                            DeadLetterRow(row = row, onRetry = { viewModel.retryDeadLetter(row) })
+                            DeadLetterRow(
+                                row = row,
+                                onRetry = { viewModel.retryDeadLetter(row) },
+                                onDiscard = { discardCandidate = row }
+                            )
+                        }
+                    }
+                }
+            }
+            // ✅ (فجوة #7) تعارضات الخادم المسجلة: تعديل خسر في تعارض
+            // متزامن على أي جهاز يظهر هنا بدل اختفائه صامتاً.
+            item {
+                HealthCard("تعارضات الخادم المسجلة — ${state.serverConflicts.size}") {
+                    when {
+                        state.serverConflictsError != null -> Text(
+                            "تعذر جلب تعارضات الخادم: ${state.serverConflictsError}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        state.serverConflicts.isEmpty() -> Text(
+                            "لا تعارضات مسجلة على الخادم.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        else -> state.serverConflicts.forEach { conflict ->
+                            Text(
+                                "${conflict.entity ?: "?"} · ${conflict.resolution ?: "?"} · " +
+                                    (conflict.entityId ?: ""),
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                     }
                 }
@@ -152,6 +181,28 @@ fun SyncHealthScreen(
                 }
             }
         }
+    }
+    discardCandidate?.let { row ->
+        AlertDialog(
+            onDismissRequest = { discardCandidate = null },
+            title = { Text("تجاهل تغيير مدفون؟") },
+            text = {
+                Text(
+                    "سيُحذف «${row.entity} · ${row.op}» من قائمة الانتظار نهائياً ولن يصل " +
+                        "إلى الخادم. يبقى السجل المحلي كما هو، ويُرفع تجميد السحب الذي " +
+                        "يسبّبه هذا الصف. لا يمكن التراجع."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.discardDeadLetter(row)
+                    discardCandidate = null
+                }) { Text("تجاهل نهائياً") }
+            },
+            dismissButton = {
+                TextButton(onClick = { discardCandidate = null }) { Text("إلغاء") }
+            }
+        )
     }
 }
 
@@ -168,7 +219,7 @@ private fun HealthCard(title: String, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-private fun DeadLetterRow(row: OutboxEntity, onRetry: () -> Unit) {
+private fun DeadLetterRow(row: OutboxEntity, onRetry: () -> Unit, onDiscard: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
@@ -179,7 +230,12 @@ private fun DeadLetterRow(row: OutboxEntity, onRetry: () -> Unit) {
                     color = MaterialTheme.colorScheme.error
                 )
             }
-            TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
+            Column {
+                TextButton(onClick = onRetry) { Text("إعادة المحاولة") }
+                TextButton(onClick = onDiscard) {
+                    Text("تجاهل", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
         HorizontalDivider()
     }

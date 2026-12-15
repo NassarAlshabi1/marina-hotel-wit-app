@@ -61,18 +61,17 @@ import javax.inject.Singleton
  * الدارتي الكامل (cloudflare_sync_manager.dart — الجذري الثالث
  * 2026-09-09 + سجل الانتظار 2026-09-15):
  *
- * 1. **تعلّم ظلّ هوية الخادم**: كل صف واصل يحمل `id` (AUTOINCREMENT
- *    خادمي) — يُخزن في عمود `server_id` المحلي فيصير سجلَّ ترجمة
- *    دائماً «D1 id → صف محلي» داخل البيانات نفسها (عمود server_id
- *    الواصل من D1 إرثي وNULL غالباً — لم يكن يُتعلم إطلاقاً).
+ * 1. **ظلّ هوية الخادم**: كل صف واصل يحمل `id` (AUTOINCREMENT خادمي)
+ *    — يُخزن في عمود `server_id` المحلي ظلاًّ تشخيصياً فقط؛ لا هوية
+ *    ولا رابط ولا قرار يعتمد عليه (مبدأ المالك: UUID حصراً).
  *
  * 2. **ترجمة FK عند التطبيق** (تكافؤ _fkRules + IdResolver):
  *    مؤشرات الأبناء الرقمية على السلك (booking_local_id/employee_id/
  *    cycle_id/item_id) تحمل فضاء id الجهاز الدافع — كتابتها كما هي
  *    محلياً تربط الابن بأب **خاطئ** (تصادم autoIncrement بين الأجهزة).
  *    UUID هو المرجع الحاسم (بصيغته المعيارية/المضغوطة وبلا حساسية لحالة
- *    الأحرف)، وتُقبل رجل server_id الإرثية فقط إذا غاب UUID تماماً؛ لا
- *    fallback عند فشل UUID ولا تخمين عند تعدد النتائج. غير المحلول يُؤجَّل
+ *    الأحرف)؛ **لا fallback بـserver_id/id إطلاقاً** ولا تخمين عند
+ *    تعدد النتائج (فجوة #14). غير المحلول يُؤجَّل
  *    أو يبقى NULL للعلاقة الاختيارية. **لا يُستخدم id الخام من جهاز بعيد
  *    أبداً** («employeeId=5 على جهاز A ≠ جهاز B»).
  *
@@ -84,8 +83,10 @@ import javax.inject.Singleton
  *     السحب الكامل 2026-09-22 في Dart).
  *
  * 5. **آخر-كتابة-تفوز** بمقارنة last_modified (بوحدة موحّدة — ثوانٍ؛
- *    انظر `SyncEpochs` لعلّة الميلي ثانية)؛ التعادل للقادم من
- *    الخادم (حسم التعارض خادمياً). الحذفيات تُستوعب ناعمياً.
+ *    انظر `SyncEpochs` لعلّة الميلي ثانية)؛ التعادل لا يذهب للوارد
+ *    أعمى بل لهيمنة vectorClock ثم version، والتعادل الكامل للمحلي
+ *    (فجوة #19). الحذفيات تُستوعب ناعمياً، والتعديل الخاسر أمام
+ *    tombstone أو في تزامن حقيقي يُسجَّل تعارضاً مرئياً (#7).
  *
  * hotel_day_ledger مُدرَج في النطاق منذ 2026-12-13 (توجيه المالك — إلغاء
  * قرار «محلي-فقط» في خطة D8): يُدمج بالمفتاح الطبيعي hotel_day_key
@@ -316,8 +317,9 @@ class SyncIngestorRegistry @Inject constructor(
         val remoteName = (mapped["employee_name"] as? String)?.trim().orEmpty()
         if (remoteName.isEmpty()) {
             val employeeUuid = asString(mapped["employee_uuid"])
+            // الاسم يُبنى من الموظف المرتبط بالـUUID حصراً — employee_id
+            // الرقمي فضاء مرسل لا يُعتمد عليه (#14).
             val employee = employeeUuid?.let { employeesDao.getByLocalUuid(it) }
-                ?: asLong(mapped["employee_id"])?.let { employeesDao.getByIdIncludingDeleted(it) }
             mapped["employee_name"] = employee?.name.orEmpty()
         }
     }
@@ -556,13 +558,22 @@ class SyncIngestorRegistry @Inject constructor(
                 if (isStaleRemoteTombstone(existing, deletionStamp, asLong(mapped["version"]))) {
                     return ApplyOutcome.Skipped
                 }
+                // ✅ (فجوة #7) تعديل محلي حيّ يخسر أمام tombstone وارد:
+                // يُسجَّل تعارضاً مرئياً قبل التطبيق بدل اختفائه صامتاً
+                // من شاشة صاحبه (تزامن ساعتين أو تعديل غير مسلّم).
+                recordEditVsTombstoneConflict(entity, existing, record)
                 applyRemoteTombstone(entity, existing.id, deletionStamp,
                     asLong(mapped["updated_at"]) ?: deletionStamp)
                 return ApplyOutcome.Applied
             }
         }
         val existingForLink = if (
-            entity in setOf("payments", "expenses", "debts", "salary_cycles", "salary_payments", "salary_withdrawals", "salary_carry_over_logs")
+            entity in setOf(
+                "payments", "expenses", "debts", "salary_cycles", "salary_payments",
+                "salary_withdrawals", "salary_carry_over_logs", "payment_voids",
+                "cash_transactions", "audit_logs", "inventory_transactions",
+                "booking_nights", "booking_notes"
+            )
         ) {
             asString(mapped["local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }?.let { fetchExisting(entity, it) }
         } else {
@@ -572,27 +583,31 @@ class SyncIngestorRegistry @Inject constructor(
         // ─── ترجمة FK (UUID أولاً؛ أي fallback عددي فريد فقط) ───
         when (entity) {
             "booking_nights" -> {
-                // Prefer the stable parent UUID; legacy server_booking_id is
-                // only a compatibility fallback. Never trust the sender's
-                // device-local booking_local_id as a local Room id.
-                val resolved = resolveBookingId(
-                    uuid = asString(mapped["booking_uuid_cache"]),
-                    legacyServerId = asLong(mapped["server_booking_id"])
-                ) ?: return ApplyOutcome.Deferred
-                mapped["booking_local_id"] = resolved
+                // الأب بالـUUID حصراً (مبدأ المالك): server_booking_id و
+                // booking_local_id الرقميان لا يُعتمد عليهما — ظلّ/فضاء
+                // مرسل. صف قائم حُلّ رابطه سابقاً يُبقى رابطه المحلي
+                // ويُعبَّأ رفيق UUID منه، وإلا تأجيل حتى يصل الأب بـUUID.
+                val incomingUuid = asString(mapped["booking_uuid_cache"])?.trim()?.takeIf { it.isNotEmpty() }
+                val resolved = resolveBookingId(uuid = incomingUuid)
+                val existingNight = existingForLink as? com.marina.marina.data.local.entity.BookingNightEntity
+                when {
+                    resolved != null -> mapped["booking_local_id"] = resolved
+                    incomingUuid == null && existingNight != null -> {
+                        mapped["booking_local_id"] = existingNight.bookingLocalId
+                        bookingsDao.getById(existingNight.bookingLocalId)?.localUuid
+                            ?.takeIf { it.isNotBlank() }?.let { mapped["booking_uuid_cache"] = it }
+                    }
+                    else -> return ApplyOutcome.Deferred
+                }
             }
             "payments" -> {
                 val existingPayment = existingForLink as? PaymentEntity
                 val incomingUuid = asString(mapped["booking_uuid_cache"])
                     ?.trim()?.takeIf { it.isNotEmpty() }
-                val incomingServerId = asLong(mapped["server_booking_id"])
+                // لا رجل server_booking_id: الرقمي ظلّ تشخيصي فقط (#14).
                 val lookupUuid = incomingUuid
                     ?: existingPayment?.bookingUuidCache?.takeIf { it.isNotBlank() }
-                val lookupServerId = incomingServerId ?: existingPayment?.serverBookingId?.toLong()
-                val resolved = resolveBookingId(
-                    uuid = lookupUuid,
-                    legacyServerId = lookupServerId
-                )
+                val resolved = resolveBookingId(uuid = lookupUuid)
                 when {
                     resolved != null -> {
                         mapped["booking_local_id"] = resolved
@@ -600,7 +615,7 @@ class SyncIngestorRegistry @Inject constructor(
                             ?: bookingsDao.getById(resolved)?.localUuid
                         canonicalUuid?.let { mapped["booking_uuid_cache"] = it }
                     }
-                    incomingUuid != null || incomingServerId != null -> return ApplyOutcome.Deferred
+                    incomingUuid != null -> return ApplyOutcome.Deferred
                     existingPayment?.bookingLocalId != null -> {
                         // The existing FK was created in this Room database;
                         // unlike the incoming numeric id, it is safe to retain.
@@ -610,19 +625,40 @@ class SyncIngestorRegistry @Inject constructor(
                     }
                     else -> mapped.remove("booking_local_id")
                 }
-                // The optional cash-transaction FK has no portable key.
-                mapped.remove("cash_transaction_local_id")
+                // ✅ (فجوة #14) رابط الصندوق بالـUUID (cash_transaction_uuid)
+                // لا بالرقمي الخام — كان يُحذف فيضيع الرابط على المستقبِل.
+                resolveOptionalNumericLink(
+                    mapped, idKey = "cash_transaction_local_id",
+                    parentEntity = "cash_transactions", uuidKey = "cash_transaction_uuid",
+                    existingId = existingPayment?.cashTransactionLocalId,
+                    existingUuid = existingPayment?.cashTransactionUuid
+                )
+                // المستلِم بالـUUID (received_by_user_uuid): الرقمي
+                // received_by_user_id فضاء مرسل ويُفلتر به محلياً فلا يجوز
+                // كتابته خاماً (قد يطابق مستخدماً محلياً مختلفاً).
+                resolveOptionalNumericLink(
+                    mapped, idKey = "received_by_user_id",
+                    parentEntity = "app_users", uuidKey = "received_by_user_uuid",
+                    existingId = existingPayment?.receivedByUserId,
+                    existingUuid = existingPayment?.receivedByUserUuid
+                )
             }
             "booking_notes" -> {
-                // NOT NULL — uuidCache على السلك (عمود D1 booking_uuid_cache
-                // من هجرة 0016؛ تكافؤ uuidCacheColumn في fk_rules.dart) أولاً،
-                // ثم الرجل الإرثية (فضاء server_id) وإلا التأجيل (عقد Dart
-                // الحرفي بعد التحديث).
-                val resolved = resolveBookingId(
-                    uuid = asString(mapped["booking_uuid_cache"]),
-                    legacyServerId = asLong(mapped["booking_id"])
-                ) ?: return ApplyOutcome.Deferred
-                mapped["booking_id"] = resolved
+                // NOT NULL — الأب بالـUUID حصراً (booking_uuid_cache)؛
+                // booking_id الرقمي لا يُعتمد عليه (#14). صف قائم يُبقى
+                // رابطه المحلي، وإلا تأجيل حتى يصل الحجز بـUUID.
+                val incomingUuid = asString(mapped["booking_uuid_cache"])?.trim()?.takeIf { it.isNotEmpty() }
+                val resolved = resolveBookingId(uuid = incomingUuid)
+                val existingNote = existingForLink as? com.marina.marina.data.local.entity.BookingNoteEntity
+                when {
+                    resolved != null -> mapped["booking_id"] = resolved
+                    incomingUuid == null && existingNote != null -> {
+                        mapped["booking_id"] = existingNote.bookingId
+                        bookingsDao.getById(existingNote.bookingId)?.localUuid
+                            ?.takeIf { it.isNotBlank() }?.let { mapped["booking_uuid_cache"] = it }
+                    }
+                    else -> return ApplyOutcome.Deferred
+                }
             }
             "booking_price_adjustments" -> {
                 // رجلان: booking_local_uuid مفتاح طبيعي ثم booking_uuid
@@ -691,7 +727,7 @@ class SyncIngestorRegistry @Inject constructor(
                         mapped.remove("related_id")
                     }
                     incomingUuid != null -> {
-                        val employee = resolveEmployee(uuid = incomingUuid, rawId = null)
+                        val employee = resolveEmployee(uuid = incomingUuid)
                         if (employee != null) {
                             mapped["employee_uuid"] = employee.localUuid
                             mapped["related_id"] = employee.id
@@ -705,8 +741,17 @@ class SyncIngestorRegistry @Inject constructor(
                         mapped.remove("employee_uuid")
                         mapped.remove("related_id")
                     }
-                    else -> Unit
+                    // لا موظف ولا صف قائم: related_id الواصل رقمي خام
+                    // بفضاء المرسل فلا يُكتب أبداً (#14).
+                    else -> mapped.remove("related_id")
                 }
+                // ✅ (فجوة #14) رابط حركة الصندوق بالـUUID.
+                resolveOptionalNumericLink(
+                    mapped, idKey = "cash_transaction_id",
+                    parentEntity = "cash_transactions", uuidKey = "cash_transaction_uuid",
+                    existingId = existing?.cashTransactionId,
+                    existingUuid = existing?.cashTransactionUuid
+                )
             }
             "salary_cycles" -> {
                 val existing = existingForLink as? SalaryCycleEntity
@@ -714,7 +759,6 @@ class SyncIngestorRegistry @Inject constructor(
                         mapped = mapped,
                         uuidKey = "employee_uuid",
                         idKey = "employee_id",
-                        rawId = asLong(mapped["employee_id"]),
                         existingId = existing?.employeeId,
                         existingUuid = existing?.employeeUuid
                     )
@@ -731,10 +775,9 @@ class SyncIngestorRegistry @Inject constructor(
                     cachedCycleUuid?.let { mapped["cycle_uuid"] = it } ?: mapped.remove("cycle_uuid")
                     existing.employeeUuid?.let { mapped["employee_uuid"] = it } ?: mapped.remove("employee_uuid")
                 } else {
-                    val cycle = resolveSalaryCycle(
-                        uuid = incomingCycleUuid,
-                        rawId = if (incomingCycleUuid == null) asLong(mapped["cycle_id"]) else null
-                    ) ?: return ApplyOutcome.Deferred
+                    // الدورة بالـUUID حصراً؛ cycle_id الرقمي لا يُعتمد عليه.
+                    val cycle = resolveSalaryCycle(uuid = incomingCycleUuid)
+                        ?: return ApplyOutcome.Deferred
                     val suppliedEmployeeUuid = asString(mapped["employee_uuid"])?.trim()?.takeIf { it.isNotEmpty() }
                     val cycleEmployeeUuid = cycle.employeeUuid?.trim()?.takeIf { it.isNotEmpty() }
                     if (
@@ -748,7 +791,7 @@ class SyncIngestorRegistry @Inject constructor(
                     when {
                         cycleEmployeeUuid != null -> mapped["employee_uuid"] = cycleEmployeeUuid
                         suppliedEmployeeUuid != null -> {
-                            val employee = resolveEmployee(uuid = suppliedEmployeeUuid, rawId = null)
+                            val employee = resolveEmployee(uuid = suppliedEmployeeUuid)
                                 ?: return ApplyOutcome.Deferred
                             mapped["employee_uuid"] = employee.localUuid
                         }
@@ -761,11 +804,20 @@ class SyncIngestorRegistry @Inject constructor(
                 if (asString(mapped["expense_uuid"]).isNullOrBlank()) {
                     existing?.expenseUuid?.let { mapped["expense_uuid"] = it }
                 }
+                // ✅ (فجوة #14 الأخطر) expense_id يُحلّ من expense_uuid:
+                // الرقمي الخام كان يُطابَق مرآةً لمصروف محلي مختلف صدفةً
+                // فيُحذف من العدّ النقدي. غير المحلول = NULL مع بقاء
+                // expense_uuid (المطابقة بالـUUID أولاً في كل الأحوال).
+                resolveOptionalNumericLink(
+                    mapped, idKey = "expense_id",
+                    parentEntity = "expenses", uuidKey = "expense_uuid",
+                    existingId = existing?.expenseId,
+                    existingUuid = existing?.expenseUuid
+                )
                 if (!mapEmployeeReference(
                         mapped = mapped,
                         uuidKey = "employee_uuid",
                         idKey = "employee_id",
-                        rawId = asLong(mapped["employee_id"]),
                         existingId = existing?.employeeId,
                         existingUuid = existing?.employeeUuid
                     )
@@ -777,7 +829,6 @@ class SyncIngestorRegistry @Inject constructor(
                         mapped = mapped,
                         uuidKey = "employee_uuid",
                         idKey = "employee_id",
-                        rawId = asLong(mapped["employee_id"]),
                         existingId = existing?.employeeId,
                         existingUuid = existing?.employeeUuid?.takeIf { it.isNotBlank() }
                             ?: existing?.employeeId?.let { employeesDao.getByIdIncludingDeleted(it)?.localUuid }
@@ -785,11 +836,114 @@ class SyncIngestorRegistry @Inject constructor(
                 ) return ApplyOutcome.Deferred
             }
             "inventory_transactions" -> {
-                val resolved = resolveItemId(
-                    uuid = asString(mapped["item_local_uuid"]),
-                    rawId = asLong(mapped["item_id"])
-                ) ?: return ApplyOutcome.Deferred
-                mapped["item_id"] = resolved
+                // الصنف بالـUUID حصراً؛ صف قائم يُبقى رابطه المحلي (#14).
+                val incomingItemUuid = asString(mapped["item_local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }
+                val resolved = resolveItemId(uuid = incomingItemUuid)
+                val existingTx = existingForLink as? com.marina.marina.data.local.entity.InventoryTransactionEntity
+                when {
+                    resolved != null -> mapped["item_id"] = resolved
+                    incomingItemUuid == null && existingTx != null -> {
+                        mapped["item_id"] = existingTx.itemId
+                        resolveLocalUuidById("inventory_items", existingTx.itemId)
+                            ?.let { mapped["item_local_uuid"] = it }
+                    }
+                    else -> return ApplyOutcome.Deferred
+                }
+                // المستخدم بالـUUID (user_uuid) لا بالرقمي الخام.
+                resolveOptionalNumericLink(
+                    mapped, idKey = "user_id",
+                    parentEntity = "app_users", uuidKey = "user_uuid",
+                    existingId = existingTx?.userId,
+                    existingUuid = existingTx?.userUuid
+                )
+            }
+            "payment_voids" -> {
+                // ✅ (فجوة #14) original_payment_id NOT NULL يُحلّ من
+                // original_payment_uuid حصراً — الرقمي الخام فضاء مرسل.
+                // غير المحلول يُؤجَّل (لا صفر ولا رقم خاطئ).
+                val existingVoid = existingForLink as? com.marina.marina.data.local.entity.PaymentVoidEntity
+                val incomingPaymentUuid = asString(mapped["original_payment_uuid"])
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                val resolvedPayment = resolveLocalIdByUuid("payments", incomingPaymentUuid)
+                when {
+                    resolvedPayment != null -> mapped["original_payment_id"] = resolvedPayment
+                    incomingPaymentUuid == null && existingVoid != null ->
+                        mapped["original_payment_id"] = existingVoid.originalPaymentId
+                    else -> return ApplyOutcome.Deferred
+                }
+            }
+            "cash_transactions" -> {
+                // ✅ (فجوة #14) روابط الصندوق بالـUUID: المرجع
+                // (reference_type + reference_uuid)، والسجل register_uuid
+                // (لا جدول سجلات متزامناً — يُحفظ UUID ويُسقَط الرقمي
+                // الخام)، والمنشئ created_by_uuid → app_users.
+                val existingCash = existingForLink as? com.marina.marina.data.local.entity.CashTransactionEntity
+                val referenceEntity = when (asString(mapped["reference_type"])?.trim()?.lowercase()) {
+                    "payment", "payments" -> "payments"
+                    "expense", "expenses" -> "expenses"
+                    "booking", "bookings" -> "bookings"
+                    "debt", "debts" -> "debts"
+                    "salary_withdrawal", "salary_withdrawals" -> "salary_withdrawals"
+                    "cash_transaction", "cash_transactions" -> "cash_transactions"
+                    "room", "rooms" -> "rooms"
+                    "employee", "employees" -> "employees"
+                    "booking_night", "booking_nights" -> "booking_nights"
+                    "inventory_item", "inventory_items" -> "inventory_items"
+                    "blacklist", "blacklist_entries" -> "blacklist"
+                    else -> null
+                }
+                if (referenceEntity != null) {
+                    resolveOptionalNumericLink(
+                        mapped, idKey = "reference_id",
+                        parentEntity = referenceEntity, uuidKey = "reference_uuid",
+                        existingId = existingCash?.referenceId,
+                        existingUuid = existingCash?.referenceUuid
+                    )
+                } else if (asString(mapped["reference_uuid"]).isNullOrBlank() &&
+                    existingCash?.referenceId != null
+                ) {
+                    mapped["reference_id"] = existingCash.referenceId
+                } else {
+                    mapped.remove("reference_id")
+                }
+                if (asString(mapped["register_uuid"]).isNullOrBlank() &&
+                    existingCash?.registerId != null
+                ) {
+                    mapped["register_id"] = existingCash.registerId
+                    existingCash.registerUuid?.let { mapped["register_uuid"] = it }
+                } else {
+                    // register_id الرقمي فضاء مرسل ولا جدول سجلات متزامن
+                    // يُحلّ منه — يُسقَط ويبقى register_uuid الرابط.
+                    mapped.remove("register_id")
+                }
+                resolveOptionalNumericLink(
+                    mapped, idKey = "created_by",
+                    parentEntity = "app_users", uuidKey = "created_by_uuid",
+                    existingId = existingCash?.createdBy,
+                    existingUuid = existingCash?.createdByUuid
+                )
+            }
+            "audit_logs" -> {
+                // ✅ (فجوة #14) entity_id يُحلّ من (entity_type,
+                // entity_uuid) إن كان النوع جدولاً متزامناً معروفاً؛ وإلا
+                // يُسقَط الرقمي الخام ويبقى entity_uuid الرابط العابر.
+                val existingAudit = existingForLink as? com.marina.marina.data.local.entity.AuditLogEntity
+                val auditEntityType = asString(mapped["entity_type"])?.trim()
+                    ?.let { com.marina.marina.data.sync.SyncWireFields.canonicalEntity(it) }
+                if (auditEntityType != null && localTableName(auditEntityType) != null) {
+                    resolveOptionalNumericLink(
+                        mapped, idKey = "entity_id",
+                        parentEntity = auditEntityType, uuidKey = "entity_uuid",
+                        existingId = existingAudit?.entityId,
+                        existingUuid = existingAudit?.entityUuid
+                    )
+                } else if (asString(mapped["entity_uuid"]).isNullOrBlank() &&
+                    existingAudit?.entityId != null
+                ) {
+                    mapped["entity_id"] = existingAudit.entityId
+                } else {
+                    mapped.remove("entity_id")
+                }
             }
         }
 
@@ -855,6 +1009,8 @@ class SyncIngestorRegistry @Inject constructor(
                     if (isStaleRemoteTombstone(existing, remote.deletedAt, remote.version.toLong())) {
                         ApplyOutcome.Skipped
                     } else {
+                        // ✅ (فجوة #7) تعديل-ضد-tombstone يُسجَّل مرئياً.
+                        recordEditVsTombstoneConflict(entity, existing, record)
                         // requireNotNull يُرفع إلى متغير — الخاصية بـ getter
                         // مخصص فلا يثبت smart cast داخل وسيطَي الاستدعاء.
                         val remoteDeletedAtStamp = requireNotNull(remote.deletedAt)
@@ -871,7 +1027,7 @@ class SyncIngestorRegistry @Inject constructor(
                 }
                 // ✅ مقارنة بوحدة موحّدة: صف محلي قديم الطابع (ميلي ثانية من
                 // بناء سابق) لا يجوز أن يفوز على تحديث خادمي أحدث زمنياً.
-                (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) >=
+                (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) >
                     (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
                     // ✅ تدقيق المزامنة (2026-12-13): قبل الاستبدال — إن كان
                     // لهذا الصف تعديل محلي لم يُرفع بعد (outbox غير مُسلَّم)،
@@ -886,6 +1042,28 @@ class SyncIngestorRegistry @Inject constructor(
                         )
                     )
                     ApplyOutcome.Applied
+                }
+                // ✅ (فجوة #19) تعادل last_modified (بدقة ثانية) لا يذهب
+                // للوارد تلقائياً: تعديلان في الثانية نفسها على جهازين كان
+                // الثاني وصولاً يمحو الأول ولو كان أقدم فعلياً بجزء من
+                // الثانية. الحسم: هيمنة vectorClock، ثم version الخادمي
+                // (يختمه الخادم عند كل كتابة)، والتعادل الكامل يُبقي
+                // المحلي (صدى الصف نفسه أو نسخة الخادم ذاتها).
+                (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) ==
+                    (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
+                    if (remoteWinsOnTie(existing, remote)) {
+                        recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                        val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
+                        store(
+                            entity,
+                            if (concurrentLocal == null) applied else applied.copyWithVectorClock(
+                                VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
+                            )
+                        )
+                        ApplyOutcome.Applied
+                    } else {
+                        ApplyOutcome.Skipped
+                    }
                 }
                 // ✅ (2026-10-07) حارس انزياح الساعة — نظير Dart (M3 في
                 // `cloudflare_sync_manager.dart` l.3014-3037): الطابع المحلي
@@ -953,6 +1131,110 @@ class SyncIngestorRegistry @Inject constructor(
             )
         }.onFailure {
             Log.w("SyncIngestorRegistry", "Could not record pull-overwrite sync conflict ($entity/$localUuid)", it)
+        }
+    }
+
+    private fun remoteWinsOnTie(existing: BaseSyncEntity, remote: BaseSyncEntity): Boolean =
+        remoteWinsOnTie(existing.vectorClock, remote.vectorClock, existing.version, remote.version)
+
+    /**
+     * ✅ (فجوة #7) تعديل محلي حيّ يخسر أمام tombstone وارد — يُسجَّل في
+     * `sync_conflicts` (تعرضه شاشةا الصحة والتشخيص) بدل اختفائه صامتاً.
+     * فقط إن كان المحلي حياً وفيه ما يُفقد: تزامن ساعتين أو تعديل لم
+     * يُسلَّم بعد. إعادة تشغيل الصفحة نفسها لا تكرر الصف (حارس
+     * hasPullConflict). فشل التسجيل لا يُفشل التطبيق نفسه.
+     */
+    private suspend fun recordEditVsTombstoneConflict(
+        entity: String,
+        existing: BaseSyncEntity,
+        record: Map<String, Any>
+    ) {
+        if (existing.deletedAt != null || existing.localUuid.isBlank()) return
+        val remoteClock = record["vector_clock"] as? String
+        val concurrent = VectorClock.isConcurrent(existing.vectorClock, remoteClock)
+        if (!concurrent && !outboxDao.hasPendingLocalEdit(entity, existing.localUuid)) return
+        runCatching {
+            val localPayload = gsonFor(existing.javaClass).toJson(existing)
+            val remotePayload = quarantineGson.toJson(record.toSortedMap())
+            val conflictsDao = db.syncConflictsDao()
+            if (!conflictsDao.hasPullConflict(
+                    targetTable = entity,
+                    uuid = existing.localUuid,
+                    localPayload = localPayload,
+                    remotePayload = remotePayload
+                )
+            ) {
+                conflictsDao.insert(
+                    SyncConflictEntity(
+                        logId = 0L,
+                        targetTable = entity,
+                        uuid = existing.localUuid,
+                        resolution = "edit_vs_tombstone",
+                        localPayload = localPayload,
+                        remotePayload = remotePayload,
+                        createdAt = HotelTimeEngine.formatIso(System.currentTimeMillis())
+                    )
+                )
+            }
+        }.onFailure {
+            Log.w("SyncIngestorRegistry", "Could not record edit-vs-tombstone conflict ($entity/${existing.localUuid})", it)
+        }
+    }
+
+    /**
+     * ✅ (فجوة #19) حفظ bump الـvectorClock في الكيان المحلي عند
+     * الـenqueue — كان يُبنى عند الدفع فقط ولا يُحفظ، فتعديلات محلية
+     * متتالية قبل الدفع تحمل القاعدة نفسها +1 فيضعف كشف التزامن
+     * وحسم تعادل last_modified. التحديث بالـlocal_uuid حصراً.
+     * @return عدد الصفوف المحدَّثة (0 = الكيان غير معروف/غير مُدرج بعد).
+     */
+    suspend fun persistVectorClock(entity: String, localUuid: String, vectorClock: String): Int {
+        val table = localTableName(
+            com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        ) ?: return 0
+        if (localUuid.isBlank()) return 0
+        return db.openHelper.writableDatabase.compileStatement(
+            "UPDATE $table SET vector_clock = ? WHERE local_uuid = ?"
+        ).use { statement ->
+            statement.bindString(1, vectorClock)
+            statement.bindString(2, localUuid)
+            statement.executeUpdateDelete()
+        }
+    }
+
+    /**
+     * UUID صف محلي من معرّفه الرقمي **المحلي** (تحميل داخلي فقط عند
+     * الـenqueue لملء رفيق UUID في الحمولة) — لا يُستعمل أبداً لحلّ
+     * رابط وارد؛ الوارد يُحلّ بالـUUID حصراً (#14).
+     */
+    fun localUuidByLocalId(entity: String, localId: Long?): String? =
+        localId?.takeIf { it > 0 }?.let { resolveLocalUuidById(entity, it) }
+
+    /**
+     * ✅ تكامل #14: الرفيق الذي مُلئ في حمولة الـoutbox يُحفظ في عمود
+     * الصف المحلي نفسه أيضاً — بلا هذا تبقى أعمدة `*_uuid` الجديدة
+     * NULL على جهاز المنشئ (السحب يستبعد صدى الجهاز) رغم وصولها D1،
+     * وأي تحديث لاحق عبر domain/mapper يمسحها. قائمة بيضاء صريحة
+     * (كيان → أعمدة رفقاء) فلا حقن أسماء أعمدة من الحمولة.
+     *
+     * @return عدد الصفوف المحدَّثة (0 = صف غير مُدرج بعد/عمود غير مسموح).
+     */
+    fun persistUuidCompanion(
+        entity: String,
+        localUuid: String,
+        column: String,
+        value: String
+    ): Int {
+        val canonical = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        val allowed = UUID_COMPANION_COLUMNS[canonical] ?: return 0
+        if (column !in allowed || localUuid.isBlank() || value.isBlank()) return 0
+        val table = localTableName(canonical) ?: return 0
+        return db.openHelper.writableDatabase.compileStatement(
+            "UPDATE $table SET $column = ? WHERE local_uuid = ?"
+        ).use { statement ->
+            statement.bindString(1, value)
+            statement.bindString(2, localUuid)
+            statement.executeUpdateDelete()
         }
     }
 
@@ -1053,17 +1335,44 @@ class SyncIngestorRegistry @Inject constructor(
         "inventory_transactions" -> "inventory_transactions"
         "blacklist", "blacklist_entries" -> "blacklist_entries"
         "hotel_day_ledger" -> "hotel_day_ledger"
+        "custom_list_items" -> "custom_list_items"
         else -> null
     }
 
     companion object {
+        /** أعمدة رفقاء UUID المسموح حفظها محلياً عند الـenqueue (#14). */
+        private val UUID_COMPANION_COLUMNS: Map<String, Set<String>> = mapOf(
+            "expenses" to setOf("cash_transaction_uuid"),
+            "payments" to setOf("cash_transaction_uuid", "received_by_user_uuid"),
+            "cash_transactions" to setOf("reference_uuid", "register_uuid", "created_by_uuid"),
+            "inventory_transactions" to setOf("user_uuid"),
+            "salary_withdrawals" to setOf("expense_uuid"),
+            "payment_voids" to setOf("original_payment_uuid"),
+            "audit_logs" to setOf("entity_uuid")
+        )
+
+        /** حسم تعادل last_modified (#19): هيمنة الساعة ثم version؛ التعادل الكامل للمحلي. */
+        internal fun remoteWinsOnTie(
+            localVectorClock: String?,
+            remoteVectorClock: String?,
+            localVersion: Int,
+            remoteVersion: Int
+        ): Boolean = when {
+            VectorClock.dominates(remoteVectorClock, localVectorClock) -> true
+            VectorClock.dominates(localVectorClock, remoteVectorClock) -> false
+            else -> remoteVersion > localVersion
+        }
+
         /**
          * الكيان الفعلي للسجل: وسم `_entity` من الخادم إن وُجد (وهو مسار كل
          * سجل يرسله Worker حديث)، وإلا بصمة الأعمدة عبر [inferEntityFromRecord].
          */
         fun resolveEntity(record: Map<String, Any>): String? =
-            (record["_entity"] as? String)?.takeIf { it.isNotBlank() }
-                ?: inferEntityFromRecord(record)
+            ((record["_entity"] as? String)?.takeIf { it.isNotBlank() }
+                ?: inferEntityFromRecord(record))
+                // تطبيع blacklist باتجاهين: وسم blacklist_entries الوارد
+                // يُستوعب كـblacklist كما يُدفع بها.
+                ?.let { com.marina.marina.data.sync.SyncWireFields.canonicalEntity(it) }
 
         /**
          * استنتاج الكيان من بصمة أعمدة السجل — نظير `_detectEntity`
@@ -1119,6 +1428,7 @@ class SyncIngestorRegistry @Inject constructor(
                 has("device_name") -> "devices"
                 has("reported_by") -> "blacklist"
                 has("username", "credentials_version") -> "app_users"
+                has("list_key", "name") -> "custom_list_items"
 
                 else -> null
             }
@@ -1156,7 +1466,8 @@ class SyncIngestorRegistry @Inject constructor(
             "app_users" to "app_users",
             "devices" to "devices",
             "blacklist" to "blacklist_entries",
-            "hotel_day_ledger" to "hotel_day_ledger"
+            "hotel_day_ledger" to "hotel_day_ledger",
+            "custom_list_items" to "custom_list_items"
         )
     }
 
@@ -1188,6 +1499,7 @@ class SyncIngestorRegistry @Inject constructor(
             "inventory_transactions" -> inventoryDao.getTransactionByLocalUuid(localUuid)
             "blacklist" -> blacklistEntriesDao.getByLocalUuid(localUuid)
             "hotel_day_ledger" -> hotelDayLedgerDao.getByLocalUuid(localUuid)
+            "custom_list_items" -> db.customListsDao().getByLocalUuid(localUuid)
             else -> null
         }
 
@@ -1207,6 +1519,15 @@ class SyncIngestorRegistry @Inject constructor(
         if (entity == "hotel_day_ledger") {
             val ledger = remote as? HotelDayLedgerEntity ?: return null
             return hotelDayLedgerDao.getByHotelDayKeyIncludingDeleted(ledger.hotelDayKey)
+        }
+        // ✅ (فجوة #6) custom_list_items: فهرس فريد محلي (list_key,
+        // name) — نسخة بـlocal_uuid جديد لنفس العنصر (بذرة كل جهاز
+        // تولّد UUID مختلفاً) تُدمج LWW بالمفتاح الطبيعي بدل صف ثانٍ
+        // يصطدم بالفهرس ويُحجر.
+        if (entity == "custom_list_items") {
+            val item = remote as? com.marina.marina.data.local.entity.CustomListItemEntity
+                ?: return null
+            return db.customListsDao().getByName(item.listKey, item.name)
         }
         return null
     }
@@ -1232,6 +1553,18 @@ class SyncIngestorRegistry @Inject constructor(
         if (entity == "hotel_day_ledger") {
             val current = existing as? HotelDayLedgerEntity ?: return remote
             val incoming = remote as? HotelDayLedgerEntity ?: return remote
+            return incoming.copy(
+                localUuid = current.localUuid,
+                createdAt = current.createdAt,
+                createdAtIso = current.createdAtIso,
+                createdAtEpoch = current.createdAtEpoch
+            )
+        }
+        if (entity == "custom_list_items") {
+            val current = existing as? com.marina.marina.data.local.entity.CustomListItemEntity
+                ?: return remote
+            val incoming = remote as? com.marina.marina.data.local.entity.CustomListItemEntity
+                ?: return remote
             return incoming.copy(
                 localUuid = current.localUuid,
                 createdAt = current.createdAt,
@@ -1269,31 +1602,34 @@ class SyncIngestorRegistry @Inject constructor(
             "inventory_transactions" -> inventoryDao.insertTransaction(value as com.marina.marina.data.local.entity.InventoryTransactionEntity)
             "blacklist" -> blacklistEntriesDao.insert(value as com.marina.marina.data.local.entity.BlacklistEntryEntity)
             "hotel_day_ledger" -> hotelDayLedgerDao.insert(value as HotelDayLedgerEntity)
+            "custom_list_items" -> db.customListsDao().insert(
+                value as com.marina.marina.data.local.entity.CustomListItemEntity
+            )
+            // بلا فرع else كان كيان يمر من entityClass ولا يمر هنا
+            // يُبتلع صامتاً ويُحسب «مطبقاً» — الآن يفشل فيُحجر بحمولته.
+            else -> throw IllegalStateException("unsupported_entity_store: $entity")
         }
     }
 
     // ─── محلّلات الهوية (تكافؤ IdResolver في Dart) ──────────────
 
-    /** UUID is authoritative; a legacy server_booking_id is considered only when UUID is absent. */
-    private suspend fun resolveBookingId(
-        uuid: String?,
-        legacyServerId: Long? = null
-    ): Long? {
-        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() }
-        if (candidate != null) {
-            val forms = linkedSetOf(candidate)
-            val dashless = stripDashes(candidate)
-            if (dashless.length == 32) {
-                forms.add(dashless)
-                normalizeUuid(dashless)?.let(forms::add)
-            }
-            return forms.flatMap { bookingsDao.getByLocalUuidCandidates(it) }
-                .distinctBy { it.id }
-                .singleOrNull()
-                ?.id
+    /**
+     * الأب بالـUUID حصراً (مبدأ المالك #14): لا رجل server_id ولا id
+     * رقمي خام — غياب UUID أو فشل حلّه يعني تأجيل/إبقاء الرابط المحلي
+     * القائم عند المستدعي، لا تخميناً برقم من فضاء جهاز آخر.
+     */
+    private suspend fun resolveBookingId(uuid: String?): Long? {
+        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val forms = linkedSetOf(candidate)
+        val dashless = stripDashes(candidate)
+        if (dashless.length == 32) {
+            forms.add(dashless)
+            normalizeUuid(dashless)?.let(forms::add)
         }
-        val legacy = legacyServerId ?: return null
-        return bookingsDao.getByServerBookingIdCandidates(legacy).singleOrNull()?.id
+        return forms.flatMap { bookingsDao.getByLocalUuidCandidates(it) }
+            .distinctBy { it.id }
+            .singleOrNull()
+            ?.id
     }
 
     /** Natural-key resolver for booking_local_uuid; ambiguous variants are rejected. */
@@ -1311,69 +1647,60 @@ class SyncIngestorRegistry @Inject constructor(
             ?.id
     }
 
-    /** UUID wins absolutely; only UUID-absent legacy rows may use a unique server_id shadow. */
-    private suspend fun resolveEmployee(uuid: String?, rawId: Long?): EmployeeEntity? {
-        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() }
-        if (candidate != null) {
-            val forms = linkedSetOf(candidate)
-            val dashless = stripDashes(candidate)
-            if (dashless.length == 32) {
-                forms.add(dashless)
-                normalizeUuid(dashless)?.let(forms::add)
-            }
-            val matches = forms.flatMap { employeesDao.getByLocalUuidCandidates(it) }
-                .distinctBy { it.id }
-            return matches.singleOrNull()
+    /** الموظف بالـUUID حصراً — لا fallback بـserver_id/id (#14). */
+    private suspend fun resolveEmployee(uuid: String?): EmployeeEntity? {
+        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val forms = linkedSetOf(candidate)
+        val dashless = stripDashes(candidate)
+        if (dashless.length == 32) {
+            forms.add(dashless)
+            normalizeUuid(dashless)?.let(forms::add)
         }
-        val legacyId = rawId ?: return null
-        return employeesDao.getByServerIdCandidates(legacyId).singleOrNull()
+        val matches = forms.flatMap { employeesDao.getByLocalUuidCandidates(it) }
+            .distinctBy { it.id }
+        return matches.singleOrNull()
     }
 
-    /** UUID wins absolutely; duplicates or unresolved UUIDs are never guessed. */
-    private suspend fun resolveSalaryCycle(uuid: String?, rawId: Long?): SalaryCycleEntity? {
-        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() }
-        if (candidate != null) {
-            val forms = linkedSetOf(candidate)
-            val dashless = stripDashes(candidate)
-            if (dashless.length == 32) {
-                forms.add(dashless)
-                normalizeUuid(dashless)?.let(forms::add)
-            }
-            val matches = forms.flatMap { salaryCyclesDao.getByLocalUuidCandidates(it) }
-                .distinctBy { it.id }
-            return matches.singleOrNull()
+    /** الدورة بالـUUID حصراً — لا fallback بـserver_id/id (#14). */
+    private suspend fun resolveSalaryCycle(uuid: String?): SalaryCycleEntity? {
+        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val forms = linkedSetOf(candidate)
+        val dashless = stripDashes(candidate)
+        if (dashless.length == 32) {
+            forms.add(dashless)
+            normalizeUuid(dashless)?.let(forms::add)
         }
-        val legacyId = rawId ?: return null
-        return salaryCyclesDao.getByServerIdCandidates(legacyId).singleOrNull()
+        val matches = forms.flatMap { salaryCyclesDao.getByLocalUuidCandidates(it) }
+            .distinctBy { it.id }
+        return matches.singleOrNull()
     }
 
-    /** A link already stored locally survives UUID-absent snapshots unchanged. */
+    /**
+     * رابط موظف وارد: UUID حاضر يُحلّ حصراً (غير المحلول = تأجيل)؛
+     * غياب UUID يُبقي الرابط المحلي القائم كما هو؛ ولا صف قائم بلا
+     * UUID = تأجيل — الرقمي الواصل لا يُكتب ولا يُحلّ به أبداً (#14).
+     */
     private suspend fun mapEmployeeReference(
         mapped: MutableMap<String, Any>,
         uuidKey: String,
         idKey: String,
-        rawId: Long?,
         existingId: Long?,
         existingUuid: String?
     ): Boolean {
         val incomingUuid = asString(mapped[uuidKey])?.trim()?.takeIf { it.isNotEmpty() }
         if (incomingUuid != null) {
-            val employee = resolveEmployee(uuid = incomingUuid, rawId = null) ?: return false
+            val employee = resolveEmployee(uuid = incomingUuid) ?: return false
             mapped[uuidKey] = employee.localUuid
             mapped[idKey] = employee.id
             return true
         }
-
         if (existingId != null) {
             mapped[idKey] = existingId
-            existingUuid?.takeIf { it.isNotBlank() }?.let { mapped[uuidKey] = it } ?: mapped.remove(uuidKey)
+            existingUuid?.takeIf { it.isNotBlank() }?.let { mapped[uuidKey] = it }
+                ?: mapped.remove(uuidKey)
             return true
         }
-
-        val employee = resolveEmployee(uuid = null, rawId = rawId) ?: return false
-        mapped[uuidKey] = employee.localUuid
-        mapped[idKey] = employee.id
-        return true
+        return false
     }
 
     private fun preserveExpenseEmployeeLink(mapped: MutableMap<String, Any>, existing: ExpenseEntity) {
@@ -1385,23 +1712,100 @@ class SyncIngestorRegistry @Inject constructor(
     private fun uuidComparable(value: String): String =
         value.trim().replace("-", "").lowercase()
 
-    /** UUID is authoritative; a unique server_id shadow is legacy-only. */
-    private suspend fun resolveItemId(uuid: String?, rawId: Long?): Long? {
-        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() }
-        if (candidate != null) {
-            val forms = linkedSetOf(candidate)
-            val dashless = stripDashes(candidate)
-            if (dashless.length == 32) {
-                forms.add(dashless)
-                normalizeUuid(dashless)?.let(forms::add)
-            }
-            return forms.flatMap { inventoryDao.getItemByLocalUuidCandidates(it) }
-                .distinctBy { it.id }
-                .singleOrNull()
-                ?.id
+    /** الصنف بالـUUID حصراً — لا fallback بـserver_id/id (#14). */
+    private suspend fun resolveItemId(uuid: String?): Long? {
+        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val forms = linkedSetOf(candidate)
+        val dashless = stripDashes(candidate)
+        if (dashless.length == 32) {
+            forms.add(dashless)
+            normalizeUuid(dashless)?.let(forms::add)
         }
-        val legacyId = rawId ?: return null
-        return inventoryDao.getItemByServerIdCandidates(legacyId).singleOrNull()?.id
+        return forms.flatMap { inventoryDao.getItemByLocalUuidCandidates(it) }
+            .distinctBy { it.id }
+            .singleOrNull()
+            ?.id
+    }
+
+    /**
+     * حلّ id محلي لصف أب من local_uuid حصراً (جدول من قائمة بيضاء
+     * [localTableName] فقط — لا اسم جدول من السلك). صيغ UUID
+     * (مشرطة/مضغوطة/حالة أحرف) تُقبل، والتعدد يُرفض بلا تخمين.
+     */
+    private fun resolveLocalIdByUuid(parentEntity: String, uuid: String?): Long? {
+        val candidate = uuid?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val table = localTableName(
+            com.marina.marina.data.sync.SyncWireFields.canonicalEntity(parentEntity)
+        ) ?: return null
+        val forms = linkedSetOf(candidate)
+        val dashless = stripDashes(candidate)
+        if (dashless.length == 32) {
+            forms.add(dashless)
+            normalizeUuid(dashless)?.let(forms::add)
+        }
+        val placeholders = forms.joinToString(",") { "?" }
+        val ids = mutableListOf<Long>()
+        db.openHelper.readableDatabase.query(
+            "SELECT id FROM $table WHERE local_uuid IN ($placeholders) " +
+                "OR REPLACE(LOWER(local_uuid), '-', '') = ?",
+            (forms.toList() + dashless).toTypedArray<Any?>()
+        ).use { cursor ->
+            while (cursor.moveToNext()) ids += cursor.getLong(0)
+        }
+        return ids.distinct().singleOrNull()
+    }
+
+    /** UUID صف محلي من id المحلي — تحميل داخلي فقط (ملء رفيق/إبقاء رابط). */
+    private fun resolveLocalUuidById(parentEntity: String, localId: Long): String? {
+        val table = localTableName(
+            com.marina.marina.data.sync.SyncWireFields.canonicalEntity(parentEntity)
+        ) ?: return null
+        return db.openHelper.readableDatabase.query(
+            "SELECT local_uuid FROM $table WHERE id = ?",
+            arrayOf<Any?>(localId)
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                cursor.getString(0)?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+    }
+
+    /**
+     * ✅ (فجوة #14) حلّ رابط رقمي اختياري من رفيق UUID حصراً:
+     *  • رفيق وارد يُحلّ إلى id المحلي للأب (غير المحلول = NULL مع
+     *    بقاء الرفيق — المطابقة بالـUUID أولاً في كل الأحوال، والصف
+     *    لا يُؤجَّل لرابط اختياري).
+     *  • غياب الرفيق يُبقي الرابط المحلي القائم ويعبّئ رفيقه منه.
+     *  • لا رفيق ولا قائم: يُسقَط الرقمي الخام (فضاء مرسل) نهائياً.
+     */
+    private fun resolveOptionalNumericLink(
+        mapped: MutableMap<String, Any>,
+        idKey: String,
+        parentEntity: String,
+        uuidKey: String,
+        existingId: Long?,
+        existingUuid: String?
+    ) {
+        val incomingUuid = asString(mapped[uuidKey])?.trim()?.takeIf { it.isNotEmpty() }
+        when {
+            incomingUuid != null -> {
+                val resolved = resolveLocalIdByUuid(parentEntity, incomingUuid)
+                if (resolved != null) mapped[idKey] = resolved else mapped.remove(idKey)
+                mapped[uuidKey] = incomingUuid
+            }
+            existingId != null -> {
+                mapped[idKey] = existingId
+                val companion = existingUuid?.takeIf { it.isNotBlank() }
+                    ?: resolveLocalUuidById(parentEntity, existingId)
+                companion?.let { mapped[uuidKey] = it } ?: mapped.remove(uuidKey)
+            }
+            else -> {
+                mapped.remove(idKey)
+                mapped.remove(uuidKey)
+            }
+        }
     }
 
     // ─── أدوات UUID (تكافؤ normalizeUuid/stripDashes في Dart) ───
@@ -1479,6 +1883,7 @@ class SyncIngestorRegistry @Inject constructor(
         "inventory_transactions" -> com.marina.marina.data.local.entity.InventoryTransactionEntity::class.java
         "blacklist" -> com.marina.marina.data.local.entity.BlacklistEntryEntity::class.java
         "hotel_day_ledger" -> com.marina.marina.data.local.entity.HotelDayLedgerEntity::class.java
+        "custom_list_items" -> com.marina.marina.data.local.entity.CustomListItemEntity::class.java
         else -> null
     }
 }

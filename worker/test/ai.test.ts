@@ -244,12 +244,13 @@ describe('ai: query flow (read-only)', () => {
     expect(emptyBody.rows[0]).toMatchObject({ name: 'سلطان', total_withdrawn: 0, entries: 0 });
   });
 
-  it('employee money joins survive undashed uuids and related_id fallback', async () => {
+  it('employee money joins survive undashed uuids; numeric related_id alone never attributes (0019)', async () => {
     const dashed = await seedEmployee('ناصر', 50000);
     const fallback = await seedEmployee('سالم', 50000);
     // Undashed uuid — must still resolve (production has both forms)
     await seedEmployeeExpense({ employeeUuid: dashed.uuid.replace(/-/g, ''), type: 'سحب راتب', amount: 10000, date: '2026-09-01' });
-    // No uuid — device-local related_id fallback (pre-migration rows)
+    // No uuid — numeric related_id only: must NOT be attributed
+    // (owner principle: numeric id is never a cross-device link)
     await seedEmployeeExpense({ employeeId: fallback.id, type: 'سحب راتب', amount: 20000, date: '2026-09-02' });
 
     const res = await handleAiRequest(
@@ -261,7 +262,7 @@ describe('ai: query flow (read-only)', () => {
     const body = (await res.json()) as { rows: Array<{ name: string; total_withdrawn: number }> };
     const byName = new Map(body.rows.map((r) => [r.name, r.total_withdrawn]));
     expect(byName.get('ناصر')).toBe(10000);
-    expect(byName.get('سالم')).toBe(20000);
+    expect(byName.get('سالم') ?? 0).toBe(0);
   });
 
   it('employee_salary computes entitlement with the app calendar-months formula', async () => {
@@ -1099,7 +1100,7 @@ describe('ai: record_payment (two-step write, linked to the active booking)', ()
       'SELECT amount, payment_method, revenue_type, room_number, booking_uuid_cache, booking_local_id, origin, device_id, hotel_day_key, payment_date FROM payments',
     ).first<{
       amount: number; payment_method: string; revenue_type: string; room_number: string;
-      booking_uuid_cache: string; booking_local_id: number; origin: string; device_id: string;
+      booking_uuid_cache: string; booking_local_id: number | null; origin: string; device_id: string;
       hotel_day_key: string; payment_date: string;
     }>();
     expect(row?.amount).toBe(50000);
@@ -1107,7 +1108,7 @@ describe('ai: record_payment (two-step write, linked to the active booking)', ()
     expect(row?.revenue_type).toBe('room');
     expect(row?.room_number).toBe('101');
     expect(row?.booking_uuid_cache).toBe(bookingUuid);
-    expect(row?.booking_local_id).toBeGreaterThan(0);
+    expect(row?.booking_local_id).toBeNull(); // 0019: UUID link only
     expect(row?.origin).toBe('ai');
     expect(row?.device_id).toBe('worker');
     expect(row?.hotel_day_key).toBe(row?.payment_date);
@@ -1206,9 +1207,9 @@ describe('ai: record_debt (guest debt, optional booking link)', () => {
     expect(res.status).toBe(200);
     const row = await env.DB.prepare(
       'SELECT booking_local_id, booking_uuid_cache FROM debts',
-    ).first<{ booking_local_id: number; booking_uuid_cache: string }>();
+    ).first<{ booking_local_id: number | null; booking_uuid_cache: string }>();
     expect(row?.booking_uuid_cache).toBe(bookingUuid);
-    expect(row?.booking_local_id).toBeGreaterThan(0);
+    expect(row?.booking_local_id).toBeNull(); // 0019: UUID link only
   });
 
   it('ends terminally when the given room has no active booking', async () => {
@@ -1263,9 +1264,9 @@ describe('ai: add_salary_payout (canonical salary movement)', () => {
     expect(body.answer).toContain('خالد العتيبي');
     const row = await env.DB.prepare(
       'SELECT expense_type, related_id, amount, employee_uuid, origin, device_id FROM expenses',
-    ).first<{ expense_type: string; related_id: number; amount: number; employee_uuid: string; origin: string; device_id: string }>();
+    ).first<{ expense_type: string; related_id: number | null; amount: number; employee_uuid: string; origin: string; device_id: string }>();
     expect(row?.expense_type).toBe('سلفة');
-    expect(row?.related_id).toBe(emp.id);
+    expect(row?.related_id).toBeNull(); // 0019: employee_uuid only
     expect(row?.amount).toBe(20000);
     expect(row?.employee_uuid).toBe(emp.uuid);
     expect(row?.origin).toBe('ai');

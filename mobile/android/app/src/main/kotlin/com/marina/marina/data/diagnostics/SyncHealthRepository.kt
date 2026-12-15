@@ -14,7 +14,7 @@ data class SyncHealthReport(
     val pending: Long, val processing: Long, val failed: Long, val completed: Long,
     val stuck: Long, val oldestAgeMs: Long?, val entities: Map<String, Long>,
     /**
-     * عدد سجلات كل جدول مزامَن محلي — **كل** الجداول الـ24 التي يسحبها
+     * عدد سجلات كل جدول مزامَن محلي — **كل** الجداول الـ26 التي يسحبها
      * المحرك (`SyncIngestorRegistry.SYNC_ENTITY_TABLES`)، لا قائمة ثابتة
      * من 8 جداول كما كان (عطل مُبلَّغ: «حالة المزامنة لا تُظهر جميع الجداول»).
      * المفاتيح = أسماء الكيانات المزامَنة (نظير `_entity` على السلك).
@@ -43,9 +43,10 @@ class SyncHealthRepository @Inject constructor(private val db: AppDatabase) {
     suspend fun read(now: Long = System.currentTimeMillis()): SyncHealthReport = withContext(Dispatchers.IO) {
         db.withTransaction {
             val sql = db.openHelper.readableDatabase
-            // Delivery acknowledgement takes priority over legacy status fields.
-            val status = """CASE WHEN delivered_to_primary = 1 THEN 'completed'
-                WHEN processing_status = 'failed' OR primary_processing_status = 'failed' THEN 'failed'
+            // الفشل يسبق التسليم: المدفون dead-letter يحمل
+            // delivered_to_primary=1 (علامة إظهار) لكنه فاشل لا مكتمل.
+            val status = """CASE WHEN processing_status = 'failed' OR primary_processing_status = 'failed' THEN 'failed'
+                WHEN delivered_to_primary = 1 THEN 'completed'
                 WHEN processing_status = 'processing' OR primary_processing_status = 'processing' THEN 'processing'
                 ELSE 'pending' END"""
             val counts = mutableMapOf<String, Long>()

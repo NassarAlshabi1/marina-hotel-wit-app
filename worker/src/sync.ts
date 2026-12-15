@@ -5,7 +5,7 @@
 
 import { EXPENSE_KINDS } from './expense-kind';
 import type { Database, PushOperation, SyncRecord } from './database';
-import { isValidEntity, SYNC_ENTITY_TABLES } from './database';
+import { classifyPushError, isValidEntity, SYNC_ENTITY_TABLES } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
 
@@ -452,7 +452,17 @@ export async function handlePush(
       /** ✅ (fix M4) تصنيف الرفض — يتيح للعميل فصل الأخطاء الدائمة عن المؤقتة
        * ✅ (F1 2026-09-22) 'deleted': التعديل خسر عمداً لصالح tombstone
        * (عقد delete-vs-update) — نجاح شكلي بلا تطبيق محتوى */
-      status?: 'validation_error' | 'conflict' | 'internal_error' | 'deleted';
+      status?:
+        | 'validation_error'
+        | 'conflict'
+        | 'duplicate'
+        | 'internal_error'
+        | 'deleted';
+      /** ✅ 0019 (gap #9): the violated constraint, when classified. */
+      constraint?: string;
+      /** ✅ 0019 (gap #20): payload fields dropped (unknown column /
+       * NOT NULL null-clear) — reported, never silent. Op succeeded. */
+      dropped_fields?: string[];
     }> = [];
 
     // Distinct entities touched by SUCCESSFUL, non-skipped ops — one change
@@ -523,6 +533,11 @@ export async function handlePush(
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: false,
+            // ✅ 0019 (gap #9): unique/NOT NULL failures carry an
+            // explicit status (conflict/duplicate/validation_error)
+            // so the client stops retrying permanent collisions.
+            ...(atomic.status ? { status: atomic.status } : {}),
+            ...(atomic.constraint ? { constraint: atomic.constraint } : {}),
             error: atomic.error,
           });
           continue;
@@ -532,7 +547,7 @@ export async function handlePush(
           // إعادة إرسال بنفس المفتاح بعد timeout/انقطاع أو سباق مكرر:
           // نفس النتيجة السابقة بلا تنفيذ ثانٍ (ولا بث — الكيان بُثّ
           // مع دفعته الأصلية).
-          const saved = (atomic.response ?? {}) as { entityId?: string; status?: string };
+          const saved = (atomic.response ?? {}) as { entityId?: string; status?: string; dropped_fields?: string[] };
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: true,
@@ -540,8 +555,13 @@ export async function handlePush(
             entity: op.entity,
             entityId: saved.entityId,
             // ✅ عقد F1: replay حالة 'deleted' يعود للعميل كي يوقف
-            // إعادة المحاولة ويلتزم بالحذف.
-            ...(saved.status === 'deleted' ? { status: 'deleted' as const } : {}),
+            // إعادة المحاولة ويلتزم بالحذف. و0019: 'duplicate' كذلك.
+            ...(saved.status === 'deleted' || saved.status === 'duplicate'
+              ? { status: saved.status as 'deleted' | 'duplicate' }
+              : {}),
+            ...(saved.dropped_fields?.length
+              ? { dropped_fields: saved.dropped_fields }
+              : {}),
           });
           continue;
         }
@@ -560,12 +580,18 @@ export async function handlePush(
 
         // kind === 'applied'
         const appliedStatus = (atomic.response as { status?: string } | null)?.status;
+        const appliedDropped = (atomic.response as { dropped_fields?: string[] } | null)
+          ?.dropped_fields;
         results.push({
           idempotencyKey: op.idempotencyKey,
           success: true,
           // ✅ (F1 2026-09-22) التعديل خسر عمداً لصالح tombstone —
           // status:'deleted' يوقف إعادة محاولة العميل بوعي.
-          ...(appliedStatus === 'deleted' ? { status: 'deleted' as const } : {}),
+          // ✅ 0019: status:'duplicate' لتخطي local_uuid المكرر.
+          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate'
+            ? { status: appliedStatus as 'deleted' | 'duplicate' }
+            : {}),
+          ...(appliedDropped?.length ? { dropped_fields: appliedDropped } : {}),
           entity: op.entity,
           entityId: atomic.entityId,
         });
@@ -578,9 +604,13 @@ export async function handlePush(
         }
       } catch (err) {
         console.error(`[SYNC/PUSH] Operation failed: ${op.idempotencyKey}`, err);
+        const classified = classifyPushError(String(err));
         results.push({
           idempotencyKey: op.idempotencyKey,
           success: false,
+          ...(classified
+            ? { status: classified.status, constraint: classified.constraint }
+            : {}),
           error: String(err),
         });
       }

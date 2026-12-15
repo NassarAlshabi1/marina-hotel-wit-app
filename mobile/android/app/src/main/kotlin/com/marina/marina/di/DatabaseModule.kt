@@ -343,6 +343,237 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * 80 → 81: «ربط الجداول uuid» + «لا اعتماد على id» (توجيه المالك
+     * 2026-12-13، فجوات المزامنة #15/#23/#14).
+     *
+     *  • فهرس فريد على `local_uuid` في الجداول المتزامنة الـ22 التي كانت
+     *    بلا فهرس (الثلاثة الباقية inventory_items/inventory_transactions/
+     *    salary_withdrawals لها فهرسها أصلاً) + `custom_list_items`.
+     *    قبل إنشاء الفهرس تُصلَح الصفوف القديمة بلا فقدان بيانات: الصف
+     *    الأقدم (أصغر id) يحتفظ بالـUUID المشترك — هو الهوية التي يعرفها
+     *    الخادم — وكل مكرر لاحق أو فارغ يأخذ هوية إصلاح فريدة
+     *    `repair:<table>:<id>` فيُزامَن كصف جديد بدل أن يُبتلع صامتاً عند
+     *    الدفع (سلوك الخادم السابق مع التكرار). محتوى الصفوف لا يُمس.
+     *  • رفقاء `*_uuid` الناقصة لروابط بند 14: expenses.cash_transaction_uuid،
+     *    cash_transactions.reference_uuid/register_uuid/created_by_uuid،
+     *    payments.received_by_user_uuid/cash_transaction_uuid،
+     *    inventory_transactions.user_uuid — أعمدة nullable متوافقة رجعياً
+     *    مع فهارس حلّ، وbackfill من الرابط الرقمي المحلي الموثوق حيث أمكن
+     *    (الهدف موجود محلياً وUUIDه غير فارغ). ما تعذّر (register بلا جدول
+     *    هدف، reference_type غير معروف، هدف غائب) يبقى NULL: الاحتياطي
+     *    الموثق هو الرقمي محلياً فقط، ولا يُستعمل عابراً للأجهزة أبداً.
+     *  • backfill الرفقاء القائمين الفارغين (booking_uuid_cache وأخواتها)
+     *    من FK الرقمي المحلي — قبل أي اعتماد عليها.
+     *  • إعادة بناء price_adjustments/booking_price_adjustments لتوافق
+     *    NOT NULL مع D1 (#23): hotel_day_key ‏NULL→''،
+     *    adjustment_type ‏NULL→0، adjustment_mode ‏NULL→'per_night'.
+     *
+     * fail-closed: بلا fallback تدميري؛ أي تعارض غير متوقع يُفشل الترحيل
+     * ويبقى الملف على 80 بدل فقدان صف.
+     */
+    val MIGRATION_80_81 = object : Migration(80, 81) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // ── 1) إصلاح local_uuid الفارغ/المكرر قبل الفهرس الفريد ──
+            val uniqueUuidTables = listOf(
+                "rooms", "employees", "salary_cycles", "cash_transactions",
+                "bookings", "guest_infos", "booking_notes", "booking_nights",
+                "booking_price_adjustments", "payments", "expenses", "debts",
+                "salary_payments", "salary_carry_over_logs", "audit_logs",
+                "payment_voids", "shift_notes", "price_adjustments",
+                "app_users", "devices", "blacklist_entries", "hotel_day_ledger",
+                "custom_list_items"
+            )
+            for (table in uniqueUuidTables) {
+                db.execSQL(
+                    "UPDATE $table SET local_uuid = 'repair:$table:' || id " +
+                        "WHERE TRIM(local_uuid) = '' " +
+                        "OR id NOT IN (SELECT MIN(id) FROM $table GROUP BY local_uuid)"
+                )
+            }
+
+            // ── 2) أعمدة رفقاء *_uuid الجديدة + فهارس الحل ──
+            val companionColumns = listOf(
+                Triple("expenses", "cash_transaction_uuid", "idx_expenses_cash_transaction_uuid"),
+                Triple("cash_transactions", "reference_uuid", "idx_cash_trans_reference_uuid"),
+                Triple("cash_transactions", "register_uuid", "idx_cash_trans_register_uuid"),
+                Triple("cash_transactions", "created_by_uuid", "idx_cash_trans_created_by_uuid"),
+                Triple("payments", "received_by_user_uuid", "idx_payments_received_by_user_uuid"),
+                Triple("payments", "cash_transaction_uuid", "idx_payments_cash_transaction_uuid"),
+                Triple("inventory_transactions", "user_uuid", "idx_inv_tx_user_uuid")
+            )
+            for ((table, column, index) in companionColumns) {
+                db.execSQL("ALTER TABLE $table ADD COLUMN $column TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS $index ON $table($column)")
+            }
+
+            // ── 3) إعادة بناء جدولَي #23 لتوافق NOT NULL مع D1 ──
+            db.execSQL(
+                "CREATE TABLE `price_adjustments_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`target_type` TEXT NOT NULL, `target_uuid` TEXT NOT NULL, `adjustment_type` TEXT NOT NULL, " +
+                    "`previous_value` REAL NOT NULL, `new_value` REAL NOT NULL, `reason` TEXT, " +
+                    "`effective_date` TEXT NOT NULL, `applied_by` TEXT NOT NULL, `hotel_day_key` TEXT NOT NULL, " +
+                    "`adjustment_mode` TEXT NOT NULL, `booking_uuid` TEXT, `applied_at` INTEGER, " +
+                    "`is_reversed` INTEGER NOT NULL, `reversed_at` TEXT, `reversed_by` TEXT, " +
+                    "`local_uuid` TEXT NOT NULL, `server_id` INTEGER, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, `last_modified` INTEGER NOT NULL, " +
+                    "`created_at_iso` TEXT, `updated_at_iso` TEXT, `deleted_at_iso` TEXT, " +
+                    "`created_at_epoch` INTEGER NOT NULL, `last_modified_epoch` INTEGER NOT NULL, " +
+                    "`version` INTEGER NOT NULL, `origin` TEXT NOT NULL, `vector_clock` TEXT NOT NULL, " +
+                    "`device_id` TEXT NOT NULL, `sync_timestamp` INTEGER NOT NULL, `sync_origin` TEXT, " +
+                    "`idempotency_key` TEXT)"
+            )
+            db.execSQL(
+                "INSERT INTO price_adjustments_new (id, target_type, target_uuid, adjustment_type, " +
+                    "previous_value, new_value, reason, effective_date, applied_by, hotel_day_key, " +
+                    "adjustment_mode, booking_uuid, applied_at, is_reversed, reversed_at, reversed_by, " +
+                    "local_uuid, server_id, created_at, updated_at, deleted_at, last_modified, " +
+                    "created_at_iso, updated_at_iso, deleted_at_iso, created_at_epoch, last_modified_epoch, " +
+                    "version, origin, vector_clock, device_id, sync_timestamp, sync_origin, idempotency_key) " +
+                    "SELECT id, target_type, target_uuid, adjustment_type, previous_value, new_value, reason, " +
+                    "effective_date, applied_by, COALESCE(hotel_day_key, ''), adjustment_mode, booking_uuid, " +
+                    "applied_at, is_reversed, reversed_at, reversed_by, local_uuid, server_id, created_at, " +
+                    "updated_at, deleted_at, last_modified, created_at_iso, updated_at_iso, deleted_at_iso, " +
+                    "created_at_epoch, last_modified_epoch, version, origin, vector_clock, device_id, " +
+                    "sync_timestamp, sync_origin, idempotency_key FROM price_adjustments"
+            )
+            db.execSQL("DROP TABLE price_adjustments")
+            db.execSQL("ALTER TABLE price_adjustments_new RENAME TO price_adjustments")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_price_adj_target ON price_adjustments(target_type, target_uuid)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_price_adj_day ON price_adjustments(hotel_day_key)")
+
+            db.execSQL(
+                "CREATE TABLE `booking_price_adjustments_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`booking_local_uuid` TEXT NOT NULL, `booking_local_id` INTEGER, `room_number` TEXT, " +
+                    "`amount` REAL NOT NULL, `effective_hotel_day` TEXT NOT NULL, `end_hotel_day` TEXT, " +
+                    "`is_active` INTEGER NOT NULL, `reason` TEXT, `applied_by` TEXT, `cancelled_at` TEXT, " +
+                    "`cancelled_by` TEXT, `booking_uuid` TEXT, `adjustment_type` INTEGER NOT NULL, " +
+                    "`adjustment_mode` TEXT NOT NULL, `applied_at` INTEGER, `applied_date` TEXT, " +
+                    "`hotel_day_key` TEXT, `local_uuid` TEXT NOT NULL, `server_id` INTEGER, " +
+                    "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `deleted_at` INTEGER, " +
+                    "`last_modified` INTEGER NOT NULL, `created_at_iso` TEXT, `updated_at_iso` TEXT, " +
+                    "`deleted_at_iso` TEXT, `created_at_epoch` INTEGER NOT NULL, " +
+                    "`last_modified_epoch` INTEGER NOT NULL, `version` INTEGER NOT NULL, " +
+                    "`origin` TEXT NOT NULL, `vector_clock` TEXT NOT NULL, `device_id` TEXT NOT NULL, " +
+                    "`sync_timestamp` INTEGER NOT NULL, `sync_origin` TEXT, `idempotency_key` TEXT)"
+            )
+            db.execSQL(
+                "INSERT INTO booking_price_adjustments_new (id, booking_local_uuid, booking_local_id, " +
+                    "room_number, amount, effective_hotel_day, end_hotel_day, is_active, reason, applied_by, " +
+                    "cancelled_at, cancelled_by, booking_uuid, adjustment_type, adjustment_mode, applied_at, " +
+                    "applied_date, hotel_day_key, local_uuid, server_id, created_at, updated_at, deleted_at, " +
+                    "last_modified, created_at_iso, updated_at_iso, deleted_at_iso, created_at_epoch, " +
+                    "last_modified_epoch, version, origin, vector_clock, device_id, sync_timestamp, " +
+                    "sync_origin, idempotency_key) " +
+                    "SELECT id, booking_local_uuid, booking_local_id, room_number, amount, effective_hotel_day, " +
+                    "end_hotel_day, is_active, reason, applied_by, cancelled_at, cancelled_by, booking_uuid, " +
+                    "COALESCE(adjustment_type, 0), COALESCE(adjustment_mode, 'per_night'), applied_at, " +
+                    "applied_date, hotel_day_key, local_uuid, server_id, created_at, updated_at, deleted_at, " +
+                    "last_modified, created_at_iso, updated_at_iso, deleted_at_iso, created_at_epoch, " +
+                    "last_modified_epoch, version, origin, vector_clock, device_id, sync_timestamp, " +
+                    "sync_origin, idempotency_key FROM booking_price_adjustments"
+            )
+            db.execSQL("DROP TABLE booking_price_adjustments")
+            db.execSQL("ALTER TABLE booking_price_adjustments_new RENAME TO booking_price_adjustments")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_booking_price_adj_booking ON booking_price_adjustments(booking_local_uuid, is_active)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_booking_price_adj_dates ON booking_price_adjustments(effective_hotel_day, end_hotel_day)")
+
+            // ── 4) backfill الرفقاء من FK الرقمي المحلي الموثوق ──
+            // (table, uuidColumn, numericColumn, targetTable) — يُملأ الفارغ
+            // فقط، وحيث الهدف موجود محلياً وUUIDه غير فارغ بعد خطوة 1.
+            val backfills = listOf(
+                arrayOf("expenses", "cash_transaction_uuid", "cash_transaction_id", "cash_transactions"),
+                arrayOf("cash_transactions", "created_by_uuid", "created_by", "app_users"),
+                arrayOf("payments", "received_by_user_uuid", "received_by_user_id", "app_users"),
+                arrayOf("payments", "cash_transaction_uuid", "cash_transaction_local_id", "cash_transactions"),
+                arrayOf("inventory_transactions", "user_uuid", "user_id", "app_users"),
+                arrayOf("inventory_transactions", "item_local_uuid", "item_id", "inventory_items"),
+                arrayOf("salary_withdrawals", "expense_uuid", "expense_id", "expenses"),
+                arrayOf("salary_withdrawals", "employee_uuid", "employee_id", "employees"),
+                arrayOf("salary_cycles", "employee_uuid", "employee_id", "employees"),
+                arrayOf("salary_payments", "cycle_uuid", "cycle_id", "salary_cycles"),
+                arrayOf("salary_carry_over_logs", "employee_uuid", "employee_id", "employees"),
+                arrayOf("payment_voids", "original_payment_uuid", "original_payment_id", "payments"),
+                arrayOf("booking_nights", "booking_uuid_cache", "booking_local_id", "bookings"),
+                arrayOf("booking_notes", "booking_uuid_cache", "booking_id", "bookings"),
+                arrayOf("debts", "booking_uuid_cache", "booking_local_id", "bookings"),
+                arrayOf("payments", "booking_uuid_cache", "booking_local_id", "bookings"),
+                arrayOf("booking_price_adjustments", "booking_uuid", "booking_local_id", "bookings")
+            )
+            for ((table, uuidColumn, numericColumn, target) in backfills) {
+                db.execSQL(
+                    "UPDATE $table SET $uuidColumn = " +
+                        "(SELECT local_uuid FROM $target WHERE $target.id = $table.$numericColumn) " +
+                        "WHERE ($uuidColumn IS NULL OR TRIM($uuidColumn) = '') " +
+                        "AND $numericColumn IS NOT NULL " +
+                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = $table.$numericColumn " +
+                        "AND TRIM($target.local_uuid) <> '')"
+                )
+            }
+            // expenses.related_id هو رقم الموظف ورفيقه employee_uuid القائم —
+            // بلا إحياء ربط فُصل صراحةً (employee_link_cleared).
+            db.execSQL(
+                "UPDATE expenses SET employee_uuid = " +
+                    "(SELECT local_uuid FROM employees WHERE employees.id = expenses.related_id) " +
+                    "WHERE (employee_uuid IS NULL OR TRIM(employee_uuid) = '') " +
+                    "AND related_id IS NOT NULL AND employee_link_cleared = 0 " +
+                    "AND EXISTS (SELECT 1 FROM employees WHERE employees.id = expenses.related_id " +
+                    "AND TRIM(employees.local_uuid) <> '')"
+            )
+            // salary_payments بلا رقم موظف — يُشتق من دورته بعد تعبئتها أعلاه.
+            db.execSQL(
+                "UPDATE salary_payments SET employee_uuid = " +
+                    "(SELECT employee_uuid FROM salary_cycles WHERE salary_cycles.id = salary_payments.cycle_id) " +
+                    "WHERE (employee_uuid IS NULL OR TRIM(employee_uuid) = '') " +
+                    "AND EXISTS (SELECT 1 FROM salary_cycles WHERE salary_cycles.id = salary_payments.cycle_id " +
+                    "AND salary_cycles.employee_uuid IS NOT NULL AND TRIM(salary_cycles.employee_uuid) <> '')"
+            )
+            // روابط متعددة الأشكال: (النوع، الرقمي) → reference_uuid/entity_uuid
+            // لأنواع معروفة حصراً؛ النوع غير المعروف يبقى NULL (احتياطي محلي).
+            val polymorphicTargets = listOf(
+                "payments" to "payments", "payment" to "payments",
+                "expenses" to "expenses", "expense" to "expenses",
+                "bookings" to "bookings", "booking" to "bookings",
+                "debts" to "debts", "debt" to "debts",
+                "salary_withdrawals" to "salary_withdrawals",
+                "salary_withdrawal" to "salary_withdrawals",
+                "cash_transactions" to "cash_transactions",
+                "cash_transaction" to "cash_transactions",
+                "rooms" to "rooms", "room" to "rooms",
+                "employees" to "employees", "employee" to "employees",
+                "booking_nights" to "booking_nights", "booking_night" to "booking_nights",
+                "inventory_items" to "inventory_items", "inventory_item" to "inventory_items",
+                "blacklist" to "blacklist_entries", "blacklist_entries" to "blacklist_entries"
+            )
+            for ((type, target) in polymorphicTargets) {
+                db.execSQL(
+                    "UPDATE cash_transactions SET reference_uuid = " +
+                        "(SELECT local_uuid FROM $target WHERE $target.id = cash_transactions.reference_id) " +
+                        "WHERE (reference_uuid IS NULL OR TRIM(reference_uuid) = '') " +
+                        "AND reference_type = '$type' AND reference_id IS NOT NULL " +
+                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = cash_transactions.reference_id " +
+                        "AND TRIM($target.local_uuid) <> '')"
+                )
+                db.execSQL(
+                    "UPDATE audit_logs SET entity_uuid = " +
+                        "(SELECT local_uuid FROM $target WHERE $target.id = audit_logs.entity_id) " +
+                        "WHERE TRIM(entity_uuid) = '' " +
+                        "AND entity_type = '$type' AND entity_id IS NOT NULL " +
+                        "AND EXISTS (SELECT 1 FROM $target WHERE $target.id = audit_logs.entity_id " +
+                        "AND TRIM($target.local_uuid) <> '')"
+                )
+            }
+
+            // ── 5) الفهارس الفريدة على local_uuid ──
+            for (table in uniqueUuidTables) {
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS index_${table}_local_uuid " +
+                        "ON $table(local_uuid)"
+                )
+            }
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase {
@@ -351,7 +582,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()
     }

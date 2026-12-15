@@ -10,7 +10,8 @@ import com.google.gson.annotations.SerializedName
     tableName = "booking_notes",
     indices = [
         Index(value = ["booking_id"], name = "idx_booking_notes_booking"),
-        Index(value = ["booking_uuid_cache"], name = "idx_booking_notes_uuid_cache")
+        Index(value = ["booking_uuid_cache"], name = "idx_booking_notes_uuid_cache"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class BookingNoteEntity(

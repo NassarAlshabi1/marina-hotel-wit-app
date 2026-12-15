@@ -128,10 +128,32 @@ data class WorkerPushResult(
     /** إعادة إرسال بنفس المفتاح — نجاح شكلي. */
     @SerializedName("skipped") val skipped: Boolean?,
     /**
-     * تصنيف الرفض (fix M4): validation_error | conflict | internal_error
-     * | deleted (F1: التعديل خسر لصالح tombstone — نجاح شكلي بلا تطبيق).
+     * تصنيف الرفض: validation_error | conflict | duplicate (فجوة #9:
+     * نفس الهوية الطبيعية موجودة خادمياً — تكرار حميد لا يُعاد) |
+     * internal_error | deleted (F1: التعديل خسر لصالح tombstone).
      */
-    @SerializedName("status") val status: String?
+    @SerializedName("status") val status: String?,
+    /** اسم قيد SQLite الذي فشل (عقد #9) — للتشخيص وعرض التعارض. */
+    @SerializedName("constraint") val constraint: String? = null,
+    /**
+     * حقول أسقطها الخادم رغم نجاح العملية (عقد #20: عمود غير معروف أو
+     * مسح null لعمود NOT NULL) — تُسجَّل تعارضاً مرئياً لا تُبتلع.
+     */
+    @SerializedName("dropped_fields") val droppedFields: List<String>? = null
+)
+
+/** صف تعارض خادمي (sync_conflicts في D1) — entity_id هو local_uuid. */
+data class WorkerConflict(
+    @SerializedName("entity") val entity: String? = null,
+    @SerializedName("entity_id") val entityId: String? = null,
+    @SerializedName("resolution") val resolution: String? = null,
+    @SerializedName("created_at") val createdAt: Long? = null,
+    @SerializedName("device_id") val deviceId: String? = null
+)
+
+data class WorkerConflictsResponse(
+    @SerializedName("conflicts") val conflicts: List<WorkerConflict>? = null,
+    @SerializedName("limit") val limit: Int? = null
 )
 
 data class WorkerPushSummary(
@@ -199,6 +221,10 @@ interface CloudflareWorkerApi {
 
     @GET("/api/stats")
     fun stats(): Call<WorkerStatsResponse>
+
+    /** ✅ (فجوة #7) تعارضات خادمية مسجلة — للمدير فقط خادمياً. */
+    @GET("/api/sync/conflicts")
+    fun conflicts(@Query("limit") limit: Int = 50): Call<WorkerConflictsResponse>
 }
 
 /** Authenticated SELECT 1 probe; worker liveness alone is not D1 reachability. */

@@ -8,8 +8,8 @@
 //  299 سحباً حياً على الأجهزة الجديدة (tombstone الأب يُسلَّم no-op
 //  فلا يُبنى ظل server_id فتؤجَّل أبناؤه للأبد).
 //
-//  عقد الربط: employee_uuid أولاً (dash-insensitive) ثم المسك الرقمي
-//  سقوطاً للصفوف عديمة uuid — نفس عقد ai.ts. tombstones تُحتسب
+//  عقد الربط (✅ 0019 — «لا اعتماد على id»): employee_uuid حصراً
+//  (dash-insensitive)، بلا أي مسك رقمي. tombstones تُحتسب
 //  (التاريخ المحذوف قابل للإحياء). موظف بلا تاريخ يُحذف بحرية.
 // ═══════════════════════════════════════════════════════════════
 
@@ -228,7 +228,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     await expectEmployeeLive(empUuid);
   });
 
-  it('يرفض الحذف عبر المسك الرقمي القديم (employee_id = e.id بلا uuid)', async () => {
+  it('لا يحجب المسك الرقمي وحده الحذف (0019: الرقم ليس مفتاح ربط)', async () => {
     const empUuid = await createEmployee();
     const empId = await d1EmployeeId(empUuid);
     await push([
@@ -239,9 +239,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     ]);
 
     const result = await attemptDeleteEmployee(empUuid);
-    expect(result.success).toBe(false);
-    expect(result.status).toBe('validation_error');
-    await expectEmployeeLive(empUuid);
+    expect(result.success).toBe(true);
   });
 
   it('يرفض الحذف عند مصروف مرتبط عبر employee_uuid', async () => {
@@ -259,7 +257,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     await expectEmployeeLive(empUuid);
   });
 
-  it('يرفض الحذف عند مصروف راتب قديم بمسك related_id رقمي', async () => {
+  it('لا يحجب مصروف بمسك related_id رقمي وحده الحذف (0019)', async () => {
     const empUuid = await createEmployee();
     const empId = await d1EmployeeId(empUuid);
     await push([
@@ -271,8 +269,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     ]);
 
     const result = await attemptDeleteEmployee(empUuid);
-    expect(result.success).toBe(false);
-    await expectEmployeeLive(empUuid);
+    expect(result.success).toBe(true);
   });
 
   it('لا يحجب مصروف حجز عابر تطابق related_id رقميه معه (لا إيجابيات كاذبة)', async () => {
@@ -302,7 +299,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     expect((await attemptDeleteEmployee(withCycle)).success).toBe(false);
     await expectEmployeeLive(withCycle);
 
-    // دورة عبر مسك رقمي قديم
+    // دورة بمسك رقمي فقط — لا تحجب (0019: UUID حصراً)
     const withLegacyCycle = await createEmployee();
     const legacyId = await d1EmployeeId(withLegacyCycle);
     await push([
@@ -311,7 +308,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
         employee_uuid: null,
       })),
     ]);
-    expect((await attemptDeleteEmployee(withLegacyCycle)).success).toBe(false);
+    expect((await attemptDeleteEmployee(withLegacyCycle)).success).toBe(true);
 
     // مدفعة عبر employee_uuid (مرجعها الوحيد — مُستنبطة من الدورة)
     const withPayment = await createEmployee();
@@ -322,12 +319,11 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     ]);
     expect((await attemptDeleteEmployee(withPayment)).success).toBe(false);
 
-    // ترحيل عبر المسك الرقمي (لا تحمل employee_uuid أصلاً)
+    // ترحيل عبر employee_uuid
     const withCarryOver = await createEmployee();
-    const carryId = await d1EmployeeId(withCarryOver);
     await push([
       pushOp('salary_carry_over_logs', 'create', carryOverPayload({
-        employee_id: carryId,
+        employee_uuid: withCarryOver,
       })),
     ]);
     expect((await attemptDeleteEmployee(withCarryOver)).success).toBe(false);

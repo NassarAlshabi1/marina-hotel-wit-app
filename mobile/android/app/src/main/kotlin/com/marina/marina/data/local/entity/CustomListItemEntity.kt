@@ -17,6 +17,9 @@ import com.google.gson.annotations.SerializedName
     indices = [
         Index(value = ["list_key", "sort_order"], name = "idx_custom_list_key_order"),
         Index(value = ["list_key", "name"], name = "idx_custom_list_key_name", unique = true),
+        // ✅ (2026-12-13) ربط الجداول uuid: هوية المزامنة local_uuid فريدة
+        // كسائر الجداول المتزامنة (توصيل المزامنة نفسه عند وكيل آخر).
+        Index(value = ["local_uuid"], unique = true),
     ]
 )
 data class CustomListItemEntity(

@@ -69,11 +69,15 @@ class BookingChildUuidBackfillService @Inject constructor(
         db.withTransaction {
             for (row in rows) {
                 nightsDao.setBookingUuidCache(row.id, row.bookingUuid)
-                outboxRepository.enqueue(
+                // ✅ (فجوة #26) حمولة كاملة: كانت localUuid فقط فلا تصل
+                // قيمة booking_uuid_cache — وهي علة وجود الـbackfill —
+                // إلى D1 أبداً من هذا المسار. الكيان الكامل بعد الترقيع.
+                val night = nightsDao.getById(row.id) ?: continue
+                outboxRepository.enqueueObject(
                     entity = "booking_nights",
                     op = "update",
                     localUuid = row.localUuid,
-                    payload = mapOf("localUuid" to row.localUuid)
+                    payloadObject = night
                 )
             }
         }

@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "price_adjustments",
-    indices = [Index(value = ["target_type", "target_uuid"], name = "idx_price_adj_target"), Index(value = ["hotel_day_key"], name = "idx_price_adj_day")],
+    indices = [Index(value = ["target_type", "target_uuid"], name = "idx_price_adj_target"), Index(value = ["hotel_day_key"], name = "idx_price_adj_day"), Index(value = ["local_uuid"], unique = true)],
 )
 data class PriceAdjustmentEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,
@@ -20,7 +20,10 @@ data class PriceAdjustmentEntity(
     @SerializedName("reason") val reason: String? = null,
     @SerializedName("effective_date") @ColumnInfo(name = "effective_date") val effectiveDate: String,
     @SerializedName("applied_by") @ColumnInfo(name = "applied_by") val appliedBy: String,
-    @SerializedName("hotel_day_key") @ColumnInfo(name = "hotel_day_key") val hotelDayKey: String? = null,
+    // ✅ (2026-12-13) توافق D1: العمود NOT NULL بلا افتراضي خادمياً، فكان
+    // الإنشاء يملأ '' صامتاً والسحب لا يعيد null أبداً — غير nullable هنا
+    // بافتراضي '' (هجرة 80→81 تعيد بناء الجدول وتعبّئ NULL القديم بـ'').
+    @SerializedName("hotel_day_key") @ColumnInfo(name = "hotel_day_key") val hotelDayKey: String = "",
     @SerializedName("adjustment_mode") @ColumnInfo(name = "adjustment_mode") val adjustmentMode: String = "per_night",
     @SerializedName("booking_uuid") @ColumnInfo(name = "booking_uuid") val bookingUuid: String? = null,
     @SerializedName("applied_at") @ColumnInfo(name = "applied_at") val appliedAt: Long? = null,

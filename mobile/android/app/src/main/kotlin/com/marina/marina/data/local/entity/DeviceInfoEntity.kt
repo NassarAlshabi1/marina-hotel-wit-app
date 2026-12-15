@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "devices",
-    indices = [Index(value = ["device_id"], unique = true, name = "idx_devices_device_id")],
+    indices = [Index(value = ["device_id"], unique = true, name = "idx_devices_device_id"), Index(value = ["local_uuid"], unique = true)],
 )
 data class DeviceInfoEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

@@ -209,6 +209,10 @@ export interface PushResultItem {
   skipped?: boolean;
   /** ✅ (fix M4 + F1 2026-09-22) تصنيف الناتج — 'deleted' = خسارة عمداً لصالح tombstone */
   status?: string;
+  /** ✅ 0019 (gap #9): violated constraint when classified. */
+  constraint?: string;
+  /** ✅ 0019 (gap #20): dropped payload fields, reported not silent. */
+  dropped_fields?: string[];
 }
 
 export interface PushResponseBody {

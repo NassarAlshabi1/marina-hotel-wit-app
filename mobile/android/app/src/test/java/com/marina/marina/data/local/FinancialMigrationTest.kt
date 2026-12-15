@@ -38,7 +38,9 @@ class FinancialMigrationTest {
             // (guest_infos.entry_date، payments.deleted_by_*،
             // salary_withdrawals.recorder_name، audit_logs.action،
             // booking_price_adjustments.applied_date/hotel_day_key).
-            assertEquals(80, AppDatabase.SCHEMA_VERSION)
+            // 81: فهرس فريد local_uuid (22 جدولاً + custom_list_items) +
+            // رفقاء *_uuid مع backfill + توافق NOT NULL (#15/#14/#23).
+            assertEquals(81, AppDatabase.SCHEMA_VERSION)
             assertEquals(AppDatabase.SCHEMA_VERSION, room.openHelper.writableDatabase.version)
         } finally { room.close() }
     }
@@ -83,7 +85,7 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
                 assertSalaryUuidIndexes(db)
@@ -115,7 +117,7 @@ class FinancialMigrationTest {
             helper.close()
             try {
                 val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                    .addMigrations(DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                    .addMigrations(DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
                 try {
                     val db = room.openHelper.writableDatabase
                     db.query("SELECT expense_kind, amount, updated_at FROM expenses").use {
@@ -161,10 +163,10 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(80, db.version)
+                assertEquals(81, db.version)
                 // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
 
                 // الأعمدة الثمانية الجديدة موجودة، وبقيم افتراضية سليمة.
@@ -279,12 +281,12 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
             try {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط (كل عمود/فهرس/افتراضي)
                 // — أي انحراف عن تعريف الكيان يُفشل هذا السطر.
                 val db = room.openHelper.writableDatabase
-                assertEquals(80, db.version)
+                assertEquals(81, db.version)
 
                 // (أ) الصف القائم قبل الترقية لم يُمس.
                 db.query("SELECT reason FROM sync_quarantine WHERE recordKey = 'uuid:pre-77'").use {
@@ -458,12 +460,12 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
             try {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط — أي انحراف عن تعريف
                 // الكيان يُفشل هذا السطر.
                 val db = room.openHelper.writableDatabase
-                assertEquals(80, db.version)
+                assertEquals(81, db.version)
 
                 fun columnInfo(table: String, column: String): Triple<Boolean, String?, String>? =
                     db.query("PRAGMA table_info($table)").use { cursor ->
@@ -562,12 +564,12 @@ class FinancialMigrationTest {
         createV70(name)
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80)
+                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81)
                 .allowMainThreadQueries().build()
             try {
                     // Opening invokes Room's generated full schema validation, not just column checks.
                     val db = room.openHelper.writableDatabase
-                    assertEquals(80, db.version)
+                    assertEquals(81, db.version)
                     // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
                     for (table in listOf("expenses", "salary_withdrawals")) {
                         db.query("SELECT amount FROM $table").use { cursor ->
@@ -613,8 +615,8 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
-            try { assertEquals(80, room.openHelper.writableDatabase.version) }
+                .addMigrations(DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
+            try { assertEquals(81, room.openHelper.writableDatabase.version) }
             finally { room.close() }
         } finally { context.deleteDatabase(name) }
     }
@@ -637,10 +639,10 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(80, db.version)
+                assertEquals(81, db.version)
                 // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
                 db.query("SELECT localUuid FROM pending_sync_links").use {
                     assertTrue(it.moveToFirst())
@@ -663,7 +665,7 @@ class FinancialMigrationTest {
         }
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
-                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80)
+                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81)
                 .allowMainThreadQueries().build()
             try { assertTrue(runCatching { room.openHelper.writableDatabase }.isFailure) }
             finally { room.close() }

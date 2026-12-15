@@ -126,6 +126,13 @@ const ENTITY_TABLES: Record<string, string> = {
   // Blacklist (guests blacklisted across devices — local Drift table
   // blacklist_entries client-side; D1 table keeps the entity name)
   blacklist: 'blacklist',
+
+  // Custom list items (✅ 0019, gap #6): dynamic catalogs
+  // (expense_type / id_type / payment_method …) edited in settings.
+  // The client entity carried full sync fields but was never wired:
+  // no D1 table, no ENTITY_TABLES entry. No numeric FK — rows are
+  // referenced by local_uuid (e.g. expenses.category_uuid).
+  custom_list_items: 'custom_list_items',
 };
 
 const VALID_ENTITIES = new Set(Object.keys(ENTITY_TABLES));
@@ -151,6 +158,127 @@ export const ALL_TABLE_NAMES: string[] = [
 
 /** Physical table names that bulk migration may write to (entities only). */
 export const SYNC_ENTITY_TABLES: readonly string[] = Object.values(ENTITY_TABLES);
+
+/**
+ * ✅ (0019, gap #9) Classify a push failure so the client can tell a
+ * permanent natural-key collision from a transient error instead of
+ * retrying to dead-letter:
+ *   duplicate        — the same natural identity already exists
+ *                      (local_uuid, UUID natural keys, device_id,
+ *                      hotel_day_key, original_payment_uuid,
+ *                      salary expense_uuid, custom list entry);
+ *   conflict         — a human-meaningful value collides with a
+ *                      DIFFERENT row (rooms.room_number,
+ *                      inventory_items name);
+ *   validation_error — NOT NULL / CHECK constraint (permanent).
+ * Returns null for anything else (transient/internal — retryable).
+ * Unique keys are UUID/natural only; no numeric-id constraint is
+ * classified (or created) here.
+ */
+export function classifyPushError(
+  message: string
+): { status: 'duplicate' | 'conflict' | 'validation_error'; constraint: string } | null {
+  const unique = /UNIQUE constraint failed:\s*([^\n]+)/.exec(message);
+  if (unique) {
+    const constraint = unique[1].trim();
+    const duplicatePatterns = [
+      'local_uuid',
+      'original_payment_uuid',
+      'idx_salary_withdrawals_active_expense',
+      'idx_booking_nights_booking_uuid_day',
+      'idx_salary_cycles_employee_uuid_cycle',
+      'idx_custom_list_items_list_key_name',
+      'custom_list_items.list_key',
+      'salary_withdrawals.expense_uuid',
+      'devices.device_id',
+      'hotel_day_ledger.hotel_day_key',
+      'booking_uuid_cache',
+      'employee_uuid',
+    ];
+    const isDuplicate = duplicatePatterns.some((pat) => constraint.includes(pat));
+    return { status: isDuplicate ? 'duplicate' : 'conflict', constraint };
+  }
+  const notNull = /NOT NULL constraint failed:\s*([^\n]+)/.exec(message);
+  if (notNull) return { status: 'validation_error', constraint: notNull[1].trim() };
+  if (/CHECK constraint failed/.test(message)) {
+    return { status: 'validation_error', constraint: 'check' };
+  }
+  if (/FOREIGN KEY constraint failed/.test(message)) {
+    return { status: 'validation_error', constraint: 'foreign_key' };
+  }
+  // ✅ 0019 (gap #22): wire-contract validation raised by the
+  // normalizers below (e.g. an unparseable withdraw_date) is a
+  // permanent validation_error, never a retryable failure.
+  if (/Invalid expense_kind/.test(message)) {
+    return { status: 'validation_error', constraint: 'expenses.expense_kind' };
+  }
+  const wire = /validation_error:\s*([^\n]+)/.exec(message);
+  if (wire) return { status: 'validation_error', constraint: wire[1].trim() };
+  return null;
+}
+
+/**
+ * Wire-only control fields consumed by the normalizers — never stored,
+ * never reported as dropped (gap #20).
+ */
+const WIRE_CONTROL_FIELDS = new Set(['clear_employee_link']);
+
+/**
+ * ✅ 0019 (gap #22): salary_withdrawals.withdraw_date wire contract is
+ * a yyyy-MM-dd hotel-local date (Asia/Aden). Legacy forms accepted:
+ * epoch milliseconds/seconds (number or digit string — the old Android
+ * Long), ISO datetimes (instant converted to the Aden date; naive
+ * datetimes keep their date part), and yyyy-MM-dd itself. Anything
+ * else is a permanent validation_error — storing a mangled value
+ * silently is exactly the gap being closed.
+ */
+export function normalizeWithdrawDate(value: unknown): string {
+  const toAdenDate = (ms: number): string =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Aden',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(ms));
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return toAdenDate(value >= 1e12 ? value : value * 1000);
+  }
+  if (typeof value === 'string') {
+    const v = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    if (/^\d{10,13}$/.test(v)) {
+      const n = Number(v);
+      return toAdenDate(v.length >= 12 ? n : n * 1000);
+    }
+    const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(v);
+    if (iso) {
+      if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(v)) {
+        const parsed = Date.parse(v);
+        if (Number.isFinite(parsed)) return toAdenDate(parsed);
+      }
+      return iso[1];
+    }
+  }
+  throw new Error(
+    'validation_error: salary_withdrawals.withdraw_date must be yyyy-MM-dd (legacy epoch/ISO accepted)'
+  );
+}
+
+/**
+ * ✅ 0019 (gap #22): applied_at is epoch SECONDS. Legacy clients
+ * stamped currentTimeMillis; any value past 2100-01-01 in seconds is
+ * milliseconds and is divided down. Non-numeric values pass through
+ * untouched (column affinity / NOT NULL handling decides).
+ */
+export function normalizeAppliedAtSeconds(value: unknown): unknown {
+  const n = typeof value === 'string' && /^\d+$/.test(value.trim())
+    ? Number(value.trim())
+    : value;
+  if (typeof n === 'number' && Number.isFinite(n) && n > 4102444800) {
+    return Math.floor(n / 1000);
+  }
+  return n;
+}
 
 // ─── Database wrapper ─────────────────────────────────────────
 
@@ -614,13 +742,61 @@ export class Database {
    * تحت التزامن) إن غاب. يعيد null إن تعذّر (جدول غائب في نشر لم يطبّق
    * الترحيل): السحب يستمر بلا epoch والعميل يتجاهله — لا يُكسر السحب
    * أبداً بسبب هذه الميزة.
+   *
+   * ✅ (0019, gap #18) حدود الكشف التلقائي عن استعادة D1 — صريحة:
+   * استعادة متّسقة (Time Travel / نسخة كاملة) تُعيد sync_meta و
+   * sync_clock مع البيانات، فلا توجد أي إشارة داخل القاعدة المستعادة
+   * تميّزها عن حالتها لحظة النسخ — الكشف الكلي مستحيل بلا مرساة
+   * خارجية. لذلك إجراء الاستعادة الإلزامي: تدوير epoch يدوياً فوراً
+   * بعد أي استعادة (POST /api/admin/sync/rotate-epoch — انظر README).
+   * ما يُكشف تلقائياً هنا هو الاستعادة غير المتّسقة فقط: epoch موجود
+   * بينما sync_clock مفقود/صفر وبيانات الكيانات موجودة (استيراد جزئي
+   * أو استعادة بلا جداول البنية) — عندها يُدوَّر epoch مرة واحدة
+   * ويُزرع sync_clock فوق أحدث updated_at فتتوقف الحالة. وغياب
+   * sync_meta أصلاً يزرع epoch جديداً (تدوير فعلي) كما كان.
    */
   async getSyncEpoch(): Promise<string | null> {
     try {
       const row = await this.db
         .prepare("SELECT v FROM sync_meta WHERE k = 'epoch'")
         .first<{ v: string }>();
-      if (row?.v) return row.v;
+      if (row?.v) {
+        // ✅ 0019 inconsistent-restore guard (see docblock): epoch
+        // present but the monotonic clock missing/zero while entity
+        // data exists ⇒ partial restore/import. Rotate once and
+        // re-seed the clock past the newest row so this fires once.
+        try {
+          let clock: { last_ts: number } | null = null;
+          try {
+            clock = await this.db
+              .prepare('SELECT last_ts FROM sync_clock WHERE id = 1')
+              .first<{ last_ts: number }>();
+          } catch {
+            clock = null; // sync_clock table itself missing
+          }
+          if (!clock || !(Number(clock.last_ts) > 0)) {
+            const maxUpdated = await this.maxUpdatedAtAcrossEntities();
+            if (maxUpdated > 0) {
+              console.warn(
+                '[SYNC] inconsistent restore detected (epoch present, ' +
+                  'sync_clock missing/zero, entity data present) — ' +
+                  'rotating epoch and re-seeding sync_clock'
+              );
+              await this.db
+                .prepare('INSERT OR IGNORE INTO sync_clock (id, last_ts) VALUES (1, ?)')
+                .bind(maxUpdated)
+                .run();
+              await this.advanceSyncClock(maxUpdated);
+              return await this.rotateSyncEpoch();
+            }
+          }
+        } catch (guardErr) {
+          // Guard failure (e.g. a table not yet migrated) must never
+          // break pull or rotate spuriously.
+          console.warn('[SYNC] epoch restore guard skipped:', guardErr);
+        }
+        return row.v;
+      }
       await this.db
         .prepare("INSERT OR IGNORE INTO sync_meta (k, v) VALUES ('epoch', ?)")
         .bind(crypto.randomUUID().replace(/-/g, ''))
@@ -807,14 +983,16 @@ export class Database {
 
   // ─── Push: Create ──────────────────────────────────────────
 
-  // Cache: table name → Set of valid column names (avoids repeated PRAGMA queries)
-  private _tableColumnsCache: Map<string, Set<string>> = new Map();
+  // Cache: table name → column metadata (avoids repeated PRAGMA queries)
+  private _tableColumnsCache: Map<
+    string,
+    Map<string, { notnull: number; dflt_value: string | null; type: string }>
+  > = new Map();
 
-  /**
-   * Get the set of valid column names for a table.
-   * Cached to avoid repeated PRAGMA queries.
-   */
-  async getTableColumns(table: string): Promise<Set<string>> {
+  /** Column metadata for a table (name → NOT NULL / default / type). */
+  async getTableColumnMeta(
+    table: string
+  ): Promise<Map<string, { notnull: number; dflt_value: string | null; type: string }>> {
     const cached = this._tableColumnsCache.get(table);
     if (cached) return cached;
 
@@ -822,12 +1000,175 @@ export class Database {
       .prepare(`PRAGMA table_info(${table})`)
       .all<{ name: string; notnull: number; dflt_value: string | null; type: string }>();
 
-    const cols = new Set<string>();
+    const cols = new Map<string, { notnull: number; dflt_value: string | null; type: string }>();
     for (const row of result.results) {
-      cols.add(row.name);
+      cols.set(row.name, {
+        notnull: row.notnull,
+        dflt_value: row.dflt_value,
+        type: row.type,
+      });
     }
     this._tableColumnsCache.set(table, cols);
     return cols;
+  }
+
+  /**
+   * Get the set of valid column names for a table.
+   * Cached to avoid repeated PRAGMA queries.
+   */
+  async getTableColumns(table: string): Promise<Set<string>> {
+    return new Set((await this.getTableColumnMeta(table)).keys());
+  }
+
+  /**
+   * ✅ (0019, gaps #1/#24) Mirror aliased column pairs on every write
+   * so Android-canonical and legacy/Flutter names never diverge:
+   *   inventory_items.current_quantity        <-> quantity
+   *   inventory_transactions.transaction_type <-> movement_type
+   *   employees.employee_id <-> employee_i_d (+ position default)
+   *   salary_withdrawals.withdraw_date -> yyyy-MM-dd (gap #22)
+   *   price adjustments: defaults + applied_at seconds (#22/#23)
+   *   blacklist name/phone/national_id/active/reported_by
+   *     -> guest_name/guest_phone/guest_id_number/is_active/added_by
+   *     (+ added_date derived from created_at_iso when absent)
+   * The canonical (Android) field wins when present; a legacy-only
+   * payload fills the canonical field. Explicit null mirrors too
+   * (null-clearing, gap #10) — NOT NULL protection happens later in
+   * the statement builders. Mutates and returns `data` (callers pass
+   * a copy). Columns absent from a not-yet-migrated D1 are dropped
+   * by the whitelist downstream, so this is safe pre-0019.
+   */
+  private mirrorAliasedFields(
+    table: string,
+    data: Record<string, unknown>
+  ): Record<string, unknown> {
+    const mirrorPair = (canonical: string, legacy: string): void => {
+      if (canonical in data && data[canonical] !== undefined) {
+        data[legacy] = data[canonical];
+      } else if (legacy in data && data[legacy] !== undefined) {
+        data[canonical] = data[legacy];
+      }
+    };
+    if (table === 'employees') {
+      // ✅ 0019 (gap #24): legacy employee_i_d mirrors employee_id.
+      mirrorPair('employee_id', 'employee_i_d');
+      // ✅ 0019 (gap #23): position default 'موظف' — an explicit
+      // null/empty clear lands on the default, never a NOT NULL fail.
+      if ('position' in data && (data.position === null || data.position === '')) {
+        data.position = 'موظف';
+      }
+    } else if (table === 'salary_withdrawals') {
+      // ✅ 0019 (gap #22): withdraw_date wire contract is yyyy-MM-dd.
+      // Explicit null stays null: update drops+reports the NOT NULL
+      // clear (#10/#20), insert fails NOT NULL classified (#9).
+      if (
+        'withdraw_date' in data &&
+        data.withdraw_date !== undefined &&
+        data.withdraw_date !== null
+      ) {
+        data.withdraw_date = normalizeWithdrawDate(data.withdraw_date);
+      }
+    } else if (table === 'booking_price_adjustments') {
+      // ✅ 0019 (gap #23): nullable client fields land on the D1
+      // defaults instead of failing NOT NULL on explicit null.
+      if ('adjustment_type' in data && data.adjustment_type === null) {
+        data.adjustment_type = 0;
+      }
+      if (
+        'adjustment_mode' in data &&
+        (data.adjustment_mode === null || data.adjustment_mode === '')
+      ) {
+        data.adjustment_mode = 'per_night';
+      }
+      // ✅ 0019 (gap #22): applied_at is epoch SECONDS on the wire;
+      // legacy millisecond values are normalized down.
+      if ('applied_at' in data && data.applied_at != null) {
+        data.applied_at = normalizeAppliedAtSeconds(data.applied_at);
+      }
+    } else if (table === 'price_adjustments') {
+      // ✅ 0019 (gap #23): hotel_day_key is non-nullable with ''
+      // default; adjustment_mode defaults to 'per_night'.
+      if ('hotel_day_key' in data && data.hotel_day_key === null) {
+        data.hotel_day_key = '';
+      }
+      if (
+        'adjustment_mode' in data &&
+        (data.adjustment_mode === null || data.adjustment_mode === '')
+      ) {
+        data.adjustment_mode = 'per_night';
+      }
+      if ('applied_at' in data && data.applied_at != null) {
+        data.applied_at = normalizeAppliedAtSeconds(data.applied_at);
+      }
+    } else if (table === 'inventory_items') {
+      mirrorPair('current_quantity', 'quantity');
+    } else if (table === 'inventory_transactions') {
+      mirrorPair('transaction_type', 'movement_type');
+    } else if (table === 'blacklist') {
+      mirrorPair('name', 'guest_name');
+      mirrorPair('phone', 'guest_phone');
+      mirrorPair('national_id', 'guest_id_number');
+      mirrorPair('active', 'is_active');
+      mirrorPair('reported_by', 'added_by');
+      if (
+        !('added_date' in data) &&
+        typeof data.created_at_iso === 'string' &&
+        data.created_at_iso.length >= 10
+      ) {
+        data.added_date = data.created_at_iso.slice(0, 10);
+      }
+    }
+    return data;
+  }
+
+  /**
+   * Whitelist an insert row against the real table schema and make it
+   * constraint-safe (shared by createRecord + prepareInsertRow):
+   *   * unknown columns dropped (different-entity fields, pre-migration
+   *     columns — never a "no such column" failure);
+   *   * explicit null on a NOT NULL column is KEPT so the INSERT
+   *     fails with a NOT NULL constraint (classified
+   *     validation_error, gap #9) and the atomic batch rolls back —
+   *     silently filling 0/'' would turn e.g. a payment with
+   *     amount=null into a successful zero payment. Null-clearing
+   *     (gap #10) is an UPDATE semantic for nullable columns; the
+   *     Android client strips explicit nulls on create.
+   *   * NOT NULL columns absent from the payload and without
+   *     defaults are filled with 0 / '' (pre-existing behaviour).
+   */
+  private async cleanInsertRecord(
+    table: string,
+    record: Record<string, unknown>
+  ): Promise<{ cleanRecord: Record<string, unknown>; droppedFields: string[] }> {
+    const colMeta = await this.getTableColumnMeta(table);
+    const cleanRecord: Record<string, unknown> = {};
+    // ✅ 0019 (gap #20): never drop a payload field silently — unknown
+    // columns are collected and surfaced to the client in the push
+    // result (dropped_fields) + server log, so a client field with no
+    // D1 column is visible instead of "syncing" into the void. The op
+    // still succeeds (forward compatibility); the warning is the fix.
+    const droppedFields: string[] = [];
+    for (const [key, value] of Object.entries(record)) {
+      if (value === undefined) continue;
+      const meta = colMeta.get(key);
+      if (!meta) {
+        if (!WIRE_CONTROL_FIELDS.has(key)) droppedFields.push(key);
+        continue;
+      }
+      cleanRecord[key] = value;
+    }
+    for (const [name, meta] of colMeta) {
+      if (meta.dflt_value !== null) continue;
+      if (meta.notnull === 0) continue;
+      if (name === 'id' || name === 'local_uuid') continue;
+      if (name in cleanRecord) continue;
+      const typeLower = meta.type.toLowerCase();
+      cleanRecord[name] =
+        typeLower === 'integer' || typeLower === 'real' || typeLower === 'numeric'
+          ? 0
+          : '';
+    }
+    return { cleanRecord, droppedFields };
   }
 
   /**
@@ -890,9 +1231,12 @@ export class Database {
     // The server owns `employee_link_cleared`; clients may send only the
     // `clear_employee_link` instruction (legacy synonym used by the
     // Android PushWireContract when an explicit unlink is requested).
-    const normalized = entity === 'expenses'
-      ? this.normalizeExpenseFields({ ...data }, 'create')
-      : { ...data };
+    const normalized = this.mirrorAliasedFields(
+      table,
+      entity === 'expenses'
+        ? this.normalizeExpenseFields({ ...data }, 'create')
+        : { ...data }
+    );
     if (entity === 'expenses') {
       // Derive the canonical kind: explicit client value wins (validated),
       // otherwise the conservative legacy classifier fills it in. Throws
@@ -928,7 +1272,15 @@ export class Database {
       updated_at: serverUpdatedAt,
       deleted_at: null,
       version: 1,
-      device_id: deviceId,
+      // ✅ 0019 (gap #16): devices.device_id is the row's own identity,
+      // not "last writer" — never overwrite a supplied identity with
+      // the pusher's (that collided/hijacked other devices' rows).
+      device_id:
+        table === 'devices' &&
+        typeof normalized.device_id === 'string' &&
+        normalized.device_id.length > 0
+          ? normalized.device_id
+          : deviceId,
       vector_clock: vectorClockJson,
       origin: 'cloud',
     };
@@ -941,37 +1293,15 @@ export class Database {
     if (!record.created_at_epoch) (record as Record<string, unknown>).created_at_epoch = 0;
     if (!record.last_modified_epoch) (record as Record<string, unknown>).last_modified_epoch = 0;
 
-    // ─── Filter to only columns that exist in the target table ───
-    // This prevents "no such column" errors when data contains fields
-    // from a different entity (e.g. guest_phone in debts data).
-    const validColumns = await this.getTableColumns(table);
-    const cleanRecord: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(record)) {
-      if (value !== undefined && validColumns.has(key)) {
-        cleanRecord[key] = value;
-      }
-    }
-
-    // ─── Fill NOT NULL columns (without defaults) with empty values ───
-    // Get the column metadata to identify NOT NULL columns without defaults
-    const colMeta = await this.db
-      .prepare(`PRAGMA table_info(${table})`)
-      .all<{ name: string; notnull: number; dflt_value: string | null; type: string }>();
-
-    for (const col of colMeta.results) {
-      // Skip if column has a default, is nullable, is PK/id, or is already in cleanRecord
-      if (col.dflt_value !== null) continue;
-      if (col.notnull === 0) continue;
-      if (col.name === 'id' || col.name === 'local_uuid') continue;
-      if (col.name in cleanRecord) continue;
-
-      // Fill with appropriate empty value based on type
-      const typeLower = col.type.toLowerCase();
-      if (typeLower === 'integer' || typeLower === 'real' || typeLower === 'numeric') {
-        cleanRecord[col.name] = 0;
-      } else {
-        cleanRecord[col.name] = '';
-      }
+    const { cleanRecord, droppedFields } = await this.cleanInsertRecord(
+      table,
+      record as Record<string, unknown>
+    );
+    if (droppedFields.length > 0) {
+      console.warn(
+        `[SYNC/PUSH] dropped unknown fields on create ${table}: ${droppedFields.join(', ')}`
+      );
+      (record as Record<string, unknown>).dropped_fields = droppedFields;
     }
 
     const columns = Object.keys(cleanRecord);
@@ -1101,6 +1431,11 @@ export class Database {
       table, existing, normalizedData, decision.mergedVc, decision.newVersion, deviceId, now
     );
 
+    if (build.droppedFields.length > 0) {
+      console.warn(
+        `[SYNC/PUSH] dropped fields on update ${table}: ${build.droppedFields.join(', ')}`
+      );
+    }
     await this.db
       .prepare(`UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ?`)
       .bind(...build.values, recordId)
@@ -1110,7 +1445,13 @@ export class Database {
     await this.logSync(entity, recordId, 'update', decision.newVersion, deviceId, build.cleanUpdate);
 
     // Return updated record
-    return { ...existing, ...build.cleanUpdate } as SyncRecord;
+    return {
+      ...existing,
+      ...build.cleanUpdate,
+      ...(build.droppedFields.length > 0
+        ? { dropped_fields: build.droppedFields }
+        : {}),
+    } as SyncRecord;
   }
 
   /**
@@ -1190,13 +1531,29 @@ export class Database {
     newVersion: number,
     deviceId: string,
     now: number
-  ): Promise<{ cleanUpdate: Record<string, unknown>; setClauses: string; values: unknown[] }> {
-    // Build UPDATE SET clause
-    const updateFields = { ...data };
+  ): Promise<{ cleanUpdate: Record<string, unknown>; setClauses: string; values: unknown[]; droppedFields: string[] }> {
+    // Build UPDATE SET clause (mirrored aliases first — gaps #1/#24)
+    const updateFields = this.mirrorAliasedFields(table, { ...data });
     updateFields.updated_at = now;
+    // ✅ 0019 (gap #21): stamp last_modified with the same allocated
+    // server timestamp — the client ingestor resolves LWW by it, and
+    // an unstamped update could be skipped on other devices.
+    updateFields.last_modified = now;
     updateFields.version = newVersion;
     updateFields.vector_clock = mergedVc;
-    updateFields.device_id = deviceId;
+    if (table === 'devices') {
+      // ✅ 0019 (gap #16): device_id is this row's identity, not the
+      // writer. Apply it only when the payload explicitly carries a
+      // non-empty identity; otherwise keep the existing row's.
+      if (
+        typeof updateFields.device_id !== 'string' ||
+        updateFields.device_id.length === 0
+      ) {
+        delete updateFields.device_id;
+      }
+    } else {
+      updateFields.device_id = deviceId;
+    }
 
     // Remove fields that shouldn't be updated
     delete updateFields.id;
@@ -1210,19 +1567,35 @@ export class Database {
     // placeholders and commenting out the trailing WHERE) to run arbitrary
     // UPDATE logic. Values stay bound; identifiers must come from
     // PRAGMA table_info only.
-    const validColumns = await this.getTableColumns(table);
+    const colMeta = await this.getTableColumnMeta(table);
     const cleanUpdate: Record<string, unknown> = {};
+    // ✅ 0019 (gap #20): dropped fields are reported, never silent —
+    // unknown columns and NOT NULL null-clears both land here.
+    const droppedFields: string[] = [];
     for (const [key, value] of Object.entries(updateFields)) {
-      if (value !== undefined && validColumns.has(key)) {
-        cleanUpdate[key] = value;
+      if (value === undefined) continue;
+      const meta = colMeta.get(key);
+      if (!meta) {
+        if (!WIRE_CONTROL_FIELDS.has(key)) droppedFields.push(key);
+        continue;
       }
+      // ✅ 0019 (gap #10): a present key with explicit null CLEARS the
+      // column — except NOT NULL columns, where the clear is dropped
+      // (existing value kept) instead of failing the whole op with an
+      // unclassified constraint error retried to dead-letter. The
+      // dropped clear is reported in dropped_fields (gap #20).
+      if (value === null && meta.notnull === 1) {
+        droppedFields.push(key);
+        continue;
+      }
+      cleanUpdate[key] = value;
     }
 
     const setClauses = Object.keys(cleanUpdate)
       .map((col) => `${col} = ?`)
       .join(', ');
     const values = Object.keys(cleanUpdate).map((col) => cleanUpdate[col]);
-    return { cleanUpdate, setClauses, values };
+    return { cleanUpdate, setClauses, values, droppedFields };
   }
 
   /**
@@ -1236,7 +1609,7 @@ export class Database {
     deviceId: string,
     serverUpdatedAt: number,
     clientVectorClock: string | undefined
-  ): Promise<{ localUuid: string; cleanRecord: Record<string, unknown>; columns: string[]; values: unknown[] }> {
+  ): Promise<{ localUuid: string; cleanRecord: Record<string, unknown>; columns: string[]; values: unknown[]; droppedFields: string[] }> {
     const now = Math.floor(Date.now() / 1000);
 
     // Use local_uuid as the primary identifier — D1 tables use INTEGER autoIncrement for id
@@ -1250,10 +1623,11 @@ export class Database {
         ? JSON.stringify(clientVc)
         : JSON.stringify({ [deviceId]: 1 });
 
-    const createdAtNum = Number(data.created_at);
+    const mirrored = this.mirrorAliasedFields(table, { ...data });
+    const createdAtNum = Number(mirrored.created_at);
 
     const record: SyncRecord = {
-      ...data,
+      ...mirrored,
       local_uuid: localUuid,
       server_id: null,
       created_at:
@@ -1263,7 +1637,13 @@ export class Database {
       updated_at: serverUpdatedAt,
       deleted_at: null,
       version: 1,
-      device_id: deviceId,
+      // ✅ 0019 (gap #16): devices identity exception — see createRecord.
+      device_id:
+        table === 'devices' &&
+        typeof mirrored.device_id === 'string' &&
+        mirrored.device_id.length > 0
+          ? mirrored.device_id
+          : deviceId,
       vector_clock: vectorClockJson,
       origin: 'cloud',
     };
@@ -1276,42 +1656,14 @@ export class Database {
     if (!record.created_at_epoch) (record as Record<string, unknown>).created_at_epoch = 0;
     if (!record.last_modified_epoch) (record as Record<string, unknown>).last_modified_epoch = 0;
 
-    // ─── Filter to only columns that exist in the target table ───
-    // This prevents "no such column" errors when data contains fields
-    // from a different entity (e.g. guest_phone in debts data).
-    const validColumns = await this.getTableColumns(table);
-    const cleanRecord: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(record)) {
-      if (value !== undefined && validColumns.has(key)) {
-        cleanRecord[key] = value;
-      }
-    }
-
-    // ─── Fill NOT NULL columns (without defaults) with empty values ───
-    // Get the column metadata to identify NOT NULL columns without defaults
-    const colMeta = await this.db
-      .prepare(`PRAGMA table_info(${table})`)
-      .all<{ name: string; notnull: number; dflt_value: string | null; type: string }>();
-
-    for (const col of colMeta.results) {
-      // Skip if column has a default, is nullable, is PK/id, or is already in cleanRecord
-      if (col.dflt_value !== null) continue;
-      if (col.notnull === 0) continue;
-      if (col.name === 'id' || col.name === 'local_uuid') continue;
-      if (col.name in cleanRecord) continue;
-
-      // Fill with appropriate empty value based on type
-      const typeLower = col.type.toLowerCase();
-      if (typeLower === 'integer' || typeLower === 'real' || typeLower === 'numeric') {
-        cleanRecord[col.name] = 0;
-      } else {
-        cleanRecord[col.name] = '';
-      }
-    }
+    const { cleanRecord, droppedFields } = await this.cleanInsertRecord(
+      table,
+      record as Record<string, unknown>
+    );
 
     const columns = Object.keys(cleanRecord);
     const values = columns.map((col) => cleanRecord[col]);
-    return { localUuid, cleanRecord, columns, values };
+    return { localUuid, cleanRecord, columns, values, droppedFields };
   }
 
   /**
@@ -1353,7 +1705,13 @@ export class Database {
     | { kind: 'applied'; entityId: string; response: unknown }
     | { kind: 'replayed'; response: unknown }
     | { kind: 'noop'; entityId: string; note: string; response: unknown }
-    | { kind: 'failed'; error: string }
+    | {
+        kind: 'failed';
+        error: string;
+        /** ✅ 0019 (gap #9): explicit permanent-failure classification. */
+        status?: 'duplicate' | 'conflict' | 'validation_error';
+        constraint?: string;
+      }
   > {
     const table = getTableName(op.entity);
     const now = Math.floor(Date.now() / 1000);
@@ -1434,13 +1792,33 @@ export class Database {
           // No mutation — claim-only batch (response = skip). Preserves the
           // old "duplicate local_uuid with a new key does not duplicate" test.
           entityId = dataLocalUuid!;
-          responsePayload = { entity: op.entity, entityId, operation: 'create' };
+          // ✅ 0019 (gap #9): name the skip — a duplicate local_uuid is
+          // a benign duplicate, not an anonymous success.
+          responsePayload = {
+            entity: op.entity,
+            entityId,
+            operation: 'create',
+            status: 'duplicate',
+          };
           statements = [this.claimStatement(op, entityId, responsePayload)];
         } else {
           const serverUpdatedAt = await this.allocateUpdatedAt();
           const row = await this.prepareInsertRow(table, op.data, deviceId, serverUpdatedAt, op.vectorClock);
           entityId = row.localUuid;
-          responsePayload = { entity: op.entity, entityId, operation: 'create' };
+          responsePayload = {
+            entity: op.entity,
+            entityId,
+            operation: 'create',
+            // ✅ 0019 (gap #20): report dropped unknown fields.
+            ...(row.droppedFields.length > 0
+              ? { dropped_fields: row.droppedFields }
+              : {}),
+          };
+          if (row.droppedFields.length > 0) {
+            console.warn(
+              `[SYNC/PUSH] dropped unknown fields on create ${table}: ${row.droppedFields.join(', ')}`
+            );
+          }
           statements = [
             this.claimStatement(op, entityId, responsePayload),
             this.db
@@ -1491,7 +1869,21 @@ export class Database {
               table, existing, op.data, decision.mergedVc, decision.newVersion, deviceId, serverUpdatedAt
             );
             entityId = existing.local_uuid;
-            responsePayload = { entity: op.entity, entityId, operation: 'update' };
+            responsePayload = {
+              entity: op.entity,
+              entityId,
+              operation: 'update',
+              // ✅ 0019 (gap #20): report dropped fields (unknown
+              // columns / NOT NULL null-clears).
+              ...(build.droppedFields.length > 0
+                ? { dropped_fields: build.droppedFields }
+                : {}),
+            };
+            if (build.droppedFields.length > 0) {
+              console.warn(
+                `[SYNC/PUSH] dropped fields on update ${table}: ${build.droppedFields.join(', ')}`
+              );
+            }
             // ✅ Optimistic concurrency (user contract: "D1 transaction +
             // optimistic concurrency يجب أن يبقيا الحماية الأساسية"):
             // the UPDATE only fires when the row still carries the version
@@ -1540,9 +1932,10 @@ export class Database {
             this.claimStatement(op, entityId, responsePayload),
             this.db
               .prepare(
-                `UPDATE ${table} SET deleted_at = ?, updated_at = ?, version = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                // ✅ 0019 (gap #21): last_modified stamped on delete too.
+                `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
               )
-              .bind(serverUpdatedAt, serverUpdatedAt, newVersion, entityId, this.sanitizeVersion(existing.version)),
+              .bind(serverUpdatedAt, serverUpdatedAt, serverUpdatedAt, newVersion, entityId, this.sanitizeVersion(existing.version)),
             this.db
               .prepare(
                 `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
@@ -1596,7 +1989,10 @@ export class Database {
         }
       }
       console.error(`[SYNC/PUSH] atomic op failed (${op.idempotencyKey}):`, msg.slice(0, 300));
-      return { kind: 'failed', error: msg };
+      const classified = classifyPushError(msg);
+      return classified
+        ? { kind: 'failed', error: msg, status: classified.status, constraint: classified.constraint }
+        : { kind: 'failed', error: msg };
     }
   }
 
@@ -1661,13 +2057,13 @@ export class Database {
    * (حذف ستة موظفين خادمياً في 2026-09 علّق 299 سحباً حياً، ومنها
    * الـ 100 المُبلَّغ عنها في sync:pull-apply).
    *
-   * عقد الربط = عقد ai.ts (EMPLOYEE_SALARY_EXPENSE_JOIN):
-   * - employee_uuid أولاً — dash-insensitive (الإنتاج يحوي الشكلين).
-   * - المسك الرقمي (employee_id/related_id = e.id) سقوطٌ فقط للصفوف
-   *   التي لا تحمل uuid (تسبق ترحيلات 0006/0007).
-   * - expenses: related_id متعدد الدلالة → مسكه الرقمي يُعتمد فقط مع
-   *   أنواع المصروفات المرتبطة بالموظف (نفس قائمة ai.ts — دونها
-   *   يحجب حجزُ غرفةٍ عابرٌ الحذفَ بمجرد تطابق رقمي).
+   * عقد الربط (✅ 0019 — توجيه المالك «لا اعتماد على id»):
+   * - employee_uuid حصراً — dash-insensitive (الإنتاج يحوي الشكلين).
+   * - أُزيل المسك الرقمي (employee_id/related_id = e.id) نهائياً:
+   *   الرقم محلي على جهاز المصدر ومصادفته عبر الأجهزة قد تحجب حذف
+   *   موظف آخر أو تُفلت تاريخاً حقيقياً. صفوف قديمة بلا employee_uuid
+   *   لا تُحتسب هنا حتى تُردم/تُعاد كتابتها بالـUUID من العميل —
+   *   هذا مقصود وموثّق، لا سقوط رقمي صامت.
    * - tombstones تُحتسب: التاريخ المحذوف ناعماً قابلٌ للإحياء (رفعنا
    *   حذف الستة في 2026-09-20 بلا أي فقد).
    *
@@ -1678,34 +2074,23 @@ export class Database {
     employeeUuid: string
   ): Promise<Record<string, number> | null> {
     const dashless = String(employeeUuid).replace(/-/g, '');
-    // أنواع المصروفات المرتبطة بالموظف — طبق الأصل من ai.ts
-    // (SALARY_EXPENSE_TYPES_ALL) — أبقِ القائمتين متطابقتين.
-    const salaryExpenseTypes = [
-      'رواتب', 'سحب راتب', 'سحب من الراتب', 'سلفة',
-      'خصم من الراتب', 'خصم راتب', 'خصم', 'غياب',
-    ];
-    const typeList = salaryExpenseTypes.map(() => '?').join(',');
     return await this.db
       .prepare(
         `SELECT
           (SELECT COUNT(*) FROM salary_withdrawals w WHERE
-             (w.employee_uuid IS NOT NULL AND REPLACE(w.employee_uuid,'-','') = ?)
-          OR (w.employee_uuid IS NULL AND w.employee_id = e.id)) AS withdrawals,
+             w.employee_uuid IS NOT NULL AND REPLACE(w.employee_uuid,'-','') = ?) AS withdrawals,
           (SELECT COUNT(*) FROM salary_cycles c WHERE
-             (c.employee_uuid IS NOT NULL AND REPLACE(c.employee_uuid,'-','') = ?)
-          OR (c.employee_uuid IS NULL AND c.employee_id = e.id)) AS cycles,
+             c.employee_uuid IS NOT NULL AND REPLACE(c.employee_uuid,'-','') = ?) AS cycles,
           (SELECT COUNT(*) FROM salary_payments p WHERE
              p.employee_uuid IS NOT NULL AND REPLACE(p.employee_uuid,'-','') = ?) AS payments,
           (SELECT COUNT(*) FROM salary_carry_over_logs k WHERE
-             k.employee_id = e.id) AS carryovers,
+             k.employee_uuid IS NOT NULL AND REPLACE(k.employee_uuid,'-','') = ?) AS carryovers,
           (SELECT COUNT(*) FROM expenses x WHERE
-             (x.employee_uuid IS NOT NULL AND REPLACE(x.employee_uuid,'-','') = ?)
-          OR (x.employee_uuid IS NULL AND x.related_id = e.id
-              AND TRIM(x.expense_type) IN (${typeList}))) AS expenses
+             x.employee_uuid IS NOT NULL AND REPLACE(x.employee_uuid,'-','') = ?) AS expenses
         FROM employees e
         WHERE REPLACE(e.local_uuid,'-','') = ?`
       )
-      .bind(dashless, dashless, dashless, dashless, ...salaryExpenseTypes, dashless)
+      .bind(dashless, dashless, dashless, dashless, dashless, dashless)
       .first<Record<string, number>>();
   }
 
@@ -1734,9 +2119,10 @@ export class Database {
 
     await this.db
       .prepare(
-        `UPDATE ${table} SET deleted_at = ?, updated_at = ?, version = ? WHERE local_uuid = ?`
+        // ✅ 0019 (gap #21): last_modified stamped on delete too.
+        `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ? WHERE local_uuid = ?`
       )
-      .bind(now, now, newVersion, recordId)
+      .bind(now, now, now, newVersion, recordId)
       .run();
 
     await this.logSync(entity, recordId, 'delete', newVersion, deviceId, null);
@@ -2035,7 +2421,9 @@ export class Database {
         version INTEGER NOT NULL DEFAULT 1,
         origin TEXT NOT NULL DEFAULT 'local',
         vector_clock TEXT NOT NULL DEFAULT '{}',
-        idempotency_key TEXT
+        idempotency_key TEXT,
+        sync_timestamp INTEGER,
+        sync_origin TEXT
       )`
     ).run();
 

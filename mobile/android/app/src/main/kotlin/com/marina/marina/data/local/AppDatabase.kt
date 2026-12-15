@@ -164,6 +164,10 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "marina_hotel.db"
         /** 80: sync_origin على 20 جدولاً + حقول D1 الحي الناقصة (تدقيق 2026-12-10). */
-        const val SCHEMA_VERSION = 80
+        /** 81: فهرس فريد local_uuid (22 جدولاً + custom_list_items) مع إصلاح
+         *  الفارغ/المكرر، رفقاء *_uuid لروابط بند 14 مع backfill، وتوافق
+         *  NOT NULL مع D1 في price_adjustments/booking_price_adjustments
+         *  (توجيه المالك 2026-12-13: ربط الجداول uuid، لا اعتماد على id). */
+        const val SCHEMA_VERSION = 81
     }
 }

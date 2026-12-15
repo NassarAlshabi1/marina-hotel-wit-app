@@ -13,6 +13,12 @@
 --    * NO FOREIGN KEY constraints: the migration client intentionally
 --      sends reference columns as-is and D1 enforces FKs by default;
 --      referential integrity is owned by the app layer.
+--  ✅ (2026-12-13, migration 0019): custom_list_items entity,
+--      inventory current_quantity/transaction_type mirrors,
+--      UUID natural-key uniques (booking_nights/salary_cycles),
+--      *_uuid link companions, sync_timestamp/sync_origin parity.
+--      Owner principle: numeric id is a local internal PK only —
+--      sync identity/relations/uniques are local_uuid / *_uuid.
 --  Apply with: npm run db:init
 -- ═══════════════════════════════════════════════════════════════
 
@@ -84,7 +90,9 @@ CREATE TABLE IF NOT EXISTS devices (
   version INTEGER NOT NULL DEFAULT 1,
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_devices_status ON devices(status);
 CREATE INDEX IF NOT EXISTS idx_devices_updated ON devices(updated_at);
@@ -244,11 +252,16 @@ CREATE TABLE IF NOT EXISTS salary_cycles (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT,
-  UNIQUE (employee_id, cycle_key)
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_salary_cycles_updated ON salary_cycles(updated_at);
 CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid ON salary_cycles(employee_uuid);
+-- ✅ 0019: natural key is the employee UUID, never the device-local
+-- numeric employee_id. Partial: legacy rows without employee_uuid
+-- stay unconstrained until a client re-push carries the UUID.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid_cycle
+  ON salary_cycles(employee_uuid, cycle_key)
+  WHERE deleted_at IS NULL AND employee_uuid IS NOT NULL AND employee_uuid != '';
 
 -- ─── Cash Transactions ────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS cash_transactions (
@@ -261,6 +274,11 @@ CREATE TABLE IF NOT EXISTS cash_transactions (
   description TEXT,
   transaction_time TEXT NOT NULL,
   created_by INTEGER,
+  -- ✅ 0019: UUID link companions (numeric columns above are legacy
+  -- device-local shadows, never cross-device keys)
+  reference_uuid TEXT,
+  register_uuid TEXT,
+  created_by_uuid TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -283,6 +301,7 @@ CREATE TABLE IF NOT EXISTS cash_transactions (
 CREATE INDEX IF NOT EXISTS idx_cash_trans_updated ON cash_transactions(updated_at);
 CREATE INDEX IF NOT EXISTS idx_cash_trans_type_time ON cash_transactions(transaction_type, transaction_time);
 CREATE INDEX IF NOT EXISTS idx_cash_trans_ref ON cash_transactions(reference_type, reference_id);
+CREATE INDEX IF NOT EXISTS idx_cash_trans_reference_uuid ON cash_transactions(reference_uuid);
 
 -- ─── Bookings ─────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS bookings (
@@ -452,11 +471,15 @@ CREATE TABLE IF NOT EXISTS booking_nights (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT,
-  UNIQUE (booking_local_id, hotel_day_key)
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_booking_nights_updated ON booking_nights(updated_at);
 CREATE INDEX IF NOT EXISTS idx_booking_nights_booking ON booking_nights(booking_local_id);
+-- ✅ 0019: natural key is the booking UUID, never booking_local_id.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_nights_booking_uuid_day
+  ON booking_nights(booking_uuid_cache, hotel_day_key)
+  WHERE deleted_at IS NULL AND booking_uuid_cache IS NOT NULL AND booking_uuid_cache != '';
+CREATE INDEX IF NOT EXISTS idx_booking_nights_booking_uuid ON booking_nights(booking_uuid_cache);
 
 -- ─── Booking Price Adjustments ────────────────────────────────
 CREATE TABLE IF NOT EXISTS booking_price_adjustments (
@@ -539,6 +562,10 @@ CREATE TABLE IF NOT EXISTS payments (
   -- ✅ Audit (2026-12-10): موجودة في D1 الحي — هوية منفّذ الحذف الناعم
   deleted_by_device TEXT,
   deleted_by_name TEXT,
+  -- ✅ 0019: UUID link companions for cash_transaction_local_id /
+  -- received_by_user_id (numeric shadows only)
+  cash_transaction_uuid TEXT,
+  received_by_user_uuid TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -565,6 +592,8 @@ CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(payment_date);
 CREATE INDEX IF NOT EXISTS idx_payments_revenue ON payments(revenue_type, hotel_day_key);
 CREATE INDEX IF NOT EXISTS idx_payments_void ON payments(is_voided);
 CREATE INDEX IF NOT EXISTS idx_payments_deleted ON payments(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_payments_cash_tx_uuid ON payments(cash_transaction_uuid);
+CREATE INDEX IF NOT EXISTS idx_payments_received_by_uuid ON payments(received_by_user_uuid);
 
 -- ─── Expenses ─────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS expenses (
@@ -583,6 +612,8 @@ CREATE TABLE IF NOT EXISTS expenses (
   employee_uuid TEXT,
   withdrawal_uuid TEXT,
   employee_link_cleared INTEGER NOT NULL DEFAULT 0,
+  -- ✅ 0019: UUID companion for cash_transaction_id
+  cash_transaction_uuid TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
   server_id INTEGER,
   created_at INTEGER NOT NULL,
@@ -608,6 +639,7 @@ CREATE INDEX IF NOT EXISTS idx_expenses_category ON expenses(category_uuid);
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(date);
 CREATE INDEX IF NOT EXISTS idx_expenses_deleted ON expenses(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_expenses_withdrawal_uuid ON expenses(withdrawal_uuid);
+CREATE INDEX IF NOT EXISTS idx_expenses_cash_tx_uuid ON expenses(cash_transaction_uuid);
 
 -- ─── Debts ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS debts (
@@ -719,6 +751,8 @@ CREATE TABLE IF NOT EXISTS salary_withdrawals (
   description TEXT,
   -- ✅ Audit (2026-12-10): موجودة في D1 الحي
   recorder_name TEXT,
+  -- ✅ 0019 (gap #20): client employee_name was silently dropped
+  employee_name TEXT,
   expense_id INTEGER,
   expense_uuid TEXT,
   local_uuid TEXT NOT NULL UNIQUE,
@@ -850,7 +884,9 @@ CREATE TABLE IF NOT EXISTS hotel_day_ledger (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_hotel_day_ledger_updated ON hotel_day_ledger(updated_at);
 
@@ -867,7 +903,8 @@ CREATE TABLE IF NOT EXISTS price_adjustments (
   reason TEXT,
   effective_date TEXT NOT NULL,
   applied_by TEXT NOT NULL,
-  hotel_day_key TEXT NOT NULL,
+  -- ✅ 0019 (gap #23): non-nullable with '' default (client contract)
+  hotel_day_key TEXT NOT NULL DEFAULT '',
   is_reversed INTEGER NOT NULL DEFAULT 0,
   reversed_at TEXT,
   reversed_by TEXT,
@@ -1007,6 +1044,9 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   unit TEXT NOT NULL DEFAULT 'قطعة',
   category TEXT,
   quantity INTEGER NOT NULL DEFAULT 0,
+  -- ✅ 0019: Android/Drift canonical name; Worker mirrors
+  -- current_quantity <-> quantity on every write (Flutter compat)
+  current_quantity REAL NOT NULL DEFAULT 0,
   minimum_quantity INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   -- SyncFields (Drift mixin mirror)
@@ -1024,7 +1064,9 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_inventory_items_updated ON inventory_items(updated_at);
 CREATE INDEX IF NOT EXISTS idx_inventory_items_deleted ON inventory_items(deleted_at);
@@ -1038,6 +1080,11 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
   item_local_uuid TEXT,
   item_id INTEGER NOT NULL,
   movement_type TEXT NOT NULL,
+  -- ✅ 0019: Android canonical name, mirrored with movement_type;
+  -- transaction_time (ms) and user_uuid companion for user_id
+  transaction_type TEXT,
+  transaction_time INTEGER,
+  user_uuid TEXT,
   quantity INTEGER NOT NULL,
   balance_after INTEGER NOT NULL,
   note TEXT,
@@ -1058,7 +1105,9 @@ CREATE TABLE IF NOT EXISTS inventory_transactions (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_updated ON inventory_transactions(updated_at);
 CREATE INDEX IF NOT EXISTS idx_inventory_transactions_deleted ON inventory_transactions(deleted_at);
@@ -1192,11 +1241,51 @@ CREATE TABLE IF NOT EXISTS app_users (
   origin TEXT NOT NULL DEFAULT 'local',
   vector_clock TEXT NOT NULL DEFAULT '{}',
   device_id TEXT NOT NULL DEFAULT '',
-  idempotency_key TEXT
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_app_users_updated ON app_users(updated_at);
 CREATE INDEX IF NOT EXISTS idx_app_users_deleted ON app_users(deleted_at);
 CREATE INDEX IF NOT EXISTS idx_app_users_username ON app_users(username);
+-- ─── custom_list_items (✅ 0019 — dynamic catalogs) ───────────
+-- Client columns (CustomListItemEntity) + base sync fields.
+-- No numeric FK: catalogs are keyed by list_key text and rows are
+-- referenced elsewhere (e.g. expenses.category_uuid) by local_uuid.
+CREATE TABLE IF NOT EXISTS custom_list_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  list_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  is_system INTEGER NOT NULL DEFAULT 0,
+  local_uuid TEXT NOT NULL UNIQUE,
+  server_id INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  last_modified INTEGER NOT NULL DEFAULT 0,
+  created_at_iso TEXT,
+  updated_at_iso TEXT,
+  deleted_at_iso TEXT,
+  created_at_epoch INTEGER NOT NULL DEFAULT 0,
+  last_modified_epoch INTEGER NOT NULL DEFAULT 0,
+  version INTEGER NOT NULL DEFAULT 1,
+  origin TEXT NOT NULL DEFAULT 'local',
+  vector_clock TEXT NOT NULL DEFAULT '{}',
+  device_id TEXT NOT NULL DEFAULT '',
+  idempotency_key TEXT,
+  sync_timestamp INTEGER,
+  sync_origin TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_custom_list_items_updated ON custom_list_items(updated_at);
+CREATE INDEX IF NOT EXISTS idx_custom_list_items_key_order ON custom_list_items(list_key, sort_order);
+CREATE INDEX IF NOT EXISTS idx_custom_list_items_deleted ON custom_list_items(deleted_at);
+-- Natural key (mirrors the client unique index, live rows only so a
+-- deleted catalog entry can be recreated under a new local_uuid).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_custom_list_items_list_key_name
+  ON custom_list_items(list_key, name) WHERE deleted_at IS NULL;
+
 -- ═══════════════════════════════════════════════════════════════
 --  0009 — finance_snapshots: اعتماد نسخة أسبوعية من نموذج التدفقات
 --

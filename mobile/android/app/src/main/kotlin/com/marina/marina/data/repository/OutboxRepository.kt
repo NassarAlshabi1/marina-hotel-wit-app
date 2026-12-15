@@ -2,6 +2,7 @@ package com.marina.marina.data.repository
 
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.JsonNull
 import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.dao.OutboxDao
 import com.marina.marina.data.local.dao.SyncConflictsDao
@@ -30,9 +31,10 @@ import kotlinx.coroutines.flow.first
  *  • بناء العملية عبر [PushWireContract] (تكافؤ buildPushOperation في
  *    Flutter sync/payload_normalizer.dart — snake_case + bool→int +
  *    حقن local_uuid + vectorClock من الحمولة + insert→create).
- *  • تصنيف الرفض (fix M4): validation_error/conflict = فشل دائم →
- *    dead-letter (markFailedPrimary) بلا إعادة دفع أبدية؛ فشل الشبكة
- *    (P0-G) يعيد الصف pending للمحاولة القادمة.
+ *  • تصنيف الرفض: validation_error/conflict = فشل دائم → dead-letter
+ *    بلا إعادة دفع أبدية؛ duplicate = تكرار حميد (نفس الهوية الطبيعية
+ *    خادمياً) يُسلَّم ويُسجَّل تعارضاً مرئياً لا يُعاد (فجوة #9)؛ فشل
+ *    الشبكة (P0-G) يعيد الصف pending للمحاولة القادمة.
  */
 @Singleton
 class OutboxRepository @Inject constructor(
@@ -57,6 +59,58 @@ class OutboxRepository @Inject constructor(
          * القرار MANUAL نهائياً (حارس حلقة الرفض/التسوية، P0.5).
          */
         internal const val MAX_RECONCILIATION_BUMPS = 3
+
+        /**
+         * مهلة استرداد صف `processing` داخل العملية الحية (فجوة #27) —
+         * أطول بكثير من مهلات HTTP فلا يُسترد صف ما زال إرساله جارياً،
+         * ومطابقة لعتبة «عالق» في شاشة صحة المزامنة (5 دقائق).
+         */
+        internal const val PROCESSING_TIMEOUT_MS = 5 * 60_000L
+
+        /**
+         * ✅ (فجوة #10) حقول الكائن/النموذج ذات القيمة null صراحةً —
+         * Gson بلا serializeNulls يحذفها من الحمولة فلا يعرف الخادم أن
+         * الحقل مُسح. تُعاد مفاتيح حاضرة بقيمة [JsonNull] فيُخزَّن
+         * المسح في حمولة outbox ويُرسل null صريحاً عند التحديث فقط
+         * (قرار القابلية للمسح في PushWireContract — الإدراج لا يتأثر).
+         * التسمية كما يسمّيها Gson (@SerializedName وإلا اسم الحقل)،
+         * وحقل الصنف الفرعي يظلّل حقل الأساس بالاسم نفسه.
+         */
+        internal fun explicitNullFields(
+            payloadObject: Any,
+            existingKeys: Set<String>
+        ): Map<String, Any> {
+            val out = LinkedHashMap<String, Any>()
+            val seenFieldNames = HashSet<String>()
+            var clazz: Class<*>? = payloadObject.javaClass
+            while (clazz != null && clazz != Any::class.java) {
+                for (field in clazz.declaredFields) {
+                    if (java.lang.reflect.Modifier.isStatic(field.modifiers) ||
+                        java.lang.reflect.Modifier.isTransient(field.modifiers) ||
+                        field.isSynthetic || '$' in field.name
+                    ) continue
+                    if (!seenFieldNames.add(field.name)) continue
+                    val wireName = field.getAnnotation(
+                        com.google.gson.annotations.SerializedName::class.java
+                    )?.value ?: field.name
+                    if (wireName in existingKeys || wireName in out) continue
+                    val value = runCatching {
+                        field.isAccessible = true
+                        field.get(payloadObject)
+                    }.getOrNull()
+                    if (value == null) out[wireName] = JsonNull.INSTANCE
+                }
+                clazz = clazz.superclass
+            }
+            return out
+        }
+
+        /** رفض دائم (dead-letter): conflict/validation_error حصراً (#9). */
+        internal fun isPermanentStatus(status: String?): Boolean =
+            status == "validation_error" || status == "conflict"
+
+        /** تكرار حميد: نفس الهوية الطبيعية موجودة خادمياً (#9). */
+        internal fun isDuplicateStatus(status: String?): Boolean = status == "duplicate"
     }
 
     private val gson = Gson()
@@ -68,21 +122,164 @@ class OutboxRepository @Inject constructor(
     fun pullProtectionCount(): Flow<Int> = outboxDao.pullProtectionCount()
 
     suspend fun enqueue(entity: String, op: String, localUuid: String, payload: Map<String, Any>): Long {
+        // تطبيع blacklist باتجاهين: اسم السلك القانوني في صف outbox نفسه
+        // كي تطابق بوابات/تعارضات hasPendingLocalEdit الاسم المستوعب.
+        val canonicalEntity = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
         // ✅ (2026-10-06) أسماء السلك: بعض الأعمدة الخادمية تختلف تسميتها عن
         // المحلية (مثال: `inventory_items.quantity` ↔ `current_quantity`)،
         // والخادم يفلتر الأعمدة غير المعروفة — فكان الرفع يفقد قيمة الكمية
         // ونوع حركة المخزون صامتاً. النقطة هنا واحدة لكل المستودعات.
-        val wirePayload = com.marina.marina.data.sync.SyncWireFields.toWire(entity, payload)
+        val wirePayload = com.marina.marina.data.sync.SyncWireFields.toWire(canonicalEntity, payload)
+            .toMutableMap()
+        // هوية المزامنة UUID حصراً: id الرقمي وserver_id لا يسافران.
+        wirePayload.remove("id")
+        wirePayload.remove("server_id")
+        wirePayload.remove("serverId")
+        if (localUuid.isNotBlank()) wirePayload["local_uuid"] = localUuid
+        // ✅ (فجوة #14) رفقاء UUID للروابط الرقمية تُملأ في الحمولة هنا —
+        // نقطة واحدة لكل المستودعات — من الصف المحلي المرتبط (تحميل
+        // داخلي بالرقم المحلي؛ الرابط العابر للأجهزة هو الرفيق وحده).
+        enrichUuidCompanions(canonicalEntity, localUuid, wirePayload)
+        // ✅ (فجوة #19) bump الـvectorClock عند الإدراج وحفظه في الكيان
+        // المحلي فوراً — كان يُبنى عند الدفع فقط ولا يُحفظ، فتعديلات
+        // محلية متتالية قبل الدفع تحمل القاعدة نفسها +1 فيضعف كشف
+        // التزامن وحسم تعادل last_modified. فشل الحفظ لا يمنع الإدراج:
+        // الحمولة تحمل الساعة المرفوعة على أي حال.
+        val deviceId = preferences.getDeviceId().orEmpty()
+        if (deviceId.isNotBlank() && localUuid.isNotBlank()) {
+            val rawClock = (wirePayload["vector_clock"] as? String)
+                ?: (wirePayload["vectorClock"] as? String)
+            val bumped = com.marina.marina.data.sync.VectorClock.bump(rawClock, deviceId)
+            wirePayload["vector_clock"] = bumped
+            wirePayload.remove("vectorClock")
+            runCatching { syncIngestorRegistry.persistVectorClock(canonicalEntity, localUuid, bumped) }
+                .onFailure { Log.w("OutboxRepository", "تعذر حفظ vectorClock محلياً لـ$canonicalEntity/$localUuid", it) }
+        }
+        // ✅ (فجوة #17) تجميع ذرّي: تعديلات متتالية على الكيان نفسه قبل
+        // أي إرسال (attempts=0) تندمج في أحدث صف معلّق بدل تضخيم
+        // الطابور — الحمولات تُدمج (الأحدث يغلب، وnull الصريح قصد
+        // مسح) كي لا تمحو حمولة جزئية لقطة إنشاء كاملة، والمطالبة
+        // الذرّية عند الدفع تمنع أي تجميع بعد بدء الإرسال.
+        if (localUuid.isNotBlank()) {
+            val existing = runCatching {
+                outboxDao.newestPending(canonicalEntity, localUuid)
+            }.getOrNull()
+            if (existing != null) {
+                val merged = PushWireContract.decodePayload(existing.payload)
+                    .toMutableMap()
+                merged.putAll(wirePayload)
+                val coalescedId = outboxDao.coalescePending(
+                    canonicalEntity, localUuid, op,
+                    gson.toJson(merged), System.currentTimeMillis()
+                )
+                if (coalescedId != null) return coalescedId
+            }
+        }
         val outbox = OutboxEntity(
-            entity = entity,
+            entity = canonicalEntity,
             op = op,
             localUuid = localUuid,
             payload = gson.toJson(wirePayload),
             clientTs = System.currentTimeMillis(),
             // Each mutation has its own key; retries reuse this persisted row/key.
-            idempotencyKey = "${entity}_${op}_${localUuid}_${UUID.randomUUID()}"
+            idempotencyKey = "${canonicalEntity}_${op}_${localUuid}_${UUID.randomUUID()}"
         )
         return outboxDao.insert(outbox)
+    }
+
+    /**
+     * ✅ (فجوة #14) ملء رفقاء UUID الغائبة للروابط الرقمية المعروفة من
+     * الصف المحلي المرتبط. الرفيق الحاضر لا يُمس؛ والرقم بلا صف محلي
+     * (رابط قديم ميت) يبقى بلا رفيق — لا اختراع هوية. register_id لا
+     * جدول سجلات متزامناً له فرفيقه register_uuid مسؤولية الكاتب.
+     * الرفيق الحاضر/المملوء يُحفظ في عمود الصف المحلي أيضاً (تكامل
+     * #14) فلا يبقى NULL على جهاز المنشئ رغم وصوله D1.
+     */
+    private fun enrichUuidCompanions(
+        entity: String,
+        localUuid: String,
+        payload: MutableMap<String, Any>
+    ) {
+        fun persist(uuidKey: String, value: String) {
+            runCatching {
+                syncIngestorRegistry.persistUuidCompanion(entity, localUuid, uuidKey, value)
+            }.onFailure {
+                Log.w("OutboxRepository", "تعذر حفظ رفيق UUID محلياً لـ$entity/$localUuid/$uuidKey", it)
+            }
+        }
+        fun fill(idKeys: List<String>, uuidKey: String, parentEntity: String?) {
+            val present = payload[uuidKey] as? String
+            if (!present.isNullOrBlank()) {
+                persist(uuidKey, present)
+                return
+            }
+            if (parentEntity == null) return
+            val localId = idKeys.firstNotNullOfOrNull { key ->
+                when (val value = payload[key]) {
+                    is Number -> value.toLong()
+                    is String -> value.toLongOrNull()
+                    else -> null
+                }
+            } ?: return
+            syncIngestorRegistry.localUuidByLocalId(parentEntity, localId)
+                ?.let {
+                    payload[uuidKey] = it
+                    persist(uuidKey, it)
+                }
+        }
+        when (entity) {
+            "expenses" -> fill(
+                listOf("cash_transaction_id", "cashTransactionId"),
+                "cash_transaction_uuid", "cash_transactions"
+            )
+            "payments" -> {
+                fill(
+                    listOf("cash_transaction_local_id", "cashTransactionLocalId"),
+                    "cash_transaction_uuid", "cash_transactions"
+                )
+                fill(
+                    listOf("received_by_user_id", "receivedByUserId"),
+                    "received_by_user_uuid", "app_users"
+                )
+            }
+            "cash_transactions" -> {
+                val referenceEntity = when (
+                    (payload["reference_type"] as? String)?.trim()?.lowercase()
+                ) {
+                    "payment", "payments" -> "payments"
+                    "expense", "expenses" -> "expenses"
+                    "booking", "bookings" -> "bookings"
+                    "debt", "debts" -> "debts"
+                    "salary_withdrawal", "salary_withdrawals" -> "salary_withdrawals"
+                    "cash_transaction", "cash_transactions" -> "cash_transactions"
+                    "room", "rooms" -> "rooms"
+                    "employee", "employees" -> "employees"
+                    "booking_night", "booking_nights" -> "booking_nights"
+                    "inventory_item", "inventory_items" -> "inventory_items"
+                    "blacklist", "blacklist_entries" -> "blacklist"
+                    else -> null
+                }
+                fill(listOf("reference_id", "referenceId"), "reference_uuid", referenceEntity)
+                fill(listOf("created_by", "createdBy"), "created_by_uuid", "app_users")
+                // register_uuid بلا جدول هدف: قيمة الكاتب تُحفظ محلياً كما هي.
+                (payload["register_uuid"] as? String)?.takeIf { it.isNotBlank() }
+                    ?.let { persist("register_uuid", it) }
+            }
+            "inventory_transactions" -> fill(
+                listOf("user_id", "userId"), "user_uuid", "app_users"
+            )
+            "salary_withdrawals" -> fill(
+                listOf("expense_id", "expenseId"), "expense_uuid", "expenses"
+            )
+            "payment_voids" -> fill(
+                listOf("original_payment_id", "originalPaymentId"),
+                "original_payment_uuid", "payments"
+            )
+            "audit_logs" -> fill(
+                listOf("entity_id", "entityId"), "entity_uuid",
+                (payload["entity_type"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        }
     }
 
     /**
@@ -97,7 +294,11 @@ class OutboxRepository @Inject constructor(
      */
     suspend fun enqueueObject(entity: String, op: String, localUuid: String, payloadObject: Any): Long {
         val payload = com.marina.marina.data.sync.SyncEntityGson.toMap(payloadObject)
-        return enqueue(entity, op, localUuid, payload)
+        // ✅ (فجوة #10) إعادة حقول null المحذوفة من تسلسل Gson مفاتيحَ
+        // حاضرة صريحة — لقطة الكيان الكاملة هي مصدر قصد المسح،
+        // وPushWireContract يبقيها عند التحديث فقط فلا ينكسر الإدراج.
+        val withExplicitNulls = payload + explicitNullFields(payloadObject, payload.keys)
+        return enqueue(entity, op, localUuid, withExplicitNulls)
     }
 
     /**
@@ -110,6 +311,11 @@ class OutboxRepository @Inject constructor(
      * @return the number of rows successfully delivered in this pass.
      */
     suspend fun processPending(): Int {
+        // ✅ (فجوة #27) استرداد بمهلة قبل أي شيء: صفوف processing عالقة
+        // من دورة انهارت داخل العملية الحية تعود pending هنا، لا عند
+        // إعادة تشغيل التطبيق فقط.
+        runCatching { recoverTimedOutProcessing() }
+            .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
         val allPending = outboxDao.getPendingPrimary().first()
 
         // ✅ (2026-09-25) fix BUG-B: الصفوف المتجاوزة لسقف المحاولات كانت تُفلتر
@@ -139,12 +345,22 @@ class OutboxRepository @Inject constructor(
         val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
         var delivered = 0
 
-        pending.chunked(CloudflareConfig.PUSH_BATCH_SIZE).forEach { batch ->
-            // 1) حجز الصفوف (processing) قبل الإرسال — استرداد الانهيار
-            //    يعيدها pending عند الإقلاع القادم (عقد P0-H في Flutter).
-            batch.forEach { row ->
-                outboxDao.markProcessing(row.id, "processing", System.currentTimeMillis(), WORKER_NAME)
+        pending.chunked(CloudflareConfig.PUSH_BATCH_SIZE).forEach { chunk ->
+            // 1) مطالبة ذرّية بالصفوف ثم إعادة قراءتها (#17): التجميع قد
+            //    يكون حدّث الحمولة بعد قراءة القائمة، والمطالبة تمنع أي
+            //    تجميع لاحق — فالحمولة المرسلة هي الأحدث حتماً. صف فشلت
+            //    مطالبته (حُجز/سُلّم من دورة أخرى) يُتخطى بلا إرسال مكرر.
+            val batch = chunk.mapNotNull { row ->
+                if (outboxDao.claimProcessing(
+                        row.id, System.currentTimeMillis(), WORKER_NAME
+                    ) == 1
+                ) {
+                    outboxDao.getById(row.id)
+                } else {
+                    null
+                }
             }
+            if (batch.isEmpty()) return@forEach
 
             val operations = batch.map { row -> PushWireContract.buildOperation(row, deviceId) }
             // Status bookkeeping is not a retry. The callback runs at the
@@ -163,7 +379,9 @@ class OutboxRepository @Inject constructor(
                             ?: body.results.orEmpty().getOrNull(index)
                         when {
                             opResult == null -> {
-                                // الخادم لم يُرجع نتيجة للعملية — عوّدها pending.
+                                // الخادم لم يُرجع نتيجة للعملية — عوّدها
+                                // pending (المحاولة حُسبت عند حد HTTP).
+                                outboxDao.markAttemptError(row.id, "missing push result")
                                 outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
                             }
                             opResult.success == true -> {
@@ -186,6 +404,44 @@ class OutboxRepository @Inject constructor(
                                         )
                                     }
                                 }
+                                // ✅ عقد #20/#9: نجاح مع حقول مسقَطة أو
+                                // تخطي duplicate لنفس local_uuid ليس
+                                // صامتاً — يُسجَّل تعارضاً مرئياً قبل
+                                // التسليم. إعادة التشغيل بنفس المفتاح
+                                // (skipped) لا تكرر التسجيل.
+                                if (opResult.skipped != true) {
+                                    opResult.droppedFields?.takeIf { it.isNotEmpty() }?.let { dropped ->
+                                        recordConflict(
+                                            row, "dropped_fields",
+                                            "dropped_fields: ${dropped.joinToString(", ")}",
+                                            resolution = "dropped_fields:${dropped.joinToString(",")}"
+                                        )
+                                    }
+                                    if (opResult.status == "duplicate") {
+                                        recordConflict(
+                                            row, "duplicate",
+                                            "duplicate: local_uuid already exists on server; payload skipped",
+                                            resolution = "duplicate:local_uuid"
+                                        )
+                                    }
+                                }
+                                outboxDao.markDeliveredPrimary(row.id)
+                                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                                delivered++
+                            }
+                            isDuplicateRejection(opResult) -> {
+                                // ✅ (فجوة #9) duplicate: نفس الهوية
+                                // الطبيعية موجودة خادمياً — تكرار حميد لا
+                                // يُعاد حتى dead-letter. يُسلَّم الصف
+                                // (يُرفع تجميد السحب) ويُسجَّل تعارضاً
+                                // مرئياً بالقيد المسمى في العقد.
+                                val errorText = "duplicate" +
+                                    (opResult.constraint?.let { " ($it)" } ?: "") +
+                                    ": ${opResult.error ?: "rejected"}"
+                                recordConflict(
+                                    row, "duplicate", errorText,
+                                    resolution = "duplicate:${opResult.constraint ?: "natural_key"}"
+                                )
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                                 delivered++
@@ -195,7 +451,9 @@ class OutboxRepository @Inject constructor(
                                 // key. Never fetch a generic pull page here: the row may
                                 // be outside that page, and retrying it can create an
                                 // unbounded rejection/reconciliation loop on small devices.
-                                val errorText = "${opResult.status}: ${opResult.error ?: "rejected"}"
+                                val errorText = "${opResult.status}" +
+                                    (opResult.constraint?.let { " ($it)" } ?: "") +
+                                    ": ${opResult.error ?: "rejected"}"
                                 // ✅ P0.5 (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD):
                                 // تسوية الرفض الدائم (LOCAL_ADOPT/SERVER_ADOPT/MANUAL)
                                 // بحارس حدّي يمنع الحلقة: بعد 3 محاولات bump يصبح
@@ -210,7 +468,7 @@ class OutboxRepository @Inject constructor(
                             }
                             else -> {
                                 // خطأ مؤقت (internal_error) — عوّدها pending.
-                                outboxDao.markFailedPrimary(
+                                outboxDao.markAttemptError(
                                     row.id,
                                     opResult.error ?: "temporary failure"
                                 )
@@ -223,7 +481,7 @@ class OutboxRepository @Inject constructor(
                     // ✅ P0-G: خطأ شبكة (DNS/timeout/socket) — ليس رفضاً.
                     // نُعيد الصفوف لحالة pending لإعادة المحاولة لاحقاً.
                     batch.forEach { row ->
-                        outboxDao.markFailedPrimary(row.id, error.message ?: "network error")
+                        outboxDao.markAttemptError(row.id, error.message ?: "network error")
                         outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
                     }
                 }
@@ -261,6 +519,15 @@ class OutboxRepository @Inject constructor(
     suspend fun recoverStaleProcessing(): Int = outboxDao.recoverStaleProcessing()
 
     /**
+     * ✅ (فجوة #27) استرداد `processing` العالق بمهلة 5 دقائق داخل
+     * العملية الحية — يُستدعى في بداية كل دورة دفع وقبل بوابة السحب.
+     * @return عدد الصفوف المستردة إلى pending.
+     */
+    suspend fun recoverTimedOutProcessing(
+        nowMillis: Long = System.currentTimeMillis()
+    ): Int = outboxDao.recoverStaleProcessingBefore(nowMillis - PROCESSING_TIMEOUT_MS)
+
+    /**
      * Dead-letter rows for manual review/retry.
      * These are local-origin rows that exhausted retries or got permanent rejections.
      */
@@ -269,11 +536,22 @@ class OutboxRepository @Inject constructor(
     /** Retry a dead-letter row by resetting it to pending for re-push. */
     suspend fun retryDeadLetter(id: Long): Int = outboxDao.retryDeadLetter(id)
 
-    /** الرفض الدائم (dead-letter) — fix M4: يُعاد للمحاولة بلا فائدة. */
-    private fun isPermanentRejection(result: WorkerPushResult): Boolean {
-        return result.success != true &&
-            (result.status == "validation_error" || result.status == "conflict")
-    }
+    /**
+     * تجاهل صف dead-letter نهائياً (قرار مستخدم صريح من شاشة الصحة):
+     * الحذف محروس بحالة الدفن في الـDAO فلا يمس صفاً معلّقاً/قيد دفع لو
+     * تغيّرت حالته بين العرض والتأكيد.
+     *
+     * @return عدد الصفوف المحذوفة (0 أو 1).
+     */
+    suspend fun discardDeadLetter(id: Long): Int = outboxDao.discardDeadLetter(id)
+
+    /** الرفض الدائم (dead-letter): conflict/validation_error (#9). */
+    private fun isPermanentRejection(result: WorkerPushResult): Boolean =
+        result.success != true && isPermanentStatus(result.status)
+
+    /** تكرار حميد فاشل الشكل: يُسلَّم ويُسجَّل، لا يُعاد أبداً (#9). */
+    private fun isDuplicateRejection(result: WorkerPushResult): Boolean =
+        result.success != true && isDuplicateStatus(result.status)
 
     /**
      * ✅ P0.5 — تسوية الرفض الدائم (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD:
@@ -352,14 +630,19 @@ class OutboxRepository @Inject constructor(
      * صف في `sync_conflicts` (حمولة محلية + خطأ الخادم) فيظهر في شاشة
      * تعارضات/تشخيص المزامنة.
      */
-    private suspend fun recordConflict(row: OutboxEntity, status: String, errorText: String) {
+    private suspend fun recordConflict(
+        row: OutboxEntity,
+        status: String,
+        errorText: String,
+        resolution: String = "dead_letter:$status"
+    ) {
         runCatching {
             syncConflictsDao.insert(
                 SyncConflictEntity(
                     logId = row.id,
                     targetTable = row.entity,
                     uuid = row.localUuid,
-                    resolution = "dead_letter:$status",
+                    resolution = resolution,
                     localPayload = row.payload,
                     remotePayload = errorText.take(2_000),
                     createdAt = com.marina.marina.domain.util.HotelTimeEngine

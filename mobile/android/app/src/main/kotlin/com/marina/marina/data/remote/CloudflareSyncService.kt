@@ -288,6 +288,29 @@ class CloudflareSyncService @Inject constructor(
         }
     }
 
+    /**
+     * ✅ (فجوة #7) جلب التعارضات الخادمية المسجلة لعرضها في شاشة صحة
+     * المزامنة — كان السجل خلف endpoint للمدير ولا شاشة عميل تقرؤه،
+     * فالتعديل الخاسر في تعارض متزامن يختفي بلا أثر مرئي.
+     */
+    suspend fun fetchServerConflicts(limit: Int = 50): Result<List<WorkerConflict>> =
+        withContext(Dispatchers.IO) {
+            try {
+                if (!ensureLoggedIn()) {
+                    return@withContext Result.failure(Exception("غير مسجل الدخول"))
+                }
+                val response = api.conflicts(limit).execute()
+                val body = response.body()
+                if (response.isSuccessful && body?.conflicts != null) {
+                    Result.success(body.conflicts)
+                } else {
+                    Result.failure(Exception("HTTP ${response.code()}"))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     // ─── Push ────────────────────────────────────────────────────
 
     /**

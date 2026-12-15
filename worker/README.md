@@ -153,3 +153,48 @@ curl -X POST https://<worker>/api/admin/sync/rotate-epoch \
 
 > ملاحظة ترحيل: 0008/0009 كانا مطبّقين يدوياً دون تسجيل في `d1_migrations`؛
 > سُجّلا مع 0010 في 2026-09-29 (كلها `IF NOT EXISTS` — آمنة لإعادة التشغيل).
+
+**إجراء الاستعادة الإلزامي (فجوة #18):** الاستعادة المتّسقة (Time Travel /
+نسخة كاملة) تُعيد `sync_meta` و`sync_clock` مع البيانات، فلا إشارة داخل
+القاعدة المستعادة تكشفها — التدوير التلقائي الكلي مستحيل بلا مرساة
+خارجية. لذلك: **دوّر epoch يدوياً فوراً بعد أي استعادة** بالأمر أعلاه قبل
+أن تسحب الأجهزة. ما يكشفه الـWorker تلقائياً هو الاستعادة غير المتّسقة
+فقط (epoch موجود و`sync_clock` مفقود/صفر مع وجود بيانات) فيدوّر مرة
+واحدة ويعيد زرع الساعة.
+
+## ربط الجداول بالـUUID — لا اعتماد على id (ترحيل 0019)
+
+مبدأ المالك: الـ`id` الرقمي مفتاح داخلي محلي فقط. هوية المزامنة وربط
+الجداول والقيود الفريدة وإزالة التكرار وحل التعارض بالـ`local_uuid`
+ورفقاء `*_uuid` حصراً؛ `server_id` والأعمدة الرقمية القديمة
+(`employee_id`، `booking_local_id`، `related_id`…) ظلال تشخيصية لا
+تدخل أي قرار عابر للأجهزة.
+
+- قيود طبيعية UUID: `booking_nights(booking_uuid_cache, hotel_day_key)`
+  و`salary_cycles(employee_uuid, cycle_key)` و
+  `custom_list_items(list_key, name)` — فهارس فريدة جزئية على الصفوف
+  الحية؛ صف قديم بلا UUID غير مقيد حتى يُدفع بالرفيق.
+- رفقاء جدد: `expenses/payments.cash_transaction_uuid`،
+  `payments.received_by_user_uuid`،
+  `cash_transactions.reference_uuid/register_uuid/created_by_uuid`،
+  `inventory_transactions.user_uuid` (إضافة لما كان: `employee_uuid`،
+  `expense_uuid`، `booking_uuid_cache`، `cycle_uuid`،
+  `item_local_uuid`، `entity_uuid`…).
+- فشل قيد فريد يعود بـ`status` صريح في رد الدفع:
+  `duplicate` (هوية طبيعية موجودة) أو `conflict` (قيمة تصادم صفاً
+  آخر) أو `validation_error` (NOT NULL/CHECK) مع اسم القيد.
+- **ترتيب نشر 0019 إلزامي:** الترحيل على D1 أولاً
+  (`npm run db:migrate:sync-gaps:remote`) ثم نشر الـWorker — جدول
+  `custom_list_items` يدخل نطاق السحب، وقبل الترحيل يبلّغ السحب خطأه
+  ولا يتقدم مؤشر العميل. قبل التشغيل افحص
+  `PRAGMA table_info(blacklist)` و`PRAGMA table_info(price_adjustments)`:
+  إن وُجدت أعمدة `sync_timestamp/sync_origin` (المتوقع على الحي)
+  احذف القسم الأخير (§9) من نسخة التنفيذ، وإلا قد يرتدّ الملف كله
+  إن لفّه المنفّذ بمعاملة — انظر رأس ملف الترحيل.
+- عقود سلك 0019: `status` ∈ {`duplicate`, `conflict`,
+  `validation_error`} مع `constraint`؛ مسح null صريح عند التحديث
+  يطبَّق على الأعمدة القابلة، وعند الإدراج يفشل NOT NULL مصنّفًا
+  (لا تحويل لصفر)؛ الحقول المسقَطة تُبلَّغ في `dropped_fields`
+  (نجاح مع تنبيه، لا إسقاط صامت)؛ `withdraw_date` بصيغة
+  `yyyy-MM-dd` (توقيت عدن) مع قبول الصيغ الإرثية؛ `applied_at`
+  بالثواني؛ الكيان `custom_list_items`.

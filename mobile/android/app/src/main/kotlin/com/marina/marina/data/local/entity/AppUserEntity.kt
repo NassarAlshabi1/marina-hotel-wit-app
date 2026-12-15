@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "app_users",
-    indices = [Index(value = ["updated_at"], name = "idx_app_users_updated"), Index(value = ["deleted_at"], name = "idx_app_users_deleted"), Index(value = ["username"], name = "idx_app_users_username")],
+    indices = [Index(value = ["updated_at"], name = "idx_app_users_updated"), Index(value = ["deleted_at"], name = "idx_app_users_deleted"), Index(value = ["username"], name = "idx_app_users_username"), Index(value = ["local_uuid"], unique = true)],
 )
 data class AppUserEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

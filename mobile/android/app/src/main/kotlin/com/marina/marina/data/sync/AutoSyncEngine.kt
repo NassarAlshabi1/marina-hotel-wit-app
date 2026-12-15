@@ -8,8 +8,10 @@ import android.os.SystemClock
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.realtime.CloudflareRealtimeClient
+import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncManager
+import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -31,6 +33,9 @@ import kotlinx.coroutines.launch
  * معلّق بلا مراقب. */
 private const val PENDING_PUSH_MONITOR_MS = 5L * 60L * 1_000L
 
+/** سقف انتظار دوران اليوم الفندقي — يلتقط تغيّر ساعة الجهاز دون إيقاظ متكرر. */
+private const val HOTEL_DAY_ROLLOVER_MAX_WAIT_MS = 15L * 60L * 1_000L
+
 /** Offline-first process engine. Upload watching is independent from hourly delta pulling.
  * App entry never awaits network. All automatic pulls share one health/hour gate;
  * SyncManager retains cursor, epoch, foreground lifetime and atomic operation admission.
@@ -43,7 +48,8 @@ class AutoSyncEngine @Inject constructor(
     private val preferences: SyncPreferences,
     private val serviceProvider: Lazy<CloudflareSyncService>,
     private val realtimeProvider: Lazy<CloudflareRealtimeClient>,
-    private val uuidBackfillProvider: Lazy<BookingChildUuidBackfillService>
+    private val uuidBackfillProvider: Lazy<BookingChildUuidBackfillService>,
+    private val derivedRefreshProvider: Lazy<BookingDerivedRefreshService>
 ) {
     private val syncManager: SyncManager get() = syncManagerProvider.get()
     /**
@@ -111,6 +117,7 @@ class AutoSyncEngine @Inject constructor(
             }
         }
         appScope.launch { periodicLoop(appScope) }
+        appScope.launch { hotelDayRolloverLoop(appScope) }
         appScope.launch { pendingPushMonitor(appScope) }
         registerNetworkCallback(appScope)
     }
@@ -135,6 +142,9 @@ class AutoSyncEngine @Inject constructor(
             schedulePush(0L)
         }
         if (preferences.getSyncOnStartup()) requestPullCheck(probeWhenFresh = true)
+        // عودة للواجهة قد تعني عبور 14:01 أثناء الغياب — دوران فوري
+        // (idempotent، فلا كلفة إن لم يتغير اليوم الفندقي).
+        scope?.launch { recover { derivedRefreshProvider.get().rolloverActiveBookings() } }
     }
 
     fun onBackground() {
@@ -243,6 +253,32 @@ class AutoSyncEngine @Inject constructor(
             // Do not initiate an Android foreground service from an invisible app.
             // An already accepted operation still survives Home through SyncOperationRunner.
             if (foreground) requestPullCheck(probeWhenFresh = false)
+        }
+    }
+
+    /**
+     * دوران اليوم الفندقي (توجيه المالك 2026-12-14): عند الإقلاع فوراً
+     * (catch-up لليالي فائتة أثناء إغلاق التطبيق) ثم عند عبور حدّ 14:01
+     * أثناء التشغيل، تُولَّد ليلة جديدة لكل حجز نشط ويُضاف مبلغها على
+     * مستحق النزيل — بنفس منطق الفرع المرجعي. عمل محلي بحت لا يحتاج
+     * شبكة ولا تفعيل مزامنة؛ الليالي المولّدة تدخل outbox وتُرفع بمسار
+     * الرفع القائم. الاستيقاظ مُسقَّف بـ15 دقيقة حتى يلتقط تغيّر ساعة
+     * الجهاز، والدوران idempotent فإعادة الفحص بلا أثر.
+     */
+    private suspend fun hotelDayRolloverLoop(appScope: CoroutineScope) {
+        while (appScope.isActive) {
+            val generated = recover {
+                derivedRefreshProvider.get().rolloverActiveBookings()
+            }
+            // إعادة بناء أخرى جارية (سحب/تعديل) — محاولة قريبة بدل انتظار الحدّ.
+            if (generated == -1) {
+                delay(60_000L)
+                continue
+            }
+            val now = System.currentTimeMillis()
+            val untilBoundary = (HotelTimeEngine.hotelDayEnd(now) - now + 1_000L)
+                .coerceIn(1_000L, HOTEL_DAY_ROLLOVER_MAX_WAIT_MS)
+            delay(untilBoundary)
         }
     }
 

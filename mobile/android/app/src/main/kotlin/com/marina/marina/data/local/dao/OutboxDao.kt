@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.marina.marina.data.local.entity.OutboxEntity
 import kotlinx.coroutines.flow.Flow
@@ -57,12 +58,9 @@ interface OutboxDao {
     @Query("UPDATE outbox SET delivered_to_secondary = 1, secondary_processing_status = 'completed' WHERE id = :id")
     suspend fun markDeliveredSecondary(id: Long): Int
 
-    @Query("UPDATE outbox SET primary_processing_status = 'failed', primary_attempts = primary_attempts + 1, primary_last_error = :error WHERE id = :id")
-    suspend fun markFailedPrimary(id: Long, error: String): Int
-
     /**
      * ✅ تدقيق المزامنة (2026-12-13): الدفن (استنفاد المحاولات أو رفض دائم)
-     * كان يمر عبر [markFailedPrimary] فقط، الذي لا يضبط delivered_to_primary
+     * كان يمر عبر وسم فشل لا يضبط delivered_to_primary
      * أبداً — فيبقى الصف خارج [getDeadLetterPrimary] (يشترط delivered_to_primary
      * = 1) رغم أنه دُفن فعلاً. الصف يظل ظاهراً محلياً وكأنه لا يزال قيد
      * المحاولة، ولا يظهر في شاشة التشخيص، ولا يمكن استرجاعه. هذا الاستعلام
@@ -77,8 +75,26 @@ interface OutboxDao {
     )
     suspend fun markDeadLetterPrimary(id: Long, error: String): Int
 
-    @Query("DELETE FROM outbox WHERE delivered_to_primary = 1 AND delivered_to_secondary = 1")
+    /**
+     * ⚠️ استثناء `failed` إلزامي: المدفون dead-letter يحمل
+     * delivered_to_primary=1 (ليخرج من الطابور ويظهر للمراجعة) و
+     * delivered_to_secondary افتراضياً 1 — بلا الاستثناء كان التنظيف
+     * يحذفه في نهاية دورة الدفع نفسها فيعود الدفن غير مرئي.
+     */
+    @Query(
+        "DELETE FROM outbox WHERE delivered_to_primary = 1 AND delivered_to_secondary = 1 " +
+            "AND primary_processing_status != 'failed'"
+    )
     suspend fun cleanupDelivered(): Int
+
+    /**
+     * خطأ محاولة مؤقت (شبكة/نتيجة مفقودة): يُسجَّل الخطأ فقط — لا
+     * attempts (حُسبت عند حد طلب HTTP عبر [recordPushAttempt]) ولا
+     * primary_processing_status='failed' (ذلك وسم الدفن فقط، وإلا ظهر
+     * الصف المعلّق «فاشلاً» وهو ما زال يُعاد تلقائياً).
+     */
+    @Query("UPDATE outbox SET primary_last_error = :error, last_error = :error WHERE id = :id")
+    suspend fun markAttemptError(id: Long, error: String): Int
 
     @Query("SELECT COUNT(*) FROM outbox WHERE processing_status = 'pending' AND delivered_to_primary = 0")
     fun pendingCount(): Flow<Int>
@@ -99,6 +115,25 @@ interface OutboxDao {
      */
     @Query("UPDATE outbox SET processing_status = 'pending' WHERE processing_status = 'processing'")
     suspend fun recoverStaleProcessing(): Int
+
+    /**
+     * ✅ (فجوة #27) استرداد بمهلة داخل العملية الحية: صف حُجز
+     * `processing` ثم انهارت دورة الدفع قبل إعادته (استثناء/إلغاء) كان
+     * يبقى محجوزاً حتى إعادة تشغيل التطبيق. يُسترد ما تجاوز حجزه
+     * [cutoffMillis] (الطابع قد يكون ثوانٍ في صفوف إرثية فيُطبَّع
+     * ×1000) أو بلا طابع حجز أصلاً (الحجز الشرعي يضبط الطابع ذرّياً
+     * مع الحالة فلا نافذة سباق). يُستدعى في بداية كل دورة دفع وقبل
+     * فحص بوابة السحب.
+     */
+    @Query(
+        "UPDATE outbox SET processing_status = 'pending', processing_started_at = NULL, " +
+            "processing_worker = NULL WHERE processing_status = 'processing' AND (" +
+            "processing_started_at IS NULL OR processing_started_at = 0 OR " +
+            "(CASE WHEN processing_started_at < 100000000000 " +
+            "THEN processing_started_at * 1000 ELSE processing_started_at END) < :cutoffMillis" +
+            ")"
+    )
+    suspend fun recoverStaleProcessingBefore(cutoffMillis: Long): Int
 
     /**
      * Dead-letter rows: locally-originated rows that exhausted retries or got
@@ -132,6 +167,13 @@ interface OutboxDao {
     suspend fun retryDeadLetter(id: Long): Int
 
     /**
+     * تجاهل صف dead-letter نهائياً بقرار مستخدم صريح — محروس بحالة
+     * الدفن نفسها فلا يحذف صفاً معلّقاً/قيد دفع تغيّرت حالته بعد العرض.
+     */
+    @Query("DELETE FROM outbox WHERE id = :id AND primary_processing_status = 'failed'")
+    suspend fun discardDeadLetter(id: Long): Int
+
+    /**
      * ✅ تدقيق المزامنة (2026-12-13): يستخدمها مسار السحب (pull LWW) ليعرف
      * — قبل أن يكتب فوق صف محلي بنسخة خادمية "أحدث" — هل كان لهذا الصف
      * تعديل محلي لم يُرفع بعد. صفوف outbox تُحذف فقط عند تسليم كامل
@@ -140,4 +182,83 @@ interface OutboxDao {
      */
     @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid AND delivered_to_primary = 0)")
     suspend fun hasPendingLocalEdit(entity: String, localUuid: String): Boolean
+
+    /**
+     * ✅ (فجوة #17) مطالبة ذرّية بالصف قبل الإرسال: لا تنجح إلا إن كان
+     * ما يزال pending غير مسلّم — مع إعادة قراءة الصف بعد المطالبة في
+     * المستودع يغلق سباق التجميع: الحمولة المرسلة هي الأحدث حتماً،
+     * وأي enqueue لاحق لا يجد صفاً قابلاً للتجميع فيولّد صفاً جديداً.
+     */
+    @Query(
+        "UPDATE outbox SET processing_status = 'processing', processing_started_at = :startedAt, " +
+            "processing_worker = :worker WHERE id = :id AND processing_status = 'pending' " +
+            "AND delivered_to_primary = 0"
+    )
+    suspend fun claimProcessing(id: Long, startedAt: Long, worker: String): Int
+
+    /**
+     * ✅ (فجوة #17) تجميع ذرّي: أحدث صف معلّق لم يُرسل قط (attempts=0 —
+     * الزيادة عند حد طلب HTTP فقط، والنجاح يسلّم ويُنظَّف) لنفس
+     * (entity, local_uuid) يستوعب الحمولة الأحدث بدل توليد صف جديد،
+     * وتُحذف الصفوف المعلّقة الأقدم لنفس الكيان في المعاملة نفسها.
+     * مفتاح idempotency يبقى كما هو لأنه لم يُستعمل خادمياً بعد.
+     * دلالة العملية: إنشاء لم يُرسل ثم تحديث يبقى إنشاءً بالحمولة
+     * الأحدث (تحديث لصف لا يعرفه الخادم كان سيفشل)؛ والحذف الأحدث
+     * يغلب دائماً. الشرط pending في كل عبارة ذرّي ضد مطالبة الدفع.
+     *
+     * @return id الصف المجمَّع فيه، أو null إن لا صف قابلاً للتجميع.
+     */
+    @Transaction
+    suspend fun coalescePending(
+        entity: String,
+        localUuid: String,
+        op: String,
+        payload: String,
+        clientTs: Long
+    ): Long? {
+        val updated = coalescePendingRow(entity, localUuid, op, payload, clientTs)
+        if (updated != 1) return null
+        deleteCoalescedOlder(entity, localUuid)
+        return newestPendingId(entity, localUuid)
+    }
+
+    @Query(
+        "UPDATE outbox SET op = CASE " +
+            "WHEN op IN ('insert', 'create', 'upsert') AND :op IN ('update', 'edit') THEN op " +
+            "ELSE :op END, payload = :payload, client_ts = :clientTs " +
+            "WHERE id = (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
+            "AND local_uuid = :localUuid AND processing_status = 'pending' " +
+            "AND delivered_to_primary = 0 AND attempts = 0)"
+    )
+    suspend fun coalescePendingRow(
+        entity: String,
+        localUuid: String,
+        op: String,
+        payload: String,
+        clientTs: Long
+    ): Int
+
+    /** حذف صفوف معلّقة أقدم لنفس الكيان بعد تجميعها في الأحدث (#17). */
+    @Query(
+        "DELETE FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 " +
+            "AND id != (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
+            "AND local_uuid = :localUuid AND processing_status = 'pending' " +
+            "AND delivered_to_primary = 0 AND attempts = 0)"
+    )
+    suspend fun deleteCoalescedOlder(entity: String, localUuid: String): Int
+
+    @Query(
+        "SELECT MAX(id) FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0"
+    )
+    suspend fun newestPendingId(entity: String, localUuid: String): Long?
+
+    /** أحدث صف قابل للتجميع — لدمج الحمولات الجزئية قبل الاستبدال (#17). */
+    @Query(
+        "SELECT * FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 " +
+            "ORDER BY id DESC LIMIT 1"
+    )
+    suspend fun newestPending(entity: String, localUuid: String): OutboxEntity?
 }

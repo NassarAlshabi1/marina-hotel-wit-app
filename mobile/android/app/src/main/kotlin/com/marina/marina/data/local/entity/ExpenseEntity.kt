@@ -15,7 +15,9 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["hotel_day_key", "expense_type", "date"], name = "idx_expenses_active_hotel_day"),
         Index(value = ["date"], name = "idx_expenses_legacy_active_date"),
         Index(value = ["date"], orders = [androidx.room.Index.Order.DESC], name = "idx_expenses_active_date"),
-        Index(value = ["withdrawal_uuid"], name = "idx_expenses_withdrawal_uuid")
+        Index(value = ["withdrawal_uuid"], name = "idx_expenses_withdrawal_uuid"),
+        Index(value = ["cash_transaction_uuid"], name = "idx_expenses_cash_transaction_uuid"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class ExpenseEntity(
@@ -47,6 +49,12 @@ data class ExpenseEntity(
     @SerializedName("cash_transaction_id")
     @ColumnInfo(name = "cash_transaction_id")
     val cashTransactionId: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    @SerializedName("cash_transaction_uuid")
+    @ColumnInfo(name = "cash_transaction_uuid")
+    val cashTransactionUuid: String? = null,
 
     @SerializedName("hotel_day_key")
     @ColumnInfo(name = "hotel_day_key")

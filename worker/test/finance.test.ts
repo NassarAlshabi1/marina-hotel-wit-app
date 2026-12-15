@@ -46,8 +46,9 @@ async function seedBooking(o: {
   status?: string;
   due?: number;
   paid?: number;
-}): Promise<number> {
-  const res = await env.DB.prepare(
+}): Promise<string> {
+  const bookingUuid = nextUuid('bk');
+  await env.DB.prepare(
     `INSERT INTO bookings (local_uuid, room_number, guest_name, guest_phone,
         guest_nationality, checkin_date, checkout_date, status,
         calculated_nights, total_due_cached, total_paid_cached, created_at, updated_at)
@@ -55,7 +56,7 @@ async function seedBooking(o: {
         ?2, ?3, ?4, 3, ?5, ?6, 1, 1)`
   )
     .bind(
-      nextUuid('bk'),
+      bookingUuid,
       o.checkin,
       o.checkout,
       o.status ?? 'مقيم',
@@ -63,24 +64,24 @@ async function seedBooking(o: {
       o.paid ?? 0
     )
     .run();
-  return Number(res.meta.last_row_id);
+  return bookingUuid; // 0019: UUID link only, never numeric id
 }
 
 async function seedPayment(o: {
-  bookingId?: number | null;
+  bookingUuid?: string | null;
   amount: number;
   date: string;
   method?: string;
   revenueType?: string;
 }): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO payments (local_uuid, booking_local_id, amount, payment_date,
+    `INSERT INTO payments (local_uuid, booking_uuid_cache, amount, payment_date,
         payment_method, revenue_type, created_at, updated_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 1)`
   )
     .bind(
       nextUuid('pay'),
-      o.bookingId ?? null,
+      o.bookingUuid ?? null,
       o.amount,
       o.date,
       o.method ?? 'نقدي',
@@ -147,7 +148,7 @@ describe('GET /api/finance/forecast', () => {
     await seedEmployee({ salary: 400000, status: 'active' });
 
     // تاريخ يدفع رصيد البداية: +300000 نقد، -50000 مصروف
-    await seedPayment({ bookingId: null, amount: 300000, date: '2026-07-01' });
+    await seedPayment({ bookingUuid: null, amount: 300000, date: '2026-07-01' });
     await seedExpense({ type: 'كهرباء', amount: 50000, date: '2026-07-02' });
 
     // نزيل حالي: دخل قبل بداية النموذج وبقية مستحقة
@@ -179,7 +180,7 @@ describe('GET /api/finance/forecast', () => {
     // بقايا النزيل المؤكدة = 200000 - 50000 = 150000
     const confirmed = body.weeks.reduce((s, w) => s + w.inflow.confirmed, 0);
     expect(confirmed).toBeCloseTo(150000, 0);
-    expect(bk).toBeGreaterThan(0);
+    expect(bk.length).toBeGreaterThan(0);
   });
 
   it('honors custom scenario factors without lowering confirmed tier', async () => {

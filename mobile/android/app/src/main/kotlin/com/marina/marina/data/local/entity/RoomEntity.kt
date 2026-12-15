@@ -10,7 +10,8 @@ import com.google.gson.annotations.SerializedName
     tableName = "rooms",
     indices = [
         Index(value = ["status", "cleaning_status"], name = "idx_rooms_status"),
-        Index(value = ["requires_maintenance"], name = "idx_rooms_maintenance")
+        Index(value = ["requires_maintenance"], name = "idx_rooms_maintenance"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class RoomEntity(

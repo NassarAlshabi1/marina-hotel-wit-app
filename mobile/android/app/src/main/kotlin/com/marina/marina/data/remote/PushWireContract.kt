@@ -1,6 +1,7 @@
 package com.marina.marina.data.remote
 
 import com.google.gson.Gson
+import com.google.gson.JsonNull
 import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.entity.OutboxEntity
 
@@ -38,8 +39,35 @@ object PushWireContract {
             }
             .toMutableMap()
         normalizeEntityFieldAliases(entity, data)
+        if (entity == "salary_withdrawals") normalizeWithdrawDate(data)
         val operation = mapOperation(row.op)
-        val localUuid = data["local_uuid"]?.toString()?.takeIf { it.isNotBlank() } ?: row.localUuid
+        // هوية المزامنة UUID حصراً (مبدأ المالك): id الرقمي المحلي و
+        // server_id ظلّ تشخيصي لا يسافران على السلك فيُفسَّرا هويةً أو
+        // رابطاً على جهاز آخر.
+        data.remove("id")
+        data.remove("server_id")
+        // ✅ (فجوة #10) مسح null الصريح: الحقول الممسوحة تصل هنا JsonNull
+        // (انظر normalizeForWire). تُبقى **عند التحديث فقط** وللحقول
+        // القابلة للمسح — عند الإنشاء الغياب يعني الافتراضي الخادمي
+        // (null صريح لعمود NOT NULL يفشل الإدراج)، وعند الحذف الحمولة
+        // tombstone لا لقطة قيم. الـWorker يطبّق المفاتيح الحاضرة شاملة
+        // null الصريح فيصل المسح D1 بدل عودة القيمة القديمة عند السحب.
+        // JsonNull (لا null خام) لأن Gson الافتراضي في Retrofit يحذف
+        // قيم null من الخرائط، بينما JsonNull يُسلسَل `null` صريحاً.
+        val clearable = com.marina.marina.data.sync.SyncWireFields
+        if (operation == "update") {
+            // مرايا أسماء السلك (current_quantity→quantity …): مسح المحلي
+            // يجب أن يمسح عمود السلك أيضاً وإلا بقيت القيمة الخادمية.
+            clearable.wireMirrors[entity]?.forEach { (local, wire) ->
+                if (data[local] is JsonNull && wire !in data) data[wire] = JsonNull.INSTANCE
+            }
+            data.keys.removeAll { key ->
+                data[key] is JsonNull && !clearable.isClearableOnUpdate(entity, key)
+            }
+        } else {
+            data.keys.removeAll { key -> data[key] is JsonNull }
+        }
+        val localUuid = (data["local_uuid"] as? String)?.takeIf { it.isNotBlank() } ?: row.localUuid
         data["local_uuid"] = localUuid
 
         // Empty employee_uuid is emitted only by the explicit UI unlink path
@@ -76,10 +104,8 @@ object PushWireContract {
     }
 
     /** Worker contract uses `blacklist`; normalize old local outbox aliases. */
-    fun canonicalEntity(entity: String): String = when (entity.trim()) {
-        "blacklist_entries" -> "blacklist"
-        else -> entity.trim()
-    }
+    fun canonicalEntity(entity: String): String =
+        com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
 
     /** Map Android legacy column names to the canonical D1 columns before push. */
     private fun normalizeEntityFieldAliases(entity: String, data: MutableMap<String, Any>) {
@@ -91,11 +117,49 @@ object PushWireContract {
             else -> emptyList()
         }
         aliases.forEach { (legacyName, canonicalName) ->
-            if (!data.containsKey(canonicalName)) {
-                data[legacyName]?.let { data[canonicalName] = it }
+            if (!data.containsKey(canonicalName) && data.containsKey(legacyName)) {
+                // JsonNull قصد مسح صريح (#10) ينتقل لاسم السلك أيضاً.
+                data[canonicalName] = data[legacyName] ?: JsonNull.INSTANCE
             }
             data.remove(legacyName)
         }
+    }
+
+    /**
+     * ✅ عقد #22 طرفياً: `withdraw_date` على السلك `yyyy-MM-dd` بتوقيت
+     * الفندق (Asia/Aden) — المحلي Long بالميلي. التحويل هنا عند حد
+     * الدفع فيشمل حمولات outbox القديمة أيضاً؛ الخادم يقبل الإرثي
+     * دفاعياً. التاريخ تقويمي لا مفتاح يوم فندقي (لا إزاحة 14:01 —
+     * `hotel_day_key` حقل مستقل يحمل دلالة اليوم الفندقي).
+     */
+    private fun normalizeWithdrawDate(data: MutableMap<String, Any>) {
+        val raw = data["withdraw_date"] ?: return
+        val millis = when (raw) {
+            is Number -> raw.toLong().takeIf { it > 0 }?.let {
+                if (it >= MILLIS_EPOCH_THRESHOLD) it else it * 1_000L
+            }
+            is String -> {
+                val value = raw.trim()
+                when {
+                    Regex("""\d{4}-\d{2}-\d{2}""").matches(value) -> return
+                    value.toLongOrNull() != null -> value.toLong().takeIf { it > 0 }?.let {
+                        if (it >= MILLIS_EPOCH_THRESHOLD) it else it * 1_000L
+                    }
+                    // ISO بلا منطقة: تاريخه الحرفي (نظير الخادم)؛ بمنطقة:
+                    // يُحوَّل لتاريخ عدن عبر parseDate.
+                    Regex("""\d{4}-\d{2}-\d{2}[T ].*""").matches(value) &&
+                        !value.endsWith("Z", ignoreCase = true) &&
+                        !Regex(""".*[+-]\d{2}:?\d{2}$""").matches(value) -> {
+                        data["withdraw_date"] = value.take(10)
+                        return
+                    }
+                    else -> com.marina.marina.domain.util.HotelTimeEngine.parseDate(value)
+                }
+            }
+            else -> null
+        } ?: return
+        data["withdraw_date"] =
+            com.marina.marina.domain.util.HotelTimeEngine.formatIso(millis).take(10)
     }
 
     /** "insert" → "create"؛ الخادم يقبل create|update|delete حصراً. */
@@ -118,10 +182,14 @@ object PushWireContract {
     fun normalizeForWire(payload: Map<String, Any>): Map<String, Any> {
         val out = LinkedHashMap<String, Any>(payload.size)
         payload.forEach { (key, value) ->
-            out[toSnakeCase(key)] = if (value is Boolean) {
-                if (value) 1 else 0
-            } else {
-                value
+            // ✅ (فجوة #10) null الصريح في الحمولة المخزنة (مفتاح حاضر
+            // بقيمة null/JsonNull من enqueueObject) يُحفظ JsonNull كي لا
+            // يضيع قصد المسح قبل قرار buildOperation.
+            @Suppress("SENSELESS_COMPARISON")
+            out[toSnakeCase(key)] = when {
+                value == null || value is JsonNull -> JsonNull.INSTANCE
+                value is Boolean -> if (value) 1 else 0
+                else -> value
             }
         }
         // ✅ (2026-10-06) وحدة الطوابع: الـ Worker ينسخ `last_modified` الوارد من
@@ -161,10 +229,16 @@ object PushWireContract {
         return try {
             val mapType = object : TypeToken<Map<String, Any>>() {}.type
             val decoded = gson.fromJson<Map<String, Any>>(json, mapType) ?: emptyMap()
-            if ((decoded["vector_clock"] as? String).isNullOrBlank()) {
-                decoded + ("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
+            // ✅ تكامل #10/#17: null الخام الذي يعيده Gson للمفاتيح
+            // الحاضرة يُحوَّل JsonNull فوراً — وإلا حذفه Gson عند إعادة
+            // تسلسل حمولة التجميع (coalescing) فضاع قصد المسح الصريح
+            // قبل أن يصل buildOperation.
+            @Suppress("SENSELESS_COMPARISON")
+            val preserved = decoded.mapValues { (_, value) -> value ?: JsonNull.INSTANCE }
+            if ((preserved["vector_clock"] as? String).isNullOrBlank()) {
+                preserved + ("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
             } else {
-                decoded
+                preserved
             }
         } catch (_: Exception) {
             mapOf("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)

@@ -18,7 +18,10 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["hotel_day_key", "revenue_type", "payment_date"], name = "idx_payments_active_hotel_day"),
         Index(value = ["payment_date"], name = "idx_payments_legacy_active_date"),
         Index(value = ["payment_date"], orders = [androidx.room.Index.Order.DESC], name = "idx_payments_active_report_date"),
-        Index(value = ["received_by_user_id", "received_session_uuid", "hotel_day_key"], name = "idx_payments_active_receiver_session")
+        Index(value = ["received_by_user_id", "received_session_uuid", "hotel_day_key"], name = "idx_payments_active_receiver_session"),
+        Index(value = ["received_by_user_uuid"], name = "idx_payments_received_by_user_uuid"),
+        Index(value = ["cash_transaction_uuid"], name = "idx_payments_cash_transaction_uuid"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class PaymentEntity(
@@ -63,6 +66,13 @@ data class PaymentEntity(
     @SerializedName("cash_transaction_local_id")
     @ColumnInfo(name = "cash_transaction_local_id")
     val cashTransactionLocalId: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    // كان الرابط يُحذف عند الاستيعاب فيضيع على المستقبِل — الرفيق يحمله.
+    @SerializedName("cash_transaction_uuid")
+    @ColumnInfo(name = "cash_transaction_uuid")
+    val cashTransactionUuid: String? = null,
 
     @SerializedName("cash_transaction_server_id")
     @ColumnInfo(name = "cash_transaction_server_id")
@@ -119,6 +129,12 @@ data class PaymentEntity(
     @SerializedName("received_by_user_id")
     @ColumnInfo(name = "received_by_user_id")
     val receivedByUserId: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    @SerializedName("received_by_user_uuid")
+    @ColumnInfo(name = "received_by_user_uuid")
+    val receivedByUserUuid: String? = null,
 
     @SerializedName("received_by_name")
     @ColumnInfo(name = "received_by_name")

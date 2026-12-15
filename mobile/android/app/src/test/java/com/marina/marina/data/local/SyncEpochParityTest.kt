@@ -188,12 +188,12 @@ class SyncEpochParityTest {
             isSeconds(deleted.deletedAt!!))
         assertTrue(isSeconds(deleted.lastModified))
         val pendingOps = db.outboxDao().getPendingPrimary().first()
-        assertEquals(4, pendingOps.size)
+        // #17 coalescing + #28 op=delete: إنشاء وثلاثة تعديلات وحذف
+        // قبل أي إرسال تندمج في صف delete واحد بالحمولة الأحدث.
+        assertEquals(1, pendingOps.size)
         assertTrue(pendingOps.all { it.entity == "rooms" })
-        assertEquals(1, pendingOps.count { it.op == "insert" })
-        assertEquals(3, pendingOps.count { it.op == "update" })
-        // الحذف الناعم يجب أن يُرفع بحمولة تحمل عمود القبورة (عقد Dart:
-        // op='update' مع deleted_at/updated_at في الحمولة).
+        assertEquals(1, pendingOps.count { it.op == "delete" })
+        // الحذف الناعم يجب أن يُرفع بحمولة تحمل عمود القبورة.
         // الحمولة المحفوظة تستعمل اسم حقل المجال (camelCase) — التحويل إلى
         // snake_case يحدث عند الرفع (`PushWireContract.normalizeForWire`).
         val deletedOps = pendingOps.filter { it.payload.lowercase().contains("deletedat") }

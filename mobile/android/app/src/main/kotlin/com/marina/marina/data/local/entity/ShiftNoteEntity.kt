@@ -13,7 +13,8 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["created_at"], name = "idx_shift_notes_date"),
         Index(value = ["is_read"], name = "idx_shift_notes_read"),
         Index(value = ["priority"], name = "idx_shift_notes_priority"),
-        Index(value = ["shift_type"], name = "idx_shift_notes_shift_type")
+        Index(value = ["shift_type"], name = "idx_shift_notes_shift_type"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class ShiftNoteEntity(

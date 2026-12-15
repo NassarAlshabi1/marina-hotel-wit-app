@@ -83,8 +83,8 @@ function isSalaryExpenseType(type: string): boolean {
 // ─── صفوف الإدخال (أعمدة D1 المستخدمة فقط) ──────────────────────
 
 export interface BookingRow {
-  /** الصف الرقمي في D1 (bookings.id) — تربط به المدفوعات عبر booking_local_id */
-  booking_row_id: number;
+  /** ✅ 0019: هوية الحجز UUID — تربط به المدفوعات عبر booking_uuid_cache */
+  booking_uuid: string;
   checkin_date: string;
   checkout_date: string | null;
   actual_checkout: string | null;
@@ -95,7 +95,7 @@ export interface BookingRow {
 }
 
 export interface PaymentRow {
-  booking_local_id: number | null;
+  booking_uuid_cache: string | null;
   amount: number;
   payment_date: string;
   payment_method: string;
@@ -187,10 +187,10 @@ export function analyzePaymentProfile(
   const occStart = new Date(today.getTime() - occupancyDays * DAY_MS);
 
   // فهرس الدخول لكل حجز (لتقدير أيام التأخر)
-  const checkinByBookingId = new Map<number, Date>();
+  const checkinByBookingUuid = new Map<string, Date>();
   for (const b of input.bookings) {
     const ci = parseDate(b.checkin_date);
-    if (ci) checkinByBookingId.set(b.booking_row_id, ci);
+    if (ci && b.booking_uuid) checkinByBookingUuid.set(b.booking_uuid, ci);
   }
 
   const amountByMethod = new Map<string, number>();
@@ -205,8 +205,8 @@ export function analyzePaymentProfile(
     amountByMethod.set(method, (amountByMethod.get(method) ?? 0) + p.amount);
     countByMethod.set(method, (countByMethod.get(method) ?? 0) + 1);
 
-    if (p.booking_local_id != null) {
-      const ci = checkinByBookingId.get(p.booking_local_id);
+    if (p.booking_uuid_cache) {
+      const ci = checkinByBookingUuid.get(p.booking_uuid_cache);
       if (ci) {
         const lag = daysBetween(ci, pd);
         lagSumByMethod.set(method, (lagSumByMethod.get(method) ?? 0) + (lag < 0 ? 0 : lag));

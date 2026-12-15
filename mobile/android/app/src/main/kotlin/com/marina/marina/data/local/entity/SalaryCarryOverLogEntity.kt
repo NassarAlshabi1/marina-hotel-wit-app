@@ -8,7 +8,7 @@ import com.google.gson.annotations.SerializedName
 
 @Entity(
     tableName = "salary_carry_over_logs",
-    indices = [Index(value = ["employee_uuid"], name = "idx_salary_carryover_employee_uuid")]
+    indices = [Index(value = ["employee_uuid"], name = "idx_salary_carryover_employee_uuid"), Index(value = ["local_uuid"], unique = true)]
 )
 data class SalaryCarryOverLogEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

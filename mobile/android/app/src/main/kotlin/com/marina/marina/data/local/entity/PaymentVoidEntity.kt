@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "payment_voids",
-    indices = [Index(value = ["booking_uuid"], name = "idx_void_booking"), Index(value = ["hotel_day_key"], name = "idx_void_day")],
+    indices = [Index(value = ["booking_uuid"], name = "idx_void_booking"), Index(value = ["hotel_day_key"], name = "idx_void_day"), Index(value = ["local_uuid"], unique = true)],
 )
 data class PaymentVoidEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

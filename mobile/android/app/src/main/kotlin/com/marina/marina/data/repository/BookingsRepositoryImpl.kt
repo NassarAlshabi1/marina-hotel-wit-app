@@ -136,8 +136,28 @@ class BookingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun checkout(id: Long, status: String, actualCheckout: String?) {
+        // فخ كامن (#5): بلا مستدعٍ حالياً (المسار الحي update)، لكن الخروج
+        // بلا enqueue كان سيبقى محلياً لو استُدعي — يُغلق بمعاملة ذرّية:
+        // كتابة الخروج + enqueue بهوية UUID حصراً.
         val now = SyncEpochs.nowSeconds()
-        bookingsDao.checkout(id, status, actualCheckout, updatedAt = now, lastModified = now)
+        db.withTransaction {
+            val entity = bookingsDao.getById(id) ?: return@withTransaction
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
+            bookingsDao.checkout(id, status, actualCheckout, updatedAt = now, lastModified = now)
+            if (uuid != entity.localUuid) {
+                bookingsDao.update(
+                    entity.copy(
+                        localUuid = uuid, status = status, actualCheckout = actualCheckout,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val checkedOut = entity.toDomain().copy(
+                localUuid = uuid, status = status,
+                actualCheckout = actualCheckout, updatedAt = now
+            )
+            outboxRepository.enqueueObject("bookings", "update", uuid, stripComputed(checkedOut))
+        }
     }
 
     override suspend fun softDelete(id: Long) {

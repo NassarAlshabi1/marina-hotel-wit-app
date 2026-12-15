@@ -317,15 +317,16 @@ class PushWireContractTest {
 
     @Test
     fun `sync entities cover the default sync scope`() {
-        // 25 كياناً — نفس migrationOrder في cloudflare_config.dart + سجل اليوم
-        // الفندقي منذ 2026-12-13 (توجيه المالك — إلغاء «محلي-فقط» في D8).
-        assertEquals(25, CloudflareConfig.SYNC_ENTITIES.size)
+        // 26 كياناً — نفس migrationOrder في cloudflare_config.dart + سجل اليوم
+        // الفندقي + custom_list_items (فجوة #6).
+        assertEquals(26, CloudflareConfig.SYNC_ENTITIES.size)
         assertTrue(CloudflareConfig.SYNC_ENTITIES.contains("rooms"))
         assertTrue(CloudflareConfig.SYNC_ENTITIES.contains("blacklist"))
         assertTrue(CloudflareConfig.SYNC_ENTITIES.contains("app_users"))
         // ✅ (2026-12-13) سجل اليوم الفندقي في النطاق: يُرفع استشارياً أيضاً
         // لمعالجة الصفوف السابقة المنشأة قبل دخوله المزامنة.
         assertTrue(CloudflareConfig.SYNC_ENTITIES.contains("hotel_day_ledger"))
+        assertTrue(CloudflareConfig.SYNC_ENTITIES.contains("custom_list_items"))
     }
 
     @Test

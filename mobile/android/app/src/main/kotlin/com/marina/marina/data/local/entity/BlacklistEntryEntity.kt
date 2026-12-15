@@ -11,6 +11,7 @@ import com.google.gson.annotations.SerializedName
     indices = [
         Index(value = ["active"], name = "idx_blacklist_entries_active"),
         Index(value = ["name", "phone", "national_id", "nationality"], name = "idx_blacklist_entries_search"),
+        Index(value = ["local_uuid"], unique = true),
     ]
 )
 data class BlacklistEntryEntity(

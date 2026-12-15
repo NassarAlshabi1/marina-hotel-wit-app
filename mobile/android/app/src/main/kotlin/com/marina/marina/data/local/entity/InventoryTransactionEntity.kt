@@ -13,6 +13,7 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["item_id"], name = "idx_inv_tx_item"),
         Index(value = ["transaction_time"], name = "idx_inv_tx_time"),
         Index(value = ["transaction_type"], name = "idx_inv_tx_type"),
+        Index(value = ["user_uuid"], name = "idx_inv_tx_user_uuid"),
         Index(value = ["local_uuid"], unique = true)
     ]
 )
@@ -53,6 +54,12 @@ data class InventoryTransactionEntity(
     @SerializedName("user_id")
     @ColumnInfo(name = "user_id")
     val userId: Long? = null,
+
+    // ✅ (2026-12-13) ربط الجداول uuid (توجيه المالك): رفيق UUID للرابط
+    // الرقمي — الهوية العابرة للأجهزة بالـUUID حصراً، والرقمي ظل محلي فقط.
+    @SerializedName("user_uuid")
+    @ColumnInfo(name = "user_uuid")
+    val userUuid: String? = null,
 
     @SerializedName("user_name")
     @ColumnInfo(name = "user_name")

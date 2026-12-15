@@ -102,10 +102,12 @@ const ACTIVE_EMPLOYEE_STATUSES = ['نشط', 'active'];
 const WITHDRAWAL_EXPENSE_TYPES = ['رواتب', 'سحب راتب', 'سحب من الراتب'];
 const DEDUCTION_EXPENSE_TYPES = ['خصم راتب', 'خصم', 'غياب'];
 
-// Employee↔expense link: employee_uuid is the cross-device stable key (migration
-// 0006 contract); dash-insensitive because both dashed/undashed forms exist in
-// production. related_id → employees.id is a device-local fallback used only
-// when the expense carries no uuid (pre-migration rows).
+// Employee↔expense link (✅ 0019 — owner principle «لا اعتماد على id»):
+// employee_uuid ONLY, dash-insensitive because both dashed/undashed forms
+// exist in production. The former related_id → employees.id numeric
+// fallback is removed: a device-local number must never decide which
+// employee an expense belongs to. Legacy rows without employee_uuid are
+// simply not attributed until backfilled/re-pushed with the UUID.
 
 const KNOWN_QUERY_TYPES = new Set([
   'expenses_total', 'employee_withdrawals', 'employee_salary', 'daily_summary',
@@ -128,10 +130,8 @@ const SALARY_EXPENSE_TYPES_ALL = [...WITHDRAWAL_EXPENSE_TYPES, 'سلفة', 'خص
 
 const EMPLOYEE_SALARY_EXPENSE_JOIN = `LEFT JOIN expenses x ON x.deleted_at IS NULL
   AND TRIM(x.expense_type) IN ${sqlList(SALARY_EXPENSE_TYPES_ALL)}
-  AND (
-    (x.employee_uuid IS NOT NULL AND REPLACE(x.employee_uuid,'-','') = REPLACE(e.local_uuid,'-',''))
-    OR (x.employee_uuid IS NULL AND x.related_id = e.id)
-  )`;
+  AND x.employee_uuid IS NOT NULL
+  AND REPLACE(x.employee_uuid,'-','') = REPLACE(e.local_uuid,'-','')`;
 
 function utcDate(offsetDays = 0): string {
   const d = new Date();
@@ -649,23 +649,23 @@ async function updateRoomPrices(
 // - Single-row INSERTs stamp created_at/updated_at via allocateUpdatedAt
 //   (monotonic, cursor-safe); last_modified stays ms like clients.
 // - origin='ai', device_id='worker' — every AI row is attributable.
-// - Booking links set BOTH booking_local_id (D1 id) and booking_uuid_cache
-//   (global key): devices resolve via the uuid-cache first (_FkRule), so
-//   the D1-local number never corrupts device FKs.
+// - Booking/employee links set the UUID companion ONLY
+//   (booking_uuid_cache / employee_uuid) — ✅ 0019: numeric
+//   booking_local_id / related_id are never written by the Worker;
+//   they are device-local shadows, not cross-device keys.
 // - No active booking / unknown employee / unknown room → terminal answer
 //   (requires_confirmation:false) with ZERO writes.
 
 interface ActiveBookingRef {
-  id: number;
   local_uuid: string;
   guest_name: string;
 }
 
 async function findActiveBooking(db: D1Database, roomNumber: string): Promise<ActiveBookingRef | null> {
   return db.prepare(
-    `SELECT id, local_uuid, guest_name FROM bookings
+    `SELECT local_uuid, guest_name FROM bookings
      WHERE room_number = ? AND deleted_at IS NULL AND status IN ${sqlList(ACTIVE_BOOKING_STATUSES)}
-     ORDER BY checkin_date DESC, id DESC LIMIT 1`,
+     ORDER BY checkin_date DESC, updated_at DESC, local_uuid ASC LIMIT 1`,
   ).bind(roomNumber).first<ActiveBookingRef>();
 }
 
@@ -680,9 +680,9 @@ async function recordPayment(env: AiEnv, plan: AiPlan): Promise<Response> {
   const nowMs = Date.now();
   const method = plan.paymentMethod ?? 'نقدي';
   await env.DB.prepare(
-    `INSERT INTO payments (booking_local_id, room_number, amount, payment_date, notes, payment_method, revenue_type, hotel_day_key, booking_uuid_cache, local_uuid, created_at, updated_at, last_modified, origin, device_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).bind(booking.id, plan.roomNumber, plan.amount, today, plan.notes ?? null, method, 'room', today, booking.local_uuid, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
+    `INSERT INTO payments (room_number, amount, payment_date, notes, payment_method, revenue_type, hotel_day_key, booking_uuid_cache, local_uuid, created_at, updated_at, last_modified, origin, device_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).bind(plan.roomNumber, plan.amount, today, plan.notes ?? null, method, 'room', today, booking.local_uuid, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
   return jsonResponse({ plan, requires_confirmation: false, answer: `تم تسجيل دفعة ${plan.amount} ريال (${method}) للغرفة ${plan.roomNumber} — النزيل ${booking.guest_name}.` });
 }
 
@@ -698,9 +698,9 @@ async function recordDebt(env: AiEnv, plan: AiPlan): Promise<Response> {
   const nowSec = await db.allocateUpdatedAt();
   const nowMs = Date.now();
   await env.DB.prepare(
-    `INSERT INTO debts (booking_local_id, guest_name, guest_phone, checkin_date, checkout_date, date_recorded, debt_reason, total_amount, paid_amount, remaining_amount, payment_date, booking_uuid_cache, local_uuid, created_at, updated_at, last_modified, origin, device_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).bind(booking?.id ?? null, plan.guestName, plan.guestPhone ?? null, today, today, today, plan.debtReason ?? plan.notes ?? '', plan.amount, 0, plan.amount, today, booking?.local_uuid ?? null, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
+    `INSERT INTO debts (guest_name, guest_phone, checkin_date, checkout_date, date_recorded, debt_reason, total_amount, paid_amount, remaining_amount, payment_date, booking_uuid_cache, local_uuid, created_at, updated_at, last_modified, origin, device_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  ).bind(plan.guestName, plan.guestPhone ?? null, today, today, today, plan.debtReason ?? plan.notes ?? '', plan.amount, 0, plan.amount, today, booking?.local_uuid ?? null, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
   return jsonResponse({ plan, requires_confirmation: false, answer: `تم تسجيل دين ${plan.amount} ريال على ${plan.guestName}${booking ? ` (الغرفة ${plan.roomNumber})` : ''}.` });
 }
 
@@ -708,15 +708,15 @@ async function addSalaryPayout(env: AiEnv, plan: AiPlan): Promise<Response> {
   const name = plan.employeeName!.trim();
   // مطابقة دقيقة أولاً، ثم احتواء — تعدد المرشحين يُنهي بلا كتابة.
   const exact = await env.DB.prepare(
-    'SELECT id, local_uuid, name FROM employees WHERE TRIM(name) = ? AND deleted_at IS NULL LIMIT 2',
-  ).bind(name).all<{ id: number; local_uuid: string; name: string }>();
+    'SELECT local_uuid, name FROM employees WHERE TRIM(name) = ? AND deleted_at IS NULL LIMIT 2',
+  ).bind(name).all<{ local_uuid: string; name: string }>();
   let candidates = exact.results ?? [];
   if (candidates.length === 0) {
     // هروب wildcards قبل LIKE — اسم يحوي % أو _ يجب ألا يقلب الاستعلام.
     const escaped = name.replace(/[%_\\]/g, (c) => `\\${c}`);
     const fuzzy = await env.DB.prepare(
-      "SELECT id, local_uuid, name FROM employees WHERE name LIKE ? ESCAPE '\\' AND deleted_at IS NULL LIMIT 3",
-    ).bind(`%${escaped}%`).all<{ id: number; local_uuid: string; name: string }>();
+      "SELECT local_uuid, name FROM employees WHERE name LIKE ? ESCAPE '\\' AND deleted_at IS NULL LIMIT 3",
+    ).bind(`%${escaped}%`).all<{ local_uuid: string; name: string }>();
     candidates = fuzzy.results ?? [];
   }
   if (candidates.length === 0) {
@@ -733,9 +733,9 @@ async function addSalaryPayout(env: AiEnv, plan: AiPlan): Promise<Response> {
   const nowMs = Date.now();
   const description = plan.description?.trim() || `${plan.payoutType} عبر المساعد`;
   await env.DB.prepare(
-    `INSERT INTO expenses (expense_type, related_id, description, amount, date, hotel_day_key, is_auto_generated, employee_uuid, local_uuid, created_at, updated_at, last_modified, origin, device_id)
-     VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
-  ).bind(plan.payoutType, match.id, description, plan.amount, today, today, match.local_uuid, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
+    `INSERT INTO expenses (expense_type, description, amount, date, hotel_day_key, is_auto_generated, employee_uuid, local_uuid, created_at, updated_at, last_modified, origin, device_id)
+     VALUES (?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+  ).bind(plan.payoutType, description, plan.amount, today, today, match.local_uuid, crypto.randomUUID(), nowSec, nowSec, nowMs, 'ai', 'worker').run();
   return jsonResponse({ plan, requires_confirmation: false, answer: `تم تسجيل ${plan.payoutType} ${plan.amount} ريال للموظف ${match.name}.` });
 }
 

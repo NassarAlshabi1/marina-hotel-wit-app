@@ -1,7 +1,9 @@
 package com.marina.marina.data.repository
 
+import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BookingNightsDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
 import com.marina.marina.data.local.dao.BookingsDao
@@ -71,8 +73,16 @@ class EnhancedBookingCalculationService @Inject constructor(
     private val roomsDao: RoomsDao,
     private val paymentsDao: PaymentsDao,
     private val bookingPriceAdjustmentsDao: BookingPriceAdjustmentsDao,
-    private val outboxRepository: OutboxRepository
+    private val outboxRepository: OutboxRepository,
+    // فجوة #11: معاملة داخل الخدمة نفسها لإعادة بناء الليالي — Hilt يحقنها
+    // إنتاجياً؛ اختيارية أخيرة كي لا تنكسر منشئات الاختبارات القائمة،
+    // وغيابها يعني تنفيذاً مباشراً (المستدعي قد يلفّ بمعاملته أصلاً،
+    // والمعاملة المتداخلة في Room تنضم للخارجية فلا كسر لدوران اليوم).
+    private val db: AppDatabase? = null
 ) {
+
+    private suspend fun <T> inTransaction(block: suspend () -> T): T =
+        db?.withTransaction { block() } ?: block()
 
     private val gson = Gson()
     private val adjustmentsTokenType = object : TypeToken<List<AppliedAdjustment>>() {}.type
@@ -251,12 +261,17 @@ class EnhancedBookingCalculationService @Inject constructor(
         booking: Booking,
         breakdown: List<NightlyBreakdown>,
         enqueueOutbox: Boolean
-    ) {
+    ) = inTransaction {
+        // ذرّية #11: حذف القبور + كتابة الليالي + enqueue في معاملة واحدة —
+        // فشل منتصف إعادة البناء لا يترك دفتراً نصف مكتوب بلا رفع.
         val now = System.currentTimeMillis() / 1000L
         val desired = breakdown.map { it.hotelDayKey }.toSet()
         nightsDao.getByBooking(booking.id).forEach { current ->
             if (current.hotelDayKey !in desired && current.deletedAt == null) {
                 val deleted = current.copy(
+                    localUuid = current.localUuid.ifBlank {
+                        IdGen.bookingNightUuid(booking.localUuid, current.hotelDayKey)
+                    },
                     deletedAt = now,
                     updatedAt = now,
                     lastModified = if (enqueueOutbox) now else current.lastModified,
@@ -347,9 +362,9 @@ class EnhancedBookingCalculationService @Inject constructor(
     suspend fun refreshCompletedStay(
         booking: Booking,
         enqueueOutbox: Boolean = false
-    ): Boolean {
+    ): Boolean = inTransaction {
         val stored = nightsDao.getByBooking(booking.id)
-        if (stored.isEmpty()) return false
+        if (stored.isEmpty()) return@inTransaction false
         // نظير ترتيب Dart: `ORDER BY hotel_day_key ASC`.
         val ordered = stored.sortedBy { it.hotelDayKey }
         val nightKeys = ordered.map { it.hotelDayKey }
@@ -381,7 +396,10 @@ class EnhancedBookingCalculationService @Inject constructor(
                 entity.finalRate != final || entity.nightlyRate != final ||
                 jsonChanged || uuidChanged
             ) {
-                nightsDao.update(entity.copy(
+                val written = entity.copy(
+                    localUuid = entity.localUuid.ifBlank {
+                        IdGen.bookingNightUuid(booking.localUuid, entity.hotelDayKey)
+                    },
                     baseRate = historicalBase,
                     adjustment = adjustment,
                     finalRate = final,
@@ -393,11 +411,14 @@ class EnhancedBookingCalculationService @Inject constructor(
                     updatedAt = now,
                     // كتابة مشتقة: الصف لا يبدو أحدث محلياً إلا على مسار
                     // تعديل المستخدم (نظير `lastModified` المشرط في Dart).
-                    lastModified = if (enqueueOutbox) now else entity.lastModified
-                ))
+                    lastModified = if (enqueueOutbox) now else entity.lastModified,
+                    version = if (enqueueOutbox) entity.version + 1 else entity.version
+                )
+                nightsDao.update(written)
                 if (enqueueOutbox) {
+                    // الحمولة هي الصف المكتوب نفسه — لا قيم ما قبل إعادة التسعير.
                     outboxRepository.enqueueObject(
-                        "booking_nights", "update", entity.localUuid, entity.toDomain()
+                        "booking_nights", "update", written.localUuid, written.toDomain()
                     )
                 }
             }
@@ -421,7 +442,7 @@ class EnhancedBookingCalculationService @Inject constructor(
             remaining = summary.remainingBalance,
             fullyPaid = summary.isFullyPaid
         )
-        return true
+        true
     }
 
     // ─── مساعدات ─────────────────────────────────────────────────

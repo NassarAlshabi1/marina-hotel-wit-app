@@ -9,7 +9,7 @@ data class Employee(
     val id: Long = 0,
     val name: String = "",
     val basicSalary: Double = 0.0,
-    val position: String = "-employed",
+    val position: String = "موظف" // موحّد مع D1/Dart (#23),
     val phone: String = "",
     val hireDate: String = "",
     val status: String = "",

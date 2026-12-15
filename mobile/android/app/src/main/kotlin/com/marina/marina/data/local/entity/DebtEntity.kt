@@ -12,7 +12,8 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["is_settled", "is_from_auto_fix"], name = "idx_debts_status"),
         Index(value = ["guest_name"], name = "idx_debts_guest"),
         Index(value = ["booking_local_id"], name = "idx_debts_booking"),
-        Index(value = ["payment_date"], name = "idx_debts_payment_date")
+        Index(value = ["payment_date"], name = "idx_debts_payment_date"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class DebtEntity(

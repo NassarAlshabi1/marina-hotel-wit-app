@@ -29,7 +29,7 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
         .bind(),
       db
         .prepare(
-          `SELECT id AS booking_row_id, checkin_date, checkout_date,
+          `SELECT local_uuid AS booking_uuid, checkin_date, checkout_date,
                   actual_checkout, status, calculated_nights,
                   total_due_cached, total_paid_cached
            FROM bookings WHERE deleted_at IS NULL`
@@ -37,7 +37,7 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
         .bind(),
       db
         .prepare(
-          `SELECT booking_local_id, amount, payment_date, payment_method, revenue_type
+          `SELECT booking_uuid_cache, amount, payment_date, payment_method, revenue_type
            FROM payments WHERE deleted_at IS NULL AND is_voided = 0`
         )
         .bind(),
@@ -68,7 +68,7 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
 
   return {
     bookings: bookings.map((b) => ({
-      booking_row_id: Number(b.booking_row_id),
+      booking_uuid: String(b.booking_uuid ?? ''),
       checkin_date: String(b.checkin_date ?? ''),
       checkout_date: b.checkout_date == null ? null : String(b.checkout_date),
       actual_checkout: b.actual_checkout == null ? null : String(b.actual_checkout),
@@ -78,8 +78,8 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
       total_paid_cached: Number(b.total_paid_cached ?? 0),
     })),
     payments: payments.map((p) => ({
-      booking_local_id:
-        p.booking_local_id == null ? null : Number(p.booking_local_id),
+      booking_uuid_cache:
+        p.booking_uuid_cache == null ? null : String(p.booking_uuid_cache),
       amount: Number(p.amount ?? 0),
       payment_date: String(p.payment_date ?? ''),
       payment_method: String(p.payment_method ?? ''),
@@ -105,7 +105,7 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
 
 // أسماء صفوف D1 الخام قبل التطبيع (snake_case كما في القاعدة)
 interface FinanceBookingRow {
-  booking_row_id: number;
+  booking_uuid: string;
   checkin_date: string;
   checkout_date: string | null;
   actual_checkout: string | null;
@@ -115,7 +115,7 @@ interface FinanceBookingRow {
   total_paid_cached: number;
 }
 interface FinancePaymentRow {
-  booking_local_id: number | null;
+  booking_uuid_cache: string | null;
   amount: number;
   payment_date: string;
   payment_method: string;

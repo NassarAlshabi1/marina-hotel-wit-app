@@ -27,7 +27,7 @@ import javax.inject.Singleton
  *  • الكتابة تتطلب توكناً بصلاحية D1 Edit وإلا رُفضت بـ SQLITE_AUTH.
  *
  * نطاق الرفع = CloudflareConfig.SYNC_ENTITIES (نظير d1BackupTables =
- * migrationOrder — 24 كياناً). القائمة السوداء بلا جدول محلي في Flutter
+ * migrationOrder — 26 كياناً اليوم). القائمة السوداء بلا جدول محلي في Flutter
  * لكن في Kotlin لها جدول (blacklist_entries) — يُحوَّل إلى أعمدة جدول
  * blacklist في D1 بنفس شكل blacklistRowFromShiftNote. أما shift_notes
  * فيُستبعد منه أي صف موسوم created_by='blacklist' (توافق مع Dart).

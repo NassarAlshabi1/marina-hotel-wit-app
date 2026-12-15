@@ -145,7 +145,8 @@ class AuthStartupLazyTest {
             preferences,
             Lazy { resolutions++; error("Probe service resolved during construction") },
             Lazy { resolutions++; error("Realtime client resolved during construction") },
-            Lazy { resolutions++; error("UUID backfill resolved during construction") }
+            Lazy { resolutions++; error("UUID backfill resolved during construction") },
+            Lazy { resolutions++; error("Derived refresh resolved during construction") }
         )
         assertEquals(0, resolutions)
     }

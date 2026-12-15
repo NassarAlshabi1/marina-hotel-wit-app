@@ -987,7 +987,7 @@ class SyncIngestorRegistryTest {
     }
 
     @Test
-    fun bookingNightPullUsesLegacyServerBookingIdOnlyWhenUuidIsMissing() = runBlocking {
+    fun bookingNightPullNeverFallsBackToLegacyServerBookingId() = runBlocking {
         val bookingId = db.bookingsDao().insert(
             BookingEntity(
                 serverBookingId = 77,
@@ -1017,12 +1017,13 @@ class SyncIngestorRegistryTest {
             )
         )
 
-        assertEquals(1, report.applied)
-        assertTrue(report.deferred.isEmpty())
-        assertEquals(
-            bookingId,
-            db.bookingNightsDao().getByLocalUuid("night-legacy-parent-id")!!.bookingLocalId
-        )
+        // مبدأ المالك (#14): لا fallback بـserver_id/id — بلا
+        // booking_uuid_cache يُؤجَّل الصف حتى يصل الأب بـUUID، ولا
+        // يُربط برقم من فضاء جهاز آخر ولو طابق ظلاًّ محلياً.
+        assertTrue(bookingId > 0)
+        assertEquals(0, report.applied)
+        assertEquals(1, report.deferred.size)
+        assertNull(db.bookingNightsDao().getByLocalUuid("night-legacy-parent-id"))
     }
 
     @Test
@@ -1087,7 +1088,12 @@ class SyncIngestorRegistryTest {
         assertEquals(175.0, activeNight.nightlyRate, 0.001)
         val queuedOperations = db.outboxDao().getPendingPrimary().first()
             .map { PushWireContract.buildOperation(it, "test-device") }
-        assertTrue(queuedOperations.any { it.operation == "update" && it.data["local_uuid"] == stableNightUuid })
+        // #17: تحديث ليلة لم تُرسل إنشاؤها بعد يُجمَّع في صف الإنشاء
+        // نفسه بالحمولة الأحدث — لا صف update منفصل لصف لا يعرفه الخادم.
+        assertTrue(queuedOperations.any {
+            it.operation == "create" && it.data["local_uuid"] == stableNightUuid &&
+                (it.data["nightly_rate"] as? Number)?.toDouble() == 175.0
+        })
         assertTrue(queuedOperations.any { it.operation == "delete" })
 
         repository.replaceNights(bookingId, emptyList())
@@ -1444,14 +1450,11 @@ class SyncIngestorRegistryTest {
 
     private suspend fun assertEditOutbox(entity: String, uuid: String, updates: Int) {
         val operations = db.outboxDao().getPendingPrimary().first().filter { it.entity == entity && it.localUuid == uuid }
+        // #17 coalescing: الإنشاء وكل التعديلات قبل أي إرسال تندمج في
+        // صف insert واحد بالحمولة الأحدث — لا صف update لكل تعديل.
+        assertTrue("expected $updates coalesced edits", updates > 0)
+        assertEquals(1, operations.size)
         assertEquals(1, operations.count { it.op == "insert" })
-        // Employee-expense writes may also enqueue a partial withdrawal_uuid
-        // backfill. Count only full expense updates; other entities have no
-        // such partial update path and retain the original operation count.
-        val businessUpdates = operations.count {
-            it.op == "update" && (entity != "expenses" || it.payload.contains("\"amount\""))
-        }
-        assertEquals(updates, businessUpdates)
         assertEquals(operations.size, operations.map { it.idempotencyKey }.toSet().size)
     }
 
@@ -1747,7 +1750,8 @@ class SyncIngestorRegistryTest {
         assertEquals(before.syncTimestamp, after.syncTimestamp)
         val paymentPush = db.outboxDao().getPendingPrimary().first()
             .map { PushWireContract.buildOperation(it, "test-device") }
-            .single { it.entity == "payments" && it.data["local_uuid"] == before.localUuid && it.operation == "update" }
+            // #17: تعديل دفعة لم يُرسل إنشاؤها بعد يُجمَّع في create واحد.
+            .single { it.entity == "payments" && it.data["local_uuid"] == before.localUuid && it.operation == "create" }
         assertEquals(beforeSecond.localUuid, paymentPush.data["booking_uuid_cache"])
         assertEquals(2, db.paymentsDao().getAllOnce().size)
         assertEquals(beforeFirst.copy(totalPaidCached = 0.0, remainingBalanceCached = 1000.0), db.bookingsDao().getById(firstBooking))
@@ -1908,8 +1912,10 @@ class SyncIngestorRegistryTest {
         val mirror = db.salaryWithdrawalsDao().getByExpenseUuid(expense.localUuid).single()
         assertEquals("employee-a", mirror.employeeUuid)
         val pending = db.outboxDao().getPendingPrimary().first()
-        assertEquals(3, pending.size) // expense + withdrawal + reverse-link cache backfill
-        assertEquals(1, pending.count { it.entity == "expenses" && it.op == "update" && it.payload.contains("\"withdrawal_uuid\"") })
+        // #17: رابط withdrawal_uuid العكسي يُجمَّع في صف إنشاء
+        // المصروف نفسه — صفان فقط (مصروف + سحب) بحمولة مدمجة.
+        assertEquals(2, pending.size)
+        assertEquals(1, pending.count { it.entity == "expenses" && it.op == "insert" && it.payload.contains("\"withdrawal_uuid\"") })
         val wire = pending.map { PushWireContract.buildOperation(it, "device") }
         assertEquals(expense.localUuid, wire.single { it.entity == "salary_withdrawals" }.data["expense_uuid"])
 
@@ -2264,12 +2270,13 @@ class SyncIngestorRegistryTest {
             roomSwapRecord("skew-keep", lastModified = future - 3_600L, version = 5, price = 999.0)
         ))
         assertEquals(1, tieOrLower.skipped)
-        // الطابع المتساوي في الوحدة الموحّدة (ثوانٍ) يُطبَّق — نظير Dart `local > remote` شرطاً للتخطي.
+        // #19: تعادل الطابع والنسخة والساعة لا يذهب للوارد أعمى —
+        // المحلي يبقى حتى يأتي دليل هيمنة/نسخة أعلى.
         val equalStamp = registry.ingestPage(listOf(
             roomSwapRecord("skew-keep", lastModified = future, version = 5, price = 250.0)
         ))
-        assertEquals(1, equalStamp.applied)
-        assertEquals(250.0, requireNotNull(db.roomsDao().getByLocalUuid("skew-keep")).price, 0.0)
+        assertEquals(1, equalStamp.skipped)
+        assertEquals(100.0, requireNotNull(db.roomsDao().getByLocalUuid("skew-keep")).price, 0.0)
     }
 
     @Test

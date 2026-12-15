@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 import com.google.gson.annotations.SerializedName
 
 @Entity(tableName = "hotel_day_ledger",
-    indices = [Index(value = ["hotel_day_key"], unique = true, name = "idx_ledger_day")],
+    indices = [Index(value = ["hotel_day_key"], unique = true, name = "idx_ledger_day"), Index(value = ["local_uuid"], unique = true)],
 )
 data class HotelDayLedgerEntity(
     @PrimaryKey(autoGenerate = true) @SerializedName("id") override val id: Long = 0,

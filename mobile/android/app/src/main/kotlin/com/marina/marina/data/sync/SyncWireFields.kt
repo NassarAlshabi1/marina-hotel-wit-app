@@ -27,6 +27,16 @@ package com.marina.marina.data.sync
  */
 object SyncWireFields {
 
+    /**
+     * اسم الكيان القانوني على السلك: جدول Room المحلي `blacklist_entries`
+     * واسم السلك/D1 هو `blacklist` — يُطبَّع في **الاتجاهين** (دفعاً
+     * واستيعاباً وenqueue) كي لا يضيع صف خلف اسمين لجدول واحد.
+     */
+    fun canonicalEntity(entity: String): String = when (entity.trim()) {
+        "blacklist_entries" -> "blacklist"
+        else -> entity.trim()
+    }
+
     /** حقل السلك → الحقل المحلي (اتجاه السحب/الاستيعاب). */
     val localAliases: Map<String, Map<String, String>> = mapOf(
         "inventory_items" to mapOf("quantity" to "current_quantity"),
@@ -98,8 +108,13 @@ object SyncWireFields {
         "salary_cycles" to mapOf("status" to "draft"),
         "salary_withdrawals" to mapOf("withdrawal_type" to "سحب راتب", "employee_name" to ""),
         "booking_notes" to mapOf("is_active" to 1),
-        "booking_price_adjustments" to mapOf("is_active" to true),
-        "price_adjustments" to mapOf("adjustment_mode" to "per_night"),
+        // adjustment_type/mode وhotel_day_key: NOT NULL خادمياً بافتراضيات
+        // D1 بينما العميل nullable — غيابها لا يعزل الصف ولا يُرسل nullاً
+        // صريحاً لها عند التحديث (انظر neverClearOnUpdate).
+        "booking_price_adjustments" to mapOf(
+            "is_active" to true, "adjustment_type" to 0, "adjustment_mode" to "per_night"
+        ),
+        "price_adjustments" to mapOf("adjustment_mode" to "per_night", "hotel_day_key" to ""),
         // نظير `movementType: ... ?? 'adjustment'` في `inventory_adapter.dart`
         // (الفرع المرجعي). يُملأ المفتاحان معاً: مفتاح السلك `movement_type`
         // (كما في Dart) ومفتاحه المحلي `transaction_type` — لأن
@@ -118,8 +133,46 @@ object SyncWireFields {
         // إلغاء D8): افتراض status من قيد D1 الافتراضي 'draft'. القيم المالية
         // (total_income/total_expenses/…) مقصودٌ إقصاؤها — لا يُلفَّق صفر مكان
         // قيمة مالية غائبة فتُعزل الحمولة بحمولتها كما في بقية الكيانات.
-        "hotel_day_ledger" to mapOf("status" to "draft")
+        "hotel_day_ledger" to mapOf("status" to "draft"),
+        // ✅ (فجوة #6) custom_list_items دخل المزامنة: sort_order NOT NULL
+        // محلياً فغيابه عن صف وارد لا يعزل الصف كله.
+        "custom_list_items" to mapOf("sort_order" to 0, "is_active" to true, "is_system" to false)
     )
+
+    /**
+     * ✅ (فجوة #10) حقول **لا تُمسح بـnull صريح أبداً** عند التحديث رغم
+     * آلية المسح الصريح في PushWireContract:
+     *  • الهوية/الأساس ([neverClearGlobal]): مسحها يكسر عقد المزامنة.
+     *  • `deleted_at`: غيابه في لقطة تحديث لا يعني «إحياء» — null صريح
+     *    كان سيُحيي صفاً حذفه جهاز آخر عند دفع تعديل قديم؛ الحذف
+     *    والإحياء مسارهما op الحذف/tombstone حصراً.
+     *  • أعمدة NOT NULL خادمياً رغم قابلية null عميلاً: null صريح لها =
+     *    فشل قيد (validation_error) بلا فائدة.
+     *  • `expenses.employee_uuid/related_id`: فك الربط له آليته الصريحة
+     *    (`clear_employee_link`)، وnull عادي لا يجوز أن يمسح ربطاً وضعه
+     *    جهاز آخر. و`expense_kind` محروس خادمياً فلا يُرسل nullاً.
+     */
+    val neverClearOnUpdate: Map<String, Set<String>> = mapOf(
+        "price_adjustments" to setOf("hotel_day_key"),
+        "booking_price_adjustments" to setOf("adjustment_type", "adjustment_mode", "booking_local_uuid"),
+        "blacklist" to setOf("nationality", "name", "active", "is_active"),
+        "expenses" to setOf("employee_uuid", "related_id", "expense_kind"),
+        // withdraw_date NOT NULL خادمياً وعقده yyyy-MM-dd (#22).
+        "salary_withdrawals" to setOf("withdraw_date")
+    )
+
+    /** حقول الأساس/الهوية التي لا تُمسح في أي كيان. */
+    val neverClearGlobal: Set<String> = setOf(
+        "id", "local_uuid", "server_id", "created_at", "updated_at", "last_modified",
+        "created_at_epoch", "last_modified_epoch", "version", "origin", "vector_clock",
+        "device_id", "sync_timestamp", "sync_origin", "idempotency_key",
+        "deleted_at", "deleted_at_iso", "created_at_iso", "updated_at_iso"
+    )
+
+    /** هل يجوز إرسال [field] nullاً صريحاً لمسحه عند تحديث [entity]؟ */
+    fun isClearableOnUpdate(entity: String, field: String): Boolean =
+        field !in neverClearGlobal &&
+            field !in neverClearOnUpdate[canonicalEntity(entity)].orEmpty()
 
     /**
      * يملأ الحقول التي غاب مفتاحها **أو وصلت `null`** بافتراضياتها المحلية
@@ -132,7 +185,7 @@ object SyncWireFields {
      * حلّه من الحمولة إن وصلت قيمة صحيحة لاحقاً.
      */
     fun applyWireDefaults(entity: String, mapped: MutableMap<String, Any>) {
-        val defaults = entityDefaults[entity] ?: return
+        val defaults = entityDefaults[canonicalEntity(entity)] ?: return
         for ((key, value) in defaults) {
             if (mapped[key] == null) mapped[key] = value
         }
@@ -176,18 +229,19 @@ object SyncWireFields {
      * Gson يتجاهل غير المعروف، ويستفيد منها منطق حلّ المراجع لاحقاً.
      */
     fun applyLocalAliases(entity: String, mapped: MutableMap<String, Any>) {
-        val aliases = localAliases[entity] ?: return
+        val canonical = canonicalEntity(entity)
+        val aliases = localAliases[canonical] ?: return
         for ((wire, local) in aliases) {
             val incoming = mapped[wire] ?: continue
             val current = mapped[local]
             val currentIsBlank = current == null || (current as? String)?.isBlank() == true
             if (!currentIsBlank) continue
-            val resolved = if ("$entity.$local" in booleanTargets) {
+            val resolved = if ("$canonical.$local" in booleanTargets) {
                 booleanify(incoming) ?: incoming
             } else {
                 incoming
             }
-            mapped[local] = if ("$entity.$local" in millisTargets) {
+            mapped[local] = if ("$canonical.$local" in millisTargets) {
                 secondsToMillis(resolved)
             } else {
                 resolved
@@ -201,10 +255,13 @@ object SyncWireFields {
      * هي (لا يُكتب صفر مكان قيمة غائبة).
      */
     fun toWire(entity: String, payload: Map<String, Any>): Map<String, Any> {
-        val mirrors = wireMirrors[entity] ?: return payload
+        val mirrors = wireMirrors[canonicalEntity(entity)] ?: return payload
         var out: MutableMap<String, Any>? = null
         for ((local, wire) in mirrors) {
-            val value = payload[local] ?: continue
+            // مفتاح حاضر بقيمة null/JsonNull قصدُ مسح صريح (#10) — يُرآى
+            // لاسم السلك أيضاً وإلا بقيت القيمة الخادمية القديمة.
+            if (!payload.containsKey(local)) continue
+            val value = payload[local] ?: com.google.gson.JsonNull.INSTANCE
             if (out == null) out = payload.toMutableMap()
             out[wire] = value
         }

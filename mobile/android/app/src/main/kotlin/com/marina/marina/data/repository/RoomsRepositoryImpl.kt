@@ -92,7 +92,9 @@ class RoomsRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             roomsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
             val prepared = room.toDomain().copy(deletedAt = now, updatedAt = now)
-            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared)
+            // فجوة #28: الحذف يُرسل op="delete" لا "update" (كان يعمل فقط لأن
+            // الحمولة تحمل deleted_at — اختلاف عقدي هش).
+            outboxRepository.enqueueObject("rooms", "delete", prepared.localUuid, prepared)
 
         }
     }

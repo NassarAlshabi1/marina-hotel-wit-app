@@ -14,7 +14,8 @@ import com.google.gson.annotations.SerializedName
         Index(value = ["guest_name"], name = "idx_bookings_guest"),
         Index(value = ["deleted_at"], name = "idx_bookings_deleted"),
         Index(value = ["checkin_date"], name = "idx_bookings_checkin"),
-        Index(value = ["checkin_date"], orders = [androidx.room.Index.Order.DESC], name = "idx_bookings_active_checkin")
+        Index(value = ["checkin_date"], orders = [androidx.room.Index.Order.DESC], name = "idx_bookings_active_checkin"),
+        Index(value = ["local_uuid"], unique = true)
     ]
 )
 data class BookingEntity(
