@@ -199,6 +199,10 @@ class Migration81To82Test {
             // يوم فارغ: خارج القيد ولو تشابهت الذاكرة.
             seedNight(db, "night-noday-1", 1L, "booking-uuid-1", "")
             seedNight(db, "night-noday-2", 1L, "booking-uuid-1", "")
+            // ذاكرة بيضاء صرفة (حجز غائب فلا تُردم): داخلة في القيد
+            // بلا TRIM في predicate، فيدمج dedupe مكررها الحي.
+            seedNight(db, "night-space-winner", 999L, " ", "2026-01-06", updatedAt = 210L)
+            seedNight(db, "night-space-loser", 998L, " ", "2026-01-06", updatedAt = 205L)
         }
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
@@ -219,6 +223,8 @@ class Migration81To82Test {
                     assertTrue(sql, sql.contains("UNIQUE"))
                     assertTrue(sql, sql.contains("WHERE"))
                     assertTrue(sql, sql.contains("deleted_at IS NULL"))
+                    // بلا دوال في WHERE: SQLite يمنعها في الفهرس الجزئي.
+                    assertTrue(sql, !sql.contains("TRIM(", ignoreCase = true))
                 }
 
                 fun nightState(localUuid: String): Pair<String?, Long?> {
@@ -247,6 +253,9 @@ class Migration81To82Test {
                 assertEquals(null, nightState("night-backfill-winner").second)
                 assertEquals("booking-uuid-2", nightState("night-backfill-only").first)
                 assertEquals(null, nightState("night-backfill-only").second)
+                // البيضاء الصرفة: حي واحد باقٍ والزائد مدفون.
+                assertEquals(null, nightState("night-space-winner").second)
+                assertTrue(nightState("night-space-loser").second != null)
                 // بلا مفتاح/بلا يوم: كلها حية باقية.
                 for (uuid in listOf(
                     "night-nocache-1", "night-nocache-2", "night-noday-1", "night-noday-2"
@@ -256,7 +265,7 @@ class Migration81To82Test {
                 // لا فقد صلب: كل الصفوف المزروعة باقية.
                 db.query("SELECT COUNT(*) FROM booking_nights").use {
                     assertTrue(it.moveToFirst())
-                    assertEquals(12, it.getInt(0))
+                    assertEquals(14, it.getInt(0))
                 }
 
                 // إدراج مكرر حي لنفس (ذاكرة، يوم) يفشل بالقيد.
@@ -303,6 +312,20 @@ class Migration81To82Test {
             assertTrue(
                 runCatching {
                     dao.insert(night("fresh-dup-live", "booking-uuid-1", "2026-01-01"))
+                }.isFailure
+            )
+            // البيضاء الصرفة داخلة في القيد (بلا TRIM في predicate):
+            // مكررها الحي بنفس القيمة حرفياً يُرفض في الذاكرة واليوم.
+            dao.insert(night("fresh-space-cache", " ", "2026-01-01"))
+            assertTrue(
+                runCatching {
+                    dao.insert(night("fresh-space-cache-dup", " ", "2026-01-01"))
+                }.isFailure
+            )
+            dao.insert(night("fresh-space-day", "booking-uuid-1", " "))
+            assertTrue(
+                runCatching {
+                    dao.insert(night("fresh-space-day-dup", "booking-uuid-1", " "))
                 }.isFailure
             )
         } finally {

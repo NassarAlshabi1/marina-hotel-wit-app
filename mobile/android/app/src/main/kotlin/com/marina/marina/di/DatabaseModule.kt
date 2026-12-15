@@ -581,19 +581,27 @@ object DatabaseModule {
     const val BOOKING_NIGHT_UNIQUE_INDEX = "idx_booking_nights_booking_uuid_day"
 
     /**
-     * إنشاء الفهرس جزئياً: حيّ + مفتاحا UUID/يوم غير فارغين (بعد TRIM).
+     * إنشاء الفهرس جزئياً: حيّ + مفتاحا UUID/يوم غير فارغين حرفياً.
      * الصفوف المدفونة أو بلا مفتاح تبقى خارج القيد بلا فقد — قبر + حي
      * لنفس (حجز، يوم) مسموح كما في D1، وصف قديم بلا ذاكرة لا يُحذف
      * ولا يمنع غيره. الفرق الوحيد عن D1 0019: استبعاد hotel_day_key
      * الفارغ أيضاً (عمود NOT NULL قد يحمل '' محلياً) حتى لا تصطدم
      * صفوف قديمة بلا يوم صالح.
+     *
+     * بلا دوال في WHERE: SQLite يمنعها في الفهرس الجزئي
+     * ("functions prohibited in partial index WHERE clauses") — صيغة
+     * TRIM السابقة فشلت عند كل فتح قاعدة. لذلك القيم البيضاء الصرفة
+     * (' ' مثلاً) داخلة في القيد لا خارجه، مطابقةً لدلالة D1 0019 في
+     * الذاكرة: مكرر حي بنفس القيمة البيضاء حرفياً يُرفض/يُدمج في
+     * dedupe الترحيل، ولا تطبيع عند الكتابة يلزم لأن المطابقة حرفية
+     * أصلاً في كل مسارات البحث/المزامنة.
      */
     private const val CREATE_BOOKING_NIGHT_PARTIAL_INDEX =
         "CREATE UNIQUE INDEX IF NOT EXISTS $BOOKING_NIGHT_UNIQUE_INDEX " +
             "ON booking_nights(booking_uuid_cache, hotel_day_key) " +
             "WHERE deleted_at IS NULL " +
-            "AND booking_uuid_cache IS NOT NULL AND TRIM(booking_uuid_cache) <> '' " +
-            "AND TRIM(hotel_day_key) <> ''"
+            "AND booking_uuid_cache IS NOT NULL AND booking_uuid_cache <> '' " +
+            "AND hotel_day_key <> ''"
 
     /** صف ليلة حية مرشح لـdedupe ترحيل 81→82. */
     private data class LiveNightRow(
@@ -655,9 +663,12 @@ object DatabaseModule {
             val live = mutableListOf<LiveNightRow>()
             db.query(
                 "SELECT local_uuid, booking_uuid_cache, hotel_day_key, updated_at, version " +
+                    // نفس predicate الفهرس حرفياً (بلا TRIM): البيضاء
+                    // الصرفة داخلة في القيد فيجب أن تدخل dedupe أيضاً
+                    // وإلا فشل إنشاء الفهرس على مكررها.
                     "FROM booking_nights WHERE deleted_at IS NULL " +
-                    "AND booking_uuid_cache IS NOT NULL AND TRIM(booking_uuid_cache) <> '' " +
-                    "AND TRIM(hotel_day_key) <> ''"
+                    "AND booking_uuid_cache IS NOT NULL AND booking_uuid_cache <> '' " +
+                    "AND hotel_day_key <> ''"
             ).use { c ->
                 while (c.moveToNext()) {
                     live += LiveNightRow(
@@ -738,7 +749,12 @@ object DatabaseModule {
                 "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
                 arrayOf<Any>(BOOKING_NIGHT_UNIQUE_INDEX)
             ).use { c -> if (c.moveToFirst() && !c.isNull(0)) existingSql = c.getString(0) }
-            if (existingSql?.contains("WHERE", ignoreCase = true) == true) return
+            // الجزئي الصحيح يُترك؛ غير الجزئي أو صيغة TRIM القديمة
+            // (مرفوضة من SQLite أصلاً فلا توجد في قاعدة سليمة، احتياطاً)
+            // يُستبدل.
+            if (existingSql?.contains("WHERE", ignoreCase = true) == true &&
+                !existingSql.contains("TRIM(", ignoreCase = true)
+            ) return
             db.execSQL("DROP INDEX IF EXISTS $BOOKING_NIGHT_UNIQUE_INDEX")
             db.execSQL(CREATE_BOOKING_NIGHT_PARTIAL_INDEX)
         }

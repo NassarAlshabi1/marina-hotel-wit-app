@@ -105,13 +105,15 @@ suspend fun getByNaturalKey(bookingLocalId: Long, hotelDayKey: String): BookingN
  * أي إدراج/إحياء حتى يُحدَّث الصف الحي القائم في مكانه ولو كان
  * booking_local_id المحلي يشير لحجز آخر (رابط قديم/مكرر): البحث
  * بالرقمي وحده كان يفوّت ذلك الصف فيصطدم الإدراج بالقيد.
- * شرطا TRIM يطابقان predicate الفهرس الجزئي حرفياً فيستعمله المخطط.
+ * شرطا عدم الفراغ يطابقان predicate الفهرس الجزئي حرفياً (بلا دوال —
+ * SQLite يمنعها في WHERE الفهرس الجزئي) فيستعمله المخطط؛ القيم البيضاء
+ * الصرفة داخلة في القيد كما في D1.
  */
 @Query(
     """
     SELECT * FROM booking_nights
     WHERE booking_uuid_cache = :bookingUuid AND hotel_day_key = :hotelDayKey
-      AND TRIM(booking_uuid_cache) <> '' AND TRIM(hotel_day_key) <> ''
+      AND booking_uuid_cache <> '' AND hotel_day_key <> ''
     ORDER BY (deleted_at IS NOT NULL) ASC, updated_at DESC, version DESC, local_uuid ASC
     LIMIT 1
     """
@@ -122,7 +124,7 @@ suspend fun getByBookingUuidDay(bookingUuid: String, hotelDayKey: String): Booki
 @Query(
     """
     SELECT * FROM booking_nights
-    WHERE booking_uuid_cache = :bookingUuid AND TRIM(booking_uuid_cache) <> ''
+    WHERE booking_uuid_cache = :bookingUuid AND booking_uuid_cache <> ''
     ORDER BY sequence ASC
     """
 )
