@@ -2436,7 +2436,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () {
+              // أغلق حوار الإيصال أولاً، ثم أغلق شاشة معالجة الدفع نفسها.
+              // الاكتفاء بـ pop واحد يعيد المستخدم إلى نموذج تسجيل الدفعة.
+              Navigator.pop(context);
+              final navigator = Navigator.of(this.context);
+              if (navigator.canPop()) {
+                navigator.pop();
+              }
+            },
             child: const Text('إغلاق'),
           ),
           ElevatedButton(
