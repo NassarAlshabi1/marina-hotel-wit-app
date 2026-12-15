@@ -12,6 +12,7 @@ import com.marina.marina.data.sync.isServerCursorRejected
 import com.marina.marina.data.sync.tombstoneSweepDue
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.util.HotelTimeEngine
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,6 +57,16 @@ class SyncManager @Inject constructor(
     override val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
     /**
+     * حارس ذاكرة تجديد اليوم الفندقي — نظير `_lastRenewedHotelDay` في
+     * Dart (`auto_backup_manager.dart`): آخر يوم فندقي جُدّدت فيه
+     * الحجوزات النشطة داخل هذه العملية. ذاكرة فقط بلا تخزين: إعادة
+     * تشغيل العملية تعيد التجديد مرة واحدة في أول دورة سحب تفاضلية
+     * تلقائية مستحقة، وهو إعادة اشتقاق idempotent بلا outbox فلا ضرر.
+     */
+    @Volatile
+    private var _lastRenewedHotelDay: String? = null
+
+    /**
      * بوابة السحب الموحدة: قبل عدّ الصفوف الحاجبة يُسترد `processing`
      * العالق بمهلة 5 دقائق (#27) كي لا يحبس صف ميت من دورة انهارت
      * داخل العملية الحية البوابةَ حتى إعادة تشغيل التطبيق.
@@ -96,7 +107,12 @@ class SyncManager @Inject constructor(
                 _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
                 return@runOwned 0
             }
-            performPullOnly()
+            val pulled = performPullOnly()
+            // بند 10: تجديد اليوم الفندقي داخل مسار السحب التفاضلي
+            // التلقائي القائم بشروطه أعلاه (لا مسار AutoBackup مقابل) —
+            // بعد الدورة ولو فشلت شبكياً: التجديد اشتقاق محلي صامت.
+            _autoRenewActiveBookings()
+            pulled
         }
     }
 
@@ -434,8 +450,10 @@ class SyncManager @Inject constructor(
     ): Int {
         // حارس الإقلاع (Dart l.553) ثم مسح التقارب لمرة واحدة (Dart l.1794)
         // قبل أي صفحة — كلاهما لا يمسّ تدفق المؤشر الرئيسي عند الفشل.
+        // متأثرو المسح يدخلون مجموعة الدورة: حذفيات مطبَّقة هناك تمسّ
+        // إجماليات حجوزاتها ولو جاءت صفحات الدلتا فارغة بعدها.
         sanitizeStoredCursorIfNeeded()
-        performTombstoneSweepIfDue()
+        val affectedBookingUuids = performTombstoneSweepIfDue().toMutableSet()
 
         val deviceId = preferences.getDeviceId()
         var cursor = preferences.getLastPullCursor()
@@ -453,9 +471,9 @@ class SyncManager @Inject constructor(
         var pagesDone = 0
         var epochReset = false
         var repairRetries = 0
-        // كيانات الصفوف المطبَّقة في هذه الدورة — تُقرأ منها الحقول المشتقة
-        // للحجوزات بعد اكتمال الدورة (نظير pulledDerivedEntities في Dart).
-        val pulledEntities = mutableSetOf<String>()
+        // UUIDs الحجوزات المتأثرة اشتقاقياً بصفوف هذه الدورة المطبَّقة
+        // فعلاً (بند 9: إعادة حساب المتأثرين فقط بعد السحب) — تُجمع من
+        // المسح والشفاء والصفحات والمؤجَّلين وتُستهلك بعد اكتمال الدورة.
         // صفوف فشل التطبيق في هذه الدورة (تُحاسب مرة واحدة بعد الصفحات).
         val pageFailures = mutableListOf<com.marina.marina.data.repository.DeferredRecord>()
 
@@ -466,7 +484,7 @@ class SyncManager @Inject constructor(
         // التطبيق نفسها (أعمدة/تحويلات كانت ناقصة) — فينجو الصف بلا انتظار
         // إعادة بثّه من الخادم.
         val healed = runCatching { ingestorRegistry.healQuarantinedBatch() }.getOrNull()
-        pulledEntities += healed?.touched.orEmpty()
+        affectedBookingUuids += healed?.affectedBookingUuids.orEmpty()
         // المُشفى يدخل عدّاد الاستيعاب (نظير Dart: onApplied يُحسب تطبيقاً فعلياً).
         ingested += healed?.applied ?: 0
 
@@ -575,7 +593,7 @@ class SyncManager @Inject constructor(
             if (changes.isNotEmpty()) {
                 val report = ingestorRegistry.ingestPage(changes)
                 ingested += report.applied
-                pulledEntities += report.touched
+                affectedBookingUuids += report.affectedBookingUuids
                 if (report.hasFailures) {
                     // ✅ (2026-10-06) **لا تجميد للمؤشر** — مطابقة `pull_quarantine.dart`:
                     //  • الصفحة نفسها سليمة (شبكة/HTTP/JSON/جداول خادمية)، وقد
@@ -612,6 +630,10 @@ class SyncManager @Inject constructor(
         }
 
         if (epochReset) {
+            // صفوف طُبّقت فعلاً قبل اكتشاف التدوير (مسح/شفاء/صفحات) تمسّ
+            // إجماليات حجوزاتها الآن؛ إعادة اللعب الداخلية تجمع متأثريها
+            // وحدها فلا يجوز إسقاط متأثري هذا الشطر.
+            refreshDerivedAfterCycle(affectedBookingUuids)
             if (!allowEpochRestart) {
                 // Keep the checkpoint at zero and report the repeated change;
                 // the next scheduled cycle will retry without an unbounded loop.
@@ -635,7 +657,7 @@ class SyncManager @Inject constructor(
         // Retry on every cycle, including an empty delta after the parent arrived earlier.
         val retry = ingestorRegistry.retryPendingLinks()
         ingested += retry.applied
-        pulledEntities += retry.touched
+        affectedBookingUuids += retry.affectedBookingUuids
         // المؤجَّل الفاشل محفوظ بحمولته في pending_sync_links ويُعاد كل دورة
         // (نظير سجل الانتظار الدارتي) — يُحاسب ولا يجمّد المؤشر.
         pageFailures += retry.failedRecords
@@ -675,7 +697,7 @@ class SyncManager @Inject constructor(
             _syncState.update {
                 it.copy(lastMessage = "رُفض تثبيت مؤشر مسموم — ستُعاد المزامنة الكاملة نظيفة")
             }
-            refreshDerivedAfterCycle(pulledEntities, ingested)
+            refreshDerivedAfterCycle(affectedBookingUuids)
             return ingested
         }
         preferences.saveLastPullCursor(cursor)
@@ -683,36 +705,84 @@ class SyncManager @Inject constructor(
             preferences.setFullReplayPending(false)
             preferences.setFullSyncComplete(true)
         }
-        refreshDerivedAfterCycle(pulledEntities, ingested)
+        refreshDerivedAfterCycle(affectedBookingUuids)
         return ingested
     }
 
     /**
-     * إعادة بناء الحقول المشتقة للحجوزات بعد دورة سحب ناجحة — نظير
-     * `_refreshDerivedAfterPull` في Dart (cloudflare_sync_manager.dart l.3780)
-     * يُستدعى من `_pullChanges` l.2591.
+     * إعادة حساب الحقول المشتقة للمتأثرين فقط بعد دورة سحب — بند النقل 9،
+     * تطوير لنظير `_refreshDerivedAfterPull` في Dart
+     * (cloudflare_sync_manager.dart l.3780) الذي كان يعيد بناء كل النشطين
+     * بشرط `pulledDerivedEntities.isNotEmpty && totalPulled > 0`.
      *
-     * الشرط حرفي كالدارتي: `pulledDerivedEntities.isNotEmpty && totalPulled > 0`
-     * — دورة طبّقت صفاً من `bookings`/`booking_nights`/`payments`/
-     * `price_adjustments`/`booking_price_adjustments`/`payment_voids` فقط.
-     * (في Dart أيضاً لا تُنفَّذ في الدورة الفاشلة: مسار الخطأ يرمي قبل هذا
-     * السطر — وأندرويد كذلك لأن الفشل الواقعي يرمي في تقرير التطبيق.)
+     * البوابة هنا أدق: مجموعة UUIDs الحجوزات التي لمستها صفوف مطبَّقة
+     * فعلاً في هذه الدورة (مسح حذفيات + شفاء حجر + صفحات + مؤجَّلون
+     * حُلّوا)، لكل مسار: حجوزات، مدفوعات، ليالٍ، تعديلات سعر
+     * (`booking_price_adjustments`/`price_adjustments`)، تغيّر سعر غرفة
+     * لنشطيها، إلغاء دفعات، وإعادة ربط دفعات بطرفيها. مجموعة فارغة =
+     * لا إعادة حساب إطلاقاً، ولو سُحب ألف صف لا يمسّ الإجماليات؛
+     * ومتأثر من المسح وحده يكفي ولو كان عدّاد الدلتا صفراً.
      *
-     * بلا رفع وبلا رسالة إضافية: Dart يطبع سطر تشخيص فقط، والقيم تُحدَّث
-     * عبر `BookingsDao.updateFinancialCache` التي لا تمس بيانات المزامنة.
+     * بلا رفع: إعادة اشتقاق `enqueueOutbox=false` كما هي السياسة
+     * القائمة — القيم تُحدَّث عبر `BookingsDao.updateFinancialCache`
+     * التي لا تمس بيانات المزامنة ولا تدرج في الـoutbox.
      *
-     * فشل إعادة البناء لا يُفشل دورة السحب (نظير `try/catch` الدارتي في
+     * فشل إعادة الحساب لا يُفشل دورة السحب (نظير `try/catch` الدارتي في
      * `_refreshDerivedAfterPull`) — لكنه لا يبتلع الإلغاء: كوريوتين الدورة
      * الملغاة تتوقف هنا كما في أي نقطة أخرى.
      */
-    private suspend fun refreshDerivedAfterCycle(pulledEntities: Set<String>, ingested: Int) {
-        if (ingested <= 0 || !BookingDerivedRefreshService.affectsDerived(pulledEntities)) return
+    private suspend fun refreshDerivedAfterCycle(affectedBookingUuids: Set<String>) {
+        if (affectedBookingUuids.isEmpty()) return
         try {
-            derivedRefresh.refreshAllActiveBookings()
+            derivedRefresh.refreshAffectedBookings(
+                affectedBookingUuids,
+                enqueueOutbox = false
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            android.util.Log.w("SyncManager", "تعذّر إعادة بناء الحقول المشتقة بعد السحب", error)
+            android.util.Log.w("SyncManager", "تعذّر إعادة حساب الحقول المشتقة للمتأثرين بعد السحب", error)
+        }
+    }
+
+    /**
+     * تجديد الحجوزات النشطة مرة واحدة في اليوم الفندقي — بند النقل 10،
+     * نظير `_autoRenewActiveBookings` في Dart
+     * (`auto_backup_manager.dart:644-660`): عند أول نشاط بعد عبور حد
+     * 14:01 يعيد بناء الحقول المشتقة لكل النشطين (الليلة الجديدة تدخل
+     * إجمالياتهم) بشرط حارس الذاكرة `_lastRenewedHotelDay != currentHotelDay`
+     * وحده، وبـ`enqueueOutbox=false, promoteProvisional=false`.
+     *
+     * **لا مقابل AutoBackup في Kotlin** (لا مدير نسخ تلقائي دوري أصلاً)،
+     * فأقرب نظير قائم هو مسار السحب التفاضلي التلقائي
+     * [pullAutomaticallyIfDue] بشروطه القائمة حرفياً (المزامنة مفعّلة +
+     * التلقائي مفعّل + استحقاق الساعة + بوابة outbox خالية)، ويُستدعى
+     * في نهايته بعد دورة الدلتا ولو فشلت شبكياً (التجديد اشتقاق محلي)،
+     * بنفس شرط الحارس، دون خدمة عامة جديدة ودون sweep مستقل عند
+     * الإقلاع أو العودة للواجهة ودون Alarm/WorkManager/lease، ودون
+     * توسيعه للسحب اليدوي/الكامل/Realtime. حدّ صريح لهذا النظير: جهاز
+     * بمزامنة تلقائية معطّلة أو بلا دورة مستحقة بعد عبور الحد لا يجدّد
+     * حتى أول دورة تفاضلية تلقائية مستحقة، خلاف Dart الذي يجدّد بنشاط
+     * النسخ التلقائي المستقل عن المزامنة.
+     *
+     * الحارس يُضبط بعد نجاح التجديد فقط: فشلٌ يبقيه على اليوم السابق
+     * فتُعاد المحاولة في الدورة التلقائية التالية. وفشل التجديد لا
+     * يُفشل دورة السحب (نفس سياسة [refreshDerivedAfterCycle]) ولا
+     * يبتلع الإلغاء.
+     */
+    private suspend fun _autoRenewActiveBookings() {
+        val currentHotelDay = HotelTimeEngine.currentHotelDayKey()
+        if (_lastRenewedHotelDay == currentHotelDay) return
+        try {
+            derivedRefresh.refreshAllActiveBookings(
+                enqueueOutbox = false,
+                promoteProvisional = false
+            )
+            _lastRenewedHotelDay = currentHotelDay
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w("SyncManager", "تعذّر تجديد الحجوزات النشطة لليوم الفندقي $currentHotelDay", error)
         }
     }
 
@@ -722,20 +792,25 @@ class SyncManager @Inject constructor(
      * بوابة المسح: علم غير مضبوط + جهاز قائم فعلاً — تُنفَّذ قبل أي دورة
      * سحب في [pullDelta]. أفضل جهد: أي فشل يؤجل المسح للدورة القادمة بلا
      * أي تأثير على المؤشر الرئيسي أو على نتيجة دورة السحب نفسها.
+     *
+     * @return UUIDs الحجوزات المتأثرة بالحذفيات المطبَّقة في هذا المسح
+     *   (ولو لم يكتمل: ما طُبّق فعلاً غيّر إجماليات حجوزاته) لتدخل
+     *   إعادة حساب المتأثرين في نهاية الدورة.
      */
-    private suspend fun performTombstoneSweepIfDue() {
+    private suspend fun performTombstoneSweepIfDue(): Set<String> {
         if (!tombstoneSweepDue(
                 preferences.isTombstoneSweepDone(),
                 preferences.getLastPullCursor(),
                 preferences.isFullSyncComplete()
             )
         ) {
-            return
+            return emptySet()
         }
-        val outcome = runCatching { sweepHistoricalTombstones() }.getOrNull() ?: return
+        val outcome = runCatching { sweepHistoricalTombstones() }.getOrNull()
+            ?: return emptySet()
         // بلوغ سقف الدورة ليس اكتمالاً: المؤشر المحفوظ يستأنف البقية،
         // والعلم يبقى مفتوحاً (لا يجوز إسقاط صفحات حذفيات لم تُطبَّق).
-        if (!outcome.completed) return
+        if (!outcome.completed) return outcome.affectedBookingUuids
         preferences.setTombstoneSweepDone(true)
         preferences.clearTombstoneSweepCursor()
         if (outcome.handled > 0) {
@@ -743,10 +818,15 @@ class SyncManager @Inject constructor(
                 it.copy(lastMessage = "اكتمل مسح الحذفيات التاريخية: ${outcome.handled} سجلاً")
             }
         }
+        return outcome.affectedBookingUuids
     }
 
-    /** نتيجة صفحة/دورة مسح: ما طُبّق فعلاً + هل نفدت الصفحات. */
-    private data class SweepOutcome(val handled: Int, val completed: Boolean)
+    /** نتيجة دورة مسح: ما طُبّق فعلاً + هل نفدت الصفحات + متأثروه. */
+    private data class SweepOutcome(
+        val handled: Int,
+        val completed: Boolean,
+        val affectedBookingUuids: Set<String> = emptySet()
+    )
 
     /**
      * مسح تقارب لمرة واحدة للحذفيات التاريخية — نظير
@@ -760,9 +840,10 @@ class SyncManager @Inject constructor(
      *  • سقف صفحات لكل دورة (فلسفة H2 في هذا الملف): لا نحبس دورة السحب
      *    خلف مسح ضخم — البقية تُستأنف من المؤشر المحفوظ.
      *
-     * @return نتيجة الدورة ([SweepOutcome.completed] = نفدت الصفحات فعلاً)،
-     *   أو null عند فشل يستوجب إعادة المحاولة لاحقاً (الشبكة/HTTP/رد ناقص
-     *   أو مؤشر متوقف) — العلم لا يُضبط في هاتين الحالتين.
+     * @return نتيجة الدورة ([SweepOutcome.completed] = نفدت الصفحات فعلاً)؛
+     *   الفشل (الشبكة/HTTP/رد ناقص أو مؤشر متوقف) يعيد نتيجة غير مكتملة
+     *   بما طُبّق ومتأثريه قبل الفشل — العلم لا يُضبط، ومتأثرو ما طُبّق
+     *   لا يُسقَطون. null فقط بلا توكن عامل (لم يُطبَّق شيء).
      */
     private suspend fun sweepHistoricalTombstones(): SweepOutcome? {
         if (!syncService.hasWorkerToken()) return null
@@ -770,6 +851,8 @@ class SyncManager @Inject constructor(
         var cursor = preferences.getTombstoneSweepCursor()
         var handled = 0
         var pages = 0
+        val affectedBookingUuids = mutableSetOf<String>()
+        fun incomplete() = SweepOutcome(handled, completed = false, affectedBookingUuids)
         while (pages < MAX_TOMBSTONE_SWEEP_PAGES_PER_CYCLE) {
             val result = syncService.pull(
                 cursor = cursor,
@@ -777,28 +860,33 @@ class SyncManager @Inject constructor(
                 excludeDevice = excludeDevice,
                 tombstonesOnly = true
             )
-            val response = result.getOrNull() ?: return null
+            val response = result.getOrNull() ?: return incomplete()
             val changes = response.changes.orEmpty()
             if (changes.isNotEmpty()) {
                 // أفضل جهد: فشل تطبيق صف فردي لا يوقف المسح ولا يُفشل الدورة
                 // (Dart: report.errors → متابعة) — المؤشر الرئيسي غير معني.
                 val report = runCatching { ingestorRegistry.ingestPage(changes) }.getOrNull()
-                if (report != null) handled += report.applied
+                if (report != null) {
+                    handled += report.applied
+                    affectedBookingUuids += report.affectedBookingUuids
+                }
             }
-            val serverCursor = response.cursor?.toLongOrNull() ?: return null
-            val hasMore = response.hasMore ?: return null
+            val serverCursor = response.cursor?.toLongOrNull() ?: return incomplete()
+            val hasMore = response.hasMore ?: return incomplete()
             if (serverCursor > cursor) {
                 cursor = serverCursor
                 preferences.saveTombstoneSweepCursor(cursor)
             } else if (hasMore && changes.isNotEmpty()) {
                 // مؤشر متوقف مع صفوف = حلقة لا نهائية محتملة.
-                return null
+                return incomplete()
             }
             pages++
-            if (!hasMore || changes.isEmpty()) return SweepOutcome(handled, completed = true)
+            if (!hasMore || changes.isEmpty()) {
+                return SweepOutcome(handled, completed = true, affectedBookingUuids)
+            }
         }
         // سقف الدورة: تقدم محفوظ للاستئناف، والعلم يبقى مفتوحاً.
-        return SweepOutcome(handled, completed = false)
+        return incomplete()
     }
 
     private fun finishWithError(message: String, operation: String) {

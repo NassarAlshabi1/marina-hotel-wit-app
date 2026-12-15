@@ -13,6 +13,7 @@ import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -38,7 +39,9 @@ data class CheckoutUiState(
     val isProcessing: Boolean = false,
     val checkedOut: Boolean = false,
     val message: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** آخر حدّ 14:01 بثّه HotelDayTicker — تغيّره يجبر إعادة العرض والحساب الحي. */
+    val hotelDayBoundaryMillis: Long = 0L
 ) {
     val expectedNights: Int
         get() = booking?.let { b ->
@@ -105,13 +108,17 @@ class BookingCheckoutViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val nightsRepository: BookingNightsRepository,
     private val roomsRepository: RoomsRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val hotelDayTicker: HotelDayTicker
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
 
     private val _state = MutableStateFlow(CheckoutUiState())
     val state: StateFlow<CheckoutUiState> = _state.asStateFlow()
+
+    /** UUID الحجز المفتوح في هذه الشاشة — هوية الربط الوحيدة للنبضات. */
+    private var openBookingUuid: String? = null
 
     init {
         kotlinx.coroutines.flow.combine(
@@ -124,6 +131,9 @@ class BookingCheckoutViewModel @Inject constructor(
                 _state.value = _state.value.copy(isLoading = false, booking = null)
                 return@onEach
             }
+            if (openBookingUuid == null && booking.localUuid.isNotBlank()) {
+                openBookingUuid = booking.localUuid
+            }
             val nights = nightsRepository.getByBooking(booking.id)
             val price = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
             _state.value = _state.value.copy(
@@ -134,6 +144,17 @@ class BookingCheckoutViewModel @Inject constructor(
                 roomPrice = price,
                 error = null
             )
+        }.launchIn(viewModelScope)
+
+        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
+        // hotelDayTickerProvider): إعادة عرض الحجز المفتوح فقط عند
+        // النبضة؛ الليالي/المجاميع getters حيّة تستخدم لحظة العرض.
+        hotelDayTicker.ticks().onEach { tick ->
+            val openUuid = openBookingUuid
+            val current = _state.value.booking
+            if (openUuid != null && current != null && current.localUuid == openUuid) {
+                _state.value = _state.value.copy(hotelDayBoundaryMillis = tick.boundaryMillis)
+            }
         }.launchIn(viewModelScope)
     }
 

@@ -3,6 +3,7 @@ package com.marina.marina.presentation.payments
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.Debt
@@ -17,6 +18,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.BookingPriceAdjustmentService
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -110,7 +112,9 @@ data class BookingPaymentUiState(
     /** حوار معاينة التفاوض على سعر الغرفة مفتوح حالياً بهذه القيم. */
     val negotiatedRatePrompt: NegotiatedRatePrompt? = null,
     /** رسالة واتساب تُعرض كإجراء سناك-بار بعد نجاح العملية. */
-    val whatsappMessage: String? = null
+    val whatsappMessage: String? = null,
+    /** آخر حدّ 14:01 بثّه HotelDayTicker — تغيّره يجبر إعادة العرض والحساب الحي. */
+    val hotelDayBoundaryMillis: Long = 0L
 ) {
     val summary: BookingFinancials.Summary?
         get() = booking?.let { BookingFinancials.calculate(it, roomPrice, payments, nights, debtRemaining) }
@@ -131,7 +135,9 @@ class BookingPaymentViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
     private val syncRepository: SyncRepository,
     private val userSessionManager: UserSessionManager,
-    private val priceAdjustmentService: BookingPriceAdjustmentService
+    private val priceAdjustmentService: BookingPriceAdjustmentService,
+    private val derivedRefresh: BookingDerivedRefreshService,
+    private val hotelDayTicker: HotelDayTicker
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -140,6 +146,9 @@ class BookingPaymentViewModel @Inject constructor(
     val state: StateFlow<BookingPaymentUiState> = _state.asStateFlow()
 
     val syncState = syncRepository.syncState
+
+    /** UUID الحجز المفتوح في هذه الشاشة — هوية الربط الوحيدة للنبضات. */
+    private var openBookingUuid: String? = null
 
     init {
         combine(
@@ -158,6 +167,14 @@ class BookingPaymentViewModel @Inject constructor(
             if (booking == null) {
                 _state.value = _state.value.copy(isLoading = false, booking = null)
                 return@onEach
+            }
+            // عند فتح الشاشة: إعادة حساب الحجز الحالي مرة واحدة غير متزامن
+            // (نظير Flutter refreshForBookingId(enqueueOutbox: false)) — عرض
+            // فقط، لا Outbox. الربط بالـUUID حصراً: يُلتقط UUID الحجز
+            // المفتوح هنا ويُتحقق منه عند كل نبضة لاحقة.
+            if (openBookingUuid == null && booking.localUuid.isNotBlank()) {
+                openBookingUuid = booking.localUuid
+                refreshOpenBooking(booking.localUuid)
             }
             val price = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
             val nights = nightsRepository.getByBooking(booking.id)
@@ -198,6 +215,40 @@ class BookingPaymentViewModel @Inject constructor(
         }.catch { error ->
             _state.value = _state.value.copy(isLoading = false, error = "تعذر تحميل بيانات الدفع: ${error.message}")
         }.launchIn(viewModelScope)
+
+        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
+        // hotelDayTickerProvider): إعادة عرض/حساب الحجز المفتوح فقط عند
+        // النبضة، بالحساب الحي — لا مسح شامل ولا enqueue.
+        hotelDayTicker.ticks().onEach { tick ->
+            val openUuid = openBookingUuid
+            val current = _state.value.booking
+            if (openUuid != null && current != null && current.localUuid == openUuid) {
+                _state.value = _state.value.copy(hotelDayBoundaryMillis = tick.boundaryMillis)
+                refreshOpenBooking(openUuid)
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    /**
+     * إعادة حساب الحجز المفتوح (المطابق بـ[uuid]) دون Outbox، غير متزامن.
+     * كتابة الكاش/الليالي تُعيد إصدار watchById فيُعاد العرض بالحساب الحي.
+     */
+    private fun refreshOpenBooking(uuid: String) {
+        val current = _state.value.booking
+        val targetId = when {
+            current != null && current.localUuid == uuid -> current.id
+            openBookingUuid == uuid -> bookingId
+            else -> return
+        }
+        viewModelScope.launch {
+            try {
+                derivedRefresh.refreshForBookingId(targetId, enqueueOutbox = false)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // إعادة حساب عرضية: فشلها لا يعطّل الشاشة (الحساب الحي قائم).
+            }
+        }
     }
 
     fun consumeMessage() {

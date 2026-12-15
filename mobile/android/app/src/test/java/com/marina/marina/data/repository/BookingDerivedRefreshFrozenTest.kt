@@ -136,15 +136,17 @@ class BookingDerivedRefreshFrozenTest {
     }
 
     @Test
-    fun derivedRefreshGateCoversTheSixSyncEntities() {
+    fun derivedRefreshGateCoversTheSevenSyncEntities() {
+        // ستة Dart + rooms: تغيّر سعر الغرفة يعيد حساب نشطيها فقط (بند 9).
         assertEquals(
             setOf(
                 "bookings", "booking_nights", "payments", "price_adjustments",
-                "booking_price_adjustments", "payment_voids"
+                "booking_price_adjustments", "payment_voids", "rooms"
             ),
             BookingDerivedRefreshService.DERIVED_REFRESH_ENTITIES
         )
         assertTrue(BookingDerivedRefreshService.affectsDerived(setOf("payments")))
+        assertTrue(BookingDerivedRefreshService.affectsDerived(setOf("rooms")))
         assertFalse(BookingDerivedRefreshService.affectsDerived(setOf("guest_infos")))
     }
 

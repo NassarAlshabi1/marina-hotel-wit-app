@@ -36,9 +36,13 @@ import kotlinx.coroutines.CancellationException
  * هنا عبر [BookingsDao.updateFinancialCache] التي لا تمس بيانات المزامنة
  * (`last_modified` / `updated_at`) ولا تدرج في الـoutbox.
  *
- * **شبكة الكيانات المؤثرة** [DERIVED_REFRESH_ENTITIES] منقولة حرفياً من
- * `_derivedRefreshEntities` في Dart، والبوابة [`affectsDerived`] تناظر شرط
- * `pulledDerivedEntities.isNotEmpty && totalPulled > 0`.
+ * **المتأثرون فقط (بند 9):** بعد السحب لا يُمسح كل النشطين؛
+ * SyncIngestorRegistry يجمع UUIDs الحجوزات التي لمستها الصفوف المطبَّقة
+ * فعلاً لكل مسار (حجوزات/مدفوعات/ليالٍ/تعديلات سعر/تغيّر سعر غرفة
+ * لنشطيها/إلغاء دفعات/إعادة ربط بطرفيها) وتعيد [refreshAffectedBookings]
+ * حسابها وحدها. [DERIVED_REFRESH_ENTITIES] شبكة الكيانات المؤثرة
+ * (ستة Dart + `rooms` لسعر الغرفة)، و[`affectsDerived`] بوابتها الخشنة؛
+ * البوابة الدقيقة في SyncManager هي مجموعة المتأثرين غير الفارغة.
  *
  * الفرق المقصود الوحيد: Dart يعيد الحساب لكل **الحقول المشتقة** الاثني عشر
  * (منها `isOverdue` و`needsCheckoutReview` و`hotel_day_checkin/out`)، وأندرويد
@@ -65,15 +69,27 @@ class BookingDerivedRefreshService @Inject constructor(
 
     /**
      * إعادة بناء الحقول المشتقة لكل الحجوزات النشطة — نظير
-     * `refreshAllActiveBookings` (Dart l.172).
+     * `refreshAllActiveBookings` (Dart l.172). تُستدعى لتجديد اليوم
+     * الفندقي (`_autoRenewActiveBookings` في SyncManager) لا بعد كل سحب:
+     * السحب يعيد حساب المتأثرين فقط عبر [refreshAffectedBookings].
      *
      * المعاملة واحدة لكل الدفعة (فلسفة Dart الصريحة: «معالجة جميع الحجوزات
      * داخل معاملة واحدة لتفادي SQLITE_BUSY»)، وفشل حجز واحد لا يُسقط البقية
      * (يُسجَّل ويُتابع — نفس `try/catch` الداخلي في Dart).
      *
+     * @param enqueueOutbox سياسة الرفع: false (الافتراضي ومسار التجديد)
+     *   إعادة اشتقاق محلية صامتة بلا outbox؛ true يمرَّر لليالي المعاد
+     *   بناؤها كما في مسار التعديل المحلي.
+     * @param promoteProvisional عقد Dart: false يعني لا ترقية لحالة
+     *   «مؤقت» أثناء التجديد — وهو السلوك القائم في Kotlin أصلاً (لا
+     *   خطوة ترقية حالة في إعادة الاشتقاق)، فالمعامل يثبّت العقد صراحة
+     *   عند الاستدعاء ولا يغيّر شيئاً اليوم.
      * @return عدد الحجوزات التي أُعيد بناؤها فعلاً.
      */
-    suspend fun refreshAllActiveBookings(): Int {
+    suspend fun refreshAllActiveBookings(
+        enqueueOutbox: Boolean = false,
+        promoteProvisional: Boolean = false
+    ): Int {
         if (!running.compareAndSet(false, true)) return 0
         try {
             val moment = System.currentTimeMillis()
@@ -86,40 +102,93 @@ class BookingDerivedRefreshService @Inject constructor(
             // المخزنة (مسحوب بلا ليالٍ/إجمالي يبدأ بصفر فيخفي مستحقاً).
             val frozen = bookingsDao.listFrozenCompletedCandidates()
                 .map { it.toDomain() }
-                .filter { booking ->
-                    val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
-                    checkout != null && checkout <= moment
-                }
-            var refreshed = 0
-            db.withTransaction {
-                for (booking in active) {
-                    try {
-                        refreshInTransaction(booking, moment, frozen = false, enqueueOutbox = false)
-                        refreshed++
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(TAG, "تعذّر تحديث الحقول المشتقة للحجز ${booking.id}", error)
-                    }
-                }
-                for (booking in frozen) {
-                    try {
-                        refreshInTransaction(booking, moment, frozen = true, enqueueOutbox = false)
-                        refreshed++
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        Log.w(TAG, "تعذّر تحديث حجز منتهٍ ${booking.id}", error)
-                    }
-                }
-            }
+                .filter { isFrozenCompletedStay(it, moment) }
+            val refreshed = refreshBatch(active, frozen, moment, enqueueOutbox)
             if (refreshed > 0) {
-                Log.d(TAG, "أُعيد بناء الحقول المشتقة لـ$refreshed حجز نشط بعد السحب")
+                Log.d(TAG, "أُعيد بناء الحقول المشتقة لـ$refreshed حجز نشط")
             }
             return refreshed
         } finally {
             running.set(false)
         }
+    }
+
+    /**
+     * إعادة حساب المتأثرين فقط بعد السحب (بند 9): الحجوزات التي لمستها
+     * صفوف الدورة المطبَّقة فعلاً بـUUIDاتها (يجمعها SyncIngestorRegistry
+     * لكل مسار، بطرفَي إعادة الربط) — لا مسح لكل النشطين. الأهلية نفس
+     * مسار السحب السابق حرفياً: نشط بلا خروج فعلي على المسار النشط،
+     * وخروج فعلي ماضٍ على المسار المجمّد (دفعة/ليلة/تعديل/إلغاء لحجز
+     * منتهٍ يعيد بناء رصيده من لياليه المخزنة)، وما عداهما (ملغى بلا
+     * خروج، خروج مستقبلي، محذوف، غير موجود بعد) يُتخطّى. سعر الغرفة
+     * لا يصل إلى هنا إلا بنشطي الغرفة أصلاً (جمع المتأثرين في السجلّ).
+     *
+     * @param enqueueOutbox سياسة إعادة الاشتقاق القائمة بعد السحب:
+     *   false — لا outbox ولا رفع، كل جهاز يعيد اشتقاقه محلياً.
+     * @return عدد الحجوزات التي أُعيد بناؤها فعلاً.
+     */
+    suspend fun refreshAffectedBookings(
+        bookingUuids: Set<String>,
+        enqueueOutbox: Boolean = false
+    ): Int {
+        if (bookingUuids.isEmpty()) return 0
+        if (!running.compareAndSet(false, true)) return 0
+        try {
+            val moment = System.currentTimeMillis()
+            val active = mutableListOf<Booking>()
+            val frozen = mutableListOf<Booking>()
+            val seenIds = mutableSetOf<Long>()
+            for (uuid in bookingUuids) {
+                val entity = bookingsDao.getByLocalUuid(uuid) ?: continue
+                if (entity.deletedAt != null || !seenIds.add(entity.id)) continue
+                val booking = entity.toDomain()
+                when {
+                    booking.actualCheckout.isNullOrEmpty() &&
+                        StatusUtils.isBookingActive(booking.status) -> active += booking
+                    isFrozenCompletedStay(booking, moment) -> frozen += booking
+                }
+            }
+            val refreshed = refreshBatch(active, frozen, moment, enqueueOutbox)
+            if (refreshed > 0) {
+                Log.d(TAG, "أُعيد حساب $refreshed حجز متأثر بعد السحب")
+            }
+            return refreshed
+        } finally {
+            running.set(false)
+        }
+    }
+
+    /** دفعة واحدة بمعاملة واحدة ولحظة حساب واحدة؛ فشل حجز لا يُسقط البقية. */
+    private suspend fun refreshBatch(
+        active: List<Booking>,
+        frozen: List<Booking>,
+        moment: Long,
+        enqueueOutbox: Boolean
+    ): Int {
+        var refreshed = 0
+        db.withTransaction {
+            for (booking in active) {
+                try {
+                    refreshInTransaction(booking, moment, frozen = false, enqueueOutbox)
+                    refreshed++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "تعذّر تحديث الحقول المشتقة للحجز ${booking.id}", error)
+                }
+            }
+            for (booking in frozen) {
+                try {
+                    refreshInTransaction(booking, moment, frozen = true, enqueueOutbox)
+                    refreshed++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "تعذّر تحديث حجز منتهٍ ${booking.id}", error)
+                }
+            }
+        }
+        return refreshed
     }
 
     /**
@@ -132,16 +201,23 @@ class BookingDerivedRefreshService @Inject constructor(
      * تُعاد تسعيرها بسعر الغرفة الحالي، والفرق أن مسار المستخدم يرفع
      * الـoutbox.
      *
+     * @param enqueueOutbox نظير `enqueueOutbox` في Dart: مسار التعديل
+     *   المحلي يرفع (الافتراضي، سلوك المستدعين الحاليين)، ومسار العرض
+     *   (فتح شاشة المدفوعات/نبضة 14:01) يمرّر false فلا يُنشأ Outbox.
      * @return true إذا أُعيد البناء فعلاً (الحجز موجود وغير محذوف ناعمياً).
      */
-    suspend fun refreshForBookingId(id: Long, forceRebuild: Boolean = false): Boolean {
+    suspend fun refreshForBookingId(
+        id: Long,
+        forceRebuild: Boolean = false,
+        enqueueOutbox: Boolean = true
+    ): Boolean {
         val booking = bookingsDao.getById(id)?.toDomain() ?: return false
         val moment = System.currentTimeMillis()
         // نظير `preserveCompletedStay = !forceRebuild && isFrozenCompletedStay`
         // في Dart: تدفق إنهاء الحجز (أول خروج) يجبر إعادة البناء الكاملة.
         val frozen = !forceRebuild && isFrozenCompletedStay(booking, moment)
         db.withTransaction {
-            refreshInTransaction(booking, moment, frozen = frozen, enqueueOutbox = true)
+            refreshInTransaction(booking, moment, frozen = frozen, enqueueOutbox = enqueueOutbox)
         }
         return true
     }
@@ -257,8 +333,12 @@ class BookingDerivedRefreshService @Inject constructor(
         private const val TAG = "BookingDerivedRefresh"
 
         /**
-         * الكيانات التي يؤثر صفها المسحوب على الحقول المشتقة للحجوزات —
-         * منقولة حرفياً من `CloudflareSyncManager._derivedRefreshEntities`.
+         * الكيانات التي قد يؤثر صفها المسحوب على الحقول المشتقة —
+         * ستة `CloudflareSyncManager._derivedRefreshEntities` في Dart
+         * مضافاً إليها `rooms`: تغيّر سعر الغرفة يعيد حساب نشطيها فقط
+         * (كان غائباً فتبقى إجمالياتهم على السعر القديم حتى تغيير آخر).
+         * ليست كل صفوفها مؤثرة: `rooms` بلا تغيّر سعر/رقم لا يجمع
+         * متأثراً واحداً في SyncIngestorRegistry.
          */
         val DERIVED_REFRESH_ENTITIES: Set<String> = setOf(
             "bookings",
@@ -266,10 +346,11 @@ class BookingDerivedRefreshService @Inject constructor(
             "payments",
             "price_adjustments",
             "booking_price_adjustments",
-            "payment_voids"
+            "payment_voids",
+            "rooms"
         )
 
-        /** بوابة القرار: هل يستدعي ما سُحب إعادة بناء؟ (Dart l.2591). */
+        /** بوابة خشنة على مستوى الكيان؛ القرار الدقيق بمجموعة المتأثرين. */
         fun affectsDerived(pulledEntities: Set<String>): Boolean =
             pulledEntities.any { it in DERIVED_REFRESH_ENTITIES }
     }

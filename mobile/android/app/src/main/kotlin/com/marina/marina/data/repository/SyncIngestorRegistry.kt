@@ -38,17 +38,23 @@ import com.marina.marina.data.local.dao.SalaryWithdrawalsDao
 import com.marina.marina.data.local.dao.ShiftNotesDao
 import com.marina.marina.data.local.dao.SyncConflictsDao
 import com.marina.marina.data.local.entity.BaseSyncEntity
+import com.marina.marina.data.local.entity.BookingNightEntity
+import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
 import com.marina.marina.data.local.entity.DebtEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
 import com.marina.marina.data.local.entity.ExpenseEntity
 import com.marina.marina.data.local.entity.HotelDayLedgerEntity
 import com.marina.marina.data.local.entity.PaymentEntity
+import com.marina.marina.data.local.entity.PaymentVoidEntity
+import com.marina.marina.data.local.entity.PriceAdjustmentEntity
+import com.marina.marina.data.local.entity.RoomEntity
 import com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
 import com.marina.marina.data.local.entity.SalaryCycleEntity
 import com.marina.marina.data.local.entity.SalaryPaymentEntity
 import com.marina.marina.data.local.entity.SalaryWithdrawalEntity
 import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
 import com.marina.marina.data.sync.VectorClock
 import kotlinx.coroutines.CancellationException
@@ -96,7 +102,12 @@ import javax.inject.Singleton
 
 /** نتيجة تطبيق سجل واحد. */
 private sealed interface ApplyOutcome {
-    data object Applied : ApplyOutcome
+    /**
+     * طُبّق فعلاً — يحمل UUIDs الحجوزات المتأثرة اشتقاقياً بهذا الصف وحده
+     * (بند النقل 9: إعادة حساب المتأثرين فقط بعد السحب، لا كل النشطين).
+     * تُحسب من الصفين قبل/بعد التطبيق فتشمل طرفَي إعادة الربط.
+     */
+    data class Applied(val affectedBookingUuids: Set<String> = emptySet()) : ApplyOutcome
     data object Skipped : ApplyOutcome
     data object Deferred : ApplyOutcome
     data class Failed(val error: String) : ApplyOutcome
@@ -126,7 +137,15 @@ data class PullApplyReport(
      * «فشل N سجلاً» فقط، فيُجمّد المؤشر لعدم قدرته على محاسبتها وشفائها
      * لاحقاً (عطل «الدلتا لا تسحب شيئاً» عند أول صف غير قابل للتطبيق).
      */
-    val failedRecords: List<DeferredRecord> = emptyList()
+    val failedRecords: List<DeferredRecord> = emptyList(),
+    /**
+     * UUIDs الحجوزات التي تأثرت حقولها المشتقة بالصفوف المطبَّقة في هذه
+     * الدفعة فقط (حجوزات/مدفوعات/ليالٍ/تعديلات سعر/سعر غرفة للنشطين/
+     * إلغاء دفعات/إعادة ربط دفعات بطرفيها) — عليها تُبنى إعادة الحساب
+     * بعد السحب بدل مسح كل النشطين. لا يدخلها المؤجَّل ولا المتخطّى
+     * (LWW خاسر = لا تغيير محلي) ولا الفاشل.
+     */
+    val affectedBookingUuids: Set<String> = emptySet()
 ) {
     val hasFailures: Boolean get() = failed > 0
     val hasDeferred: Boolean get() = deferred.isNotEmpty()
@@ -344,6 +363,7 @@ class SyncIngestorRegistry @Inject constructor(
         val deferred = mutableListOf<DeferredRecord>()
         val failures = mutableListOf<DeferredRecord>()
         val touched = mutableSetOf<String>()
+        val affectedBookingUuids = mutableSetOf<String>()
 
         db.withTransaction {
             for (record in records) {
@@ -374,6 +394,7 @@ class SyncIngestorRegistry @Inject constructor(
                     is ApplyOutcome.Applied -> {
                         applied++
                         touched += entity
+                        affectedBookingUuids += outcome.affectedBookingUuids
                     }
                     is ApplyOutcome.Skipped -> skipped++
                     is ApplyOutcome.Deferred -> deferred += DeferredRecord(
@@ -391,7 +412,10 @@ class SyncIngestorRegistry @Inject constructor(
         if (salaryOrphans > 0) {
             Log.w("SyncIngestorRegistry", "Preserved $salaryOrphans unresolved salary records in durable inbox; no rows deleted")
         }
-        return PullApplyReport(applied, skipped, failed, firstError, deferred, touched, failures)
+        return PullApplyReport(
+            applied, skipped, failed, firstError, deferred, touched, failures,
+            affectedBookingUuids
+        )
     }
 
     private suspend fun persistQuarantine(
@@ -484,10 +508,14 @@ class SyncIngestorRegistry @Inject constructor(
     suspend fun retryPendingLinks(): PullApplyReport {
         var total = 0
         val touched = mutableSetOf<String>()
+        val affectedBookingUuids = mutableSetOf<String>()
         while (true) {
             val pending = db.pendingSyncLinksDao().getAll()
             if (pending.isEmpty()) {
-                return PullApplyReport(total, 0, 0, null, emptyList(), touched)
+                return PullApplyReport(
+                    total, 0, 0, null, emptyList(), touched,
+                    affectedBookingUuids = affectedBookingUuids
+                )
             }
             val type = object : TypeToken<Map<String, Any>>() {}.type
             val report = ingestPage(pending.map { Gson().fromJson<Map<String, Any>>(it.payload, type) })
@@ -495,8 +523,12 @@ class SyncIngestorRegistry @Inject constructor(
             // كيانات المؤجَّل التي حُلّت في هذه المرورات تُحسب كتطبيق فعلي
             // (نظير onApplied في _retryDeferredRecords الدارتي).
             touched += report.touched
+            affectedBookingUuids += report.affectedBookingUuids
             if (report.hasFailures || report.applied == 0) {
-                return report.copy(applied = total, touched = touched)
+                return report.copy(
+                    applied = total, touched = touched,
+                    affectedBookingUuids = affectedBookingUuids
+                )
             }
         }
     }
@@ -506,6 +538,113 @@ class SyncIngestorRegistry @Inject constructor(
     /** سجل استيعاب واحد (توافق الاستدعاءات القديمة) — بلا معاملة صفحة. */
     suspend fun ingest(record: Map<String, Any>): Boolean =
         ingestPage(listOf(record)).applied == 1
+
+    /**
+     * UUIDs الحجوزات المتأثرة اشتقاقياً بصفٍّ واحد طُبّق فعلاً (بند 9) —
+     * تُحسب من الصف المحلي قبل التطبيق [existing] والوارد [remote] معاً
+     * قبل الكتابة، فإعادة ربط دفعة/ليلة/تعديل/إلغاء من حجز إلى آخر
+     * تُدخل الطرفين. الربط بالـUUID حصراً؛ الرقم المحلي لا يُستخدم إلا
+     * لاسترجاع UUID حجزٍ قائم محلياً حين تكون ذاكرة UUID فارغة (صفوف
+     * إرثية) — لا هوية عابرة للأجهزة ولا اعتماد على id الواصل.
+     *
+     * المسارات: `bookings` نفسه؛ `payments`/`booking_nights` عبر
+     * `booking_uuid_cache`؛ `booking_price_adjustments` عبر
+     * `booking_local_uuid`/`booking_uuid`؛ `price_adjustments` عبر
+     * `booking_uuid` أو هدفه (حجز/غرفة)؛ `payment_voids` عبر
+     * `booking_uuid` أو دفعته الأصلية/العكسية؛ `rooms` فقط عند تغيّر
+     * السعر/رقم الغرفة أو حذفها/إنشائها، وللحجوزات النشطة في الغرفة
+     * وحدها (المجمّدة لا تُعاد تسعيرها بسعر الغرفة الحالي).
+     */
+    private suspend fun affectedBookingUuids(
+        entity: String,
+        existing: BaseSyncEntity?,
+        remote: BaseSyncEntity?
+    ): Set<String> {
+        val affected = mutableSetOf<String>()
+        fun add(uuid: String?) {
+            uuid?.trim()?.takeIf { it.isNotEmpty() }?.let { affected += it }
+        }
+        suspend fun addByLocalBookingId(localId: Long?) {
+            if (localId != null) add(bookingsDao.getById(localId)?.localUuid)
+        }
+        suspend fun addActiveBookingsForRoom(roomNumber: String) {
+            bookingsDao.listDerivedRefreshCandidates()
+                .filter { it.roomNumber == roomNumber && StatusUtils.isBookingActive(it.status) }
+                .forEach { add(it.localUuid) }
+        }
+        when (entity) {
+            "bookings" -> {
+                add(existing?.localUuid)
+                add(remote?.localUuid)
+            }
+            "payments" -> listOfNotNull(existing as? PaymentEntity, remote as? PaymentEntity)
+                .forEach { payment ->
+                    add(payment.bookingUuidCache)
+                    if (payment.bookingUuidCache.isNullOrBlank()) {
+                        addByLocalBookingId(payment.bookingLocalId)
+                    }
+                }
+            "booking_nights" ->
+                listOfNotNull(existing as? BookingNightEntity, remote as? BookingNightEntity)
+                    .forEach { night ->
+                        add(night.bookingUuidCache)
+                        if (night.bookingUuidCache.isNullOrBlank()) {
+                            addByLocalBookingId(night.bookingLocalId)
+                        }
+                    }
+            "booking_price_adjustments" -> listOfNotNull(
+                existing as? BookingPriceAdjustmentEntity,
+                remote as? BookingPriceAdjustmentEntity
+            ).forEach { adjustment ->
+                add(adjustment.bookingLocalUuid)
+                add(adjustment.bookingUuid)
+            }
+            "price_adjustments" -> listOfNotNull(
+                existing as? PriceAdjustmentEntity,
+                remote as? PriceAdjustmentEntity
+            ).forEach { adjustment ->
+                add(adjustment.bookingUuid)
+                when (adjustment.targetType.trim().lowercase()) {
+                    "booking", "bookings" -> add(adjustment.targetUuid)
+                    "room", "rooms" -> roomsDao.getByLocalUuid(adjustment.targetUuid)
+                        ?.roomNumber?.let { addActiveBookingsForRoom(it) }
+                }
+            }
+            "payment_voids" -> listOfNotNull(
+                existing as? PaymentVoidEntity,
+                remote as? PaymentVoidEntity
+            ).forEach { void ->
+                add(void.bookingUuid)
+                listOfNotNull(void.originalPaymentUuid, void.paymentUuid, void.reversalPaymentUuid)
+                    .forEach { paymentUuid ->
+                        paymentsDao.getByLocalUuid(paymentUuid)?.let { payment ->
+                            add(payment.bookingUuidCache)
+                            if (payment.bookingUuidCache.isNullOrBlank()) {
+                                addByLocalBookingId(payment.bookingLocalId)
+                            }
+                        }
+                    }
+            }
+            "rooms" -> {
+                val old = existing as? RoomEntity
+                val new = remote as? RoomEntity
+                // إنشاء/حذف/تغيّر سعر أو رقم فقط يمسّ إجماليات النشطين؛
+                // تغيير حالة/تنظيف وحده لا يعيد حساب أحد.
+                val priceOrNumberChanged = when {
+                    old == null -> true
+                    new == null || new.deletedAt != null -> true
+                    else -> old.price != new.price || old.roomNumber != new.roomNumber
+                }
+                if (priceOrNumberChanged) {
+                    old?.roomNumber?.let { addActiveBookingsForRoom(it) }
+                    if (new != null && new.deletedAt == null && new.roomNumber != old?.roomNumber) {
+                        addActiveBookingsForRoom(new.roomNumber)
+                    }
+                }
+            }
+        }
+        return affected
+    }
 
     // ─── تطبيق سجل واحد ─────────────────────────────────────────
 
@@ -562,9 +701,10 @@ class SyncIngestorRegistry @Inject constructor(
                 // يُسجَّل تعارضاً مرئياً قبل التطبيق بدل اختفائه صامتاً
                 // من شاشة صاحبه (تزامن ساعتين أو تعديل غير مسلّم).
                 recordEditVsTombstoneConflict(entity, existing, record)
+                val affected = affectedBookingUuids(entity, existing, null)
                 applyRemoteTombstone(entity, existing.id, deletionStamp,
                     asLong(mapped["updated_at"]) ?: deletionStamp)
-                return ApplyOutcome.Applied
+                return ApplyOutcome.Applied(affected)
             }
         }
         val existingForLink = if (
@@ -998,8 +1138,9 @@ class SyncIngestorRegistry @Inject constructor(
 
             when {
                 existing == null -> {
+                    val affected = affectedBookingUuids(entity, null, remote)
                     store(entity, remote)
-                    ApplyOutcome.Applied
+                    ApplyOutcome.Applied(affected)
                 }
                 remote.deletedAt != null -> {
                     // A tombstone is terminal only when it is not older than
@@ -1014,6 +1155,7 @@ class SyncIngestorRegistry @Inject constructor(
                         // requireNotNull يُرفع إلى متغير — الخاصية بـ getter
                         // مخصص فلا يثبت smart cast داخل وسيطَي الاستدعاء.
                         val remoteDeletedAtStamp = requireNotNull(remote.deletedAt)
+                        val affected = affectedBookingUuids(entity, existing, remote)
                         applyRemoteTombstone(
                             entity = entity,
                             localId = existing.id,
@@ -1022,7 +1164,7 @@ class SyncIngestorRegistry @Inject constructor(
                             // the deletion timestamp is still authoritative.
                             updatedAt = maxOf(remote.updatedAt, remoteDeletedAtStamp)
                         )
-                        ApplyOutcome.Applied
+                        ApplyOutcome.Applied(affected)
                     }
                 }
                 // ✅ مقارنة بوحدة موحّدة: صف محلي قديم الطابع (ميلي ثانية من
@@ -1034,6 +1176,7 @@ class SyncIngestorRegistry @Inject constructor(
                     // فالاستبدال التالي يُسقط ذلك التعديل صامتاً بلا أي أثر.
                     recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
                     // استبدال الصف المحلي نفسه (REPLACE بذات المفتاح).
+                    val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                     store(
                         entity,
@@ -1041,7 +1184,7 @@ class SyncIngestorRegistry @Inject constructor(
                             VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                         )
                     )
-                    ApplyOutcome.Applied
+                    ApplyOutcome.Applied(affected)
                 }
                 // ✅ (فجوة #19) تعادل last_modified (بدقة ثانية) لا يذهب
                 // للوارد تلقائياً: تعديلان في الثانية نفسها على جهازين كان
@@ -1053,6 +1196,7 @@ class SyncIngestorRegistry @Inject constructor(
                     (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
                     if (remoteWinsOnTie(existing, remote)) {
                         recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                        val affected = affectedBookingUuids(entity, existing, remote)
                         val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                         store(
                             entity,
@@ -1060,7 +1204,7 @@ class SyncIngestorRegistry @Inject constructor(
                                 VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                             )
                         )
-                        ApplyOutcome.Applied
+                        ApplyOutcome.Applied(affected)
                     } else {
                         ApplyOutcome.Skipped
                     }
@@ -1077,6 +1221,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // ⇒ مضيّ بالوارد، وإلا تخطٍّ (المحلي يفوز).
                 remote.version > existing.version -> {
                     recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                    val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                     store(
                         entity,
@@ -1084,7 +1229,7 @@ class SyncIngestorRegistry @Inject constructor(
                             VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                         )
                     )
-                    ApplyOutcome.Applied
+                    ApplyOutcome.Applied(affected)
                 }
                 // المحلي أحدث (تعديل محلي لم يُرفع بعد) — نحتفظ به.
                 else -> ApplyOutcome.Skipped
