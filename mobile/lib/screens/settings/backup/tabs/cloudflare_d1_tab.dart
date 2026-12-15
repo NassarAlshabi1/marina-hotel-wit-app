@@ -59,10 +59,7 @@ bool _isD1ExcludedTable(String name) => _isD1SyncInfrastructure(name);
 /// القيود المطبقة (مثبتة تجريبياً): عبارات حرفية متعددة بلا معاملات في
 /// النداء الواحد — دفعات تصل إلى 800 عبارة، مع حد حجم محسوب ببايتات UTF-8.
 class CloudflareD1Tab extends ConsumerStatefulWidget {
-  const CloudflareD1Tab({super.key, this.authLocalStore});
-
-  /// مخزن الحسابات قابل للحقن حتى تبقى اختبارات الواجهة مستقلة عن Appwrite.
-  final AuthLocalStore? authLocalStore;
+  const CloudflareD1Tab({super.key});
 
   @override
   ConsumerState<CloudflareD1Tab> createState() => _CloudflareD1TabState();
