@@ -8,7 +8,7 @@ import org.junit.Test
 class PaymentSummaryStateTest {
 
     @Test
-    fun `history retains voided rows but excludes them from amount and count`() {
+    fun `history hides voided rows like Dart and excludes them from amount and count`() {
         val state = PaymentHistoryUiState(
             payments = listOf(
                 Payment(id = 1, amount = 750.0),
@@ -16,19 +16,20 @@ class PaymentSummaryStateTest {
             )
         )
 
-        assertEquals(2, state.visible.size)
+        assertEquals(1, state.visible.size)
+        assertEquals(1L, state.visible.single().id)
         assertEquals(1, state.nonVoidedVisible.size)
         assertEquals(1, state.paymentCount)
         assertEquals(750.0, state.totalAmount, 0.001)
     }
 
     @Test
-    fun `history with only voided rows shows zero counted payments`() {
+    fun `history with only voided rows shows empty list and zero counted payments`() {
         val state = PaymentHistoryUiState(
             payments = listOf(Payment(id = 7, amount = 2000.0, isVoided = true))
         )
 
-        assertEquals(1, state.visible.size)
+        assertEquals(0, state.visible.size)
         assertEquals(0, state.paymentCount)
         assertEquals(0.0, state.totalAmount, 0.001)
     }

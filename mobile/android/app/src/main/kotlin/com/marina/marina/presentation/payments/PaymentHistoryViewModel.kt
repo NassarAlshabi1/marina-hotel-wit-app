@@ -19,8 +19,9 @@ import kotlinx.coroutines.flow.onEach
 
 /**
  * تاريخ المدفوعات — 1:1 port of `payment_history_screen.dart`:
- * watchAll (voided included), filters = revenueType (4) + method (نقدي/تحويل)
- * + date range, total banner sums the filtered list.
+ * voided payments are excluded from the list, total and count
+ * (Dart l.150-152, before user filters), filters = revenueType (4)
+ * + method (نقدي/تحويل) + date range, total banner sums the filtered list.
  */
 data class PaymentHistoryUiState(
     val isLoading: Boolean = true,
@@ -34,7 +35,9 @@ data class PaymentHistoryUiState(
 ) {
     val visible: List<Payment>
         get() {
-            var list = payments
+            // Dart payment_history_screen.dart:152 — الملغاة لا تُعرض أصلًا،
+            // وتُستبعد قبل فلاتر المستخدم فلا تدخل القائمة ولا الإجمالي.
+            var list = payments.filterNot { it.isVoided }
             selectedRevenueType?.let { type -> list = list.filter { it.revenueType == type } }
             selectedPaymentMethod?.let { method -> list = list.filter { it.paymentMethod == method } }
             fromDate?.let { from ->
@@ -52,8 +55,8 @@ data class PaymentHistoryUiState(
             return list.sortedByDescending { it.paymentDate }
         }
 
-    /** تُعرض الملغاة للمراجعة، لكنها ليست ضمن المقبوضات المحتسبة. */
-    val nonVoidedVisible: List<Payment> get() = visible.filterNot { it.isVoided }
+    /** visible نفسها بلا ملغاة أصلًا (Dart)؛ يبقى الاسم لمستهلكي الإجمالي. */
+    val nonVoidedVisible: List<Payment> get() = visible
 
     val totalAmount: Double get() = nonVoidedVisible.sumOf { it.amount }
     val paymentCount: Int get() = nonVoidedVisible.size
@@ -82,7 +85,7 @@ class PaymentHistoryViewModel @Inject constructor(
         bookingFilter
             .flatMapLatest { bookingId ->
                 if (bookingId == null) {
-                    // Global history includes voided payments, matching the original screen.
+                    // Dart watchAll يجلب الكل ثم تستبعد الشاشة الملغاة (l.152).
                     paymentsRepository.getAllIncludingVoided()
                 } else {
                     bookingsRepository.watchById(bookingId).flatMapLatest { booking ->
