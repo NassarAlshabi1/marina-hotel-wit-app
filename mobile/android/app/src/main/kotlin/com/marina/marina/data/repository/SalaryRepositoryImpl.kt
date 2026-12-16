@@ -78,7 +78,7 @@ class SalaryRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: 1) + 1
                 )
             )
-            outboxRepository.enqueueObject("salary_cycles", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("salary_cycles", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }

@@ -118,7 +118,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                 updatedAt = prepared.updatedAt, deletedAt = prepared.deletedAt, version = old.version + 1
             )
             paymentsDao.update(updated)
-            outboxRepository.enqueueObject("payments", "update", updated.localUuid, updated)
+            outboxRepository.enqueueObject("payments", "update", updated.localUuid, updated, baseObject = old)
             // Refresh both sides if the payment was moved; never add a second payment.
             setOfNotNull(old.bookingLocalId, prepared.bookingLocalId).forEach {
                 bookingsRepository.refreshFinancialCache(it)

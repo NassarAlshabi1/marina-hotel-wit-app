@@ -213,6 +213,8 @@ export interface PushResultItem {
   constraint?: string;
   /** ✅ 0019 (gap #20): dropped payload fields, reported not silent. */
   dropped_fields?: string[];
+  /** ✅ الدمج الثلاثي: حقول صدمت تغييراً خادمياً وبقيت قيمتها الخادمية. */
+  merge_conflicts?: string[];
 }
 
 export interface PushResponseBody {

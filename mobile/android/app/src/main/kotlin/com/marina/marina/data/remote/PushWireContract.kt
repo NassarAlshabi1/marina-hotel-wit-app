@@ -28,19 +28,32 @@ object PushWireContract {
      *  • operation: create|update|delete حصراً — "insert" المحلي → "create".
      *  • idempotencyKey احتياطي: entity_op_localUuid.
      */
+    /** مفتاح محجوز داخل حمولة outbox يحمل لقطة ما قبل التعديل (base). */
+    const val BASE_PAYLOAD_KEY = "__base"
+
     fun buildOperation(row: OutboxEntity, deviceId: String): WorkerPushOperation {
         val entity = canonicalEntity(row.entity)
+        val operation = mapOperation(row.op)
+        // ✅ الدمج الثلاثي: لقطة base تُستخرج من الحمولة المخزنة ولا
+        // تسافر داخل data أبداً — حقلها على السلك `base` في العملية،
+        // وللتحديث فقط (الإنشاء/الحذف بلا أساس يقارن به الخادم).
+        val rawPayload = decodePayload(row.payload).toMutableMap()
+        val rawBase = rawPayload.remove(BASE_PAYLOAD_KEY) as? Map<*, *>
+        val base = if (operation == "update" && rawBase != null) {
+            normalizeBase(entity, rawBase)
+        } else {
+            null
+        }
         // ✅ P0-1 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.1): الحقول المحسوبة
         // للحجز لا تُرفع إلى D1 — تُحذف من الحمولة بعد تطبيع السلك وقبل بناء
         // العملية (نظير stripComputedFields في Flutter قبل Appwrite push).
-        val data = normalizeForWire(decodePayload(row.payload))
+        val data = normalizeForWire(rawPayload)
             .let { payload ->
                 if (entity == "bookings") com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload) else payload
             }
             .toMutableMap()
         normalizeEntityFieldAliases(entity, data)
         if (entity == "salary_withdrawals") normalizeWithdrawDate(data)
-        val operation = mapOperation(row.op)
         // هوية المزامنة UUID حصراً (مبدأ المالك): id الرقمي المحلي و
         // server_id ظلّ تشخيصي لا يسافران على السلك فيُفسَّرا هويةً أو
         // رابطاً على جهاز آخر.
@@ -100,8 +113,33 @@ object PushWireContract {
             // ويُشتق من الحقل الوارد، فأي اسم آخر على السلك يُرفض كل الرفع.
             vectorClock = vectorClock,
             updatedAt = clientTimestampSeconds(row.clientTs),
-            deviceId = deviceId.ifBlank { "unknown-origin" }
+            deviceId = deviceId.ifBlank { "unknown-origin" },
+            base = base
         )
+    }
+
+    /**
+     * تطبيع لقطة base بنفس خط الحمولة (snake_case + bool→int + مرايا
+     * الأسماء + حذف المحسوبة والهوية الرقمية) حتى يقارن الخادم قيماً
+     * بصيغة السلك نفسها على الطرفين. فارغة بعد التطبيع = لا أساس.
+     */
+    private fun normalizeBase(entity: String, rawBase: Map<*, *>): Map<String, Any>? {
+        @Suppress("UNCHECKED_CAST")
+        // null داخل base = قيمة غائبة عند الخادم (تكافؤ الدمج) — تُسقط.
+        val baseMap = rawBase.entries
+            .filter { it.key is String && it.value != null && it.value !is JsonNull }
+            .associate { (it.key as String) to (it.value as Any) }
+        val normalized = normalizeForWire(baseMap)
+            .let { payload ->
+                if (entity == "bookings") com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload) else payload
+            }
+            .toMutableMap()
+        normalizeEntityFieldAliases(entity, normalized)
+        if (entity == "salary_withdrawals") normalizeWithdrawDate(normalized)
+        normalized.remove("id")
+        normalized.remove("server_id")
+        normalized.remove(BASE_PAYLOAD_KEY)
+        return normalized.takeIf { it.isNotEmpty() }
     }
 
     /** Worker contract uses `blacklist`; normalize old local outbox aliases. */

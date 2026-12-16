@@ -4,6 +4,10 @@ import androidx.compose.material.icons.automirrored.filled.ListAlt
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,6 +79,8 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaSectionHeader
+import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.MarinaTheme
@@ -303,7 +309,11 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showNightAudit = false }) { Text("إلغاء") }
-            }
+            },
+            shape = RoundedCornerShape(MarinaCardVariant.Section.cornerRadiusDp.dp),
+            containerColor = AppColors.SurfaceColor,
+            titleContentColor = AppColors.TextPrimary,
+            textContentColor = AppColors.TextPrimary
         )
     }
 
@@ -329,7 +339,11 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAppSettings = false }) { Text("إغلاق") }
-            }
+            },
+            shape = RoundedCornerShape(MarinaCardVariant.Section.cornerRadiusDp.dp),
+            containerColor = AppColors.SurfaceColor,
+            titleContentColor = AppColors.TextPrimary,
+            textContentColor = AppColors.TextPrimary
         )
     }
 
@@ -349,7 +363,11 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAbout = false }) { Text("إغلاق") }
-            }
+            },
+            shape = RoundedCornerShape(MarinaCardVariant.Section.cornerRadiusDp.dp),
+            containerColor = AppColors.SurfaceColor,
+            titleContentColor = AppColors.TextPrimary,
+            textContentColor = AppColors.TextPrimary
         )
     }
 }
@@ -367,16 +385,12 @@ private object DartColors {
         @Composable get() = MaterialTheme.colorScheme.primary
     val green: Color
         @Composable get() = MaterialTheme.colorScheme.tertiary
-    val orange: Color
-        @Composable get() = AppColors.WarningColor
     val purple: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
             Color(0xFF71617E) // MarinaPalette.Violet, 5.66:1 on white
         } else Color(0xFFD0BCFF) // 10.63:1 on the dark surface
     val indigo: Color
         @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
-    val red: Color
-        @Composable get() = MaterialTheme.colorScheme.error
     val brown: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
             Color(0xFF705B43) // MarinaPalette.Walnut, 6.43:1 on white
@@ -401,7 +415,10 @@ private data class HubItem(
     val action: (() -> Unit)? = null
 )
 
-/** بطاقة الإحصائيات المُصغّرة — نفس padding/أحجام الخطوط في Dart. */
+/**
+ * إحصائيات سريعة — صف بطاقات MarinaStatCard الموحدة (نفس بطاقات
+ * بقية الشاشات) بدل أعمدة مرسومة يدوياً داخل بطاقة قسم.
+ */
 @Composable
 private fun QuickStatsCard(
     rooms: Int,
@@ -410,72 +427,52 @@ private fun QuickStatsCard(
     users: Int,
     modifier: Modifier = Modifier
 ) {
-    MarinaCard(
-        variant = MarinaCardVariant.Section,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Dashboard, contentDescription = null, tint = DartColors.blue, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("إحصائيات سريعة", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(modifier = Modifier.fillMaxWidth()) {
-                StatItem("الغرف", "$rooms", Icons.Default.Hotel, DartColors.blue, Modifier.weight(1f))
-                StatItem("النشطة", "$active", Icons.AutoMirrored.Filled.Assignment, DartColors.green, Modifier.weight(1f))
-                StatItem("الموظفين", "$employees", Icons.Default.People, DartColors.orange, Modifier.weight(1f))
-                StatItem("المستخدمين", "$users", Icons.Default.AdminPanelSettings, DartColors.purple, Modifier.weight(1f))
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Dashboard, contentDescription = null, tint = DartColors.blue, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "إحصائيات سريعة",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = AppColors.TextPrimary
+            )
         }
-    }
-}
-
-/** عدّاد إحصائي — Icon 20 + value 16 bold ملون + title 10 رمادي (Dart). */
-@Composable
-private fun StatItem(title: String, value: String, icon: ImageVector, color: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(value, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = color)
-        Text(title, fontSize = 10.sp, lineHeight = 14.sp, color = DartColors.grey, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MarinaStatCard("الغرف", "$rooms", Modifier.weight(1f), MarinaTone.Primary, Icons.Default.Hotel)
+            MarinaStatCard("النشطة", "$active", Modifier.weight(1f), MarinaTone.Success, Icons.AutoMirrored.Filled.Assignment)
+            MarinaStatCard("الموظفين", "$employees", Modifier.weight(1f), MarinaTone.Warning, Icons.Default.People)
+            MarinaStatCard("المستخدمين", "$users", Modifier.weight(1f), MarinaTone.Neutral, Icons.Default.AdminPanelSettings)
+        }
     }
 }
 
 /**
- * رأس قسم ثابت — نظير SettingsSectionHeader: أيقونة 22 زرقاء + عنوان
- * 16 bold أزرق + شارة عدّاد (خلفية زرقاء 12%) + سطر فرعي اختياري.
+ * رأس قسم — MarinaSectionHeader الموحد (عنوان/فرعي بألوان النص
+ * الأساسية: بيضاء ناصعة ليلاً) مع أيقونة القسم وشارة العدّاد.
  */
 @Composable
 private fun SectionHeader(title: String, icon: ImageVector, count: Int, subtitle: String? = null) {
-    Column(modifier = Modifier.padding(bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = DartColors.blue, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                title,
-                fontSize = 16.sp, lineHeight = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = DartColors.blue,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(6.dp))
-            MarinaStatusChip(text = "$count", tone = MarinaTone.Primary)
-        }
-        if (subtitle != null) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                subtitle,
-                fontSize = 12.sp, lineHeight = 16.sp,
-                color = AppColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Row(
+        modifier = Modifier.padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = DartColors.blue, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(8.dp))
+        MarinaSectionHeader(
+            title = title,
+            subtitle = subtitle,
+            modifier = Modifier.weight(1f),
+            action = { MarinaStatusChip(text = "$count", tone = MarinaTone.Primary) }
+        )
     }
 }
 
@@ -495,7 +492,7 @@ private fun SettingsGrid(items: List<HubItem>, onClick: (HubItem) -> Unit) {
     }
 }
 
-/** بطاقة عنصر شبكة — MarinaCard قائمة + عمود متمركز. */
+/** بطاقة عنصر شبكة — MarinaCard + أيقونة داخل حاوية ملوّنة ناعمة. */
 @Composable
 private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifier = Modifier) {
     MarinaCard(
@@ -511,12 +508,21 @@ private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifi
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(item.icon, contentDescription = null, tint = item.color, modifier = Modifier.size(20.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(item.color.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(item.icon, contentDescription = null, tint = item.color, modifier = Modifier.size(20.dp))
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 item.title,
-                fontSize = 12.sp, lineHeight = 16.sp,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
+                color = AppColors.TextPrimary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -524,8 +530,8 @@ private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifi
             Spacer(Modifier.height(4.dp))
             Text(
                 item.subtitle,
-                fontSize = 12.sp, lineHeight = 16.sp,
-                color = DartColors.grey,
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

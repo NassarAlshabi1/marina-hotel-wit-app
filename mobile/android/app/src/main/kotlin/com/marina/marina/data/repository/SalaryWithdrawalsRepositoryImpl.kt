@@ -132,7 +132,7 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
                         lastModifiedEpoch = now
                     )
                 )
-                outboxRepository.enqueueObject("salary_withdrawals", "update", prepared.localUuid, prepared)
+                outboxRepository.enqueueObject("salary_withdrawals", "update", prepared.localUuid, prepared, baseObject = existing)
             }
             // الرابط العكسي expenses.withdrawal_uuid (هجرة 0011): يُختم على
             // المصروف المرآة ويُرفع بنمط backfill الدفعات — طوابع المصروف

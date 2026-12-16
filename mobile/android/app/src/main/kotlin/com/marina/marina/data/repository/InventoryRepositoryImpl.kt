@@ -58,7 +58,7 @@ class InventoryRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("inventory_items", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("inventory_items", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }

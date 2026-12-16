@@ -100,7 +100,7 @@ class BlacklistRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: 1) + 1
                 )
             )
-            outboxRepository.enqueueObject("blacklist", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("blacklist", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
@@ -117,7 +117,7 @@ class BlacklistRepositoryImpl @Inject constructor(
                 version = current.version + 1
             )
             dao.update(updated)
-            outboxRepository.enqueueObject("blacklist", "update", updated.localUuid, updated.toDomain())
+            outboxRepository.enqueueObject("blacklist", "update", updated.localUuid, updated.toDomain(), baseObject = current)
 
         }
     }

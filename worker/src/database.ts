@@ -52,6 +52,13 @@ export interface PushOperation {
   vectorClock: string;
   updatedAt: number;
   deviceId?: string;
+  /**
+   * ✅ الدمج الثلاثي (2026-12-16، أمر المالك): لقطة القيم الجوهرية قبل
+   * تعديل الجهاز (ما بدأ منه) — اختيارية ومتوافقة خلفياً. غيابها
+   * (عملاء Dart/قدامى) يبقي حسم LWW الحالي كما هو؛ حضورها يجعل الخادم
+   * يدمج حقلاً بحقل بدل أن يطمس last_write_wins تعديلاً بصمت.
+   */
+  base?: Record<string, unknown>;
 }
 
 // ─── Entity table mapping ─────────────────────────────────────
@@ -222,6 +229,164 @@ export function classifyPushError(
  * never reported as dropped (gap #20).
  */
 const WIRE_CONTROL_FIELDS = new Set(['clear_employee_link']);
+
+// ─── الدمج الثلاثي لكل حقل جوهري (2026-12-16، أمر المالك) ──────
+//
+// العميل يرسل `base` (القيم قبل تعديله) مع `data` (القيم بعده)،
+// والخادم يقارن كل حقل جوهري بثلاث قيم: base / incoming / server.
+//   • غيّره الجهاز فقط (server == base)      → يُطبَّق وارد الجهاز.
+//   • غيّره الخادم فقط (incoming == base)    → يبقى الخادمي (يُحذف من
+//     التحديث فلا تطمسه لقطة الجهاز القديمة — هذا هو الطمس الصامت
+//     الذي كان يفعله LWW عند فوز الجهاز بالطابع الزمني).
+//   • غيّره الطرفان لقيمة واحدة             → لا شيء (متفقان).
+//   • غيّره الطرفان لقيمتين مختلفتين        → تعارض حقيقي: يبقى
+//     الخادمي، ويُسجَّل في sync_conflicts، ويُرجَع اسم الحقل في
+//     `merge_conflicts` فيسجّله العميل تعارضاً مرئياً — لا طمس صامت.
+// الحقول غير الجوهرية (محسوبة/وصفية/روابط رقمية محلية) خارج الدمج:
+// المحسوبة تُشتق محلياً على كل جهاز، والوصفية يختمها الخادم، والرقمي
+// فضاء جهاز واحد (الربط بالـUUID حصراً — مبدأ المالك) ورفقاؤه الـUUID
+// جوهرية وتدخل الدمج. التعريف نظير SyncConflictGate في Kotlin.
+
+/** الحقول المحسوبة للحجز بصيغة snake_case (12 — HotelTimeEngine). */
+const COMPUTED_BOOKING_FIELDS = new Set([
+  'calculated_nights', 'total_nights_cached', 'stay_duration_iso',
+  'last_night_epoch', 'is_overdue', 'needs_checkout_review',
+  'total_due_cached', 'total_paid_cached', 'remaining_balance_cached',
+  'is_fully_paid', 'hotel_day_checkin', 'hotel_day_checkout',
+]);
+
+const NON_SUBSTANTIVE_FIELDS = new Set([
+  'id', 'local_uuid', 'server_id', 'version', 'vector_clock',
+  'idempotency_key', 'origin', 'device_id', 'deleted_at',
+  'clear_employee_link',
+]);
+
+export function isSubstantiveField(key: string): boolean {
+  if (COMPUTED_BOOKING_FIELDS.has(key) || NON_SUBSTANTIVE_FIELDS.has(key)) return false;
+  if (key.endsWith('_id')) return false; // رابط رقمي محلي — رفيقه *_uuid جوهري
+  if (key.startsWith('created_at') || key.startsWith('updated_at') ||
+      key.startsWith('last_modified') || key.startsWith('sync_')) return false;
+  return true;
+}
+
+/** غائب = null = نص فارغ (نظير تطبيع SyncConflictGate). */
+function normalizeMergeScalar(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (typeof value === 'string' && value.trim() === '') return null;
+  return value;
+}
+
+const MERGE_UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const MERGE_COMPACT_UUID_RE = /^[0-9a-fA-F]{32}$/;
+const MERGE_NUMERIC_RE = /^-?\d+(\.\d+)?$/;
+
+/** مساواة قيم الدمج: أرقام بقيمتها، أعلام 1/0، UUID بصيغتيه، JSON بمحتواه. */
+export function mergeValuesEqual(a: unknown, b: unknown): boolean {
+  const left = normalizeMergeScalar(a);
+  const right = normalizeMergeScalar(b);
+  if (left === null || right === null) return left === null && right === null;
+  if (typeof left === 'boolean' || typeof right === 'boolean') {
+    const toFlag = (v: unknown): boolean | null =>
+      typeof v === 'boolean' ? v
+      : typeof v === 'number' && (v === 0 || v === 1) ? v === 1
+      : typeof v === 'string' && ['true', 'false', '1', '0'].includes(v.trim().toLowerCase())
+        ? ['true', '1'].includes(v.trim().toLowerCase())
+        : null;
+    const lf = toFlag(left);
+    const rf = toFlag(right);
+    return lf !== null && rf !== null && lf === rf;
+  }
+  const toNumber = (v: unknown): number | null =>
+    typeof v === 'number' && Number.isFinite(v) ? v
+    : typeof v === 'string' && MERGE_NUMERIC_RE.test(v.trim()) ? Number(v.trim())
+    : null;
+  const ln = toNumber(left);
+  const rn = toNumber(right);
+  if (ln !== null || rn !== null) return ln !== null && rn !== null && ln === rn;
+  if (typeof left === 'string' && typeof right === 'string') {
+    const l = left.trim();
+    const r = right.trim();
+    if (l === r) return true;
+    const uuidLike = (s: string) => MERGE_UUID_RE.test(s) || MERGE_COMPACT_UUID_RE.test(s);
+    if (uuidLike(l) && uuidLike(r)) {
+      return l.replace(/-/g, '').toLowerCase() === r.replace(/-/g, '').toLowerCase();
+    }
+    if ((l.startsWith('{') || l.startsWith('[')) && (r.startsWith('{') || r.startsWith('['))) {
+      try {
+        return mergeValuesEqual(JSON.parse(l), JSON.parse(r));
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length &&
+      left.every((item, i) => mergeValuesEqual(item, right[i]));
+  }
+  if (typeof left === 'object' && typeof right === 'object') {
+    const l = left as Record<string, unknown>;
+    const r = right as Record<string, unknown>;
+    const keys = new Set([...Object.keys(l), ...Object.keys(r)]);
+    return [...keys].every((k) => mergeValuesEqual(l[k], r[k]));
+  }
+  return left === right;
+}
+
+export interface ThreeWayMergePlan {
+  /** الحمولة التي تُطبَّق فعلاً (الوارد منقّى من حقول الخادم/التعارض). */
+  data: Record<string, unknown>;
+  /** حقول غيّرها الجهاز وحده وستُطبَّق. */
+  appliedFields: string[];
+  /** حقول غيّرها الخادم وحده وبقيت قيمته (كانت ستُطمس بـLWW). */
+  serverKeptFields: string[];
+  /** تعارضات حقيقية: غيّرها الطرفان لقيمتين مختلفتين — بقي الخادمي. */
+  conflictFields: string[];
+}
+
+/**
+ * خطة الدمج الثلاثي لحمولة تحديث. الحقول الجوهرية الحاضرة في الوارد
+ * وحدها تُقارن (غياب حقل من الوارد = لا قصد تعديل؛ المسح الصريح مفتاح
+ * حاضر بقيمة null). حقل غائب من base يُعامل أساسه غائباً/null — لقطة
+ * base كاملة من العميل، فغيابه يعني أنه كان فارغاً عنده.
+ */
+export function planThreeWayMerge(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+  base: Record<string, unknown>
+): ThreeWayMergePlan {
+  const data: Record<string, unknown> = { ...incoming };
+  const appliedFields: string[] = [];
+  const serverKeptFields: string[] = [];
+  const conflictFields: string[] = [];
+  for (const key of Object.keys(incoming)) {
+    if (!isSubstantiveField(key)) continue;
+    const baseValue = base[key];
+    const incomingValue = incoming[key];
+    const serverValue = existing[key];
+    const deviceChanged = !mergeValuesEqual(incomingValue, baseValue);
+    const serverChanged = !mergeValuesEqual(serverValue, baseValue);
+    if (!deviceChanged) {
+      // الجهاز لم يغيّره: لقطته القديمة لا تطمس قيمة الخادم الأحدث.
+      if (serverChanged) serverKeptFields.push(key);
+      delete data[key];
+    } else if (!serverChanged || mergeValuesEqual(incomingValue, serverValue)) {
+      appliedFields.push(key);
+    } else {
+      conflictFields.push(key);
+      delete data[key];
+    }
+  }
+  return { data, appliedFields, serverKeptFields, conflictFields };
+}
+
+/** base صالحة؟ كائن عادي غير فارغ (الفارغة = لا أساس — LWW كالمعتاد). */
+export function usableMergeBase(
+  base: Record<string, unknown> | undefined
+): Record<string, unknown> | null {
+  if (!base || typeof base !== 'object' || Array.isArray(base)) return null;
+  return Object.keys(base).length > 0 ? base : null;
+}
 
 /**
  * ✅ 0019 (gap #22): salary_withdrawals.withdraw_date wire contract is
@@ -1348,7 +1513,8 @@ export class Database {
     data: Record<string, unknown>,
     vectorClock: string,
     deviceId: string,
-    fallbackUpdatedAt?: number
+    fallbackUpdatedAt?: number,
+    base?: Record<string, unknown>
   ): Promise<SyncRecord> {
     const table = getTableName(entity);
 
@@ -1404,6 +1570,47 @@ export class Database {
     // ─── Conflict Detection + LWW decision (shared with the atomic
     // push executor — single source of truth for the resolution rules).
     const decision = this.resolveLwwDecision(existing, normalizedData, vectorClock, fallbackUpdatedAt);
+
+    // ✅ الدمج الثلاثي (نفس عقد المسار الذري): بحضور base يُدمج حقلاً
+    // بحقل بدل رفض/قبول LWW الجملي، والتصادم الحقيقي يُسجَّل ويُرجَع
+    // في merge_conflicts على الصف المرجَع.
+    const mergeBase = usableMergeBase(base);
+    if (mergeBase) {
+      const merge = planThreeWayMerge(existing, normalizedData, mergeBase);
+      if (merge.conflictFields.length > 0) {
+        await this.saveConflict(
+          entity, recordId, existing, normalizedData,
+          existing.vector_clock ?? '{}', vectorClock, 'three_way_merge'
+        );
+      }
+      if (merge.appliedFields.length === 0) {
+        return {
+          ...existing,
+          ...(merge.conflictFields.length > 0
+            ? { merge_conflicts: merge.conflictFields }
+            : {}),
+        } as SyncRecord;
+      }
+      const mergeNow = await this.allocateUpdatedAt();
+      const mergeBuild = await this.buildUpdateStatement(
+        table, existing, merge.data, decision.mergedVc, decision.newVersion, deviceId, mergeNow
+      );
+      await this.db
+        .prepare(`UPDATE ${table} SET ${mergeBuild.setClauses} WHERE local_uuid = ?`)
+        .bind(...mergeBuild.values, recordId)
+        .run();
+      await this.logSync(entity, recordId, 'update', decision.newVersion, deviceId, mergeBuild.cleanUpdate);
+      return {
+        ...existing,
+        ...mergeBuild.cleanUpdate,
+        ...(mergeBuild.droppedFields.length > 0
+          ? { dropped_fields: mergeBuild.droppedFields }
+          : {}),
+        ...(merge.conflictFields.length > 0
+          ? { merge_conflicts: merge.conflictFields }
+          : {}),
+      } as SyncRecord;
+    }
 
     if (decision.conflict === 'concurrent') {
       // Save conflict for audit
@@ -1849,9 +2056,18 @@ export class Database {
           ];
         } else {
           const decision = this.resolveLwwDecision(existing, op.data, op.vectorClock, op.updatedAt);
-          const rejectExisting =
+          // ✅ الدمج الثلاثي: بحضور base صالحة لا يُرفض التحديث جملةً
+          // بخسارة LWW ولا يُطبَّق جملةً بفوزه — يُدمج حقلاً بحقل.
+          // تعديل جهاز على حقول لم يمسّها الخادم يُطبَّق ولو كان طابعه
+          // أقدم، وحقول غيّرها الخادم وحده تبقى، والتصادم الحقيقي
+          // وحده يُسجَّل ويُرجَع في merge_conflicts.
+          const mergeBase = usableMergeBase(op.base);
+          const merge = mergeBase
+            ? planThreeWayMerge(existing, op.data, mergeBase)
+            : null;
+          const rejectExisting = !merge && (
             (decision.conflict === 'concurrent' && decision.timestampLoss) ||
-            (decision.conflict === 'local_newer' && decision.timestampLoss);
+            (decision.conflict === 'local_newer' && decision.timestampLoss));
           if (rejectExisting) {
             // Server copy wins — same response as the legacy path
             // (success + no content change). Concurrent loss is recorded.
@@ -1863,10 +2079,31 @@ export class Database {
                 this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock)
               );
             }
+          } else if (merge && merge.appliedFields.length === 0) {
+            // دمج بلا أي حقل يُطبَّق: الجهاز لم يغيّر شيئاً جوهرياً لم
+            // يغيّره الخادم، أو كل تغييراته صدمت تغييرات خادمية. لا
+            // كتابة ولا رفع version/طابع (لا ضجيج سحب) — التعارض
+            // الحقيقي وحده يُسجَّل ويُرجَع للعميل.
+            entityId = existing.local_uuid;
+            responsePayload = {
+              entity: op.entity,
+              entityId,
+              operation: 'update',
+              status: 'merged',
+              ...(merge.conflictFields.length > 0
+                ? { merge_conflicts: merge.conflictFields }
+                : {}),
+            };
+            statements = [this.claimStatement(op, entityId, responsePayload)];
+            if (merge.conflictFields.length > 0) {
+              statements.push(
+                this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge')
+              );
+            }
           } else {
             const serverUpdatedAt = await this.allocateUpdatedAt();
             const build = await this.buildUpdateStatement(
-              table, existing, op.data, decision.mergedVc, decision.newVersion, deviceId, serverUpdatedAt
+              table, existing, merge ? merge.data : op.data, decision.mergedVc, decision.newVersion, deviceId, serverUpdatedAt
             );
             entityId = existing.local_uuid;
             responsePayload = {
@@ -1877,6 +2114,11 @@ export class Database {
               // columns / NOT NULL null-clears).
               ...(build.droppedFields.length > 0
                 ? { dropped_fields: build.droppedFields }
+                : {}),
+              // ✅ الدمج الثلاثي: حقول صدمت تغييراً خادمياً وبقيت
+              // قيمتها الخادمية — تُرجَع صراحة لا تُطمس بصمت.
+              ...(merge && merge.conflictFields.length > 0
+                ? { merge_conflicts: merge.conflictFields }
                 : {}),
             };
             if (build.droppedFields.length > 0) {
@@ -1905,7 +2147,15 @@ export class Database {
                 )
                 .bind(op.entity, entityId, 'update', decision.newVersion, deviceId, now, JSON.stringify(build.cleanUpdate), entityId, decision.newVersion),
             ];
-            if (decision.conflict === 'concurrent') {
+            if (merge) {
+              // دمج منفصل الحقول ليس تعارضاً — لا تسجيل وهمي. التصادم
+              // الحقيقي وحده يُسجَّل بحسمه الصريح.
+              if (merge.conflictFields.length > 0) {
+                statements.push(
+                  this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge')
+                );
+              }
+            } else if (decision.conflict === 'concurrent') {
               statements.push(
                 this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock)
               );

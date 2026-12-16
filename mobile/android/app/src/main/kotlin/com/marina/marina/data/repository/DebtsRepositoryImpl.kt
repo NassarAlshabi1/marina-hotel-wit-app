@@ -85,7 +85,7 @@ class DebtsRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("debts", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("debts", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
@@ -111,7 +111,7 @@ class DebtsRepositoryImpl @Inject constructor(
                 paymentDate = today,
                 updatedAt = now
             )
-            outboxRepository.enqueueObject("debts", "update", settled.localUuid, settled)
+            outboxRepository.enqueueObject("debts", "update", settled.localUuid, settled, baseObject = entity)
 
         }
     }

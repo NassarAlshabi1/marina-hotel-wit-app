@@ -125,7 +125,13 @@ class OutboxRepository @Inject constructor(
     fun undeliveredCount(): Flow<Int> = outboxDao.undeliveredCount()
     fun pullProtectionCount(): Flow<Int> = outboxDao.pullProtectionCount()
 
-    suspend fun enqueue(entity: String, op: String, localUuid: String, payload: Map<String, Any>): Long {
+    suspend fun enqueue(
+        entity: String,
+        op: String,
+        localUuid: String,
+        payload: Map<String, Any>,
+        base: Map<String, Any?>? = null
+    ): Long {
         // تطبيع blacklist باتجاهين: اسم السلك القانوني في صف outbox نفسه
         // كي تطابق بوابات/تعارضات hasPendingLocalEdit الاسم المستوعب.
         val canonicalEntity = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
@@ -139,6 +145,23 @@ class OutboxRepository @Inject constructor(
         wirePayload.remove("id")
         wirePayload.remove("server_id")
         wirePayload.remove("serverId")
+        // ✅ الدمج الثلاثي: لقطة ما قبل التعديل تُحفظ داخل الحمولة
+        // بمفتاح محجوز ويستخرجها PushWireContract عند الدفع إلى حقل
+        // `base` في العملية (للتحديث فقط). بلا لقطة يبقى LWW الحالي.
+        wirePayload.remove(PushWireContract.BASE_PAYLOAD_KEY)
+        if (op == "update" && !base.isNullOrEmpty()) {
+            @Suppress("UNCHECKED_CAST")
+            val wireBase = com.marina.marina.data.sync.SyncWireFields.toWire(
+                canonicalEntity,
+                base.filterValues { it != null } as Map<String, Any>
+            ).toMutableMap()
+            wireBase.remove("id")
+            wireBase.remove("server_id")
+            wireBase.remove("serverId")
+            if (wireBase.isNotEmpty()) {
+                wirePayload[PushWireContract.BASE_PAYLOAD_KEY] = wireBase
+            }
+        }
         if (localUuid.isNotBlank()) wirePayload["local_uuid"] = localUuid
         // ✅ (فجوة #14) رفقاء UUID للروابط الرقمية تُملأ في الحمولة هنا —
         // نقطة واحدة لكل المستودعات — من الصف المحلي المرتبط (تحميل
@@ -171,7 +194,15 @@ class OutboxRepository @Inject constructor(
             if (existing != null) {
                 val merged = PushWireContract.decodePayload(existing.payload)
                     .toMutableMap()
+                // ✅ الدمج الثلاثي: أساس المقارنة هو لقطة أول تعديل
+                // معلّق لا أحدثها — تجميع لاحق بلقطة وسيطة كان سيجعل
+                // الخادم يرى تغييراتنا الأولى «خادمية» فيبقيها أو
+                // يصدمها. لقطة الصف القائم تغلب دائماً إن وُجدت.
+                val earliestBase = merged[PushWireContract.BASE_PAYLOAD_KEY]
                 merged.putAll(wirePayload)
+                if (earliestBase != null) {
+                    merged[PushWireContract.BASE_PAYLOAD_KEY] = earliestBase
+                }
                 val coalescedId = outboxDao.coalescePending(
                     canonicalEntity, localUuid, op,
                     gson.toJson(merged), System.currentTimeMillis()
@@ -296,13 +327,23 @@ class OutboxRepository @Inject constructor(
      * عند المستدعي. النماذج (domain) كانت تعمل، فبقي العطل مخفياً حتى مرّرنا
      * كيان حركة المخزون.
      */
-    suspend fun enqueueObject(entity: String, op: String, localUuid: String, payloadObject: Any): Long {
+    suspend fun enqueueObject(
+        entity: String,
+        op: String,
+        localUuid: String,
+        payloadObject: Any,
+        baseObject: Any? = null
+    ): Long {
         val payload = com.marina.marina.data.sync.SyncEntityGson.toMap(payloadObject)
         // ✅ (فجوة #10) إعادة حقول null المحذوفة من تسلسل Gson مفاتيحَ
         // حاضرة صريحة — لقطة الكيان الكاملة هي مصدر قصد المسح،
         // وPushWireContract يبقيها عند التحديث فقط فلا ينكسر الإدراج.
         val withExplicitNulls = payload + explicitNullFields(payloadObject, payload.keys)
-        return enqueue(entity, op, localUuid, withExplicitNulls)
+        // ✅ الدمج الثلاثي: الكيان/النموذج قبل التعديل كما قرأه
+        // المستودع قبل كتابته المحلية — مصدر base الوحيد الصادق،
+        // فالصف المحلي بعد الكتابة يحمل القيم الجديدة نفسها.
+        val base = baseObject?.let { com.marina.marina.data.sync.SyncEntityGson.toMap(it) }
+        return enqueue(entity, op, localUuid, withExplicitNulls, base)
     }
 
     /**
@@ -426,6 +467,17 @@ class OutboxRepository @Inject constructor(
                                             row, "duplicate",
                                             "duplicate: local_uuid already exists on server; payload skipped",
                                             resolution = "duplicate:local_uuid"
+                                        )
+                                    }
+                                    // ✅ الدمج الثلاثي: حقول صدمت تغييراً
+                                    // خادمياً وبقيت قيمتها الخادمية —
+                                    // تعارض مرئي بقرار المستخدم لا طمس
+                                    // صامت. بقية الحقول دُمجت وسُلّمت.
+                                    opResult.mergeConflicts?.takeIf { it.isNotEmpty() }?.let { fields ->
+                                        recordConflict(
+                                            row, "three_way_merge",
+                                            "three_way_merge: server value kept for ${fields.joinToString(", ")}",
+                                            resolution = "three_way_merge:${fields.joinToString(",")}"
                                         )
                                     }
                                 }

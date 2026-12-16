@@ -55,7 +55,7 @@ class EmployeesRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("employees", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("employees", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
@@ -85,7 +85,7 @@ class EmployeesRepositoryImpl @Inject constructor(
                 terminationReason = reason,
                 updatedAt = now
             )
-            outboxRepository.enqueueObject("employees", "update", terminated.localUuid, terminated)
+            outboxRepository.enqueueObject("employees", "update", terminated.localUuid, terminated, baseObject = entity)
 
         }
     }
@@ -102,7 +102,7 @@ class EmployeesRepositoryImpl @Inject constructor(
                 terminationReason = null,
                 updatedAt = now
             )
-            outboxRepository.enqueueObject("employees", "update", reactivated.localUuid, reactivated)
+            outboxRepository.enqueueObject("employees", "update", reactivated.localUuid, reactivated, baseObject = entity)
 
         }
     }

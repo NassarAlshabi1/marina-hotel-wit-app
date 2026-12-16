@@ -116,6 +116,17 @@ function validatePushOperation(op: PushOperation): string | null {
   if (op.deviceId !== undefined && (typeof op.deviceId !== 'string' || op.deviceId.length > PUSH_FIELD_LIMITS.deviceId)) {
     return `deviceId must be a string of at most ${PUSH_FIELD_LIMITS.deviceId} chars`;
   }
+  // ✅ الدمج الثلاثي: base اختيارية (غيابها = LWW الحالي لعملاء
+  // Dart/القدامى)؛ إن حضرت وجب أن تكون كائناً عادياً بحجم معقول —
+  // لقطة صف واحد لا تتجاوز 64KB بأي قيمة شرعية.
+  if (op.base !== undefined) {
+    if (!op.base || typeof op.base !== 'object' || Array.isArray(op.base)) {
+      return 'base must be an object when present';
+    }
+    if (JSON.stringify(op.base).length > 64 * 1024) {
+      return 'base too large (max 64KB)';
+    }
+  }
   return null;
 }
 
@@ -457,12 +468,17 @@ export async function handlePush(
         | 'conflict'
         | 'duplicate'
         | 'internal_error'
-        | 'deleted';
+        | 'deleted'
+        /** ✅ الدمج الثلاثي: دُمج بلا حقل يُطبَّق (لا كتابة خادمية). */
+        | 'merged';
       /** ✅ 0019 (gap #9): the violated constraint, when classified. */
       constraint?: string;
       /** ✅ 0019 (gap #20): payload fields dropped (unknown column /
        * NOT NULL null-clear) — reported, never silent. Op succeeded. */
       dropped_fields?: string[];
+      /** ✅ الدمج الثلاثي: حقول صدمت تغييراً خادمياً وبقيت قيمتها
+       * الخادمية — العميل يسجّلها تعارضاً مرئياً. Op succeeded. */
+      merge_conflicts?: string[];
     }> = [];
 
     // Distinct entities touched by SUCCESSFUL, non-skipped ops — one change
@@ -547,7 +563,7 @@ export async function handlePush(
           // إعادة إرسال بنفس المفتاح بعد timeout/انقطاع أو سباق مكرر:
           // نفس النتيجة السابقة بلا تنفيذ ثانٍ (ولا بث — الكيان بُثّ
           // مع دفعته الأصلية).
-          const saved = (atomic.response ?? {}) as { entityId?: string; status?: string; dropped_fields?: string[] };
+          const saved = (atomic.response ?? {}) as { entityId?: string; status?: string; dropped_fields?: string[]; merge_conflicts?: string[] };
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: true,
@@ -556,11 +572,14 @@ export async function handlePush(
             entityId: saved.entityId,
             // ✅ عقد F1: replay حالة 'deleted' يعود للعميل كي يوقف
             // إعادة المحاولة ويلتزم بالحذف. و0019: 'duplicate' كذلك.
-            ...(saved.status === 'deleted' || saved.status === 'duplicate'
-              ? { status: saved.status as 'deleted' | 'duplicate' }
+            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged'
+              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' }
               : {}),
             ...(saved.dropped_fields?.length
               ? { dropped_fields: saved.dropped_fields }
+              : {}),
+            ...(saved.merge_conflicts?.length
+              ? { merge_conflicts: saved.merge_conflicts }
               : {}),
           });
           continue;
@@ -582,20 +601,26 @@ export async function handlePush(
         const appliedStatus = (atomic.response as { status?: string } | null)?.status;
         const appliedDropped = (atomic.response as { dropped_fields?: string[] } | null)
           ?.dropped_fields;
+        const appliedMergeConflicts = (atomic.response as { merge_conflicts?: string[] } | null)
+          ?.merge_conflicts;
         results.push({
           idempotencyKey: op.idempotencyKey,
           success: true,
           // ✅ (F1 2026-09-22) التعديل خسر عمداً لصالح tombstone —
           // status:'deleted' يوقف إعادة محاولة العميل بوعي.
           // ✅ 0019: status:'duplicate' لتخطي local_uuid المكرر.
-          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate'
-            ? { status: appliedStatus as 'deleted' | 'duplicate' }
+          // ✅ الدمج الثلاثي: status:'merged' دُمج بلا كتابة.
+          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate' || appliedStatus === 'merged'
+            ? { status: appliedStatus as 'deleted' | 'duplicate' | 'merged' }
             : {}),
           ...(appliedDropped?.length ? { dropped_fields: appliedDropped } : {}),
+          ...(appliedMergeConflicts?.length
+            ? { merge_conflicts: appliedMergeConflicts }
+            : {}),
           entity: op.entity,
           entityId: atomic.entityId,
         });
-        if (appliedStatus !== 'deleted' && !touched.has(op.entity)) {
+        if (appliedStatus !== 'deleted' && appliedStatus !== 'merged' && !touched.has(op.entity)) {
           touched.set(op.entity, {
             entityId: atomic.entityId,
             deviceId: opDeviceId(op, ctx),

@@ -107,7 +107,14 @@ data class WorkerPushOperation(
     @SerializedName("data") val data: Map<String, Any>,
     @SerializedName("vectorClock") val vectorClock: String,
     @SerializedName("updatedAt") val updatedAt: Long,
-    @SerializedName("deviceId") val deviceId: String? = null
+    @SerializedName("deviceId") val deviceId: String? = null,
+    /**
+     * ✅ الدمج الثلاثي (2026-12-16): لقطة القيم الجوهرية قبل تعديل
+     * الجهاز — الخادم يقارن base/incoming/server حقلاً بحقل فلا يطمس
+     * LWW تعديلاً بصمت. غيابها (null) يبقي حسم LWW الحالي، وهو حال
+     * عملاء Dart/القدامى ومواقع تحديث لا تملك لقطة سابقة.
+     */
+    @SerializedName("base") val base: Map<String, Any>? = null
 )
 
 data class WorkerPushRequest(
@@ -139,7 +146,12 @@ data class WorkerPushResult(
      * حقول أسقطها الخادم رغم نجاح العملية (عقد #20: عمود غير معروف أو
      * مسح null لعمود NOT NULL) — تُسجَّل تعارضاً مرئياً لا تُبتلع.
      */
-    @SerializedName("dropped_fields") val droppedFields: List<String>? = null
+    @SerializedName("dropped_fields") val droppedFields: List<String>? = null,
+    /**
+     * ✅ الدمج الثلاثي: حقول غيّرها الجهاز والخادم لقيمتين مختلفتين
+     * فبقيت القيمة الخادمية — تُسجَّل تعارضاً مرئياً لا تُبتلع.
+     */
+    @SerializedName("merge_conflicts") val mergeConflicts: List<String>? = null
 )
 
 /** صف تعارض خادمي (sync_conflicts في D1) — entity_id هو local_uuid. */

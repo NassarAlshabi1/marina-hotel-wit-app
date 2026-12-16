@@ -83,7 +83,7 @@ class BookingsRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared))
+            outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared), baseObject = existing)
             // نظير Dart bookings_repository.dart update l.269-273:
             // forceRebuild عند أول خروج فعلي (إنهاء الحجز) — كي تُسعَّر
             // الإقامة كاملة ولا يُعتمد الإجمالي المحلي المخزن القديم.
@@ -156,7 +156,7 @@ class BookingsRepositoryImpl @Inject constructor(
                 localUuid = uuid, status = status,
                 actualCheckout = actualCheckout, updatedAt = now
             )
-            outboxRepository.enqueueObject("bookings", "update", uuid, stripComputed(checkedOut))
+            outboxRepository.enqueueObject("bookings", "update", uuid, stripComputed(checkedOut), baseObject = entity)
         }
     }
 

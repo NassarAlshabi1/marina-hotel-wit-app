@@ -75,7 +75,7 @@ class CustomListsRepositoryImpl @Inject constructor(
             outboxRepository.enqueueObject(
                 "custom_list_items",
                 if (revived) "insert" else "update",
-                updated.localUuid, updated
+                updated.localUuid, updated, baseObject = existing
             )
             return@withTransaction updated.id
         }
@@ -128,7 +128,7 @@ class CustomListsRepositoryImpl @Inject constructor(
         outboxRepository.enqueueObject(
             "custom_list_items",
             if (revived) "insert" else "update",
-            prepared.localUuid, prepared
+            prepared.localUuid, prepared, baseObject = existing
         )
         rows
     }

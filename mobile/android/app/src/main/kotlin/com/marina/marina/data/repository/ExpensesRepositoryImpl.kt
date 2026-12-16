@@ -74,7 +74,7 @@ class ExpensesRepositoryImpl @Inject constructor(
                     lastModifiedEpoch = nowSeconds
                 )
             )
-            outboxRepository.enqueueObject("expenses", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("expenses", "update", prepared.localUuid, prepared, baseObject = old)
             if (isLinked) saveMirror(prepared, allowCreate = !wasLinked, previousEmployeeUuid = old.employeeUuid)
         }
     }

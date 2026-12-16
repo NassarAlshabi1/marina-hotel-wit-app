@@ -130,7 +130,7 @@ class AppUsersRepositoryImpl @Inject constructor(
                 credentialsVersion = current.credentialsVersion + if (credentialsChanged) 1 else 0
             )
             dao.update(updated)
-            outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated)
+            outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated, baseObject = current)
             updated.toAccount()
         }
     }
@@ -154,7 +154,7 @@ class AppUsersRepositoryImpl @Inject constructor(
             credentialsVersion = current.credentialsVersion + 1
         )
         dao.update(updated)
-        outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated)
+        outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated, baseObject = current)
         updated.toAccount()
     }
 
@@ -174,7 +174,7 @@ class AppUsersRepositoryImpl @Inject constructor(
             credentialsVersion = current.credentialsVersion + 1
         )
         dao.update(updated)
-        outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated)
+        outboxRepository.enqueueObject(ENTITY, "update", updated.localUuid, updated, baseObject = current)
         updated.toAccount()
     }
 
@@ -228,7 +228,7 @@ class AppUsersRepositoryImpl @Inject constructor(
                 lastLogin = now
             )
             dao.update(stamped)
-            outboxRepository.enqueueObject(ENTITY, "update", stamped.localUuid, stamped)
+            outboxRepository.enqueueObject(ENTITY, "update", stamped.localUuid, stamped, baseObject = fresh)
             stamped
         } ?: return LocalAppUserAuth.Disabled
         return LocalAppUserAuth.Success(updated.toAccount())

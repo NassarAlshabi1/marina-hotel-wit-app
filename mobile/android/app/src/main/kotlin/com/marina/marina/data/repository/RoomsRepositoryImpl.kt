@@ -70,7 +70,7 @@ class RoomsRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
@@ -176,7 +176,7 @@ class RoomsRepositoryImpl @Inject constructor(
                     localUuid = room.localUuid.ifBlank { UUID.randomUUID().toString() }
                 )
                 roomsDao.updateStatus(room.id, status, updatedAt = now, lastModified = now)
-                outboxRepository.enqueueObject("rooms", "update", domain.localUuid, domain)
+                outboxRepository.enqueueObject("rooms", "update", domain.localUuid, domain, baseObject = room)
         }
     }
 
@@ -195,7 +195,7 @@ class RoomsRepositoryImpl @Inject constructor(
                 )
             }
             roomsDao.updateStatus(id, newStatus, updatedAt = now, lastModified = now)
-            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared, baseObject = room)
 
         }
     }

@@ -57,7 +57,7 @@ class ShiftNotesRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("shift_notes", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("shift_notes", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
@@ -73,7 +73,7 @@ class ShiftNotesRepositoryImpl @Inject constructor(
             val entity = shiftNotesDao.getById(id) ?: return@databaseTransaction
             shiftNotesDao.markRead(id, updatedAt = now, lastModified = now)
             val read = entity.toDomain().copy(isRead = true, version = entity.version + 1, updatedAt = now)
-            outboxRepository.enqueueObject("shift_notes", "update", read.localUuid, read)
+            outboxRepository.enqueueObject("shift_notes", "update", read.localUuid, read, baseObject = entity)
 
         }
     }

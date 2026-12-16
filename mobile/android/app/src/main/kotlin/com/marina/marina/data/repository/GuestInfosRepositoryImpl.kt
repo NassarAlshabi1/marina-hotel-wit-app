@@ -61,7 +61,7 @@ class GuestInfosRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: 1) + 1
                 )
             )
-            outboxRepository.enqueueObject("guest_infos", "update", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("guest_infos", "update", prepared.localUuid, prepared, baseObject = existing)
 
         }
     }
