@@ -23,6 +23,21 @@ if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
 
+// Auto-incrementing version (owner request): every CI APK build bumps
+// versionName 1.0.0.N and versionCode N, where N is the GitHub Actions
+// run_number passed by the workflow via MARINA_BUILD_NUMBER (or
+// -PmarinaBuildNumber). run_number increases by 1 per workflow run across
+// all branches, so versionCode never decreases between CI builds and
+// Android always accepts the newer APK as an update. A re-run of the same
+// run keeps the same number (same code, same version). Local builds
+// without the variable fall back to 1 (1.0.0.1) so they never break;
+// a local APK will not install over a higher-numbered CI build.
+def marinaBuildNumberRaw = (project.findProperty('marinaBuildNumber')
+        ?: System.getenv('MARINA_BUILD_NUMBER')
+        ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1').toString().trim()
+def marinaBuildNumber = marinaBuildNumberRaw.isInteger()
+        ? Math.max(1, marinaBuildNumberRaw.toInteger()) : 1
+
 kapt {
     correctErrorTypes true
     arguments {
@@ -65,8 +80,8 @@ android {
         applicationId "com.a.a"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode marinaBuildNumber
+        versionName "1.0.0.${marinaBuildNumber}"
         multiDexEnabled true
 
         // Size optimization: keep only the locales the app actually ships
