@@ -100,8 +100,14 @@ object SyncWireFields {
         "inventory_items" to mapOf("unit" to "قطعة", "is_active" to true),
         "employees" to mapOf("position" to "موظف", "phone" to "", "hire_date" to "", "status" to ""),
         "rooms" to mapOf("cleaning_status" to "clean", "status" to ""),
+        // كل حقول String غير القابلة للـnull بافتراضيات Dart `fallback: ''`
+        // (bookings_adapter.dart): غياب guest_id_number وحده كان يعزل حجزاً
+        // مسحوباً سليماً لقيد NOT NULL (Gson لا يستدعي قيم المُنشئ).
         "bookings" to mapOf(
-            "guest_id_type" to "بطاقة شخصية", "discount_type" to "per_night", "status" to "",
+            "room_number" to "", "guest_name" to "", "guest_phone" to "",
+            "guest_id_type" to "بطاقة شخصية", "guest_id_number" to "",
+            "guest_nationality" to "", "checkin_date" to "",
+            "discount_type" to "per_night", "status" to "",
             "expected_nights" to 1, "calculated_nights" to 1
         ),
         "guest_infos" to mapOf("id_type" to "بطاقة شخصية"),
