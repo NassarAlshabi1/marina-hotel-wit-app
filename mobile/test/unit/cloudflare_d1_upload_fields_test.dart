@@ -670,13 +670,24 @@ void main() {
       final firstRun = await runUpload();
       final sql = firstRun.single;
 
-      // 1) أسماء الأعمدة الـ 17 بصيغة snake_case داخل نص SQL.
+      // 1) أسماء الأعمدة بصيغة snake_case داخل نص SQL — عدا الوصفية
+      // التي يملكها Worker/D1 (server_id/sync_timestamp) فلا تُرفع من
+      // نسخة محلية حتى لا تطمس ختم الخادم.
       final colList = sql
           .substring(sql.indexOf('(') + 1, sql.indexOf(') VALUES'))
           .split(',')
           .map((column) => column.replaceAll('"', ''))
           .toList();
-      expect(colList.toSet(), containsAll(kExpectedSyncFieldMapping.values));
+      expect(
+        colList.toSet(),
+        containsAll(
+          kExpectedSyncFieldMapping.values.where(
+            (c) => c != 'server_id' && c != 'sync_timestamp',
+          ),
+        ),
+      );
+      expect(colList, isNot(contains('server_id')));
+      expect(colList, isNot(contains('sync_timestamp')));
       expect(colList, isNot(contains('localUuid')));
       expect(colList, isNot(contains('idempotencyKey')));
       expect(colList, isNot(contains('syncTimestamp')));
@@ -687,7 +698,15 @@ void main() {
           (await db.customSelect('SELECT * FROM "rooms"').get()).first.data;
       // id هو مفتاح Drift محلي autoincrement؛ لا يجوز إرساله إلى D1 لأن
       // D1 يملك تسلسله الخاص، وقد يصطدم بصف موجود تحت local_uuid مختلف.
-      final cols = row.keys.where((c) => c != 'id').toList();
+      final cols = row.keys
+          .where(
+            (c) =>
+                c != 'id' &&
+                c != 'server_id' &&
+                c != 'sync_timestamp' &&
+                c != 'sync_origin',
+          )
+          .toList();
       expect(colList, isNot(contains('id')));
       expect(
         sql,
@@ -706,7 +725,7 @@ void main() {
       );
       // تحقق صريح بأثر واضح:
       expect(sql, contains('1735776123456')); // last_modified
-      expect(sql, contains('1735776999')); // sync_timestamp
+      expect(sql, isNot(contains('1735776999'))); // sync_timestamp لا يُرفع
       expect(sql, contains('42')); // version — ليس 1
       expect(sql, contains("'idem-rooms-102'"));
 
@@ -901,8 +920,17 @@ void main() {
           (await db.customSelect('SELECT * FROM "expenses"').get()).first.data;
       expect(row['related_id'], isNull);
       expect(row['employee_uuid'], 'emp-uuid-9');
-      // يتولى D1 توليد المفتاح الأساسي؛ لا نرسل معرّف Drift المحلي.
-      final cols = row.keys.where((c) => c != 'id').toList();
+      // يتولى D1 توليد المفتاح الأساسي؛ لا نرسل معرّف Drift المحلي،
+      // ولا الوصفية التي يملكها Worker/D1.
+      final cols = row.keys
+          .where(
+            (c) =>
+                c != 'id' &&
+                c != 'server_id' &&
+                c != 'sync_timestamp' &&
+                c != 'sync_origin',
+          )
+          .toList();
       expect(
         expSql,
         isNot(contains('"id"')),
@@ -1161,6 +1189,106 @@ void main() {
     expect(blob, contains(cloudHash));
     expect(blob, contains(localHash));
   });
+
+  test(
+    'الكتابة فوق محروسة: لا طمس للأحدث ولا استبدال هوية ولا رفع مشتقات',
+    () async {
+      final requests = <String>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        requests.add(body['sql'] as String);
+        return http.Response('{"success":true,"result":[]}', 200);
+      });
+      final service = CloudflareD1Service(
+        const CloudflareD1Config(
+          accountId: 'a',
+          databaseId: 'b',
+          apiToken: 't',
+        ),
+        client: client,
+      );
+
+      final result = await service.uploadData(
+        overwrite: true,
+        tables: [
+          CloudflareD1SourceTable(
+            name: 'bookings',
+            rowCount: 1,
+            createSqlList: const [
+              'CREATE TABLE bookings (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+                  'local_uuid TEXT UNIQUE, guest_name TEXT, version INTEGER, '
+                  'last_modified INTEGER, updated_at INTEGER, '
+                  'vector_clock TEXT, deleted_at INTEGER, server_id INTEGER, '
+                  'sync_timestamp INTEGER, sync_origin TEXT, '
+                  'total_paid_cached REAL, remaining_balance_cached REAL)',
+            ],
+            readChunk: (limit, offset) async => offset == 0
+                ? [
+                    <String, Object?>{
+                      'id': 5415,
+                      'local_uuid': 'u-1',
+                      'guest_name': 'نزيل',
+                      'version': 190,
+                      'last_modified': 1796929081,
+                      'updated_at': 1797382008,
+                      'vector_clock': '{"cf":1}',
+                      'deleted_at': null,
+                      'server_id': 5415,
+                      'sync_timestamp': 0,
+                      'sync_origin': null,
+                      'total_paid_cached': 2792000.0,
+                      'remaining_balance_cached': 113000.0,
+                    },
+                  ]
+                : const <Map<String, Object?>>[],
+          ),
+        ],
+      );
+
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+      final insert = requests
+          .expand((sql) => sql.split(';\n'))
+          .map((s) => s.trim())
+          .singleWhere((sql) => sql.startsWith('INSERT INTO "bookings"'));
+
+      // المشتقة والوصفية لا تُرفع أصلاً.
+      for (final col in [
+        'server_id',
+        'sync_timestamp',
+        'sync_origin',
+        'total_paid_cached',
+        'remaining_balance_cached',
+      ]) {
+        expect(insert, isNot(contains('"$col"')), reason: col);
+      }
+      // الهوية لا تُستبدل في SET.
+      expect(insert, isNot(contains('"local_uuid"=excluded')));
+      expect(insert, isNot(contains('"id"=excluded')));
+      // حارس حداثة مطبّع للثواني + ختم last_modified + عدم تراجع.
+      expect(insert, contains('ON CONFLICT DO UPDATE SET'));
+      expect(
+        insert,
+        contains(
+          'WHERE COALESCE((CASE WHEN excluded."last_modified" > 2000000000',
+        ),
+      );
+      expect(insert, contains("strftime('%s', 'now')"));
+      expect(
+        insert,
+        contains(
+          '"version"=MAX(COALESCE("bookings"."version", 0), '
+          'COALESCE(excluded."version", 0))',
+        ),
+      );
+      expect(
+        insert,
+        contains(
+          '"vector_clock"=COALESCE("bookings"."vector_clock", '
+          'excluded."vector_clock")',
+        ),
+      );
+    },
+  );
 
   test('sliceRows يطابق دلالات LIMIT/OFFSET المستخدمة في readChunk', () {
     final rows = List<Map<String, Object?>>.generate(5, (i) => {'i': i});

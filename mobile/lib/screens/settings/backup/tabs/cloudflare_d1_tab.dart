@@ -841,7 +841,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
           title: const Text('الكتابة فوق السجلات المتطابقة'),
           subtitle: Text(
             _overwriteOnConflict
-                ? 'عند تعارض المفتاح الفريد: يُحدّث السجل القديم في D1 بأحدث القيم من هذا الجهاز (ON CONFLICT DO UPDATE).'
+                ? 'عند تعارض المفتاح الفريد: يُحدّث السجل في D1 فقط إذا لم تكن نسخة هذا الجهاز أقدم منه — لا طمس للأحدث ولا إحياء لمحذوف أحدث (ON CONFLICT DO UPDATE محروس).'
                 : 'عند تعارض المفتاح الفريد: يُتخطى السجل الموجود في D1 كما هو (ON CONFLICT DO NOTHING).',
           ),
           secondary: Icon(_overwriteOnConflict ? Icons.publish : Icons.block),

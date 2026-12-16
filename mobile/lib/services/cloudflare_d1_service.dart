@@ -62,6 +62,31 @@ class CloudflareD1Service {
   /// الدفعة تُقسم عند تجاوز عدد العبارات أو الحجم أيهما أسبق.
   static const int _maxBatchChars = 128 * 1024;
 
+  /// حقول مشتقة/وصفية لا تُرفع أبداً إلى D1 من مسار النسخ الاحتياطي:
+  /// - حقول الحجز المحسوبة (نظير snake_case لقائمة
+  ///   HotelTimeEngine.bookingComputedFields): تُشتق محلياً على كل جهاز،
+  ///   ورفعها يجعلها تتنافس مع قرار LWW ويولّد تعارضات ضجيجية.
+  /// - server_id/sync_timestamp/sync_origin: بيانات وصفية يملكها
+  ///   Worker/D1، وكتابتها من نسخة محلية قديمة تطمس ختم الخادم.
+  static const Set<String> _neverUploadColumns = <String>{
+    'server_id',
+    'sync_timestamp',
+    'sync_origin',
+    // bookingComputedFields بصيغة snake_case (أسماء أعمدة SQLite/D1).
+    'calculated_nights',
+    'total_nights_cached',
+    'stay_duration_iso',
+    'last_night_epoch',
+    'is_overdue',
+    'needs_checkout_review',
+    'total_due_cached',
+    'total_paid_cached',
+    'remaining_balance_cached',
+    'is_fully_paid',
+    'hotel_day_checkin',
+    'hotel_day_checkout',
+  };
+
   /// إعدادات الاتصال (الحساب/القاعدة/التوكن).
   CloudflareD1Config config;
 
@@ -416,10 +441,11 @@ class CloudflareD1Service {
   /// رفع الجداول المحددة إلى D1 (مخطط + بيانات):
   /// - [overwrite] == false (الافتراضي): ON CONFLICT DO NOTHING — التعارضات
   ///   مع المفاتيح الفريدة تتخطى السجل الموجود ولا تستبدله.
-  /// - [overwrite] == true: ON CONFLICT DO UPDATE — التعارضات تكتب فوق
-  ///   السجل القديم بأحدث قيم من الجهاز (رفع يعلو القديم المتطابق)،
-  ///   لكل الجداول: ذات local_uuid الفريد (التعارض عليه) والجداول التي
-  ///   ترفع id (التعارض عليه). عمود id نفسه يبقى خارج SET دائماً.
+  /// - [overwrite] == true: ON CONFLICT DO UPDATE محروس — لا يكتب فوق
+  ///   السجل المتطابق إلا إذا لم يكن الوارد أقدم منه، ولا يستبدل
+  ///   id/local_uuid، ولا يُرجع version/vector_clock/الطوابع، ويختم
+  ///   last_modified بوقت الرفع (انظر _guardedOverwriteClause).
+  ///   الحقول المشتقة والوصفية (_neverUploadColumns) لا تُرفع أصلاً.
   ///   id المحلي autoincrement يُسكَت من الأعمدة عندما يكون local_uuid
   ///   فريداً (D1 يملك تسلسله الخاص).
   Future<CloudflareD1UploadResult> uploadData({
@@ -568,7 +594,8 @@ class CloudflareD1Service {
                   (c) =>
                       !(c == 'id' &&
                           localIdIsAutoIncrement &&
-                          hasStableLocalUuid),
+                          hasStableLocalUuid) &&
+                      !_neverUploadColumns.contains(c.toLowerCase()),
                 )
                 .toList();
           }
@@ -579,23 +606,19 @@ class CloudflareD1Service {
           }
           // ✅ سياسة التعارض حسب الطلب: DO NOTHING (الافتراضي) يتخطى أي
           // تعارض فريد (local_uuid أو id أو مفتاح مركّب) دون تغيير الصف
-          // الموجود. DO UPDATE (overwrite) يكتب فوق الصف القديم المتطابق
-          // بأحدث قيم. SET يشمل كل عمود مُرسل ما عدا مفاتيح الهوية نفسها
-          // (id يبقى خارج SET: القيمة المتعارضة عليه متطابقة أصلاً،
-          // وتحديثه من excluded قد يصطدم بصف آخر يحمل نفس id في D1) —
-          // حتى للجداول التي ترفع id (غير ذات local_uuid الفريد) يتم
-          // التحديث فوق الصف المتعارض على id ببقية الأعمدة.
-          // هذا مسار نسخ احتياطي فقط؛ لا يغيّر مزامنة Appwrite أو outbox.
+          // الموجود. DO UPDATE (overwrite) كان يكتب فوق الصف المتطابق
+          // بلا شرط، فطمس نسخاً أحدث على الخادم (من أجهزة أخرى/Worker)،
+          // وأحيا محذوفاً، واستبدل local_uuid عند التعارض على id،
+          // وتراجع بـ version/vector_clock والطوابع فصار التغيير غير
+          // مرئي لدلتا الأجهزة الأخرى وولّد تعارضات. الآن الكتابة فوق
+          // محروسة (انظر _guardedOverwriteClause): لا تحديث إلا إذا لم
+          // يكن الوارد أقدم من الموجود، والهوية لا تُستبدل، والطوابع
+          // والإصدار لا يتراجعان ويُختم last_modified بوقت الرفع حتى
+          // تراه الدلتا.
           final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
-          final conflictAction = overwrite && setColumns.isNotEmpty
-              ? setColumns
-                    .map(
-                      (c) => '${_quotedIdent(c)}=excluded.${_quotedIdent(c)}',
-                    )
-                    .join(', ')
-              : null;
-          final conflictClause =
-              'ON CONFLICT ${conflictAction == null ? 'DO NOTHING' : 'DO UPDATE SET $conflictAction'}';
+          final conflictClause = overwrite && setColumns.isNotEmpty
+              ? _guardedOverwriteClause(t.name, columns, setColumns)
+              : 'ON CONFLICT DO NOTHING';
           final statements = <String>[];
           final fkColumns = _foreignKeyIdColumns(t);
           for (final row in chunk) {
@@ -618,6 +641,14 @@ class CloudflareD1Service {
                       );
                     }
                     return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
+                  }
+                  // طابع حداثة فارغ/صفر يجعل الصف الجديد غير مرئي
+                  // لدلتا الأجهزة الأخرى؛ يُختم بوقت الرفع (ثوانٍ).
+                  final lc = c.toLowerCase();
+                  if ((lc == 'last_modified' || lc == 'updated_at') &&
+                      (raw == null || (raw is num && raw <= 0))) {
+                    return (DateTime.now().millisecondsSinceEpoch ~/ 1000)
+                        .toString();
                   }
                   return _sqlLiteral(raw);
                 })
@@ -1096,8 +1127,74 @@ class CloudflareD1Service {
   /// أعمدة الهوية التي لا تدخل في SET الخاصة بـ DO UPDATE — تحديث id من
   /// excluded غير ضروري عند التعارض على id نفسه (القيمة متطابقة أصلاً)،
   /// وقد يصطدم بصف آخر في D1 يحمل نفس id عندما يكون التعارض على مفتاح
-  /// فريد آخر. id يبقى ضمن أعمدة INSERT كالمعتاد.
-  static bool _isIdentityKey(String column) => column == 'id';
+  /// فريد آخر. وlocal_uuid هو هوية المزامنة: استبداله عند التعارض على
+  /// id يقطع ربط الصف بكل الأجهزة، فلا يُكتب فوقه أبداً. العمودان يبقيان
+  /// ضمن أعمدة INSERT كالمعتاد.
+  static bool _isIdentityKey(String column) =>
+      column == 'id' || column.toLowerCase() == 'local_uuid';
+
+  /// تطبيع طابع epoch إلى الثواني داخل SQL: القيم فوق عتبة المستقبل
+  /// (2e9) ميلي ثانية (بعض جداول Dart المحلية تخزن ms بينما Worker/D1
+  /// بالثواني)، ومقارنتها خاماً تجعل الوارد «أحدث» دائماً.
+  static String _epochSecondsSql(String expr) =>
+      '(CASE WHEN $expr > 2000000000 THEN $expr / 1000 ELSE $expr END)';
+
+  /// عبارة ON CONFLICT DO UPDATE محروسة بعقد المزامنة:
+  /// - حارس حداثة: لا تحديث إذا كان الوارد أقدم من الموجود
+  ///   (last_modified وإلا updated_at، مطبّعاً للثواني) — فلا طمس
+  ///   للأحدث ولا إحياء لمحذوف أحدث من الوارد؛ الإحياء لا يحدث إلا
+  ///   بوارد أحدث من قبره (LWW مشروع).
+  /// - version/updated_at/last_modified_epoch لا تتراجع (MAX).
+  /// - last_modified يُختم بـ MAX(الموجود، الوارد، الآن) حتى ترى دلتا
+  ///   الأجهزة الأخرى التغيير بدل طابع قديم غير مرئي.
+  /// - vector_clock لا يتراجع: يُبقى الموجود (قد يكون مدمجاً من أجهزة
+  ///   أخرى) ولا يُستبدل بساعة وارد أضيق.
+  /// الجداول بلا أي عمود حداثة (محلية/مساعدة) تبقى كتابتها فوق بلا
+  /// حارس كما كانت، فلا عقد مزامنة لها.
+  static String _guardedOverwriteClause(
+    String table,
+    List<String> columns,
+    List<String> setColumns,
+  ) {
+    final lower = columns.map((c) => c.toLowerCase()).toSet();
+    String existing(String c) => '${_quotedIdent(table)}.${_quotedIdent(c)}';
+    String incoming(String c) => 'excluded.${_quotedIdent(c)}';
+
+    final assignments = <String>[];
+    for (final c in setColumns) {
+      final lc = c.toLowerCase();
+      final String value;
+      switch (lc) {
+        case 'version':
+        case 'updated_at':
+        case 'last_modified_epoch':
+          value =
+              'MAX(COALESCE(${existing(c)}, 0), COALESCE(${incoming(c)}, 0))';
+        case 'last_modified':
+          value =
+              'MAX(COALESCE(${_epochSecondsSql(existing(c))}, 0), '
+              'COALESCE(${_epochSecondsSql(incoming(c))}, 0), '
+              "CAST(strftime('%s', 'now') AS INTEGER))";
+        case 'vector_clock':
+          value = 'COALESCE(${existing(c)}, ${incoming(c)})';
+        default:
+          value = incoming(c);
+      }
+      assignments.add('${_quotedIdent(c)}=$value');
+    }
+
+    final freshness = lower.contains('last_modified')
+        ? 'last_modified'
+        : (lower.contains('updated_at') ? 'updated_at' : null);
+    var guard = '';
+    if (freshness != null) {
+      final col = columns.firstWhere((c) => c.toLowerCase() == freshness);
+      guard =
+          ' WHERE COALESCE(${_epochSecondsSql(incoming(col))}, 0) >= '
+          'COALESCE(${_epochSecondsSql(existing(col))}, 0)';
+    }
+    return 'ON CONFLICT DO UPDATE SET ${assignments.join(', ')}$guard';
+  }
 
   /// تحويل قيمة SQLite خام إلى literal آمن (للجداول العريضة فقط).
   static String _sqlLiteral(Object? v) {
