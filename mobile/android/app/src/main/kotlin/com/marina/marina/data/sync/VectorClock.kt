@@ -71,6 +71,9 @@ object VectorClock {
      * تزامناً وهمياً (كل طرف متقدم على مفتاحه)، لذا تُعامل تاريخاً
      * مفقوداً: يُدمج العدّاد وتُعتمد نسخة الخادم دون تسجيل تعارض.
      * ساعة خادمية فارغة لا تاريخ فيها يُعتمد فلا تُعدّ مصفّرة.
+     * وتاريخ خادمي بعدّاد وحيد = 1 متماثل مع المحلي ({devA:1} مقابل
+     * {devB:1}) تزامن حقيقي لا يُميَّز عن المصفّرة، فيبقى تعارضاً
+     * (MANUAL)؛ المصفّرة تشترط تاريخاً خادمياً أعمق من عدّاد واحد.
      */
     fun isZeroedLocalClock(local: String?, remote: String?): Boolean {
         val left = parse(local)
@@ -79,7 +82,11 @@ object VectorClock {
         if (right.size() == 0) return false
         val (device, counter) = left.entrySet().single()
         val value = counter.takeIf { it.isJsonPrimitive }?.asLong ?: return false
-        return value == 1L && !right.has(device)
+        if (value != 1L || right.has(device)) return false
+        val remoteHistory = right.entrySet().sumOf { (_, c) ->
+            c.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+        }
+        return remoteHistory > 1L
     }
 
     /** True when [a] is strictly newer than [b], with no counter behind and at least one ahead. */

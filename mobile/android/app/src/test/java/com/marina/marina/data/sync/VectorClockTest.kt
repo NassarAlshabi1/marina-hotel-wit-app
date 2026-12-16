@@ -80,6 +80,8 @@ class VectorClockTest {
                 "{\"dartA\":5}"
             )
         )
+        // تاريخ خادمي متماثل بعدّاد وحيد=1: تزامن حقيقي لا مصفّرة.
+        assertFalse(VectorClock.isZeroedLocalClock("{\"devA\":1}", "{\"devB\":1}"))
         assertFalse(VectorClock.isZeroedLocalClock("{\"cf_dev\":1}", "{}"))
         assertFalse(VectorClock.isZeroedLocalClock("not-json", "{\"dartA\":5}"))
         assertFalse(VectorClock.isZeroedLocalClock(null, "{\"dartA\":5}"))
