@@ -32,7 +32,8 @@ import com.marina.marina.ui.theme.AppColors
 /**
  * Unified card system (phase two). One card, four shapes by function:
  * section panels 16dp, list/stat cards 12dp, inner cells 8dp, hero 20dp.
- * Quiet 1dp border, no shadow — elevation is never combined with a border.
+ * Quiet 1dp border, no shadow by default; a caller may opt into a raised
+ * elevation (owner directive 2026-12-16 for the payment screen cards).
  * Content padding stays with the caller: 16dp for sections, 12dp for lists.
  */
 enum class MarinaCardVariant(val cornerRadiusDp: Int) {
@@ -85,13 +86,14 @@ fun MarinaCard(
     variant: MarinaCardVariant = MarinaCardVariant.List,
     containerColor: Color = MaterialTheme.colorScheme.surface,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    elevationDp: Int = 0,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(variant.cornerRadiusDp.dp)
     val colors = CardDefaults.outlinedCardColors(containerColor = containerColor)
     val border = BorderStroke(1.dp, borderColor)
-    val elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val elevation = CardDefaults.cardElevation(defaultElevation = elevationDp.dp)
     if (onClick != null) {
         OutlinedCard(
             onClick = onClick,

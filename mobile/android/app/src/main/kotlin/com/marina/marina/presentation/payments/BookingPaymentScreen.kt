@@ -833,7 +833,9 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
             .padding(horizontal = 8.dp, vertical = 2.dp),
         variant = MarinaCardVariant.Section,
         containerColor = if (fullyPaid) Green50 else Blue50,
-        borderColor = borderColor
+        borderColor = borderColor,
+        // توجيه المالك 2026-12-16: رفع مستوى بطاقات الشاشة (ظل/ارتفاع).
+        elevationDp = 4
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             // صف معلومات النزيل.
@@ -857,28 +859,13 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                         Text(booking.guestIdNumber, fontSize = 11.sp, lineHeight = 11.sp, color = Grey600)
                     }
                     val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
+                    // توجيه المالك 2026-12-16: نص تاريخ الوصول بحجم 10،
+                    // وسطرا «المغادرة المخططة» و«المغادرة التلقائية» بتاريخيهما
+                    // غير مرئيين في بطاقة الملخص (عرض فقط — منطق الحساب كما هو).
                     Text(
                         "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                        fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
+                        fontSize = 10.sp, lineHeight = 10.sp, color = Grey600
                     )
-                    val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
-                    if (planned != null) {
-                        Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, lineHeight = 9.sp, color = Grey600)
-                    }
-                    // سطر المغادرة التلقائية (StayBalanceCalculator) عند وجود دفعات.
-                    state.stayBalance?.let { balance ->
-                        val autoCheckoutMillis = balance.autoCheckoutMillis
-                        if (summary.paidAmount > 0 && summary.roomRate > 0 && autoCheckoutMillis != null) {
-                            val extra = if (balance.isAutoExtended) {
-                                " (+${(balance.totalPaidNights - booking.expectedNights).coerceAtLeast(0)})"
-                            } else ""
-                            Text(
-                                "المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(autoCheckoutMillis)} " +
-                                    "(${balance.totalPaidNights} ليلة مدفوعة)$extra",
-                                fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
-                            )
-                        }
-                    }
                     booking.actualCheckout?.let { raw ->
                         HotelTimeEngine.parseDate(raw)?.let {
                             Text(
@@ -1022,7 +1009,8 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
         modifier = modifier,
         variant = MarinaCardVariant.Cell,
         containerColor = color.copy(alpha = 0.1f),
-        borderColor = color.copy(alpha = 0.3f)
+        borderColor = color.copy(alpha = 0.3f),
+        elevationDp = 2
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
@@ -1056,7 +1044,8 @@ private fun LastPaymentCard(payment: Payment) {
             .fillMaxWidth()
             .padding(horizontal = 8.dp),
         containerColor = Green50,
-        borderColor = Green200
+        borderColor = Green200,
+        elevationDp = 4
     ) {
         // توجيه المالك 2026-12-16: النص والمبلغ على نفس المستوى،
         // والتاريخ تحت المبلغ مباشرة، بهوامش ارتفاع أقل.
@@ -1153,6 +1142,7 @@ private fun PayMethodCard(method: PayMethodUi, modifier: Modifier = Modifier, on
         modifier = modifier,
         variant = MarinaCardVariant.Cell,
         borderColor = method.colorForTheme().copy(alpha = 0.3f),
+        elevationDp = 2,
         onClick = onClick
     ) {
         Row(
@@ -1238,7 +1228,8 @@ private fun ActionsTab(
                 modifier = Modifier.fillMaxWidth(),
                 variant = MarinaCardVariant.Cell,
                 containerColor = if (hasUnsettledDebt) Red50 else Orange50,
-                borderColor = if (hasUnsettledDebt) Red300 else Orange300
+                borderColor = if (hasUnsettledDebt) Red300 else Orange300,
+                elevationDp = 2
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1348,7 +1339,7 @@ private fun ActionsTab(
         Spacer(Modifier.height(4.dp))
 
         // بطاقة معلومات الحجز (Dart l.166-199).
-        MarinaCard(variant = MarinaCardVariant.Section) {
+        MarinaCard(variant = MarinaCardVariant.Section, elevationDp = 4) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Text("معلومات الحجز", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(3.dp))
@@ -1379,6 +1370,7 @@ private fun ActionCard(
     MarinaCard(
         modifier = modifier,
         variant = MarinaCardVariant.Cell,
+        elevationDp = 2,
         onClick = onClick
     ) {
         Column(
