@@ -64,6 +64,24 @@ object VectorClock {
         return leftAhead && rightAhead
     }
 
+    /**
+     * ساعة محلية «مصفّرة»: عدّاد وحيد = 1 لا يتقاطع مفتاحه مع أي مفتاح
+     * خادمي — أثر إعادة تهيئة/أول لمسة محلية على صفّ تاريخه الحقيقي عند
+     * أجهزة أخرى (Dart)، لا تعديل مستقل منافس. [isConcurrent] تراها
+     * تزامناً وهمياً (كل طرف متقدم على مفتاحه)، لذا تُعامل تاريخاً
+     * مفقوداً: يُدمج العدّاد وتُعتمد نسخة الخادم دون تسجيل تعارض.
+     * ساعة خادمية فارغة لا تاريخ فيها يُعتمد فلا تُعدّ مصفّرة.
+     */
+    fun isZeroedLocalClock(local: String?, remote: String?): Boolean {
+        val left = parse(local)
+        if (left.size() != 1) return false
+        val right = parse(remote)
+        if (right.size() == 0) return false
+        val (device, counter) = left.entrySet().single()
+        val value = counter.takeIf { it.isJsonPrimitive }?.asLong ?: return false
+        return value == 1L && !right.has(device)
+    }
+
     /** True when [a] is strictly newer than [b], with no counter behind and at least one ahead. */
     fun dominates(a: String?, b: String?): Boolean {
         val left = parse(a)

@@ -14,6 +14,7 @@ import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPushResult
 import com.marina.marina.data.sync.ReconciliationAction
+import com.marina.marina.data.sync.SyncConflictGate
 import com.marina.marina.data.sync.SyncReconciliation
 import java.util.UUID
 import javax.inject.Inject
@@ -585,6 +586,24 @@ class OutboxRepository @Inject constructor(
         val serverRow = runCatching {
             syncService.fetchServerRecord(row.entity, row.localUuid).getOrNull()
         }.getOrNull() ?: return false
+
+        // بوابة المحتوى: فرق مشتق/وصفي فقط بين الحمولة المرفوضة ونسخة
+        // الخادم لا يستحق تعارضاً يدوياً مرئياً — تُستوعب نسخة الخادم
+        // (أو يبقى المحلي إن حسم LWW له؛ المحتوى الجوهري واحد) ويُحسم
+        // الصف. فشل/تأجيل الاستيعاب يعيد القرار للمسار اليدوي كالمعتاد.
+        if (!SyncConflictGate.hasSubstantiveDifference(local, serverRow)) {
+            val report = runCatching {
+                syncIngestorRegistry.ingestPage(listOf(serverRow))
+            }.getOrNull()
+            val resolved = report != null && !report.hasFailures && !report.hasDeferred
+            if (resolved) {
+                Log.i(
+                    "OutboxRepository",
+                    "تسوية مشتقة فقط: حُسم ${row.entity}/${row.localUuid} دون تعارض مرئي ($errorText)"
+                )
+            }
+            return resolved
+        }
 
         return when (
             SyncReconciliation.decide(

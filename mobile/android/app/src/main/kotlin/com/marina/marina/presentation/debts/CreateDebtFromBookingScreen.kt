@@ -62,6 +62,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
@@ -100,6 +102,8 @@ fun CreateDebtFromBookingScreen(
     onSaved: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsState()
+    // إنشاء الدين ببوابة debts.create (نفس شاشة الديون والمدفوعات).
+    val canCreateDebt = rememberCurrentUser().can("debts", "create")
     val snackbarHostState = remember { SnackbarHostState() }
     var snackbarColor by remember { mutableStateOf<Color?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
@@ -236,7 +240,7 @@ fun CreateDebtFromBookingScreen(
                     Spacer(Modifier.height(24.dp))
                     Button(
                         onClick = viewModel::createDebt,
-                        enabled = !state.isProcessing,
+                        enabled = !state.isProcessing && canCreateDebt,
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = FlutterOrange,

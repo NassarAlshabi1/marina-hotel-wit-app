@@ -38,7 +38,7 @@ data class BookingCalculationResult(
     val bookingActive: Boolean = false,
     /** «checkinISO/checkoutISO» — نفس صيغة Dart l.62-63. */
     val stayDurationIso: String = "",
-    /** نهاية الليلة الأخيرة — null عند غياب التفكيك. */
+    /** نهاية الليلة الأخيرة epoch **بالثواني** — null عند غياب التفكيك. */
     val lastNightEpoch: Long? = null,
     val hotelDayCheckin: String = "",
     val hotelDayCheckout: String = ""

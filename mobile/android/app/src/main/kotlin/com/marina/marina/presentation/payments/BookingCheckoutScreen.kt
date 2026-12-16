@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatCard
@@ -38,6 +39,9 @@ fun BookingCheckoutScreen(
     viewModel: BookingCheckoutViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // إتمام الحجز (مغادرة) ببوابة bookings.checkout/bookings.update —
+    // نفس شاشة مدفوعات الحجز؛ الحارس في BookingCheckoutViewModel.
+    val canCheckoutBookings = rememberCurrentUser()?.canCheckoutBookings == true
     var showAddPayment by remember { mutableStateOf(false) }
     var showCompleteConfirm by remember { mutableStateOf(false) }
 
@@ -86,7 +90,8 @@ fun BookingCheckoutScreen(
                     ) { Text("إضافة دفعة جديدة", color = Color.White, fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { showCompleteConfirm = true },
-                        enabled = !state.isProcessing && state.remaining <= 0.0,
+                        enabled = !state.isProcessing && state.remaining <= 0.0 &&
+                            canCheckoutBookings,
                         modifier = Modifier.weight(1f).height(52.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppColors.PrimaryActionColor,

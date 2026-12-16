@@ -63,6 +63,29 @@ class VectorClockTest {
     }
 
     @Test
+    fun `zeroed local clock is missing history not concurrency`() {
+        // عدّاد وحيد=1 منفصل عن تاريخ أجهزة Dart الخادمي.
+        assertTrue(
+            VectorClock.isZeroedLocalClock(
+                "{\"cf_dev\":1}",
+                "{\"dartA\":5,\"dartB\":2}"
+            )
+        )
+        // عدّاد أكبر، أو تقاطع مفاتيح، أو ساعة خادمية فارغة: ليست مصفّرة.
+        assertFalse(VectorClock.isZeroedLocalClock("{\"cf_dev\":2}", "{\"dartA\":5}"))
+        assertFalse(VectorClock.isZeroedLocalClock("{\"cf_dev\":1}", "{\"cf_dev\":3}"))
+        assertFalse(
+            VectorClock.isZeroedLocalClock(
+                "{\"cf_dev\":1,\"dartA\":1}",
+                "{\"dartA\":5}"
+            )
+        )
+        assertFalse(VectorClock.isZeroedLocalClock("{\"cf_dev\":1}", "{}"))
+        assertFalse(VectorClock.isZeroedLocalClock("not-json", "{\"dartA\":5}"))
+        assertFalse(VectorClock.isZeroedLocalClock(null, "{\"dartA\":5}"))
+    }
+
+    @Test
     fun `dominates compares every device`() {
         assertTrue(VectorClock.dominates("{\"devA\":2,\"devB\":2}", "{\"devA\":1,\"devB\":2}"))
         assertFalse(VectorClock.dominates("{\"devA\":2}", "{\"devA\":2,\"devB\":1}"))

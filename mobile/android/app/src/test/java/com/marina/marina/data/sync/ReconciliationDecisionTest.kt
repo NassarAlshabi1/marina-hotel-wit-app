@@ -105,6 +105,22 @@ class ReconciliationDecisionTest {
     }
 
     @Test
+    fun testZeroedLocalClockAdoptsServerAutomatically() {
+        // ساعة محلية مصفّرة: اعتماد الخادم حتى لو الطابع المحلي أحدث.
+        assertEquals(
+            ReconciliationAction.SERVER_ADOPT,
+            SyncReconciliation.decide(
+                localLastModifiedSec = 2_000L,
+                localVersion = 9,
+                remoteLastModifiedSec = 1_000L,
+                remoteVersion = 2,
+                localVectorClock = "{\"cf_dev\":1}",
+                remoteVectorClock = "{\"dartA\":5,\"dartB\":2}"
+            )
+        )
+    }
+
+    @Test
     fun testDecodePayloadExtractsVectorClock() {
         val payload = mapOf(
             "local_uuid" to "test-uuid",

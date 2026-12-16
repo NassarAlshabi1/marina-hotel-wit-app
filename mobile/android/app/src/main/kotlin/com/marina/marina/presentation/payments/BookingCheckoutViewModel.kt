@@ -12,6 +12,7 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelDayTicker
@@ -123,7 +124,8 @@ class BookingCheckoutViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
     private val syncRepository: SyncRepository,
     private val derivedRefresh: BookingDerivedRefreshService,
-    private val hotelDayTicker: HotelDayTicker
+    private val hotelDayTicker: HotelDayTicker,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -242,8 +244,16 @@ class BookingCheckoutViewModel @Inject constructor(
     /**
      * Dart `_completeCheckout` (l.656-741): status → 'مكتمل', actualCheckout
      * stamped, calculatedNights finalized, room freed (occupancy refresh).
+     * ببوابة مغادرة bookings.checkout/bookings.update أو المدير — نفس
+     * شاشة مدفوعات الحجز فلا التفاف من المدفوعات الرئيسية.
      */
     fun completeCheckout() {
+        if (userSessionManager.currentUser.value?.canCheckoutBookings != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام"
+            )
+            return
+        }
         val booking = _state.value.booking ?: return
         viewModelScope.launch {
             try {

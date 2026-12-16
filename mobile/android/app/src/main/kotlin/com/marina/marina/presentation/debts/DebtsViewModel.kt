@@ -10,6 +10,7 @@ import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -81,7 +82,8 @@ internal fun daysPassed(debtDateMillis: Long): Long =
 class DebtsViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
     private val bookingsRepository: BookingsRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsUiState())
@@ -109,8 +111,25 @@ class DebtsViewModel @Inject constructor(
         _state.value = _state.value.copy(share = null, isSendingWhatsApp = false)
     }
 
-    /** Dart _markAsSettled (l.797-846). */
+    /** حارس سداد: debts.settle الصريح أو debts.update الفعلي أو المدير. */
+    private fun canSettle(): Boolean =
+        userSessionManager.currentUser.value?.canSettleDebts == true
+
+    private fun rejectSettle() {
+        _state.value = _state.value.copy(
+            message = DebtsUiMessage(
+                "ليست لديك صلاحية سداد الدين — راجع مدير النظام",
+                DebtsMsgKind.ERROR_RED900
+            )
+        )
+    }
+
+    /** Dart _markAsSettled (l.797-846) — ببوابة [canSettle]. */
     fun settleDebt(debt: Debt) {
+        if (!canSettle()) {
+            rejectSettle()
+            return
+        }
         viewModelScope.launch {
             try {
                 val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
@@ -139,6 +158,10 @@ class DebtsViewModel @Inject constructor(
      * update, JSON payment log appended to the note, and the colored snackbar.
      */
     fun addPartialPayment(debt: Debt, amount: Double, paymentDate: String, note: String) {
+        if (!canSettle()) {
+            rejectSettle()
+            return
+        }
         viewModelScope.launch {
             if (amount <= 0) {
                 _state.value = _state.value.copy(

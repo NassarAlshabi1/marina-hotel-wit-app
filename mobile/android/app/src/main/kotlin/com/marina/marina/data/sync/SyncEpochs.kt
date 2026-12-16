@@ -76,6 +76,39 @@ object SyncEpochs {
     }
 
     /**
+     * `last_night_epoch` عمود ثوانٍ (`Int?` في BookingEntity) لكنه كان
+     * يُكتب بالميلي ثانية فيُقرأ مقصوصاً 32بت. أي قيمة فوق
+     * [FUTURE_THRESHOLD] ليست ثوانٍ شرعية لهذا الحقل فتُردّ بقسمتها على
+     * 1000؛ القيم السليمة/الغائبة تبقى كما هي.
+     */
+    fun normalizeLastNightEpoch(value: Long?): Long? = when {
+        value == null -> null
+        value > FUTURE_THRESHOLD -> value / 1_000L
+        else -> value
+    }
+
+    /**
+     * يطبّع `last_night_epoch` في سجل واصل **في مكانه** قبل بناء الكيان —
+     * حمولة Dart/D1 القديمة بالميلي لا تصل عمود الثواني `Int?` فتُقصّ.
+     */
+    fun normalizeLastNightEpochField(mapped: MutableMap<String, Any>) {
+        val raw = mapped["last_night_epoch"] ?: mapped["lastNightEpoch"] ?: return
+        val asLong = when (raw) {
+            is Number -> raw.toLong()
+            is String -> raw.trim().toLongOrNull()
+            else -> null
+        } ?: return
+        val normalized = normalizeLastNightEpoch(asLong) ?: return
+        if (normalized == asLong) return
+        val key = if (mapped.containsKey("last_night_epoch")) {
+            "last_night_epoch"
+        } else {
+            "lastNightEpoch"
+        }
+        mapped[key] = normalized
+    }
+
+    /**
      * يطبّع حقول الطوابع في سجل واصل من الشبكة **في مكانه** — يُنادى قبل
      * بناء الكيان (Gson) وقبل قرار LWW، فيصبح ما يُخزَّن محلياً بالثواني
      * أيضاً (صفوف D1 المسمومة تُشفي نفسها عند أول سحب).

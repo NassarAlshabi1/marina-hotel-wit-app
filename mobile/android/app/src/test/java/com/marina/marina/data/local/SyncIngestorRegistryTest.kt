@@ -2312,15 +2312,19 @@ class SyncIngestorRegistryTest {
         assertEquals(localId.toInt(), pulled.serverId)
     }
 
+    /**
+     * تزامن حقيقي (عدّاد محلي 2 — لا ساعة مصفّرة أحادية=1) مع فرق جوهري
+     * (السعر) يُسجَّل تعارضاً ويبقى حسم LWW كما هو.
+     */
     @Test
     fun concurrentPullRecordsConflictAndKeepsExistingLwwWinnerPolicy() = runBlocking {
         val now = SyncEpochs.nowSeconds()
         val future = now + 86_400L
         assertEquals(3, registry.ingestPage(listOf(
             roomSwapRecord("concurrent-remote-wins", now, 4, 100.0) +
-                ("vector_clock" to "{\"device-A\":1}"),
+                ("vector_clock" to "{\"device-A\":2}"),
             roomSwapRecord("concurrent-local-wins", future, 6, 200.0) +
-                ("vector_clock" to "{\"device-C\":1}"),
+                ("vector_clock" to "{\"device-C\":2}"),
             roomSwapRecord("ordered-history", now, 2, 300.0) +
                 ("vector_clock" to "{\"device-E\":1}")
         )).applied)
@@ -2342,7 +2346,7 @@ class SyncIngestorRegistryTest {
         assertTrue(remoteWinner.vectorClock.contains("device-B"))
         val localWinner = requireNotNull(db.roomsDao().getByLocalUuid("concurrent-local-wins"))
         assertEquals(200.0, localWinner.price, 0.0)
-        assertEquals("{\"device-C\":1}", localWinner.vectorClock)
+        assertEquals("{\"device-C\":2}", localWinner.vectorClock)
         assertEquals(350.0, requireNotNull(db.roomsDao().getByLocalUuid("ordered-history")).price, 0.0)
 
         val conflicts = db.syncConflictsDao().getAllOnce().associateBy { it.uuid }
@@ -2361,6 +2365,110 @@ class SyncIngestorRegistryTest {
         ))
         assertEquals(1, replay.skipped)
         assertEquals(2, db.syncConflictsDao().getAllOnce().size)
+    }
+
+    /**
+     * تزامن ساعتين حقيقي لكن الفروق مشتقة/وصفية فقط (حقول محسوبة وطوابع
+     * ونسخة): لا يُسجَّل تعارض مرئي، ويُطبَّق الوارد الأحدث مع دمج
+     * الساعتين. last_night_epoch الوارد بالميلي يُخزَّن ثوانٍ.
+     */
+    @Test
+    fun derivedOnlyConcurrentPullDoesNotRecordConflict() = runBlocking {
+        val now = SyncEpochs.nowSeconds()
+        db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "101", guestName = "ضيف", guestPhone = "777",
+                guestNationality = "يمني",
+                checkinDate = "2026-01-01T14:01:00",
+                checkoutDate = "2026-01-03T14:01:00",
+                status = "نشط", discount = 10.0, expectedNights = 2,
+                calculatedNights = 2, totalNightsCached = 2,
+                lastNightEpoch = 1_767_225_660, totalDueCached = 200.0,
+                hotelDayCheckin = "2026-01-01", hotelDayCheckout = "2026-01-03",
+                localUuid = "derived-only-booking",
+                createdAt = now - 100L, updatedAt = now - 100L,
+                lastModified = now - 100L, version = 2,
+                origin = "local", deviceId = "devA",
+                vectorClock = "{\"devA\":2}"
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            mapOf<String, Any>(
+                "_entity" to "bookings",
+                "local_uuid" to "derived-only-booking",
+                "room_number" to "101", "guest_name" to "ضيف",
+                "guest_phone" to "777", "guest_nationality" to "يمني",
+                "guest_id_type" to "بطاقة شخصية", "guest_id_number" to "",
+                "checkin_date" to "2026-01-01T14:01:00",
+                "checkout_date" to "2026-01-03T14:01:00",
+                "status" to "نشط", "discount" to 10.0,
+                "discount_type" to "per_night", "expected_nights" to 2,
+                // فروق مشتقة فقط:
+                "calculated_nights" to 5, "total_nights_cached" to 5,
+                "total_due_cached" to 999.0, "total_paid_cached" to 50.0,
+                "remaining_balance_cached" to 949.0, "is_fully_paid" to 0,
+                "is_overdue" to 1, "needs_checkout_review" to 1,
+                "stay_duration_iso" to "x/y",
+                "last_night_epoch" to 1_767_225_660_000L,
+                "hotel_day_checkin" to "2025-12-31",
+                "hotel_day_checkout" to "2026-01-05",
+                // وفروق وصفية فقط:
+                "created_at" to now - 100L, "updated_at" to now,
+                "last_modified" to now, "version" to 9,
+                "origin" to "dart", "device_id" to "devB",
+                "sync_timestamp" to now, "server_id" to 42,
+                "idempotency_key" to "key-b",
+                "vector_clock" to "{\"devB\":3}"
+            )
+        ))
+
+        assertEquals(1, report.applied)
+        assertTrue(
+            "مشتق/وصفي فقط لا يُسجَّل تعارضاً",
+            db.syncConflictsDao().getAllOnce().isEmpty()
+        )
+        val stored = requireNotNull(db.bookingsDao().getByLocalUuid("derived-only-booking"))
+        assertEquals("ضيف", stored.guestName)
+        assertEquals(1_767_225_660, stored.lastNightEpoch)
+        assertTrue(stored.vectorClock.contains("devA"))
+        assertTrue(stored.vectorClock.contains("devB"))
+    }
+
+    /**
+     * ساعة محلية مصفّرة {cf_dev:1} مقابل تاريخ Dart خادمي: تاريخ مفقود
+     * لا تزامن وهمي — اعتماد الخادم ودمج الساعتين دون تسجيل، حتى لو
+     * الطابع/النسخة المحليان أعلى (LWW لا يحسم ضد تاريخ مفقود).
+     */
+    @Test
+    fun zeroedLocalClockAdoptsServerWithoutRecordingConflict() = runBlocking {
+        val now = SyncEpochs.nowSeconds()
+        db.roomsDao().insert(
+            RoomEntity(
+                roomNumber = "MS-1", type = "single", price = 100.0,
+                status = "available", cleaningStatus = "clean",
+                localUuid = "zeroed-room",
+                createdAt = now, updatedAt = now + 86_400L,
+                lastModified = now + 86_400L, version = 9,
+                vectorClock = "{\"cf_dev\":1}"
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            roomSwapRecord("zeroed-room", lastModified = now, version = 2, price = 150.0) +
+                ("vector_clock" to "{\"dart-a\":5,\"dart-b\":2}")
+        ))
+
+        assertEquals(1, report.applied)
+        assertTrue(
+            "ساعة مصفّرة لا تُسجَّل تعارضاً",
+            db.syncConflictsDao().getAllOnce().isEmpty()
+        )
+        val stored = requireNotNull(db.roomsDao().getByLocalUuid("zeroed-room"))
+        assertEquals(150.0, stored.price, 0.0)
+        assertTrue(stored.vectorClock.contains("cf_dev"))
+        assertTrue(stored.vectorClock.contains("dart-a"))
+        assertTrue(stored.vectorClock.contains("dart-b"))
     }
 
     /**

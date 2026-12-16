@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -60,7 +61,10 @@ import com.marina.marina.ui.theme.ReferenceLayout
  * الموظفون ليسوا هنا (توجيه المالك 2026-12-13): شاشة الموظفين تُفتح من
  * الإعدادات — بطاقة «إدارة الموظفين» في قسم إدارة البيانات — مطابق
  * لمرجع Dart (settings_screen.dart → SettingsEmployeesScreen)؛ القائمة
- * الجانبية لا تحتويها هناك أصلاً.
+ * الجانبية لا تحتويها هناك أصلاً. الاستثناء الوحيد (2026-12-16): من
+ * يملك `employees` دون `settings` لا يصل بطاقة الإعدادات أصلاً،
+ * فيظهر له مدخل جانبي مشروط في [visibleSidebarDestinations] — المدير
+ * ومالك الإعدادات لا يريانه فتبقى تجربتهما كما هي.
  */
 val SidebarDestinations = listOf(
     SidebarDestination("لوحة التحكم", Screen.Dashboard.route, Icons.Filled.Dashboard),
@@ -79,15 +83,37 @@ val SidebarDestinations = listOf(
     SidebarDestination("الإعدادات", Screen.Settings.route, Icons.Filled.Settings, permissionModule = "settings")
 )
 
+/** مدخل الموظفين المشروط — لا يدخل [SidebarDestinations] الثابتة. */
+private val EmployeesSidebarDestination =
+    SidebarDestination("الموظفون", Screen.Employees.route, Icons.Filled.People)
+
 /**
  * مداخل الجانبية المرئية لمستخدم: المدخل المقيّد بوحدة صلاحيات
  * (الإعدادات) يختفي عمّن لا يملك دخولها؛ المدير/`all` يرى الكل،
  * وغياب الجلسة يُخفي المقيّد فقط (إغلاق آمن دون إفراغ القائمة).
+ *
+ * مدخل «الموظفون» يظهر فقط لمن يملك دخول `employees` دون دخول
+ * `settings` (لا بطاقة إعدادات يصلها) — بعد «إدارة المصروفات»
+ * تجميعاً لقسم المال/الرواتب؛ مالك الإعدادات والمدير يفتحانها من
+ * بطاقة الإعدادات كما كان، ومن لا يملك أياً منهما لا يراه.
  */
-fun visibleSidebarDestinations(currentUser: AuthUser?): List<SidebarDestination> =
-    SidebarDestinations.filter { destination ->
+fun visibleSidebarDestinations(currentUser: AuthUser?): List<SidebarDestination> {
+    val visible = SidebarDestinations.filter { destination ->
         destination.permissionModule?.let { currentUser?.canAccessModule(it) == true } ?: true
     }
+    val needsEmployeesEntry = currentUser != null &&
+        currentUser.canAccessModule("employees") &&
+        !currentUser.canAccessModule("settings")
+    if (!needsEmployeesEntry) return visible
+    val expensesIndex = visible.indexOfFirst { it.route == Screen.Expenses.route }
+    return if (expensesIndex >= 0) {
+        visible.toMutableList().apply {
+            add(expensesIndex + 1, EmployeesSidebarDestination)
+        }
+    } else {
+        visible + EmployeesSidebarDestination
+    }
+}
 
 /**
  * The app's side navigation — a port of the Flutter AdminSidebar

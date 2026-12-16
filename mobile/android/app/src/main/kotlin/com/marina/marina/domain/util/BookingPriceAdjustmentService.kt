@@ -125,6 +125,11 @@ class BookingPriceAdjustmentService @Inject constructor(
             }
         } else {
             val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
+            // سعر غرفة مجهول (غرفة محذوفة/أُعيد ترقيمها): لا تُبنى ليالٍ
+            // بقاعدة صفر — دفتر «نظيف» بسعر نهائي = الزيادة وحدها كان
+            // سيُفوتر النزيل بأقل من سعر الغرفة. سجل التعديل نفسه محفوظ
+            // وسيُطبَّق عند إعادة بناء الليالي بسعر معروف.
+            if (roomRate <= 0) return
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: return
             val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
             val count = HotelTimeEngine.nightsWithCutoff(checkin, checkout)

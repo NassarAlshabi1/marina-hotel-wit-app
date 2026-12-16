@@ -21,6 +21,7 @@ import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.model.BookingCalculationResult
 import com.marina.marina.domain.model.FinancialSummary
 import com.marina.marina.domain.model.NightlyBreakdown
+import com.marina.marina.domain.util.HotelTimeEngine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -380,6 +381,29 @@ class EnhancedBookingCalculationServiceTest {
         val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59", status = "مكتمل")
         val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
         assertFalse(service.refreshCompletedStay(booking))
+    }
+
+    @Test
+    fun lastNightEpochIsSecondsNotMillis() = runBlocking {
+        seedRoom(100.0)
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+
+        val result = service.calculateForBooking(booking)
+        val expectedSeconds =
+            HotelTimeEngine.parseDate("2026-01-02T14:00:59")!! / 1_000L
+        assertEquals(expectedSeconds, result.lastNightEpoch)
+        assertTrue(
+            "ثوانٍ لا ميلي: ${result.lastNightEpoch}",
+            (result.lastNightEpoch ?: Long.MAX_VALUE) < 2_000_000_000L
+        )
+
+        // والمخزَّن في عمود Int? هو الثواني نفسها بلا قصّ 32بت.
+        assertTrue(service.recalculateAfterSync(bookingId))
+        assertEquals(
+            expectedSeconds.toInt(),
+            db.bookingsDao().getById(bookingId)!!.lastNightEpoch
+        )
     }
 
     @Test

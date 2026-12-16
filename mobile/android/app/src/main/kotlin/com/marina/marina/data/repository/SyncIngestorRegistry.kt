@@ -57,6 +57,7 @@ import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
+import com.marina.marina.data.sync.SyncConflictGate
 import com.marina.marina.data.sync.VectorClock
 import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
@@ -811,6 +812,9 @@ class SyncIngestorRegistry @Inject constructor(
         // لثوانٍ قبل قرار «آخر كتابة تفوز» وقبل الخزن — وإلا بقي الصف يرفض
         // تحديثات الخادم إلى الأبد (1.77e12 > 1.76e9 دائماً).
         com.marina.marina.data.sync.SyncEpochs.normalizeWireEpochFields(mapped)
+        // last_night_epoch عمود ثوانٍ Int?: ميلي Dart/D1 القديم يُردّ لثوانٍ
+        // قبل بناء الكيان وإلا قُصّ 32بت أو فشل تحويل Gson.
+        com.marina.marina.data.sync.SyncEpochs.normalizeLastNightEpochField(mapped)
         // بعض الصفوف القديمة (خصوصاً المدفوعات المنشأة خارج عقد المزامنة)
         // تحمل `deleted_at = 0` بدلاً من NULL. الصفر ليس tombstone؛ تركه
         // هنا يجعل Room يخزن 0 ثم تخفيه PaymentsDao بشرط `IS NULL`، فتبدو
@@ -826,7 +830,15 @@ class SyncIngestorRegistry @Inject constructor(
         val deletionUuid = asString(mapped["local_uuid"])
         if (deletionStamp != null && deletionUuid != null) {
             fetchExisting(entity, deletionUuid)?.let { existing ->
-                if (isStaleRemoteTombstone(existing, deletionStamp, asLong(mapped["version"]))) {
+                // ساعة مصفّرة تاريخ مفقود: اعتماد حذف الخادم حتى لو بدا
+                // قديماً أمام طابع صفّ أُعيدت تهيئته (لا تعارض وهمي).
+                val zeroedLocalClock = VectorClock.isZeroedLocalClock(
+                    existing.vectorClock,
+                    asString(mapped["vector_clock"])
+                )
+                if (!zeroedLocalClock &&
+                    isStaleRemoteTombstone(existing, deletionStamp, asLong(mapped["version"]))
+                ) {
                     return ApplyOutcome.Skipped
                 }
                 // ✅ (فجوة #7) تعديل محلي حيّ يخسر أمام tombstone وارد:
@@ -1235,13 +1247,27 @@ class SyncIngestorRegistry @Inject constructor(
             val existing = fetchExisting(entity, remote.localUuid)
                 ?: fetchByNaturalKey(entity, remote)
 
+            // ساعة محلية مصفّرة (عدّاد وحيد=1 منفصل عن مفاتيح الخادم) تاريخ
+            // مفقود لا تزامن حقيقي: تُعتمد نسخة الخادم مع دمج الساعتين في
+            // فرعها أدناه، دون تسجيل تعارض وهمي.
+            val zeroedLocalClock = existing != null &&
+                VectorClock.isZeroedLocalClock(existing.vectorClock, remote.vectorClock)
             val concurrentLocal = existing?.takeIf {
-                remote.deletedAt == null && VectorClock.isConcurrent(it.vectorClock, remote.vectorClock)
+                remote.deletedAt == null && !zeroedLocalClock &&
+                    VectorClock.isConcurrent(it.vectorClock, remote.vectorClock)
             }
             // Keep pull's established LWW/version winner policy below, but
             // retain evidence when independent device histories compete.
             // Tombstones keep their existing terminal/staleness contract.
-            if (concurrentLocal != null) {
+            // بوابة المحتوى: تزامن الساعتين وحده لا يُسجَّل — فرق مشتق/وصفي
+            // فقط (حقول محسوبة/طوابع/نسخة) لا عمل مستخدم فيه يُفقد، فيُحسم
+            // صامتاً بـLWW ودمج الساعتين دون إغراق شاشة التشخيص وعدّادها.
+            if (concurrentLocal != null &&
+                SyncConflictGate.hasSubstantiveDifference(
+                    entityPayloadMap(concurrentLocal),
+                    entityPayloadMap(remote)
+                )
+            ) {
                 val localPayload = gsonFor(concurrentLocal.javaClass).toJson(concurrentLocal)
                 val remotePayload = quarantineGson.toJson(record.toSortedMap())
                 val conflictsDao = db.syncConflictsDao()
@@ -1279,7 +1305,9 @@ class SyncIngestorRegistry @Inject constructor(
                     // the local row. Pull pages can be replayed or arrive out
                     // of order; applying an old tombstone unconditionally
                     // would delete a newer edit with the same local_uuid.
-                    if (isStaleRemoteTombstone(existing, remote.deletedAt, remote.version.toLong())) {
+                    if (!zeroedLocalClock &&
+                        isStaleRemoteTombstone(existing, remote.deletedAt, remote.version.toLong())
+                    ) {
                         ApplyOutcome.Skipped
                     } else {
                         // ✅ (فجوة #7) تعديل-ضد-tombstone يُسجَّل مرئياً.
@@ -1298,6 +1326,21 @@ class SyncIngestorRegistry @Inject constructor(
                         )
                         ApplyOutcome.Applied(affected)
                     }
+                }
+                // ساعة مصفّرة: التاريخ الحقيقي عند الخادم — اعتماد نسخته
+                // ودمج العدّاد المحلي في ساعتها، بلا تعارض وبلا حسم LWW
+                // بطابع صفّ أُعيدت تهيئته محلياً.
+                zeroedLocalClock && remote.deletedAt == null -> {
+                    val affected = affectedBookingUuids(entity, existing, remote)
+                    val applied = preserveNaturalIdentity(entity, existing, remote)
+                        .copyWithId(existing.id)
+                    store(
+                        entity,
+                        applied.copyWithVectorClock(
+                            VectorClock.merge(existing.vectorClock, remote.vectorClock)
+                        )
+                    )
+                    ApplyOutcome.Applied(affected)
                 }
                 // ✅ مقارنة بوحدة موحّدة: صف محلي قديم الطابع (ميلي ثانية من
                 // بناء سابق) لا يجوز أن يفوز على تحديث خادمي أحدث زمنياً.
@@ -1392,6 +1435,13 @@ class SyncIngestorRegistry @Inject constructor(
     ) {
         if (localUuid.isBlank()) return
         if (!outboxDao.hasPendingLocalEdit(entity, localUuid)) return
+        // بوابة المحتوى: استبدالٌ فروقه مشتقة/وصفية فقط لا يُسقط عملاً
+        // جوهرياً للمستخدم فلا يُسجَّل تعارضاً مرئياً.
+        if (!SyncConflictGate.hasSubstantiveDifference(
+                entityPayloadMap(existing),
+                entityPayloadMap(remote)
+            )
+        ) return
         runCatching {
             val clazz = entityClass(entity) ?: return@runCatching
             val gson = gsonFor(clazz)
@@ -1411,6 +1461,19 @@ class SyncIngestorRegistry @Inject constructor(
         }
     }
 
+    /**
+     * حمولة الكيان بأسماء السلك (snake_case) لبوابة المحتوى — الطرفان
+     * بنفس الصنف والأسماء فيُقارن المحتوى لا التمثيل.
+     */
+    private fun entityPayloadMap(entity: BaseSyncEntity): Map<String, Any?> {
+        val gson = gsonFor(entity.javaClass)
+        @Suppress("UNCHECKED_CAST")
+        return gson.fromJson<Map<String, Any?>>(
+            gson.toJson(entity),
+            Map::class.java
+        ) ?: emptyMap()
+    }
+
     private fun remoteWinsOnTie(existing: BaseSyncEntity, remote: BaseSyncEntity): Boolean =
         remoteWinsOnTie(existing.vectorClock, remote.vectorClock, existing.version, remote.version)
 
@@ -1428,8 +1491,14 @@ class SyncIngestorRegistry @Inject constructor(
     ) {
         if (existing.deletedAt != null || existing.localUuid.isBlank()) return
         val remoteClock = record["vector_clock"] as? String
-        val concurrent = VectorClock.isConcurrent(existing.vectorClock, remoteClock)
+        // ساعة مصفّرة تاريخ مفقود: لا تزامن وهمي ضد tombstone (يبقى
+        // التعديل غير المسلَّم وحده سبباً للتسجيل).
+        val concurrent = !VectorClock.isZeroedLocalClock(existing.vectorClock, remoteClock) &&
+            VectorClock.isConcurrent(existing.vectorClock, remoteClock)
         if (!concurrent && !outboxDao.hasPendingLocalEdit(entity, existing.localUuid)) return
+        // بوابة المحتوى (deleted_at الوارد فرق جوهري بذاته فيبقى التسجيل
+        // عند خسارة تعديل حيّ أمام الحذف).
+        if (!SyncConflictGate.hasSubstantiveDifference(entityPayloadMap(existing), record)) return
         runCatching {
             val localPayload = gsonFor(existing.javaClass).toJson(existing)
             val remotePayload = quarantineGson.toJson(record.toSortedMap())

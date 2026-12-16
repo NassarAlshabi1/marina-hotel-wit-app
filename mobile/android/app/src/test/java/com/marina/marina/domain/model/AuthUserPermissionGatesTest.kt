@@ -10,6 +10,11 @@ import org.junit.Test
  * [AuthUser.canPerform] — مع قواعد المنح الضمني الموثقة: المدير/`all`
  * يملك الكل، الدور الإداري يبقي إلغاء الدفعة توافقاً، ومفتاح
  * `payments` القديم و`payments.delete` لا يمنحان أياً منهما ضمنياً.
+ *
+ * والبوابات المربوطة لاحقاً في اليوم نفسه: سداد دين (`debts.settle`)،
+ * سلفة/سحب موظف (`employees.withdraw` صريح فقط)، إنجاز ملاحظة
+ * (`notes.complete`)، تسجيل مغادرة (`bookings.checkout`) — مفتاح
+ * الوحدة القديم وحده لا يمنح أياً منها لغير الإداري.
  */
 class AuthUserPermissionGatesTest {
 
@@ -28,6 +33,14 @@ class AuthUserPermissionGatesTest {
             assertTrue(u.canPerform("payments", "discount"))
             assertTrue(u.canAccessModule("settings"))
             assertTrue(u.canPerform("bookings", "delete"))
+            assertTrue(u.canSettleDebts)
+            assertTrue(u.canWithdrawEmployee)
+            assertTrue(u.canCompleteNotes)
+            assertTrue(u.canCheckoutBookings)
+            assertTrue(u.canPerform("debts", "settle"))
+            assertTrue(u.canPerform("employees", "withdraw"))
+            assertTrue(u.canPerform("notes", "complete"))
+            assertTrue(u.canPerform("bookings", "checkout"))
         }
     }
 
@@ -109,5 +122,84 @@ class AuthUserPermissionGatesTest {
         val supervisor = user("supervisor", "employees.view")
         assertTrue(supervisor.canPerform("employees", "update"))
         assertTrue(supervisor.canPerform("employees", "delete"))
+    }
+
+    @Test
+    fun `explicit fine keys grant each new gate to any role`() {
+        val collector = user("employee", "debts.settle")
+        assertTrue(collector.canSettleDebts)
+        assertTrue(collector.canPerform("debts", "settle"))
+        assertFalse(collector.canWithdrawEmployee)
+
+        val cashier = user("accountant", "employees.withdraw")
+        assertTrue(cashier.canWithdrawEmployee)
+        assertTrue(cashier.canPerform("employees", "withdraw"))
+        assertFalse(cashier.canSettleDebts)
+
+        val receiver = user("employee", "notes.complete")
+        assertTrue(receiver.canCompleteNotes)
+        assertTrue(receiver.canPerform("notes", "complete"))
+
+        val reception = user("employee", "bookings.checkout")
+        assertTrue(reception.canCheckoutBookings)
+        assertTrue(reception.canPerform("bookings", "checkout"))
+        assertFalse(reception.canCompleteNotes)
+    }
+
+    @Test
+    fun `legacy module keys and view create imply none of the new gates`() {
+        val legacy = user(
+            "employee", "debts", "employees", "notes", "bookings"
+        )
+        assertFalse(legacy.canSettleDebts)
+        assertFalse(legacy.canWithdrawEmployee)
+        assertFalse(legacy.canCompleteNotes)
+        assertFalse(legacy.canCheckoutBookings)
+
+        val viewerCreator = user(
+            "employee",
+            "debts.view", "debts.create", "employees.view", "employees.create",
+            "notes.view", "notes.create", "bookings.view", "bookings.create"
+        )
+        assertFalse(viewerCreator.canSettleDebts)
+        assertFalse(viewerCreator.canWithdrawEmployee)
+        assertFalse(viewerCreator.canCompleteNotes)
+        assertFalse(viewerCreator.canCheckoutBookings)
+        // لكن إنشاء الدين نفسه يبقى بـdebts.create (دخول الوحدة).
+        assertTrue(viewerCreator.canPerform("debts", "create"))
+        assertFalse(user("employee", "payments.create").canPerform("debts", "create"))
+    }
+
+    @Test
+    fun `update holders keep settle complete checkout but never withdraw`() {
+        // من يعدّل الدين/الملاحظة/الحجز يملك الإجراء من شاشته أصلاً.
+        assertTrue(user("employee", "debts.update").canSettleDebts)
+        assertTrue(user("employee", "notes.update").canCompleteNotes)
+        assertTrue(user("employee", "bookings.update").canCheckoutBookings)
+        // تعديل بيانات موظف لا يصرف مالاً له: withdraw صريح فقط.
+        assertFalse(user("employee", "employees.update").canWithdrawEmployee)
+        assertFalse(user("employee", "employees.delete").canWithdrawEmployee)
+        // حذف/تعديل وحدة أخرى لا يسرّب بوابة.
+        assertFalse(user("employee", "debts.delete").canSettleDebts)
+        assertFalse(user("employee", "notes.delete").canCompleteNotes)
+        assertFalse(user("employee", "bookings.delete").canCheckoutBookings)
+    }
+
+    @Test
+    fun `managerial role with module entry keeps update implied gates only`() {
+        listOf("manager", "supervisor").forEach { type ->
+            val managerial = user(
+                type, "debts.view", "employees.view", "notes.view", "bookings.view"
+            )
+            assertTrue("$type settle", managerial.canSettleDebts)
+            assertTrue("$type complete", managerial.canCompleteNotes)
+            assertTrue("$type checkout", managerial.canCheckoutBookings)
+            // نقد الموظفين لا يورث من الدور الإداري (كنموذج الخصم).
+            assertFalse("$type withdraw", managerial.canWithdrawEmployee)
+            // بلا دخول وحدة لا بوابة ضمنية أصلاً.
+            val noEntry = user(type)
+            assertFalse("$type no-entry settle", noEntry.canSettleDebts)
+            assertFalse("$type no-entry checkout", noEntry.canCheckoutBookings)
+        }
     }
 }

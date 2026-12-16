@@ -210,6 +210,8 @@ fun BookingPaymentScreen(
     canVoidPayments: Boolean = false,
     canDiscountPayments: Boolean = false,
     canCreatePayment: Boolean = false,
+    canCheckoutBookings: Boolean = false,
+    canCreateDebt: Boolean = false,
     viewModel: BookingPaymentViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -436,6 +438,8 @@ fun BookingPaymentScreen(
                                     state = state,
                                     canDiscountPayments = canDiscountPayments,
                                     canVoidPayments = canVoidPayments,
+                                    canCheckoutBookings = canCheckoutBookings,
+                                    canCreateDebt = canCreateDebt,
                                     onCheckout = { showCheckoutConfirm = true },
                                     onEarlyCheckout = { guardEarlyCheckout() },
                                     onCancelToday = { showCancelToday = true },
@@ -1248,6 +1252,8 @@ private fun ActionsTab(
     state: BookingPaymentUiState,
     canDiscountPayments: Boolean,
     canVoidPayments: Boolean,
+    canCheckoutBookings: Boolean,
+    canCreateDebt: Boolean,
     onCheckout: () -> Unit,
     onEarlyCheckout: () -> Unit,
     onCancelToday: () -> Unit,
@@ -1301,7 +1307,7 @@ private fun ActionsTab(
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (hasRemainingBalance) {
+                if (hasRemainingBalance && canCreateDebt) {
                     Button(
                         onClick = onCreateDebt,
                         modifier = Modifier.weight(1f),
@@ -1354,19 +1360,24 @@ private fun ActionsTab(
                 Icons.Filled.History, PurplePrimary, Modifier.weight(1f), onPaymentHistory
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionCard(
-                "تسجيل المغادرة",
-                if (summary.isFullyPaid) "تسجيل مغادرة العميل" else "تحذير: يوجد مبلغ متبقي!",
-                Icons.AutoMirrored.Filled.Logout,
-                if (summary.isFullyPaid) GreenPrimary else RedPrimary,
-                Modifier.weight(1f), onCheckout
-            )
-            ActionCard(
-                "مغادرة مبكرة / مردود", "حساب المردود عند مغادرة قبل الموعد",
-                Icons.Filled.CurrencyExchange, Amber700, Modifier.weight(1f), onEarlyCheckout
-            )
+        // المغادرة (عادية/مبكرة بمردودها) ببوابة bookings.checkout
+        // الصريح أو bookings.update الفعلي أو المدير — تختفي البطاقتان
+        // عمّن لا يملكها، والحارس نفسه في BookingPaymentViewModel.
+        if (canCheckoutBookings) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionCard(
+                    "تسجيل المغادرة",
+                    if (summary.isFullyPaid) "تسجيل مغادرة العميل" else "تحذير: يوجد مبلغ متبقي!",
+                    Icons.AutoMirrored.Filled.Logout,
+                    if (summary.isFullyPaid) GreenPrimary else RedPrimary,
+                    Modifier.weight(1f), onCheckout
+                )
+                ActionCard(
+                    "مغادرة مبكرة / مردود", "حساب المردود عند مغادرة قبل الموعد",
+                    Icons.Filled.CurrencyExchange, Amber700, Modifier.weight(1f), onEarlyCheckout
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

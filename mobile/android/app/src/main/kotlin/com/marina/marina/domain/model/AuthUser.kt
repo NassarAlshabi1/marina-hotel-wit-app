@@ -48,16 +48,66 @@ data class AuthUser(
         get() = isAdmin || PermissionCatalog.PAYMENTS_DISCOUNT in permissions
 
     /**
+     * سداد دين كامل/جزئي — قواعد المنح (2026-12-16):
+     *  • المدير/`all` أو المفتاح الصريح `debts.settle`: دائماً (محصّل
+     *    يُمنح السداد دون تعديل سجل الدين).
+     *  • من يملك `debts.update` فعلياً عبر [canPerform] (مفتاح دقيق أو
+     *    دور إداري مع دخول الوحدة): يملك السداد أصلاً من حوار تعديل
+     *    الدين (المدفوع/المسدد)، فحجبه عن زر السداد مسرحية لا حماية.
+     *  • مفتاح `debts` القديم وحده و`debts.view`/`create` لغير الإداري:
+     *    لا سداد ضمنياً.
+     */
+    val canSettleDebts: Boolean
+        get() = isAdmin || PermissionCatalog.DEBTS_SETTLE in permissions ||
+            canPerform("debts", "update")
+
+    /**
+     * سلفة/سحب/خصم موظف (نقد يخرج، ويُنشئ مصروف راتب مرآة) — كنموذج
+     * الخصم: المدير/`all` أو المفتاح الصريح `employees.withdraw` فقط.
+     * لا الدور الإداري ولا `employees.update` ولا مفتاح الوحدة القديم
+     * يمنحونه ضمنياً؛ تعديل بيانات موظف ≠ صرف مال له. الحارس نفسه
+     * يغطي مسار مصروف «رواتب» في شاشة المصروفات فلا التفاف.
+     */
+    val canWithdrawEmployee: Boolean
+        get() = isAdmin || PermissionCatalog.EMPLOYEES_WITHDRAW in permissions
+
+    /**
+     * إنجاز ملاحظة (تعليمها «تم القراءة»): المدير/`all` أو المفتاح
+     * الصريح `notes.complete`، أو من يملك `notes.update` فعلياً عبر
+     * [canPerform] (محرر الملاحظات ينجزها طبيعياً). مفتاح `notes`
+     * القديم و`notes.view`/`create` لغير الإداري لا يمنحانه ضمنياً.
+     */
+    val canCompleteNotes: Boolean
+        get() = isAdmin || PermissionCatalog.NOTES_COMPLETE in permissions ||
+            canPerform("notes", "update")
+
+    /**
+     * تسجيل مغادرة من شاشة المدفوعات (عادية أو مبكرة بمردودها):
+     * المدير/`all` أو المفتاح الصريح `bookings.checkout` (استقبال
+     * يغادر دون تعديل حجز كامل)، أو من يملك `bookings.update` فعلياً
+     * عبر [canPerform] — يملك إكمال الحجز من محرر الحجز أصلاً.
+     * مفتاح `bookings` القديم و`bookings.view`/`create` لغير الإداري
+     * لا يمنحانه ضمنياً.
+     */
+    val canCheckoutBookings: Boolean
+        get() = isAdmin || PermissionCatalog.BOOKINGS_CHECKOUT in permissions ||
+            canPerform("bookings", "update")
+
+    /**
      * Dart `AuthLocalStore.canPerform(module, action)` حرفياً:
      * view/create متاحان لكل مستخدم يملك دخول الوحدة، بينما
      * update/delete يتطلبان دوراً إدارياً (canManageRecords) **أو**
      * منح المفتاح الدقيق `module.action` صراحةً في المصفوفة.
      */
     fun canPerform(module: String, action: String): Boolean {
-        // العمليتان الحساسيتان لهما قواعدهما الصريحة أعلاه، لا قاعدة
+        // العمليات الحساسة لها قواعدها الصريحة أعلاه، لا قاعدة
         // update/delete العامة (التي كانت ستمنح الخصم لكل إداري).
         if (module == "payments" && action == "void") return canVoidPayments
         if (module == "payments" && action == "discount") return canDiscountPayments
+        if (module == "debts" && action == "settle") return canSettleDebts
+        if (module == "employees" && action == "withdraw") return canWithdrawEmployee
+        if (module == "notes" && action == "complete") return canCompleteNotes
+        if (module == "bookings" && action == "checkout") return canCheckoutBookings
         if (isAdmin) return true
         val canEnter = permissions.contains(module) ||
             permissions.any { it.startsWith("$module.") }

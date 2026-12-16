@@ -36,6 +36,11 @@ object SyncReconciliation {
         localVectorClock: String? = null,
         remoteVectorClock: String? = null
     ): ReconciliationAction {
+        // ساعة محلية مصفّرة تاريخ مفقود لا تعديل منافس: اعتماد الخادم
+        // تلقائياً بدل MANUAL/تسجيل تعارض وهمي، أياً كان الطابعان.
+        if (VectorClock.isZeroedLocalClock(localVectorClock, remoteVectorClock)) {
+            return ReconciliationAction.SERVER_ADOPT
+        }
         if (localLastModifiedSec == null || remoteLastModifiedSec == null) return ReconciliationAction.MANUAL
         return when {
             localLastModifiedSec > remoteLastModifiedSec -> ReconciliationAction.LOCAL_ADOPT

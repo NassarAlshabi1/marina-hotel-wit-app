@@ -209,8 +209,9 @@ fun MarinaNavGraph(
         ) { entry ->
             // بوابات المدفوعات من جلسة المستخدم الفعلية (لا قيم ثابتة):
             // الخصم بمفتاح payments.discount أو المدير، الإلغاء بمفتاح
-            // payments.void أو الدور الإداري، والإضافة بـ payments.create.
-            // غياب الجلسة = إغلاق آمن (كان isAdmin يفترض true).
+            // payments.void أو الدور الإداري، والإضافة بـ payments.create،
+            // والمغادرة بـ bookings.checkout/bookings.update، وإنشاء الدين
+            // بـ debts.create. غياب الجلسة = إغلاق آمن (كان isAdmin true).
             val authState by authViewModel.authState.collectAsState()
             BookingPaymentScreen(
                 onBack = { navController.popBackStack() },
@@ -222,7 +223,9 @@ fun MarinaNavGraph(
                 isAdmin = authState.currentUser?.isAdmin ?: false,
                 canVoidPayments = authState.currentUser?.canVoidPayments ?: false,
                 canDiscountPayments = authState.currentUser?.canDiscountPayments ?: false,
-                canCreatePayment = authState.currentUser?.canPerform("payments", "create") ?: false
+                canCreatePayment = authState.currentUser?.canPerform("payments", "create") ?: false,
+                canCheckoutBookings = authState.currentUser?.canCheckoutBookings ?: false,
+                canCreateDebt = authState.currentUser?.canPerform("debts", "create") ?: false
             )
         }
 
@@ -243,8 +246,22 @@ fun MarinaNavGraph(
             )
         }
 
+        // الموظفون: دخول employees (مدخل جانبي مشروط) أو settings
+        // (بطاقة «إدارة الموظفين» كما كانت) أو المدير/all — فلا تُفتح
+        // بمسار مباشر ممن لا يملك أياً منهما، ولا تنكسر تجربة مالك
+        // الإعدادات بلا مفتاح employees.
         adminScreen(navController, authViewModel, Screen.Employees.route) {
-            EmployeesListScreen()
+            val authState by authViewModel.authState.collectAsState()
+            val user = authState.currentUser
+            if (user?.canAccessModule("employees") == true ||
+                user?.canAccessModule("settings") == true
+            ) {
+                EmployeesListScreen()
+            } else {
+                PermissionDenied("الموظفون غير متاحين لحسابك — راجع مدير النظام") {
+                    navController.popBackStack()
+                }
+            }
         }
 
         adminScreen(navController, authViewModel, Screen.Expenses.route) {

@@ -366,4 +366,24 @@ class SyncEpochParityTest {
         assertNull(SyncEpochs.toSeconds(null))
         assertEquals(0L, SyncEpochs.toSeconds(0L))
     }
+
+    @Test
+    fun lastNightEpochAboveFutureThresholdIsNormalizedToSeconds() {
+        // ميلي قديم فوق عتبة المستقبل يُردّ لثوانٍ؛ الثواني السليمة تبقى.
+        assertEquals(
+            1_767_225_660L,
+            SyncEpochs.normalizeLastNightEpoch(1_767_225_660_000L)
+        )
+        assertEquals(
+            1_767_225_660L,
+            SyncEpochs.normalizeLastNightEpoch(1_767_225_660L)
+        )
+        assertNull(SyncEpochs.normalizeLastNightEpoch(null))
+
+        val mapped = mutableMapOf<String, Any>(
+            "last_night_epoch" to 1_767_225_660_000L
+        )
+        SyncEpochs.normalizeLastNightEpochField(mapped)
+        assertEquals(1_767_225_660L, (mapped["last_night_epoch"] as Number).toLong())
+    }
 }

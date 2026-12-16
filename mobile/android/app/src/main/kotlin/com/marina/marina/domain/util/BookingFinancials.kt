@@ -172,9 +172,13 @@ object BookingFinancials {
         // ------------------------------------------------------------------
         val validPayments = payments.filter { !it.isVoided && !it.isPendingBalance }
         val paidAmount = validPayments.sumOf { it.amount }
+        // «اليوم» من لحظة الحساب نفسها لا من ساعة الجهاز لحظة التنفيذ،
+        // وتصنيف الدفعة بمفتاحها الفندقي المحلول: دفعة 10:00 صباحاً بلا
+        // مفتاح مخزّن تنتمي لليوم الفندقي السابق (حدّ 14:01) — مطابقة
+        // بادئة التاريخ التقويمي كانت تحسبها في اليوم الخطأ.
+        val todayHotelDay = HotelTimeEngine.hotelDayKey(nowMillis)
         val todayPaidAmount = validPayments.filter {
-            val hotelDay = HotelTimeEngine.currentHotelDayKey()
-            it.hotelDayKey == hotelDay || (it.hotelDayKey == null && it.paymentDate.startsWith(hotelDay))
+            HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate) == todayHotelDay
         }.sumOf { it.amount }
         val lastPayment = validPayments.maxByOrNull { it.paymentDate }
 
@@ -252,7 +256,9 @@ object BookingFinancials {
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate) ?: return StayBalance(0, null, false)
         val paidNights = (paidAmount / roomRate).toInt()
         // Auto-checkout = check-in date (date-only) + paidNights days.
-        val checkinDay = Calendar.getInstance().apply {
+        // تقويم منطقة الفندق لا الجهاز: بمنطقة جهاز مختلفة ينزاح تاريخ
+        // المغادرة التلقائية ساعاتٍ وقد ينقلب علم التمديد عند الحدّ.
+        val checkinDay = Calendar.getInstance(java.util.TimeZone.getTimeZone(HotelTimeEngine.zone)).apply {
             timeInMillis = checkinMillis
             set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)

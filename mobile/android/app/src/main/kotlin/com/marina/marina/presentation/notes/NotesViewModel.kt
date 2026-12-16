@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.ShiftNote
 import com.marina.marina.domain.repository.ShiftNotesRepository
+import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ data class NotesUiState(
 
 @HiltViewModel
 class NotesViewModel @Inject constructor(
-    private val shiftNotesRepository: ShiftNotesRepository
+    private val shiftNotesRepository: ShiftNotesRepository,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(NotesUiState(isLoading = true))
@@ -70,6 +72,14 @@ class NotesViewModel @Inject constructor(
     }
 
     fun markRead(note: ShiftNote) {
+        // بوابة إنجاز الملاحظة: notes.complete الصريح أو notes.update
+        // الفعلي أو المدير — حارس منطق لا إخفاء زر فقط.
+        if (userSessionManager.currentUser.value?.canCompleteNotes != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية إنجاز الملاحظة — راجع مدير النظام"
+            )
+            return
+        }
         viewModelScope.launch {
             try {
                 shiftNotesRepository.markRead(note.id)

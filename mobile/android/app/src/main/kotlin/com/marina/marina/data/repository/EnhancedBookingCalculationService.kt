@@ -722,10 +722,16 @@ class EnhancedBookingCalculationService @Inject constructor(
         const val DAY_MILLIS = 86_400_000L
     }
 
-    /** نهاية الليلة الأخيرة كـ epoch — من حقل نهايتها أو لحظة الخروج. */
+    /**
+     * نهاية الليلة الأخيرة كـ epoch **بالثواني** — من حقل نهايتها أو لحظة
+     * الخروج. العمود `last_night_epoch` ثوانٍ (`Int?`) بينما parseDate
+     * والخروج بالميلي؛ إرجاع الميلي كان يُخزَّن ثم يُقرأ مقصوصاً 32بت.
+     */
     private fun resolveLastNightEpoch(breakdown: List<NightlyBreakdown>, checkoutMillis: Long): Long? {
         val last = breakdown.lastOrNull() ?: return null
-        return last.nightEnd.takeIf { it.isNotBlank() }?.let { HotelTimeEngine.parseDate(it) }
+        val endMillis = last.nightEnd.takeIf { it.isNotBlank() }
+            ?.let { HotelTimeEngine.parseDate(it) }
             ?: checkoutMillis
+        return endMillis / 1_000L
     }
 }

@@ -33,12 +33,14 @@ fun EmployeesListScreen(
 ) {
     val state by viewModel.state.collectAsState()
     // بوابات الموظفين: إضافة/تعديل (ومعه إنهاء/تنشيط)/حذف بصلاحيات
-    // employees.* — «سلفة / سحب» يبقى كما هو بانتظار قرار المالك أي
-    // مفتاح يحكمه (إنشاء سجل مالي أم تعديل).
+    // employees.*، و«سلفة / سحب» بمفتاح employees.withdraw الصريح أو
+    // المدير فقط (نقد يخرج — انظر AuthUser.canWithdrawEmployee)؛
+    // الحارس نفسه في EmployeesViewModel ومسار مصروف «رواتب».
     val currentUser = rememberCurrentUser()
     val canCreateEmployee = currentUser.can("employees", "create")
     val canUpdateEmployee = currentUser.can("employees", "update")
     val canDeleteEmployee = currentUser.can("employees", "delete")
+    val canWithdrawEmployee = currentUser?.canWithdrawEmployee == true
     var showAddDialog by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<Employee?>(null) }
     var withdrawingEmployee by remember { mutableStateOf<Employee?>(null) }
@@ -144,6 +146,7 @@ fun EmployeesListScreen(
                         items(state.filtered, key = { it.employee.id }) { item ->
                             EmployeeCard(
                                 item = item,
+                                canWithdraw = canWithdrawEmployee,
                                 canUpdate = canUpdateEmployee,
                                 canDelete = canDeleteEmployee,
                                 onEdit = { editingEmployee = item.employee },
@@ -283,6 +286,7 @@ fun EmployeesListScreen(
 @Composable
 private fun EmployeeCard(
     item: EmployeeWithWithdrawals,
+    canWithdraw: Boolean,
     canUpdate: Boolean,
     canDelete: Boolean,
     onEdit: () -> Unit,
@@ -326,8 +330,10 @@ private fun EmployeeCard(
             HorizontalDivider(color = AppColors.DividerColor)
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = onWithdraw, modifier = Modifier.weight(1f)) {
-                    Text("سلفة / سحب", fontSize = 12.sp)
+                if (canWithdraw) {
+                    OutlinedButton(onClick = onWithdraw, modifier = Modifier.weight(1f)) {
+                        Text("سلفة / سحب", fontSize = 12.sp)
+                    }
                 }
                 if (canUpdate) {
                     TextButton(onClick = onEdit) { Text("تعديل", fontSize = 12.sp, color = AppColors.InfoColor) }

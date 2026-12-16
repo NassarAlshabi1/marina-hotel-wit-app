@@ -48,6 +48,8 @@ data class ExpensesUiState(
     val canCreate: Boolean = false,
     val canUpdate: Boolean = false,
     val canDelete: Boolean = false,
+    /** سلفة/سحب موظف (مصروف «رواتب») بمفتاح employees.withdraw أو المدير. */
+    val canWithdrawEmployee: Boolean = false,
     val error: String? = null,
     val message: String? = null
 ) {
@@ -114,7 +116,8 @@ class ExpensesViewModel @Inject constructor(
             _state.value = _state.value.copy(
                 canCreate = user?.canPerform("expenses", "create") ?: false,
                 canUpdate = user?.canPerform("expenses", "update") ?: false,
-                canDelete = user?.canPerform("expenses", "delete") ?: false
+                canDelete = user?.canPerform("expenses", "delete") ?: false,
+                canWithdrawEmployee = user?.canWithdrawEmployee ?: false
             )
         }.launchIn(viewModelScope)
 
@@ -219,6 +222,17 @@ class ExpensesViewModel @Inject constructor(
         description: String,
         pickedDateKey: String
     ) {
+        // مصروف «رواتب» هو سلفة/سحب موظف بعينه (مرآة سحب في المستودع):
+        // نفس بوابة employees.withdraw الصريح أو المدير، فلا التفاف على
+        // حارس شاشة الموظفين من هنا — إنشاءً وتعديلاً.
+        if (selectedType == SALARY_TYPE &&
+            userSessionManager.currentUser.value?.canWithdrawEmployee != true
+        ) {
+            _state.value = _state.value.copy(
+                message = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
+            )
+            return
+        }
         viewModelScope.launch {
             try {
                 val isSalary = selectedType == SALARY_TYPE

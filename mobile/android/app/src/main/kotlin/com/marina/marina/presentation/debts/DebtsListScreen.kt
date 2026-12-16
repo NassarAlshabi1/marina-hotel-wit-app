@@ -189,12 +189,14 @@ fun DebtsListScreen(
     viewModel: DebtsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
-    // بوابات الديون: إضافة/تعديل/حذف بصلاحيات debts.* (السداد الكامل/
-    // الجزئي يبقى كما هو — تحصيل يومي لا تعديل سجل).
+    // بوابات الديون: إضافة/تعديل/حذف بصلاحيات debts.*، والسداد
+    // الكامل/الجزئي بمفتاح debts.settle (أو debts.update الفعلي) —
+    // انظر AuthUser.canSettleDebts؛ الحارس نفسه في DebtsViewModel.
     val currentUser = rememberCurrentUser()
     val canCreateDebt = currentUser.can("debts", "create")
     val canUpdateDebt = currentUser.can("debts", "update")
     val canDeleteDebt = currentUser.can("debts", "delete")
+    val canSettleDebt = currentUser?.canSettleDebts == true
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -307,6 +309,7 @@ fun DebtsListScreen(
                             items(debts, key = { it.id }) { debt ->
                                 DebtCard(
                                     debt = debt,
+                                    canSettle = canSettleDebt,
                                     canUpdate = canUpdateDebt,
                                     canDelete = canDeleteDebt,
                                     onSettle = { settleConfirmDebt = debt },
@@ -536,6 +539,7 @@ private fun EmptyState(searchQuery: String, filterStatus: String) {
 @Composable
 private fun DebtCard(
     debt: Debt,
+    canSettle: Boolean,
     canUpdate: Boolean,
     canDelete: Boolean,
     onSettle: () -> Unit,
@@ -646,7 +650,7 @@ private fun DebtCard(
 
             // أزرار الإجراءات — مدمجة وصغيرة
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!isSettled) {
+                if (!isSettled && canSettle) {
                     ElevatedButton(
                         onClick = onSettle,
                         modifier = Modifier.weight(1f).height(28.dp),

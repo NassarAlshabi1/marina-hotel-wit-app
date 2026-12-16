@@ -8,6 +8,7 @@ import com.marina.marina.domain.model.SalaryWithdrawal
 import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
@@ -61,7 +62,8 @@ data class EmployeesUiState(
 class EmployeesViewModel @Inject constructor(
     private val employeesRepository: EmployeesRepository,
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
-    private val expensesRepository: ExpensesRepository
+    private val expensesRepository: ExpensesRepository,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EmployeesUiState(isLoading = true))
@@ -158,6 +160,14 @@ class EmployeesViewModel @Inject constructor(
      * all agree. The withdrawal links back via reason = exp_<expenseId>.
      */
     fun addWithdrawal(employee: Employee, amount: Double, type: String, reason: String?) {
+        // بوابة employees.withdraw الصريح أو المدير (نقد يخرج) — حارس
+        // منطق لا إخفاء زر فقط، ونفسه على مصروف «رواتب» في المصروفات.
+        if (userSessionManager.currentUser.value?.canWithdrawEmployee != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
+            )
+            return
+        }
         viewModelScope.launch {
             try {
                 if (amount <= 0) {

@@ -58,10 +58,11 @@ class PaymentsRepositoryImpl @Inject constructor(
         val prepared = payment.copy(
             localUuid = payment.localUuid.ifBlank { UUID.randomUUID().toString() },
             paymentDate = payment.paymentDate.ifBlank { HotelTimeEngine.formatIso(nowMillis) },
+            // computeHotelDayKey لا parseDate+hotelDayKey: التاريخ بلا وقت
+            // يدل على يومه نفسه (يُثبَّت عند حدّ 14:01)، بينما تحليله
+            // منتصفَ ليلٍ كان يرمي الدفعة لليوم الفندقي السابق.
             hotelDayKey = payment.hotelDayKey
-                ?: payment.paymentDate.takeIf { it.isNotBlank() }
-                    ?.let { HotelTimeEngine.parseDate(it) }
-                    ?.let { HotelTimeEngine.hotelDayKey(it) }
+                ?: HotelTimeEngine.computeHotelDayKey(payment.paymentDate)
                 ?: HotelTimeEngine.currentHotelDayKey(),
             receivedByUserId = payment.receivedByUserId ?: sessionUserId,
             receivedByName = payment.receivedByName ?: sessionUserName,

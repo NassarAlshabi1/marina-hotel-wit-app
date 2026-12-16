@@ -467,8 +467,19 @@ class BookingPaymentViewModel @Inject constructor(
         }
     }
 
-    /** Dart `_processCheckout` (l.2715-2795). */
+    /** حارس مغادرة: bookings.checkout الصريح أو bookings.update الفعلي أو المدير. */
+    private fun rejectCheckout(): Boolean {
+        if (userSessionManager.currentUser.value?.canCheckoutBookings == true) return false
+        _state.value = _state.value.copy(
+            error = "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام",
+            tone = MsgTone.ERROR_DARK
+        )
+        return true
+    }
+
+    /** Dart `_processCheckout` (l.2715-2795) — ببوابة [rejectCheckout]. */
     fun completeCheckout() {
+        if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         viewModelScope.launch {
             try {
@@ -507,6 +518,7 @@ class BookingPaymentViewModel @Inject constructor(
      * يُسجّل كدفعة سالبة، وتُحرَّر الغرفة.
      */
     fun processEarlyCheckout(refundAmount: Double, unusedNights: Int, actualNights: Int) {
+        if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         viewModelScope.launch {
             try {
@@ -596,8 +608,19 @@ class BookingPaymentViewModel @Inject constructor(
         }
     }
 
-    /** Dart `_createDebtFromRemainingBalance` (l.2400-2511). */
+    /**
+     * Dart `_createDebtFromRemainingBalance` (l.2400-2511) — ببوابة
+     * `debts.create` نفسها التي تحكم إضافة دين من شاشة الديون، فلا
+     * إنشاء دين من المدفوعات لمن لا يملك دخول الديون/إضافتها.
+     */
     fun createDebtFromRemainingBalance() {
+        if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية إنشاء دين — راجع مدير النظام",
+                tone = MsgTone.ERROR_DARK
+            )
+            return
+        }
         val booking = _state.value.booking ?: return
         val remaining = _state.value.summary?.remainingAmount ?: 0.0
         if (remaining <= 0) return

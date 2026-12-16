@@ -42,6 +42,10 @@ interface BookingsDao {
      * booking mutation. Nullable parameters are `COALESCE`d — null leaves
      * the stored value untouched (Dart `Value.absent()`), which the frozen
      * completed-stay path relies on for night counts.
+     *
+     * `last_night_epoch` عمود ثوانٍ: قيمة واردة فوق عتبة المستقبل
+     * (SyncEpochs.FUTURE_THRESHOLD) ميلي قديمة فتُردّ لثوانٍ عند الكتابة
+     * بدل قصّها 32بت عند القراءة في `Int?`.
      */
     @Query("""
         UPDATE bookings SET
@@ -54,7 +58,13 @@ interface BookingsDao {
             is_overdue = COALESCE(:isOverdue, is_overdue),
             needs_checkout_review = COALESCE(:needsCheckoutReview, needs_checkout_review),
             stay_duration_iso = COALESCE(:stayDurationIso, stay_duration_iso),
-            last_night_epoch = COALESCE(:lastNightEpoch, last_night_epoch),
+            last_night_epoch = COALESCE(
+                CASE WHEN :lastNightEpoch > 2000000000
+                     THEN :lastNightEpoch / 1000
+                     ELSE :lastNightEpoch END,
+                CASE WHEN last_night_epoch > 2000000000
+                     THEN last_night_epoch / 1000
+                     ELSE last_night_epoch END),
             hotel_day_checkin = COALESCE(:hotelDayCheckin, hotel_day_checkin),
             hotel_day_checkout = COALESCE(:hotelDayCheckout, hotel_day_checkout)
         WHERE id = :id AND deleted_at IS NULL

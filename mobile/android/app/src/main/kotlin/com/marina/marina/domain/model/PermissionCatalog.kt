@@ -14,6 +14,13 @@ package com.marina.marina.domain.model
  * [AuthUser.canDiscountPayments]: لا يمنحهما مفتاح `payments` القديم
  * ولا `payments.delete` ضمنياً — منح صريح أو مدير/`all` فقط (مع بقاء
  * قيد الدور الإداري القديم لإلغاء الدفعة توافقاً).
+ *
+ * ربط البوابات الناقصة (2026-12-16): أربع عمليات خاصة أخرى بنفس
+ * الصيغة — `debts.settle` (سداد دين)، `employees.withdraw`
+ * (سلفة/سحب موظف)، `notes.complete` (إنجاز ملاحظة)،
+ * `bookings.checkout` (تسجيل مغادرة من المدفوعات). قواعد منحها
+ * الضمني موثقة في [AuthUser] عند كل بوابة؛ القاعدة العامة: مفتاح
+ * الوحدة القديم وحده لا يمنح أياً منها لغير الإداري.
  */
 object PermissionCatalog {
 
@@ -50,6 +57,18 @@ object PermissionCatalog {
     /** مفتاح خصم مبلغ — منح صريح فقط، انظر [AuthUser.canDiscountPayments]. */
     const val PAYMENTS_DISCOUNT = "payments.discount"
 
+    /** مفتاح سداد دين (كامل/جزئي) — انظر [AuthUser.canSettleDebts]. */
+    const val DEBTS_SETTLE = "debts.settle"
+
+    /** مفتاح سلفة/سحب/خصم موظف — منح صريح فقط، انظر [AuthUser.canWithdrawEmployee]. */
+    const val EMPLOYEES_WITHDRAW = "employees.withdraw"
+
+    /** مفتاح إنجاز ملاحظة (تعليمها مقروءة) — انظر [AuthUser.canCompleteNotes]. */
+    const val NOTES_COMPLETE = "notes.complete"
+
+    /** مفتاح تسجيل مغادرة (عادية/مبكرة) — انظر [AuthUser.canCheckoutBookings]. */
+    const val BOOKINGS_CHECKOUT = "bookings.checkout"
+
     /**
      * عمليات خاصة بوحدة بعينها فوق الأربع الأساسية — حساسة وتُمنح
      * صراحةً برقائقها في المصفوفة، ولا تُورَث من مفتاح الوحدة القديم.
@@ -58,6 +77,18 @@ object PermissionCatalog {
         "payments" to listOf(
             Action("void", "إلغاء دفعة", "ل"),
             Action("discount", "خصم", "خ")
+        ),
+        "debts" to listOf(
+            Action("settle", "سداد دين", "سد")
+        ),
+        "employees" to listOf(
+            Action("withdraw", "سلفة / سحب", "سل")
+        ),
+        "notes" to listOf(
+            Action("complete", "إنجاز ملاحظة", "نج")
+        ),
+        "bookings" to listOf(
+            Action("checkout", "تسجيل مغادرة", "مغ")
         )
     )
 
@@ -99,8 +130,8 @@ object PermissionCatalog {
      * الوحدة القديم أو `all` أو كل عمليات الوحدة (الأساسية والخاصة)،
      * وإلا أسماء العمليات المملوكة، وnull عند عدم امتلاك شيء منها.
      * ملاحظة: «الكل» بمفتاح الوحدة القديم لا تعني منح العمليات الخاصة
-     * الحساسة (إلغاء دفعة/خصم) — تلك صريحة فقط؛ الملخّص يعكس مفتاح
-     * الوحدة كما في Dart.
+     * الحساسة (إلغاء دفعة/خصم/سداد/سلفة/إنجاز/مغادرة) — تلك بقواعدها
+     * الموثقة في [AuthUser]؛ الملخّص يعكس مفتاح الوحدة كما في Dart.
      */
     fun moduleSummary(moduleKey: String, permissions: Set<String>): String? {
         if (moduleKey in permissions || "all" in permissions) return "الكل"

@@ -192,7 +192,10 @@ fun ExpensesListScreen(
     if (showAddDialog) {
         ExpenseDialog(
             expense = null,
-            typeOptions = state.typeOptions,
+            // نوع «رواتب» (سلفة/سحب) يختفي عمّن لا يملك
+            // employees.withdraw — والحارس في ExpensesViewModel.saveExpense.
+            typeOptions = if (state.canWithdrawEmployee) state.typeOptions
+            else state.typeOptions.filter { it != SALARY_TYPE },
             availableEmployees = state.availableEmployees,
             archivedEmployee = null,
             onDismiss = { showAddDialog = false },
@@ -206,7 +209,10 @@ fun ExpensesListScreen(
     editingExpense?.let { expense ->
         ExpenseDialog(
             expense = expense,
-            typeOptions = state.typeOptions,
+            // بلا employees.withdraw لا تحويل مصروف عادي إلى «رواتب»؛
+            // تعديل مصروف رواتب قائم يرفضه حارس ViewModel عند الحفظ.
+            typeOptions = if (state.canWithdrawEmployee) state.typeOptions
+            else state.typeOptions.filter { it != SALARY_TYPE },
             availableEmployees = state.availableEmployees,
             archivedEmployee = archivedEmployee,
             onDismiss = { editingExpense = null },

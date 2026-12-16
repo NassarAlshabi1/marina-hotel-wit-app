@@ -33,12 +33,14 @@ fun NotesScreen(
     viewModel: NotesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
-    // بوابات الملاحظات: إضافة/تعديل/حذف بصلاحيات notes.* (تعليم
-    // «مقروءة» يبقى متاحاً — إجراء تشغيلي لا تعديل محتوى).
+    // بوابات الملاحظات: إضافة/تعديل/حذف بصلاحيات notes.*، وإنجازها
+    // (تعليم «مقروءة») بمفتاح notes.complete أو notes.update الفعلي —
+    // انظر AuthUser.canCompleteNotes؛ الحارس نفسه في NotesViewModel.
     val currentUser = rememberCurrentUser()
     val canCreateNote = currentUser.can("notes", "create")
     val canUpdateNote = currentUser.can("notes", "update")
     val canDeleteNote = currentUser.can("notes", "delete")
+    val canCompleteNote = currentUser?.canCompleteNotes == true
     var showAddDialog by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<ShiftNote?>(null) }
     var deleteConfirmNote by remember { mutableStateOf<ShiftNote?>(null) }
@@ -121,6 +123,7 @@ fun NotesScreen(
                         items(state.filtered, key = { it.id }) { note ->
                             NoteCard(
                                 note = note,
+                                canComplete = canCompleteNote,
                                 canUpdate = canUpdateNote,
                                 canDelete = canDeleteNote,
                                 onMarkRead = { viewModel.markRead(note) },
@@ -172,6 +175,7 @@ private val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
 @Composable
 private fun NoteCard(
     note: ShiftNote,
+    canComplete: Boolean,
     canUpdate: Boolean,
     canDelete: Boolean,
     onMarkRead: () -> Unit,
@@ -222,7 +226,7 @@ private fun NoteCard(
                 }
                 Text(note.content, style = AppTypography.bodyMedium, color = AppColors.TextSecondary, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!note.isRead) {
+                    if (!note.isRead && canComplete) {
                         TextButton(onClick = onMarkRead) { Text("تم القراءة", fontSize = 11.sp, color = AppColors.SuccessColor) }
                     }
                     if (canUpdate) {

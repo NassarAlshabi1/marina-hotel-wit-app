@@ -7,6 +7,7 @@ import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.TimeUnit
@@ -59,7 +60,8 @@ data class CreateDebtUiState(
 class CreateDebtFromBookingViewModel @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val debtsRepository: DebtsRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CreateDebtUiState())
@@ -166,8 +168,17 @@ class CreateDebtFromBookingViewModel @Inject constructor(
         }
     }
 
-    /** Dart _createDebt (l.442-495) — ينشئ الدين ويُرجع للقائمة. */
+    /**
+     * Dart _createDebt (l.442-495) — ينشئ الدين ويُرجع للقائمة،
+     * ببوابة `debts.create` نفسها في شاشة الديون والمدفوعات.
+     */
     fun createDebt() {
+        if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية إنشاء دين — راجع مدير النظام"
+            )
+            return
+        }
         val booking = _state.value.selectedBooking ?: return
         if (_state.value.computation == null) return
 

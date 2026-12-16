@@ -6,7 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** كتالوج الصلاحيات نظير `permission_catalog.dart`: 13 وحدة × 4 عمليات
- *  + عمليتان خاصتان للمدفوعات (إلغاء دفعة/خصم). */
+ *  + عمليات خاصة (إلغاء دفعة/خصم، سداد دين، سلفة/سحب، إنجاز ملاحظة،
+ *  تسجيل مغادرة). */
 class PermissionCatalogTest {
 
     @Test
@@ -20,7 +21,7 @@ class PermissionCatalogTest {
             PermissionCatalog.moduleKeys
         )
         assertEquals(listOf("view", "create", "update", "delete"), PermissionCatalog.actionKeys)
-        assertEquals(13 + 13 * 4 + 2, PermissionCatalog.editorKeys.size)
+        assertEquals(13 + 13 * 4 + 6, PermissionCatalog.editorKeys.size)
         assertEquals(
             listOf("rooms.view", "rooms.create", "rooms.update", "rooms.delete"),
             PermissionCatalog.keysForModule("rooms")
@@ -37,6 +38,33 @@ class PermissionCatalogTest {
             listOf("void", "discount"),
             PermissionCatalog.specialActions["payments"]?.map { it.key }
         )
+        // العمليات الخاصة الجديدة بعد الأربع الأساسية في وحداتها.
+        assertEquals(
+            listOf("debts.view", "debts.create", "debts.update", "debts.delete", "debts.settle"),
+            PermissionCatalog.keysForModule("debts")
+        )
+        assertEquals(
+            listOf(
+                "employees.view", "employees.create", "employees.update",
+                "employees.delete", "employees.withdraw"
+            ),
+            PermissionCatalog.keysForModule("employees")
+        )
+        assertEquals(
+            listOf("notes.view", "notes.create", "notes.update", "notes.delete", "notes.complete"),
+            PermissionCatalog.keysForModule("notes")
+        )
+        assertEquals(
+            listOf(
+                "bookings.view", "bookings.create", "bookings.update",
+                "bookings.delete", "bookings.checkout"
+            ),
+            PermissionCatalog.keysForModule("bookings")
+        )
+        assertEquals("debts.settle", PermissionCatalog.DEBTS_SETTLE)
+        assertEquals("employees.withdraw", PermissionCatalog.EMPLOYEES_WITHDRAW)
+        assertEquals("notes.complete", PermissionCatalog.NOTES_COMPLETE)
+        assertEquals("bookings.checkout", PermissionCatalog.BOOKINGS_CHECKOUT)
     }
 
     @Test
@@ -49,6 +77,11 @@ class PermissionCatalogTest {
         assertEquals("إلغاء دفعة", PermissionCatalog.labelFor("payments.void"))
         assertEquals("خصم", PermissionCatalog.labelFor("payments.discount"))
         assertEquals("إلغاء دفعة", PermissionCatalog.actionLabel("void"))
+        assertEquals("سداد دين", PermissionCatalog.labelFor("debts.settle"))
+        assertEquals("سلفة / سحب", PermissionCatalog.labelFor("employees.withdraw"))
+        assertEquals("إنجاز ملاحظة", PermissionCatalog.labelFor("notes.complete"))
+        assertEquals("تسجيل مغادرة", PermissionCatalog.labelFor("bookings.checkout"))
+        assertEquals("سداد دين", PermissionCatalog.actionLabel("settle"))
         assertEquals("كل الصلاحيات", PermissionCatalog.labelFor("all"))
         assertEquals("unknown", PermissionCatalog.labelFor("unknown"))
     }
@@ -89,6 +122,24 @@ class PermissionCatalogTest {
                 "payments", setOf("payments.void", "payments.discount")
             )
         )
+        // أربع الديون الأساسية بلا «سداد دين» ليست «الكل»، والسداد وحده يظهر.
+        assertEquals(
+            "عرض، إضافة، تعديل، حذف",
+            PermissionCatalog.moduleSummary(
+                "debts",
+                setOf("debts.view", "debts.create", "debts.update", "debts.delete")
+            )
+        )
+        assertEquals(
+            "سداد دين",
+            PermissionCatalog.moduleSummary("debts", setOf("debts.settle"))
+        )
+        assertEquals(
+            "الكل",
+            PermissionCatalog.moduleSummary(
+                "employees", PermissionCatalog.keysForModule("employees").toSet()
+            )
+        )
         assertNull(PermissionCatalog.moduleSummary("rooms", setOf("payments")))
         assertNull(PermissionCatalog.moduleSummary("rooms", emptySet()))
     }
@@ -120,6 +171,18 @@ class PermissionCatalogTest {
         assertEquals(
             setOf("payments.void", "payments.discount"),
             PermissionCatalog.sanitize(listOf("payments.discount", "payments.void", "rooms.void"))
+        )
+        assertEquals(
+            setOf(
+                "bookings.checkout", "debts.settle",
+                "employees.withdraw", "notes.complete"
+            ),
+            PermissionCatalog.sanitize(
+                listOf(
+                    "notes.complete", "employees.withdraw", "debts.settle",
+                    "bookings.checkout", "rooms.settle", "debts.withdraw"
+                )
+            )
         )
         assertTrue(PermissionCatalog.sanitize(listOf("nope")).isEmpty())
     }
