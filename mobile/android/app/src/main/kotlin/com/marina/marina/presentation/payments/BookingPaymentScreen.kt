@@ -87,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -175,6 +176,9 @@ private val Grey600: Color
     @Composable get() = AppColors.TextSecondary
 private val Grey700: Color
     @Composable get() = AppColors.TextPrimary
+
+/** توجيه المالك 2026-12-16: حقول إدخال شاشة المدفوعات بخط 11 عريض. */
+private val PaymentInputTextStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
 /** طلب فتح حوار الدفع (Dart `_showPaymentDialog` arguments). */
 private data class PayDialogRequest(
@@ -340,7 +344,7 @@ fun BookingPaymentScreen(
                             }
                         )
                         state.summary?.lastPayment?.let { LastPaymentCard(it) }
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(3.dp))
                         // شريط التبويبات الدائري (Dart l.539-561).
                         Box(
                             modifier = Modifier
@@ -826,12 +830,12 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
     MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 2.dp),
         variant = MarinaCardVariant.Section,
         containerColor = if (fullyPaid) Green50 else Blue50,
         borderColor = borderColor
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
             // صف معلومات النزيل.
             Row(verticalAlignment = Alignment.Top) {
                 Box(
@@ -842,24 +846,24 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(booking.guestName, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+                    Text(booking.guestName, fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
                     Text(
                         "غرفة ${booking.roomNumber}${if (booking.guestPhone.isNotBlank()) " • ${booking.guestPhone}" else ""}",
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
+                        fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
                     )
                     // توجيه المالك 2026-12-13: نص نوع الهوية («بطاقة شخصية») أُزيل —
                     // يُعرض رقم الهوية فقط إن وُجد، وسطر الجنسية أُزيل بالكامل.
                     if (booking.guestIdNumber.isNotEmpty()) {
-                        Text(booking.guestIdNumber, fontSize = 11.sp, color = Grey600)
+                        Text(booking.guestIdNumber, fontSize = 11.sp, lineHeight = 11.sp, color = Grey600)
                     }
                     val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
                     Text(
                         "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                        fontSize = 9.sp, color = Grey600
+                        fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
                     )
                     val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
                     if (planned != null) {
-                        Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, color = Grey600)
+                        Text("المغادرة المخطط: ${HotelTimeEngine.formatDisplay(planned)}", fontSize = 9.sp, lineHeight = 9.sp, color = Grey600)
                     }
                     // سطر المغادرة التلقائية (StayBalanceCalculator) عند وجود دفعات.
                     state.stayBalance?.let { balance ->
@@ -871,7 +875,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                             Text(
                                 "المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(autoCheckoutMillis)} " +
                                     "(${balance.totalPaidNights} ليلة مدفوعة)$extra",
-                                fontSize = 9.sp, color = Grey600
+                                fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
                             )
                         }
                     }
@@ -879,7 +883,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                         HotelTimeEngine.parseDate(raw)?.let {
                             Text(
                                 "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
-                                fontSize = 9.sp, color = GreenPrimary
+                                fontSize = 9.sp, lineHeight = 9.sp, color = GreenPrimary
                             )
                         }
                     }
@@ -892,7 +896,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
             // صف الرقائق التفصيلية (Dart l.264-329).
             Row(
@@ -1054,26 +1058,30 @@ private fun LastPaymentCard(payment: Payment) {
         containerColor = Green50,
         borderColor = Green200
     ) {
+        // توجيه المالك 2026-12-16: النص والمبلغ على نفس المستوى،
+        // والتاريخ تحت المبلغ مباشرة، بهوامش ارتفاع أقل.
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "آخر مبلغ مدفوع",
+                fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold,
+                color = Grey700,
+                modifier = Modifier.weight(1f)
+            )
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    "آخر مبلغ مدفوع",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                    color = Grey700
+                    CurrencyFormatter.formatAmount(payment.amount),
+                    fontSize = 12.sp, lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold, color = Green800
                 )
                 Text(
                     dateText,
-                    fontSize = 9.sp,
+                    fontSize = 9.sp, lineHeight = 9.sp,
                     color = Grey600
                 )
             }
-            Text(
-                CurrencyFormatter.formatAmount(payment.amount),
-                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Green800
-            )
         }
     }
 }
@@ -1105,10 +1113,10 @@ private fun NewPaymentTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
-        Text("إضافة دفعة جديدة", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+        Text("إضافة دفعة جديدة", fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(3.dp))
 
         // بطاقتا الطريقة (نقدي/تحويل فقط — Dart l.771-794).
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1116,9 +1124,9 @@ private fun NewPaymentTab(
             PayMethodCard(PayMethodUi.TRANSFER, Modifier.weight(1f)) { onPay(PayMethodUi.TRANSFER, null, null) }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Text("دفعات سريعة", fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
+        Text("دفعات سريعة", fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
 
         // دفعات سريعة 25/50/75/100% من المتبقي (Dart l.796-846).
         val remaining = kotlin.math.round(summary.remainingAmount).toInt()
@@ -1150,7 +1158,7 @@ private fun PayMethodCard(method: PayMethodUi, modifier: Modifier = Modifier, on
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1181,7 +1189,7 @@ private fun QuickPaymentButton(
             contentColor = Color.White,
             disabledContainerColor = AppColors.PrimaryActionColor.copy(alpha = 0.3f)
         ),
-        contentPadding = PaddingValues(vertical = 4.dp),
+        contentPadding = PaddingValues(vertical = 2.dp),
         shape = RoundedCornerShape(8.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1222,7 +1230,7 @@ private fun ActionsTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     ) {
         // شريط المتبقي / الدين (Dart l.106-152).
         if (hasRemainingBalance || hasUnsettledDebt) {
@@ -1233,7 +1241,7 @@ private fun ActionsTab(
                 borderColor = if (hasUnsettledDebt) Red300 else Orange300
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -1254,7 +1262,7 @@ private fun ActionsTab(
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(3.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasRemainingBalance) {
                     Button(
@@ -1295,7 +1303,7 @@ private fun ActionsTab(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(3.dp))
         }
 
         // شبكة بطاقات الإجراءات 2×3 (Dart l.153-163 + actions_tab.dart).
@@ -1309,7 +1317,7 @@ private fun ActionsTab(
                 Icons.Filled.History, PurplePrimary, Modifier.weight(1f), onPaymentHistory
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionCard(
                 "تسجيل المغادرة",
@@ -1323,7 +1331,7 @@ private fun ActionsTab(
                 Icons.Filled.CurrencyExchange, Amber700, Modifier.weight(1f), onEarlyCheckout
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canVoidPayments) {
                 ActionCard(
@@ -1337,13 +1345,13 @@ private fun ActionsTab(
             )
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
 
         // بطاقة معلومات الحجز (Dart l.166-199).
         MarinaCard(variant = MarinaCardVariant.Section) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                 Text("معلومات الحجز", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(3.dp))
                 InfoRow("رقم الحجز", booking.localUuid.ifBlank { "${booking.id}" })
                 InfoRow("تاريخ الوصول", booking.checkinDate.split(" ").firstOrNull() ?: booking.checkinDate)
                 booking.checkoutDate?.let {
@@ -1374,7 +1382,7 @@ private fun ActionCard(
         onClick = onClick
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1384,12 +1392,12 @@ private fun ActionCard(
             ) {
                 Icon(icon, null, modifier = Modifier.size(16.dp), tint = color)
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(1.dp))
             Text(
                 subtitle, fontSize = 8.sp, color = Grey600,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -1400,10 +1408,10 @@ private fun ActionCard(
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-        Text(label, fontSize = 11.sp, color = Grey600)
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
+        Text(label, fontSize = 11.sp, lineHeight = 11.sp, color = Grey600)
         Spacer(Modifier.width(8.dp))
-        Text(value, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
     }
 }
 
@@ -1436,49 +1444,54 @@ private fun PaymentDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
                     value = amount,
                     onValueChange = { amount = it.filter { c -> c.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("المبلغ*") },
+                    label = { Text("المبلغ*", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 if (request.method == PayMethodUi.CARD) {
                     OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
                         value = cardDigits,
                         onValueChange = { if (it.length <= 4) cardDigits = it.filter { c -> c.isDigit() } },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("آخر 4 أرقام من البطاقة") },
+                        label = { Text("آخر 4 أرقام من البطاقة", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
                 }
                 if (request.method == PayMethodUi.TRANSFER) {
                     OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
                         value = bank,
                         onValueChange = { bank = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("اسم البنك") },
+                        label = { Text("اسم البنك", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                         singleLine = true
                     )
                 }
                 if (request.method == PayMethodUi.TRANSFER || request.method == PayMethodUi.CHECK) {
                     OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
                         value = reference,
                         onValueChange = { reference = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("رقم المرجع/الشيك") },
+                        label = { Text("رقم المرجع/الشيك", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                         singleLine = true
                     )
                 }
                 OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
                     value = notes,
                     onValueChange = { notes = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("ملاحظات (اختياري)") },
+                    label = { Text("ملاحظات (اختياري)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     minLines = 2, maxLines = 2
                 )
             }
@@ -1554,19 +1567,20 @@ private fun NegotiatedRateDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("أدخل قيمة الزيادة المتفق عليها لكل ليلة:")
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
                     value = increaseText,
                     onValueChange = { increaseText = it.filter { c -> c.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("الزيادة لكل ليلة (ريال)") },
+                    label = { Text("الزيادة لكل ليلة (ريال)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     isError = errorText != null,
-                    supportingText = errorText?.let { { Text(it) } },
+                    supportingText = errorText?.let { { Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 if (valid) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text("سعر الليلة الأصلي: ${CurrencyFormatter.formatAmount(prompt.baseRoomRate)}")
                     Text("الزيادة: ${CurrencyFormatter.formatAmount(increase!!.toDouble())}")
                     Text(
@@ -1980,11 +1994,12 @@ private fun DiscountDialog(
                 Text("مبلغ الخصم الجديد:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
                     value = amountText,
                     onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("0") },
-                    suffix = { Text("ريال") },
+                    placeholder = { Text("0", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    suffix = { Text("ريال", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     leadingIcon = { Icon(Icons.Filled.AttachMoney, null, modifier = Modifier.size(18.dp)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
@@ -2221,7 +2236,7 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
                 fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TealPrimary
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(3.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2262,7 +2277,7 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
                         )
                         Text(
                             millis?.let { timeFmt.format(Date(it)) } ?: "",
-                            fontSize = 9.sp, color = Grey600
+                            fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
                         )
                     }
                     Row(
