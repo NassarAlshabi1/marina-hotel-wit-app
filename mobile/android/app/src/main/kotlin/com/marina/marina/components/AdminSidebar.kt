@@ -76,8 +76,18 @@ val SidebarDestinations = listOf(
     SidebarDestination("القائمة السوداء", Screen.Blacklist.route, Icons.Filled.Gavel),
     SidebarDestination("سجل المعلومية", Screen.Information.route, Icons.Filled.Badge),
     SidebarDestination("المساعد الذكي", Screen.AIChat.route, Icons.Filled.SmartToy),
-    SidebarDestination("الإعدادات", Screen.Settings.route, Icons.Filled.Settings)
+    SidebarDestination("الإعدادات", Screen.Settings.route, Icons.Filled.Settings, permissionModule = "settings")
 )
+
+/**
+ * مداخل الجانبية المرئية لمستخدم: المدخل المقيّد بوحدة صلاحيات
+ * (الإعدادات) يختفي عمّن لا يملك دخولها؛ المدير/`all` يرى الكل،
+ * وغياب الجلسة يُخفي المقيّد فقط (إغلاق آمن دون إفراغ القائمة).
+ */
+fun visibleSidebarDestinations(currentUser: AuthUser?): List<SidebarDestination> =
+    SidebarDestinations.filter { destination ->
+        destination.permissionModule?.let { currentUser?.canAccessModule(it) == true } ?: true
+    }
 
 /**
  * The app's side navigation — a port of the Flutter AdminSidebar
@@ -119,7 +129,7 @@ fun AdminSidebar(
                     .padding(vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                SidebarDestinations.forEach { destination ->
+                visibleSidebarDestinations(currentUser).forEach { destination ->
                     SidebarEntry(
                         label = destination.label,
                         route = destination.route,

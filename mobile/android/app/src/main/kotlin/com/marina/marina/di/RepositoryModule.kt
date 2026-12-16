@@ -2,6 +2,7 @@ package com.marina.marina.di
 
 import com.marina.marina.data.ai.AiAssistantRepositoryImpl
 import com.marina.marina.data.auth.AuthRepositoryImpl
+import com.marina.marina.data.repository.AppUsersRepositoryImpl
 import com.marina.marina.data.repository.BlacklistRepositoryImpl
 import com.marina.marina.data.repository.CustomListsRepositoryImpl
 import com.marina.marina.data.repository.SyncManager
@@ -11,6 +12,7 @@ import com.marina.marina.data.repository.GuestInfosRepositoryImpl
 import com.marina.marina.data.repository.PaymentVoidsRepositoryImpl
 import com.marina.marina.data.repository.SalaryRepositoryImpl
 import com.marina.marina.domain.repository.AiAssistantRepository
+import com.marina.marina.domain.repository.AppUsersRepository
 import com.marina.marina.domain.repository.AuthRepository
 import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.repository.CustomListsRepository
@@ -127,6 +129,11 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindAuthRepository(impl: AuthRepositoryImpl): AuthRepository
+
+    /** مستخدمو التطبيق والصلاحيات فوق app_users المتزامن. */
+    @Binds
+    @Singleton
+    abstract fun bindAppUsersRepository(impl: AppUsersRepositoryImpl): AppUsersRepository
 
     @Binds
     @Singleton

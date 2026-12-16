@@ -25,6 +25,8 @@ import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 
 @Composable
 fun RoomsListScreen(
@@ -33,6 +35,11 @@ fun RoomsListScreen(
     viewModel: RoomsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابات الغرف: إضافة/تعديل (ومعه تبديل الحالة)/حذف بصلاحيات rooms.*
+    val currentUser = rememberCurrentUser()
+    val canCreateRoom = currentUser.can("rooms", "create")
+    val canUpdateRoom = currentUser.can("rooms", "update")
+    val canDeleteRoom = currentUser.can("rooms", "delete")
     var showAddDialog by remember { mutableStateOf(false) }
     var editingRoom by remember { mutableStateOf<Room?>(null) }
 
@@ -60,7 +67,7 @@ fun RoomsListScreen(
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(
+                if (canCreateRoom) FloatingActionButton(
                     onClick = { showAddDialog = true },
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
@@ -152,6 +159,8 @@ fun RoomsListScreen(
         RoomDetailsDialog(
             room = room,
             hasActiveBooking = room.roomNumber in state.activeBookingRooms,
+            canUpdate = canUpdateRoom,
+            canDelete = canDeleteRoom,
             onToggleStatus = { viewModel.toggleStatus(room) },
             onSaveEdit = { edited ->
                 // FIX: the edited Room was previously DISCARDED here — the
@@ -267,6 +276,8 @@ private fun RoomTile(room: Room, hasActiveBooking: Boolean, onClick: () -> Unit)
 private fun RoomDetailsDialog(
     room: Room,
     hasActiveBooking: Boolean,
+    canUpdate: Boolean,
+    canDelete: Boolean,
     onToggleStatus: () -> Unit,
     onSaveEdit: (Room) -> Unit,
     onDelete: () -> Unit
@@ -304,14 +315,20 @@ private fun RoomDetailsDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onToggleStatus) {
-                Text(if (StatusUtils.isRoomAvailable(room.status)) "تعيين كمحجوزة" else "تعيين كشاغرة", color = AppColors.PrimaryColor)
+            if (canUpdate) {
+                TextButton(onClick = onToggleStatus) {
+                    Text(if (StatusUtils.isRoomAvailable(room.status)) "تعيين كمحجوزة" else "تعيين كشاغرة", color = AppColors.PrimaryColor)
+                }
             }
         },
         dismissButton = {
             Row {
-                TextButton(onClick = { showEdit = true }) { Text("تعديل", color = AppColors.InfoColor) }
-                TextButton(onClick = { confirmDelete = true }) { Text("حذف", color = AppColors.DangerColor) }
+                if (canUpdate) {
+                    TextButton(onClick = { showEdit = true }) { Text("تعديل", color = AppColors.InfoColor) }
+                }
+                if (canDelete) {
+                    TextButton(onClick = { confirmDelete = true }) { Text("حذف", color = AppColors.DangerColor) }
+                }
             }
         }
     )

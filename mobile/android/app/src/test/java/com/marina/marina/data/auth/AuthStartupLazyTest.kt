@@ -61,7 +61,8 @@ class AuthStartupLazyTest {
             error("A local auth operation must not construct the remote graph")
         },
         preferences,
-        sessions
+        sessions,
+        Lazy { error("Built-in admin/restore/logout must not resolve app_users") }
     )
 
     @Test
@@ -125,7 +126,20 @@ class AuthStartupLazyTest {
             }
         } as CloudflareWorkerApi
         val service by lazy { CloudflareSyncService(api, CloudflareConfig(context), preferences) }
-        val repository = AuthRepositoryImpl(Lazy { remoteResolutions++; service }, preferences, sessions)
+        // لا حساب app_users محلي بهذا الاسم ⇒ يسقط الدخول لمسار Worker كما اليوم.
+        val noLocalUsers = object : com.marina.marina.domain.repository.AppUsersRepository {
+            override fun observeAccounts() = kotlinx.coroutines.flow.emptyFlow<List<com.marina.marina.domain.model.AppUserAccount>>()
+            override suspend fun create(fullName: String, username: String, password: String, confirmPassword: String, userType: String, permissions: Set<String>) = error("unused")
+            override suspend fun update(localUuid: String, fullName: String, userType: String, permissions: Set<String>, newPassword: String, confirmPassword: String, currentUsername: String?) = error("unused")
+            override suspend fun updatePermissions(localUuid: String, permissions: Set<String>, currentUsername: String?) = error("unused")
+            override suspend fun setActive(localUuid: String, active: Boolean, currentUsername: String?) = error("unused")
+            override suspend fun delete(localUuid: String, currentUsername: String?) = error("unused")
+            override suspend fun authenticate(username: String, password: String) =
+                com.marina.marina.domain.repository.LocalAppUserAuth.NotFound
+        }
+        val repository = AuthRepositoryImpl(
+            Lazy { remoteResolutions++; service }, preferences, sessions, Lazy { noLocalUsers }
+        )
         assertEquals(0, remoteResolutions)
         val user = repository.login("fixture-user", "synthetic-password", true).getOrThrow()
         assertTrue(remoteResolutions > 0)

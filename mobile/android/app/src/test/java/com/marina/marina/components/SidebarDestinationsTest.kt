@@ -3,6 +3,7 @@ package com.marina.marina.components
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.navigation.Screen
 
 /**
@@ -65,6 +66,26 @@ class SidebarDestinationsTest {
         ).forEach { screen ->
             assertTrue("sidebar is missing ${screen.route}", screen.route in routes)
         }
+    }
+
+    @Test
+    fun `settings entry hidden without settings permission`() {
+        fun routesFor(user: AuthUser?) =
+            visibleSidebarDestinations(user).map { it.route }
+        val employee = AuthUser(username = "e", userType = "employee",
+            permissions = listOf("rooms", "payments"))
+        assertTrue(Screen.Settings.route !in routesFor(employee))
+        // بقية المداخل تبقى ظاهرة كما كانت (لا إقفال عام بالوحدات).
+        assertEquals(SidebarDestinations.size - 1, routesFor(employee).size)
+        // غياب الجلسة يُخفي المقيّد فقط.
+        assertTrue(Screen.Settings.route !in routesFor(null))
+        // صلاحية settings أو المدير/all تُظهره.
+        val withSettings = employee.copy(permissions = employee.permissions + "settings.view")
+        assertTrue(Screen.Settings.route in routesFor(withSettings))
+        val admin = AuthUser(username = "a", userType = "admin")
+        assertEquals(SidebarDestinations.size, routesFor(admin).size)
+        val all = employee.copy(permissions = listOf("all"))
+        assertEquals(SidebarDestinations.size, routesFor(all).size)
     }
 
     @Test

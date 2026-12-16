@@ -79,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -142,6 +144,11 @@ fun BookingEditScreen(
     viewModel: BookingEditViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابة الحفظ: إضافة حجز بـ bookings.create وتعديله بـ bookings.update.
+    val currentUser = rememberCurrentUser()
+    val canSaveBooking = currentUser.can(
+        "bookings", if (state.isEdit) "update" else "create"
+    )
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -670,12 +677,21 @@ fun BookingEditScreen(
                 Spacer(Modifier.height(14.dp))
 
                 // ─── زر الحفظ (FilledButton.icon في Dart) ───────────────
+                if (!canSaveBooking) {
+                    Text(
+                        if (state.isEdit) "ليست لديك صلاحية تعديل الحجوزات — راجع مدير النظام"
+                        else "ليست لديك صلاحية إضافة حجوزات — راجع مدير النظام",
+                        color = AppColors.TextPrimary,
+                        style = AppTypography.bodyMedium,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
                 Button(
                     onClick = {
                         saveAttempted = true
                         viewModel.save(currentForm())
                     },
-                    enabled = !state.isSaving,
+                    enabled = !state.isSaving && canSaveBooking,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 20.dp),

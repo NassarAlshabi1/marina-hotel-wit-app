@@ -1,6 +1,6 @@
 package com.marina.marina.data.remote.realtime
 
-import com.marina.marina.data.auth.LocalAdminAuth
+import com.marina.marina.data.auth.LocalSessionToken
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerEndpoints
 import com.marina.marina.domain.model.RealtimeSyncState
@@ -211,7 +211,7 @@ class CloudflareRealtimeClient @Inject constructor(
         }
         val token = preferences.getAuthToken()
         // التوكن المحلي يفتح التطبيق فقط — ليس Bearer صالحاً للـ Worker.
-        if (token.isNullOrBlank() || LocalAdminAuth.isLocalAdminToken(token)) {
+        if (token.isNullOrBlank() || LocalSessionToken.isLocal(token)) {
             noteSocketIssue("connect skipped (no worker token yet)")
             scheduleReconnect()
             return

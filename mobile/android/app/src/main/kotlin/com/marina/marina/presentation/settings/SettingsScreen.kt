@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
@@ -122,9 +121,9 @@ fun SettingsScreen(
 
     // ─── عناصر الأقسام — نفس نصوص وألوان وأيقونات Dart ───
     val dataItems = listOf(
+        HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, DartColors.purple, route = "settings_users"),
         HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, DartColors.blue, route = "employees"),
         HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, DartColors.green, route = "information"),
-        HubItem("القائمة السوداء", "إضافة/إدارة الأشخاص المطلوبين", Icons.Default.Gavel, DartColors.red, route = "blacklist"),
         HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, DartColors.brown, route = "inventory"),
         HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, DartColors.indigo, route = "salary_entitlements"),
         HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, DartColors.teal, route = "custom_lists")

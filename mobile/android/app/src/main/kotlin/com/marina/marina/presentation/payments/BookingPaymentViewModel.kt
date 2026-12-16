@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.repository.BookingDerivedRefreshService
+import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.Debt
@@ -558,13 +559,14 @@ class BookingPaymentViewModel @Inject constructor(
     }
 
     /** Dart `_processCancelTodayPayments` — إلغاء (void) لمدفوعات اليوم،
-     *  مقيّد بالدور: مدير/مشرف فقط (نفس حارس الشاشة في Dart). */
+     *  ببوابة [AuthUser.canVoidPayments]: مفتاح payments.void الصريح أو
+     *  الدور الإداري القديم أو المدير (نفس حارس الشاشة والمستودع). */
     fun cancelTodayPayments() {
         viewModelScope.launch {
             try {
                 if (userSessionManager.currentUser.value?.canVoidPayments != true) {
                     _state.value = _state.value.copy(
-                        error = "إلغاء الدفعات متاح للمدير والمشرف فقط",
+                        error = "ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام",
                         tone = MsgTone.ERROR_DARK
                     )
                     return@launch
@@ -635,10 +637,19 @@ class BookingPaymentViewModel @Inject constructor(
     }
 
     /**
-     * Dart `_showDiscountAmountDialog` (l.2521-2695): للمدير فقط، يُضاف إلى
-     * الخصم الحالي مع discountType='total'.
+     * Dart `_showDiscountAmountDialog` (l.2521-2695): كان للمدير فقط،
+     * والآن ببوابة [AuthUser.canDiscountPayments] (مفتاح
+     * payments.discount الصريح أو المدير/all) — حارس منطق لا واجهة فقط،
+     * يُضاف إلى الخصم الحالي مع discountType='total'.
      */
     fun applyAdminDiscount(amount: Double) {
+        if (userSessionManager.currentUser.value?.canDiscountPayments != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية الخصم — راجع مدير النظام",
+                tone = MsgTone.ERROR_DARK
+            )
+            return
+        }
         val booking = _state.value.booking ?: return
         val summary = _state.value.summary ?: return
         if (amount <= 0) {

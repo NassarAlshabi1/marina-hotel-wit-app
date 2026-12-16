@@ -90,6 +90,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Debt
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
@@ -187,6 +189,12 @@ fun DebtsListScreen(
     viewModel: DebtsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابات الديون: إضافة/تعديل/حذف بصلاحيات debts.* (السداد الكامل/
+    // الجزئي يبقى كما هو — تحصيل يومي لا تعديل سجل).
+    val currentUser = rememberCurrentUser()
+    val canCreateDebt = currentUser.can("debts", "create")
+    val canUpdateDebt = currentUser.can("debts", "update")
+    val canDeleteDebt = currentUser.can("debts", "delete")
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -249,8 +257,10 @@ fun DebtsListScreen(
                 title = { Text("إدارة الديون") },
                 navigationIcon = { SidebarMenuButton() },
                 actions = {
-                    MarinaToolbarActionButton(onClick = { showQuickAddMenu = true }) {
-                        Icon(Icons.Filled.AddCircle, contentDescription = "إضافة دين جديد")
+                    if (canCreateDebt) {
+                        MarinaToolbarActionButton(onClick = { showQuickAddMenu = true }) {
+                            Icon(Icons.Filled.AddCircle, contentDescription = "إضافة دين جديد")
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -297,6 +307,8 @@ fun DebtsListScreen(
                             items(debts, key = { it.id }) { debt ->
                                 DebtCard(
                                     debt = debt,
+                                    canUpdate = canUpdateDebt,
+                                    canDelete = canDeleteDebt,
                                     onSettle = { settleConfirmDebt = debt },
                                     onPartialPayment = { partialPaymentDebt = debt },
                                     onWhatsApp = { viewModel.sendDebtWhatsApp(debt) },
@@ -524,6 +536,8 @@ private fun EmptyState(searchQuery: String, filterStatus: String) {
 @Composable
 private fun DebtCard(
     debt: Debt,
+    canUpdate: Boolean,
+    canDelete: Boolean,
     onSettle: () -> Unit,
     onPartialPayment: () -> Unit,
     onWhatsApp: () -> Unit,
@@ -667,25 +681,29 @@ private fun DebtCard(
                     Spacer(Modifier.width(2.dp))
                     Text("واتساب", fontSize = 10.sp, maxLines = 1)
                 }
-                Spacer(Modifier.width(4.dp))
-                OutlinedButton(
-                    onClick = onEdit,
-                    modifier = Modifier.weight(1f).height(28.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
-                ) {
-                    Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(2.dp))
-                    Text("تعديل", fontSize = 10.sp, maxLines = 1)
+                if (canUpdate) {
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(
+                        onClick = onEdit,
+                        modifier = Modifier.weight(1f).height(28.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
+                    ) {
+                        Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(12.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("تعديل", fontSize = 10.sp, maxLines = 1)
+                    }
                 }
-                Spacer(Modifier.width(4.dp))
-                OutlinedButton(
-                    onClick = onDelete,
-                    modifier = Modifier.height(28.dp),
-                    contentPadding = PaddingValues(4.dp),
-                    border = BorderStroke(1.dp, FlutterRed),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = FlutterRed)
-                ) {
-                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(12.dp))
+                if (canDelete) {
+                    Spacer(Modifier.width(4.dp))
+                    OutlinedButton(
+                        onClick = onDelete,
+                        modifier = Modifier.height(28.dp),
+                        contentPadding = PaddingValues(4.dp),
+                        border = BorderStroke(1.dp, FlutterRed),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FlutterRed)
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(12.dp))
+                    }
                 }
             }
         }

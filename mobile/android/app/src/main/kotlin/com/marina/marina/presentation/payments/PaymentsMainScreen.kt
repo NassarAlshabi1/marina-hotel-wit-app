@@ -74,6 +74,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatCard
@@ -125,6 +127,8 @@ fun PaymentsMainScreen(
     viewModel: PaymentsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابة «دفعة جديدة» بصلاحية payments.create (المدير/all دائماً).
+    val canCreatePayment = rememberCurrentUser().can("payments", "create")
     var snackbarTone by remember { mutableStateOf(MsgTone.INFO) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var showNewPayment by remember { mutableStateOf(false) }
@@ -156,7 +160,7 @@ fun PaymentsMainScreen(
             },
             floatingActionButton = {
                 // Dart: FloatingActionButton.extended — icon add_card + 'دفعة جديدة' أخضر.
-                ExtendedFloatingActionButton(
+                if (canCreatePayment) ExtendedFloatingActionButton(
                     onClick = { if (!state.isSaving) showNewPayment = true },
                     icon = { Icon(Icons.Filled.AddCard, contentDescription = null) },
                     text = { Text("دفعة جديدة") },

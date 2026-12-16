@@ -9,10 +9,11 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -205,8 +206,10 @@ fun BookingPaymentScreen(
     onBack: () -> Unit = {},
     onOpenPaymentHistory: () -> Unit = {},
     onOpenDebts: () -> Unit = {},
-    isAdmin: Boolean = true,
+    isAdmin: Boolean = false,
     canVoidPayments: Boolean = false,
+    canDiscountPayments: Boolean = false,
+    canCreatePayment: Boolean = false,
     viewModel: BookingPaymentViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -338,18 +341,27 @@ fun BookingPaymentScreen(
                         PaymentSummaryCard(
                             state = state,
                             onAddBalancePayment = {
-                                payRequest = PayDialogRequest(
-                                    PayMethodUi.CASH, null, "رصيد تراكمي للنزيل", false
-                                )
+                                if (canCreatePayment) {
+                                    payRequest = PayDialogRequest(
+                                        PayMethodUi.CASH, null, "رصيد تراكمي للنزيل", false
+                                    )
+                                } else {
+                                    snackbarTone = MsgTone.ERROR
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            "⚠️ ليست لديك صلاحية تسجيل دفعة"
+                                        )
+                                    }
+                                }
                             }
                         )
                         state.summary?.lastPayment?.let { LastPaymentCard(it) }
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(8.dp))
                         // شريط التبويبات الدائري (Dart l.539-561).
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp)
+                                .padding(horizontal = 12.dp)
                                 .background(
                                     androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
                                     RoundedCornerShape(25.dp)
@@ -366,7 +378,7 @@ fun BookingPaymentScreen(
                                                 .fillMaxHeight()
                                                 .padding(4.dp)
                                                 .background(
-                                                    androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                                                    AppColors.PrimaryActionColor,
                                                     RoundedCornerShape(25.dp)
                                                 )
                                         )
@@ -377,12 +389,29 @@ fun BookingPaymentScreen(
                                 Tab(
                                     selected = selectedTab == 0,
                                     onClick = { selectedTab = 0 },
-                                    text = { Text("دفعة جديدة", fontSize = 13.sp) }
+                                    // لون النص المحدد الافتراضي = primary وهو لون
+                                    // خلفية المؤشر نفسه، فكان النص مختفيًا داخل
+                                    // التبويب؛ يُثبَّت أبيض ناصعًا فوق المؤشر.
+                                    selectedContentColor = Color.White,
+                                    unselectedContentColor = AppColors.TextPrimary,
+                                    text = {
+                                        Text(
+                                            "دفعة جديدة", fontSize = 13.sp, lineHeight = 16.sp,
+                                            fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
                                 )
                                 Tab(
                                     selected = selectedTab == 1,
                                     onClick = { selectedTab = 1 },
-                                    text = { Text("الإجراءات", fontSize = 13.sp) }
+                                    selectedContentColor = Color.White,
+                                    unselectedContentColor = AppColors.TextPrimary,
+                                    text = {
+                                        Text(
+                                            "الإجراءات", fontSize = 13.sp, lineHeight = 16.sp,
+                                            fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -391,25 +420,34 @@ fun BookingPaymentScreen(
                                 0 -> NewPaymentTab(
                                     state = state,
                                     onPay = { method, preset, notes ->
-                                        payRequest = PayDialogRequest(method, preset, notes, false)
+                                        if (canCreatePayment) {
+                                            payRequest = PayDialogRequest(method, preset, notes, false)
+                                        } else {
+                                            snackbarTone = MsgTone.ERROR
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar(
+                                                    "⚠️ ليست لديك صلاحية تسجيل دفعة"
+                                                )
+                                            }
+                                        }
                                     }
                                 )
                                 1 -> ActionsTab(
                                     state = state,
-                                    isAdmin = isAdmin,
+                                    canDiscountPayments = canDiscountPayments,
                                     canVoidPayments = canVoidPayments,
                                     onCheckout = { showCheckoutConfirm = true },
                                     onEarlyCheckout = { guardEarlyCheckout() },
                                     onCancelToday = { showCancelToday = true },
                                     onCreateDebt = { showCreateDebt = true },
                                     onDiscount = {
-                                        if (isAdmin) {
+                                        if (canDiscountPayments) {
                                             showDiscount = true
                                         } else {
                                             snackbarTone = MsgTone.ERROR
                                             scope.launch {
                                                 snackbarHostState.showSnackbar(
-                                                    "⚠️ صلاحية الخصم متاحة للمدير فقط"
+                                                    "⚠️ ليست لديك صلاحية الخصم — راجع مدير النظام"
                                                 )
                                             }
                                         }
@@ -819,6 +857,7 @@ fun BookingPaymentScreen(
 // بطاقة الملخص — Dart widgets/payment_summary_card.dart
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment: () -> Unit) {
     val booking = state.booking ?: return
@@ -830,14 +869,14 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
     MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         variant = MarinaCardVariant.Section,
         containerColor = if (fullyPaid) Green50 else Blue50,
         borderColor = borderColor,
         // توجيه المالك 2026-12-16: رفع مستوى بطاقات الشاشة (ظل/ارتفاع).
         elevationDp = 4
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             // صف معلومات النزيل.
             Row(verticalAlignment = Alignment.Top) {
                 Box(
@@ -848,15 +887,15 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(booking.guestName, fontSize = 14.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+                    Text(booking.guestName, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
                     Text(
                         "غرفة ${booking.roomNumber}${if (booking.guestPhone.isNotBlank()) " • ${booking.guestPhone}" else ""}",
-                        fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, color = Grey600
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = Grey600
                     )
                     // توجيه المالك 2026-12-13: نص نوع الهوية («بطاقة شخصية») أُزيل —
                     // يُعرض رقم الهوية فقط إن وُجد، وسطر الجنسية أُزيل بالكامل.
                     if (booking.guestIdNumber.isNotEmpty()) {
-                        Text(booking.guestIdNumber, fontSize = 11.sp, lineHeight = 11.sp, color = Grey600)
+                        Text(booking.guestIdNumber, fontSize = 11.sp, lineHeight = 15.sp, color = Grey600)
                     }
                     val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
                     // توجيه المالك 2026-12-16: نص تاريخ الوصول بحجم 10،
@@ -864,13 +903,13 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     // غير مرئيين في بطاقة الملخص (عرض فقط — منطق الحساب كما هو).
                     Text(
                         "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                        fontSize = 10.sp, lineHeight = 10.sp, color = Grey600
+                        fontSize = 10.sp, lineHeight = 14.sp, color = Grey600
                     )
                     booking.actualCheckout?.let { raw ->
                         HotelTimeEngine.parseDate(raw)?.let {
                             Text(
                                 "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
-                                fontSize = 9.sp, lineHeight = 9.sp, color = GreenPrimary
+                                fontSize = 9.sp, lineHeight = 13.sp, color = GreenPrimary
                             )
                         }
                     }
@@ -883,12 +922,15 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
 
-            // صف الرقائق التفصيلية (Dart l.264-329).
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // صف الرقائق التفصيلية (Dart l.264-329). كان Row بتمرير أفقي
+            // فتُقصّ الرقائق الزائدة عند الحافة اليسرى؛ FlowRow يلفّها
+            // إلى سطر تالٍ داخل البطاقة دون قصّ.
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 SummaryDetailChip(Icons.Filled.AttachMoney, "سعر الليلة", CurrencyFormatter.formatAmount(summary.roomRate), BlueGrey)
                 SummaryDetailChip(
@@ -935,7 +977,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 }
             }
 
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.height(8.dp))
 
             // شريط تقدم الدفع (Dart l.332-356).
             Column {
@@ -943,10 +985,10 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                    Text("${"%.1f".format(summary.paidPercentage)}%", fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                    Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
+                    Text("${"%.1f".format(summary.paidPercentage)}%", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
                 }
-                Spacer(Modifier.height(1.dp))
+                Spacer(Modifier.height(4.dp))
                 LinearProgressIndicator(
                     progress = { (summary.paidPercentage / 100.0).coerceIn(0.0, 1.0).toFloat() },
                     modifier = Modifier.fillMaxWidth().height(2.dp),
@@ -955,20 +997,20 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 )
             }
 
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.height(8.dp))
 
             // رقائق المبالغ الأربع (Dart l.358-377).
             Row(modifier = Modifier.fillMaxWidth()) {
                 SummaryAmountChip("الإجمالي", summary.totalAmount, BluePrimary, Modifier.weight(1f))
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(6.dp))
                 SummaryAmountChip("المدفوع", summary.paidAmount, GreenPrimary, Modifier.weight(1f))
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(6.dp))
                 SummaryAmountChip("المتبقي", summary.remainingAmount, RedPrimary, Modifier.weight(1f))
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(6.dp))
                 SummaryAmountChip("مدفوع اليوم", summary.todayPaidAmount, IndigoPrimary, Modifier.weight(1f))
             }
 
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(8.dp))
 
             // زر الرصيد التراكمي (Dart l.380-399).
             // توجيه المالك 2026-12-13: زر أصغر (ارتفاع 30dp، خط 8sp، أيقونة 10dp).
@@ -993,13 +1035,13 @@ private fun SummaryDetailChip(icon: androidx.compose.ui.graphics.vector.ImageVec
         modifier = Modifier
             .background(color.copy(alpha = 0.1f), RoundedCornerShape(6.dp))
             .border(1.dp, color.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, modifier = Modifier.size(12.dp), tint = color)
-        Spacer(Modifier.width(3.dp))
-        Text("$label: ", fontSize = 9.sp, color = color, fontWeight = FontWeight.Bold)
-        Text(value, fontSize = 9.sp, color = color, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(4.dp))
+        Text("$label: ", fontSize = 9.sp, lineHeight = 13.sp, color = color, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 9.sp, lineHeight = 13.sp, color = color, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1013,11 +1055,12 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
         elevationDp = 2
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, fontSize = 8.sp, color = color, fontWeight = FontWeight.Bold)
-            Text(CurrencyFormatter.formatAmount(amount), fontSize = 11.sp, color = color, fontWeight = FontWeight.Bold)
+            Text(label, fontSize = 8.sp, lineHeight = 11.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+            Spacer(Modifier.height(2.dp))
+            Text(CurrencyFormatter.formatAmount(amount), fontSize = 11.sp, lineHeight = 14.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -1042,7 +1085,7 @@ private fun LastPaymentCard(payment: Payment) {
     MarinaCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 12.dp),
         containerColor = Green50,
         borderColor = Green200,
         elevationDp = 4
@@ -1050,24 +1093,26 @@ private fun LastPaymentCard(payment: Payment) {
         // توجيه المالك 2026-12-16: النص والمبلغ على نفس المستوى،
         // والتاريخ تحت المبلغ مباشرة، بهوامش ارتفاع أقل.
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.Top
         ) {
             Text(
                 "آخر مبلغ مدفوع",
-                fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold,
+                fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
                 color = Grey700,
                 modifier = Modifier.weight(1f)
             )
+            Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     CurrencyFormatter.formatAmount(payment.amount),
-                    fontSize = 12.sp, lineHeight = 12.sp,
+                    fontSize = 12.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold, color = Green800
                 )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     dateText,
-                    fontSize = 9.sp, lineHeight = 9.sp,
+                    fontSize = 9.sp, lineHeight = 12.sp,
                     color = Grey600
                 )
             }
@@ -1102,10 +1147,10 @@ private fun NewPaymentTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Text("إضافة دفعة جديدة", fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(3.dp))
+        Text("إضافة دفعة جديدة", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
 
         // بطاقتا الطريقة (نقدي/تحويل فقط — Dart l.771-794).
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1113,13 +1158,13 @@ private fun NewPaymentTab(
             PayMethodCard(PayMethodUi.TRANSFER, Modifier.weight(1f)) { onPay(PayMethodUi.TRANSFER, null, null) }
         }
 
-        Spacer(Modifier.height(4.dp))
-        Text("دفعات سريعة", fontSize = 12.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(10.dp))
+        Text("دفعات سريعة", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
 
         // دفعات سريعة 25/50/75/100% من المتبقي (Dart l.796-846).
         val remaining = kotlin.math.round(summary.remainingAmount).toInt()
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QuickPaymentButton("25%", (remaining * 25 / 100.0).toInt(), Modifier.weight(1f)) {
                 onPay(PayMethodUi.CASH, (remaining * 25 / 100.0).toDouble(), null)
             }
@@ -1148,15 +1193,15 @@ private fun PayMethodCard(method: PayMethodUi, modifier: Modifier = Modifier, on
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(method.icon, null, tint = method.colorForTheme(), modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(4.dp))
+            Icon(method.icon, null, tint = method.colorForTheme(), modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 method.label,
-                fontWeight = FontWeight.Bold, color = method.colorForTheme(), fontSize = 11.sp,
+                fontWeight = FontWeight.Bold, color = method.colorForTheme(), fontSize = 11.sp, lineHeight = 15.sp,
                 textAlign = TextAlign.Center
             )
         }
@@ -1179,14 +1224,15 @@ private fun QuickPaymentButton(
             contentColor = Color.White,
             disabledContainerColor = AppColors.PrimaryActionColor.copy(alpha = 0.3f)
         ),
-        contentPadding = PaddingValues(vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
         shape = RoundedCornerShape(8.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 10.sp)
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
+            Spacer(Modifier.height(2.dp))
             Text(
                 CurrencyFormatter.formatAmount(amount.toDouble()),
-                fontSize = 9.sp,
+                fontSize = 9.sp, lineHeight = 12.sp,
                 maxLines = 1
             )
         }
@@ -1200,7 +1246,7 @@ private fun QuickPaymentButton(
 @Composable
 private fun ActionsTab(
     state: BookingPaymentUiState,
-    isAdmin: Boolean,
+    canDiscountPayments: Boolean,
     canVoidPayments: Boolean,
     onCheckout: () -> Unit,
     onEarlyCheckout: () -> Unit,
@@ -1220,7 +1266,7 @@ private fun ActionsTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         // شريط المتبقي / الدين (Dart l.106-152).
         if (hasRemainingBalance || hasUnsettledDebt) {
@@ -1232,7 +1278,7 @@ private fun ActionsTab(
                 elevationDp = 2
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -1241,26 +1287,26 @@ private fun ActionsTab(
                         tint = if (hasUnsettledDebt) Red700 else Orange700,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         if (hasUnsettledDebt) {
                             "دين سابق: ${CurrencyFormatter.formatAmount(summary.debtAmount)} • متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
                         } else {
                             "متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
                         },
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
                         color = if (hasUnsettledDebt) Red900 else AppColors.WarningColor
                     )
                 }
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasRemainingBalance) {
                     Button(
                         onClick = onCreateDebt,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.WarningActionColor, contentColor = Color.White),
-                        contentPadding = PaddingValues(vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Icon(Icons.Filled.AddCircle, null, modifier = Modifier.size(14.dp))
@@ -1268,12 +1314,12 @@ private fun ActionsTab(
                         Text("إنشاء دين", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                if (isAdmin) {
+                if (canDiscountPayments) {
                     Button(
                         onClick = onDiscount,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White),
-                        contentPadding = PaddingValues(vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Icon(Icons.Filled.Discount, null, modifier = Modifier.size(14.dp))
@@ -1285,7 +1331,7 @@ private fun ActionsTab(
                         onClick = onDiscount,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White),
-                        contentPadding = PaddingValues(vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Icon(Icons.Filled.Lock, null, modifier = Modifier.size(14.dp))
@@ -1294,7 +1340,7 @@ private fun ActionsTab(
                     }
                 }
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(8.dp))
         }
 
         // شبكة بطاقات الإجراءات 2×3 (Dart l.153-163 + actions_tab.dart).
@@ -1308,7 +1354,7 @@ private fun ActionsTab(
                 Icons.Filled.History, PurplePrimary, Modifier.weight(1f), onPaymentHistory
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionCard(
                 "تسجيل المغادرة",
@@ -1322,7 +1368,7 @@ private fun ActionsTab(
                 Icons.Filled.CurrencyExchange, Amber700, Modifier.weight(1f), onEarlyCheckout
             )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (canVoidPayments) {
                 ActionCard(
@@ -1336,13 +1382,13 @@ private fun ActionsTab(
             )
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(8.dp))
 
         // بطاقة معلومات الحجز (Dart l.166-199).
         MarinaCard(variant = MarinaCardVariant.Section, elevationDp = 4) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Text("معلومات الحجز", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(3.dp))
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text("معلومات الحجز", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
                 InfoRow("رقم الحجز", booking.localUuid.ifBlank { "${booking.id}" })
                 InfoRow("تاريخ الوصول", booking.checkinDate.split(" ").firstOrNull() ?: booking.checkinDate)
                 booking.checkoutDate?.let {
@@ -1374,7 +1420,7 @@ private fun ActionCard(
         onClick = onClick
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1384,14 +1430,14 @@ private fun ActionCard(
             ) {
                 Icon(icon, null, modifier = Modifier.size(16.dp), tint = color)
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                title, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color,
+                title, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = color,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(1.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
-                subtitle, fontSize = 8.sp, color = Grey600,
+                subtitle, fontSize = 8.sp, lineHeight = 12.sp, color = Grey600,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
@@ -1400,10 +1446,10 @@ private fun ActionCard(
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp)) {
-        Text(label, fontSize = 11.sp, lineHeight = 11.sp, color = Grey600)
-        Spacer(Modifier.width(8.dp))
-        Text(value, fontSize = 11.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(label, fontSize = 11.sp, lineHeight = 15.sp, color = Grey600)
+        Spacer(Modifier.width(12.dp))
+        Text(value, fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
     }
 }
 
@@ -1947,7 +1993,7 @@ private fun CancelTodayDialog(
 }
 
 // ---------------------------------------------------------------------------
-// حوار الخصم (المدير) — Dart `_showDiscountAmountDialog` (l.2521-2695)
+// حوار الخصم (صلاحية payments.discount أو المدير) — Dart `_showDiscountAmountDialog` (l.2521-2695)
 // ---------------------------------------------------------------------------
 
 @Composable

@@ -226,10 +226,11 @@ class PaymentsRepositoryImpl @Inject constructor(
     override suspend fun softDelete(id: Long, voidReason: String) {
         // Dart `paymentsRepo.delete(id, voidReason)` — لا حذف نهائياً:
         // «الحذف» هو إلغاء (void) يختم voidedBy/voidReason ويبقي الأثر
-        // قابلاً للتدقيق، ومقيّد بالدور (admin/manager/supervisor).
+        // قابلاً للتدقيق، وببوابة canVoidPayments (مفتاح payments.void
+        // الصريح أو الدور الإداري القديم أو المدير/all).
         val user = userSessionManager.currentUser.value
         if (user?.canVoidPayments != true) {
-            throw IllegalStateException("إلغاء الدفعات متاح للمدير والمشرف فقط")
+            throw IllegalStateException("ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام")
         }
         if (paymentsDao.getById(id) == null) return
         // void owns one transaction for the payment, audit row, cache rebuild,

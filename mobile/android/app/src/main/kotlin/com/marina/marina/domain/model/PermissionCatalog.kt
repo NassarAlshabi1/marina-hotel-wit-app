@@ -1,0 +1,168 @@
+package com.marina.marina.domain.model
+
+/**
+ * كتالوج الصلاحيات الموحّد — نظير `permission_catalog.dart`:
+ * 13 وحدة × 4 عمليات أساسية، ومفاتيح التخزين لم تتغير (`module` قديم
+ * يمنح الوحدة كلها، أو `module.action` دقيق) فالحسابات الحالية
+ * المتزامنة عبر `app_users.permissions` تبقى متوافقة بين Dart وKotlin.
+ *
+ * إضافة المالك (2026-12-16): عمليتان خاصتان حساسيتان للمدفوعات فقط —
+ * `payments.void` (إلغاء دفعة) و`payments.discount` (خصم) — بنفس صيغة
+ * `module.action` فلا ينكسر JSON المتزامن؛ عميل Dart القديم قد يتجاهل
+ * المفتاحين (أو يُسقطهما إن نقّى عند الحفظ) لكنه لا يتعطل بهما.
+ * قواعد منحهما الضمني موثقة في [AuthUser.canVoidPayments] و
+ * [AuthUser.canDiscountPayments]: لا يمنحهما مفتاح `payments` القديم
+ * ولا `payments.delete` ضمنياً — منح صريح أو مدير/`all` فقط (مع بقاء
+ * قيد الدور الإداري القديم لإلغاء الدفعة توافقاً).
+ */
+object PermissionCatalog {
+
+    data class Module(val key: String, val label: String)
+    data class Action(val key: String, val label: String, val shortLabel: String)
+
+    /** الترتيب منطقي لسير العمل اليومي كما في Dart (الإعدادات أخيراً — حساسة). */
+    val modules: List<Module> = listOf(
+        Module("dashboard", "لوحة التحكم"),
+        Module("rooms", "الغرف"),
+        Module("bookings", "الحجوزات"),
+        Module("payments", "المدفوعات"),
+        Module("debts", "الديون"),
+        Module("expenses", "المصروفات"),
+        Module("finance", "المالية"),
+        Module("reports", "التقارير"),
+        Module("inventory", "المخزون"),
+        Module("employees", "الموظفون"),
+        Module("notes", "الملاحظات"),
+        Module("information", "المعلومية"),
+        Module("settings", "الإعدادات")
+    )
+
+    val actions: List<Action> = listOf(
+        Action("view", "عرض", "ع"),
+        Action("create", "إضافة", "إ"),
+        Action("update", "تعديل", "ت"),
+        Action("delete", "حذف", "ح")
+    )
+
+    /** مفتاح إلغاء دفعة (void) — منح صريح فقط، انظر [AuthUser.canVoidPayments]. */
+    const val PAYMENTS_VOID = "payments.void"
+
+    /** مفتاح خصم مبلغ — منح صريح فقط، انظر [AuthUser.canDiscountPayments]. */
+    const val PAYMENTS_DISCOUNT = "payments.discount"
+
+    /**
+     * عمليات خاصة بوحدة بعينها فوق الأربع الأساسية — حساسة وتُمنح
+     * صراحةً برقائقها في المصفوفة، ولا تُورَث من مفتاح الوحدة القديم.
+     */
+    val specialActions: Map<String, List<Action>> = mapOf(
+        "payments" to listOf(
+            Action("void", "إلغاء دفعة", "ل"),
+            Action("discount", "خصم", "خ")
+        )
+    )
+
+    /** كل عمليات وحدة: الأساسية ثم الخاصة بها إن وجدت. */
+    fun actionsForModule(moduleKey: String): List<Action> =
+        actions + specialActions[moduleKey].orEmpty()
+
+    val moduleKeys: List<String> get() = modules.map { it.key }
+    val actionKeys: List<String> get() = actions.map { it.key }
+
+    fun keysForModule(moduleKey: String): List<String> =
+        actionsForModule(moduleKey).map { "$moduleKey.${it.key}" }
+
+    /** كل مفاتيح محرر الصلاحيات: مفاتيح الوحدات القديمة ثم الدقيقة لكل وحدة. */
+    val editorKeys: List<String>
+        get() = moduleKeys + modules.flatMap { keysForModule(it.key) }
+
+    fun moduleLabel(key: String): String =
+        modules.firstOrNull { it.key == key }?.label ?: key
+
+    fun actionLabel(key: String): String =
+        actions.firstOrNull { it.key == key }?.label
+            ?: specialActions.values.flatten().firstOrNull { it.key == key }?.label
+            ?: key
+
+    /** تسمية عربية لأي مفتاح: قديم (`payments`) أو دقيق (`payments.view`). */
+    fun labelFor(key: String): String {
+        val dot = key.indexOf('.')
+        if (dot < 0) return if (key == "all") "كل الصلاحيات" else moduleLabel(key)
+        val module = key.substring(0, dot)
+        val action = key.substring(dot + 1)
+        // العملية الخاصة تسميتها كاملة بذاتها («إلغاء دفعة» لا «إلغاء دفعة المدفوعات»).
+        specialActions[module]?.firstOrNull { it.key == action }?.let { return it.label }
+        return "${actionLabel(action)} ${moduleLabel(module)}"
+    }
+
+    /**
+     * ملخّص وحدة واحدة داخل مجموعة صلاحيات: «الكل» عند امتلاك مفتاح
+     * الوحدة القديم أو `all` أو كل عمليات الوحدة (الأساسية والخاصة)،
+     * وإلا أسماء العمليات المملوكة، وnull عند عدم امتلاك شيء منها.
+     * ملاحظة: «الكل» بمفتاح الوحدة القديم لا تعني منح العمليات الخاصة
+     * الحساسة (إلغاء دفعة/خصم) — تلك صريحة فقط؛ الملخّص يعكس مفتاح
+     * الوحدة كما في Dart.
+     */
+    fun moduleSummary(moduleKey: String, permissions: Set<String>): String? {
+        if (moduleKey in permissions || "all" in permissions) return "الكل"
+        val moduleActions = actionsForModule(moduleKey)
+        val owned = moduleActions.filter { "$moduleKey.${it.key}" in permissions }.map { it.label }
+        if (owned.isEmpty()) return null
+        if (owned.size == moduleActions.size) return "الكل"
+        return owned.joinToString("، ")
+    }
+
+    /** ملخّص كامل: سطر واحد لكل وحدة مملوكة (`الغرف: الكل`). */
+    fun summarize(permissions: Set<String>): List<String> =
+        modules.mapNotNull { module ->
+            moduleSummary(module.key, permissions)?.let { "${module.label}: $it" }
+        }
+
+    /** ملخّص بسطر واحد للبطاقات: «كل الصلاحيات» أو الوحدات المملوكة أو «بدون صلاحيات». */
+    fun summaryLine(permissions: Set<String>): String {
+        if ("all" in permissions) return "كل الصلاحيات"
+        val lines = summarize(permissions)
+        return if (lines.isEmpty()) "بدون صلاحيات" else lines.joinToString(" · ")
+    }
+
+    /**
+     * تنقية مجموعة صلاحيات قادمة من الواجهة/التخزين: مفاتيح معروفة فقط
+     * (وحدة، أو وحدة.عملية معروفة، أو `all`) بلا تكرار وبترتيب الكتالوج،
+     * فلا تتسلل مفاتيح غريبة إلى JSON المتزامن.
+     */
+    fun sanitize(permissions: Collection<String>): Set<String> {
+        val known = editorKeys.toSet()
+        val cleaned = permissions.map { it.trim() }.filter { it == "all" || it in known }.toSet()
+        val ordered = LinkedHashSet<String>()
+        if ("all" in cleaned) ordered.add("all")
+        editorKeys.forEach { if (it in cleaned) ordered.add(it) }
+        return ordered
+    }
+}
+
+/** أنواع مستخدمي التطبيق كما في Dart (`settings_users.dart` + `_typeLabel`). */
+object AppUserTypes {
+    const val ADMIN = "admin"
+    const val MANAGER = "manager"
+    const val SUPERVISOR = "supervisor"
+    const val ACCOUNTANT = "accountant"
+    const val EMPLOYEE = "employee"
+
+    /** أنواع حوار الإضافة في Dart (بلا admin — الترقية لمدير من حوار التعديل). */
+    val addable: List<String> = listOf(EMPLOYEE, SUPERVISOR, ACCOUNTANT, MANAGER)
+
+    /** أنواع حوار التعديل في Dart (admin = كل الصلاحيات أولاً). */
+    val editable: List<String> = listOf(ADMIN, MANAGER, SUPERVISOR, ACCOUNTANT, EMPLOYEE)
+
+    fun label(type: String): String = when (type.trim().lowercase()) {
+        ADMIN -> "مدير"
+        MANAGER -> "مدير فرعي"
+        SUPERVISOR -> "مشرف"
+        ACCOUNTANT -> "محاسب"
+        EMPLOYEE -> "موظف"
+        "" -> "مستخدم"
+        else -> type
+    }
+
+    fun normalize(type: String?): String =
+        type?.trim()?.lowercase()?.takeIf { it in editable } ?: EMPLOYEE
+}

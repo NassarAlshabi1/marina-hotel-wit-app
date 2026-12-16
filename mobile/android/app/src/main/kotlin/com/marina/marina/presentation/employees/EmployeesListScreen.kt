@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Employee
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.AppColors
@@ -30,6 +32,13 @@ fun EmployeesListScreen(
     viewModel: EmployeesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابات الموظفين: إضافة/تعديل (ومعه إنهاء/تنشيط)/حذف بصلاحيات
+    // employees.* — «سلفة / سحب» يبقى كما هو بانتظار قرار المالك أي
+    // مفتاح يحكمه (إنشاء سجل مالي أم تعديل).
+    val currentUser = rememberCurrentUser()
+    val canCreateEmployee = currentUser.can("employees", "create")
+    val canUpdateEmployee = currentUser.can("employees", "update")
+    val canDeleteEmployee = currentUser.can("employees", "delete")
     var showAddDialog by remember { mutableStateOf(false) }
     var editingEmployee by remember { mutableStateOf<Employee?>(null) }
     var withdrawingEmployee by remember { mutableStateOf<Employee?>(null) }
@@ -61,7 +70,7 @@ fun EmployeesListScreen(
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(
+                if (canCreateEmployee) FloatingActionButton(
                     onClick = { showAddDialog = true },
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
@@ -135,6 +144,8 @@ fun EmployeesListScreen(
                         items(state.filtered, key = { it.employee.id }) { item ->
                             EmployeeCard(
                                 item = item,
+                                canUpdate = canUpdateEmployee,
+                                canDelete = canDeleteEmployee,
                                 onEdit = { editingEmployee = item.employee },
                                 onWithdraw = { withdrawingEmployee = item.employee },
                                 onTerminate = { terminateEmployee = item.employee },
@@ -272,6 +283,8 @@ fun EmployeesListScreen(
 @Composable
 private fun EmployeeCard(
     item: EmployeeWithWithdrawals,
+    canUpdate: Boolean,
+    canDelete: Boolean,
     onEdit: () -> Unit,
     onWithdraw: () -> Unit,
     onTerminate: () -> Unit,
@@ -316,18 +329,22 @@ private fun EmployeeCard(
                 OutlinedButton(onClick = onWithdraw, modifier = Modifier.weight(1f)) {
                     Text("سلفة / سحب", fontSize = 12.sp)
                 }
-                TextButton(onClick = onEdit) { Text("تعديل", fontSize = 12.sp, color = AppColors.InfoColor) }
-                if (isActive) {
-                    TextButton(onClick = onTerminate) {
-                        Text("إنهاء", fontSize = 12.sp, color = AppColors.DangerColor)
-                    }
-                } else {
-                    TextButton(onClick = onReactivate) {
-                        Text("تنشيط", fontSize = 12.sp, color = AppColors.SuccessColor)
+                if (canUpdate) {
+                    TextButton(onClick = onEdit) { Text("تعديل", fontSize = 12.sp, color = AppColors.InfoColor) }
+                    if (isActive) {
+                        TextButton(onClick = onTerminate) {
+                            Text("إنهاء", fontSize = 12.sp, color = AppColors.DangerColor)
+                        }
+                    } else {
+                        TextButton(onClick = onReactivate) {
+                            Text("تنشيط", fontSize = 12.sp, color = AppColors.SuccessColor)
+                        }
                     }
                 }
-                TextButton(onClick = onDelete) {
-                    Text("حذف", fontSize = 12.sp, color = AppColors.DangerColor)
+                if (canDelete) {
+                    TextButton(onClick = onDelete) {
+                        Text("حذف", fontSize = 12.sp, color = AppColors.DangerColor)
+                    }
                 }
             }
         }

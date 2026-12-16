@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.ShiftNote
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -31,6 +33,12 @@ fun NotesScreen(
     viewModel: NotesViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // بوابات الملاحظات: إضافة/تعديل/حذف بصلاحيات notes.* (تعليم
+    // «مقروءة» يبقى متاحاً — إجراء تشغيلي لا تعديل محتوى).
+    val currentUser = rememberCurrentUser()
+    val canCreateNote = currentUser.can("notes", "create")
+    val canUpdateNote = currentUser.can("notes", "update")
+    val canDeleteNote = currentUser.can("notes", "delete")
     var showAddDialog by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<ShiftNote?>(null) }
     var deleteConfirmNote by remember { mutableStateOf<ShiftNote?>(null) }
@@ -59,7 +67,7 @@ fun NotesScreen(
                 )
             },
             floatingActionButton = {
-                FloatingActionButton(
+                if (canCreateNote) FloatingActionButton(
                     onClick = { showAddDialog = true },
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
@@ -113,6 +121,8 @@ fun NotesScreen(
                         items(state.filtered, key = { it.id }) { note ->
                             NoteCard(
                                 note = note,
+                                canUpdate = canUpdateNote,
+                                canDelete = canDeleteNote,
                                 onMarkRead = { viewModel.markRead(note) },
                                 onEdit = { editingNote = note },
                                 onDelete = { deleteConfirmNote = note }
@@ -162,6 +172,8 @@ private val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
 @Composable
 private fun NoteCard(
     note: ShiftNote,
+    canUpdate: Boolean,
+    canDelete: Boolean,
     onMarkRead: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
@@ -213,8 +225,12 @@ private fun NoteCard(
                     if (!note.isRead) {
                         TextButton(onClick = onMarkRead) { Text("تم القراءة", fontSize = 11.sp, color = AppColors.SuccessColor) }
                     }
-                    TextButton(onClick = onEdit) { Text("تعديل", fontSize = 11.sp, color = AppColors.InfoColor) }
-                    TextButton(onClick = onDelete) { Text("حذف", fontSize = 11.sp, color = AppColors.DangerColor) }
+                    if (canUpdate) {
+                        TextButton(onClick = onEdit) { Text("تعديل", fontSize = 11.sp, color = AppColors.InfoColor) }
+                    }
+                    if (canDelete) {
+                        TextButton(onClick = onDelete) { Text("حذف", fontSize = 11.sp, color = AppColors.DangerColor) }
+                    }
                 }
             }
         }

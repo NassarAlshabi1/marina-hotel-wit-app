@@ -61,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.components.MarinaCard
@@ -96,6 +98,8 @@ fun BookingsListScreen(
     viewModel: BookingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // بوابة إضافة حجز بصلاحية bookings.create (المدير/all دائماً).
+    val canCreateBooking = rememberCurrentUser().can("bookings", "create")
     val snackbarHostState = remember { SnackbarHostState() }
 
     // سناك-بار الرسائل — ألوان Dart: أحمر للخطأ، برتقالي داكن للتحذير.
@@ -135,14 +139,16 @@ fun BookingsListScreen(
                     MarinaToolbarActionButton(onClick = onOpenPayments) {
                         Icon(Icons.Filled.Payments, contentDescription = "إدارة المدفوعات")
                     }
-                    MarinaToolbarActionButton(onClick = onAddBooking) {
-                        Icon(Icons.Filled.Add, contentDescription = "حجز جديد")
+                    if (canCreateBooking) {
+                        MarinaToolbarActionButton(onClick = onAddBooking) {
+                            Icon(Icons.Filled.Add, contentDescription = "حجز جديد")
+                        }
                     }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            if (canCreateBooking) FloatingActionButton(
                 onClick = onAddBooking,
                 containerColor = AppColors.PrimaryActionColor,
                 contentColor = Color.White

@@ -72,4 +72,7 @@ sealed class Screen(val route: String) {
     object GuestDetailReport : Screen("guest_detail_report")
     object BookingsReminder : Screen("bookings_reminder")
     object CustomLists : Screen("custom_lists")
+
+    /** المستخدمون والصلاحيات — نظير settings_users.dart (للمدير فقط). */
+    object SettingsUsers : Screen("settings_users")
 }

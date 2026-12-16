@@ -1,8 +1,14 @@
 package com.marina.marina.navigation
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -46,10 +52,12 @@ import com.marina.marina.presentation.settings.CloudflareSyncSettingsScreen
 import com.marina.marina.presentation.settings.MaintenanceScreen
 import com.marina.marina.presentation.settings.SettingsCustomListsScreen
 import com.marina.marina.presentation.settings.SettingsScreen
+import com.marina.marina.presentation.settings.SettingsUsersScreen
 import com.marina.marina.presentation.settings.SyncHealthScreen
 import com.marina.marina.presentation.settings.SyncDiagnosticsScreen
 import com.marina.marina.presentation.settings.backup.LocalBackupScreen
 import com.marina.marina.presentation.settings.backup.ComprehensiveBackupScreen
+import com.marina.marina.ui.theme.AppColors
 
 /**
  * Registers a top-level destination wrapped in [AdminScaffold] so it gets
@@ -82,6 +90,43 @@ private fun NavGraphBuilder.adminScreen(
             }
         ) {
             content()
+        }
+    }
+}
+
+/**
+ * بوابة صلاحية على مستوى المسار: شاشة «غير متاح» بنص أبيض ناصع في
+ * الوضع الليلي ([AppColors.TextPrimary]) وزر رجوع — تُستخدم للإعدادات
+ * وعائلتها (صلاحية `settings`) ولأقسام المدير فقط القائمة.
+ */
+@Composable
+private fun PermissionDenied(message: String, onBack: () -> Unit) {
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text(message, color = AppColors.TextPrimary)
+        TextButton(onClick = onBack) {
+            Text("رجوع", color = AppColors.TextPrimary)
+        }
+    }
+}
+
+/**
+ * عائلة شاشات الإعدادات الفرعية (مزامنة/قوائم/تذكير/نسخ شامل): نفس
+ * بوابة `settings` فلا تُفتح بمسار مباشر ممن لا يملك دخول الإعدادات.
+ * الأقسام الأشد (المستخدمون/الصيانة/النسخ المحلي) تبقى للمدير فقط
+ * داخل شاشاتها/مساراتها كما كانت.
+ */
+@Composable
+private fun SettingsGatedScreen(
+    authViewModel: AuthViewModel,
+    navController: NavHostController,
+    content: @Composable () -> Unit
+) {
+    val authState by authViewModel.authState.collectAsState()
+    if (authState.currentUser?.canAccessModule("settings") == true) {
+        content()
+    } else {
+        PermissionDenied("الإعدادات غير متاحة لحسابك — راجع مدير النظام") {
+            navController.popBackStack()
         }
     }
 }
@@ -162,8 +207,10 @@ fun MarinaNavGraph(
                 type = NavType.LongType
             })
         ) { entry ->
-            // Dart actions_tab.dart l.179-239 — the admin-discount tool is
-            // gated by the REAL logged-in role (never hardcoded).
+            // بوابات المدفوعات من جلسة المستخدم الفعلية (لا قيم ثابتة):
+            // الخصم بمفتاح payments.discount أو المدير، الإلغاء بمفتاح
+            // payments.void أو الدور الإداري، والإضافة بـ payments.create.
+            // غياب الجلسة = إغلاق آمن (كان isAdmin يفترض true).
             val authState by authViewModel.authState.collectAsState()
             BookingPaymentScreen(
                 onBack = { navController.popBackStack() },
@@ -172,8 +219,10 @@ fun MarinaNavGraph(
                     navController.navigate(Screen.PaymentHistory.createRoute(bookingId))
                 },
                 onOpenDebts = { navController.navigate(Screen.Debts.route) },
-                isAdmin = authState.currentUser?.isAdmin ?: true,
-                canVoidPayments = authState.currentUser?.canVoidPayments ?: false
+                isAdmin = authState.currentUser?.isAdmin ?: false,
+                canVoidPayments = authState.currentUser?.canVoidPayments ?: false,
+                canDiscountPayments = authState.currentUser?.canDiscountPayments ?: false,
+                canCreatePayment = authState.currentUser?.canPerform("payments", "create") ?: false
             )
         }
 
@@ -206,10 +255,25 @@ fun MarinaNavGraph(
             NotesScreen()
         }
 
+        // الدخول إلى الإعدادات بصلاحية settings (أو المدير/all) —
+        // المدخل مخفي في الجانبية لغيرهم، وهذه بوابة المسار نفسه.
         adminScreen(navController, authViewModel, Screen.Settings.route) {
-            SettingsScreen(
-                onNavigate = { route -> navController.navigate(route) }
-            )
+            val authState by authViewModel.authState.collectAsState()
+            if (authState.currentUser?.canAccessModule("settings") == true) {
+                SettingsScreen(
+                    onNavigate = { route -> navController.navigate(route) }
+                )
+            } else {
+                PermissionDenied("الإعدادات غير متاحة لحسابك — راجع مدير النظام") {
+                    navController.popBackStack()
+                }
+            }
+        }
+
+        // المستخدمون والصلاحيات — الشاشة نفسها تفرض بوابة المدير فقط
+        // (بطاقة الحالي + «هذه الصفحة مخصصة للمسؤول فقط» لغير المدير).
+        adminScreen(navController, authViewModel, Screen.SettingsUsers.route) {
+            SettingsUsersScreen(onBack = { navController.popBackStack() })
         }
 
         adminScreen(navController, authViewModel, Screen.Maintenance.route) {
@@ -222,11 +286,8 @@ fun MarinaNavGraph(
                     onOpenBackup = { navController.navigate(Screen.LocalBackup.route) }
                 )
             } else {
-                androidx.compose.foundation.layout.Column {
-                    androidx.compose.material3.Text("قسم الصيانة متاح لمدير النظام فقط")
-                    androidx.compose.material3.TextButton(onClick = { navController.popBackStack() }) {
-                        androidx.compose.material3.Text("رجوع")
-                    }
+                PermissionDenied("قسم الصيانة متاح لمدير النظام فقط") {
+                    navController.popBackStack()
                 }
             }
         }
@@ -284,34 +345,42 @@ fun MarinaNavGraph(
         }
 
         composable(Screen.CloudflareLogin.route) {
-            CloudflareLoginScreen(
-                onBack = { navController.popBackStack() }
-            )
+            SettingsGatedScreen(authViewModel, navController) {
+                CloudflareLoginScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         // ✅ (2026-09-24) إعدادات المزامنة الموحدة — نظير UnifiedSyncSettingsScreen.
         composable(Screen.CloudflareSyncSettings.route) {
-            CloudflareSyncSettingsScreen(
-                onBack = { navController.popBackStack() },
-                onOpenCloudflareLogin = {
-                    navController.navigate(Screen.CloudflareLogin.route)
-                },
-                onOpenDiagnostics = {
-                    navController.navigate(Screen.SyncDiagnostics.route)
-                }
-            )
+            SettingsGatedScreen(authViewModel, navController) {
+                CloudflareSyncSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenCloudflareLogin = {
+                        navController.navigate(Screen.CloudflareLogin.route)
+                    },
+                    onOpenDiagnostics = {
+                        navController.navigate(Screen.SyncDiagnostics.route)
+                    }
+                )
+            }
         }
 
         composable(Screen.SyncHealth.route) {
-            SyncHealthScreen(
-                onBack = { navController.popBackStack() },
-                onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
-                onOpenSettings = { navController.navigate(Screen.CloudflareSyncSettings.route) }
-            )
+            SettingsGatedScreen(authViewModel, navController) {
+                SyncHealthScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
+                    onOpenSettings = { navController.navigate(Screen.CloudflareSyncSettings.route) }
+                )
+            }
         }
 
         composable(Screen.SyncDiagnostics.route) {
-            SyncDiagnosticsScreen(onBack = { navController.popBackStack() })
+            SettingsGatedScreen(authViewModel, navController) {
+                SyncDiagnosticsScreen(onBack = { navController.popBackStack() })
+            }
         }
 
         composable(
@@ -366,28 +435,31 @@ fun MarinaNavGraph(
             GuestDetailReportScreen(onBack = { navController.popBackStack() })
         }
         composable(Screen.BookingsReminder.route) {
-            BookingsReminderScreen(onBack = { navController.popBackStack() })
+            SettingsGatedScreen(authViewModel, navController) {
+                BookingsReminderScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.CustomLists.route) {
-            SettingsCustomListsScreen(
-                onBack = { navController.popBackStack() }
-            )
+            SettingsGatedScreen(authViewModel, navController) {
+                SettingsCustomListsScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
         composable(Screen.LocalBackup.route) {
             val authState by authViewModel.authState.collectAsState()
             if (authState.currentUser?.isAdmin == true) {
                 LocalBackupScreen(onBack = { navController.popBackStack() })
             } else {
-                androidx.compose.foundation.layout.Column {
-                    androidx.compose.material3.Text("النسخ الاحتياطي والاستعادة متاحان لمدير النظام فقط")
-                    androidx.compose.material3.TextButton(onClick = { navController.popBackStack() }) {
-                        androidx.compose.material3.Text("رجوع")
-                    }
+                PermissionDenied("النسخ الاحتياطي والاستعادة متاحان لمدير النظام فقط") {
+                    navController.popBackStack()
                 }
             }
         }
         composable(Screen.Backup.route) {
-            ComprehensiveBackupScreen(onBack = { navController.popBackStack() })
+            SettingsGatedScreen(authViewModel, navController) {
+                ComprehensiveBackupScreen(onBack = { navController.popBackStack() })
+            }
         }
     }
 }

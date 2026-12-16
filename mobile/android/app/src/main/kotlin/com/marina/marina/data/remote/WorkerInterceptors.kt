@@ -1,6 +1,6 @@
 package com.marina.marina.data.remote
 
-import com.marina.marina.data.auth.LocalAdminAuth
+import com.marina.marina.data.auth.LocalSessionToken
 import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.Request
@@ -47,7 +47,7 @@ class WorkerAuthInterceptor(
 
         val token = tokenProvider()
         // التوكن المحلي ليس JWT خادمياً — إرساله يفشل 401 حتماً.
-        if (token.isNullOrEmpty() || LocalAdminAuth.isLocalAdminToken(token)) {
+        if (token.isNullOrEmpty() || LocalSessionToken.isLocal(token)) {
             return chain.proceed(request)
         }
 
