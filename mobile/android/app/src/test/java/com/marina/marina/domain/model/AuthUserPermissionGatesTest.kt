@@ -60,9 +60,11 @@ class AuthUserPermissionGatesTest {
         val legacyModule = user("employee", "payments")
         assertFalse(legacyModule.canVoidPayments)
         assertFalse(legacyModule.canDiscountPayments)
-        // لكنه يبقى مانحاً لعمليات الوحدة الأساسية كاملة.
+        // لكنه يبقى مانحاً لدخول الوحدة والعرض والإضافة كـDart حرفياً؛
+        // التعديل/الحذف لغير الإداري يحتاجان المفتاح الدقيق صراحةً.
         assertTrue(legacyModule.canPerform("payments", "create"))
-        assertTrue(legacyModule.canPerform("payments", "delete"))
+        assertFalse(legacyModule.canPerform("payments", "update"))
+        assertFalse(legacyModule.canPerform("payments", "delete"))
 
         val deleter = user("employee", "payments.delete")
         assertFalse(deleter.canVoidPayments)
