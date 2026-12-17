@@ -112,7 +112,9 @@ import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -306,7 +308,10 @@ fun BookingPaymentScreen(
                 MarinaTopAppBar(
                     title = { Text("معالجة المدفوعات", style = AppTypography.titleLarge) },
                     navigationIcon = {
-                        MarinaBackButton(onClick = onBack)
+                        // زر الرجوع يمر بنفس حارس الحفظ كرجوع النظام.
+                        MarinaBackButton(onClick = {
+                            if (state.isSaving) showSavingBlock = true else onBack()
+                        })
                     },
                     // Dart actions: IconButton(Icons.history, tooltip: 'سجل المدفوعات').
                     actions = {
@@ -504,23 +509,17 @@ fun BookingPaymentScreen(
             onDismiss = { viewModel.consumeReceipt() },
             onPrint = {
                 viewModel.consumeReceipt()
-                try {
-                    PdfExporter.buildReport(
-                        context = context,
-                        reportTitle = "إيصال استلام",
-                        periodText = "REC${System.currentTimeMillis()}",
-                        infoRows = listOf(
-                            "المبلغ" to "${CurrencyFormatter.formatAmount(receipt.amount)} ريال",
-                            "طريقة الدفع" to receipt.methodLabel,
-                            "المتبقي" to CurrencyFormatter.formatAmount(receipt.remaining)
-                        ),
-                        stats = emptyList(),
-                        tables = emptyList(),
-                        fileName = PdfExporter.generateFileName("إيصال استلام")
-                    )
-                    // Dart `receipt.generatePDF()` يشارك الملف بعد التوليد.
-                    // buildReport يعيد الملف — مشاركته عبر sheet النظام.
-                } catch (_: Exception) {
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            buildReceiptFile(context, state, receipt)
+                        }
+                        PdfExporter.sharePdf(context, file, "إيصال استلام")
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(
+                            "خطأ في إنشاء الإيصال: ${e.message ?: "تعذر توليد PDF"}"
+                        )
+                    }
                 }
             }
         )
@@ -735,49 +734,20 @@ fun BookingPaymentScreen(
             },
             onSharePdf = {
                 val booking = state.booking ?: return@StatementDialog
-                val summary = state.summary ?: return@StatementDialog
-                try {
-                    val file = PdfExporter.buildReport(
-                        context = context,
-                        reportTitle = "كشف حساب",
-                        periodText = "الغرفة ${booking.roomNumber} • ${booking.guestName}",
-                        infoRows = listOf(
-                            "العميل" to booking.guestName,
-                            "الهاتف" to booking.guestPhone.ifBlank { "غير متوفر" },
-                            "الوصول" to booking.checkinDate.take(10),
-                            "المغادرة" to (booking.actualCheckout?.take(10)
-                                ?: booking.checkoutDate?.take(10) ?: "—"),
-                            "عدد الليالي" to "${summary.nightsCount}"
-                        ),
-                        stats = listOf(
-                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFFB46B00.toInt()),
-                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF00B34D.toInt()),
-                            Triple(
-                                "المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount),
-                                if (summary.remainingAmount > 0) 0xFFE63333.toInt() else 0xFF00B34D.toInt()
-                            )
-                        ),
-                        tables = listOf(
-                            PdfExporter.PdfTable(
-                                title = "سجل المدفوعات (${state.payments.size})",
-                                headers = listOf("التاريخ", "الطريقة", "المبلغ"),
-                                rows = state.payments.sortedBy { it.paymentDate }.map { p ->
-                                    listOf(
-                                        p.paymentDate.take(10),
-                                        p.paymentMethod,
-                                        CurrencyFormatter.formatAmount(p.amount)
-                                    )
-                                },
-                                totalRow = listOf("", "الإجمالي", CurrencyFormatter.formatAmount(summary.paidAmount))
-                            )
-                        ),
-                        fileName = PdfExporter.generateFileName("كشف_حساب_${booking.guestName}_${booking.roomNumber}")
-                    )
-                    PdfExporter.sharePdf(
-                        context, file,
-                        "كشف حساب - ${booking.guestName} - غرفة ${booking.roomNumber}"
-                    )
-                } catch (_: Exception) {
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            buildGuestStatementFile(context, state)
+                        }
+                        PdfExporter.sharePdf(
+                            context, file,
+                            "كشف حساب - ${booking.guestName} - غرفة ${booking.roomNumber}"
+                        )
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(
+                            "خطأ في إنشاء كشف الحساب: ${e.message ?: "تعذر توليد PDF"}"
+                        )
+                    }
                 }
             },
             onDismiss = { showStatement = false }
@@ -791,64 +761,17 @@ fun BookingPaymentScreen(
             LaunchedEffect(booking.id) {
                 showInvoice = false
                 try {
-                    val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
-                    val checkout = HotelTimeEngine.parseDate(booking.actualCheckout ?: booking.checkoutDate)
-                    val nightsCount = if (checkin != null) {
-                        HotelTimeEngine.nightsWithCutoff(checkin, checkout)
-                    } else summary.nightsCount
-                    val file = PdfExporter.buildReport(
-                        context = context,
-                        reportTitle = "الفاتورة الشاملة",
-                        periodText = "الغرفة: ${booking.roomNumber} • $nightsCount ليلة",
-                        infoRows = listOf(
-                            "النزيل" to booking.guestName,
-                            "الهاتف" to (booking.guestPhone.ifBlank { "غير متوفر" }),
-                            "الجنسية" to booking.guestNationality,
-                            "الوصول" to (checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"),
-                            "المغادرة" to (checkout?.let { HotelTimeEngine.formatDisplay(it) } ?: "—")
-                        ),
-                        stats = listOf(
-                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFFB46B00.toInt()),
-                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF00B34D.toInt()),
-                            Triple("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount), 0xFFE63333.toInt())
-                        ),
-                        tables = listOf(
-                            PdfExporter.PdfTable(
-                                title = "تفاصيل الفاتورة",
-                                headers = listOf("البيان", "الكمية", "السعر", "الإجمالي"),
-                                rows = listOf(
-                                    listOf(
-                                        "إقامة — غرفة ${booking.roomNumber}",
-                                        "$nightsCount ليلة",
-                                        "${CurrencyFormatter.formatAmount(state.roomPrice)} ريال",
-                                        "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
-                                    )
-                                ),
-                                totalRow = listOf(
-                                    "الإجمالي", "", "",
-                                    "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
-                                )
-                            ),
-                            PdfExporter.PdfTable(
-                                title = "سجل المدفوعات",
-                                headers = listOf("التاريخ", "طريقة الدفع", "المبلغ"),
-                                rows = state.payments.sortedBy { it.paymentDate }.map {
-                                    listOf(
-                                        it.paymentDate.take(16).replace("T", " "),
-                                        it.paymentMethod,
-                                        "${CurrencyFormatter.formatAmount(it.amount)} ريال"
-                                    )
-                                },
-                                totalRow = listOf(
-                                    "الإجمالي المدفوع", "",
-                                    "${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال"
-                                )
-                            )
-                        ),
-                        fileName = PdfExporter.generateFileName("فاتورة-${booking.guestName}-${booking.roomNumber}")
+                    val file = withContext(Dispatchers.IO) {
+                        buildInvoiceFile(context, state)
+                    }
+                    PdfExporter.sharePdf(
+                        context, file,
+                        "فاتورة - ${booking.guestName} - غرفة ${booking.roomNumber}"
                     )
-                    PdfExporter.sharePdf(context, file, "فاتورة - ${booking.guestName} - غرفة ${booking.roomNumber}")
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    snackbarHostState.showSnackbar(
+                        "خطأ في إنشاء الفاتورة: ${e.message ?: "تعذر توليد PDF"}"
+                    )
                 }
             }
         } else {
@@ -2396,3 +2319,232 @@ private fun StatementPreviewRow(label: String, value: String, valueColor: Color?
 }
 
 // مساعدات صغيرة
+
+// ---------------------------------------------------------------------------
+// توليد PDF الإيصال/الكشف/الفاتورة — بنى Dart، يعمل على IO عند المستدعي.
+// ---------------------------------------------------------------------------
+
+private fun pdfDateTimeText(raw: String): String =
+    raw.take(16).replace("T", " ").replace('-', '/')
+
+/** إيصال A5 نظير Receipt.generatePDF في Dart. */
+private fun buildReceiptFile(
+    context: android.content.Context,
+    state: BookingPaymentUiState,
+    receipt: PaymentReceiptUi
+): java.io.File {
+    val booking = state.booking
+    val lastPayment = state.summary?.lastPayment
+        ?: state.payments.maxByOrNull { it.paymentDate }
+    val now = java.util.Date()
+    val stampFmt = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US)
+    return PdfExporter.buildReceipt(
+        context = context,
+        data = PdfExporter.ReceiptData(
+            receiptNumber = "REC${System.currentTimeMillis()}",
+            guestName = booking?.guestName ?: "غير متوفر",
+            guestPhone = booking?.guestPhone?.ifBlank { "غير متوفر" } ?: "غير متوفر",
+            roomNumber = booking?.roomNumber ?: "-",
+            amount = receipt.amount,
+            amountText = "${CurrencyFormatter.formatAmount(receipt.amount)} ريال",
+            methodLabel = receipt.methodLabel,
+            purpose = lastPayment?.notes?.takeIf { it.isNotBlank() }
+                ?: booking?.let { "حجز رقم ${it.id}" } ?: "دفعة",
+            reference = lastPayment?.referenceNumber?.takeIf { it.isNotBlank() },
+            receivedBy = lastPayment?.receivedByName?.takeIf { it.isNotBlank() }
+                ?: "غير محدد",
+            generatedAtText = stampFmt.format(now),
+            paymentDateText = lastPayment?.paymentDate?.takeIf { it.isNotBlank() }
+                ?.let { pdfDateTimeText(it) } ?: stampFmt.format(now)
+        ),
+        fileName = PdfExporter.generateFileName("إيصال استلام")
+    )
+}
+
+/**
+ * كشف نزيل نظير GuestStatementPdf في Dart: بطاقة ملخص حساب ومدة،
+ * بطاقة مغادرة مخططة، جدول مدفوعات، وملاحظات/توقيع.
+ */
+private fun buildGuestStatementFile(
+    context: android.content.Context,
+    state: BookingPaymentUiState
+): java.io.File {
+    val booking = requireNotNull(state.booking)
+    val summary = requireNotNull(state.summary)
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    val spentDays = summary.actualNights
+    val remainingDays = (summary.expectedNights - spentDays).coerceAtLeast(0)
+    val remaining = summary.remainingAmount
+    val paidNights = if (summary.effectiveNightlyRate > 0) {
+        (summary.paidAmount / summary.effectiveNightlyRate).toInt()
+    } else 0
+    val plannedCheckout = booking.checkoutDate?.take(10)?.replace('-', '/')
+        ?: "غير محددة يدوياً"
+    val consumedCost = summary.nightTotal
+    val actualBalance = summary.paidAmount - consumedCost
+    val surplus = if (actualBalance > 0) actualBalance else 0.0
+    val extensionDays = (spentDays - summary.expectedNights).coerceAtLeast(0)
+    val extensionCost = extensionDays * summary.effectiveNightlyRate
+
+    val plannedRows = buildList {
+        add(PdfExporter.InfoRow.KeyValue("إجمالي المدفوع", fmt(summary.paidAmount)))
+        add(PdfExporter.InfoRow.KeyValue("سعر الليلة", fmt(summary.effectiveNightlyRate)))
+        add(PdfExporter.InfoRow.KeyValue("الليالي المدفوعة", "$paidNights"))
+        add(PdfExporter.InfoRow.KeyValue("المغادرة المخططة", plannedCheckout))
+        add(PdfExporter.InfoRow.KeyValue("تكلفة الإقامة المستهلكة", fmt(consumedCost)))
+        add(
+            PdfExporter.InfoRow.Amount(
+                "الرصيد الفعلي", fmt(actualBalance),
+                if (actualBalance >= 0) PdfExporter.SUCCESS else PdfExporter.DANGER
+            )
+        )
+        if (extensionDays > 0) {
+            add(PdfExporter.InfoRow.KeyValue("أيام التمديد التلقائي", "$extensionDays"))
+            add(PdfExporter.InfoRow.KeyValue("تكلفة التمديد", fmt(extensionCost)))
+            add(
+                PdfExporter.InfoRow.TextLine(
+                    "المغادرة يدوية فقط — التمديد تلقائي ما دام النزيل مقيماً"
+                )
+            )
+        }
+        if (surplus > 0) {
+            add(PdfExporter.InfoRow.Amount("الفائض", fmt(surplus), PdfExporter.INFO))
+        }
+    }
+
+    return PdfExporter.buildReport(
+        context = context,
+        reportTitle = "كشف حساب نزيل تفصيلي",
+        periodText = "الفترة من تاريخ غير محدد إلى تاريخ غير محدد",
+        compactHeader = true,
+        extraHeaderLine = "النزيل: ${booking.guestName} | غرفة: ${booking.roomNumber}",
+        blocks = listOf(
+            PdfExporter.PdfBlock.InfoCard(
+                title = "ملخص الحساب والمدة الزمانية",
+                rows = listOf(
+                    PdfExporter.InfoRow.KeyValue(
+                        "تاريخ الوصول", booking.checkinDate.take(10).replace('-', '/')
+                    ),
+                    PdfExporter.InfoRow.KeyValue("المغادرة المتوقعة يدوياً", plannedCheckout),
+                    PdfExporter.InfoRow.KeyValue("الأيام المقضية", "$spentDays يوم"),
+                    PdfExporter.InfoRow.KeyValue("الأيام المتبقية", "$remainingDays يوم"),
+                    PdfExporter.InfoRow.KeyValue(
+                        "سعر الليلة", fmt(summary.effectiveNightlyRate)
+                    ),
+                    PdfExporter.InfoRow.Divider(),
+                    PdfExporter.InfoRow.KeyValue(
+                        "إجمالي تكلفة الإقامة", fmt(summary.totalAmount)
+                    ),
+                    PdfExporter.InfoRow.Amount(
+                        if (remaining < 0) "المتبقي له" else "المتبقي عليه",
+                        fmt(kotlin.math.abs(remaining)),
+                        if (remaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
+                    ),
+                    PdfExporter.InfoRow.Divider(),
+                    PdfExporter.InfoRow.Amount(
+                        "إجمالي المدفوع", fmt(summary.paidAmount), PdfExporter.SUCCESS
+                    )
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(16f),
+            PdfExporter.PdfBlock.InfoCard(
+                title = "المغادرة المخططة والرصيد الفعلي",
+                rows = plannedRows
+            ),
+            PdfExporter.PdfBlock.Spacer(20f),
+            PdfExporter.PdfBlock.SectionTitle("سجل المدفوعات التفصيلي"),
+            PdfExporter.PdfBlock.Spacer(10f),
+            PdfExporter.PdfBlock.Table(
+                PdfExporter.PdfTable(
+                    headers = listOf(
+                        "التاريخ", "المبلغ", "طريقة الدفع", "رقم المرجع", "ملاحظات"
+                    ),
+                    rows = state.payments.sortedBy { it.paymentDate }.map { p ->
+                        listOf(
+                            pdfDateTimeText(p.paymentDate),
+                            fmt(p.amount),
+                            p.paymentMethod,
+                            p.referenceNumber?.takeIf { it.isNotBlank() } ?: "-",
+                            p.notes?.takeIf { it.isNotBlank() } ?: "-"
+                        )
+                    },
+                    columnWeights = listOf(80f, 80f, 70f, 70f, 120f)
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(30f),
+            PdfExporter.PdfBlock.SignatureNotes
+        ),
+        fileName = PdfExporter.generateFileName(
+            "كشف_حساب_${booking.guestName}_${booking.roomNumber}"
+        )
+    )
+}
+
+/** فاتورة A4 نظير Invoice.generatePDF في Dart. */
+private fun buildInvoiceFile(
+    context: android.content.Context,
+    state: BookingPaymentUiState
+): java.io.File {
+    val booking = requireNotNull(state.booking)
+    val summary = requireNotNull(state.summary)
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
+    val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
+    val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
+    val now = System.currentTimeMillis()
+    val checkout = when {
+        actualCheckout != null && actualCheckout <= now -> actualCheckout
+        booking.actualCheckout == null -> now
+        else -> plannedCheckout ?: checkin ?: now
+    }
+    val nights = if (checkin != null) {
+        HotelTimeEngine.nightsWithCutoff(checkin, checkout)
+    } else summary.nightsCount
+    val generated = java.util.Calendar.getInstance()
+    val generatedText = "${generated.get(java.util.Calendar.DAY_OF_MONTH)}/" +
+        "${generated.get(java.util.Calendar.MONTH) + 1}/" +
+        "${generated.get(java.util.Calendar.YEAR)}"
+    return PdfExporter.buildInvoice(
+        context = context,
+        data = PdfExporter.InvoiceData(
+            invoiceNumber = "INV${System.currentTimeMillis()}",
+            guestName = booking.guestName,
+            guestPhone = booking.guestPhone.ifBlank { "غير متوفر" },
+            roomNumber = booking.roomNumber,
+            checkinText = checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—",
+            checkoutText = HotelTimeEngine.formatDisplay(checkout),
+            nights = nights,
+            roomRateText = "${fmt(state.roomPrice)} ريال",
+            totalText = "${fmt(summary.totalAmount)} ريال",
+            paidText = "${fmt(summary.paidAmount)} ريال",
+            remainingAmount = summary.remainingAmount,
+            remainingText = "${fmt(kotlin.math.abs(summary.remainingAmount))} ريال",
+            payments = state.payments.sortedBy { it.paymentDate }.map { p ->
+                val reference = p.referenceNumber?.takeIf { it.isNotBlank() }
+                    ?: p.notes?.takeIf { it.isNotBlank() } ?: "—"
+                PdfExporter.InvoicePayment(
+                    dateText = pdfDateTimeText(p.paymentDate),
+                    method = p.paymentMethod,
+                    reference = if (reference.length > 22) {
+                        reference.take(21) + "…"
+                    } else reference,
+                    amountText = "${fmt(p.amount)} ريال",
+                    statusText = when {
+                        p.isVoided -> "ملغي"
+                        p.isPendingBalance -> "معلّق"
+                        else -> "مكتمل"
+                    },
+                    statusColor = when {
+                        p.isVoided -> PdfExporter.DANGER
+                        p.isPendingBalance -> PdfExporter.WARNING
+                        else -> PdfExporter.SUCCESS
+                    }
+                )
+            },
+            generatedDateText = generatedText
+        ),
+        fileName = PdfExporter.generateFileName(
+            "فاتورة-${booking.guestName}-${booking.roomNumber}"
+        )
+    )
+}

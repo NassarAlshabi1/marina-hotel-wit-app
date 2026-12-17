@@ -42,6 +42,12 @@ class CloudflareSyncService @Inject constructor(
 
         /** القيمة التي يفهمها الـ Worker (`=== '1'`) — نفس ما ترسله Dart. */
         const val FLAG_01 = "1"
+
+        /**
+         * سقف صفحات بحث صف التسوية في السحب المفتلر: 200×500=100 ألف
+         * صف — أضعاف حجم D1 الحالي، وحارس حلقة فقط لا حد عملي.
+         */
+        private const val MAX_RECORD_SEARCH_PAGES = 200
     }
 
     /**
@@ -251,43 +257,134 @@ class CloudflareSyncService @Inject constructor(
     }
 
     /**
-     * Fetch a single server record by entity and local_uuid for reconciliation.
-     * Uses the pull endpoint with entity filter and searches for the matching UUID.
-     * Returns null if not found (record may have been deleted on server).
+     * جلب صف خادمي واحد بالكيان وlocal_uuid للتسوية/اعتماد الفائز
+     * (مراجعة 2026-12-18 بند 9). كان يبحث في أقدم 100 صف عبر كل
+     * الجداول بلا فلتر فلا يجد الصف عملياً في ~13.8 ألف صف.
+     *
+     * الترتيب المتوافق مع تطور Worker:
+     *  1. نقطة `GET /api/sync/record?entity=&local_uuid=` إن وُجدت
+     *     (استجابة `{record:{…}}` أو الصف عارياً أو `{record:null}`
+     *     لغياب مؤكد).
+     *  2. سحب مفتلر `entity`+`local_uuid` مع تصفح بالمؤشر حتى نهاية
+     *     الصفحات — Worker أقدم يتجاهل الفلتر فيعيد صفحات عامة،
+     *     والتصفح يجد الصف أينما كان بدل أقدم 100 فقط. سقف صفحات
+     *     سخي يحمي من حلقة مؤشر لا يتقدم.
+     *
+     * @return نجاح بقيمة null = الصف غير موجود خادمياً تأكيداً
+     *   (حُذف فيزيائياً أو لم يصل أصلاً)؛ فشل = لم نعرف (شبكة/HTTP).
      */
-    suspend fun fetchServerRecord(entity: String, localUuid: String): Result<Map<String, Any>?> = withContext(Dispatchers.IO) {
-        if (!ensureLoggedIn()) {
-            return@withContext Result.failure(Exception("Not authenticated"))
-        }
-        try {
-            // Pull with entity filter, high limit to find the record
-            // We use cursor=0 to get latest records, but limit to a reasonable batch
-            val response = api.pull(
-                cursor = 0,
-                limit = 100,
-                excludeDevice = null,
-                includeRemaining = null,
-                normalizeTimestamps = null,
-                tombstonesOnly = null
-            ).execute()
-            val body = response.body()
-            if (response.isSuccessful && body != null) {
-                val changes = body.changes.orEmpty()
-                // Find the record matching entity and local_uuid
-                // Each change has _entity field indicating its type
-                val match = changes.find { change ->
-                    val changeEntity = change["_entity"] as? String
-                    val changeUuid = change["local_uuid"] as? String
-                    changeEntity == entity && changeUuid == localUuid
-                }
-                Result.success(match)
-            } else {
-                Result.failure(Exception("HTTP ${response.code()}"))
+    suspend fun fetchServerRecord(entity: String, localUuid: String): Result<Map<String, Any>?> =
+        withContext(Dispatchers.IO) {
+            if (!ensureLoggedIn()) {
+                return@withContext Result.failure(Exception("Not authenticated"))
             }
-        } catch (e: Exception) {
-            Result.failure(e)
+            try {
+                fetchRecordEndpoint(entity, localUuid)?.let { return@withContext it }
+                fetchRecordViaFilteredPull(entity, localUuid)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    /**
+     * محاولة نقطة record؛ null = النقطة غير موجودة عند هذا Worker
+     * (404/405/501 — أو صف غائب، والتمييز بينهما بسقوطنا للسحب
+     * المفتلر الذي يؤكد الغياب) فجرّب البديل. أي نتيجة أخرى نهائية.
+     */
+    private suspend fun fetchRecordEndpoint(
+        entity: String,
+        localUuid: String
+    ): Result<Map<String, Any>?>? {
+        var response = api.record(entity, localUuid).execute()
+        if (response.code() == 401) {
+            preferences.clearAuthToken()
+            if (!login(config.username, config.password).isSuccess) {
+                return Result.failure(Exception("HTTP 401: re-login failed"))
+            }
+            response = api.record(entity, localUuid).execute()
+        }
+        return when {
+            response.isSuccessful -> {
+                val body = response.body()
+                val recordElement = when {
+                    body?.isJsonObject == true && body.asJsonObject.has("record") ->
+                        body.asJsonObject.get("record")
+                    body?.isJsonObject == true && body.asJsonObject.has("data") ->
+                        body.asJsonObject.get("data")
+                    else -> body
+                }
+                // {record:null} غياب مؤكد من نقطة تعرف الصفوف.
+                if (recordElement == null || recordElement.isJsonNull) {
+                    Result.success(null)
+                } else {
+                    val row = recordElement.toWireRecordMap()
+                    if (row == null) {
+                        Result.failure(Exception("record endpoint returned a row without local_uuid"))
+                    } else {
+                        Result.success(row.withEntityTag(entity))
+                    }
+                }
+            }
+            response.code() in setOf(404, 405, 501) -> null
+            else -> Result.failure(Exception("HTTP ${response.code()}"))
         }
     }
+
+    /** سحب مفتلر بالكيان/UUID مع تصفح كامل بالمؤشر حتى العثور أو النهاية. */
+    private suspend fun fetchRecordViaFilteredPull(
+        entity: String,
+        localUuid: String
+    ): Result<Map<String, Any>?> {
+        val canonical = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        var cursor = 0L
+        var reloggedIn = false
+        repeat(MAX_RECORD_SEARCH_PAGES) {
+            var response = api.pull(
+                cursor = cursor,
+                limit = CloudflareConfig.FULL_PULL_BATCH_SIZE,
+                entity = entity,
+                localUuid = localUuid
+            ).execute()
+            if (response.code() == 401 && !reloggedIn) {
+                reloggedIn = true
+                preferences.clearAuthToken()
+                if (!login(config.username, config.password).isSuccess) {
+                    return Result.failure(Exception("HTTP 401: re-login failed"))
+                }
+                response = api.pull(
+                    cursor = cursor,
+                    limit = CloudflareConfig.FULL_PULL_BATCH_SIZE,
+                    entity = entity,
+                    localUuid = localUuid
+                ).execute()
+            }
+            val body = response.body()
+            if (!response.isSuccessful || body == null) {
+                return Result.failure(Exception("HTTP ${response.code()}"))
+            }
+            val match = body.changes.orEmpty().firstOrNull { change ->
+                val changeEntity = (change["_entity"] as? String)?.let {
+                    com.marina.marina.data.sync.SyncWireFields.canonicalEntity(it)
+                }
+                changeEntity == canonical && change["local_uuid"] == localUuid
+            }
+            if (match != null) return Result.success(match)
+            if (body.hasMore != true) return Result.success(null)
+            val nextCursor = body.cursor?.toLongOrNull() ?: return Result.success(null)
+            // مؤشر لا يتقدم = نهاية عملية؛ لا حلقة لا نهائية.
+            if (nextCursor <= cursor) return Result.success(null)
+            cursor = nextCursor
+        }
+        return Result.failure(
+            Exception("record search exceeded $MAX_RECORD_SEARCH_PAGES pages for $entity/$localUuid")
+        )
+    }
+
+    /** وسم `_entity` إن غاب عن صف نقطة record — المستوعب يوجّه به. */
+    private fun Map<String, Any>.withEntityTag(entity: String): Map<String, Any> =
+        if (this["_entity"] is String) this else this + ("_entity" to entity)
 
     /**
      * ✅ (فجوة #7) جلب التعارضات الخادمية المسجلة لعرضها في شاشة صحة
@@ -318,10 +415,19 @@ class CloudflareSyncService @Inject constructor(
      * دفع دفعة عمليات. الاستدعاء مسؤول عن احترام سقف 100 عملية/نداء.
      * عقد النتيجة: نجاح الاستدعاء ≠ نجاح كل عملية — يُقرأ results لكل
      * عملية على حدة (success/skipped/status).
+     *
+     * ✅ لا دفن شبكي (مراجعة 2026-12-18 بند 3): [onHttpResponse]
+     * يُستدعى مرة واحدة فقط حين يصل رد HTTP فعلي غير عابر (200 أو
+     * 4xx عدا 408/429) — وهو وحده ما يستهلك من سقف محاولات الصف.
+     * فشل الشبكة (لا رد أصلاً) و408/429/5xx أعطال عابرة: فشل
+     * [PushFailureException] بـ[PushFailureException.isTransient]
+     * دون عدّ محاولة، فلا تُدفن تعديلات جهازٍ شبكته تحجب Worker.
+     * فحوص ما قبل الإرسال (حجم الدفعة/قدرة expense_kind/إعادة
+     * الدخول بعد 401) لا تعدّ أيضاً.
      */
     suspend fun push(
         operations: List<WorkerPushOperation>,
-        beforePushRequest: suspend () -> Unit = {}
+        onHttpResponse: suspend () -> Unit = {}
     ): Result<WorkerPushResponse> =
         withContext(Dispatchers.IO) {
             if (operations.isEmpty()) {
@@ -331,7 +437,7 @@ class CloudflareSyncService @Inject constructor(
             }
             if (operations.size > CloudflareConfig.PUSH_BATCH_SIZE) {
                 return@withContext Result.failure(
-                    Exception("Max ${CloudflareConfig.PUSH_BATCH_SIZE} operations per batch")
+                    PushFailureException(null, "Max ${CloudflareConfig.PUSH_BATCH_SIZE} operations per batch")
                 )
             }
             try {
@@ -345,33 +451,39 @@ class CloudflareSyncService @Inject constructor(
                         "يلزم تحديث Worker وترحيل D1 رقم 0015 قبل رفع أنواع المصروفات؛ بقيت التغييرات محلياً"
                     }
                 }
-                // Do not charge a retry for local validation/auth/capability
-                // failures above; account only at the outbound push boundary.
-                beforePushRequest()
                 var response = api.push(WorkerPushRequest(operations)).execute()
-                var body = response.body()
-                
+
                 // ✅ P0-18: Handle 401 by clearing token and re-login, then retry once
                 if (response.code() == 401) {
-                    // Token expired or invalid - clear and re-login
                     preferences.clearAuthToken()
                     val loginResult = login(config.username, config.password)
                     if (loginResult.isSuccess) {
-                        // Retry the push with new token
-                        beforePushRequest()
                         response = api.push(WorkerPushRequest(operations)).execute()
-                        body = response.body()
                     } else {
-                        return@withContext Result.failure(Exception("HTTP 401: re-login failed after token expiry"))
+                        // إعادة الدخول فشلت (غالباً شبكة): عابر، لا عدّ.
+                        return@withContext Result.failure(
+                            PushFailureException(null, "HTTP 401: re-login failed after token expiry")
+                        )
                     }
                 }
-                
+
+                val body = response.body()
+                if (PushFailureException.isCountableHttpStatus(response.code())) {
+                    onHttpResponse()
+                }
                 when {
                     response.isSuccessful && body != null -> Result.success(body)
-                    else -> Result.failure(Exception("HTTP ${response.code()}"))
+                    else -> Result.failure(
+                        PushFailureException(response.code(), "HTTP ${response.code()}")
+                    )
                 }
-            } catch (e: Exception) {
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: PushFailureException) {
                 Result.failure(e)
+            } catch (e: Exception) {
+                // لا رد HTTP (DNS/socket/timeout/قدرة محلية): عابر دائماً.
+                Result.failure(PushFailureException(null, e.message ?: "network error", e))
             }
         }
 
@@ -421,6 +533,27 @@ class CloudflareSyncService @Inject constructor(
     }
 }
 
+/**
+ * فشل دفع مصنّف (بند 3): [httpStatus] null = لم يصل رد HTTP أصلاً
+ * (شبكة محجوبة/منقطعة أو فحص محلي قبل الإرسال). [isTransient]
+ * يقرر backoff وعدم الدفن: الشبكة و408/429/5xx عابرة لا تستهلك
+ * سقف محاولات الصف أبداً؛ الرد الفعلي غير العابر وحده يُحسب.
+ */
+class PushFailureException(
+    val httpStatus: Int?,
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause) {
+
+    val isTransient: Boolean get() = !isCountableHttpStatus(httpStatus)
+
+    companion object {
+        /** رد يستهلك محاولة: وصل فعلاً وليس عطلاً عابراً معروفاً. */
+        fun isCountableHttpStatus(status: Int?): Boolean =
+            status != null && status != 408 && status != 429 && status < 500
+    }
+}
+
 /** تفاصيل آمنة ومحدودة لخطأ مزامنة محفوظ محلياً لعرضه في شاشة التشخيص. */
 data class SyncErrorRecord(
     val id: String = "",
@@ -448,6 +581,9 @@ class SyncPreferences @Inject constructor(
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_FULL_SYNC_COMPLETE = "full_sync_complete"
         private const val KEY_CURRENT_USER = "current_user_json"
+
+        /** لحظة إصدار جلسة الدخول (ms) — انتهاء استعادة «تذكرني». */
+        private const val KEY_SESSION_ISSUED_AT = "session_issued_at_ms"
         private const val KEY_LAST_PULL_CURSOR = "last_pull_cursor"
         private const val KEY_FULL_REPLAY_PENDING = "cf_full_replay_pending"
         private const val KEY_SYNC_EPOCH = "cf_sync_epoch"
@@ -536,6 +672,18 @@ class SyncPreferences @Inject constructor(
 
     fun clearCurrentUser() {
         preferencesManager.saveString(KEY_CURRENT_USER, "")
+    }
+
+    /** ختم إصدار الجلسة عند كل دخول ناجح؛ الاستعادة تفرض انتهاءه. */
+    fun saveSessionIssuedAt(millis: Long) {
+        preferencesManager.saveLong(KEY_SESSION_ISSUED_AT, millis)
+    }
+
+    /** 0 = لا ختم (جلسة قبل هذا العقد) — الاستعادة ترفضها إغلاقاً آمناً. */
+    fun getSessionIssuedAt(): Long = preferencesManager.getLong(KEY_SESSION_ISSUED_AT, 0L)
+
+    fun clearSessionIssuedAt() {
+        preferencesManager.saveLong(KEY_SESSION_ISSUED_AT, 0L)
     }
 
     fun saveAuthToken(token: String) {

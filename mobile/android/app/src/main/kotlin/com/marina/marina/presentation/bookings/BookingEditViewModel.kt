@@ -9,11 +9,12 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.repository.BookingsRepository
-import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.Calendar
@@ -81,9 +82,9 @@ class BookingEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookingsRepository: BookingsRepository,
     private val roomsRepository: RoomsRepository,
-    private val paymentsRepository: PaymentsRepository,
     private val blacklistRepository: BlacklistRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val financeOperations: BookingFinanceOperations
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -98,6 +99,9 @@ class BookingEditViewModel @Inject constructor(
         )
     )
     val state: StateFlow<BookingEditUiState> = _state.asStateFlow()
+
+    /** حارس حفظ مزدوج ذري — isSaving وحده يُضبط داخل coroutine فيمر سباق. */
+    private val saveGuard = SingleFlightGuard()
 
     init {
         combine(bookingsRepository.getAll(), roomsRepository.getAll()) { bookings, rooms ->
@@ -144,7 +148,9 @@ class BookingEditViewModel @Inject constructor(
      */
     fun save(form: BookingEditForm) {
         if (_state.value.isSaving) return // Dart _isSaving double-tap guard.
+        if (!saveGuard.tryAcquire()) return
         viewModelScope.launch {
+          try {
             fun snack(text: String, kind: BookingEditSnackKind) {
                 _state.value = _state.value.copy(snackbar = BookingEditSnackbar(text, kind))
             }
@@ -210,9 +216,28 @@ class BookingEditViewModel @Inject constructor(
                     )
                 }
 
+                // الدفعة المقدمة تُبنى قبل الحفظ وتُكتب مع الحجز ذرياً:
+                // فشلها لا يترك حجزاً محفوظاً بلا دفعة تُضاعف عند الإعادة.
+                val advancePayment = if (form.hasAdvancePayment) {
+                    val advanceAmount = CurrencyFormatter.parseAmount(form.advanceAmount) ?: 0.0
+                    if (advanceAmount > 0) {
+                        Payment(
+                            bookingLocalId = existing?.id,
+                            roomNumber = roomNumber,
+                            amount = advanceAmount,
+                            paymentDate = HotelTimeEngine.formatIso(System.currentTimeMillis()),
+                            notes = form.advanceNotes.trim().ifEmpty { null },
+                            paymentMethod = form.advanceMethod,
+                            revenueType = "deposit"
+                        )
+                    } else null
+                } else null
+
                 val newBookingId: Long
                 if (existing == null) {
-                    newBookingId = bookingsRepository.insert(
+                    newBookingId = financeOperations.createBookingWithAdvance(
+                        advancePayment = advancePayment,
+                        booking =
                         Booking(
                             roomNumber = roomNumber,
                             guestName = name,
@@ -249,8 +274,9 @@ class BookingEditViewModel @Inject constructor(
                         )
                     }
 
-                    bookingsRepository.update(
-                        existing.copy(
+                    financeOperations.updateBookingWithAdvance(
+                        advancePayment = advancePayment,
+                        booking = existing.copy(
                             roomNumber = roomNumber,
                             guestName = name,
                             guestPhone = phone,
@@ -273,33 +299,6 @@ class BookingEditViewModel @Inject constructor(
 
                 // ✅ رفع فوري (push-only) — Dart l.799-807 pushLocalChanges.
                 launch { runCatching { syncRepository.pushOnly() } }
-
-                // ✅ حفظ الدفعة المقدمة — Dart l.804-840 (revenueType: deposit).
-                if (form.hasAdvancePayment) {
-                    val advanceAmount = CurrencyFormatter.parseAmount(form.advanceAmount) ?: 0.0
-                    if (advanceAmount > 0) {
-                        try {
-                            paymentsRepository.insert(
-                                Payment(
-                                    bookingLocalId = newBookingId,
-                                    roomNumber = roomNumber,
-                                    amount = advanceAmount,
-                                    paymentDate = HotelTimeEngine.formatIso(System.currentTimeMillis()),
-                                    notes = form.advanceNotes.trim().ifEmpty { null },
-                                    paymentMethod = form.advanceMethod,
-                                    revenueType = "deposit"
-                                )
-                            )
-                        } catch (e: Exception) {
-                            _state.value = _state.value.copy(
-                                snackbar = BookingEditSnackbar(
-                                    "تم حفظ الحجز لكن فشل حفظ الدفعة المقدمة: $e",
-                                    kind = BookingEditSnackKind.ORANGE
-                                )
-                            )
-                        }
-                    }
-                }
 
                 // ✅ تحديث إشغال الغرف بعد الحفظ — نظير Dart حرفياً
                 // (`booking_edit.dart` l.1131: `await roomsRepo.refreshAllRoomOccupancy()`).
@@ -329,6 +328,9 @@ class BookingEditViewModel @Inject constructor(
                     snackbar = BookingEditSnackbar("فشل حفظ الحجز: $e", kind = BookingEditSnackKind.RED_DARK)
                 )
             }
+          } finally {
+            saveGuard.release()
+          }
         }
     }
 

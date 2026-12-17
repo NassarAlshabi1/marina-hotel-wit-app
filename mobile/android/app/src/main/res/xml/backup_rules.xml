@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup (API <= 30): استبعاد ملفات التفضيلات الحاملة لأسرار
+  الجهاز (توكنات/جلسة/اعتمادات مزامنة/توكن D1/مفتاح Gemini واسم
+  مستخدم/نقطة Worker) من نسخة النظام — مراجعة 2026-12-18 أمن 5.
+  بقية بيانات التطبيق تبقى قابلة للنسخ كما كانت؛ هذا ليس تشفير
+  نسخ احتياطي ولا يمس نسخ التطبيق اليدوية.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
+    <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
+</full-backup-content>

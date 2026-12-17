@@ -215,6 +215,12 @@ export interface PushResultItem {
   dropped_fields?: string[];
   /** ✅ الدمج الثلاثي: حقول صدمت تغييراً خادمياً وبقيت قيمتها الخادمية. */
   merge_conflicts?: string[];
+  /** ✅ بند 2: الصف الفائز عند عدم تطبيق الوارد كما هو. */
+  record?: Record<string, unknown>;
+  server_record?: Record<string, unknown>;
+  superseded?: boolean;
+  /** نتيجة حذف صريحة. */
+  deleted?: boolean;
 }
 
 export interface PushResponseBody {

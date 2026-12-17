@@ -94,8 +94,11 @@ class CloudflareConfig @Inject constructor(
         context.getSharedPreferences("marina_cloudflare_prefs", Context.MODE_PRIVATE)
     }
 
+    // الأسرار عبر المدير المشفر Keystore (بند أمن 5) — قراءة الملف
+    // الصريح مباشرة كانت تتجاوز التشفير وتعيد النص المشفر كقيمة.
+    // المدير غلاف عديم حالة فوق السياق، فإنشاؤه هنا لا يكسر حقناً.
     private val securePrefs by lazy {
-        context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
+        com.marina.marina.di.EncryptedSharedPreferencesManager(context)
     }
 
     /** اسم المستخدم الفعّال: override إن وُضع، وإلا الافتراضي المدمج. */
@@ -105,7 +108,7 @@ class CloudflareConfig @Inject constructor(
 
     /** كلمة المرور الفعّالة: override (مشفّر) إن وُضعت، وإلا المدمجة. */
     val password: String
-        get() = securePrefs.getString(PASSWORD_OVERRIDE_SECURE_KEY, null)?.takeIf { it.isNotEmpty() }
+        get() = securePrefs.getString(PASSWORD_OVERRIDE_SECURE_KEY)?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_PASSWORD
 
     /** هل وُضعت اعتمادات مخصّصة من التطبيق (بدل المدمجة)؟ */
@@ -122,28 +125,28 @@ class CloudflareConfig @Inject constructor(
             plainPrefs.edit().putString(USERNAME_OVERRIDE_KEY, trimmedUser).apply()
         }
         if (!password.isNullOrEmpty()) {
-            securePrefs.edit().putString(PASSWORD_OVERRIDE_SECURE_KEY, password).apply()
+            securePrefs.saveString(PASSWORD_OVERRIDE_SECURE_KEY, password)
         }
     }
 
     /** مسح الاعتمادات المخصّصة والرجوع للمدمجة (admin/admin). */
     fun clearCredentialOverrides() {
         plainPrefs.edit().remove(USERNAME_OVERRIDE_KEY).apply()
-        securePrefs.edit().remove(PASSWORD_OVERRIDE_SECURE_KEY).apply()
+        securePrefs.removeString(PASSWORD_OVERRIDE_SECURE_KEY)
     }
 
     // ─── D1 direct API token ────────────────────────────────────
 
     /** توكن D1 REST المباشر (cfut_…) أو null — محفوظ في prefs المشفّرة. */
     val d1ApiToken: String?
-        get() = securePrefs.getString(D1_TOKEN_SECURE_KEY, null)?.takeIf { it.isNotBlank() }
+        get() = securePrefs.getString(D1_TOKEN_SECURE_KEY)?.takeIf { it.isNotBlank() }
 
     /** حفظ توكن D1 المباشر — يُستخدم من شاشة الإعدادات/الدخول. */
     fun setD1ApiToken(token: String?) {
         if (token.isNullOrBlank()) {
-            securePrefs.edit().remove(D1_TOKEN_SECURE_KEY).apply()
+            securePrefs.removeString(D1_TOKEN_SECURE_KEY)
         } else {
-            securePrefs.edit().putString(D1_TOKEN_SECURE_KEY, token.trim()).apply()
+            securePrefs.saveString(D1_TOKEN_SECURE_KEY, token.trim())
         }
     }
 }

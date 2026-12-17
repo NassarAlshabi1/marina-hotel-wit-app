@@ -3,6 +3,7 @@ package com.marina.marina.presentation.bookings
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -227,6 +228,48 @@ fun BookingEditScreen(
         advanceMethod = advanceMethod, advanceNotes = advanceNotes
     )
 
+    // حارس الرجوع: لقطة النموذج عند التحميل، فأي تعديل غير محفوظ
+    // يطلب تأكيد التجاهل، وأثناء الحفظ يُمنع الرجوع. اختيار الغرفة
+    // الشاغرة تلقائياً للحجز الجديد لا يُعد تعديلاً من المستخدم.
+    val initialForm = remember(formKey) { currentForm() }
+    val isDirty = remember(currentForm(), initialForm, booking) {
+        val current = currentForm()
+        if (booking == null) {
+            current.copy(roomNumber = "") != initialForm.copy(roomNumber = "")
+        } else {
+            current != initialForm
+        }
+    }
+    var showDiscardDialog by remember { mutableStateOf(false) }
+    fun requestBack() {
+        when {
+            state.isSaving -> scope.launch {
+                snackbarHostState.showSnackbar("جارٍ الحفظ — انتظر اكتماله قبل المغادرة")
+            }
+            isDirty && !state.saved -> showDiscardDialog = true
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = state.isSaving || (isDirty && !state.saved)) {
+        requestBack()
+    }
+    if (showDiscardDialog) {
+        AlertDialog(
+            onDismissRequest = { showDiscardDialog = false },
+            title = { Text("تجاهل التغييرات؟") },
+            text = { Text("لديك تغييرات غير محفوظة في هذا الحجز. المغادرة ستفقدها.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDiscardDialog = false
+                    onBack()
+                }) { Text("تجاهل والمغادرة") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiscardDialog = false }) { Text("البقاء") }
+            }
+        )
+    }
+
     // ─── منتقي جهات الاتصال (Dart _pickContact l.157-196) ───────────────
     var pendingContactPick by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -367,7 +410,7 @@ fun BookingEditScreen(
                     )
                 },
                 navigationIcon = {
-                    MarinaBackButton(onClick = onBack)
+                    MarinaBackButton(onClick = { requestBack() })
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = AppColors.SurfaceColor,

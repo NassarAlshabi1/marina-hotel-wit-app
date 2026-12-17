@@ -33,7 +33,7 @@ interface OutboxDao {
      * [OutboxRepository.MAX_ATTEMPTS_BEFORE_BACKOFF] (=5) في دورة واحدة فقط.
      * ثلاث دورات انقطاع شبكة متفرقة كانت تكفي لدفن الدفعة في الدورة الرابعة
      * (٦ محاولات محسوبة لـ٣ محاولات إرسال فعلية فقط). الآن لا تزيد استعلامات
-     * تغيير الحالة العدّاد؛ مسار الإرسال يسجل الزيادة عبر [recordPushAttempt]
+     * تغيير الحالة العدّاد؛ مسار الإرسال يسجل الزيادة عبر [recordHttpAttempt]
      * عند حد طلب HTTP، ولا يستهلكها فشل تسجيل الدخول أو فحوص ما قبل الإرسال.
      */
     @Query("UPDATE outbox SET processing_status = :status, processing_started_at = :startedAt, processing_worker = :worker WHERE id = :id")
@@ -41,16 +41,28 @@ interface OutboxDao {
 
     /**
      * يحجز الصف لمحاولة إرسال فعلية واحدة: يحوّله إلى processing ويزيد
-     * attempts بمقدار واحد بالضبط. استدعِها مرة واحدة فقط لكل محاولة دفع
-     * حقيقية — الإنهاء (نجاح/فشل/إرجاع pending) يمر عبر [markProcessing] أعلاه
-     * الذي لا يزيد العدّاد.
+     * `primary_attempts` (عدّاد الإرسال/الانطلاق) بمقدار واحد بالضبط.
+     *
+     * ✅ فصل العدّادين (مراجعة 2026-12-18 بند 3): `primary_attempts`
+     * يعني «أُطلق طلب HTTP بهذا المفتاح» — يحرس التجميع وحده (حمولة
+     * أُطلقت لا تُدمج تحت مفتاحها ولو لم يصل رد، فقد يكون وصل
+     * الخادم وضاع الرد). `attempts` يعني «وصل رد HTTP فعلي غير
+     * عابر» — وحده يستهلك سقف الدفن، ففشل الشبكة لا يدفن أبداً.
      */
-    @Query("UPDATE outbox SET processing_status = 'processing', processing_started_at = :startedAt, processing_worker = :worker, attempts = attempts + 1 WHERE id = :id")
+    @Query("UPDATE outbox SET processing_status = 'processing', processing_started_at = :startedAt, processing_worker = :worker, primary_attempts = primary_attempts + 1 WHERE id = :id")
     suspend fun reserveForProcessing(id: Long, startedAt: Long, worker: String): Int
 
-    /** Count only when CloudflareSyncService is about to issue an HTTP push request. */
+    /** عدّاد انطلاق فقط: طلب HTTP على وشك الإصدار بهذا المفتاح. */
+    @Query("UPDATE outbox SET primary_attempts = primary_attempts + 1 WHERE id = :id")
+    suspend fun recordPushDispatch(id: Long): Int
+
+    /**
+     * عدّاد سقف الدفن: يُستدعى فقط عند وصول رد HTTP فعلي غير عابر
+     * (انظر PushFailureException.isCountableHttpStatus) — لا عند
+     * الإطلاق، فالشبكة المحجوبة لا تستهلك محاولات.
+     */
     @Query("UPDATE outbox SET attempts = attempts + 1 WHERE id = :id")
-    suspend fun recordPushAttempt(id: Long): Int
+    suspend fun recordHttpAttempt(id: Long): Int
 
     @Query("UPDATE outbox SET delivered_to_primary = 1, primary_processing_status = 'completed' WHERE id = :id")
     suspend fun markDeliveredPrimary(id: Long): Int
@@ -69,8 +81,10 @@ interface OutboxDao {
      * حتى يظهر في getDeadLetterPrimary للمراجعة/إعادة المحاولة اليدوية.
      * لا تستخدمها للفشل المؤقت (شبكة/خطأ داخلي) — فقط للدفن النهائي.
      */
+    // primary_attempts لا يُزاد هنا: عدّاد انطلاق سُجّل عند الإرسال
+    // فعلاً، والدفن ليس إطلاقاً جديداً (بند 3).
     @Query(
-        "UPDATE outbox SET primary_processing_status = 'failed', primary_attempts = primary_attempts + 1, " +
+        "UPDATE outbox SET primary_processing_status = 'failed', " +
             "primary_last_error = :error, delivered_to_primary = 1 WHERE id = :id"
     )
     suspend fun markDeadLetterPrimary(id: Long, error: String): Int
@@ -89,7 +103,7 @@ interface OutboxDao {
 
     /**
      * خطأ محاولة مؤقت (شبكة/نتيجة مفقودة): يُسجَّل الخطأ فقط — لا
-     * attempts (حُسبت عند حد طلب HTTP عبر [recordPushAttempt]) ولا
+     * attempts (حُسبت عند حد طلب HTTP عبر [recordHttpAttempt]) ولا
      * primary_processing_status='failed' (ذلك وسم الدفن فقط، وإلا ظهر
      * الصف المعلّق «فاشلاً» وهو ما زال يُعاد تلقائياً).
      */
@@ -165,9 +179,12 @@ interface OutboxDao {
      * الصف إلى pending لحظياً فإنه يُدفن فوراً في أول دورة قادمة بلا أي
      * محاولة إرسال فعلية. يضبط الآن كل الأعمدة الثلاثة معاً.
      */
+    // attempts يُصفَّر (سقف دفن جديد بقرار المستخدم) لكن
+    // primary_attempts يبقى: المفتاح أُطلق خادمياً من قبل فلا يجوز
+    // تجميع حمولة جديدة تحته بعد الإعادة (بند 3).
     @Query(
         "UPDATE outbox SET processing_status = 'pending', processing_started_at = NULL, processing_worker = NULL, delivered_to_primary = 0, " +
-            "primary_processing_status = 'pending', primary_attempts = 0, attempts = 0, " +
+            "primary_processing_status = 'pending', attempts = 0, " +
             "primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'"
     )
     suspend fun retryDeadLetter(id: Long): Int
@@ -193,6 +210,18 @@ interface OutboxDao {
     suspend fun hasPendingLocalEdit(entity: String, localUuid: String): Boolean
 
     /**
+     * تعديل محلي آخر غير مسلّم لنفس الصف عدا صف outbox الحالي —
+     * حارس اعتماد نسخة الخادم الفائزة (بند 2): اعتمادها فوق تعديل
+     * أحدث لم يُرفع بعد يخفيه من الواجهة حتى يُرفع ويُحسم بدوره،
+     * فيُؤجَّل الاعتماد لحسم ذلك التعديل نفسه.
+     */
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND id != :excludeId AND delivered_to_primary = 0)"
+    )
+    suspend fun hasOtherPendingLocalEdit(entity: String, localUuid: String, excludeId: Long): Boolean
+
+    /**
      * ✅ (فجوة #17) مطالبة ذرّية بالصف قبل الإرسال: لا تنجح إلا إن كان
      * ما يزال pending غير مسلّم — مع إعادة قراءة الصف بعد المطالبة في
      * المستودع يغلق سباق التجميع: الحمولة المرسلة هي الأحدث حتماً،
@@ -206,8 +235,9 @@ interface OutboxDao {
     suspend fun claimProcessing(id: Long, startedAt: Long, worker: String): Int
 
     /**
-     * ✅ (فجوة #17) تجميع ذرّي: أحدث صف معلّق لم يُرسل قط (attempts=0 —
-     * الزيادة عند حد طلب HTTP فقط، والنجاح يسلّم ويُنظَّف) لنفس
+     * ✅ (فجوة #17) تجميع ذرّي: أحدث صف معلّق لم يُطلق قط
+     * (attempts=0 وprimary_attempts=0 — الثاني عدّاد الانطلاق، فصف
+     * أُطلق وضاع رده لا يُجمَّع تحت مفتاحه، بند 3) لنفس
      * (entity, local_uuid) يستوعب الحمولة الأحدث بدل توليد صف جديد،
      * وتُحذف الصفوف المعلّقة الأقدم لنفس الكيان في المعاملة نفسها.
      * مفتاح idempotency يبقى كما هو لأنه لم يُستعمل خادمياً بعد.
@@ -237,7 +267,7 @@ interface OutboxDao {
             "ELSE :op END, payload = :payload, client_ts = :clientTs " +
             "WHERE id = (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
             "AND local_uuid = :localUuid AND processing_status = 'pending' " +
-            "AND delivered_to_primary = 0 AND attempts = 0)"
+            "AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0)"
     )
     suspend fun coalescePendingRow(
         entity: String,
@@ -250,23 +280,23 @@ interface OutboxDao {
     /** حذف صفوف معلّقة أقدم لنفس الكيان بعد تجميعها في الأحدث (#17). */
     @Query(
         "DELETE FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
-            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0 " +
             "AND id != (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
             "AND local_uuid = :localUuid AND processing_status = 'pending' " +
-            "AND delivered_to_primary = 0 AND attempts = 0)"
+            "AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0)"
     )
     suspend fun deleteCoalescedOlder(entity: String, localUuid: String): Int
 
     @Query(
         "SELECT MAX(id) FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
-            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0"
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0"
     )
     suspend fun newestPendingId(entity: String, localUuid: String): Long?
 
     /** أحدث صف قابل للتجميع — لدمج الحمولات الجزئية قبل الاستبدال (#17). */
     @Query(
         "SELECT * FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
-            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0 " +
             "ORDER BY id DESC LIMIT 1"
     )
     suspend fun newestPending(entity: String, localUuid: String): OutboxEntity?

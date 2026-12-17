@@ -354,10 +354,18 @@ class SyncIngestorRegistry @Inject constructor(
      * استيعاب صفحة كاملة داخل معاملة Room واحدة (ذريّة الأداء — ليس
      * ذريّة الدلالة: فشل SQL لسجل يُحصى ولا يُجهض الصفحة، عقد Dart).
      *
+     * @param forceAdopt اعتماد قسري لصف فائز خادمياً (بند 2): تجاوز
+     *   حسم LWW/قِدم tombstone لهذه الصفوف وحدها — الخادم حسم
+     *   التعارض أصلاً وبقيت نسخته، والسحب التالي لن يجلبها (استبعاد
+     *   الجهاز + مؤشر متجاوز). ترجمة FK والحجر والتأجيل كما هي،
+     *   وتسجيل التعارض مسؤولية المستدعي (لا تكرار هنا).
      * @return تقرير [PullApplyReport] — المؤجّلون يُعادون من المستدعي
      *   بعد اكتمال كل الصفحات (الآباء المتأخرون).
      */
-    suspend fun ingestPage(records: List<Map<String, Any>>): PullApplyReport {
+    suspend fun ingestPage(
+        records: List<Map<String, Any>>,
+        forceAdopt: Boolean = false
+    ): PullApplyReport {
         var applied = 0
         var skipped = 0
         var failed = 0
@@ -372,7 +380,7 @@ class SyncIngestorRegistry @Inject constructor(
                 val entity = resolveEntity(record) ?: "unknown"
                 val uuid = record["local_uuid"] as? String ?: ""
                 val outcome = try {
-                    applyRecord(record).also { result ->
+                    applyRecord(record, forceAdopt).also { result ->
                         if (result is ApplyOutcome.Deferred) {
                             require(uuid.isNotBlank()) { "Deferred row has no local_uuid" }
                             db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, Gson().toJson(record)))
@@ -554,6 +562,14 @@ class SyncIngestorRegistry @Inject constructor(
     /** سجل استيعاب واحد (توافق الاستدعاءات القديمة) — بلا معاملة صفحة. */
     suspend fun ingest(record: Map<String, Any>): Boolean =
         ingestPage(listOf(record)).applied == 1
+
+    /**
+     * اعتماد صف فائز خادمياً بعد merged/lost_race/duplicate/
+     * superseded (بند 2) — تجاوز LWW لهذا الصف وحده مع بقاء ترجمة
+     * الروابط بالـUUID والحجر عند فشل التطبيق.
+     */
+    suspend fun ingestServerWinner(record: Map<String, Any>): PullApplyReport =
+        ingestPage(listOf(record), forceAdopt = true)
 
     /**
      * UUIDs الحجوزات المتأثرة اشتقاقياً بصفٍّ واحد طُبّق فعلاً (بند 9) —
@@ -781,7 +797,10 @@ class SyncIngestorRegistry @Inject constructor(
 
     // ─── تطبيق سجل واحد ─────────────────────────────────────────
 
-    private suspend fun applyRecord(record: Map<String, Any>): ApplyOutcome {
+    private suspend fun applyRecord(
+        record: Map<String, Any>,
+        forceAdopt: Boolean = false
+    ): ApplyOutcome {
         // وسم `_entity` من الخادم، وإن غاب فبصمة الأعمدة (نظير
         // `record['_entity'] ?? _detectEntity(record)` في Dart) — قديم
         // الـWorker لا يوسم السجلات، وكان غياب الوسم هنا يُعزل صفاً سليماً.
@@ -841,7 +860,7 @@ class SyncIngestorRegistry @Inject constructor(
                     existing.vectorClock,
                     asString(mapped["vector_clock"])
                 )
-                if (!zeroedLocalClock &&
+                if (!forceAdopt && !zeroedLocalClock &&
                     isStaleRemoteTombstone(existing, deletionStamp, asLong(mapped["version"]))
                 ) {
                     return ApplyOutcome.Skipped
@@ -849,7 +868,8 @@ class SyncIngestorRegistry @Inject constructor(
                 // ✅ (فجوة #7) تعديل محلي حيّ يخسر أمام tombstone وارد:
                 // يُسجَّل تعارضاً مرئياً قبل التطبيق بدل اختفائه صامتاً
                 // من شاشة صاحبه (تزامن ساعتين أو تعديل غير مسلّم).
-                recordEditVsTombstoneConflict(entity, existing, record)
+                // الاعتماد القسري سجّل مستدعيه التعارض أصلاً.
+                if (!forceAdopt) recordEditVsTombstoneConflict(entity, existing, record)
                 val affected = affectedBookingUuids(entity, existing, null)
                 applyRemoteTombstone(entity, existing.id, deletionStamp,
                     asLong(mapped["updated_at"]) ?: deletionStamp)
@@ -1267,7 +1287,7 @@ class SyncIngestorRegistry @Inject constructor(
             // بوابة المحتوى: تزامن الساعتين وحده لا يُسجَّل — فرق مشتق/وصفي
             // فقط (حقول محسوبة/طوابع/نسخة) لا عمل مستخدم فيه يُفقد، فيُحسم
             // صامتاً بـLWW ودمج الساعتين دون إغراق شاشة التشخيص وعدّادها.
-            if (concurrentLocal != null &&
+            if (!forceAdopt && concurrentLocal != null &&
                 SyncConflictGate.hasSubstantiveDifference(
                     entityPayloadMap(concurrentLocal),
                     entityPayloadMap(remote)
@@ -1310,13 +1330,14 @@ class SyncIngestorRegistry @Inject constructor(
                     // the local row. Pull pages can be replayed or arrive out
                     // of order; applying an old tombstone unconditionally
                     // would delete a newer edit with the same local_uuid.
-                    if (!zeroedLocalClock &&
+                    if (!forceAdopt && !zeroedLocalClock &&
                         isStaleRemoteTombstone(existing, remote.deletedAt, remote.version.toLong())
                     ) {
                         ApplyOutcome.Skipped
                     } else {
-                        // ✅ (فجوة #7) تعديل-ضد-tombstone يُسجَّل مرئياً.
-                        recordEditVsTombstoneConflict(entity, existing, record)
+                        // ✅ (فجوة #7) تعديل-ضد-tombstone يُسجَّل مرئياً
+                        // (الاعتماد القسري سجّله مستدعيه).
+                        if (!forceAdopt) recordEditVsTombstoneConflict(entity, existing, record)
                         // requireNotNull يُرفع إلى متغير — الخاصية بـ getter
                         // مخصص فلا يثبت smart cast داخل وسيطَي الاستدعاء.
                         val remoteDeletedAtStamp = requireNotNull(remote.deletedAt)
@@ -1334,8 +1355,10 @@ class SyncIngestorRegistry @Inject constructor(
                 }
                 // ساعة مصفّرة: التاريخ الحقيقي عند الخادم — اعتماد نسخته
                 // ودمج العدّاد المحلي في ساعتها، بلا تعارض وبلا حسم LWW
-                // بطابع صفّ أُعيدت تهيئته محلياً.
-                zeroedLocalClock && remote.deletedAt == null -> {
+                // بطابع صفّ أُعيدت تهيئته محلياً. الاعتماد القسري
+                // (بند 2) نفس الفرع: الخادم حسم وبقيت نسخته فتُعتمد
+                // ولو بدا الطابع المحلي أحدث، مع دمج الساعتين.
+                (zeroedLocalClock || forceAdopt) && remote.deletedAt == null -> {
                     val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote)
                         .copyWithId(existing.id)
@@ -1939,8 +1962,23 @@ class SyncIngestorRegistry @Inject constructor(
     private suspend fun store(entity: String, value: BaseSyncEntity) {
         when (entity) {
             "rooms" -> roomsDao.insert(value as com.marina.marina.data.local.entity.RoomEntity)
-            "bookings" -> bookingsDao.insert(value as com.marina.marina.data.local.entity.BookingEntity)
-            "payments" -> paymentsDao.insert(value as com.marina.marina.data.local.entity.PaymentEntity)
+            // تحديث في المكان للصف القائم (id محلي معروف من
+            // copyWithId) وإدراج للجديد فقط — كالليالي أدناه:
+            // insert الحجوزات/المدفوعات صار ABORT لا REPLACE (حتى
+            // لا تطمس إعادة إدراج بنفس الهوية الأصلية صامتاً)، فإدراج
+            // تحديث وارد فوق صف قائم كان سيرمي قيداً ويُحجر التحديث.
+            // تعارض غير متوقع (UUID قائم بلا id معروف) يرمي فيُحجر
+            // الوارد بحمولته بدل فقد صامت.
+            "bookings" -> {
+                val booking = value as com.marina.marina.data.local.entity.BookingEntity
+                if (booking.id == 0L) bookingsDao.insert(booking)
+                else bookingsDao.update(booking)
+            }
+            "payments" -> {
+                val payment = value as com.marina.marina.data.local.entity.PaymentEntity
+                if (payment.id == 0L) paymentsDao.insert(payment)
+                else paymentsDao.update(payment)
+            }
             "expenses" -> expensesDao.insert(value as com.marina.marina.data.local.entity.ExpenseEntity)
             "employees" -> employeesDao.insert(value as com.marina.marina.data.local.entity.EmployeeEntity)
             "debts" -> debtsDao.insert(value as com.marina.marina.data.local.entity.DebtEntity)

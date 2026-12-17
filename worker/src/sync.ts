@@ -8,6 +8,12 @@ import type { Database, PushOperation, SyncRecord } from './database';
 import { classifyPushError, isValidEntity, SYNC_ENTITY_TABLES } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
+import {
+  canPullEntity,
+  canPushEntity,
+  canUsePrivilegedEndpoint,
+  isPrivilegedRole,
+} from './access';
 
 /**
  * Best-effort realtime change notifier (plan phase 3): after a successful
@@ -347,6 +353,16 @@ export async function handlePull(
     if (entity !== null && !isValidEntity(entity)) {
       return jsonResponse({ error: `Unknown entity: ${entity}` }, 400);
     }
+    // ✅ عزل الأدوار (بند 4): طلب كيان حساس صراحةً لغير مدير/مشرف
+    // يُرفض 403 صريحاً (لا صفحة فارغة مضللة)؛ السحب الشامل يتخطى
+    // الكيانات الحساسة داخل pullChanges كي تستمر دلتا الموظف.
+    // devices مستثنى: خارج السحب بقرار المالك لكل الأدوار.
+    if (entity !== null && entity !== 'devices' && !canPullEntity(ctx.role, entity)) {
+      return jsonResponse(
+        { error: `Manager or admin role required to pull ${entity}` },
+        403
+      );
+    }
     const limitStr = url.searchParams.get('limit') || '200';
     // True [1, MAX_PULL_BATCH_SIZE] clamp: 0 and negatives → 1, NaN →
     // 200, anything larger → 500. (The old `parseInt(...) || 200` let
@@ -382,7 +398,7 @@ export async function handlePull(
     // الصفوف التي تلمسها الصفحة فعلاً) يعمل للجميع بلا استثناء.
     const normalizeTimestamps =
       url.searchParams.get('normalize_timestamps') === '1';
-    const roleAllowsMaintenance = ctx.role === 'admin' || ctx.role === 'manager';
+    const roleAllowsMaintenance = isPrivilegedRole(ctx.role);
     let normalization: Awaited<ReturnType<Database['normalizeTimestamps']>> | null = null;
     if (normalizeTimestamps && roleAllowsMaintenance) {
       try {
@@ -405,7 +421,8 @@ export async function handlePull(
       limit,
       excludeDevice,
       tombstonesOnly,
-      includeRemaining
+      includeRemaining,
+      ctx.role
     );
 
     // ✅ (2026-09-29) جيل البيانات — العميل يصفّر مؤشره عند تغيّره.
@@ -424,6 +441,65 @@ export async function handlePull(
   } catch (err) {
     console.error('[SYNC/PULL] Error:', err);
     return jsonResponse({ error: 'Pull failed', detail: String(err) }, 500);
+  }
+}
+
+// ─── Record Handler (settlement fetch, بند 9) ─────────────────
+
+/**
+ * GET /api/sync/record?entity=<entity>&local_uuid=<uuid>
+ *
+ * جلب صف واحد بالـUUID حصراً لتسوية تعارض: العميل يتبنّى نسخة
+ * الخادم كما هي (بما فيها القبر deleted_at) بدل مسح أقدم 100 صف
+ * عبر كل الجداول. عزل الأدوار كالسحب: كيان حساس لغير مدير/مشرف
+ * 403، وdevices غير متاح هنا أصلاً (لا يُسحب ويحمل FCM tokens)،
+ * والاعتمادات منقّاة بحسب الدور. غياب الصف 404 صريح.
+ */
+export async function handleRecord(
+  request: Request,
+  db: Database,
+  ctx: AuthContext
+): Promise<Response> {
+  try {
+    const url = new URL(request.url);
+    const entity = url.searchParams.get('entity');
+    const localUuid = url.searchParams.get('local_uuid');
+    if (!entity || !isValidEntity(entity)) {
+      return jsonResponse({ error: `Unknown entity: ${entity}` }, 400);
+    }
+    if (
+      !localUuid ||
+      localUuid.trim() !== localUuid ||
+      localUuid.length > PUSH_FIELD_LIMITS.localUuid
+    ) {
+      return jsonResponse(
+        { error: 'local_uuid is required as the stable entity identity' },
+        400
+      );
+    }
+    if (entity === 'devices') {
+      return jsonResponse({ error: 'devices records are not pullable' }, 403);
+    }
+    if (!canPullEntity(ctx.role, entity)) {
+      return jsonResponse(
+        { error: `Manager or admin role required to read ${entity}` },
+        403
+      );
+    }
+    const record = await db.getRecordByUuid(entity, localUuid, ctx.role);
+    if (!record) {
+      return jsonResponse(
+        { error: 'Record not found', entity, local_uuid: localUuid },
+        404
+      );
+    }
+    return jsonResponse({
+      record,
+      server_time: Math.floor(Date.now() / 1000),
+    });
+  } catch (err) {
+    console.error('[SYNC/RECORD] Error:', err);
+    return jsonResponse({ error: 'Record fetch failed', detail: String(err) }, 500);
   }
 }
 
@@ -481,7 +557,20 @@ export async function handlePush(
         /** ✅ خسارة سباق optimistic guard: الطفرة لم تُطبَّق وقيمة
          * الفائز بقيت — نجاح شكلي بلا إعادة محاولة، والعميل يسجّل
          * تعارضاً مرئياً بدل التسليم الصامت. */
-        | 'lost_race';
+        | 'lost_race'
+        /** ✅ بند 2/6: وارد الجهاز خسر حسم الحداثة (تحديث أو حذف)
+         * وبقيت نسخة الخادم — server_record يحملها ليتبنّاها. */
+        | 'superseded';
+      /** ✅ بند 2: الصف الفائز كاملاً عند عدم تطبيق الوارد كما هو
+       * (superseded/merged/duplicate/deleted/lost_race) — العميل
+       * يتبنّاه فوراً فلا يبقى تباعد بلا مسار إغلاق. */
+      record?: Record<string, unknown>;
+      /** اسم بديل لـrecord (توافق عقد). */
+      server_record?: Record<string, unknown>;
+      /** علم صريح أن نسخة الخادم حسمت (مع status:'superseded'). */
+      superseded?: boolean;
+      /** نتيجة حذف صريحة: true = الصف قبر/غائب، false = الحذف خسر. */
+      deleted?: boolean;
       /** ✅ 0019 (gap #9): the violated constraint, when classified. */
       constraint?: string;
       /** ✅ 0019 (gap #20): payload fields dropped (unknown column /
@@ -513,6 +602,32 @@ export async function handlePush(
             // حتى عتبة dead-letter بلا فائدة. الآن يُعلَم صراحةً.
             status: 'validation_error',
             error: validationError,
+          });
+          continue;
+        }
+
+        // ─── كيان مجهول: رفض دائم صريح لا خطأ داخلي يُعاد حتى الدفن ──
+        if (!isValidEntity(op.entity)) {
+          results.push({
+            idempotencyKey: op.idempotencyKey,
+            success: false,
+            status: 'validation_error',
+            error: `Unknown entity: ${op.entity}`,
+          });
+          continue;
+        }
+
+        // ─── عزل الأدوار (بند 4): كيان حساس لغير مدير/مشرف ──
+        // رفض دائم لكل عملية على حدة (بقية الدفعة التشغيلية تمضي)
+        // بصيغة validation_error التي يفهمها العميل كرفض نهائي —
+        // إعادة المحاولة لن تمنح الدور صلاحية. خدمة المزامنة مدير
+        // فلا تنكسر مزامنة الأجهزة المشروعة.
+        if (!canPushEntity(ctx.role, op.entity)) {
+          results.push({
+            idempotencyKey: op.idempotencyKey,
+            success: false,
+            status: 'validation_error',
+            error: `Manager or admin role required to push ${op.entity}`,
           });
           continue;
         }
@@ -554,7 +669,7 @@ export async function handlePush(
         //     إعادة النتيجة السابقة (skipped:true) — exactly-once.
         //   - فشل الـ mutation → تراجع الـ claim معه (لا سجل يتيم).
         //   - فشل الحفظ ⇒ لا mutation أصلاً (نفس الوحدة الذرية).
-        const atomic = await db.executeOperationAtomically(op, opDeviceId(op, ctx));
+        const atomic = await db.executeOperationAtomically(op, opDeviceId(op, ctx), ctx.role);
 
         if (atomic.kind === 'failed') {
           results.push({
@@ -574,7 +689,14 @@ export async function handlePush(
           // إعادة إرسال بنفس المفتاح بعد timeout/انقطاع أو سباق مكرر:
           // نفس النتيجة السابقة بلا تنفيذ ثانٍ (ولا بث — الكيان بُثّ
           // مع دفعته الأصلية).
-          const saved = (atomic.response ?? {}) as { entityId?: string; status?: string; dropped_fields?: string[]; merge_conflicts?: string[] };
+          const saved = (atomic.response ?? {}) as {
+            entityId?: string;
+            status?: string;
+            dropped_fields?: string[];
+            merge_conflicts?: string[];
+            record?: Record<string, unknown>;
+            deleted?: boolean;
+          };
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: true,
@@ -585,9 +707,15 @@ export async function handlePush(
             // إعادة المحاولة ويلتزم بالحذف. و0019: 'duplicate' كذلك.
             // و'lost_race': الطفرة خسرت سباقاً متزامناً فلم تُطبَّق —
             // إعادة التشغيل بالمفتاح نفسه لا تدّعي نجاحاً لم يحدث.
-            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged' || saved.status === 'lost_race'
-              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' | 'lost_race' }
+            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged' || saved.status === 'lost_race' || saved.status === 'superseded'
+              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' | 'lost_race' | 'superseded' }
               : {}),
+            // ✅ بند 2: إعادة التشغيل تحمل الصف الفائز المحفوظ نفسه.
+            ...(saved.record
+              ? { record: saved.record, server_record: saved.record }
+              : {}),
+            ...(saved.status === 'superseded' ? { superseded: true } : {}),
+            ...(typeof saved.deleted === 'boolean' ? { deleted: saved.deleted } : {}),
             ...(saved.dropped_fields?.length
               ? { dropped_fields: saved.dropped_fields }
               : {}),
@@ -603,12 +731,16 @@ export async function handlePush(
           // مُسجَّل خادمياً. النجاح هنا يعني «لا إعادة محاولة» فقط،
           // وstatus:'lost_race' صريح كي يسجّل العميل تعارضاً مرئياً
           // بدل تسليم تعديله بصمت كأنه طُبِّق.
+          const noopRecord = (atomic.response as { record?: Record<string, unknown> } | null)
+            ?.record;
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: true,
             status: 'lost_race',
             entity: op.entity,
             entityId: atomic.entityId,
+            // ✅ بند 2: الصف الفائز مع خسارة السباق ليتبنّاه العميل.
+            ...(noopRecord ? { record: noopRecord, server_record: noopRecord } : {}),
           });
           continue;
         }
@@ -619,6 +751,9 @@ export async function handlePush(
           ?.dropped_fields;
         const appliedMergeConflicts = (atomic.response as { merge_conflicts?: string[] } | null)
           ?.merge_conflicts;
+        const appliedServerRecord = (atomic.response as { record?: Record<string, unknown> } | null)
+          ?.record;
+        const appliedDeleted = (atomic.response as { deleted?: boolean } | null)?.deleted;
         results.push({
           idempotencyKey: op.idempotencyKey,
           success: true,
@@ -626,17 +761,26 @@ export async function handlePush(
           // status:'deleted' يوقف إعادة محاولة العميل بوعي.
           // ✅ 0019: status:'duplicate' لتخطي local_uuid المكرر.
           // ✅ الدمج الثلاثي: status:'merged' دُمج بلا كتابة.
-          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate' || appliedStatus === 'merged'
-            ? { status: appliedStatus as 'deleted' | 'duplicate' | 'merged' }
+          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate' || appliedStatus === 'merged' || appliedStatus === 'superseded'
+            ? { status: appliedStatus as 'deleted' | 'duplicate' | 'merged' | 'superseded' }
             : {}),
           ...(appliedDropped?.length ? { dropped_fields: appliedDropped } : {}),
           ...(appliedMergeConflicts?.length
             ? { merge_conflicts: appliedMergeConflicts }
             : {}),
+          // ✅ بند 2: الصف الفائز عند عدم تطبيق الوارد كما هو.
+          ...(appliedServerRecord
+            ? { record: appliedServerRecord, server_record: appliedServerRecord }
+            : {}),
+          ...(appliedStatus === 'superseded' ? { superseded: true } : {}),
+          ...(typeof appliedDeleted === 'boolean' ? { deleted: appliedDeleted } : {}),
           entity: op.entity,
           entityId: atomic.entityId,
         });
-        if (appliedStatus !== 'deleted' && appliedStatus !== 'merged' && !touched.has(op.entity)) {
+        const wroteRow =
+          appliedStatus === undefined ||
+          (op.operation === 'delete' && appliedDeleted === true && !appliedServerRecord);
+        if (wroteRow && !touched.has(op.entity)) {
           touched.set(op.entity, {
             entityId: atomic.entityId,
             deviceId: opDeviceId(op, ctx),
@@ -755,6 +899,15 @@ export async function handleMigrate(
   db: Database,
   ctx: AuthContext
 ): Promise<Response> {
+  // ✅ عزل الأدوار (بند 4): الترحيل الخام INSERT OR REPLACE يتجاوز
+  // الدمج والنسخة والحراس بطبيعته — مدير/مشرف فقط، ويُرفض قبل
+  // قراءة الجسم أصلاً. خدمة المزامنة/الترحيل مدير فلا تنكسر.
+  if (!canUsePrivilegedEndpoint(ctx.role)) {
+    return jsonResponse(
+      { error: 'Manager or admin role required for migration' },
+      403
+    );
+  }
   try {
     // ─── Size limit: allow up to 10MB for migration batches ───
     // ✅ P1 (2026-09-24) سقف مزدوج موحّد عبر القارئ المحدود: مضغوط

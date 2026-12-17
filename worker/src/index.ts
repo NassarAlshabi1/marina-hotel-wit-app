@@ -5,7 +5,8 @@
 
 import { Database, ALL_TABLE_NAMES } from './database';
 import { authMiddleware, handleLogin, hashPassword, resolveExpiryHours, signToken } from './auth';
-import { handlePull, handlePush, handleSyncLog, handleConflicts, handleMigrate, setSyncCorsOrigin } from './sync';
+import { handlePull, handlePush, handleRecord, handleSyncLog, handleConflicts, handleMigrate, setSyncCorsOrigin } from './sync';
+import { canUsePrivilegedEndpoint, isPrivilegedRole } from './access';
 import { SyncLockDO, type RealtimeMessage } from './sync-lock';
 import { RealtimeHubDO } from './realtime-hub';
 import { handleAiRequest } from './ai';
@@ -451,6 +452,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         return response;
       }
 
+      // ─── Sync Record (settlement fetch by UUID, بند 9) ──
+      if (path === '/api/sync/record' && method === 'GET') {
+        const response = await handleRecord(request, db, ctx);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        return response;
+      }
+
       // ─── Sync Push ──────────────────────────────────────
       if (path === '/api/sync/push' && method === 'POST') {
         const response = await handlePush(request, db, ctx, realtimeBroadcaster(env));
@@ -471,10 +479,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ─── P2 (2026-09-24) بوابات الأدوار للنقاط الإدارية/المراقبة ───
       // /api/stats و/api/sync/log و/api/sync/conflicts معلومات تشغيلية
       // حساسة (أحجام الجداول وسجل التزامن والتعارضات) — admin/manager فقط.
-      // /api/sync/pull و/api/sync/push كما هما (كل الأدوار) — لا تغيير.
-      const isPrivilegedRole = ctx.role === 'admin' || ctx.role === 'manager';
+      // ✅ عزل الأدوار (2026-12-18 بند 4): pull/push/record بمصفوفة
+      // دور×كيان داخل sync.ts/access.ts، وmigrate/tokens لمدير/مشرف.
+      const privileged = isPrivilegedRole(ctx.role);
 
-      if ((path === '/api/stats' || path === '/api/sync/log' || path === '/api/sync/conflicts') && !isPrivilegedRole) {
+      if ((path === '/api/stats' || path === '/api/sync/log' || path === '/api/sync/conflicts') && !privileged) {
         logRequest(method, path, 403, Date.now() - startTime, clientIp);
         return json({ error: 'Manager or admin role required' }, 403, env);
       }
@@ -587,7 +596,13 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
 
       // GET /api/devices/tokens — list all FCM tokens (excludes current device)
+      // ✅ بند 4: توكنات FCM كلها لمدير/مشرف فقط (خدمة الإشعارات
+      // تعمل بحساب المزامنة المدير) — موظف لا يحصد توكنات الأجهزة.
       if (path === '/api/devices/tokens' && method === 'GET') {
+        if (!canUsePrivilegedEndpoint(ctx.role)) {
+          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          return json({ error: 'Manager or admin role required' }, 403, env);
+        }
         try {
           const tokens = await db.getDeviceTokens(url.searchParams.get('exclude') || undefined);
           logRequest(method, path, 200, Date.now() - startTime, clientIp);

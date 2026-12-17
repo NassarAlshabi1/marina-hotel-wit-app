@@ -56,6 +56,12 @@ fun GuestDetailReportScreen(
                     navigationIcon = {
                         MarinaBackButton(onClick = onBack)
                     },
+                    actions = {
+                        PdfExportButton(
+                            enabled = rows.isNotEmpty(),
+                            shareTitle = "تقرير مدفوعات النزلاء التفصيلي"
+                        ) { exportGuestBalancesPdf(it, state, rows) }
+                    },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
                         titleContentColor = AppColors.TextPrimary
@@ -279,4 +285,118 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
             Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
         }
     }
+}
+
+/**
+ * نظير GuestsBalancesPdf في Dart — كان غائباً في Kotlin (واتساب فقط).
+ * بطاقة ملخص ثم بطاقة لكل نزيل بصف عمودين للعقد والمتبقي.
+ */
+internal fun exportGuestBalancesPdf(
+    context: android.content.Context,
+    state: GuestDetailUiState,
+    rows: List<GuestDetailRow>
+): java.io.File {
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    val reportDate = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US)
+        .format(java.util.Date())
+    val blocks = mutableListOf<PdfExporter.PdfBlock>()
+    blocks += PdfExporter.PdfBlock.InfoCard(
+        title = "ملخص التقرير",
+        rows = buildList {
+            add(PdfExporter.InfoRow.KeyValue("تاريخ التقرير", reportDate))
+            add(PdfExporter.InfoRow.KeyValue("عدد النزلاء", "${rows.size}"))
+            add(
+                PdfExporter.InfoRow.Amount(
+                    "إجمالي المستحق", fmt(state.totalDue), PdfExporter.WARNING
+                )
+            )
+            add(
+                PdfExporter.InfoRow.Amount(
+                    "إجمالي المحصل", fmt(state.totalPaid), PdfExporter.SUCCESS
+                )
+            )
+            add(
+                PdfExporter.InfoRow.Amount(
+                    "إجمالي المتبقي", fmt(state.totalRemaining), PdfExporter.DANGER
+                )
+            )
+            if (state.totalSurplus > 0) {
+                add(
+                    PdfExporter.InfoRow.Amount(
+                        "إجمالي الزيادة", fmt(state.totalSurplus), PdfExporter.INFO
+                    )
+                )
+            }
+        }
+    )
+    rows.forEach { row ->
+        val b = row.booking
+        val remaining = b.remainingBalanceCached
+        blocks += PdfExporter.PdfBlock.Spacer(12f)
+        blocks += PdfExporter.PdfBlock.InfoCard(
+            title = "غرفة ${b.roomNumber} — ${b.guestName}",
+            rows = buildList {
+                add(
+                    PdfExporter.InfoRow.KeyValue(
+                        "تاريخ الوصول", b.checkinDate.take(10).replace('-', '/')
+                    )
+                )
+                add(
+                    PdfExporter.InfoRow.KeyValue(
+                        "المغادرة المتوقعة",
+                        b.checkoutDate?.take(10)?.replace('-', '/') ?: "غير محددة"
+                    )
+                )
+                add(PdfExporter.InfoRow.KeyValue("الأيام المقضية", "${row.actualDays} يوم"))
+                add(PdfExporter.InfoRow.KeyValue("سعر الليلة", fmt(row.nightlyRate)))
+                add(
+                    PdfExporter.InfoRow.TwoColumn(
+                        rightText = "إجمالي العقد: ${fmt(b.totalDueCached)}",
+                        leftText = (if (remaining < 0) "المتبقي له: " else "المتبقي عليه: ") +
+                            fmt(kotlin.math.abs(remaining)),
+                        leftColor = if (remaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
+                    )
+                )
+                add(PdfExporter.InfoRow.Divider)
+                add(
+                    PdfExporter.InfoRow.Amount(
+                        "إجمالي المدفوع", fmt(b.totalPaidCached), PdfExporter.SUCCESS
+                    )
+                )
+                if (b.totalPaidCached > 0) {
+                    row.autoCheckoutMillis?.let { millis ->
+                        add(
+                            PdfExporter.InfoRow.KeyValue(
+                                "المغادرة التلقائية",
+                                java.text.SimpleDateFormat(
+                                    "yyyy/MM/dd", java.util.Locale.US
+                                ).format(java.util.Date(millis))
+                            )
+                        )
+                    }
+                    add(PdfExporter.InfoRow.KeyValue("الليالي المدفوعة", "${row.paidNights}"))
+                    add(
+                        PdfExporter.InfoRow.KeyValue(
+                            "تمديد تلقائي", if (row.isAutoExtended) "نعم" else "لا"
+                        )
+                    )
+                    add(
+                        PdfExporter.InfoRow.KeyValue(
+                            "أيام غير مغطاة",
+                            "${(row.actualDays - row.paidNights).coerceAtLeast(0)}"
+                        )
+                    )
+                }
+            }
+        )
+    }
+    return PdfExporter.buildReport(
+        context = context,
+        reportTitle = "تقرير مدفوعات النزلاء التفصيلي",
+        periodText = "الفترة من تاريخ غير محدد إلى تاريخ غير محدد",
+        compactHeader = true,
+        extraHeaderLine = "مارينا هوتيل | $reportDate",
+        blocks = blocks,
+        fileName = PdfExporter.generateFileName("تقرير مدفوعات النزلاء التفصيلي")
+    )
 }

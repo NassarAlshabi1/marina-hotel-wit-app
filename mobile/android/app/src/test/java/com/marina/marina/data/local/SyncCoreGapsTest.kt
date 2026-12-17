@@ -163,13 +163,13 @@ class SyncCoreGapsTest {
                 payload = "{}", clientTs = 1L
             )
         )
-        dao.recordPushAttempt(id)
+        dao.recordPushDispatch(id)
         val repo = outboxRepository()
         val next = repo.enqueue(
             "rooms", "update", "room-attempted",
             mapOf("local_uuid" to "room-attempted", "price" to 5.0)
         )
-        // attempts>0: المفتاح قد يكون استُعمل خادمياً فلا تجميع.
+        // أُطلق المفتاح (primary_attempts>0) فقد يكون وصل الخادم وضاع الرد فلا تجميع تحته.
         assertNotEquals(id, next)
     }
 

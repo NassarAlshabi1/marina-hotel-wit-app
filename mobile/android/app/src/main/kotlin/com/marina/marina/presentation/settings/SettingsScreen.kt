@@ -48,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaSnackbarHost as SnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import androidx.compose.material3.SnackbarHostState
@@ -143,11 +144,11 @@ fun SettingsScreen(
     val warningColor = AppColors.WarningColor
     val dangerColor = AppColors.DangerColor
     val dataItems = remember(colorScheme) { listOf(
-        HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, dartPurple, route = "settings_users"),
-        HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, dartBlue, route = "employees"),
-        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, dartGreen, route = "information"),
-        HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, dartBrown, route = "inventory"),
-        HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, dartIndigo, route = "salary_entitlements"),
+        HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, dartPurple, route = "settings_users", adminOnly = true),
+        HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, dartBlue, route = "employees", module = "employees"),
+        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, dartGreen, route = "information", module = "information"),
+        HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, dartBrown, route = "inventory", module = "inventory"),
+        HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, dartIndigo, route = "salary_entitlements", module = "employees"),
         HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, dartTeal, route = "custom_lists")
     ) }
     val syncItems = remember(colorScheme) { listOf(
@@ -160,7 +161,7 @@ fun SettingsScreen(
         HubItem(
             "النسخ الاحتياطي والاستعادة",
             "نسخ محلية آمنة ومزامنة Cloudflare D1",
-            Icons.Default.Backup, warningColor, route = "backup"
+            Icons.Default.Backup, warningColor, route = "backup", adminOnly = true
         ),
         HubItem(
             "حالة المزامنة", "صحة الطابور والتغييرات العالقة وسلامة العلاقات",
@@ -174,9 +175,9 @@ fun SettingsScreen(
     ) }
     val maintenanceItems = remember(colorScheme) { listOf(
         HubItem("النسخ الاحتياطي المحلي والاستعادة", "إنشاء واستيراد واستعادة نسخ الجهاز — للمدير فقط",
-            Icons.Default.Backup, warningColor, route = "local_backup"),
+            Icons.Default.Backup, warningColor, route = "local_backup", adminOnly = true),
         HubItem("صيانة البيانات", "تشخيص وإصلاح آمن وتقارير — للمدير فقط",
-            Icons.Default.Build, dartIndigo, route = "maintenance")
+            Icons.Default.Build, dartIndigo, route = "maintenance", adminOnly = true)
     ) }
     val whatsappItems = remember(colorScheme) { listOf(
         HubItem("إقفال اليوم", "تقرير يومي عبر WhatsApp و Telegram", Icons.Default.NightlightRound, dartIndigo, action = { showNightAudit = true }),
@@ -187,6 +188,20 @@ fun SettingsScreen(
         HubItem("المساعد الذكي", "Gemini AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, dartAmber, route = "ai_chat"),
         HubItem("معلومات التطبيق", "الإصدار ومعلومات المطور", Icons.Default.Info, dartGrey, action = { showAbout = true })
     ) }
+
+    // بوابات البطاقات: المدير فقط للنسخ الشامل/المحلي/الصيانة/
+    // المستخدمين، ووحدة كل بطاقة لغيرها — فلا يرى صاحب settings.view
+    // بطاقة تنتهي برفض، ولا يصل النسخ الشامل من هنا أصلاً.
+    val currentUser = rememberCurrentUser()
+    fun visibleItems(items: List<HubItem>): List<HubItem> = items.filter { item ->
+        (!item.adminOnly || currentUser?.isAdmin == true) &&
+            (item.module == null || currentUser?.canAccessModule(item.module) == true)
+    }
+    val visibleDataItems = visibleItems(dataItems)
+    val visibleSyncItems = visibleItems(syncItems)
+    val visibleMaintenanceItems = visibleItems(maintenanceItems)
+    val visibleWhatsappItems = visibleItems(whatsappItems)
+    val visibleAppItems = visibleItems(appItems)
 
     // معالج نقر واحد محفوظ للشبكات الخمس بدل lambda جديدة لكل شبكة،
     // فتبقى معاملات GridCard مستقرة وقابلة للتخطي.
@@ -249,40 +264,50 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 ) {
-                    SectionHeader(title = "إدارة البيانات", icon = Icons.Default.ManageAccounts, count = dataItems.size)
-                    SettingsGrid(dataItems, onHubItemClick)
-                    Spacer(Modifier.height(20.dp))
+                    if (visibleDataItems.isNotEmpty()) {
+                        SectionHeader(title = "إدارة البيانات", icon = Icons.Default.ManageAccounts, count = visibleDataItems.size)
+                        SettingsGrid(visibleDataItems, onHubItemClick)
+                        Spacer(Modifier.height(20.dp))
+                    }
 
-                    SectionHeader(
-                        title = "المزامنة والنسخ الاحتياطي",
-                        icon = Icons.Default.Sync,
-                        count = syncItems.size,
-                        subtitle = "Cloudflare · حالة المزامنة · النسخ المحلي"
-                    )
-                    SettingsGrid(syncItems, onHubItemClick)
-                    Spacer(Modifier.height(20.dp))
+                    if (visibleSyncItems.isNotEmpty()) {
+                        SectionHeader(
+                            title = "المزامنة والنسخ الاحتياطي",
+                            icon = Icons.Default.Sync,
+                            count = visibleSyncItems.size,
+                            subtitle = "Cloudflare · حالة المزامنة · النسخ المحلي"
+                        )
+                        SettingsGrid(visibleSyncItems, onHubItemClick)
+                        Spacer(Modifier.height(20.dp))
+                    }
 
-                    SectionHeader(title = "الصيانة", icon = Icons.Default.Build,
-                        count = maintenanceItems.size, subtitle = "تشخيص · معاينة · نسخة أمان · سجل نتائج")
-                    SettingsGrid(maintenanceItems, onHubItemClick)
-                    Spacer(Modifier.height(20.dp))
+                    if (visibleMaintenanceItems.isNotEmpty()) {
+                        SectionHeader(title = "الصيانة", icon = Icons.Default.Build,
+                            count = visibleMaintenanceItems.size, subtitle = "تشخيص · معاينة · نسخة أمان · سجل نتائج")
+                        SettingsGrid(visibleMaintenanceItems, onHubItemClick)
+                        Spacer(Modifier.height(20.dp))
+                    }
 
-                    SectionHeader(
-                        title = "الإشعارات والتقارير",
-                        icon = Icons.Default.Notifications,
-                        count = whatsappItems.size,
-                        subtitle = "إقفال اليوم · WhatsApp · Telegram"
-                    )
-                    SettingsGrid(whatsappItems, onHubItemClick)
-                    Spacer(Modifier.height(20.dp))
+                    if (visibleWhatsappItems.isNotEmpty()) {
+                        SectionHeader(
+                            title = "الإشعارات والتقارير",
+                            icon = Icons.Default.Notifications,
+                            count = visibleWhatsappItems.size,
+                            subtitle = "إقفال اليوم · WhatsApp · Telegram"
+                        )
+                        SettingsGrid(visibleWhatsappItems, onHubItemClick)
+                        Spacer(Modifier.height(20.dp))
+                    }
 
-                    SectionHeader(
-                        title = "التطبيق والخدمات",
-                        icon = Icons.Default.Apps,
-                        count = appItems.size,
-                        subtitle = "المظهر · المساعد الذكي · الأخطاء · Remote Config"
-                    )
-                    SettingsGrid(appItems, onHubItemClick)
+                    if (visibleAppItems.isNotEmpty()) {
+                        SectionHeader(
+                            title = "التطبيق والخدمات",
+                            icon = Icons.Default.Apps,
+                            count = visibleAppItems.size,
+                            subtitle = "المظهر · المساعد الذكي · الأخطاء · Remote Config"
+                        )
+                        SettingsGrid(visibleAppItems, onHubItemClick)
+                    }
                 }
             }
         }
@@ -427,7 +452,11 @@ private data class HubItem(
     val icon: ImageVector,
     val color: Color,
     val route: String? = null,
-    val action: (() -> Unit)? = null
+    val action: (() -> Unit)? = null,
+    /** وحدة الصلاحيات اللازمة لظهور البطاقة (null = كل من دخل الإعدادات). */
+    val module: String? = null,
+    /** بطاقة مدير فقط (نسخ شامل/محلي/صيانة/مستخدمون) — لا تظهر لغيره. */
+    val adminOnly: Boolean = false
 )
 
 /**

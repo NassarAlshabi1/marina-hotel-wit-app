@@ -67,19 +67,19 @@ import com.marina.marina.ui.theme.ReferenceLayout
  * ومالك الإعدادات لا يريانه فتبقى تجربتهما كما هي.
  */
 val SidebarDestinations = listOf(
-    SidebarDestination("لوحة التحكم", Screen.Dashboard.route, Icons.Filled.Dashboard),
-    SidebarDestination("إدارة الغرف", Screen.Rooms.route, Icons.Filled.Bed),
-    SidebarDestination("إدارة الحجوزات", Screen.Bookings.route, Icons.AutoMirrored.Filled.Assignment),
-    SidebarDestination("إدارة المدفوعات", Screen.Payments.route, Icons.Filled.AttachMoney),
-    SidebarDestination("الديون", Screen.Debts.route, Icons.Filled.AccountBalance),
-    SidebarDestination("إدارة المصروفات", Screen.Expenses.route, Icons.AutoMirrored.Filled.ReceiptLong),
-    SidebarDestination("المخزون", Screen.Inventory.route, Icons.Filled.Inventory2),
-    SidebarDestination("الصندوق والمالية", Screen.Finance.route, Icons.Filled.AccountBalanceWallet),
-    SidebarDestination("التقارير", Screen.Reports.route, Icons.Filled.BarChart),
-    SidebarDestination("الملاحظات والتنبيهات", Screen.Notes.route, Icons.AutoMirrored.Filled.Note),
-    SidebarDestination("القائمة السوداء", Screen.Blacklist.route, Icons.Filled.Gavel),
-    SidebarDestination("سجل المعلومية", Screen.Information.route, Icons.Filled.Badge),
-    SidebarDestination("المساعد الذكي", Screen.AIChat.route, Icons.Filled.SmartToy),
+    SidebarDestination("لوحة التحكم", Screen.Dashboard.route, Icons.Filled.Dashboard, permissionModule = "dashboard"),
+    SidebarDestination("إدارة الغرف", Screen.Rooms.route, Icons.Filled.Bed, permissionModule = "rooms"),
+    SidebarDestination("إدارة الحجوزات", Screen.Bookings.route, Icons.AutoMirrored.Filled.Assignment, permissionModule = "bookings"),
+    SidebarDestination("إدارة المدفوعات", Screen.Payments.route, Icons.Filled.AttachMoney, permissionModule = "payments"),
+    SidebarDestination("الديون", Screen.Debts.route, Icons.Filled.AccountBalance, permissionModule = "debts"),
+    SidebarDestination("إدارة المصروفات", Screen.Expenses.route, Icons.AutoMirrored.Filled.ReceiptLong, permissionModule = "expenses"),
+    SidebarDestination("المخزون", Screen.Inventory.route, Icons.Filled.Inventory2, permissionModule = "inventory"),
+    SidebarDestination("الصندوق والمالية", Screen.Finance.route, Icons.Filled.AccountBalanceWallet, permissionModule = "finance"),
+    SidebarDestination("التقارير", Screen.Reports.route, Icons.Filled.BarChart, permissionModule = "reports"),
+    SidebarDestination("الملاحظات والتنبيهات", Screen.Notes.route, Icons.AutoMirrored.Filled.Note, permissionModule = "notes"),
+    SidebarDestination("القائمة السوداء", Screen.Blacklist.route, Icons.Filled.Gavel, permissionModule = "settings"),
+    SidebarDestination("سجل المعلومية", Screen.Information.route, Icons.Filled.Badge, permissionModule = "information"),
+    SidebarDestination("المساعد الذكي", Screen.AIChat.route, Icons.Filled.SmartToy, permissionModule = "settings"),
     SidebarDestination("الإعدادات", Screen.Settings.route, Icons.Filled.Settings, permissionModule = "settings")
 )
 
@@ -88,9 +88,9 @@ private val EmployeesSidebarDestination =
     SidebarDestination("الموظفون", Screen.Employees.route, Icons.Filled.People)
 
 /**
- * مداخل الجانبية المرئية لمستخدم: المدخل المقيّد بوحدة صلاحيات
- * (الإعدادات) يختفي عمّن لا يملك دخولها؛ المدير/`all` يرى الكل،
- * وغياب الجلسة يُخفي المقيّد فقط (إغلاق آمن دون إفراغ القائمة).
+ * مداخل الجانبية المرئية لمستخدم: كل مدخل مقيّد بوحدة صلاحياته
+ * كما Dart فيختفي عمّن لا يملك دخولها؛ المدير/`all` يرى الكل،
+ * وغياب الجلسة يُخفي كل المداخل المقيّدة (إغلاق آمن).
  *
  * مدخل «الموظفون» يظهر فقط لمن يملك دخول `employees` دون دخول
  * `settings` (لا بطاقة إعدادات يصلها) — بعد «إدارة المصروفات»

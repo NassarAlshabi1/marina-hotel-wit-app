@@ -103,7 +103,13 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE room_number = :roomNumber AND deleted_at IS NULL ORDER BY payment_date DESC")
     fun getByRoom(roomNumber: String): Flow<List<PaymentEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    /**
+     * إدراج صارم (ABORT) لا REPLACE: إعادة إدراج بنفس الهوية (id أو
+     * local_uuid الفريد) كانت تمحو الدفعة الأصلية صامتاً. التعارض
+     * يرمي الآن فيفشل المسار مغلقاً؛ المستدعون يتحققون من الهوية
+     * قبل الإدراج (تكرار بنفس UUID = إعادة آمنة بلا كتابة ثانية).
+     */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(payment: PaymentEntity): Long
 
     @Update

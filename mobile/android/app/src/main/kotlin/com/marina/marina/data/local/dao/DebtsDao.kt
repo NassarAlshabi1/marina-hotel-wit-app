@@ -20,6 +20,15 @@ interface DebtsDao {
     @Query("SELECT * FROM debts WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY date_recorded DESC")
     fun getByBooking(bookingId: Long): Flow<List<DebtEntity>>
 
+    /** اتحاد الربطين (booking_local_id | booking_uuid_cache) — دين مسحوب بـUUID فقط لا يختفي. */
+    @Query(
+        "SELECT * FROM debts WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid <> '' AND booking_uuid_cache = :bookingUuid)) " +
+            "ORDER BY date_recorded ASC"
+    )
+    suspend fun getByBookingOrUuidOnce(bookingId: Long, bookingUuid: String?): List<DebtEntity>
+
     @Query("SELECT * FROM debts WHERE id = :id")
     suspend fun getById(id: Long): DebtEntity?
 

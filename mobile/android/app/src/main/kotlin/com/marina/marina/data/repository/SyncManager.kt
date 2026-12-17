@@ -106,6 +106,18 @@ class SyncManager @Inject constructor(
 
     override suspend fun pushOnly(): Int = runOwned(onBusy = { -1 }) { performPushOnly() }
 
+    /**
+     * تصريف outbox + إعادة اشتقاق متأثري اعتماد الفائزين (بند 2):
+     * اعتماد نسخة خادم لحجز/دفعة يغيّر إجمالياته المخزنة كما السحب،
+     * فتُعاد حسابات المتأثرين فقط بلا رفع — لا ليالٍ تُرفع عند الفتح
+     * ولا outbox من الاعتماد نفسه.
+     */
+    private suspend fun drainOutboxWithAdoption(): Int {
+        val pushed = outboxRepository.processPending() + outboxRepository.syncOutbox()
+        refreshDerivedAfterCycle(outboxRepository.consumeAdoptedAffectedBookingUuids())
+        return pushed
+    }
+
     override suspend fun fullPull(): Int = runOwned(onBusy = { -1 }) { performFullPull() }
 
     /**
@@ -211,7 +223,7 @@ class SyncManager @Inject constructor(
         // ---- Phase 1: push -------------------------------------------------
         _syncState.value = _syncState.value.copy(lastMessage = "جارٍ الدفع...")
         val pushed = try {
-            outboxRepository.processPending() + outboxRepository.syncOutbox()
+            drainOutboxWithAdoption()
         } catch (e: Exception) {
             finishWithError("فشل الدفع: ${e.message}", operation = "push")
             return _syncState.value
@@ -310,7 +322,7 @@ class SyncManager @Inject constructor(
             return -1
         }
         val pushed = try {
-            outboxRepository.processPending() + outboxRepository.syncOutbox()
+            drainOutboxWithAdoption()
         } catch (e: Exception) {
             finishWithError("فشل الرفع: ${e.message}", operation = "push")
             return -1

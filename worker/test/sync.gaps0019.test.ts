@@ -290,7 +290,7 @@ describe('0019 #16 devices identity + #21 delete stamp', () => {
     expect(row?.device_id).toBe('device-B');
     expect(row?.device_name).toBe('اسم جديد');
 
-    await push(auth, [pushOp('devices', 'delete', { local_uuid: uuid })]);
+    await push(auth, [pushOp('devices', 'delete', { local_uuid: uuid }, { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 })]);
     row = await rowOf('devices', uuid);
     expect(row?.deleted_at).not.toBeNull();
     expect(Number(row?.last_modified)).toBeGreaterThan(1700000000);

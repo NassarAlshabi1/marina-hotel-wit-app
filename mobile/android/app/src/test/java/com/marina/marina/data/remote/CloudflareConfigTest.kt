@@ -69,10 +69,11 @@ class CloudflareConfigTest {
         val plain = context.getSharedPreferences("marina_cloudflare_prefs", Context.MODE_PRIVATE)
         val secure = context.getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
         assertEquals("sync_service", plain.getString(CloudflareConfig.USERNAME_OVERRIDE_KEY, null))
-        assertEquals(
-            "s3cret",
-            secure.getString(CloudflareConfig.PASSWORD_OVERRIDE_SECURE_KEY, null)
-        )
+        // القيمة الخام مشفرة Keystore (enc:v1:) حيث يتوفر، وصريحة
+        // فقط عند تعذره (Robolectric) — القراءة عبر config صحيحة
+        // في الحالين (أُثبتت أعلاه).
+        val rawStored = secure.getString(CloudflareConfig.PASSWORD_OVERRIDE_SECURE_KEY, null)
+        assertTrue(rawStored == "s3cret" || rawStored?.startsWith("enc:v1:") == true)
         // لا كلمة مرور نصاً صريحاً في prefs العادية (fix M2 في Flutter).
         assertNull(plain.getString("cf_password_override", null))
     }

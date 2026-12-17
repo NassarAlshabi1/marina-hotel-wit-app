@@ -38,3 +38,10 @@ data class Debt(
     val deletedAt: Long? = null,
     val version: Int = 1
 ) : Parcelable
+
+/** بادئة سبب الدين التلقائي من متبقي إقامة — علامة تمييزه عن الدين اليدوي. */
+const val AUTO_REMAINING_DEBT_REASON_PREFIX = "مبلغ متبقي من إقامة"
+
+/** دين أنشئ تلقائياً من متبقي حجز (قابل لمنع التكرار وربط السداد بالدفعات). */
+val Debt.isAutoRemainingDebt: Boolean
+    get() = debtReason.startsWith(AUTO_REMAINING_DEBT_REASON_PREFIX)

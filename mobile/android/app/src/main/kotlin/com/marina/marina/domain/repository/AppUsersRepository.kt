@@ -75,4 +75,11 @@ interface AppUsersRepository {
      * legacy مع ترحيل hash عند النجاح كما في Dart)، وتحديث `last_login`.
      */
     suspend fun authenticate(username: String, password: String): LocalAppUserAuth
+
+    /**
+     * حساب حيّ بالـUUID لفحص استعادة الجلسة (وجود/نشاط/
+     * credentials_version) — null إن غاب أو حُذف ناعماً. الهوية
+     * UUID حصراً، لا id رقمي.
+     */
+    suspend fun accountByUuid(localUuid: String): AppUserAccount?
 }

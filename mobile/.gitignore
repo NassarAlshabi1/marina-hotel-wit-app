@@ -445,3 +445,7 @@ temp/**
 !android/app/schemas/
 !android/app/schemas/**
 !android/app/src/main/res/values-night/*.xml
+
+# Android backup/extraction rules are source, not test output (أمن 5)
+!android/app/src/main/res/xml/backup_rules.xml
+!android/app/src/main/res/xml/data_extraction_rules.xml

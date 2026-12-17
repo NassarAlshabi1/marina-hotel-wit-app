@@ -92,7 +92,7 @@ describe('pull: entity + filters contract', () => {
     const auth = await adminAuthHeader();
     const uuid = await seedOneRoom();
     await pushOperations(auth, [
-      pushOp('rooms', 'delete', { local_uuid: uuid }),
+      pushOp('rooms', 'delete', { local_uuid: uuid }, { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 }),
     ]);
     const only = await pull(auth, { tombstones_only: '1' });
     expect(only.changes.length).toBeGreaterThanOrEqual(1);

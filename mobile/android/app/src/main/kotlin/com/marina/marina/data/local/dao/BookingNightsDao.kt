@@ -37,6 +37,32 @@ suspend fun getByLocalUuid(localUuid: String): BookingNightEntity?
 @Query("SELECT * FROM booking_nights WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY sequence ASC")  
 suspend fun getByBooking(bookingId: Long): List<BookingNightEntity>  
 
+/**
+ * اتحاد الربطين (booking_local_id | booking_uuid_cache): ليلة مسحوبة
+ * قد تحمل UUID الحجز فقط وbooking_local_id يشير لحجز آخر/صفر قبل حل
+ * الربط المحلي — القراءة بالرقمي وحده كانت تُسقطها فينكسر تجميد
+ * الإقامة المكتملة ويُعاد تسعيرها بسعر الغرفة الحالي.
+ */
+@Query(
+    "SELECT * FROM booking_nights WHERE deleted_at IS NULL AND " +
+        "(booking_local_id = :bookingId OR " +
+        "(:bookingUuid IS NOT NULL AND :bookingUuid <> '' AND booking_uuid_cache = :bookingUuid)) " +
+        "ORDER BY sequence ASC"
+)
+suspend fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): List<BookingNightEntity>
+
+/** نفس الاتحاد شاملاً المدفونة — لتفادي إدراج نسخة ثانية ليوم محذوف. */
+@Query(
+    "SELECT * FROM booking_nights WHERE " +
+        "(booking_local_id = :bookingId OR " +
+        "(:bookingUuid IS NOT NULL AND :bookingUuid <> '' AND booking_uuid_cache = :bookingUuid)) " +
+        "ORDER BY sequence ASC"
+)
+suspend fun getAllByBookingOrUuidIncludingDeleted(
+    bookingId: Long,
+    bookingUuid: String?
+): List<BookingNightEntity>
+
 /**  
  * Nights of a booking from a hotel day onward — ported 1:1 from the Dart  
  * PriceAdjustmentService queries (price_adjustment_service.dart l.143-152  

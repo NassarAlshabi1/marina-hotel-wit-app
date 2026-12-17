@@ -44,10 +44,10 @@ fun DebtsReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = { exportDebtsPdf(context, state) },
-                            enabled = state.rows.isNotEmpty()
-                        ) { Text("PDF", color = if (state.rows.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.rows.isNotEmpty(),
+                            shareTitle = "تقرير الديون"
+                        ) { exportDebtsPdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -177,54 +177,116 @@ fun DebtsReportScreen(
     }
 }
 
-private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportUiState) {
-    val settledPercent = if (state.totalDebt > 0) (state.totalPaid / state.totalDebt * 100).toInt() else 0
-    val file = PdfExporter.buildReport(
+/**
+ * نظير DebtsReportPdf في Dart: إحصاء ممتد بـsubtitles، بطاقة
+ * تفاصيل، بطاقة ملخص نزلاء بجدول داخلها، بطاقة إجماليات، ثم
+ * عنوان 14 يساراً وجدول تفاصيل — وعمود «السبب» لا «الرهن».
+ */
+private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportUiState): java.io.File {
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    val paidPercent = if (state.totalDebt > 0) {
+        (state.totalPaid / state.totalDebt * 100).toInt()
+    } else 0
+    return PdfExporter.buildReport(
         context = context,
         reportTitle = "تقرير الديون",
         periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf(
-            "عدد السجلات" to "${state.rows.size}",
-            "عدد النزلاء" to "${state.guestSummaries.size}",
-            "مسدد" to "${state.settledCount} سجل",
-            "غير مسدد" to "${state.unsettledCount} سجل"
-        ),
-        stats = listOf(
-            Triple("إجمالي الديون", CurrencyFormatter.formatAmount(state.totalDebt), 0xFFE63333.toInt()),
-            Triple("المدفوع", "${CurrencyFormatter.formatAmount(state.totalPaid)} ($settledPercent%)", 0xFF00B34D.toInt()),
-            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFFF9900.toInt())
-        ),
-        tables = listOf(
-            PdfExporter.PdfTable(
-                title = "ملخص حسب النزلاء",
-                headers = listOf("النزيل", "إجمالي الدين", "المدفوع", "المتبقي"),
-                rows = state.guestSummaries.map {
-                    listOf(it.guestName, CurrencyFormatter.formatAmount(it.totalDebt), CurrencyFormatter.formatAmount(it.paid), CurrencyFormatter.formatAmount(it.remaining))
-                },
-                columnWeights = listOf(1.6f, 1.1f, 1.1f, 1.1f)
-            ),
-            PdfExporter.PdfTable(
-                title = "تفاصيل السجلات",
-                // نظير PDF Dart (l.168-209): أعمدة سعر الغرفة والرهن.
-                headers = listOf("#", "النزيل", "التسجيل", "سعر الغرفة", "الإجمالي", "المدفوع", "المتبقي", "الرهن", "الحالة"),
-                rows = state.rows.mapIndexed { i, d ->
-                    val roomPrice = d.bookingLocalId?.let { state.roomPriceByBookingId[it] }
-                    listOf(
-                        "${i + 1}", d.guestName,
-                        (if (d.dateRecorded.isNotBlank()) d.dateRecorded else d.paymentDate).take(10),
-                        roomPrice?.takeIf { it > 0 }?.let { CurrencyFormatter.formatAmount(it) } ?: "-",
-                        CurrencyFormatter.formatAmount(d.totalAmount),
-                        CurrencyFormatter.formatAmount(d.paidAmount),
-                        CurrencyFormatter.formatAmount(d.remainingAmount),
-                        d.pledge?.takeIf { it.isNotBlank() } ?: "-",
-                        if (d.isSettled) "مسدد" else "غير مسدد"
+        blocks = listOf(
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.Stats(
+                items = listOf(
+                    PdfExporter.PdfStat(
+                        "إجمالي الديون", fmt(state.totalDebt), PdfExporter.DANGER,
+                        subtitle = "${state.guestSummaries.size} نزيل"
+                    ),
+                    PdfExporter.PdfStat(
+                        "المدفوع", fmt(state.totalPaid), PdfExporter.SUCCESS,
+                        subtitle = "$paidPercent%"
+                    ),
+                    PdfExporter.PdfStat(
+                        "المتبقي", fmt(state.totalRemaining), PdfExporter.WARNING,
+                        subtitle = "${state.unsettledCount} غير مسدد"
                     )
-                },
-                totalRow = listOf("", "الإجمالي", "", "", CurrencyFormatter.formatAmount(state.totalDebt), CurrencyFormatter.formatAmount(state.totalPaid), CurrencyFormatter.formatAmount(state.totalRemaining), "", ""),
-                columnWeights = listOf(0.4f, 1.3f, 0.9f, 0.9f, 1.0f, 1.0f, 1.0f, 1.0f, 0.8f)
+                ),
+                expandedRow = true
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.InfoCard(
+                title = "تفاصيل التقرير",
+                rows = listOf(
+                    PdfExporter.InfoRow.KeyValue("التقرير", "الديون"),
+                    PdfExporter.InfoRow.KeyValue(
+                        "الفترة",
+                        "من ${state.range.fromHotelDayKey} إلى ${state.range.toHotelDayKey}"
+                    ),
+                    PdfExporter.InfoRow.KeyValue("عدد السجلات", "${state.rows.size}"),
+                    PdfExporter.InfoRow.KeyValue("عدد النزلاء", "${state.guestSummaries.size}"),
+                    PdfExporter.InfoRow.KeyValue("مسدد", "${state.settledCount} سجل"),
+                    PdfExporter.InfoRow.KeyValue("غير مسدد", "${state.unsettledCount} سجل")
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.InfoCard(
+                title = "ملخص حسب النزلاء",
+                rows = if (state.guestSummaries.isEmpty()) {
+                    listOf(PdfExporter.InfoRow.TextLine("لا توجد بيانات"))
+                } else {
+                    listOf(
+                        PdfExporter.InfoRow.Table(
+                            PdfExporter.PdfTable(
+                                headers = listOf("النزيل", "إجمالي الدين", "المدفوع", "المتبقي"),
+                                rows = state.guestSummaries.map {
+                                    listOf(it.guestName, fmt(it.totalDebt), fmt(it.paid), fmt(it.remaining))
+                                },
+                                columnWeights = listOf(140f, 100f, 100f, 100f)
+                            )
+                        )
+                    )
+                }
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.DebtsTotals(
+                lines = listOf(
+                    PdfExporter.TotalItem("إجمالي الديون", fmt(state.totalDebt), PdfExporter.DANGER),
+                    PdfExporter.TotalItem("المدفوع", fmt(state.totalPaid), PdfExporter.SUCCESS),
+                    PdfExporter.TotalItem("المتبقي", fmt(state.totalRemaining), PdfExporter.WARNING)
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(16f),
+            PdfExporter.PdfBlock.SectionTitle(
+                "تفاصيل السجلات", PdfExporter.PdfTitleStyle.SECTION_14
+            ),
+            PdfExporter.PdfBlock.Spacer(8f),
+            PdfExporter.PdfBlock.Table(
+                PdfExporter.PdfTable(
+                    headers = listOf(
+                        "#", "النزيل", "التسجيل", "سعر الغرفة", "الإجمالي",
+                        "المدفوع", "المتبقي", "السبب", "الحالة"
+                    ),
+                    rows = state.rows.mapIndexed { i, d ->
+                        val roomPrice = d.bookingLocalId?.let { state.roomPriceByBookingId[it] }
+                        val recorded = (if (d.dateRecorded.isNotBlank()) d.dateRecorded else d.paymentDate)
+                            .take(10)
+                        val recordedParts = recorded.split("-")
+                        listOf(
+                            "${i + 1}", d.guestName,
+                            if (recordedParts.size == 3) {
+                                "${recordedParts[2]}/${recordedParts[1]}/${recordedParts[0]}"
+                            } else recorded.ifBlank { "-" },
+                            roomPrice?.takeIf { it > 0 }?.let { fmt(it) } ?: "-",
+                            fmt(d.totalAmount), fmt(d.paidAmount), fmt(d.remainingAmount),
+                            d.debtReason.ifBlank { "-" },
+                            if (d.isSettled) "مسدد" else "غير مسدد"
+                        )
+                    },
+                    totalRow = listOf(
+                        "", "الإجمالي", "", "", fmt(state.totalDebt),
+                        fmt(state.totalPaid), fmt(state.totalRemaining), "", ""
+                    ),
+                    columnWeights = listOf(25f, 80f, 60f, 55f, 60f, 60f, 60f, 75f, 55f)
+                )
             )
         ),
-        fileName = PdfExporter.generateFileName("تقرير-الديون")
+        fileName = PdfExporter.generateFileName("تقرير الديون")
     )
-    PdfExporter.sharePdf(context, file, "تقرير الديون")
 }

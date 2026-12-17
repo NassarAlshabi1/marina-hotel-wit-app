@@ -52,10 +52,10 @@ fun InventoryReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = { exportInventoryPdf(context, state) },
-                            enabled = state.rows.isNotEmpty()
-                        ) { Text("PDF", color = if (state.rows.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.rows.isNotEmpty(),
+                            shareTitle = "التقرير المخزني"
+                        ) { exportInventoryPdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -155,42 +155,50 @@ fun InventoryReportScreen(
     }
 }
 
-private fun exportInventoryPdf(context: android.content.Context, state: InventoryReportUiState) {
-    val file = PdfExporter.buildReport(
+/**
+ * نظير InventoryReportPdf في Dart: سطر رأس إضافي بالتصنيف، بطاقة
+ * ملخص 6 صفوف ملتصقة بالرأس، جدول intrinsic بلا عنوان ولا إحصاءات.
+ */
+private fun exportInventoryPdf(context: android.content.Context, state: InventoryReportUiState): java.io.File {
+    return PdfExporter.buildReport(
         context = context,
         reportTitle = "التقرير المخزني",
         periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf(
-            "التصنيف" to (state.selectedCategory ?: "الأصناف النشطة"),
-            "عدد الأصناف" to "${state.rows.size}",
-            "أصناف تحت الحد الأدنى" to "${state.lowStockCount}",
-            "إجمالي الحركات" to "${state.movementCount}"
-        ),
-        stats = listOf(
-            Triple("الأصناف", "${state.rows.size}", 0xFFB46B00.toInt()),
-            Triple("تحت الحد", "${state.lowStockCount}", 0xFFFF9900.toInt()),
-            Triple("الوارد", CurrencyFormatter.formatAmount(state.totalIn), 0xFF00B34D.toInt()),
-            Triple("الصرف", CurrencyFormatter.formatAmount(state.totalOut), 0xFFE63333.toInt())
-        ),
-        tables = listOf(
-            PdfExporter.PdfTable(
-                title = "الأصناف",
-                headers = listOf("م", "الصنف", "التصنيف", "الرصيد", "الحد الأدنى", "وارد", "صرف", "تسويات", "الحركات"),
-                rows = state.rows.mapIndexed { i, row ->
-                    listOf(
-                        "${i + 1}", row.item.name, row.item.category ?: "غير مصنف",
-                        "${row.item.currentQuantity.toInt()} ${row.item.unit}",
-                        "${row.item.minimumQuantity.toInt()}",
-                        "${row.totalIn.toInt()}", "${row.totalOut.toInt()}",
-                        "${row.totalAdjustment.toInt()}", "${row.movementCount}"
-                    )
-                },
-                columnWeights = listOf(0.5f, 1.6f, 1.2f, 1.0f, 0.9f, 0.8f, 0.8f, 0.9f, 0.9f)
+        extraHeaderLine = state.selectedCategory ?: "الأصناف النشطة",
+        blocks = listOf(
+            PdfExporter.PdfBlock.InfoCard(
+                title = "ملخص التقرير",
+                rows = listOf(
+                    PdfExporter.InfoRow.KeyValue("عدد الأصناف", "${state.rows.size}"),
+                    PdfExporter.InfoRow.KeyValue("تحت الحد الأدنى", "${state.lowStockCount}"),
+                    PdfExporter.InfoRow.KeyValue("إجمالي الوارد", "${state.totalIn.toInt()}"),
+                    PdfExporter.InfoRow.KeyValue("إجمالي الصرف", "${state.totalOut.toInt()}"),
+                    PdfExporter.InfoRow.KeyValue("إجمالي التسويات", "${state.totalAdjustment.toInt()}"),
+                    PdfExporter.InfoRow.KeyValue("عدد الحركات", "${state.movementCount}")
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.Table(
+                PdfExporter.PdfTable(
+                    headers = listOf(
+                        "م", "الصنف", "التصنيف", "الرصيد", "الحد الأدنى",
+                        "وارد", "صرف", "تسويات", "الحركات"
+                    ),
+                    rows = state.rows.mapIndexed { i, row ->
+                        listOf(
+                            "${i + 1}", row.item.name, row.item.category ?: "-",
+                            "${row.item.currentQuantity.toInt()} ${row.item.unit}",
+                            "${row.item.minimumQuantity.toInt()}",
+                            "${row.totalIn.toInt()}", "${row.totalOut.toInt()}",
+                            "${row.totalAdjustment.toInt()}", "${row.movementCount}"
+                        )
+                    }
+                    // بلا columnWeights: عرض intrinsic كما Dart.
+                )
             )
         ),
-        fileName = PdfExporter.generateFileName("التقرير-المخزني")
+        fileName = PdfExporter.generateFileName("التقرير المخزني")
     )
-    PdfExporter.sharePdf(context, file, "التقرير المخزني")
 }
 
 // ---------------------------------------------------------------------------
@@ -215,10 +223,10 @@ fun SalaryWithdrawalsReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = { exportSalaryPdf(context, state) },
-                            enabled = state.rows.isNotEmpty()
-                        ) { Text("PDF", color = if (state.rows.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.rows.isNotEmpty(),
+                            shareTitle = "تقرير سحبيات الرواتب"
+                        ) { exportSalaryPdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -366,43 +374,61 @@ fun SalaryWithdrawalsReportScreen(
     }
 }
 
-private fun exportSalaryPdf(context: android.content.Context, state: SalaryReportUiState) {
+/**
+ * نظير SalaryWithdrawalsReportPdf في Dart: بطاقة معلومات بعنوان،
+ * جدول intrinsic بلا عنوان ولا إحصاءات، أعمدة تاريخ/مبلغ/نوع/
+ * سبب/ملاحظات وموظف أخيراً عند غياب فلتر الموظف.
+ */
+private fun exportSalaryPdf(context: android.content.Context, state: SalaryReportUiState): java.io.File {
     val isAll = state.selectedEmployeeUuid == null
-    val file = PdfExporter.buildReport(
+    val headers = if (isAll) {
+        listOf("التاريخ", "المبلغ", "النوع", "السبب", "الملاحظات", "الموظف")
+    } else {
+        listOf("التاريخ", "المبلغ", "النوع", "السبب", "الملاحظات")
+    }
+    return PdfExporter.buildReport(
         context = context,
         reportTitle = "تقرير سحبيات الرواتب",
         periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf(
-            "الموظف" to (state.selectedEmployeeName ?: "الكل"),
-            "عدد السجلات" to "${state.rows.size}"
-        ),
-        stats = listOf(
-            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), 0xFFD9A621.toInt()),
-            Triple("عدد العمليات", "${state.rows.size}", 0xFF1A99E6.toInt())
-        ),
-        tables = listOf(
-            PdfExporter.PdfTable(
-                title = "تفاصيل السحبيات",
-                headers = if (isAll) listOf("التاريخ", "المبلغ", "النوع", "الموظف", "السبب") else listOf("التاريخ", "المبلغ", "النوع", "السبب"),
-                rows = state.rows.map { row ->
-                    val w = row.withdrawal
-                    val base = listOf(
-                        SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate)),
-                        CurrencyFormatter.formatAmount(w.amount),
-                        if (row.isDeduction) "خصم" else "سحب",
-                        row.employeeDisplayName,
-                        (w.reason?.takeIf { !it.startsWith("exp_") } ?: "-")
-                    )
-                    if (isAll) base else base.filterIndexed { i, _ -> i != 3 }
-                },
-                totalRow = if (isAll) listOf("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), "", "", "")
-                else listOf("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), "", ""),
-                columnWeights = if (isAll) listOf(1.1f, 1.0f, 0.7f, 1.3f, 1.5f) else listOf(1.1f, 1.0f, 0.7f, 1.8f)
+        blocks = listOf(
+            PdfExporter.PdfBlock.Spacer(16f),
+            PdfExporter.PdfBlock.InfoCard(
+                title = "تقرير سحبيات الرواتب",
+                rows = listOf(
+                    PdfExporter.InfoRow.KeyValue(
+                        "الفترة",
+                        "من ${state.range.fromHotelDayKey} إلى ${state.range.toHotelDayKey}"
+                    ),
+                    PdfExporter.InfoRow.KeyValue(
+                        "الموظف", state.selectedEmployeeName ?: "الكل"
+                    ),
+                    PdfExporter.InfoRow.KeyValue("عدد السجلات", "${state.rows.size}")
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.Table(
+                PdfExporter.PdfTable(
+                    headers = headers,
+                    rows = state.rows.map { row ->
+                        val w = row.withdrawal
+                        val cells = listOf(
+                            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate)),
+                            CurrencyFormatter.formatAmount(w.amount),
+                            w.withdrawalType.ifBlank { "سحب" },
+                            w.reason?.takeIf { it.isNotBlank() && !it.startsWith("exp_") } ?: "-",
+                            w.description?.takeIf { it.isNotBlank() } ?: "-"
+                        )
+                        if (isAll) cells + row.employeeDisplayName else cells
+                    },
+                    totalRow = listOf(
+                        "الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount)
+                    ) + List(headers.size - 2) { "" }
+                    // بلا columnWeights: عرض intrinsic كما Dart.
+                )
             )
         ),
         fileName = PdfExporter.generateFileName(
-            if (isAll) "تقرير-سحبيات-الرواتب" else "سحبيات-راتب-${state.selectedEmployeeName ?: ""}"
+            if (isAll) "تقرير سحبيات الرواتب" else "سحبيات راتب ${state.selectedEmployeeName ?: ""}"
         )
     )
-    PdfExporter.sharePdf(context, file, "تقرير سحبيات الرواتب")
 }

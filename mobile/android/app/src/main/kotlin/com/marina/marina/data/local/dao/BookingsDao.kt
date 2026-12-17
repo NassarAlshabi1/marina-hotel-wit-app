@@ -31,7 +31,11 @@ interface BookingsDao {
     @Query("SELECT * FROM bookings WHERE (guest_name LIKE :search OR guest_phone LIKE :search) AND deleted_at IS NULL ORDER BY checkin_date DESC")
     fun search(search: String): Flow<List<BookingEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    /**
+     * إدراج صارم (ABORT) لا REPLACE — نفس عقد الليالي/المدفوعات:
+     * تعارض هوية يرمي بدل محو الحجز الأصلي صامتاً.
+     */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(booking: BookingEntity): Long
 
     @Update
@@ -150,6 +154,34 @@ interface BookingsDao {
         """
     )
     suspend fun getActiveBookingForRoom(roomNumber: String): BookingEntity?
+
+    /**
+     * مرشّحو تعارض ازدواج الغرفة: كل الحالات النشطة باتحاد قائمتي
+     * الإشغال والإقامة السارية (checked_in/مؤكد/مسجل دخول داخلة)،
+     * مع استثناء المغادر فعلياً (actual_checkout مضبوط) — حجز نشط
+     * الحالة لكن صاحبه غادر لا يحجب الغرفة. الاستثناء بالـUUID أولاً
+     * والرقمي إرثي. يُستدعى داخل معاملة الكتابة نفسها.
+     */
+    @Query(
+        """
+        SELECT * FROM bookings
+        WHERE room_number = :roomNumber
+          AND deleted_at IS NULL
+          AND (actual_checkout IS NULL OR actual_checkout = '')
+          AND status IN ('محجوزة', 'محجوز', 'نشط', 'active', 'confirmed', 'قيد الحجز',
+                         'in_progress', 'مؤقت', 'provisional', 'مؤكد', 'مسجل دخول',
+                         'checked_in', 'checked-in')
+          AND (:excludeUuid IS NULL OR :excludeUuid = '' OR local_uuid <> :excludeUuid)
+          AND (:excludeId IS NULL OR id <> :excludeId)
+        ORDER BY checkin_date DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getConflictingActiveBookingForRoom(
+        roomNumber: String,
+        excludeUuid: String?,
+        excludeId: Long?
+    ): BookingEntity?
 
     /**
      * ALL in-stay bookings of a room — ported 1:1 from the Dart

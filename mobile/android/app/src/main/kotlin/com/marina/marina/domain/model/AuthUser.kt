@@ -10,7 +10,14 @@ data class AuthUser(
     val fullName: String = "",
     val userType: String = "",
     val cloudUserId: String? = null,
-    val permissions: List<String> = emptyList()
+    val permissions: List<String> = emptyList(),
+    /**
+     * نسخة اعتمادات حساب `app_users` لحظة الدخول — استعادة الجلسة
+     * تقارنها بالحالية فتقطع الجلسة عند تغيير كلمة/صلاحيات/تفعيل
+     * (كلها تزيد credentials_version). 0 = لقطة قبل هذا العقد أو
+     * حساب غير app_users (مدمج/Worker).
+     */
+    val credentialsVersion: Int = 0
 ) : Parcelable {
     val name: String get() = if (fullName.isNotEmpty()) fullName else username
     val isAdmin: Boolean get() = userType == "admin" || permissions.contains("all")

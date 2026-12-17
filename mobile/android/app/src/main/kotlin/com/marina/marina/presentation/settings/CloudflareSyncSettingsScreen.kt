@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.RealtimeSyncState
+import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
@@ -108,6 +109,9 @@ fun CloudflareSyncSettingsScreen(
     viewModel: CloudflareSyncSettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
+    // اعتمادات خدمة المزامنة ورابط Worker المخصص للمدير فقط؛ بقية
+    // مفاتيح المزامنة تبقى لمن دخل بوحدة settings.
+    val isAdmin = rememberCurrentUser()?.isAdmin == true
     val snackbarHostState = remember { SnackbarHostState() }
     var showIntervalDialog by remember { mutableStateOf(false) }
     var showFullPullConfirm by remember { mutableStateOf(false) }
@@ -204,7 +208,7 @@ fun CloudflareSyncSettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Button(
+                if (isAdmin) Button(
                     onClick = onOpenCloudflareLogin,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
@@ -303,8 +307,8 @@ fun CloudflareSyncSettingsScreen(
                 )
             }
 
-            // 4-ج) نطاق Worker مخصّص (تجاوز الحجب)
-            SectionCard {
+            // 4-ج) نطاق Worker مخصّص (تجاوز الحجب) — للمدير فقط
+            if (isAdmin) SectionCard {
                 SectionHeader(icon = Icons.Default.Dns, title = "نطاق Worker مخصّص (تجاوز الحجب)", tint = SyncColor)
                 Text(
                     "إذا كان اتصال المزامنة محبوساً (workers.dev محجوب في بعض " +

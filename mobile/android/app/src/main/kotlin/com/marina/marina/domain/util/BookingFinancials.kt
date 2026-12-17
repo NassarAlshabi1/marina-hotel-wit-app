@@ -338,4 +338,42 @@ object BookingFinancials {
         if (digits.length <= 10) return "967$digits"
         return digits
     }
+
+    /**
+     * الخصم الإداري الإجمالي الجديد عند إضافة [additionalAmount] فوق
+     * الخصم القائم وتحويل النوع إلى `total`: الخصم الليلي القائم
+     * يُحوَّل بقيمته الفعلية الكاملة (قيمة الليلة × الليالي المشمولة)
+     * لا بقيمة ليلة واحدة — 1000/ليلة × 5 ليالٍ + 500 = 5500 لا 1500.
+     * تعديلات السعر (booking_price_adjustments) ليست جزءاً من خصم
+     * الحجز فلا تدخل هنا (تبقى مطبقة على الليالي بعد إعادة البناء).
+     */
+    fun adminDiscountTotal(
+        booking: Booking,
+        additionalAmount: Double,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Double {
+        val existingEffective = when {
+            booking.discount <= 0 -> 0.0
+            booking.discountType == "total" -> booking.discount
+            else -> {
+                val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
+                if (checkinMillis == null) {
+                    booking.discount
+                } else {
+                    val actualCheckoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout)
+                    val effectiveCheckoutMillis =
+                        if (actualCheckoutMillis != null && actualCheckoutMillis <= nowMillis) {
+                            actualCheckoutMillis
+                        } else {
+                            nowMillis
+                        }
+                    val discountedNights = HotelTimeEngine.countNightsWithDiscount(
+                        checkinMillis, effectiveCheckoutMillis, booking.discountStartDate
+                    )
+                    discountedNights * booking.discount
+                }
+            }
+        }
+        return existingEffective + additionalAmount
+    }
 }

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto Backup + نقل جهاز لجهاز (API 31+): استبعاد ملفات التفضيلات
+  الحاملة لأسرار الجهاز من النسخ السحابي والنقل معاً — مراجعة
+  2026-12-18 أمن 5. قيم الأسرار مشفرة بمفتاح Keystore لا يغادر
+  الجهاز أصلاً، والاستبعاد يمنع حتى وصول النص المشفر لنسخة نظام.
+  بقية بيانات التطبيق تبقى كما كانت.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
+        <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
+    </device-transfer>
+</data-extraction-rules>

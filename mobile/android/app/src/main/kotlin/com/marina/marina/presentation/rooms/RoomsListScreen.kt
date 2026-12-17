@@ -21,6 +21,7 @@ import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.ui.components.MarinaRoomTile
+import com.marina.marina.ui.components.roomTileContentColor
 import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.components.SidebarMenuButton
@@ -262,7 +263,7 @@ private fun RoomTile(room: Room, hasActiveBooking: Boolean, onClick: () -> Unit)
         if (room.price > 0) {
             Text(
                 "${room.price.toInt()}",
-                color = Color.White.copy(alpha = 0.85f),
+                color = roomTileContentColor(backgroundColor).copy(alpha = 0.85f),
                 fontSize = 11.sp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

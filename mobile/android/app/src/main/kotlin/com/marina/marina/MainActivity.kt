@@ -12,8 +12,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -71,9 +75,18 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     val authViewModel: AuthViewModel = hiltViewModel()
                                     val authState by authViewModel.authState.collectAsState()
+                                    val navController = rememberNavController()
+                                    // شاشة الانتظار لاستعادة الجلسة الأولى فقط:
+                                    // isRestoring يعود true أثناء محاولة الدخول،
+                                    // واستبدال الشجرة عندها كان يمسح نموذج
+                                    // الدخول (الاسم/كلمة المرور) عند الفشل.
+                                    var sessionResolved by remember { mutableStateOf(false) }
+                                    LaunchedEffect(authState.isRestoring) {
+                                        if (!authState.isRestoring) sessionResolved = true
+                                    }
 
                                     // Resolve the saved session before choosing the start route.
-                                    if (authState.isRestoring) {
+                                    if (authState.isRestoring && !sessionResolved) {
                                         Box(
                                             modifier = Modifier.fillMaxSize(),
                                             contentAlignment = Alignment.Center
@@ -81,7 +94,6 @@ class MainActivity : ComponentActivity() {
                                             CircularProgressIndicator()
                                         }
                                     } else {
-                                        val navController = rememberNavController()
                                         MarinaNavGraph(
                                             navController = navController,
                                             authViewModel = authViewModel,

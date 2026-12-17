@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.IconButton
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
@@ -94,12 +96,16 @@ import com.marina.marina.components.MarinaToolbarActionButton
 fun BookingsListScreen(
     onBookingClick: (Long) -> Unit = {},
     onAddBooking: () -> Unit = {},
+    onEditBooking: (Long) -> Unit = {},
     onOpenPayments: () -> Unit = {},
     viewModel: BookingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابة إضافة حجز بصلاحية bookings.create (المدير/all دائماً).
-    val canCreateBooking = rememberCurrentUser().can("bookings", "create")
+    val currentUser = rememberCurrentUser()
+    val canCreateBooking = currentUser.can("bookings", "create")
+    // مدخل تعديل حجز موجود (كان المحرر يتيماً: كل تنقلاته بجديد 0).
+    val canEditBooking = currentUser.can("bookings", "update")
     val snackbarHostState = remember { SnackbarHostState() }
 
     // سناك-بار الرسائل — ألوان Dart: أحمر للخطأ، برتقالي داكن للتحذير.
@@ -192,7 +198,10 @@ fun BookingsListScreen(
                         ) {
                             WideBookingsTable(
                                 rows = state.rows,
-                                onRowClick = { onBookingClick(it.booking.id) }
+                                onRowClick = { onBookingClick(it.booking.id) },
+                                onEditClick = if (canEditBooking) {
+                                    { onEditBooking(it.booking.id) }
+                                } else null
                             )
                         }
                     } else {
@@ -209,7 +218,10 @@ fun BookingsListScreen(
                                 items(state.rows, key = { it.booking.id }) { row ->
                                     CompactBookingCard(
                                         row = row,
-                                        onClick = { onBookingClick(row.booking.id) }
+                                        onClick = { onBookingClick(row.booking.id) },
+                                        onEditClick = if (canEditBooking) {
+                                            { onEditBooking(row.booking.id) }
+                                        } else null
                                     )
                                 }
                             }
@@ -249,7 +261,11 @@ private fun EmptyBookingsState() {
  * بخلفية surfaceContainerHighest@50%.
  */
 @Composable
-private fun WideBookingsTable(rows: List<BookingRowUi>, onRowClick: (BookingRowUi) -> Unit) {
+private fun WideBookingsTable(
+    rows: List<BookingRowUi>,
+    onRowClick: (BookingRowUi) -> Unit,
+    onEditClick: ((BookingRowUi) -> Unit)? = null
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val tableWidth = if (maxWidth >= 1100.dp) maxWidth else 1100.dp
         Column(
@@ -259,12 +275,13 @@ private fun WideBookingsTable(rows: List<BookingRowUi>, onRowClick: (BookingRowU
         ) {
             Box(Modifier.horizontalScroll(rememberScrollState())) {
                 Column(Modifier.width(tableWidth)) {
-                    HeaderRow(tableWidth)
+                    HeaderRow(tableWidth, showEdit = onEditClick != null)
                     rows.forEach { row ->
                         WideBookingRow(
                             row = row,
                             tableWidth = tableWidth,
-                            onClick = { onRowClick(row) }
+                            onClick = { onRowClick(row) },
+                            onEditClick = onEditClick?.let { edit -> { edit(row) } }
                         )
                     }
                 }
@@ -275,7 +292,7 @@ private fun WideBookingsTable(rows: List<BookingRowUi>, onRowClick: (BookingRowU
 
 /** Dart _buildHeaderRow (l.412-437). */
 @Composable
-private fun HeaderRow(tableWidth: Dp) {
+private fun HeaderRow(tableWidth: Dp, showEdit: Boolean = false) {
     Row(
         modifier = Modifier
             .width(tableWidth)
@@ -293,6 +310,7 @@ private fun HeaderRow(tableWidth: Dp) {
         HeaderCell("المتبقي", Modifier.weight(1f))
         HeaderCell("حالة الدفعة", Modifier.weight(1f))
         HeaderCell("حالة الحجز", Modifier.weight(1f))
+        if (showEdit) HeaderCell("تعديل", Modifier.width(56.dp))
     }
 }
 
@@ -310,7 +328,12 @@ private fun HeaderCell(text: String, modifier: Modifier = Modifier) {
 
 /** صف الجدول العريض — Dart _BookingRow (l.586-704) النسخة غير المدمجة. */
 @Composable
-private fun WideBookingRow(row: BookingRowUi, tableWidth: Dp, onClick: () -> Unit) {
+private fun WideBookingRow(
+    row: BookingRowUi,
+    tableWidth: Dp,
+    onClick: () -> Unit,
+    onEditClick: (() -> Unit)? = null
+) {
     val booking = row.booking
     val guestTooltip = guestTooltipText(booking)
 
@@ -404,6 +427,15 @@ private fun WideBookingRow(row: BookingRowUi, tableWidth: Dp, onClick: () -> Uni
                     text = row.paymentStatusText,
                     tone = paymentStatusTone(row.paymentStatus)
                 )
+                if (onEditClick != null) {
+                    IconButton(onClick = onEditClick) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "تعديل الحجز",
+                            tint = AppColors.PrimaryColor
+                        )
+                    }
+                }
             }
             // حالة الحجز — شارة ملونة (Dart _buildBookingStatusChip l.739-762).
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -411,6 +443,15 @@ private fun WideBookingRow(row: BookingRowUi, tableWidth: Dp, onClick: () -> Uni
                     text = row.bookingStatusText,
                     tone = bookingStatusTone(row.bookingStatusTone)
                 )
+            }
+            if (onEditClick != null) {
+                IconButton(onClick = onEditClick, modifier = Modifier.width(56.dp)) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "تعديل الحجز",
+                        tint = AppColors.PrimaryColor
+                    )
+                }
             }
         }
         // Subtle theme-aware divider to separate booking rows.
@@ -436,7 +477,11 @@ private fun CellText(value: String, modifier: Modifier = Modifier) {
 
 /** البطاقة المدمجة — Dart _CompactBookingCard (l.238-410). */
 @Composable
-private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
+private fun CompactBookingCard(
+    row: BookingRowUi,
+    onClick: () -> Unit,
+    onEditClick: (() -> Unit)? = null
+) {
     val booking = row.booking
     MarinaCard(
         modifier = Modifier.fillMaxWidth(),
@@ -485,6 +530,15 @@ private fun CompactBookingCard(row: BookingRowUi, onClick: () -> Unit) {
                     text = row.paymentStatusText,
                     tone = paymentStatusTone(row.paymentStatus)
                 )
+                if (onEditClick != null) {
+                    IconButton(onClick = onEditClick) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "تعديل الحجز",
+                            tint = AppColors.PrimaryColor
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

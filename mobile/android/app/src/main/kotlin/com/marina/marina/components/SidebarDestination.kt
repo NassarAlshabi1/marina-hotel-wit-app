@@ -7,8 +7,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
  *
  * [permissionModule] غير الفارغ يعني أن المدخل لا يظهر إلا لمن يملك
  * دخول تلك الوحدة ([com.marina.marina.domain.model.AuthUser.canAccessModule])
- * — مستخدم حالياً للإعدادات فقط بطلب المالك؛ بقية المداخل ظاهرة كما
- * كانت حتى لا تُقفل الشاشات على حسابات Worker بلا مفاتيح صلاحيات.
+ * — كل مدخل مربوط بوحدته كما في Dart `admin_sidebar.dart`
+ * (القائمة السوداء والمساعد الذكي بوحدة `settings` هناك، والمخزون
+ * بوحدة `inventory` من كتالوج الصلاحيات). غياب الجلسة يخفي الكل.
  */
 data class SidebarDestination(
     val label: String,

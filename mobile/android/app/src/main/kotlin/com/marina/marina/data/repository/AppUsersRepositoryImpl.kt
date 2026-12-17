@@ -235,6 +235,14 @@ class AppUsersRepositoryImpl @Inject constructor(
     }
 
 
+    override suspend fun accountByUuid(localUuid: String): AppUserAccount? {
+        if (localUuid.isBlank()) return null
+        val row = dao.getByLocalUuid(localUuid) ?: return null
+        // deleted_at=0 إرثي ليس tombstone (نفس تطبيع المستوعب).
+        if ((row.deletedAt ?: 0L) > 0L) return null
+        return row.toAccount()
+    }
+
     /** الهدف بالـUUID حصراً؛ صف قديم بلا UUID لا يُطابَق بصف آخر فارغ الهوية. */
     private fun findTarget(rows: List<AppUserEntity>, localUuid: String): AppUserEntity {
         if (localUuid.isBlank()) {

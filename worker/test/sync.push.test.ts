@@ -309,7 +309,7 @@ describe('push: delete flow (tombstones)', () => {
     const auth = await adminAuthHeader();
     const payload = roomPayload();
     await pushOperations(auth, [pushOp('rooms', 'create', payload)]);
-    await pushOperations(auth, [pushOp('rooms', 'delete', { local_uuid: payload.local_uuid })]);
+    await pushOperations(auth, [pushOp('rooms', 'delete', { local_uuid: payload.local_uuid }, { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 })]);
 
     const row = await env.DB.prepare('SELECT * FROM rooms WHERE local_uuid = ?')
       .bind(payload.local_uuid)
@@ -325,13 +325,15 @@ describe('push: delete flow (tombstones)', () => {
     expect(tombstones[0]?.deleted_at).not.toBeNull();
   });
 
-  it('delete of a non-existent record reports deleted:false without error', async () => {
+  it('delete of a non-existent record reports explicit deleted:true success (بند 6)', async () => {
     const auth = await adminAuthHeader();
     const res = await pushOperations(auth, [
       pushOp('rooms', 'delete', { local_uuid: uniqueUuid('ghost') }),
     ]);
     const body = (await res.json()) as PushResponseBody;
     expect(body.summary.success).toBe(1);
+    expect(body.results[0].status).toBe('deleted');
+    expect(body.results[0].deleted).toBe(true);
   });
 });
 

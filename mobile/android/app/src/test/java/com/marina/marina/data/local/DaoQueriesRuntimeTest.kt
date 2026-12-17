@@ -150,8 +150,8 @@ class DaoQueriesRuntimeTest {
         db.outboxDao().markProcessing(id, "processing", 3L, "test-worker")
         assertEquals(4, db.outboxDao().getById(id)!!.attempts)
 
-        // Only the explicit outbound-request boundary consumes retry budget.
-        db.outboxDao().recordPushAttempt(id)
+        // Only an actual HTTP response consumes retry budget (بند 3).
+        db.outboxDao().recordHttpAttempt(id)
         assertEquals(5, db.outboxDao().getById(id)!!.attempts)
         db.outboxDao().markProcessing(id, "completed", 4L, "test-worker")
         assertEquals(5, db.outboxDao().getById(id)!!.attempts)
@@ -178,7 +178,8 @@ class DaoQueriesRuntimeTest {
         assertEquals(0, retried.attempts)
         assertEquals(false, retried.deliveredToPrimary)
         assertEquals("pending", retried.primaryProcessingStatus)
-        assertEquals(0, retried.primaryAttempts)
+        // عدّاد الانطلاق يبقى: المفتاح أُطلق من قبل فلا تجميع تحته.
+        assertEquals(5, retried.primaryAttempts)
         assertNull(retried.primaryLastError)
         assertTrue(db.outboxDao().getPendingPrimary().first().any { it.id == id })
     }
@@ -267,33 +268,35 @@ class DaoQueriesRuntimeTest {
     }
 
     /**
-     * ✅ تدقيق المزامنة (2026-12-13): يثبّت أن `OutboxDao.markProcessing`
-     * (حجز/إنهاء الحالة) لا يزيد `attempts` أبداً، وأن الزيادة الوحيدة تأتي
-     * من `OutboxDao.reserveForProcessing` — واحدة بالضبط لكل استدعاء. قبل
-     * الإصلاح كانت دورة دفع واحدة (حجز processing ثم إنهاء completed)
-     * تستهلك محاولتين من سقف 5، فتُدفن الدفعة بعد ثلاث دورات انقطاع شبكة
-     * متفرقة فقط لا خمس.
+     * ✅ فصل العدّادين (بند 3، 2026-12-18): الحجز/الإطلاق يزيد
+     * `primary_attempts` فقط (حارس تجميع)، و`attempts` (سقف الدفن)
+     * لا يزيد إلا برد HTTP فعلي عبر recordHttpAttempt — فشل الشبكة
+     * لا يدفن أبداً مهما تكرر الإطلاق.
      */
     @Test
-    fun markProcessingNeverIncrementsAttemptsOnlyReserveForProcessingDoes() = runBlocking {
+    fun dispatchAndHttpAttemptCountersAreSeparate() = runBlocking {
         val row = com.marina.marina.data.local.entity.OutboxEntity(
             entity = "payments", op = "insert", localUuid = "attempt-row", payload = "{}", clientTs = 1L
         )
         val id = db.outboxDao().insert(row)
 
-        // Finalizing the row (pending → failed network cycle) must not bump attempts.
         db.outboxDao().markProcessing(id, "pending", 1L, "worker")
         db.outboxDao().markProcessing(id, "completed", 2L, "worker")
         assertEquals(0, db.outboxDao().getById(id)!!.attempts)
+        assertEquals(0, db.outboxDao().getById(id)!!.primaryAttempts)
 
-        // Only reserving it for an actual send attempt increments the counter.
+        // إطلاق بلا رد (شبكة محجوبة): عدّاد انطلاق فقط.
         db.outboxDao().reserveForProcessing(id, 3L, "worker")
-        assertEquals(1, db.outboxDao().getById(id)!!.attempts)
-        db.outboxDao().markProcessing(id, "completed", 4L, "worker")
-        assertEquals(1, db.outboxDao().getById(id)!!.attempts)
+        assertEquals(0, db.outboxDao().getById(id)!!.attempts)
+        assertEquals(1, db.outboxDao().getById(id)!!.primaryAttempts)
+        db.outboxDao().recordPushDispatch(id)
+        assertEquals(0, db.outboxDao().getById(id)!!.attempts)
+        assertEquals(2, db.outboxDao().getById(id)!!.primaryAttempts)
 
-        db.outboxDao().reserveForProcessing(id, 5L, "worker")
-        assertEquals(2, db.outboxDao().getById(id)!!.attempts)
+        // رد HTTP فعلي: وحده يستهلك سقف الدفن.
+        db.outboxDao().recordHttpAttempt(id)
+        assertEquals(1, db.outboxDao().getById(id)!!.attempts)
+        assertEquals(2, db.outboxDao().getById(id)!!.primaryAttempts)
     }
 
     /**

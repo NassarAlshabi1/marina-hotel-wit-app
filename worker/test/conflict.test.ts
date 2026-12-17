@@ -228,7 +228,7 @@ describe('conflict: delete-vs-update contract (F1 2026-09-22)', () => {
     const auth = await adminAuthHeader();
     const p = await createRoom(auth);
     const del = await pushOperations(auth, [
-      pushOp('rooms', 'delete', { local_uuid: p.local_uuid }),
+      pushOp('rooms', 'delete', { local_uuid: p.local_uuid }, { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 }),
     ]);
     expect(((await del.json()) as PushResponseBody).summary.success).toBe(1);
     const tomb = await serverRow(p.local_uuid as string);

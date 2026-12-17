@@ -347,7 +347,50 @@ class PaymentsAndNightsGapsTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun processPendingBuriesExhaustedRowWithVisibleConflict() = runBlocking {
+    fun processPendingNeverBuriesOnNetworkFailureEvenAtAttemptLimit() = runBlocking {
+        // عقد بند 3 (2026-12-18): attempts إرثية=5 من فشل شبكة لا
+        // تدفن قبل الإرسال — الدفن فقط بعد رد HTTP فعلي مستنفد.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = SyncPreferences(EncryptedSharedPreferencesManager(context))
+        preferences.saveDeviceId("device-a")
+        preferences.saveAuthToken("synthetic-jwt")
+        val registry = SyncIngestorRegistry(
+            db = db, roomsDao = db.roomsDao(), bookingsDao = db.bookingsDao(),
+            paymentsDao = db.paymentsDao(), expensesDao = db.expensesDao(),
+            employeesDao = db.employeesDao(), debtsDao = db.debtsDao(),
+            bookingNotesDao = db.bookingNotesDao(), bookingNightsDao = db.bookingNightsDao(),
+            bookingPriceAdjustmentsDao = db.bookingPriceAdjustmentsDao(),
+            guestInfosDao = db.guestInfosDao(), shiftNotesDao = db.shiftNotesDao(),
+            salaryCyclesDao = db.salaryCyclesDao(), salaryPaymentsDao = db.salaryPaymentsDao(),
+            salaryWithdrawalsDao = db.salaryWithdrawalsDao(),
+            salaryCarryOverLogsDao = db.salaryCarryOverLogsDao(), appUsersDao = db.appUsersDao(),
+            devicesDao = db.devicesDao(), cashTransactionsDao = db.cashTransactionsDao(),
+            auditLogsDao = db.auditLogsDao(), paymentVoidsDao = db.paymentVoidsDao(),
+            priceAdjustmentsDao = db.priceAdjustmentsDao(), inventoryDao = db.inventoryDao(),
+            blacklistEntriesDao = db.blacklistEntriesDao(), hotelDayLedgerDao = db.hotelDayLedgerDao(),
+            outboxDao = db.outboxDao(), syncConflictsDao = db.syncConflictsDao()
+        )
+        val offlineApi = Proxy.newProxyInstance(
+            CloudflareWorkerApi::class.java.classLoader,
+            arrayOf(CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            Proxy.newProxyInstance(
+                retrofit2.Call::class.java.classLoader,
+                arrayOf(retrofit2.Call::class.java)
+            ) { _, call, _ ->
+                check(call.name == "execute") { "Unexpected call ${method.name}.${call.name}" }
+                throw java.io.IOException("network blocked")
+            }
+        } as CloudflareWorkerApi
+        val offlineOutbox = OutboxRepository(
+            outboxDao = db.outboxDao(),
+            syncService = CloudflareSyncService(
+                api = offlineApi, config = CloudflareConfig(context), preferences = preferences
+            ),
+            preferences = preferences,
+            syncIngestorRegistry = registry,
+            syncConflictsDao = db.syncConflictsDao()
+        )
         val id = db.outboxDao().insert(
             OutboxEntity(
                 entity = "rooms", op = "update", localUuid = "room-exhausted",
@@ -355,14 +398,14 @@ class PaymentsAndNightsGapsTest {
             )
         )
 
-        assertEquals(0, outbox.processPending())
+        assertEquals(0, offlineOutbox.processPending())
 
-        assertEquals(listOf(id), db.outboxDao().getDeadLetterPrimary().first().map { it.id })
-        assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
-        val conflict = db.syncConflictsDao().getAllOnce().single()
-        assertEquals("rooms", conflict.targetTable)
-        assertEquals("room-exhausted", conflict.uuid)
-        assertEquals("dead_letter:max_attempts", conflict.resolution)
+        // بقي معلّقاً بلا دفن وبلا عدّ محاولة HTTP جديدة، مع إشارة
+        // فشل عابر لتصعيد backoff.
+        assertTrue(db.outboxDao().getDeadLetterPrimary().first().isEmpty())
+        assertEquals(listOf(id), db.outboxDao().getPendingPrimary().first().map { it.id })
+        assertEquals(5, db.outboxDao().getById(id)!!.attempts)
+        assertTrue(offlineOutbox.lastDrainHadTransientFailure)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.marina.marina.data.remote
 
+import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 import retrofit2.Call
 import retrofit2.http.Body
@@ -151,8 +152,69 @@ data class WorkerPushResult(
      * ✅ الدمج الثلاثي: حقول غيّرها الجهاز والخادم لقيمتين مختلفتين
      * فبقيت القيمة الخادمية — تُسجَّل تعارضاً مرئياً لا تُبتلع.
      */
-    @SerializedName("merge_conflicts") val mergeConflicts: List<String>? = null
-)
+    @SerializedName("merge_conflicts") val mergeConflicts: List<String>? = null,
+    /**
+     * ✅ اعتماد نسخة الخادم (مراجعة 2026-12-18 بند 2): حين لا تُطبَّق
+     * العملية كما هي (merged/lost_race/duplicate/superseded-LWW) قد
+     * يعيد Worker الصف الفائز كاملاً هنا ليُعتمد محلياً فوراً — السحب
+     * التالي لن يجلبه (استبعاد جهازنا + مؤشر تجاوز طابعه). النوع
+     * [JsonElement] تسامحاً مع شكلين محتملين أثناء تطور العقد: كائن
+     * صف، أو غياب الحقل عند Worker أقدم (حينها يُجلب الصف بنقطة
+     * record/سحب مفتلر — انظر CloudflareSyncService.fetchServerRecord).
+     */
+    @SerializedName("record") val record: JsonElement? = null,
+    /**
+     * علم/صف «حُسمت لصالح نسخة خادمية» — قد يصل Boolean (مع [record]
+     * منفصلاً) أو كائن الصف الفائز نفسه؛ يُفسَّر في
+     * [serverWinnerRecord] دون افتراض شكل واحد يكسر تحليل الاستجابة.
+     */
+    @SerializedName("superseded") val superseded: JsonElement? = null
+) {
+    /**
+     * الصف الفائز المضمّن في النتيجة إن حضر: `record` كائناً، أو
+     * `superseded` كائناً. يُحوَّل لخريطة سلك (snake_case + `_entity`
+     * إن وُسم) جاهزة للاستيعاب؛ القيم المتداخلة تبقى JsonElement
+     * كما في صفوف السحب بعد Gson — المستوعب يتعامل مع Number/String.
+     */
+    fun serverWinnerRecord(): Map<String, Any>? {
+        val obj = when {
+            record?.isJsonObject == true -> record
+            superseded?.isJsonObject == true -> superseded
+            else -> return null
+        }
+        return obj.toWireRecordMap()
+    }
+
+    /** هل أعلن الخادم أن نسخته فازت (علم superseded أو حالة صريحة)؟ */
+    fun isSuperseded(): Boolean =
+        status == "superseded" ||
+            (superseded?.isJsonPrimitive == true && superseded.asJsonPrimitive.isBoolean &&
+                superseded.asBoolean) ||
+            superseded?.isJsonObject == true
+}
+
+/**
+ * تحويل كائن JSON خام (صف فائز مضمّن أو استجابة نقطة record) إلى
+ * خريطة سلك كصفوف السحب: أرقام Double (المستوعب يقرأ Number)،
+ * null الصريح يُحذف (غيابه عند المستوعب = لا قيمة، وافتراضيات
+ * السلك تملأ الحقول غير القابلة للـnull)، والمتداخل نصاً.
+ * يعيد null إن لم يكن كائناً أو بلا local_uuid — صف بلا هوية UUID
+ * لا يُعتمد أبداً.
+ */
+internal fun JsonElement?.toWireRecordMap(): Map<String, Any>? {
+    if (this?.isJsonObject != true) return null
+    val out = LinkedHashMap<String, Any>()
+    for ((key, value) in asJsonObject.entrySet()) {
+        if (value.isJsonNull) continue
+        out[key] = when {
+            value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> value.asDouble
+            value.isJsonPrimitive && value.asJsonPrimitive.isBoolean -> value.asBoolean
+            value.isJsonPrimitive -> value.asString
+            else -> value.toString()
+        }
+    }
+    return out.takeIf { (it["local_uuid"] as? String)?.isNotBlank() == true }
+}
 
 /** صف تعارض خادمي (sync_conflicts في D1) — entity_id هو local_uuid. */
 data class WorkerConflict(
@@ -207,8 +269,28 @@ interface CloudflareWorkerApi {
         @Query("exclude_device") excludeDevice: String? = null,
         @Query("include_remaining") includeRemaining: String? = null,
         @Query("normalize_timestamps") normalizeTimestamps: String? = null,
-        @Query("tombstones_only") tombstonesOnly: String? = null
+        @Query("tombstones_only") tombstonesOnly: String? = null,
+        /**
+         * ✅ جلب صف تسوية مفتلر (بند 9): Worker الأحدث يقيّد الصفحة
+         * بكيان واحد و/أو local_uuid واحد؛ الأقدم يتجاهل المعاملين
+         * فيعيد صفحة عامة — المستدعي يتصفح بالمؤشر حتى يجد الصف
+         * بدل الاكتفاء بأقدم 100 صف عبر كل الجداول.
+         */
+        @Query("entity") entity: String? = null,
+        @Query("local_uuid") localUuid: String? = null
     ): Call<WorkerPullResponse>
+
+    /**
+     * ✅ نقطة صف واحد للتسوية (بند 9): GET /api/sync/record?entity=&
+     * local_uuid= — الاستجابة تُقرأ خاماً (JsonElement) تسامحاً مع
+     * `{record:{…}}` أو الصف عارياً؛ Worker أقدم بلا النقطة يعيد
+     * 404 فيسقط المستدعي للسحب المفتلر.
+     */
+    @GET("/api/sync/record")
+    fun record(
+        @Query("entity") entity: String,
+        @Query("local_uuid") localUuid: String
+    ): Call<JsonElement>
 
     /** دفع دفعة عمليات outbox — سقف 100 عملية/نداء (حد الخادم). */
     @POST("/api/sync/push")

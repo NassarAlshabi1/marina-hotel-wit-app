@@ -83,6 +83,7 @@ class AuthStartupLazyTest {
         preferences.setRememberMe(true)
         preferences.saveAuthToken("synthetic-token")
         preferences.saveDeviceId("synthetic-device")
+        preferences.saveSessionIssuedAt(System.currentTimeMillis())
         preferences.saveCurrentUserJson(Gson().toJson(user))
         assertEquals(user, localRepository().restoreSession())
         assertEquals(user, sessions.currentUser.value)
@@ -136,6 +137,7 @@ class AuthStartupLazyTest {
             override suspend fun delete(localUuid: String, currentUsername: String?) = error("unused")
             override suspend fun authenticate(username: String, password: String) =
                 com.marina.marina.domain.repository.LocalAppUserAuth.NotFound
+            override suspend fun accountByUuid(localUuid: String) = null
         }
         val repository = AuthRepositoryImpl(
             Lazy { remoteResolutions++; service }, preferences, sessions, Lazy { noLocalUsers }

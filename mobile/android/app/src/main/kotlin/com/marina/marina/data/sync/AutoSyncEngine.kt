@@ -80,6 +80,15 @@ class AutoSyncEngine @Inject constructor(
     /** عدد دورات الرفع الفاشلة المتتالية — يقود backoff التصاعدي. */
     private var pushFailureStreak = 0
 
+    /**
+     * أقرب لحظة مسموحة لمحاولة دفع قادمة بعد فشل عابر (بند 3):
+     * مجمّع pendingCount يعيد الجدولة بعد 3s عند عودة الصفوف
+     * pending فيلغي تأخير backoff المجدول — هذا الحارس يجعل
+     * الجدولة العادية تحترم المتبقي، ولا يكسره إلا عودة واجهة/
+     * تغيّر شبكة (فرصة جديدة فعلاً).
+     */
+    @Volatile private var pushNotBeforeMs = 0L
+
     /** إشارة تغيير بعيد وصلت والتطبيق في الخلفية — تُستهلك عند العودة. */
     @Volatile private var remoteSignalWhileBackgrounded = false
 
@@ -146,7 +155,7 @@ class AutoSyncEngine @Inject constructor(
         // الخلفية — تُرفع الآن فوراً بدل انتظار الدورة الدورية.
         if (pushDeferredWhileBackgrounded) {
             pushDeferredWhileBackgrounded = false
-            schedulePush(0L)
+            schedulePush(0L, force = true)
         }
         if (preferences.getSyncOnStartup()) requestPullCheck(probeWhenFresh = true)
         // عودة الواجهة محفّز معالجة ليلية أيضاً (عبور 14:01 أثناء الغياب).
@@ -207,11 +216,17 @@ class AutoSyncEngine @Inject constructor(
     }
 
     @Synchronized
-    private fun schedulePush(delayMs: Long) {
+    private fun schedulePush(delayMs: Long, force: Boolean = false) {
         val appScope = scope ?: return
+        val effectiveDelay = if (force) {
+            pushNotBeforeMs = 0L
+            delayMs
+        } else {
+            maxOf(delayMs, pushNotBeforeMs - System.currentTimeMillis())
+        }
         pushJob?.cancel()
         pushJob = appScope.launch {
-            delay(delayMs)
+            delay(effectiveDelay)
             drainOutbox()
         }
     }
@@ -234,16 +249,24 @@ class AutoSyncEngine @Inject constructor(
             // سريعة تُحرق حصة rate-limit والبطارية.
             //
             // دورة ناجحة أبقت صفوفاً (دفعة أكبر من السقف) ليست فشلاً:
-            // تُعاد بعد 30s ثابتة، والفشل الحقيقي (pushed < 0) يصعد أسّياً.
-            if (pushed != null && pushed >= 0) {
+            // تُعاد بعد 30s ثابتة. الفشل الحقيقي يصعد أسّياً: إما
+            // pushed < 0 (دخول/انشغال) أو إشارة فشل عابر صريحة من
+            // دورة الدفع (بند 3 — شبكة محجوبة كانت تعود pushed=0
+            // فتُعاد كل 30s بلا تصاعد وتدفن الصفوف بعد 5 محاولات).
+            val transientFailure = recover { outboxRepository.lastDrainHadTransientFailure } ?: false
+            if (pushed != null && pushed >= 0 && !transientFailure) {
                 pushFailureStreak = 0
+                pushNotBeforeMs = 0L
                 schedulePush(PushBackoff.PENDING_AFTER_SUCCESS_MS)
             } else {
                 pushFailureStreak = (pushFailureStreak + 1).coerceAtMost(8)
-                schedulePush(PushBackoff.nextDelayMs(pushFailureStreak))
+                val backoffMs = PushBackoff.nextDelayMs(pushFailureStreak)
+                pushNotBeforeMs = System.currentTimeMillis() + backoffMs
+                schedulePush(backoffMs)
             }
         } else {
             pushFailureStreak = 0
+            pushNotBeforeMs = 0L
         }
     }
 
@@ -304,7 +327,7 @@ class AutoSyncEngine @Inject constructor(
                     delay(500L)
                     // Validation may arrive after onAvailable (including captive portal login).
                     requestPullCheck(probeWhenFresh = true)
-                    if (masterSyncEnabled() && networkAllowed()) schedulePush(0L)
+                    if (masterSyncEnabled() && networkAllowed()) schedulePush(0L, force = true)
                 }
             }
         }

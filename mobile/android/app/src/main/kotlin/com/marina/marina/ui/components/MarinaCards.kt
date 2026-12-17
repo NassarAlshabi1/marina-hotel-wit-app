@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -223,9 +224,31 @@ fun MarinaSectionHeader(
 }
 
 /**
- * Room tile shared by dashboard and rooms: saturated status fill with a
- * white number (status colors guarantee >= 4.5:1 against white) and an
- * optional white status label so meaning never relies on color alone.
+ * لون نص بلاطة الغرفة فوق تعبئة حالة: الأبيض أو الأسود أيهما أعلى
+ * تبايناً. ألوان الحالة الستة الأصلية لا تُمس، لكن الأبيض فوق
+ * الفاتح منها غير مقروء (شاغرة 3.30، صيانة 2.37، تنبيه 2.16،
+ * غير مسجلة 1.88، محجوزة 4.23) فيأخذ نصاً داكناً، ومتأخرة
+ * #C62828 وحدها تبقى بيضاء (5.62). كل الستة ≥4.5 بالاختيار هذا
+ * (مختبَر في RoomTileContrastTest).
+ */
+fun roomTileContentColor(fill: Color): Color {
+    fun contrast(a: Color, b: Color): Double {
+        val light = maxOf(a.luminance(), b.luminance()).toDouble()
+        val dark = minOf(a.luminance(), b.luminance()).toDouble()
+        return (light + 0.05) / (dark + 0.05)
+    }
+    return if (contrast(Color.Black, fill) >= contrast(Color.White, fill)) {
+        Color.Black
+    } else {
+        Color.White
+    }
+}
+
+/**
+ * Room tile shared by dashboard and rooms: saturated status fill (the
+ * owner's six original colors, unchanged) with a number/label in
+ * [contentColor] — dark text on the light fills, white only where the
+ * fill is dark enough (see [roomTileContentColor]).
  */
 @Composable
 fun MarinaRoomTile(
@@ -233,6 +256,7 @@ fun MarinaRoomTile(
     containerColor: Color,
     modifier: Modifier = Modifier,
     statusLabel: String? = null,
+    contentColor: Color = roomTileContentColor(containerColor),
     onClick: (() -> Unit)? = null
 ) {
     val tileModifier = modifier
@@ -247,14 +271,14 @@ fun MarinaRoomTile(
         ) {
             Text(
                 text = roomNumber,
-                color = Color.White,
+                color = contentColor,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
             if (statusLabel != null) {
                 Text(
                     text = statusLabel,
-                    color = Color.White,
+                    color = contentColor,
                     style = MaterialTheme.typography.labelSmall
                 )
             }

@@ -31,8 +31,12 @@ class BookingNightsRepositoryImpl @Inject constructor(
     private val outboxRepository: OutboxRepository
 ) : BookingNightsRepository {
 
-    override suspend fun getByBooking(bookingId: Long): List<BookingNight> =
-        nightsDao.getByBooking(bookingId).map { it.toDomain() }
+    override suspend fun getByBooking(bookingId: Long): List<BookingNight> {
+        // اتحاد الربطين: UUID الحجز يُحل من صف الحجز نفسه فتصل الليالي
+        // المسحوبة بـUUID فقط لكل قارئ (دفع/مغادرة/تفاوض) لا الرقمية فقط.
+        val bookingUuid = bookingsDao.getById(bookingId)?.localUuid?.ifBlank { null }
+        return nightsDao.getByBookingOrUuid(bookingId, bookingUuid).map { it.toDomain() }
+    }
 
     /**
      * Replace a booking's nights as a sync-safe diff rather than deleting and
@@ -54,7 +58,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
             }
 
             val now = SyncEpochs.nowSeconds()
-            val currentRows = nightsDao.getByBooking(bookingId)
+            val currentRows = nightsDao.getByBookingOrUuid(bookingId, bookingUuid)
             val currentByDay = currentRows.groupBy { it.hotelDayKey }
             require(currentByDay.values.none { it.size > 1 }) {
                 "توجد ليالٍ مكررة محلياً لهذا الحجز؛ أوقف الاستبدال إلى حين مراجعتها"

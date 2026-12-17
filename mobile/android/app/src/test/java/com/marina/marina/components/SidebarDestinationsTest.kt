@@ -75,10 +75,13 @@ class SidebarDestinationsTest {
         val employee = AuthUser(username = "e", userType = "employee",
             permissions = listOf("rooms", "payments"))
         assertTrue(Screen.Settings.route !in routesFor(employee))
-        // بقية المداخل تبقى ظاهرة كما كانت (لا إقفال عام بالوحدات).
-        assertEquals(SidebarDestinations.size - 1, routesFor(employee).size)
-        // غياب الجلسة يُخفي المقيّد فقط.
-        assertTrue(Screen.Settings.route !in routesFor(null))
+        // كل مدخل بوحدة صلاحياته كما Dart: rooms+payments فقط يظهران.
+        assertEquals(
+            setOf(Screen.Rooms.route, Screen.Payments.route),
+            routesFor(employee).toSet()
+        )
+        // غياب الجلسة يُخفي كل المداخل المقيّدة.
+        assertTrue(routesFor(null).isEmpty())
         // صلاحية settings أو المدير/all تُظهره.
         val withSettings = employee.copy(permissions = employee.permissions + "settings.view")
         assertTrue(Screen.Settings.route in routesFor(withSettings))
@@ -108,10 +111,8 @@ class SidebarDestinationsTest {
         )
         val routes = routesFor(employeesOnly)
         assertEquals(1, routes.count { it == Screen.Employees.route })
-        assertEquals(
-            routes.indexOf(Screen.Expenses.route) + 1,
-            routes.indexOf(Screen.Employees.route)
-        )
+        // بلا وحدة expenses لا مدخل مصروفات أصلاً؛ الموظفون وحدهم.
+        assertEquals(listOf(Screen.Employees.route), routes)
         assertTrue(Screen.Settings.route !in routes)
         // مفتاح السلفة وحده دخول employees أيضاً.
         val withdrawOnly = employeesOnly.copy(

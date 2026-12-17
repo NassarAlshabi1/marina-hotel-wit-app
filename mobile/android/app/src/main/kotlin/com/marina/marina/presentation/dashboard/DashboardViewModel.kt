@@ -230,11 +230,18 @@ class DashboardViewModel @Inject constructor(
     }
 
     /** Marks a room as under maintenance (long-press room options dialog). */
-    fun setRoomUnderMaintenance(room: Room, onDone: (Boolean) -> Unit) {
+    fun setRoomUnderMaintenance(room: Room, onDone: (Boolean) -> Unit) =
+        setRoomStatus(room, "صيانة", onDone)
+
+    /** Returns a maintenance room to service (شاغرة). */
+    fun returnRoomToService(room: Room, onDone: (Boolean) -> Unit) =
+        setRoomStatus(room, "شاغرة", onDone)
+
+    private fun setRoomStatus(room: Room, status: String, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             try {
-                roomsRepository.updateStatus(room.id, "صيانة")
-                _events.emit(DashboardEvent.RoomStatusUpdated(room.roomNumber, "صيانة"))
+                roomsRepository.updateStatus(room.id, status)
+                _events.emit(DashboardEvent.RoomStatusUpdated(room.roomNumber, status))
                 onDone(true)
             } catch (e: Exception) {
                 _events.emit(DashboardEvent.Error("خطأ في تحديث الحالة: ${e.message}"))

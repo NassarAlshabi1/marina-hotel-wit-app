@@ -48,10 +48,10 @@ fun PaymentsReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = { exportPaymentsPdf(context, state) },
-                            enabled = state.rows.isNotEmpty()
-                        ) { Text("PDF", color = if (state.rows.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.rows.isNotEmpty(),
+                            shareTitle = "تقرير مدفوعات النزلاء"
+                        ) { exportPaymentsPdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -202,50 +202,87 @@ internal fun translateMethod(method: String): String = when {
     else -> method
 }
 
-internal fun exportPaymentsPdf(context: android.content.Context, state: PaymentsReportUiState) {
-    val roomLabel = state.selectedRoom ?: "الكل"
-    val file = PdfExporter.buildReport(
+/**
+ * نظير PaymentsReportPdf في Dart: رأس مضغوط بسطر غرفة إضافي، عنوان
+ * قسم يساراً، جدول 6 أعمدة بلا م وتاريخ سطرين وسطاً، وبطاقة
+ * إجماليات سفلية — بلا بطاقة معلومات ولا إحصاءات قبل الجدول.
+ */
+internal fun exportPaymentsPdf(context: android.content.Context, state: PaymentsReportUiState): java.io.File {
+    return PdfExporter.buildReport(
         context = context,
         reportTitle = "مدفوعات النزلاء",
-        periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf("الغرفة" to roomLabel, "عدد الدفعات" to "${state.rows.size}"),
-        stats = listOf(
-            Triple("مدفوعات الغرفة", CurrencyFormatter.formatAmount(state.totalRoomPaid), 0xFF00B34D.toInt()),
-            Triple("مدفوعات أخرى", CurrencyFormatter.formatAmount(state.totalOtherPaid), 0xFF1A99E6.toInt()),
-            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAll), 0xFFB46B00.toInt()),
-            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFE63333.toInt())
-        ),
-        tables = listOf(
-            PdfExporter.PdfTable(
-                title = "تفاصيل الدفعات",
-                headers = listOf("م", "رقم الحجز", "اسم النزيل", "الغرفة", "طريقة الدفع", "التاريخ", "المبلغ"),
-                rows = state.rows.mapIndexed { i, row ->
-                    listOf(
-                        "${i + 1}",
-                        row.bookingCode ?: "غير متوفر",
-                        row.payerName,
-                        row.roomNumber,
-                        translateMethod(row.payment.paymentMethod),
-                        run {
-                            // نفس اليوم الفندقي المحلول في بطاقة الصف.
-                            val dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
-                                row.payment.hotelDayKey, row.payment.paymentDate
-                            ) ?: row.payment.paymentDate.take(10)
-                            val time = row.payment.paymentDate.take(16).replace("T", " ")
-                                .substringAfter(" ", "")
-                            if (time.isNotEmpty()) "$dayKey $time" else dayKey
-                        },
-                        CurrencyFormatter.formatAmount(row.payment.amount)
+        periodText = "الفترة من ${state.range.fromHotelDayKey} إلى ${state.range.toHotelDayKey}",
+        compactHeader = true,
+        extraHeaderLine = state.selectedRoom?.let { "الغرفة: $it" },
+        blocks = listOf(
+            PdfExporter.PdfBlock.Spacer(8f),
+            PdfExporter.PdfBlock.SectionTitle("تفاصيل المدفوعات"),
+            PdfExporter.PdfBlock.Spacer(6f),
+            PdfExporter.PdfBlock.Table(
+                PdfExporter.PdfTable(
+                    headers = listOf("رقم الحجز", "اسم النزيل", "الغرفة", "طريقة الدفع", "التاريخ", "المبلغ"),
+                    rows = state.rows.map { row ->
+                        // تاريخ سطرين dd/MM/yyyy ثم HH:mm كما Dart،
+                        // من اليوم الفندقي المحلول وساعة الاستلام.
+                        val dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+                            row.payment.hotelDayKey, row.payment.paymentDate
+                        ) ?: row.payment.paymentDate.take(10)
+                        val dateParts = dayKey.split("-")
+                        val dateText = if (dateParts.size == 3) {
+                            "${dateParts[2]}/${dateParts[1]}/${dateParts[0]}"
+                        } else dayKey
+                        val time = row.payment.paymentDate.take(16).replace("T", " ")
+                            .substringAfter(" ", "")
+                        listOf(
+                            row.bookingCode ?: "غير متوفر",
+                            row.payerName,
+                            row.roomNumber,
+                            translateMethod(row.payment.paymentMethod),
+                            if (time.isNotEmpty()) "$dateText\n$time" else dateText,
+                            CurrencyFormatter.formatAmount(row.payment.amount)
+                        )
+                    },
+                    columnWeights = listOf(1.20f, 2.20f, 0.85f, 1.20f, 1.30f, 1.25f),
+                    alignments = listOf(
+                        PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.RIGHT,
+                        PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER,
+                        PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER
                     )
-                },
-                totalRow = listOf("", "", "", "", "", "الإجمالي", CurrencyFormatter.formatAmount(state.totalRoomPaid)),
-                columnWeights = listOf(0.5f, 1.2f, 1.6f, 0.9f, 1.1f, 1.6f, 1.1f)
+                )
+            ),
+            PdfExporter.PdfBlock.Spacer(10f),
+            PdfExporter.PdfBlock.PaymentsTotals(
+                lines = buildList {
+                    add(
+                        listOf(
+                            PdfExporter.TotalItem(
+                                "إجمالي المدفوعات:",
+                                CurrencyFormatter.formatAmount(state.totalRoomPaid + state.totalOtherPaid),
+                                PdfExporter.SECONDARY
+                            ),
+                            PdfExporter.TotalItem(
+                                "المبلغ المتبقي:",
+                                CurrencyFormatter.formatAmount(state.totalRemaining),
+                                if (state.totalRemaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
+                            )
+                        )
+                    )
+                    if (state.totalDue > 0) {
+                        add(
+                            listOf(
+                                PdfExporter.TotalItem(
+                                    "إجمالي المستحق على النزلاء:",
+                                    CurrencyFormatter.formatAmount(state.totalDue),
+                                    PdfExporter.INFO
+                                )
+                            )
+                        )
+                    }
+                }
             )
         ),
-        fileName = PdfExporter.generateFileName("مدفوعات-النزلاء"),
-        compactHeader = true
+        fileName = PdfExporter.generateFileName("مدفوعات النزلاء")
     )
-    PdfExporter.sharePdf(context, file, "تقرير مدفوعات النزلاء")
 }
 
 @Composable

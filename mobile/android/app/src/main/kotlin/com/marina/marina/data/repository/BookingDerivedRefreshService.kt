@@ -294,7 +294,7 @@ class BookingDerivedRefreshService @Inject constructor(
         val payments = paymentsDao
             .getByBookingOrUuidOnce(booking.id, booking.localUuid.ifBlank { null })
             .map { it.toDomain() }
-        val nights = nightsDao.getByBooking(booking.id).map { it.toDomain() }
+        val nights = nightsDao.getByBookingOrUuid(booking.id, booking.localUuid.ifBlank { null }).map { it.toDomain() }
 
         // نظير ترتيب `_refreshCompletedStay` في Dart للحجز المجمّد:
         // ليالٍ مخزنة → الإجمالي المحسوب محلياً → تقدير مؤقت بالسعر الحالي

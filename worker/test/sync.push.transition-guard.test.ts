@@ -206,7 +206,12 @@ describe('transition guard: racing update loser writes no second record', () => 
       'device-B'
     );
 
-    expect(result.kind).toBe('noop');
+    // ✅ بند 6 (2026-12-18): حذف خسر سباقاً لفائزٍ حذفه أصلاً —
+    // الهدف متحقق فنجاح deleted صريح، لا lost_race ولا تعارض وهمي.
+    expect(result.kind).toBe('applied');
+    expect(
+      (result as { response: { status?: string } }).response.status
+    ).toBe('deleted');
     const row = await roomRow(localUuid);
     expect(row.deleted_at).toBe(winnerStamp);
     expect(row.version).toBe(2);
@@ -214,9 +219,7 @@ describe('transition guard: racing update loser writes no second record', () => 
     const logs = await syncLogRows(localUuid, 'delete');
     expect(logs).toHaveLength(1);
     expect(logs[0].device_id).toBe('device-W');
-    expect(await conflictResolutions(localUuid)).toEqual([
-      'lost_race_optimistic_guard',
-    ]);
+    expect(await conflictResolutions(localUuid)).toEqual([]);
   });
 
   it('uncontested concurrent update still writes its sync_log and conflict (guard passes for the winner)', async () => {

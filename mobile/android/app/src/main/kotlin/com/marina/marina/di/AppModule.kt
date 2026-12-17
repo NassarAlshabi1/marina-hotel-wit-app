@@ -87,11 +87,20 @@ object AppModule {
 }
 
 /**
- * Thin wrapper around [android.content.SharedPreferences] used to persist
+ * Wrapper around [android.content.SharedPreferences] used to persist
  * auth tokens / device ids. [com.marina.marina.data.remote.CloudflareSyncService]
  * and [com.marina.marina.data.remote.SyncPreferences] declare their own
  * `@Inject constructor`, so they are NOT provided here — doing so would
  * create a duplicate Hilt binding.
+ *
+ * ✅ أسرار مشفرة فعلاً (مراجعة 2026-12-18 أمن 5): مفاتيح
+ * [SECRET_KEYS] تُخزَّن مشفرة AES-GCM بمفتاح AndroidKeystore
+ * ([SecretValueCodec]) بدل النص الصريح السابق. قيمة قديمة صريحة
+ * تُقرأ كما هي وتُرحَّل مشفرة عند أول قراءة/كتابة، فلا تنكسر
+ * جلسات قائمة. إن تعذر Keystore (بيئة اختبار/عطل نادر) يعود
+ * التخزين صريحاً كما كان مع تحذير سجل — توفر الدخول أولى من
+ * قفل التطبيق، والقيمة المشفرة بمفتاح آخر تُعامل غائبة لا تُسلَّم
+ * كنص. بقية المفاتيح (مؤشرات/أعلام مزامنة) صريحة كما هي.
  */
 @Singleton
 class EncryptedSharedPreferencesManager @Inject constructor(
@@ -99,9 +108,65 @@ class EncryptedSharedPreferencesManager @Inject constructor(
 ) {
     companion object {
         private const val PREFS_NAME = "marina_secure_prefs"
+        private const val KEYSTORE_ALIAS = "marina_secure_prefs_key"
+
+        /** مفاتيح قيمها أسرار جهاز: توكنات/جلسة/اعتمادات/مفاتيح API. */
+        internal val SECRET_KEYS = setOf(
+            "auth_token",
+            "current_user_json",
+            "session_issued_at_ms",
+            "fcm_token",
+            "cf_password_override_secure",
+            "cf_d1_api_token",
+            "gemini_api_key"
+        )
+
+        @Volatile private var cachedKey: javax.crypto.SecretKey? = null
+        @Volatile private var keystoreUnavailable = false
     }
 
     private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun secretKey(): javax.crypto.SecretKey? {
+        cachedKey?.let { return it }
+        if (keystoreUnavailable) return null
+        return try {
+            val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore")
+            keyStore.load(null)
+            val existing = keyStore.getKey(KEYSTORE_ALIAS, null) as? javax.crypto.SecretKey
+            val key = existing ?: run {
+                val generator = javax.crypto.KeyGenerator.getInstance(
+                    android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                    "AndroidKeyStore"
+                )
+                generator.init(
+                    android.security.keystore.KeyGenParameterSpec.Builder(
+                        KEYSTORE_ALIAS,
+                        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                            android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                    )
+                        .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(
+                            android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE
+                        )
+                        .setKeySize(256)
+                        .setRandomizedEncryptionRequired(true)
+                        .build()
+                )
+                generator.generateKey()
+            }
+            cachedKey = key
+            key
+        } catch (error: Exception) {
+            keystoreUnavailable = true
+            android.util.Log.w(
+                "EncryptedPrefs",
+                "AndroidKeystore unavailable; secrets fall back to plain storage",
+                error
+            )
+            null
+        }
+    }
 
     /** Durably commit restore barriers before any destructive SQLite change. */
     fun commitValues(values: Map<String, Any>) {
@@ -117,19 +182,57 @@ class EncryptedSharedPreferencesManager @Inject constructor(
     }
 
     fun saveString(key: String, value: String) {
-        prefs().edit().putString(key, value).apply()
+        val stored = if (key in SECRET_KEYS && value.isNotEmpty()) {
+            secretKey()?.let { SecretValueCodec.encrypt(it, value) } ?: value
+        } else {
+            value
+        }
+        prefs().edit().putString(key, stored).apply()
     }
 
     fun getString(key: String): String? {
-        return prefs().getString(key, null)
+        val raw = prefs().getString(key, null) ?: return null
+        if (key !in SECRET_KEYS) return raw
+        if (SecretValueCodec.isEncrypted(raw)) {
+            val keyMaterial = secretKey() ?: return null
+            return SecretValueCodec.decrypt(keyMaterial, raw)
+        }
+        // قيمة صريحة إرثية: تُقرأ (لا كسر جلسة) وتُرحَّل مشفرة الآن.
+        if (raw.isNotEmpty()) {
+            secretKey()?.let { material ->
+                prefs().edit()
+                    .putString(key, SecretValueCodec.encrypt(material, raw))
+                    .apply()
+            }
+        }
+        return raw
     }
 
+    fun removeString(key: String) {
+        prefs().edit().remove(key).apply()
+    }
+
+    fun contains(key: String): Boolean = prefs().contains(key)
+
     fun saveLong(key: String, value: Long) {
-        prefs().edit().putLong(key, value).apply()
+        if (key in SECRET_KEYS) {
+            saveString(key, value.toString())
+        } else {
+            prefs().edit().putLong(key, value).apply()
+        }
     }
 
     fun getLong(key: String, default: Long): Long {
-        return prefs().getLong(key, default)
+        if (key !in SECRET_KEYS) return prefs().getLong(key, default)
+        // سرّي: مشفر نصياً الآن؛ قيمة Long إرثية تُقرأ وتُرحَّل.
+        return when (val raw = prefs().all[key]) {
+            is Long -> {
+                saveLong(key, raw)
+                raw
+            }
+            is String -> getString(key)?.toLongOrNull() ?: default
+            else -> default
+        }
     }
 
     fun getBoolean(key: String, default: Boolean): Boolean {

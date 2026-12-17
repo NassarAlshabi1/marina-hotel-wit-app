@@ -127,7 +127,7 @@ class EnhancedBookingCalculationService @Inject constructor(
         booking: Booking,
         nowMillis: Long = HotelTimeEngine.calculationMoment()
     ): List<NightlyBreakdown> {
-        val storedEntities = nightsDao.getByBooking(booking.id)
+        val storedEntities = nightsDao.getByBookingOrUuid(booking.id, booking.localUuid.ifBlank { null })
         val stored = storedEntities.map { it.toDomain() }.sortedBy { it.hotelDayKey }
         val context = resolveDateRange(booking, nowMillis)
         // نظير Dart: دخول غير قابل للتحليل يسقط إلى لحظة الحساب في
@@ -445,7 +445,7 @@ class EnhancedBookingCalculationService @Inject constructor(
         booking: Booking,
         enqueueOutbox: Boolean = false
     ): Boolean = inTransaction {
-        val stored = nightsDao.getByBooking(booking.id)
+        val stored = nightsDao.getByBookingOrUuid(booking.id, booking.localUuid.ifBlank { null })
         if (stored.isEmpty()) return@inTransaction false
         // نظير ترتيب Dart: `ORDER BY hotel_day_key ASC`.
         val ordered = stored.sortedBy { it.hotelDayKey }

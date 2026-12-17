@@ -49,10 +49,10 @@ fun IncomeExpenseReportScreen(
                         TextButton(onClick = {
                             PdfExporter.shareText(context, viewModel.buildCsv(), "تقرير الدخل والمصروفات", "text/csv")
                         }) { Text("CSV", color = AppColors.SuccessColor) }
-                        TextButton(
-                            onClick = { exportIncomeExpensePdf(context, state) },
-                            enabled = state.entries.isNotEmpty()
-                        ) { Text("PDF", color = if (state.entries.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.entries.isNotEmpty(),
+                            shareTitle = "تقرير الدخل والمصروفات الشامل"
+                        ) { exportIncomeExpensePdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -267,59 +267,287 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
     }
 }
 
-internal fun exportIncomeExpensePdf(context: android.content.Context, state: IncomeExpenseReportUiState) {
-    val file = PdfExporter.buildReport(
-        context = context,
-        reportTitle = "تقرير الدورة المالية الشامل",
-        periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf(
-            "عدد المعاملات" to "${state.entries.size}",
-            "حجوزات الفترة" to "${state.bookingsInPeriod}",
-            "حجوزات نشطة" to "${state.activeBookings}",
-            "حجوزات منتهية" to "${state.checkoutBookings}",
-            "موظفون نشطون" to "${state.activeEmployees}",
-            "موظفون منتهي خدمتهم" to "${state.terminatedEmployees}"
-        ),
-        stats = listOf(
-            Triple("إجمالي الإيرادات", CurrencyFormatter.formatAmount(state.incomeTotal), 0xFF00B34D.toInt()),
-            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.expenseTotal), 0xFFE63333.toInt()),
-            Triple("مصروفات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFFFF9900.toInt()),
-            Triple("صافي الربح", CurrencyFormatter.formatAmount(state.net), if (state.net >= 0) 0xFF00B34D.toInt() else 0xFFE63333.toInt())
-        ),
-        tables = listOf(
-            PdfExporter.PdfTable(
-                title = "تفاصيل الإيرادات",
-                headers = listOf("#", "التاريخ", "الغرفة", "طريقة الدفع", "نوع الإيراد", "المبلغ"),
-                rows = state.entries.filter { it.isIncome }.mapIndexed { i, e ->
-                    listOf(
-                        "${i + 1}",
-                        java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(e.date)),
-                        e.roomNumber.ifBlank { "-" },
-                        translateMethod(e.paymentMethod).ifBlank { "-" },
-                        e.revenueType.ifBlank { "إقامة" },
-                        CurrencyFormatter.formatAmount(e.amount)
-                    )
-                },
-                totalRow = listOf("", "", "", "", "الإجمالي", CurrencyFormatter.formatAmount(state.incomeTotal)),
-                columnWeights = listOf(0.5f, 1.3f, 0.8f, 1.1f, 1.1f, 1.2f)
+private fun incomeTypeArabic(raw: String): String = when (raw) {
+    "room_payment" -> "إيجار غرفة"
+    "other_income" -> "إيرادات أخرى"
+    "deposit" -> "تأمين"
+    "service" -> "خدمات"
+    "penalty" -> "غرامات"
+    "" -> "إقامة"
+    else -> raw
+}
+
+private fun percentText(part: Double, whole: Double): String =
+    if (whole > 0) String.format(java.util.Locale.US, "%.1f%%", part / whole * 100) else "0.0%"
+
+/**
+ * نظير IncomeExpenseReportPdf في Dart: تسعة أقسام بعناوين شريطية،
+ * ملخص تنفيذي 6 بطاقات، تحليلات طرق دفع وفئات، موارد بشرية،
+ * حجوزات، مؤشرات بتقييم، وملخص محاسبي — من بيانات الحالة القائمة.
+ * ملحوظة: نسبة الإشغال ومتوسط سعر الليلة في Dart يحتاجان عدد الغرف
+ * وليالي الإشغال غير الموجودة في حالة Kotlin، فاستُبدلا بحجوزات
+ * الفترة/النشطة/المنتهية المتاحة دون اختراع أرقام.
+ */
+internal fun exportIncomeExpensePdf(
+    context: android.content.Context,
+    state: IncomeExpenseReportUiState
+): java.io.File {
+    val totalIncome = state.incomeTotal
+    val totalExpenses = state.expenseTotal
+    val operationalTotal = (totalExpenses - state.salaryTotal).coerceAtLeast(0.0)
+    val netProfit = state.net
+    val margin = state.profitMargin
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    val band = PdfExporter.PdfTitleStyle.BAND
+    val dateFmt = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US)
+
+    val revenueRows = state.entries.filter { it.isIncome }.sortedBy { it.date }
+    val expenseRows = state.entries.filter { !it.isIncome }.sortedBy { it.date }
+    val roomIncome = revenueRows
+        .filter { it.revenueType.isBlank() || it.revenueType == "room_payment" }
+        .sumOf { it.amount }
+    val otherIncome = totalIncome - roomIncome
+
+    val blocks = mutableListOf<PdfExporter.PdfBlock>()
+    blocks += PdfExporter.PdfBlock.SectionTitle("الملخص التنفيذي", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    blocks += PdfExporter.PdfBlock.Stats(
+        items = listOf(
+            PdfExporter.PdfStat("إجمالي الإيرادات", fmt(totalIncome), PdfExporter.SUCCESS),
+            PdfExporter.PdfStat("إجمالي المصروفات", fmt(totalExpenses), PdfExporter.DANGER),
+            PdfExporter.PdfStat("مصروفات الرواتب", fmt(state.salaryTotal), PdfExporter.WARNING),
+            PdfExporter.PdfStat("مصروفات تشغيلية", fmt(operationalTotal), PdfExporter.INFO),
+            PdfExporter.PdfStat(
+                if (netProfit >= 0) "صافي الربح" else "صافي الخسارة",
+                fmt(kotlin.math.abs(netProfit)),
+                if (netProfit >= 0) PdfExporter.SUCCESS else PdfExporter.DANGER
             ),
+            PdfExporter.PdfStat(
+                "هامش الربح",
+                String.format(java.util.Locale.US, "%.1f%%", margin),
+                if (margin >= 0) PdfExporter.SUCCESS else PdfExporter.DANGER
+            )
+        )
+    )
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("تفاصيل الإيرادات", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    if (revenueRows.isEmpty()) {
+        blocks += PdfExporter.PdfBlock.EmptyNote("لا توجد إيرادات في الفترة المحددة")
+    } else {
+        blocks += PdfExporter.PdfBlock.Table(
             PdfExporter.PdfTable(
-                title = "تفاصيل المصروفات",
-                headers = listOf("#", "التاريخ", "النوع", "الوصف", "المبلغ"),
-                rows = state.entries.filter { !it.isIncome }.mapIndexed { i, e ->
+                headers = listOf("#", "التاريخ", "الغرفة", "النزيل", "طريقة الدفع", "نوع الإيراد", "المبلغ"),
+                rows = revenueRows.mapIndexed { i, e ->
                     listOf(
-                        "${i + 1}",
-                        java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(e.date)),
-                        if (e.isSalary) "رواتب" else e.revenueType,
-                        e.description,
-                        CurrencyFormatter.formatAmount(e.amount)
+                        "${i + 1}", dateFmt.format(java.util.Date(e.date)),
+                        e.roomNumber.ifBlank { "-" }, e.guestName.ifBlank { "-" },
+                        translateMethod(e.paymentMethod).ifBlank { "-" },
+                        incomeTypeArabic(e.revenueType), fmt(e.amount)
                     )
                 },
-                totalRow = listOf("", "", "", "الإجمالي", CurrencyFormatter.formatAmount(state.expenseTotal)),
-                columnWeights = listOf(0.5f, 1.3f, 1.2f, 2.2f, 1.2f)
+                columnWeights = listOf(0.55f, 1.15f, 0.8f, 1.5f, 1.0f, 1.0f, 1.05f),
+                alignments = listOf(
+                    PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER,
+                    PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.RIGHT,
+                    PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER,
+                    PdfExporter.PdfAlign.CENTER
+                )
             )
-        ),
-        fileName = PdfExporter.generateFileName("تقرير-الدورة-المالية-الشامل")
+        )
+    }
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("تحليل طرق الدفع", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    val methodGroups = revenueRows.groupBy { translateMethod(it.paymentMethod).ifBlank { "أخرى" } }
+        .map { (method, rows) -> Triple(method, rows.sumOf { it.amount }, rows.size) }
+        .sortedByDescending { it.second }
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("طريقة الدفع", "المبلغ", "العدد", "النسبة"),
+            rows = methodGroups.map {
+                listOf(it.first, fmt(it.second), "${it.third}", percentText(it.second, totalIncome))
+            },
+            totalRow = listOf("الإجمالي", fmt(totalIncome), "${revenueRows.size}", "100.0%"),
+            columnWeights = listOf(1.5f, 1.2f, 0.8f, 0.8f),
+            alignments = listOf(
+                PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER
+            )
+        )
     )
-    PdfExporter.sharePdf(context, file, "تقرير الدخل والمصروفات")
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("تفاصيل المصروفات", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    if (expenseRows.isEmpty()) {
+        blocks += PdfExporter.PdfBlock.EmptyNote("لا توجد مصروفات في الفترة المحددة")
+    } else {
+        blocks += PdfExporter.PdfBlock.Table(
+            PdfExporter.PdfTable(
+                headers = listOf("#", "التاريخ", "النوع", "الوصف", "المبلغ"),
+                rows = expenseRows.mapIndexed { i, e ->
+                    listOf(
+                        "${i + 1}", dateFmt.format(java.util.Date(e.date)),
+                        if (e.isSalary) "رواتب" else e.revenueType.ifBlank { "-" },
+                        e.description.ifBlank { "-" }, fmt(e.amount)
+                    )
+                },
+                columnWeights = listOf(0.55f, 1.15f, 1.35f, 2.35f, 1.05f),
+                alignments = listOf(
+                    PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER,
+                    PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.RIGHT,
+                    PdfExporter.PdfAlign.CENTER
+                )
+            )
+        )
+    }
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("تحليل المصروفات حسب الفئة", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    val categoryGroups = expenseRows
+        .groupBy { if (it.isSalary) "رواتب" else it.revenueType.ifBlank { "أخرى" } }
+        .map { (category, rows) -> category to rows.sumOf { it.amount } }
+        .sortedByDescending { it.second }
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("الفئة", "المبلغ", "النسبة من الإيرادات", "النسبة من المصروفات"),
+            rows = categoryGroups.map {
+                listOf(
+                    it.first, fmt(it.second),
+                    percentText(it.second, totalIncome),
+                    percentText(it.second, totalExpenses)
+                )
+            },
+            totalRow = listOf(
+                "الإجمالي", fmt(totalExpenses),
+                percentText(totalExpenses, totalIncome), "100.0%"
+            ),
+            columnWeights = listOf(1.5f, 1.2f, 1.15f, 1.15f),
+            alignments = listOf(
+                PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER, PdfExporter.PdfAlign.CENTER
+            )
+        )
+    )
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("تكاليف الموارد البشرية", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("البند", "المبلغ"),
+            rows = listOf(
+                listOf("إجمالي الرواتب", fmt(state.salaryTotal)),
+                listOf("عدد الموظفين النشطين", "${state.activeEmployees}"),
+                listOf("موظفون منتهي خدمتهم", "${state.terminatedEmployees}"),
+                listOf("إجمالي الالتزام بالرواتب", fmt(state.totalSalaryObligation)),
+                listOf(
+                    "متوسط الراتب الشهري",
+                    fmt(
+                        if (state.activeEmployees > 0) {
+                            state.totalSalaryObligation / state.activeEmployees
+                        } else 0.0
+                    )
+                ),
+                listOf("النسبة من الإيرادات", percentText(state.salaryTotal, totalIncome)),
+                listOf("النسبة من المصروفات", percentText(state.salaryTotal, totalExpenses))
+            ),
+            columnWeights = listOf(1.6f, 1.2f),
+            alignments = listOf(PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER)
+        )
+    )
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("إحصائيات الحجوزات والإشغال", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("البند", "القيمة"),
+            rows = listOf(
+                listOf("حجوزات الفترة", "${state.bookingsInPeriod}"),
+                listOf("حجوزات نشطة", "${state.activeBookings}"),
+                listOf("حجوزات منتهية", "${state.checkoutBookings}"),
+                listOf("عدد المعاملات", "${state.entries.size}")
+            ),
+            columnWeights = listOf(1.6f, 1.2f),
+            alignments = listOf(PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER)
+        )
+    )
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("المؤشرات المالية الرئيسية", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    fun evaluate(value: Double, good: Double, fair: Double, higherBetter: Boolean): String =
+        if (higherBetter) {
+            when {
+                value >= good -> "جيد"
+                value >= fair -> "متوسط"
+                else -> "يحتاج تحسين"
+            }
+        } else {
+            when {
+                value <= good -> "جيد"
+                value <= fair -> "متوسط"
+                else -> "يحتاج تحسين"
+            }
+        }
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("المؤشر", "القيمة", "التقييم"),
+            rows = listOf(
+                listOf(
+                    "هامش الربح",
+                    String.format(java.util.Locale.US, "%.1f%%", margin),
+                    evaluate(margin, 30.0, 10.0, true)
+                ),
+                listOf(
+                    "نسبة المصروفات إلى الإيرادات",
+                    String.format(java.util.Locale.US, "%.1f%%", state.expenseRatio),
+                    evaluate(state.expenseRatio, 60.0, 80.0, false)
+                ),
+                listOf(
+                    "نسبة الرواتب إلى الإيرادات",
+                    String.format(java.util.Locale.US, "%.1f%%", state.salaryExpenseRatio),
+                    evaluate(state.salaryExpenseRatio, 30.0, 40.0, false)
+                ),
+                listOf(
+                    "تغطية الديون",
+                    String.format(java.util.Locale.US, "%.2f", state.debtCoverage),
+                    evaluate(state.debtCoverage, 1.0, 0.5, true)
+                )
+            ),
+            columnWeights = listOf(1.8f, 1.0f, 1.0f),
+            alignments = listOf(
+                PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER
+            )
+        )
+    )
+
+    blocks += PdfExporter.PdfBlock.SectionTitle("الملخص المحاسبي الشامل", band)
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf("البند", "المبلغ"),
+            rows = listOf(
+                listOf("إيرادات الغرف", fmt(roomIncome)),
+                listOf("إيرادات أخرى", fmt(otherIncome)),
+                listOf("إجمالي الإيرادات", fmt(totalIncome)),
+                listOf("مصروفات تشغيلية", fmt(operationalTotal)),
+                listOf("رواتب الموظفين", fmt(state.salaryTotal)),
+                listOf("إجمالي المصروفات", fmt(totalExpenses)),
+                listOf(
+                    if (netProfit >= 0) "صافي الربح" else "صافي الخسارة",
+                    fmt(kotlin.math.abs(netProfit))
+                )
+            ),
+            columnWeights = listOf(1.6f, 1.2f),
+            alignments = listOf(PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER)
+        )
+    )
+
+    return PdfExporter.buildReport(
+        context = context,
+        reportTitle = "تقرير الدخل والمصروفات الشامل",
+        periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
+        blocks = blocks,
+        fileName = PdfExporter.generateFileName("تقرير الدخل والمصروفات الشامل")
+    )
 }

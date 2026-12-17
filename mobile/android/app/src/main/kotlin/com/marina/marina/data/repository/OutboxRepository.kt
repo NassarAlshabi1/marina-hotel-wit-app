@@ -10,6 +10,7 @@ import com.marina.marina.data.local.entity.OutboxEntity
 import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
+import com.marina.marina.data.remote.PushFailureException
 import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.WorkerPushResult
@@ -112,12 +113,54 @@ class OutboxRepository @Inject constructor(
 
         /** تكرار حميد: نفس الهوية الطبيعية موجودة خادمياً (#9). */
         internal fun isDuplicateStatus(status: String?): Boolean = status == "duplicate"
+
+        /**
+         * نتيجة نجاح شكلي لم تُطبَّق فيها العملية كما هي فوجب اعتماد
+         * نسخة الخادم محلياً (بند 2): دمج ثلاثي (حالة merged أو
+         * حقول مصدومة)، خسارة سباق، تكرار مُتخطّى، حسم LWW
+         * (superseded)، أو صف فائز مضمّن في النتيجة أصلاً. نجاح
+         * نظيف بلا أي منها لا يحتاج جلباً ولا اعتماداً.
+         */
+        internal fun needsServerWinnerAdoption(result: WorkerPushResult): Boolean =
+            result.status in setOf("merged", "lost_race", "duplicate", "superseded") ||
+                result.isSuperseded() ||
+                !result.mergeConflicts.isNullOrEmpty() ||
+                result.serverWinnerRecord() != null
     }
 
     // ✅ فجوة #10: serializeNulls حتى يبقى قصد المسح الصريح
     // (JsonNull) عند تخزين الحمولة ودمج التجميع #17 — Gson
     // الافتراضي يحذف null حتى بصيغة JsonNull فيضيع المسح.
     private val gson = GsonBuilder().serializeNulls().create()
+
+    /**
+     * إشارة فشل عابر صريحة لآخر دورة دفع (بند 3): شبكة/408/429/5xx
+     * أو فشل دخول كسول. يقرؤها AutoSyncEngine ليصعّد backoff بدل
+     * إعادة 30 ثانية ثابتة — عدد المسلَّمة وحده (0) لا يميّز فشل
+     * الشبكة من طابور فارغ. تُصفَّر في بداية كل [processPending].
+     */
+    @Volatile
+    var lastDrainHadTransientFailure: Boolean = false
+        private set
+
+    /**
+     * حجوزات تأثرت اشتقاقياً باعتماد صفوف فائزة في آخر دورة (بند 2)
+     * — يستهلكها SyncManager لإعادة حساب المتأثرين بلا رفع، كما
+     * بعد السحب. الاعتماد نفسه لا يرفع شيئاً.
+     */
+    private val adoptedAffectedBookingUuids = mutableSetOf<String>()
+
+    @Synchronized
+    fun consumeAdoptedAffectedBookingUuids(): Set<String> {
+        val out = adoptedAffectedBookingUuids.toSet()
+        adoptedAffectedBookingUuids.clear()
+        return out
+    }
+
+    @Synchronized
+    private fun noteAdoptedAffected(uuids: Set<String>) {
+        adoptedAffectedBookingUuids += uuids
+    }
 
     fun getPending(): Flow<List<OutboxEntity>> = outboxDao.getPendingPrimary()
 
@@ -356,34 +399,29 @@ class OutboxRepository @Inject constructor(
      * @return the number of rows successfully delivered in this pass.
      */
     suspend fun processPending(): Int {
+        lastDrainHadTransientFailure = false
         // ✅ (فجوة #27) استرداد بمهلة قبل أي شيء: صفوف processing عالقة
         // من دورة انهارت داخل العملية الحية تعود pending هنا، لا عند
         // إعادة تشغيل التطبيق فقط.
         runCatching { recoverTimedOutProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
-        val allPending = outboxDao.getPendingPrimary().first()
-
-        // ✅ (2026-09-25) fix BUG-B: الصفوف المتجاوزة لسقف المحاولات كانت تُفلتر
-        // بصمت هنا — لا تُعاد للمحاولة ولا تُدفن، فتبقى pending للأبد (لأن
-        // getPendingPrimary يعيدها) وتضخم عدّاد المعلّقات وتجمّد الدفع. الآن
-        // تُدفن dead-letter (failed + completed) مثل الرفض الدائم تماماً.
-        for (row in allPending) {
-            if (!retryLimitReached(row.entity, row.attempts)) continue
-            // ✅ P0-15: استنفاد المحاولات = تباعد صامت أيضاً؛ يُسجَّل تعارضاً
-            // قابلاً للمراجعة قبل الدفن في dead-letter.
-            recordConflict(row, "max_attempts", "max retry attempts reached (${row.attempts})")
-            outboxDao.markDeadLetterPrimary(row.id, "max retry attempts reached (${row.attempts})")
-            outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-        }
-
-        val pending = allPending.filter { !retryLimitReached(it.entity, it.attempts) }
+        val pending = outboxDao.getPendingPrimary().first()
         if (pending.isEmpty()) return 0
+
+        // ✅ لا دفن قبل الإرسال (بند 3): كان صف attempts>=5 يُدفن هنا
+        // ولو كانت محاولاته كلها فشل شبكة لم يصل الخادم — جهاز شبكته
+        // تحجب Worker يدفن تعديلاته في ~2.5 دقيقة. الآن attempts لا
+        // يزيد إلا برد HTTP فعلي، والدفن يحدث فقط بعد فشل HTTP
+        // مستنفد داخل الدورة نفسها (انظر buryIfHttpAttemptsExhausted).
+        // صف إرثي attempts>=5 من العقد القديم يُرسل من جديد: نجاحه
+        // يسلّمه، وفشل شبكته يبقيه، وفشل HTTP جديد وحده يدفنه.
 
         // الدخول الكسول: أول دفعة تضمن توكن JWT خادمياً (admin/admin
         // افتراضياً من CloudflareConfig) — تكافؤ lazy init في Flutter.
         if (!syncService.ensureLoggedIn()) {
             // لا شبكة الآن — الصفوف بقيت pending أصلاً. لا تُسجّل محاولة دفع
             // ولا تغيّر الحالة ما لم يبدأ طلب دفع فعلي.
+            lastDrainHadTransientFailure = true
             return 0
         }
 
@@ -408,12 +446,13 @@ class OutboxRepository @Inject constructor(
             if (batch.isEmpty()) return@forEach
 
             val operations = batch.map { row -> PushWireContract.buildOperation(row, deviceId) }
-            // Status bookkeeping is not a retry. The callback runs at the
-            // actual push-request boundary (and again only if a 401 triggers
-            // the service's one-time HTTP retry). Persisted idempotency keys
-            // remain unchanged and are reused on every request.
+            // عدّاد الانطلاق قبل الإصدار: المفتاح قد يصل الخادم ولو
+            // ضاع الرد، فلا تجميع لحمولة جديدة تحته بعد الآن (بند 3).
+            batch.forEach { row -> outboxDao.recordPushDispatch(row.id) }
+            // عدّاد سقف الدفن لا يزيد إلا برد HTTP فعلي غير عابر —
+            // الخدمة تستدعي هذا مرة واحدة عند وصوله فقط.
             val response = syncService.push(operations) {
-                batch.forEach { row -> outboxDao.recordPushAttempt(row.id) }
+                batch.forEach { row -> outboxDao.recordHttpAttempt(row.id) }
             }
 
             response.fold(
@@ -425,9 +464,11 @@ class OutboxRepository @Inject constructor(
                         when {
                             opResult == null -> {
                                 // الخادم لم يُرجع نتيجة للعملية — عوّدها
-                                // pending (المحاولة حُسبت عند حد HTTP).
+                                // pending (رد HTTP وصل وحُسبت محاولته).
                                 outboxDao.markAttemptError(row.id, "missing push result")
-                                outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                                if (!buryIfHttpAttemptsExhausted(row, "missing push result")) {
+                                    outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                                }
                             }
                             opResult.success == true -> {
                                 if (opResult.status == "deleted") {
@@ -494,6 +535,38 @@ class OutboxRepository @Inject constructor(
                                             resolution = "three_way_merge:${fields.joinToString(",")}"
                                         )
                                     }
+                                    // ✅ حسم LWW لصالح الخادم (superseded):
+                                    // العملية لم تُطبَّق وبقيت نسخة
+                                    // الخادم — تعارض مرئي كخسارة السباق.
+                                    if (opResult.isSuperseded() &&
+                                        opResult.status != "lost_race"
+                                    ) {
+                                        recordConflict(
+                                            row, "superseded",
+                                            "superseded: server version kept; local edit not applied",
+                                            resolution = "superseded:lww"
+                                        )
+                                    }
+                                }
+                                // ✅ اعتماد نسخة الخادم الفائزة محلياً
+                                // (بند 2): merged/lost_race/duplicate/
+                                // superseded تعني أن الصف المحلي لم يعد
+                                // نسخة الخادم، والسحب التالي لن يصلحه
+                                // (استبعاد جهازنا + مؤشر تجاوز طابعه).
+                                // يُعتمد الصف المضمّن في النتيجة إن حضر
+                                // وإلا يُجلب بفلتر كيان/UUID، بتجاوز LWW
+                                // لهذا الصف. إعادة التشغيل skipped
+                                // تعيد الاعتماد (idempotent) دون تكرار
+                                // تسجيل التعارض أعلاه.
+                                if (needsServerWinnerAdoption(opResult)) {
+                                    val adopted = adoptServerWinner(row, opResult)
+                                    if (!adopted && opResult.skipped != true) {
+                                        recordConflict(
+                                            row, "adoption_failed",
+                                            "server winner adoption failed for status=${opResult.status}; local row may diverge until full pull",
+                                            resolution = "adoption_failed:${opResult.status ?: "merged"}"
+                                        )
+                                    }
                                 }
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
@@ -512,6 +585,13 @@ class OutboxRepository @Inject constructor(
                                     row, "duplicate", errorText,
                                     resolution = "duplicate:${opResult.constraint ?: "natural_key"}"
                                 )
+                                // ✅ اعتماد الفائز (بند 2): الصف
+                                // المضمّن إن أعاده Worker (هويته قد
+                                // تختلف — مفتاح طبيعي) وإلا جلب
+                                // بهويتنا إن كان التكرار لنفس UUID.
+                                // غياب الصفين يبقي التعارض المرئي
+                                // وحده — لا اختراع هوية فائز.
+                                adoptServerWinner(row, opResult, allowDifferentUuid = true)
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                                 delivered++
@@ -537,22 +617,31 @@ class OutboxRepository @Inject constructor(
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                             }
                             else -> {
-                                // خطأ مؤقت (internal_error) — عوّدها pending.
-                                outboxDao.markAttemptError(
-                                    row.id,
-                                    opResult.error ?: "temporary failure"
-                                )
-                                outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                                // خطأ مؤقت خادمي (internal_error) برد
+                                // HTTP فعلي — عوّدها pending، والدفن
+                                // فقط إن استنفدت ردود HTTP سقفها.
+                                val errorText = opResult.error ?: "temporary failure"
+                                outboxDao.markAttemptError(row.id, errorText)
+                                if (!buryIfHttpAttemptsExhausted(row, errorText)) {
+                                    outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                                }
                             }
                         }
                     }
                 },
                 onFailure = { error ->
-                    // ✅ P0-G: خطأ شبكة (DNS/timeout/socket) — ليس رفضاً.
-                    // نُعيد الصفوف لحالة pending لإعادة المحاولة لاحقاً.
+                    // ✅ لا دفن شبكي (بند 3): فشل عابر (لا رد/408/429/
+                    // 5xx) يعيد الصفوف pending دون عدّ محاولة ودون
+                    // دفن مهما تكرر، مع إشارة صريحة لتصعيد backoff.
+                    // رد HTTP غير عابر (4xx) حُسبت محاولته في الخدمة
+                    // فيخضع لسقف الدفن وحده.
+                    val transient = (error as? PushFailureException)?.isTransient ?: true
+                    if (transient) lastDrainHadTransientFailure = true
                     batch.forEach { row ->
                         outboxDao.markAttemptError(row.id, error.message ?: "network error")
-                        outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                        if (transient || !buryIfHttpAttemptsExhausted(row, error.message ?: "push failed")) {
+                            outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                        }
                     }
                 }
             )
@@ -624,6 +713,91 @@ class OutboxRepository @Inject constructor(
         result.success != true && isDuplicateStatus(result.status)
 
     /**
+     * اعتماد نسخة الخادم الفائزة محلياً (بند 2): الصف المضمّن في
+     * نتيجة الدفع (`record`/`superseded`) إن حضر، وإلا جلبه بنقطة
+     * record/سحب مفتلر بالكيان وUUID (بند 9)، ثم استيعابه بتجاوز
+     * LWW لهذا الصف وحده. بلا رفع: الاعتماد كتابة محلية فقط،
+     * ومتأثرو الحجوزات يُجمعون لإعادة اشتقاق SyncManager.
+     *
+     * حراس: تعديل محلي أحدث غير مسلّم لنفس الصف يؤجّل الاعتماد
+     * لحسمه هو؛ صف بهوية مختلفة لا يُعتمد إلا في duplicate
+     * الطبيعي ([allowDifferentUuid])؛ كيان مختلف لا يُعتمد أبداً.
+     *
+     * @return true إن طُبّق الصف الفائز فعلاً.
+     */
+    private suspend fun adoptServerWinner(
+        row: OutboxEntity,
+        result: WorkerPushResult?,
+        allowDifferentUuid: Boolean = false
+    ): Boolean {
+        if (row.localUuid.isBlank()) return false
+        val deferredByNewerEdit = runCatching {
+            outboxDao.hasOtherPendingLocalEdit(row.entity, row.localUuid, row.id)
+        }.getOrDefault(false)
+        if (deferredByNewerEdit) {
+            Log.i(
+                "OutboxRepository",
+                "أُجّل اعتماد فائز ${row.entity}/${row.localUuid}: تعديل محلي أحدث غير مسلّم"
+            )
+            return false
+        }
+        val embedded = result?.serverWinnerRecord()
+        val serverRow = embedded ?: runCatching {
+            syncService.fetchServerRecord(row.entity, row.localUuid).getOrNull()
+        }.getOrNull() ?: return false
+
+        val rowEntity = (serverRow["_entity"] as? String)?.let {
+            com.marina.marina.data.sync.SyncWireFields.canonicalEntity(it)
+        }
+        if (rowEntity != null && rowEntity != row.entity) {
+            Log.w(
+                "OutboxRepository",
+                "رفض اعتماد صف كيان مختلف: ${row.entity} مقابل $rowEntity"
+            )
+            return false
+        }
+        val serverUuid = serverRow["local_uuid"] as? String
+        if (serverUuid.isNullOrBlank()) return false
+        if (!allowDifferentUuid && serverUuid != row.localUuid) return false
+
+        val tagged = if (serverRow["_entity"] is String) serverRow
+            else serverRow + ("_entity" to row.entity)
+        val report = runCatching { syncIngestorRegistry.ingestServerWinner(tagged) }
+            .getOrNull() ?: return false
+        noteAdoptedAffected(report.affectedBookingUuids)
+        val adopted = report.applied == 1 && !report.hasFailures && !report.hasDeferred
+        if (adopted) {
+            Log.i(
+                "OutboxRepository",
+                "اعتُمدت نسخة الخادم الفائزة لـ${row.entity}/${row.localUuid} (status=${result?.status})"
+            )
+        }
+        return adopted
+    }
+
+    /**
+     * دفن استنفاد المحاولات — يُستدعى فقط بعد فشل وصل فيه رد HTTP
+     * فعلي غير عابر وحُسبت محاولته (بند 3)، فلا دفن شبكي أبداً.
+     * [OutboxEntity.attempts] لقطة ما قبل هذه الدورة؛ الرد الحالي
+     * زادها واحداً في قاعدة البيانات.
+     *
+     * @return true إن دُفن الصف (فلا يعيده المستدعي pending).
+     */
+    private suspend fun buryIfHttpAttemptsExhausted(row: OutboxEntity, errorText: String): Boolean {
+        val httpAttempts = row.attempts + 1
+        if (!retryLimitReached(row.entity, httpAttempts)) return false
+        recordConflict(
+            row, "max_attempts",
+            "max HTTP retry attempts reached ($httpAttempts): $errorText"
+        )
+        outboxDao.markDeadLetterPrimary(
+            row.id, "max HTTP retry attempts reached ($httpAttempts): $errorText"
+        )
+        outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+        return true
+    }
+
+    /**
      * ✅ P0.5 — تسوية الرفض الدائم (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD:
      * Reconciliation LOCAL_ADOPT/SERVER_ADOPT/MANUAL عند الرفض الدائم).
      *
@@ -654,14 +828,17 @@ class OutboxRepository @Inject constructor(
         }.getOrNull() ?: return false
 
         // بوابة المحتوى: فرق مشتق/وصفي فقط بين الحمولة المرفوضة ونسخة
-        // الخادم لا يستحق تعارضاً يدوياً مرئياً — تُستوعب نسخة الخادم
-        // (أو يبقى المحلي إن حسم LWW له؛ المحتوى الجوهري واحد) ويُحسم
-        // الصف. فشل/تأجيل الاستيعاب يعيد القرار للمسار اليدوي كالمعتاد.
+        // الخادم لا يستحق تعارضاً يدوياً مرئياً — تُعتمد نسخة الخادم
+        // قسرياً (المحتوى الجوهري واحد، والطوابع/النسخة تتقارب)
+        // ويُحسم الصف. فشل/تأجيل الاستيعاب يعيد القرار للمسار
+        // اليدوي كالمعتاد.
         if (!SyncConflictGate.hasSubstantiveDifference(local, serverRow)) {
             val report = runCatching {
-                syncIngestorRegistry.ingestPage(listOf(serverRow))
+                syncIngestorRegistry.ingestServerWinner(serverRow)
             }.getOrNull()
-            val resolved = report != null && !report.hasFailures && !report.hasDeferred
+            if (report != null) noteAdoptedAffected(report.affectedBookingUuids)
+            val resolved = report != null && report.applied == 1 &&
+                !report.hasFailures && !report.hasDeferred
             if (resolved) {
                 Log.i(
                     "OutboxRepository",
@@ -695,8 +872,12 @@ class OutboxRepository @Inject constructor(
                 true
             }
             ReconciliationAction.SERVER_ADOPT -> {
-                val adopted = runCatching { syncIngestorRegistry.ingest(serverRow) }
-                    .getOrDefault(false)
+                // اعتماد قسري: حسم التسوية اختار الخادم، فلا يعيد
+                // LWW الاستيعابِ رفضَه بطابع محلي أحدث ظاهرياً.
+                val report = runCatching { syncIngestorRegistry.ingestServerWinner(serverRow) }
+                    .getOrNull()
+                if (report != null) noteAdoptedAffected(report.affectedBookingUuids)
+                val adopted = report?.applied == 1 && !report.hasFailures && !report.hasDeferred
                 if (adopted) {
                     Log.i(
                         "OutboxRepository",

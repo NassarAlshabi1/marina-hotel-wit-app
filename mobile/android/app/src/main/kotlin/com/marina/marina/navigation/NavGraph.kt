@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
@@ -16,6 +18,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.marina.marina.components.AdminScaffold
+import com.marina.marina.components.visibleSidebarDestinations
+import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.presentation.aichat.AIChatScreen
 import com.marina.marina.presentation.blacklist.BlacklistScreen
 import com.marina.marina.presentation.debts.CreateDebtFromBookingScreen
@@ -68,6 +72,9 @@ private fun NavGraphBuilder.adminScreen(
     navController: NavHostController,
     authViewModel: AuthViewModel,
     route: String,
+    module: String? = null,
+    adminOnly: Boolean = false,
+    deniedMessage: String = "هذه الشاشة غير متاحة لحسابك — راجع مدير النظام",
     content: @Composable () -> Unit
 ) {
     composable(route) { entry ->
@@ -89,8 +96,38 @@ private fun NavGraphBuilder.adminScreen(
                 }
             }
         ) {
-            content()
+            // بوابة المسار بوحدة الصلاحيات كما Dart: إخفاء المدخل
+            // الجانبي وحده لا يكفي، فالمسار المباشر/المحفوظ يُحجب هنا،
+            // وإلغاء الصلاحية أثناء الاستخدام يبدّل المحتوى فوراً.
+            if (routeAllowed(authState.currentUser, module, adminOnly)) {
+                content()
+            } else {
+                PermissionDenied(deniedMessage) {
+                    deniedBack(navController, authState.currentUser)
+                }
+            }
         }
+    }
+}
+
+/** هل يملك المستخدم دخول مسار بوحدته (أو المدير فقط)؟ غياب الجلسة = لا. */
+private fun routeAllowed(user: AuthUser?, module: String?, adminOnly: Boolean): Boolean = when {
+    adminOnly -> user?.isAdmin == true
+    module != null -> user?.canAccessModule(module) == true
+    else -> user != null
+}
+
+/**
+ * رجوع من شاشة محجوبة: خطوة للخلف إن وُجدت، وإلا أول وجهة جانبية
+ * مسموحة للمستخدم (بداية التطبيق قد تكون لوحة محجوبة عنه)، وإلا الدخول.
+ */
+private fun deniedBack(navController: NavHostController, user: AuthUser?) {
+    if (navController.popBackStack()) return
+    val target = visibleSidebarDestinations(user).firstOrNull()?.route
+        ?: Screen.Login.route
+    navController.navigate(target) {
+        popUpTo(0) { inclusive = true }
+        launchSingleTop = true
     }
 }
 
@@ -110,26 +147,39 @@ private fun PermissionDenied(message: String, onBack: () -> Unit) {
 }
 
 /**
- * عائلة شاشات الإعدادات الفرعية (مزامنة/قوائم/تذكير/نسخ شامل): نفس
- * بوابة `settings` فلا تُفتح بمسار مباشر ممن لا يملك دخول الإعدادات.
- * الأقسام الأشد (المستخدمون/الصيانة/النسخ المحلي) تبقى للمدير فقط
- * داخل شاشاتها/مساراتها كما كانت.
+ * بوابة مسار فرعي (بلا هيكل جانبي) بوحدة صلاحيات أو للمدير فقط —
+ * النسخ الشامل وتوكن D1 والرفع المباشر واعتمادات خدمة المزامنة
+ * للمدير فقط، فلا يفتحها أي مفتاح `settings.*` وحده.
  */
+@Composable
+private fun ModuleGatedScreen(
+    authViewModel: AuthViewModel,
+    navController: NavHostController,
+    module: String? = null,
+    adminOnly: Boolean = false,
+    deniedMessage: String = "هذه الشاشة غير متاحة لحسابك — راجع مدير النظام",
+    content: @Composable () -> Unit
+) {
+    val authState by authViewModel.authState.collectAsState()
+    if (routeAllowed(authState.currentUser, module, adminOnly)) {
+        content()
+    } else {
+        PermissionDenied(deniedMessage) {
+            deniedBack(navController, authState.currentUser)
+        }
+    }
+}
+
 @Composable
 private fun SettingsGatedScreen(
     authViewModel: AuthViewModel,
     navController: NavHostController,
     content: @Composable () -> Unit
-) {
-    val authState by authViewModel.authState.collectAsState()
-    if (authState.currentUser?.canAccessModule("settings") == true) {
-        content()
-    } else {
-        PermissionDenied("الإعدادات غير متاحة لحسابك — راجع مدير النظام") {
-            navController.popBackStack()
-        }
-    }
-}
+) = ModuleGatedScreen(
+    authViewModel, navController, module = "settings",
+    deniedMessage = "الإعدادات غير متاحة لحسابك — راجع مدير النظام",
+    content = content
+)
 
 @Composable
 fun MarinaNavGraph(
@@ -137,6 +187,24 @@ fun MarinaNavGraph(
     authViewModel: AuthViewModel,
     startDestination: String = Screen.Login.route
 ) {
+    // إلغاء الجلسة/تعطيل الحساب أثناء الاستخدام: أي مسار غير الدخول
+    // يُعاد توجيهه للدخول فوراً ويمسح المكدس، فلا تبقى شاشة عاملة
+    // بجلسة ميتة. الخروج اليدوي يمر من هنا أيضاً بلا ضرر (المسار
+    // يصبح الدخول فلا يتكرر التوجيه).
+    val authState by authViewModel.authState.collectAsState()
+    val currentEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentEntry?.destination?.route
+    LaunchedEffect(authState.isAuthenticated, authState.isRestoring, currentRoute) {
+        if (!authState.isRestoring && !authState.isAuthenticated &&
+            currentRoute != null && currentRoute != Screen.Login.route
+        ) {
+            navController.navigate(Screen.Login.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = startDestination
@@ -152,13 +220,13 @@ fun MarinaNavGraph(
             )
         }
 
-        adminScreen(navController, authViewModel, Screen.Dashboard.route) {
+        adminScreen(navController, authViewModel, Screen.Dashboard.route, module = "dashboard") {
             DashboardScreen(
                 onNavigate = { route -> navController.navigate(route) }
             )
         }
 
-        adminScreen(navController, authViewModel, Screen.Rooms.route) {
+        adminScreen(navController, authViewModel, Screen.Rooms.route, module = "rooms") {
             RoomsListScreen(
                 onNewBooking = { roomNumber ->
                     // Dart rooms_dashboard l.159-202 — an available room opens
@@ -171,13 +239,23 @@ fun MarinaNavGraph(
             )
         }
 
-        adminScreen(navController, authViewModel, Screen.Bookings.route) {
+        adminScreen(navController, authViewModel, Screen.Bookings.route, module = "bookings") {
             BookingsListScreen(
                 onBookingClick = { bookingId ->
                     navController.navigate(Screen.BookingPayment.createRoute(bookingId))
                 },
                 onAddBooking = {
                     navController.navigate(Screen.BookingEdit.createRoute(0L))
+                },
+                onEditBooking = { bookingId ->
+                    navController.navigate(Screen.BookingEdit.createRoute(bookingId))
+                },
+                onOpenPayments = {
+                    navController.navigate(Screen.Payments.route) {
+                        popUpTo(Screen.Dashboard.route) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
                 }
             )
         }
@@ -195,10 +273,12 @@ fun MarinaNavGraph(
                 }
             )
         ) {
-            BookingEditScreen(
-                onBack = { navController.popBackStack() },
-                onSaved = { navController.popBackStack() }
-            )
+            ModuleGatedScreen(authViewModel, navController, module = "bookings") {
+                BookingEditScreen(
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(
@@ -213,6 +293,15 @@ fun MarinaNavGraph(
             // والمغادرة بـ bookings.checkout/bookings.update، وإنشاء الدين
             // بـ debts.create. غياب الجلسة = إغلاق آمن (كان isAdmin true).
             val authState by authViewModel.authState.collectAsState()
+            val paymentUser = authState.currentUser
+            if (paymentUser?.canAccessModule("payments") != true &&
+                paymentUser?.canAccessModule("bookings") != true
+            ) {
+                PermissionDenied("المدفوعات غير متاحة لحسابك — راجع مدير النظام") {
+                    deniedBack(navController, paymentUser)
+                }
+                return@composable
+            }
             BookingPaymentScreen(
                 onBack = { navController.popBackStack() },
                 onOpenPaymentHistory = {
@@ -229,7 +318,7 @@ fun MarinaNavGraph(
             )
         }
 
-        adminScreen(navController, authViewModel, Screen.Payments.route) {
+        adminScreen(navController, authViewModel, Screen.Payments.route, module = "payments") {
             PaymentsMainScreen(
                 onOpenBookingCheckout = { bookingId ->
                     navController.navigate(Screen.BookingCheckout.createRoute(bookingId))
@@ -237,7 +326,7 @@ fun MarinaNavGraph(
             )
         }
 
-        adminScreen(navController, authViewModel, Screen.Debts.route) {
+        adminScreen(navController, authViewModel, Screen.Debts.route, module = "debts") {
             DebtsListScreen(
                 // Dart debts_list l.750-791 — the quick-add "from booking" entry.
                 onCreateFromBooking = {
@@ -246,70 +335,46 @@ fun MarinaNavGraph(
             )
         }
 
-        // الموظفون: دخول employees (مدخل جانبي مشروط) أو settings
-        // (بطاقة «إدارة الموظفين» كما كانت) أو المدير/all — فلا تُفتح
-        // بمسار مباشر ممن لا يملك أياً منهما، ولا تنكسر تجربة مالك
-        // الإعدادات بلا مفتاح employees.
-        adminScreen(navController, authViewModel, Screen.Employees.route) {
-            val authState by authViewModel.authState.collectAsState()
-            val user = authState.currentUser
-            if (user?.canAccessModule("employees") == true ||
-                user?.canAccessModule("settings") == true
-            ) {
-                EmployeesListScreen()
-            } else {
-                PermissionDenied("الموظفون غير متاحين لحسابك — راجع مدير النظام") {
-                    navController.popBackStack()
-                }
-            }
+        // الموظفون بوحدة employees (مدخل جانبي مشروط أو بطاقة
+        // الإعدادات لمن يملك الوحدتين) — لا دخول بمفتاح settings وحده.
+        adminScreen(navController, authViewModel, Screen.Employees.route, module = "employees") {
+            EmployeesListScreen()
         }
 
-        adminScreen(navController, authViewModel, Screen.Expenses.route) {
+        adminScreen(navController, authViewModel, Screen.Expenses.route, module = "expenses") {
             ExpensesListScreen()
         }
 
-        adminScreen(navController, authViewModel, Screen.Notes.route) {
+        adminScreen(navController, authViewModel, Screen.Notes.route, module = "notes") {
             NotesScreen()
         }
 
         // الدخول إلى الإعدادات بصلاحية settings (أو المدير/all) —
-        // المدخل مخفي في الجانبية لغيرهم، وهذه بوابة المسار نفسه.
-        adminScreen(navController, authViewModel, Screen.Settings.route) {
-            val authState by authViewModel.authState.collectAsState()
-            if (authState.currentUser?.canAccessModule("settings") == true) {
-                SettingsScreen(
-                    onNavigate = { route -> navController.navigate(route) }
-                )
-            } else {
-                PermissionDenied("الإعدادات غير متاحة لحسابك — راجع مدير النظام") {
-                    navController.popBackStack()
-                }
-            }
+        // المدخل مخفي في الجانبية لغيرهم، وبوابة المسار في adminScreen.
+        adminScreen(navController, authViewModel, Screen.Settings.route, module = "settings") {
+            SettingsScreen(
+                onNavigate = { route -> navController.navigate(route) }
+            )
         }
 
         // المستخدمون والصلاحيات — الشاشة نفسها تفرض بوابة المدير فقط
         // (بطاقة الحالي + «هذه الصفحة مخصصة للمسؤول فقط» لغير المدير).
-        adminScreen(navController, authViewModel, Screen.SettingsUsers.route) {
+        adminScreen(navController, authViewModel, Screen.SettingsUsers.route, adminOnly = true,
+            deniedMessage = "المستخدمون والصلاحيات للمدير فقط") {
             SettingsUsersScreen(onBack = { navController.popBackStack() })
         }
 
-        adminScreen(navController, authViewModel, Screen.Maintenance.route) {
-            val authState by authViewModel.authState.collectAsState()
-            if (authState.currentUser?.isAdmin == true) {
-                MaintenanceScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenSyncHealth = { navController.navigate(Screen.SyncHealth.route) },
-                    onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
-                    onOpenBackup = { navController.navigate(Screen.LocalBackup.route) }
-                )
-            } else {
-                PermissionDenied("قسم الصيانة متاح لمدير النظام فقط") {
-                    navController.popBackStack()
-                }
-            }
+        adminScreen(navController, authViewModel, Screen.Maintenance.route, adminOnly = true,
+            deniedMessage = "قسم الصيانة متاح لمدير النظام فقط") {
+            MaintenanceScreen(
+                onBack = { navController.popBackStack() },
+                onOpenSyncHealth = { navController.navigate(Screen.SyncHealth.route) },
+                onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
+                onOpenBackup = { navController.navigate(Screen.LocalBackup.route) }
+            )
         }
 
-        adminScreen(navController, authViewModel, Screen.Reports.route) {
+        adminScreen(navController, authViewModel, Screen.Reports.route, module = "reports") {
             ReportsScreen(
                 onOpenReport = { route -> navController.navigate(route) },
                 // ✅ زر البحث في ترويسة التقارير — نقطة الدخول الطبيعية للبحث الشامل.
@@ -321,25 +386,27 @@ fun MarinaNavGraph(
             GlobalSearchScreen(onBack = { navController.popBackStack() })
         }
 
-        adminScreen(navController, authViewModel, Screen.Finance.route) {
+        adminScreen(navController, authViewModel, Screen.Finance.route, module = "finance") {
             // No pay button on the finance screen (owner directive
             // 2026-12-13): active bookings are display-only there.
             FinanceScreen()
         }
 
-        adminScreen(navController, authViewModel, Screen.Information.route) {
-            InformationScreen()
+        adminScreen(navController, authViewModel, Screen.Information.route, module = "information") {
+            InformationScreen(
+                onBack = { deniedBack(navController, authState.currentUser) }
+            )
         }
 
-        adminScreen(navController, authViewModel, Screen.Inventory.route) {
+        adminScreen(navController, authViewModel, Screen.Inventory.route, module = "inventory") {
             InventoryScreen()
         }
 
-        adminScreen(navController, authViewModel, Screen.AIChat.route) {
+        adminScreen(navController, authViewModel, Screen.AIChat.route, module = "settings") {
             AIChatScreen()
         }
 
-        adminScreen(navController, authViewModel, Screen.Blacklist.route) {
+        adminScreen(navController, authViewModel, Screen.Blacklist.route, module = "settings") {
             BlacklistScreen(onBack = { navController.popBackStack() })
         }
 
@@ -351,18 +418,26 @@ fun MarinaNavGraph(
             })
         ) { entry ->
             val bookingId = entry.arguments?.getLong(Screen.PaymentHistory.ARG_BOOKING_ID) ?: 0L
-            PaymentHistoryScreen(
-                bookingId = if (bookingId > 0) bookingId else null,
-                onBack = { navController.popBackStack() }
-            )
+            ModuleGatedScreen(authViewModel, navController, module = "payments") {
+                PaymentHistoryScreen(
+                    bookingId = if (bookingId > 0) bookingId else null,
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(Screen.SalaryEntitlements.route) {
-            SalaryEntitlementsScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "employees") {
+                SalaryEntitlementsScreen(onBack = { navController.popBackStack() })
+            }
         }
 
         composable(Screen.CloudflareLogin.route) {
-            SettingsGatedScreen(authViewModel, navController) {
+            // اعتمادات خدمة المزامنة للمدير فقط — لا يكفي مفتاح settings.
+            ModuleGatedScreen(
+                authViewModel, navController, adminOnly = true,
+                deniedMessage = "اتصال خدمة المزامنة متاح لمدير النظام فقط"
+            ) {
                 CloudflareLoginScreen(
                     onBack = { navController.popBackStack() }
                 )
@@ -407,10 +482,12 @@ fun MarinaNavGraph(
                 defaultValue = 0L
             })
         ) {
-            BookingCheckoutScreen(
-                onBack = { navController.popBackStack() },
-                onCheckedOut = { navController.popBackStack() }
-            )
+            ModuleGatedScreen(authViewModel, navController, module = "bookings") {
+                BookingCheckoutScreen(
+                    onBack = { navController.popBackStack() },
+                    onCheckedOut = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(
@@ -420,36 +497,52 @@ fun MarinaNavGraph(
                 defaultValue = 0L
             })
         ) { backStackEntry ->
-            CreateDebtFromBookingScreen(
-                bookingId = backStackEntry.arguments?.getLong(Screen.CreateDebt.ARG_BOOKING_ID) ?: 0L,
-                onBack = { navController.popBackStack() },
-                onSaved = { navController.popBackStack() }
-            )
+            ModuleGatedScreen(authViewModel, navController, module = "debts") {
+                CreateDebtFromBookingScreen(
+                    bookingId = backStackEntry.arguments?.getLong(Screen.CreateDebt.ARG_BOOKING_ID) ?: 0L,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
         }
 
         // -------------------------------------------------------------------
         // Report sub-screens (Dart reports module — plain depth pages).
         // -------------------------------------------------------------------
         composable(Screen.PaymentsReport.route) {
-            PaymentsReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                PaymentsReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.ExpensesReport.route) {
-            ExpensesReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                ExpensesReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.IncomeExpenseReport.route) {
-            IncomeExpenseReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                IncomeExpenseReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.DebtsReport.route) {
-            DebtsReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                DebtsReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.InventoryReport.route) {
-            InventoryReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                InventoryReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.SalaryReport.route) {
-            SalaryWithdrawalsReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                SalaryWithdrawalsReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.GuestDetailReport.route) {
-            GuestDetailReportScreen(onBack = { navController.popBackStack() })
+            ModuleGatedScreen(authViewModel, navController, module = "reports") {
+                GuestDetailReportScreen(onBack = { navController.popBackStack() })
+            }
         }
         composable(Screen.BookingsReminder.route) {
             SettingsGatedScreen(authViewModel, navController) {
@@ -464,17 +557,20 @@ fun MarinaNavGraph(
             }
         }
         composable(Screen.LocalBackup.route) {
-            val authState by authViewModel.authState.collectAsState()
-            if (authState.currentUser?.isAdmin == true) {
+            ModuleGatedScreen(
+                authViewModel, navController, adminOnly = true,
+                deniedMessage = "النسخ الاحتياطي والاستعادة متاحان لمدير النظام فقط"
+            ) {
                 LocalBackupScreen(onBack = { navController.popBackStack() })
-            } else {
-                PermissionDenied("النسخ الاحتياطي والاستعادة متاحان لمدير النظام فقط") {
-                    navController.popBackStack()
-                }
             }
         }
         composable(Screen.Backup.route) {
-            SettingsGatedScreen(authViewModel, navController) {
+            // النسخ الشامل (استعادة/مشاركة/استيراد + توكن D1 + رفع
+            // مباشر) للمدير فقط — كان أي مفتاح settings.* يفتحه.
+            ModuleGatedScreen(
+                authViewModel, navController, adminOnly = true,
+                deniedMessage = "النسخ الاحتياطي الشامل متاح لمدير النظام فقط"
+            ) {
                 ComprehensiveBackupScreen(onBack = { navController.popBackStack() })
             }
         }

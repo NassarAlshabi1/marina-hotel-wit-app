@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
+import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.SalaryEntitlementCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -41,35 +42,41 @@ data class SalaryEntitlementsUiState(
 @HiltViewModel
 class SalaryEntitlementsViewModel @Inject constructor(
     private val employeesRepository: EmployeesRepository,
-    private val expensesRepository: ExpensesRepository
+    private val expensesRepository: ExpensesRepository,
+    private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SalaryEntitlementsUiState())
     val state: StateFlow<SalaryEntitlementsUiState> = _state.asStateFlow()
 
     init {
-        combine(employeesRepository.getAll(), expensesRepository.getAll()) { employees, expenses ->
-            employees to expenses
-        }.onEach { (employees, expenses) ->
-            rebuild(employees, expenses)
+        combine(
+            employeesRepository.getAll(),
+            expensesRepository.getAll(),
+            salaryWithdrawalsRepository.getAll()
+        ) { employees, expenses, withdrawals ->
+            Triple(employees, expenses, withdrawals)
+        }.onEach { (employees, expenses, withdrawals) ->
+            rebuild(employees, expenses, withdrawals)
         }.launchIn(viewModelScope)
     }
 
-    private fun rebuild(employees: List<Employee>, expenses: List<com.marina.marina.domain.model.Expense>) {
+    private fun rebuild(
+        employees: List<Employee>,
+        expenses: List<com.marina.marina.domain.model.Expense>,
+        withdrawals: List<com.marina.marina.domain.model.SalaryWithdrawal>
+    ) {
         try {
-            val entitlements = SalaryEntitlementCalculator.calculateAll(employees, expenses)
-            // Monthly cycle per employee (current cycle, carry-over 0 — the
-            // Kotlin port keeps the pure math; auto carry-over writes happen
-            // in the Dart service and are surfaced after a full sync).
+            // السحوبات المباشرة غير المرتبطة بمصروف تدخل الاستحقاق
+            // (كانت تُتجاهل فيُدفع الراتب مرتين).
+            val entitlements = SalaryEntitlementCalculator.calculateAll(
+                employees, expenses, withdrawals = withdrawals
+            )
+            // بطاقة الدورة الشهرية بمجاميع الدورة الحالية وحدها مع
+            // المرحّل المتراكم — لا مجاميع العمر كله مقابل راتب شهر.
             val cycles = entitlements.associate { ent ->
-                ent.employee.id to SalaryEntitlementCalculator.calculateCycle(
-                    SalaryEntitlementCalculator.CycleInput(
-                        basicSalary = ent.basicSalary,
-                        withdrawals = ent.totalWithdrawals,
-                        advances = ent.totalAdvances,
-                        installmentsPaid = ent.installmentsPaid,
-                        deductions = ent.totalDeductions
-                    )
+                ent.employee.id to SalaryEntitlementCalculator.calculateCurrentCycle(
+                    ent.employee, expenses, withdrawals
                 )
             }
             _state.value = _state.value.copy(

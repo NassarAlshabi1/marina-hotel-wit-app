@@ -124,8 +124,9 @@ fun InformationScreen(
     }
 
     // نظير PopScope(canPop: !hasUnsyncedChanges) + _showDiscardDialog —
-    // يتطلب تمرير onBack من NavGraph ليعمل الإغلاق الفعلي.
-    BackHandler(enabled = onBack != null && state.hasUnsyncedChanges) {
+    // NavGraph يمرر onBack الآن، والحارس يعمل حتى بدونه فلا يضيع
+    // تغيير غير مزامن بصمت.
+    BackHandler(enabled = state.hasUnsyncedChanges) {
         showDiscardDialog = true
     }
 

@@ -48,10 +48,10 @@ fun ExpensesReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = { exportExpensesPdf(context, state) },
-                            enabled = state.groups.isNotEmpty()
-                        ) { Text("PDF", color = if (state.groups.isNotEmpty()) AppColors.DangerColor else AppColors.TextSecondary) }
+                        PdfExportButton(
+                            enabled = state.groups.isNotEmpty(),
+                            shareTitle = "تقرير المصروفات"
+                        ) { exportExpensesPdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -229,29 +229,73 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
     }
 }
 
-internal fun exportExpensesPdf(context: android.content.Context, state: ExpensesReportUiState) {
+/**
+ * نظير ExpensesReportPdf في Dart: بطاقة معلومات بعنوان، جدول بلا
+ * عنوان بعرض intrinsic، وبطاقة ملخص سفلية بصناديق.
+ */
+internal fun exportExpensesPdf(context: android.content.Context, state: ExpensesReportUiState): java.io.File {
     val allRows = state.groups.flatMap { it.rows }
-    val file = PdfExporter.buildReport(
+    val hasSalaryData = allRows.any { it.employeeId != null || it.employeeName != null || it.isSalaryWithdrawal }
+    return PdfExporter.buildReport(
         context = context,
         reportTitle = "تقرير المصروفات",
         periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
-        infoRows = listOf(
-            "النوع" to (state.selectedType ?: "الكل"),
-            "عدد السجلات" to "${allRows.size}",
-            "يشمل" to "مصروفات تشغيلية + سحوبات الرواتب"
+        blocks = listOf(
+            PdfExporter.PdfBlock.Spacer(16f),
+            PdfExporter.PdfBlock.InfoCard(
+                title = "تقرير المصروفات",
+                rows = buildList {
+                    add(PdfExporter.InfoRow.KeyValue(
+                        "الفترة",
+                        "من ${state.range.fromHotelDayKey} إلى ${state.range.toHotelDayKey}"
+                    ))
+                    add(PdfExporter.InfoRow.KeyValue("نوع المصروف", state.selectedType ?: "الكل"))
+                    add(PdfExporter.InfoRow.KeyValue("عدد السجلات", "${allRows.size}"))
+                    if (hasSalaryData) {
+                        add(PdfExporter.InfoRow.KeyValue(
+                            "يشمل", "مصروفات تشغيلية + سحوبات الرواتب"
+                        ))
+                    }
+                }
+            ),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.Table(expensesPdfTable(state)),
+            PdfExporter.PdfBlock.Spacer(12f),
+            PdfExporter.PdfBlock.SummaryGrid(
+                rows = buildList {
+                    add(
+                        listOf(
+                            PdfExporter.SummaryBox(
+                                "إجمالي المصروفات",
+                                CurrencyFormatter.formatAmount(state.totalAmount),
+                                PdfExporter.SECONDARY
+                            ),
+                            PdfExporter.SummaryBox(
+                                "عدد السجلات", "${allRows.size}", PdfExporter.INFO
+                            )
+                        )
+                    )
+                    if (hasSalaryData) {
+                        add(
+                            listOf(
+                                PdfExporter.SummaryBox(
+                                    "سحوبات الرواتب",
+                                    CurrencyFormatter.formatAmount(state.salaryTotal),
+                                    PdfExporter.WARNING
+                                ),
+                                PdfExporter.SummaryBox(
+                                    "مصروفات تشغيلية",
+                                    CurrencyFormatter.formatAmount(state.operationalTotal),
+                                    PdfExporter.INFO
+                                )
+                            )
+                        )
+                    }
+                }
+            )
         ),
-        stats = listOf(
-            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.totalAmount), 0xFFFF9900.toInt()),
-            Triple("سحوبات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFFD9A621.toInt()),
-            Triple("مصروفات تشغيلية", CurrencyFormatter.formatAmount(state.operationalTotal), 0xFF1A99E6.toInt())
-        ),
-        tables = listOf(
-            expensesPdfTable(state)
-        ),
-        fileName = PdfExporter.generateFileName("تقرير-المصروفات"),
-        statsAfterTables = true
+        fileName = PdfExporter.generateFileName("تقرير المصروفات")
     )
-    PdfExporter.sharePdf(context, file, "تقرير المصروفات")
 }
 
 /** Screen and PDF consume the same finalized rows, never merge withdrawals again. */
@@ -260,7 +304,6 @@ internal fun expensesPdfTable(state: ExpensesReportUiState): PdfExporter.PdfTabl
     val showEmployee = allRows.any { it.employeeId != null || it.employeeName != null || it.isSalaryWithdrawal }
     val headers = listOf("التاريخ", "المبلغ", "النوع", "الوصف") + if (showEmployee) listOf("الموظف") else emptyList()
     return PdfExporter.PdfTable(
-        title = "تفاصيل المصروفات",
         headers = headers,
         rows = allRows.map { row ->
             listOf(row.displayDate.take(10).replace('-', '/'), CurrencyFormatter.formatAmount(row.amount),
@@ -268,7 +311,7 @@ internal fun expensesPdfTable(state: ExpensesReportUiState): PdfExporter.PdfTabl
                 if (showEmployee) listOf(row.employeeName ?: if (row.isSalaryWithdrawal) "غير محدد" else "-") else emptyList()
         },
         totalRow = listOf("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), "", "") +
-            if (showEmployee) listOf("") else emptyList(),
-        columnWeights = listOf(1.1f, 1.0f, 1.2f, 2.0f) + if (showEmployee) listOf(1.2f) else emptyList()
+            if (showEmployee) listOf("") else emptyList()
+        // بلا columnWeights: عرض intrinsic كما Dart.
     )
 }

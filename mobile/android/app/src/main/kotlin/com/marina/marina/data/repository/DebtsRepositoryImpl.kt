@@ -6,6 +6,8 @@ import com.marina.marina.data.local.dao.DebtsDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.Debt
+import com.marina.marina.domain.model.isAutoRemainingDebt
+import com.marina.marina.domain.repository.DebtFromRemainingResult
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.data.sync.SyncEpochs
@@ -34,8 +36,51 @@ class DebtsRepositoryImpl @Inject constructor(
     override suspend fun getById(id: Long): Debt? =
         debtsDao.getById(id)?.toDomain()
 
-    override suspend fun insert(debt: Debt): Long {
+    override suspend fun getByBookingOnce(bookingId: Long, bookingUuid: String?): List<Debt> =
+        debtsDao.getByBookingOrUuidOnce(bookingId, bookingUuid?.ifBlank { null })
+            .map { it.toDomain() }
+
+    override suspend fun insertFromRemaining(
+        template: Debt,
+        bookingRemaining: Double
+    ): DebtFromRemainingResult {
+        if (bookingRemaining <= 0) return DebtFromRemainingResult(0.0, 0.0)
         return db.withTransaction {
+            // فحص التغطية والإدراج في معاملة واحدة: دين تلقائي غير مسدد
+            // قائم يغطي المتبقي فلا دين ثانٍ (تحصيل مزدوج)، ونمو
+            // المتبقي لاحقاً يُنشأ بالفرق فقط.
+            val bookingUuid = template.bookingUuidCache?.ifBlank { null }
+                ?: template.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
+                    ?.ifBlank { null }
+            val covered = debtsDao
+                .getByBookingOrUuidOnce(template.bookingLocalId ?: 0L, bookingUuid)
+                .map { it.toDomain() }
+                .filter { it.isAutoRemainingDebt && !it.isSettled && it.remainingAmount > 0 }
+                .sumOf { it.remainingAmount }
+            val delta = bookingRemaining - covered
+            if (delta <= 0) {
+                return@withTransaction DebtFromRemainingResult(0.0, covered)
+            }
+            insertInTransaction(
+                template.copy(
+                    totalAmount = delta,
+                    paidAmount = 0.0,
+                    remainingAmount = delta,
+                    isSettled = false,
+                    bookingUuidCache = bookingUuid
+                )
+            )
+            DebtFromRemainingResult(delta, covered)
+        }
+    }
+
+    override suspend fun insert(debt: Debt): Long {
+        return db.withTransaction { insertInTransaction(debt) }
+    }
+
+    /** جسم الإدراج المشترك — يُستدعى داخل معاملة قائمة. */
+    private suspend fun insertInTransaction(debt: Debt): Long {
+        return run {
             val now = SyncEpochs.nowSeconds()
             val localUuid = debt.localUuid.ifBlank { UUID.randomUUID().toString() }
             // مفتاحا الربط العابر للأجهزة (هجرة 0005): booking_uuid_cache من الحجز
@@ -52,8 +97,7 @@ class DebtsRepositoryImpl @Inject constructor(
             )
             val id = debtsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
             outboxRepository.enqueueObject("debts", "insert", prepared.localUuid, prepared)
-            return@withTransaction id
-
+            id
         }
     }
 

@@ -10,6 +10,7 @@ import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentUserHotelDaySummary
 import com.marina.marina.domain.model.PaymentVoid
+import com.marina.marina.domain.model.isAutoRemainingDebt
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.session.PaymentSessionContext
 import com.marina.marina.domain.session.UserSessionManager
@@ -71,6 +72,15 @@ class PaymentsRepositoryImpl @Inject constructor(
             createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
             updatedAt = now
         )
+        // إعادة إدراج بنفس UUID (نقرة مزدوجة/إعادة محاولة): إعادة
+        // آمنة تعيد الصف القائم بلا دفعة ثانية ولا توزيع سداد مكرر —
+        // مع ABORT لا محو صامت للأصلية.
+        if (payment.localUuid.isNotBlank()) {
+            paymentsDao.getByLocalUuid(payment.localUuid.trim())?.let { existing ->
+                check(existing.deletedAt == null) { "دفعة بنفس الهوية محذوفة سابقاً" }
+                return existing.id
+            }
+        }
         return db.withTransaction {
             val booking = prepared.bookingLocalId?.let { db.bookingsDao().getById(it) }
             val entity = prepared.toEntity().copy(
@@ -81,7 +91,100 @@ class PaymentsRepositoryImpl @Inject constructor(
             )
             val id = paymentsDao.insert(entity)
             outboxRepository.enqueueObject("payments", "insert", entity.localUuid, entity)
+            // ربط السداد: دفعة موجبة على حجز له دين تلقائي من متبقٍّ
+            // تُوزَّع على الدين (الأقدم أولاً) داخل المعاملة نفسها —
+            // يُغلق الدين عند اكتمال السداد فلا تحصيل مزدوج لاحقاً.
+            if (prepared.amount > 0 && !prepared.isPendingBalance && booking != null) {
+                allocateToAutoRemainingDebts(
+                    bookingId = booking.id,
+                    bookingUuid = booking.localUuid.ifBlank { null },
+                    amount = prepared.amount,
+                    now = now
+                )
+            }
             id
+        }
+    }
+
+    /** توزيع مبلغ سداد على الديون التلقائية غير المسددة لحجز. */
+    private suspend fun allocateToAutoRemainingDebts(
+        bookingId: Long,
+        bookingUuid: String?,
+        amount: Double,
+        now: Long
+    ) {
+        var left = amount
+        val debts = db.debtsDao().getByBookingOrUuidOnce(bookingId, bookingUuid)
+        for (entity in debts) {
+            if (left <= 0) break
+            val debt = entity.toDomain()
+            if (!debt.isAutoRemainingDebt || debt.isSettled || debt.remainingAmount <= 0) continue
+            val applied = minOf(left, debt.remainingAmount)
+            val newRemaining = debt.remainingAmount - applied
+            val newPaid = debt.paidAmount + applied
+            val settled = newRemaining <= 0
+            val today = HotelTimeEngine.currentHotelDayKey()
+            db.debtsDao().updateSettlement(
+                id = debt.id,
+                paidAmount = newPaid,
+                remainingAmount = newRemaining.coerceAtLeast(0.0),
+                isSettled = if (settled) 1 else 0,
+                paymentDate = today,
+                updatedAt = now,
+                lastModified = now
+            )
+            val updated = debt.copy(
+                paidAmount = newPaid,
+                remainingAmount = newRemaining.coerceAtLeast(0.0),
+                isSettled = settled,
+                paymentDate = today,
+                updatedAt = now
+            )
+            outboxRepository.enqueueObject("debts", "update", updated.localUuid, updated, baseObject = entity)
+            left -= applied
+        }
+    }
+
+    /**
+     * عكس توزيع السداد عند إلغاء دفعة: يُعاد فتح الدين التلقائي
+     * بمقدار ما كان قد سُدّد منه (بسقف paidAmount) حتى لا يبقى دين
+     * «مسدد» بينما الدفعة التي سددته أُلغيت.
+     */
+    private suspend fun reverseAutoRemainingDebtAllocation(
+        bookingId: Long,
+        bookingUuid: String?,
+        amount: Double,
+        now: Long
+    ) {
+        var left = amount
+        val debts = db.debtsDao().getByBookingOrUuidOnce(bookingId, bookingUuid)
+            .asReversed()
+        for (entity in debts) {
+            if (left <= 0) break
+            val debt = entity.toDomain()
+            if (!debt.isAutoRemainingDebt || debt.paidAmount <= 0) continue
+            val reversed = minOf(left, debt.paidAmount)
+            val newPaid = debt.paidAmount - reversed
+            val newRemaining = debt.remainingAmount + reversed
+            val today = HotelTimeEngine.currentHotelDayKey()
+            db.debtsDao().updateSettlement(
+                id = debt.id,
+                paidAmount = newPaid,
+                remainingAmount = newRemaining,
+                isSettled = 0,
+                paymentDate = today,
+                updatedAt = now,
+                lastModified = now
+            )
+            val updated = debt.copy(
+                paidAmount = newPaid,
+                remainingAmount = newRemaining,
+                isSettled = false,
+                paymentDate = today,
+                updatedAt = now
+            )
+            outboxRepository.enqueueObject("debts", "update", updated.localUuid, updated, baseObject = entity)
+            left -= reversed
         }
     }
 
@@ -183,6 +286,14 @@ class PaymentsRepositoryImpl @Inject constructor(
             val linkedEntity = withBookingUuid(voidedEntity)
             if (linkedEntity != voidedEntity) paymentsDao.update(linkedEntity)
             outboxRepository.enqueueObject("payments", "update", linkedEntity.localUuid, linkedEntity)
+            if (domain.amount > 0 && !domain.isPendingBalance && entity.bookingLocalId != null) {
+                reverseAutoRemainingDebtAllocation(
+                    bookingId = entity.bookingLocalId,
+                    bookingUuid = entity.bookingUuidCache?.ifBlank { null },
+                    amount = domain.amount,
+                    now = now
+                )
+            }
             entity.bookingLocalId?.let { bookingsRepository.refreshFinancialCache(it) }
 
         }

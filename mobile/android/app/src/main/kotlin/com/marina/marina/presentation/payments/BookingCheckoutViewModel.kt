@@ -17,6 +17,7 @@ import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.SingleFlightGuard
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,6 +132,9 @@ class BookingCheckoutViewModel @Inject constructor(
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
 
     private val _state = MutableStateFlow(CheckoutUiState())
+
+    /** حارس نقر مزدوج للدفع والمغادرة (استحواذ متزامن قبل coroutine). */
+    private val operationGuard = SingleFlightGuard()
     val state: StateFlow<CheckoutUiState> = _state.asStateFlow()
 
     /** UUID الحجز المفتوح في هذه الشاشة — هوية الربط الوحيدة للنبضات. */
@@ -217,6 +221,7 @@ class BookingCheckoutViewModel @Inject constructor(
             _state.value = _state.value.copy(message = "المبلغ يجب أن يكون بدون كسور")
             return
         }
+        if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 _state.value = _state.value.copy(isProcessing = true)
@@ -237,6 +242,8 @@ class BookingCheckoutViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")
+            } finally {
+                operationGuard.release()
             }
         }
     }
@@ -255,6 +262,7 @@ class BookingCheckoutViewModel @Inject constructor(
             return
         }
         val booking = _state.value.booking ?: return
+        if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 _state.value = _state.value.copy(isProcessing = true)
@@ -286,6 +294,8 @@ class BookingCheckoutViewModel @Inject constructor(
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")
+            } finally {
+                operationGuard.release()
             }
         }
     }

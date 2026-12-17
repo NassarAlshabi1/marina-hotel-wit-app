@@ -181,7 +181,7 @@ async function attemptDeleteEmployee(
   localUuid: string
 ): Promise<GuardResult> {
   const body = await push([
-    pushOp('employees', 'delete', { local_uuid: localUuid }),
+    pushOp('employees', 'delete', { local_uuid: localUuid }, { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 }),
   ]);
   return body.results[0] as GuardResult;
 }

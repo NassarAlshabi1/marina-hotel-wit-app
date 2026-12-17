@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -74,11 +75,13 @@ import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaRoomTile
+import com.marina.marina.ui.components.roomTileContentColor
 import com.marina.marina.ui.components.SyncProgressBanner
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
@@ -114,6 +117,18 @@ fun DashboardScreen(
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val activeBookingByRoom by viewModel.activeBookingByRoom.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    fun showRoomMessage(message: String) {
+        scope.launch {
+            snackbarHostState.showSnackbar(
+                MarinaSnackbarVisuals(
+                    message = message,
+                    type = MarinaSnackbarType.INFO,
+                    requestedDuration = SnackbarDuration.Short
+                )
+            )
+        }
+    }
 
     // Snackbar events — Arabic messages identical to the Flutter originals,
     // rendered through the typed Marina snackbar system (color-coded + icon).
@@ -199,8 +214,8 @@ fun DashboardScreen(
 
                 StatisticsCardsRow(
                     stats = financialStats,
-                    onPaymentsClick = { onNavigate("finance") },
-                    onExpensesClick = { onNavigate("reports") }
+                    onPaymentsClick = { onNavigate("payments") },
+                    onExpensesClick = { onNavigate("expenses") }
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -212,8 +227,11 @@ fun DashboardScreen(
                             roomNumber = roomNumber,
                             room = room,
                             activeBookingByRoom = activeBookingByRoom,
-                            onUnregisteredRoom = {
-                                /* SnackBar handled by dialog event stream */
+                            onUnregisteredRoom = { number ->
+                                showRoomMessage("غرفة $number غير مسجلة في النظام")
+                            },
+                            onOccupiedWithoutBooking = { number ->
+                                showRoomMessage("لا يوجد حجز محجوز للغرفة $number")
                             },
                             onNewBooking = { number ->
                                 onNavigate("booking_edit?bookingId=0&roomNumber=$number")
@@ -240,12 +258,19 @@ fun DashboardScreen(
     }
 
     roomOptionsDialog?.let { room ->
+        // تغيير حالة الغرفة (صيانة/إعادة للخدمة) بصلاحية rooms.update.
+        val canUpdateRooms = currentUser?.canPerform("rooms", "update") == true
         RoomOptionsDialog(
             room = room,
+            canChangeStatus = canUpdateRooms,
             onDismiss = { roomOptionsDialog = null },
             onMaintenance = {
                 roomOptionsDialog = null
-                viewModel.setRoomUnderMaintenance(room) { }
+                if (canUpdateRooms) viewModel.setRoomUnderMaintenance(room) { }
+            },
+            onReturnToService = {
+                roomOptionsDialog = null
+                if (canUpdateRooms) viewModel.returnRoomToService(room) { }
             }
         )
     }
@@ -494,7 +519,7 @@ private fun StatisticsCardsRow(
             },
             modifier = Modifier.weight(1f)
         )
-        // Card 2: مدفوعات اليوم → Finance screen.
+        // Card 2: مدفوعات اليوم → Payments screen.
         StatCard(
             title = "مدفوعات اليوم",
             value = stats?.let { formatCurrency(it.todayPayments) } ?: "…",
@@ -503,7 +528,7 @@ private fun StatisticsCardsRow(
             modifier = Modifier.weight(1f),
             onClick = onPaymentsClick
         )
-        // Card 3: المصروفات → expenses report screen.
+        // Card 3: المصروفات → Expenses screen.
         StatCard(
             title = "المصروفات",
             value = stats?.let { formatCurrency(it.todayExpenses) } ?: "…",
@@ -735,9 +760,21 @@ private fun RoomTile(
         // vertical padding need ~60dp — the label would squeeze/clip.
         // Status stays available via the legend, the corner icons and
         // the semantics stateDescription above.
+        // نص البلاطة: داكن على التعبئات الفاتحة وأبيض على المتأخرة
+        // الداكنة فقط — ألوان الحالة نفسها لا تُمس. التدرج المتأخر
+        // يمر بـ#EF5350 فاتحاً عند الطرف، لكن الرقم وسط البلاطة حيث
+        // التعبئة عند #E53935/#C62828 والأبيض هناك ≥4.23.
+        val tileContentColor = when {
+            isOverdue -> Color.White
+            isLatePayment -> Color.Black
+            else -> roomTileContentColor(
+                rws?.roomColor ?: RoomWithPaymentStatus.UnregisteredColor
+            )
+        }
         MarinaRoomTile(
             roomNumber = roomNumber,
             containerColor = Color.Transparent,
+            contentColor = tileContentColor,
             modifier = Modifier.fillMaxWidth()
         )
         // Early-warning (22:00) corner icon.
@@ -745,7 +782,7 @@ private fun RoomTile(
             Icon(
                 imageVector = Icons.Filled.WarningAmber,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
+                tint = tileContentColor.copy(alpha = 0.9f),
                 modifier = Modifier
                     .align(AbsoluteAlignment.TopLeft)
                     .padding(2.dp)
@@ -757,7 +794,7 @@ private fun RoomTile(
             Icon(
                 imageVector = Icons.Filled.ErrorOutline,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.95f),
+                tint = tileContentColor.copy(alpha = 0.95f),
                 modifier = Modifier
                     .align(AbsoluteAlignment.TopLeft)
                     .padding(2.dp)
@@ -812,7 +849,8 @@ private fun UserReceiptsCard(
                     fontSize = 11.sp, lineHeight = 14.sp,
                     color = DashboardColors.TextSecondary
                 )
-                else -> summaries.take(12).forEach { summary ->
+                else -> {
+                    summaries.take(12).forEach { summary ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(bottom = 6.dp)
@@ -840,6 +878,7 @@ private fun UserReceiptsCard(
                             color = DashboardColors.PrimaryBlueDark
                         )
                     }
+                }
                     // إجمالي استلامات كل المستخدمين لليوم الفندقي.
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -878,8 +917,10 @@ private fun UserReceiptsCard(
 @Composable
 private fun RoomOptionsDialog(
     room: Room,
+    canChangeStatus: Boolean,
     onDismiss: () -> Unit,
-    onMaintenance: () -> Unit
+    onMaintenance: () -> Unit,
+    onReturnToService: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -903,7 +944,23 @@ private fun RoomOptionsDialog(
             Column {
                 Text(text = "الحالة الحالية: ${room.status}")
                 Spacer(modifier = Modifier.height(16.dp))
-                if (room.status != "صيانة") {
+                if (!canChangeStatus) {
+                    Text(
+                        text = "تغيير حالة الغرفة يتطلب صلاحية تعديل الغرف",
+                        color = AppColors.TextSecondary
+                    )
+                } else if (room.status == "صيانة") {
+                    Button(
+                        onClick = onReturnToService,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AppColors.SuccessActionColor,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = "إعادة إلى الخدمة", color = Color.White)
+                    }
+                } else {
                     Button(
                         onClick = onMaintenance,
                         colors = ButtonDefaults.buttonColors(
@@ -968,6 +1025,7 @@ private fun handleRoomTap(
     room: Room?,
     activeBookingByRoom: Map<String, com.marina.marina.domain.model.Booking>,
     onUnregisteredRoom: (String) -> Unit,
+    onOccupiedWithoutBooking: (String) -> Unit,
     onNewBooking: (String) -> Unit,
     onOpenPayment: (Long) -> Unit,
     onShowDetails: (Room) -> Unit
@@ -982,9 +1040,10 @@ private fun handleRoomTap(
             val activeBooking = activeBookingByRoom[roomNumber]
             if (activeBooking != null) {
                 onOpenPayment(activeBooking.id)
+            } else {
+                // Dart: سناك-بار «لا يوجد حجز محجوز للغرفة» لا صمت.
+                onOccupiedWithoutBooking(roomNumber)
             }
-            // No active booking → nothing to open (parity with the Dart
-            // "لا يوجد حجز محجوز للغرفة" snackbar path).
         }
         else -> onShowDetails(room)
     }

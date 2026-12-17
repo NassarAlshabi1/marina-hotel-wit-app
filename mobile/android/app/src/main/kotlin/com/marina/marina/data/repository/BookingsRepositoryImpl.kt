@@ -8,6 +8,8 @@ import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.data.sync.SyncEpochs
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.repository.BookingsRepository
+import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.StatusUtils
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,9 +34,15 @@ class BookingsRepositoryImpl @Inject constructor(
         bookingsDao.getById(id)?.toDomain()
 
     override suspend fun insert(booking: Booking): Long {
-        // Dart bookings_repository.dart l.56-65 — reject a second active booking
-        // for a room that already has one.
-        assertNoConflictingActiveBooking(booking.roomNumber, excludeId = null)
+        // إعادة إدراج بنفس UUID (نقرة مزدوجة/إعادة محاولة): إعادة آمنة
+        // تعيد الصف القائم بلا كتابة ثانية ولا محو (ABORT لا REPLACE).
+        val suppliedUuid = booking.localUuid.trim()
+        if (suppliedUuid.isNotEmpty()) {
+            bookingsDao.getByLocalUuid(suppliedUuid)?.let { existing ->
+                check(existing.deletedAt == null) { "حجز بنفس الهوية محذوف سابقاً" }
+                return existing.id
+            }
+        }
         // ✅ (2026-10-06) الطوابع بالثواني — نظير `bookings_dao.dart:insertOne`
         // (`createdAt/updatedAt/lastModified = Time.nowEpoch()`)، ونموذج
         // المجال لا يحمل `last_modified` أصلاً فكان يُكتب صفراً ⇒ يفوز صف
@@ -50,6 +58,9 @@ class BookingsRepositoryImpl @Inject constructor(
         // إلى كتابتين منفصلتين تُظهر للمراقبين (Flow) لحظةً تكون فيها الحقول
         // المشتقة قديمة قبل تحديثها.
         return db.withTransaction {
+            // حارس ازدواج الغرفة داخل معاملة الكتابة نفسها: فحص خارجها
+            // كان يترك نافذة سباق بين الفحص والإدراج.
+            assertNoConflictingActiveBooking(prepared)
             val id = bookingsDao.insert(
                 prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now)
             )
@@ -62,9 +73,7 @@ class BookingsRepositoryImpl @Inject constructor(
     }
 
     override suspend fun update(booking: Booking) {
-        // Dart bookings_repository.dart l.147-156 — the same guard applies when a
-        // booking is moved onto a room that already hosts another active booking.
-        assertNoConflictingActiveBooking(booking.roomNumber, excludeId = booking.id)
+        // الحارس داخل المعاملة أدناه (نفس عقد الإدراج).
         // ✅ نظير `bookings_dao.dart:updateById`: updatedAt/lastModified = ثوانٍ
         // و`version = existing.version + 1` (كاسر التعادل في الـ Worker عند
         // تساوي updated_at). هذا هو مسار «إنهاء الحجز (مكتمل)» في التطبيق.
@@ -74,6 +83,9 @@ class BookingsRepositoryImpl @Inject constructor(
         // نفس عقد create: كتابة + outbox + إعادة بناء المشتقات في معاملة واحدة
         // (bookings_repository.dart update l.205-227).
         db.withTransaction {
+            assertNoConflictingActiveBooking(
+                prepared.copy(localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() })
+            )
             bookingsDao.update(
                 prepared.toEntity().copy(
                     localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
@@ -182,12 +194,38 @@ class BookingsRepositoryImpl @Inject constructor(
      * Dart StateError text: `يوجد حجز نشط بالفعل للغرفة N (الضيف: X)` — surfaces
      * as a red snackbar in the booking editor.
      */
-    private suspend fun assertNoConflictingActiveBooking(roomNumber: String, excludeId: Long?) {
-        if (roomNumber.isBlank()) return
-        val active = bookingsDao.getActiveBookingForRoom(roomNumber) ?: return
-        if (excludeId != null && active.id == excludeId) return
+    /**
+     * حارس ازدواج الغرفة — يُستدعى داخل معاملة الكتابة:
+     * - حالات نشطة كاملة (اتحاد الإشغال والإقامة السارية، checked_in
+     *   ومؤكد داخلة) في استعلام DAO، والمغادر فعلياً مستثنى هناك.
+     * - تعديل/إدراج تاريخي (حالة غير نشطة أو مغادرة فعلية مضت) لا
+     *   يُمنع لمجرد أن الغرفة مشغولة الآن.
+     * - الاستثناء بالـUUID أولاً والرقمي إرثي.
+     */
+    private suspend fun assertNoConflictingActiveBooking(candidate: Booking) {
+        if (candidate.roomNumber.isBlank()) return
+        if (!isLiveStay(candidate)) return
+        val active = bookingsDao.getConflictingActiveBookingForRoom(
+            roomNumber = candidate.roomNumber,
+            excludeUuid = candidate.localUuid.trim().ifBlank { null },
+            excludeId = candidate.id.takeIf { it > 0 }
+        ) ?: return
         val guest = active.guestName.ifBlank { "غير معروف" }
-        error("يوجد حجز نشط بالفعل للغرفة $roomNumber (الضيف: $guest)")
+        error("يوجد حجز نشط بالفعل للغرفة ${candidate.roomNumber} (الضيف: $guest)")
+    }
+
+    /** إقامة سارية: حالة نشطة (بالاتحاد) وبلا مغادرة فعلية ماضية. */
+    private fun isLiveStay(booking: Booking): Boolean {
+        val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
+        if (checkout != null && checkout <= System.currentTimeMillis()) return false
+        if (!booking.actualCheckout.isNullOrBlank() && checkout == null) return false
+        return StatusUtils.isBookingActive(booking.status) ||
+            booking.status.trim().lowercase() in EXTRA_LIVE_STATUSES
+    }
+
+    private companion object {
+        /** حالات إقامة سارية خارج قائمة StatusUtils الدارتية. */
+        val EXTRA_LIVE_STATUSES = setOf("مؤكد", "مسجل دخول", "checked_in", "checked-in")
     }
 
     /**
