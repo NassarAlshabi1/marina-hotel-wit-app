@@ -1039,29 +1039,70 @@ export class Database {
         if (bad > 0) {
           remainingTotal += bad;
         }
-        if (bad === 0 || normalized >= maxRows) continue;
+        if (bad > 0 && normalized < maxRows) {
+          const take = Math.min(maxRows - normalized, bad, 1000);
+          const rows = await this.db
+            .prepare(
+              `SELECT local_uuid, updated_at, last_modified FROM ${table}
+               WHERE updated_at > ?
+               ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
+            )
+            .bind(threshold, take)
+            .all<{ local_uuid: string; updated_at: number; last_modified: number | null }>();
 
-        const take = Math.min(maxRows - normalized, bad, 1000);
-        const rows = await this.db
+          if (rows.results.length > 0) {
+            // ✅ (2026-09-17) نفس ميكانيكية إعادة الختم المشتركة مع الإصلاح
+            // الذاتي في pullChanges — التخصيص الذري (‎UPDATE…RETURNING) للنطاق
+            // المتزايد الصارم فوق الساعة يبقى كما هو، وlast_modified يُعاد
+            // ختمه فقط إذا كان هو نفسه فوق عتبة التسميم FUTURE (الثواني
+            // السليمة ~1.79e9 تبقى محفوظة دائماً).
+            const fixed = await this.reStampPoisoned(table, rows.results);
+            normalized += fixed;
+            perTable[table] = (perTable[table] ?? 0) + fixed;
+            remainingTotal = Math.max(0, remainingTotal - fixed);
+          }
+        }
+
+        // ✅ (2026-12-17) شفاء تباعد last_modified > updated_at: رفع Dart
+        // المباشر إلى D1 كان يختم last_modified بوقت الرفع دون updated_at،
+        // ودلتا السحب مفتاحها updated_at > cursor وحده — فبقي التعديل
+        // خلف مؤشر الأجهزة الأخرى غير مرئي رغم وصوله D1 (712 صفاً عند
+        // التشخيص، منها 690 دفعة). إعادة ختم updated_at بطابع مخصّص
+        // جديد تُسطح الصف مرة واحدة في كل دلتا، وlast_modified السليم
+        // يبقى كما هو. ضمن ميزانية maxRows نفسها وidempotent: الصف
+        // المشفي لم يعد يطابق المرشّح.
+        const divergentRow = await this.db
           .prepare(
-            `SELECT local_uuid, updated_at, last_modified FROM ${table}
-             WHERE updated_at > ?
-             ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
+            `SELECT COUNT(*) AS c FROM ${table}
+             WHERE last_modified > updated_at
+               AND last_modified <= ?
+               AND updated_at <= ?`
           )
-          .bind(threshold, take)
-          .all<{ local_uuid: string; updated_at: number; last_modified: number | null }>();
-
-        if (rows.results.length === 0) continue;
-
-        // ✅ (2026-09-17) نفس ميكانيكية إعادة الختم المشتركة مع الإصلاح
-        // الذاتي في pullChanges — التخصيص الذري (‎UPDATE…RETURNING) للنطاق
-        // المتزايد الصارم فوق الساعة يبقى كما هو، وlast_modified يُعاد
-        // ختمه فقط إذا كان هو نفسه فوق عتبة التسميم FUTURE (الثواني
-        // السليمة ~1.79e9 تبقى محفوظة دائماً).
-        const fixed = await this.reStampPoisoned(table, rows.results);
-        normalized += fixed;
-        perTable[table] = fixed;
-        remainingTotal = Math.max(0, remainingTotal - fixed);
+          .bind(Database.FUTURE_TIMESTAMP_THRESHOLD, threshold)
+          .first<{ c: number }>();
+        const divergent = divergentRow?.c ?? 0;
+        if (divergent > 0) {
+          remainingTotal += divergent;
+        }
+        if (divergent > 0 && normalized < maxRows) {
+          const take = Math.min(maxRows - normalized, divergent, 1000);
+          const rows = await this.db
+            .prepare(
+              `SELECT local_uuid, updated_at, last_modified FROM ${table}
+               WHERE last_modified > updated_at
+                 AND last_modified <= ?
+                 AND updated_at <= ?
+               ORDER BY last_modified ASC, local_uuid ASC LIMIT ?`
+            )
+            .bind(Database.FUTURE_TIMESTAMP_THRESHOLD, threshold, take)
+            .all<{ local_uuid: string; updated_at: number; last_modified: number | null }>();
+          if (rows.results.length > 0) {
+            const fixed = await this.reStampPoisoned(table, rows.results);
+            normalized += fixed;
+            perTable[table] = (perTable[table] ?? 0) + fixed;
+            remainingTotal = Math.max(0, remainingTotal - fixed);
+          }
+        }
       } catch (err) {
         // Normalization is best-effort repair — never block the pull.
         console.error(`[SYNC/PULL] normalize ${table} failed:`, String(err).slice(0, 200));
@@ -2139,25 +2180,35 @@ export class Database {
                   `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
                 )
                 .bind(...build.values, entityId, this.sanitizeVersion(existing.version)),
+              // ✅ حارس الانتقال (transition_id): version وحده لا يكفي —
+              // الفائز المتزامن يرفعه إلى newVersion نفسها التي خطط لها
+              // الخاسر، فيمرّ حارسه ويكتب sync_log ثانياً زائفاً.
+              // serverUpdatedAt تخصيص ذرّي فريد لكل عملية وتكتبه الطفرة
+              // في updated_at، فاشتراطه يجعل الأثر اللاحق للفائز وحده
+              // داخل الـbatch غير المتفرع.
               this.db
                 .prepare(
                   `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
                    SELECT ?, ?, ?, ?, ?, ?, ?
-                   WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ?)`
+                   WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ?)`
                 )
-                .bind(op.entity, entityId, 'update', decision.newVersion, deviceId, now, JSON.stringify(build.cleanUpdate), entityId, decision.newVersion),
+                .bind(op.entity, entityId, 'update', decision.newVersion, deviceId, now, JSON.stringify(build.cleanUpdate), entityId, decision.newVersion, serverUpdatedAt),
             ];
             if (merge) {
               // دمج منفصل الحقول ليس تعارضاً — لا تسجيل وهمي. التصادم
-              // الحقيقي وحده يُسجَّل بحسمه الصريح.
+              // الحقيقي وحده يُسجَّل بحسمه الصريح، ومشروطاً بحارس
+              // الانتقال: إن خسرت الطفرة سباقاً متزامناً لا يكتب الخاسر
+              // تعارضاً داخل الـbatch، ويبقى lost_race وحده بعد الالتزام.
               if (merge.conflictFields.length > 0) {
                 statements.push(
-                  this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge')
+                  this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge',
+                    { table, version: decision.newVersion, updatedAt: serverUpdatedAt })
                 );
               }
             } else if (decision.conflict === 'concurrent') {
               statements.push(
-                this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock)
+                this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'last_write_wins',
+                  { table, version: decision.newVersion, updatedAt: serverUpdatedAt })
               );
             }
           }
@@ -2190,9 +2241,9 @@ export class Database {
               .prepare(
                 `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
                  SELECT ?, ?, ?, ?, ?, ?, NULL
-                 WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND deleted_at IS NOT NULL)`
+                 WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NOT NULL)`
               )
-              .bind(op.entity, entityId, 'delete', newVersion, deviceId, now, entityId, newVersion),
+              .bind(op.entity, entityId, 'delete', newVersion, deviceId, now, entityId, newVersion, serverUpdatedAt),
           ];
         }
       }
@@ -2214,6 +2265,22 @@ export class Database {
           .prepare(`SELECT * FROM ${table} WHERE local_uuid = ?`)
           .bind(entityId)
           .first<SyncRecord>();
+        // ✅ تصحيح صف المطالبة: كُتب أولاً بردّ النجاح المخطط قبل معرفة
+        // نتيجة السباق، فإعادة المحاولة بالمفتاح نفسه كانت تردّ نجاحاً
+        // لم يحدث (وتُسلَّم العملية على الجهاز بصمت). الردّ المحفوظ
+        // يصبح lost_race صريحاً — بلا dropped_fields/merge_conflicts/
+        // deleted لأن الطفرة لم تُطبَّق أصلاً — فيصل العميلَ في الردّ
+        // الأول وفي أي إعادة تشغيل بالمفتاح نفسه.
+        const lostRaceResponse = {
+          entity: op.entity,
+          entityId,
+          operation: op.operation,
+          status: 'lost_race',
+        };
+        await this.db
+          .prepare('UPDATE idempotency_log SET response = ? WHERE key = ?')
+          .bind(JSON.stringify(lostRaceResponse), op.idempotencyKey)
+          .run();
         await this.saveConflict(
           op.entity,
           entityId,
@@ -2224,7 +2291,7 @@ export class Database {
           'lost_race_optimistic_guard'
         );
         console.warn(`[SYNC/PUSH] ${op.entity}/${entityId} lost an optimistic-guard race — server row returned`);
-        return { kind: 'noop', entityId, note: 'lost_race_optimistic_guard', response: responsePayload };
+        return { kind: 'noop', entityId, note: 'lost_race_optimistic_guard', response: lostRaceResponse };
       }
 
       return { kind: 'applied', entityId, response: responsePayload };
@@ -2273,26 +2340,44 @@ export class Database {
     remoteData: unknown,
     localVc: string,
     remoteVc: string,
-    resolution: string = 'last_write_wins'
+    resolution: string = 'last_write_wins',
+    // ✅ حارس الانتقال: في مسار التطبيق (طفرة + آثار لاحقة داخل batch
+    // واحد لا يتفرع) يُشترط أن يحمل الصف version وupdated_at اللذين
+    // كتبتهما طفرة هذا الطلب نفسه، فلا يكتب الخاسر المتزامن سجلاً.
+    // مسارات بلا طفرة (رفض LWW، دمج بلا كتابة، تعديل على محذوف) تبقى
+    // بلا حارس لأن التعارض فيها هو الأثر المقصود نفسه.
+    transitionGuard?: { table: string; version: number; updatedAt: number }
   ): D1PreparedStatement {
     const now = Math.floor(Date.now() / 1000);
+    const columns =
+      'entity, entity_id, local_payload, remote_payload, local_vector_clock, remote_vector_clock, resolution, resolved_at, created_at, device_id';
+    const values: unknown[] = [
+      entity,
+      entityId,
+      JSON.stringify(localRecord),
+      JSON.stringify(remoteData),
+      localVc,
+      remoteVc,
+      resolution,
+      now,
+      now,
+      '',
+    ];
+    if (transitionGuard) {
+      return this.db
+        .prepare(
+          `INSERT INTO sync_conflicts (${columns})
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM ${transitionGuard.table} WHERE local_uuid = ? AND version = ? AND updated_at = ?)`
+        )
+        .bind(...values, entityId, transitionGuard.version, transitionGuard.updatedAt);
+    }
     return this.db
       .prepare(
-        `INSERT INTO sync_conflicts (entity, entity_id, local_payload, remote_payload, local_vector_clock, remote_vector_clock, resolution, resolved_at, created_at, device_id)
+        `INSERT INTO sync_conflicts (${columns})
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(
-        entity,
-        entityId,
-        JSON.stringify(localRecord),
-        JSON.stringify(remoteData),
-        localVc,
-        remoteVc,
-        resolution,
-        now,
-        now,
-        ''
-      );
+      .bind(...values);
   }
 
   // ─── Push: Delete guard — «الحذف يتيّم التاريخ المالي» ──────

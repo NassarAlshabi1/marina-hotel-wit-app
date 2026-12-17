@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -126,15 +127,18 @@ fun SettingsScreen(
     }
 
     // ─── عناصر الأقسام — نفس نصوص وألوان وأيقونات Dart ───
-    val dataItems = listOf(
+    // محفوظة بمفتاح السمة لأن DartColors تقرأها: لا إعادة بناء للقوائم
+    // وعناصرها عند كل إعادة تركيب، وتُبنى من جديد عند تبدّل المظهر فقط.
+    val colorScheme = MaterialTheme.colorScheme
+    val dataItems = remember(colorScheme) { listOf(
         HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, DartColors.purple, route = "settings_users"),
         HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, DartColors.blue, route = "employees"),
         HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, DartColors.green, route = "information"),
         HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, DartColors.brown, route = "inventory"),
         HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, DartColors.indigo, route = "salary_entitlements"),
         HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, DartColors.teal, route = "custom_lists")
-    )
-    val syncItems = listOf(
+    ) }
+    val syncItems = remember(colorScheme) { listOf(
         HubItem(
             "المزامنة السحابية بين الأجهزة",
             "رفع وسحب البيانات عبر Cloudflare D1 — الإعدادات والأداء والشبكة",
@@ -155,22 +159,28 @@ fun SettingsScreen(
             "تفاصيل أسباب فشل السحب والرفع المحفوظة على الجهاز",
             Icons.Default.ErrorOutline, AppColors.DangerColor, route = "sync_diagnostics"
         )
-    )
-    val maintenanceItems = listOf(
+    ) }
+    val maintenanceItems = remember(colorScheme) { listOf(
         HubItem("النسخ الاحتياطي المحلي والاستعادة", "إنشاء واستيراد واستعادة نسخ الجهاز — للمدير فقط",
             Icons.Default.Backup, AppColors.WarningColor, route = "local_backup"),
         HubItem("صيانة البيانات", "تشخيص وإصلاح آمن وتقارير — للمدير فقط",
             Icons.Default.Build, DartColors.indigo, route = "maintenance")
-    )
-    val whatsappItems = listOf(
+    ) }
+    val whatsappItems = remember(colorScheme) { listOf(
         HubItem("إقفال اليوم", "تقرير يومي عبر WhatsApp و Telegram", Icons.Default.NightlightRound, DartColors.indigo, action = { showNightAudit = true }),
         HubItem("تذكير المتبقي", "تذكير واتساب بالمتأخر للحجوزات النشطة", Icons.Default.Payment, DartColors.blue, route = "bookings_reminder")
-    )
-    val appItems = listOf(
+    ) }
+    val appItems = remember(colorScheme) { listOf(
         HubItem("المظهر", "الوضع الليلي والألوان", Icons.Default.Palette, DartColors.purple, action = { showAppSettings = true }),
         HubItem("المساعد الذكي", "Gemini AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, DartColors.amber700, route = "ai_chat"),
         HubItem("معلومات التطبيق", "الإصدار ومعلومات المطور", Icons.Default.Info, DartColors.grey, action = { showAbout = true })
-    )
+    ) }
+
+    // معالج نقر واحد محفوظ للشبكات الخمس بدل lambda جديدة لكل شبكة،
+    // فتبقى معاملات GridCard مستقرة وقابلة للتخطي.
+    val onHubItemClick: (HubItem) -> Unit = remember(onNavigate) {
+        { item -> item.route?.let(onNavigate) ?: item.action?.invoke() }
+    }
 
     MarinaTheme {
         Scaffold(
@@ -228,9 +238,7 @@ fun SettingsScreen(
                         .padding(16.dp)
                 ) {
                     SectionHeader(title = "إدارة البيانات", icon = Icons.Default.ManageAccounts, count = dataItems.size)
-                    SettingsGrid(dataItems) { item ->
-                        item.route?.let(onNavigate) ?: item.action?.invoke()
-                    }
+                    SettingsGrid(dataItems, onHubItemClick)
                     Spacer(Modifier.height(20.dp))
 
                     SectionHeader(
@@ -239,14 +247,12 @@ fun SettingsScreen(
                         count = syncItems.size,
                         subtitle = "Cloudflare · حالة المزامنة · النسخ المحلي"
                     )
-                    SettingsGrid(syncItems) { item ->
-                        item.route?.let(onNavigate) ?: item.action?.invoke()
-                    }
+                    SettingsGrid(syncItems, onHubItemClick)
                     Spacer(Modifier.height(20.dp))
 
                     SectionHeader(title = "الصيانة", icon = Icons.Default.Build,
                         count = maintenanceItems.size, subtitle = "تشخيص · معاينة · نسخة أمان · سجل نتائج")
-                    SettingsGrid(maintenanceItems) { item -> item.route?.let(onNavigate) }
+                    SettingsGrid(maintenanceItems, onHubItemClick)
                     Spacer(Modifier.height(20.dp))
 
                     SectionHeader(
@@ -255,9 +261,7 @@ fun SettingsScreen(
                         count = whatsappItems.size,
                         subtitle = "إقفال اليوم · WhatsApp · Telegram"
                     )
-                    SettingsGrid(whatsappItems) { item ->
-                        item.route?.let(onNavigate) ?: item.action?.invoke()
-                    }
+                    SettingsGrid(whatsappItems, onHubItemClick)
                     Spacer(Modifier.height(20.dp))
 
                     SectionHeader(
@@ -266,9 +270,7 @@ fun SettingsScreen(
                         count = appItems.size,
                         subtitle = "المظهر · المساعد الذكي · الأخطاء · Remote Config"
                     )
-                    SettingsGrid(appItems) { item ->
-                        item.route?.let(onNavigate) ?: item.action?.invoke()
-                    }
+                    SettingsGrid(appItems, onHubItemClick)
                 }
             }
         }
@@ -406,6 +408,7 @@ private object DartColors {
 }
 
 /** عنصر شبكة الإعدادات — نظير _SettingsItem في Dart. */
+@Immutable
 private data class HubItem(
     val title: String,
     val subtitle: String,

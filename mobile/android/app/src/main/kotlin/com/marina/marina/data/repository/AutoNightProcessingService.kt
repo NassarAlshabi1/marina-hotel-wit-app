@@ -53,16 +53,21 @@ interface AutoNightMarkerStore {
  * ④ breakdown من [EnhancedBookingCalculationService.calculateForBooking]
  *    (لا نسخ تسعير هنا).
  * ⑤ الأيام الناقصة = مفاتيح breakdown \ مفاتيح الليالي الحية: مدفونة
- *    لنفس اليوم تُحيا (deleted_at=NULL)، وغائبة تُدرج بمعرّف حتمي
- *    مع outbox(booking_nights/update).
- * ⑥ تحديث totals/amounts/balances في bookings (+ outbox للحجز) وربط
+ *    لنفس اليوم تُحيا (deleted_at=NULL)، وغائبة تُدرج بمعرّف حتمي.
+ *    بلا outbox: اشتقاق محلي مثل Dart (`_autoRenewActiveBookings`
+ *    يستدعي `refreshAllActiveBookings(enqueueOutbox: false)`) — طلب
+ *    المالك 2026-12-17 «بالامكان بدون رفع مثل dart» يعدّل خطوتي
+ *    ⑤⑥ من مواصفته السابقة اللتين كانتا تُدرجان outbox. كل جهاز
+ *    يشتق الليلة نفسها بالمعرّف الحتمي نفسه، فلا حاجة لرفعها.
+ * ⑥ تحديث totals/amounts/balances في bookings (بلا outbox، محسوبة)
+ *    وربط
  *    payments/debts من booking_uuid_cache إلى booking_local_id المحلي
  *    المشتق من UUID الحجز فقط.
  * ⑦ العلامة تُكتب عند نجاح كل الحجوزات فقط؛ فشل حجز لا يُسقط البقية
  *    لكن يمنع كتابة العلامة فتُعاد المحاولة، وإعادة التشغيل idempotent
  *    (لا ليالٍ ناقصة بعد النجاح، والمعرّف الحتمي يمنع التكرار).
  *
- * ذرّي لكل حجز (معاملة واحدة: ليالٍ + إجماليات + ربط + outbox)، وقفل
+ * ذرّي لكل حجز (معاملة واحدة: ليالٍ + إجماليات + ربط)، وقفل
  * [Mutex] داخل العملية ضد تزامن محفّزات الإقلاع/الواجهة/النبضة — الثاني
  * ينتظر ثم يرى العلامة مساوية فيتخطّى.
  *
@@ -80,7 +85,6 @@ class AutoNightProcessingService internal constructor(
     private val paymentsDao: PaymentsDao,
     private val debtsDao: DebtsDao,
     private val enhancedCalculation: EnhancedBookingCalculationService,
-    private val outboxRepository: OutboxRepository,
     private val markerStore: AutoNightMarkerStore,
     private val clock: () -> Long
 ) {
@@ -93,11 +97,10 @@ class AutoNightProcessingService internal constructor(
         nightsDao: BookingNightsDao,
         paymentsDao: PaymentsDao,
         debtsDao: DebtsDao,
-        enhancedCalculation: EnhancedBookingCalculationService,
-        outboxRepository: OutboxRepository
+        enhancedCalculation: EnhancedBookingCalculationService
     ) : this(
         db, bookingsDao, nightsDao, paymentsDao, debtsDao,
-        enhancedCalculation, outboxRepository,
+        enhancedCalculation,
         SharedPreferencesMarkerStore(context),
         System::currentTimeMillis
     )
@@ -192,10 +195,10 @@ class AutoNightProcessingService internal constructor(
                 val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
                 if (buried != null) {
                     // إحياء المدفونة في مكانها بقيم breakdown الحالية —
-                    // هويتها القائمة تُحفَظ فلا صف ثانٍ لنفس اليوم،
-                    // وoutbox(booking_nights/update) كالإدراج تماماً
-                    // (خوارزمية المالك ⑤: الإحياء والإدراج كلاهما بعملية
-                    // رفع، وإلا بقيت tombstone على بقية الأجهزة).
+                    // هويتها القائمة تُحفَظ فلا صف ثانٍ لنفس اليوم.
+                    // بلا outbox مثل Dart: الطوابع الجديدة وversion+1
+                    // يجعلان الإحياء المحلي يصمد أمام سحب tombstone
+                    // أقدم (LWW)، وبقية الأجهزة تحيي/تشتق محلياً.
                     val revived = buried.copy(
                         bookingLocalId = booking.id,
                         bookingUuidCache = booking.localUuid,
@@ -218,12 +221,8 @@ class AutoNightProcessingService internal constructor(
                         }
                     )
                     nightsDao.update(revived)
-                    outboxRepository.enqueueObject(
-                        "booking_nights", "update", revived.localUuid, revived.toDomain()
-                    )
                 } else {
-                    // إدراج الغائبة بمعرّف حتمي + outbox(booking_nights/update)
-                    // كما حدد المالك حرفياً (update لا insert).
+                    // إدراج الغائبة بمعرّف حتمي، بلا outbox مثل Dart.
                     val inserted = BookingNightEntity(
                         bookingLocalId = booking.id,
                         hotelDayKey = night.hotelDayKey,
@@ -247,13 +246,11 @@ class AutoNightProcessingService internal constructor(
                         origin = "derived"
                     )
                     nightsDao.insert(inserted)
-                    outboxRepository.enqueueObject(
-                        "booking_nights", "update", inserted.localUuid, inserted.toDomain()
-                    )
                 }
             }
-            // ⑥ الإجماليات والأرصدة في bookings + outbox للحجز (الحقول
-            // المحسوبة تُشرَط من حمولة الرفع كما في BookingsRepositoryImpl).
+            // ⑥ الإجماليات والأرصدة في bookings — محسوبة محلياً،
+            // بلا outbox (كانت تُرفع مجرّدة من المحسوب فلا تحمل
+            // أي تغيير جوهري، مجرد ضجيج رفع عند كل فتح).
             val summary = calculation.financialSummary
             bookingsDao.updateFinancialCache(
                 id = booking.id,
@@ -267,10 +264,6 @@ class AutoNightProcessingService internal constructor(
                 hotelDayCheckin = calculation.hotelDayCheckin,
                 hotelDayCheckout = calculation.hotelDayCheckout
             )
-            val refreshed = bookingsDao.getById(booking.id)?.toDomain() ?: booking
-            outboxRepository.enqueueObject(
-                "bookings", "update", refreshed.localUuid, stripComputed(refreshed)
-            )
             // ربط payments/debts: booking_uuid_cache ⇒ booking_local_id
             // المحلي المشتق من UUID الحجز فقط، لا اعتماد على أرقام واردة.
             if (booking.localUuid.isNotBlank()) {
@@ -279,20 +272,6 @@ class AutoNightProcessingService internal constructor(
             }
         }
     }
-
-    /** نظير `stripComputed` في BookingsRepositoryImpl: لا رفع للمحسوب. */
-    private fun stripComputed(booking: Booking): Booking = booking.copy(
-        calculatedNights = 1,
-        totalNightsCached = 0,
-        isOverdue = false,
-        needsCheckoutReview = false,
-        totalDueCached = 0.0,
-        totalPaidCached = 0.0,
-        remainingBalanceCached = 0.0,
-        isFullyPaid = false,
-        hotelDayCheckin = null,
-        hotelDayCheckout = null
-    )
 
     private class SharedPreferencesMarkerStore(context: Context) : AutoNightMarkerStore {
         private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

@@ -470,7 +470,11 @@ export async function handlePush(
         | 'internal_error'
         | 'deleted'
         /** ✅ الدمج الثلاثي: دُمج بلا حقل يُطبَّق (لا كتابة خادمية). */
-        | 'merged';
+        | 'merged'
+        /** ✅ خسارة سباق optimistic guard: الطفرة لم تُطبَّق وقيمة
+         * الفائز بقيت — نجاح شكلي بلا إعادة محاولة، والعميل يسجّل
+         * تعارضاً مرئياً بدل التسليم الصامت. */
+        | 'lost_race';
       /** ✅ 0019 (gap #9): the violated constraint, when classified. */
       constraint?: string;
       /** ✅ 0019 (gap #20): payload fields dropped (unknown column /
@@ -572,8 +576,10 @@ export async function handlePush(
             entityId: saved.entityId,
             // ✅ عقد F1: replay حالة 'deleted' يعود للعميل كي يوقف
             // إعادة المحاولة ويلتزم بالحذف. و0019: 'duplicate' كذلك.
-            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged'
-              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' }
+            // و'lost_race': الطفرة خسرت سباقاً متزامناً فلم تُطبَّق —
+            // إعادة التشغيل بالمفتاح نفسه لا تدّعي نجاحاً لم يحدث.
+            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged' || saved.status === 'lost_race'
+              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' | 'lost_race' }
               : {}),
             ...(saved.dropped_fields?.length
               ? { dropped_fields: saved.dropped_fields }
@@ -586,11 +592,14 @@ export async function handlePush(
         }
 
         if (atomic.kind === 'noop') {
-          // خسارة سباق optimistic guard / صف مفقود — يُعاد الصف الحالي
-          // كنجاح بلا تغيير (نفس شكل رفض LWW القديم)، والتعارض مُسجَّل.
+          // خسارة سباق optimistic guard — الطفرة لم تُطبَّق والتعارض
+          // مُسجَّل خادمياً. النجاح هنا يعني «لا إعادة محاولة» فقط،
+          // وstatus:'lost_race' صريح كي يسجّل العميل تعارضاً مرئياً
+          // بدل تسليم تعديله بصمت كأنه طُبِّق.
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: true,
+            status: 'lost_race',
             entity: op.entity,
             entityId: atomic.entityId,
           });

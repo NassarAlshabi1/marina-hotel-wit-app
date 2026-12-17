@@ -469,6 +469,20 @@ class OutboxRepository @Inject constructor(
                                             resolution = "duplicate:local_uuid"
                                         )
                                     }
+                                    // ✅ خسارة سباق متزامن على الخادم:
+                                    // الطفرة لم تُطبَّق وقيمة الفائز
+                                    // بقيت — تعارض مرئي بقرار
+                                    // المستخدم، لا تسليم صامت كأن
+                                    // التعديل وصل. إعادة التشغيل
+                                    // بالمفتاح نفسه (skipped) لا تكرر
+                                    // التسجيل.
+                                    if (opResult.status == "lost_race") {
+                                        recordConflict(
+                                            row, "lost_race",
+                                            "lost_race: concurrent server write won; local edit not applied",
+                                            resolution = "lost_race:optimistic_guard"
+                                        )
+                                    }
                                     // ✅ الدمج الثلاثي: حقول صدمت تغييراً
                                     // خادمياً وبقيت قيمتها الخادمية —
                                     // تعارض مرئي بقرار المستخدم لا طمس

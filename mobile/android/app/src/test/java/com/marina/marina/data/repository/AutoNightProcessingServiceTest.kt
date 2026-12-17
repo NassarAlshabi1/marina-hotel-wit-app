@@ -104,7 +104,7 @@ class AutoNightProcessingServiceTest {
         )
         return AutoNightProcessingService(
             db, db.bookingsDao(), db.bookingNightsDao(), db.paymentsDao(),
-            db.debtsDao(), enhanced, outbox, marker
+            db.debtsDao(), enhanced, marker
         ) { now }
     }
 
@@ -203,12 +203,10 @@ class AutoNightProcessingServiceTest {
         assertEquals(250.0, booking.remainingBalanceCached, 0.001)
         assertEquals(bookingId, db.paymentsDao().getByLocalUuid("pay-auto")!!.bookingLocalId)
         assertEquals(bookingId, db.debtsDao().getByLocalUuid("debt-auto")!!.bookingLocalId)
+        // اشتقاق محلي بلا رفع مثل Dart (enqueueOutbox=false): لا
+        // عملية outbox لليلة المولّدة ولا للحجز عند فتح التطبيق.
         val pending = db.outboxDao().getPendingPrimary().first()
-        assertTrue(pending.any {
-            it.entity == "booking_nights" && it.op == "update" &&
-                it.localUuid == generated.localUuid
-        })
-        assertTrue(pending.any { it.entity == "bookings" && it.op == "update" })
+        assertTrue(pending.isEmpty())
     }
 
     @Test
@@ -224,13 +222,10 @@ class AutoNightProcessingServiceTest {
         val revived = all.single { it.hotelDayKey == todayKey }
         assertNull(revived.deletedAt)
         assertEquals(IdGen.bookingNightUuid("auto-b1", todayKey), revived.localUuid)
-        // خوارزمية المالك ⑤: الإحياء كالإدراج — outbox(update) وإلا
-        // بقيت الليلة tombstone على بقية الأجهزة.
+        // الإحياء اشتقاق محلي بلا outbox مثل Dart؛ بقية الأجهزة
+        // تحيي/تشتق الليلة نفسها محلياً بالمعرّف الحتمي.
         val pending = db.outboxDao().getPendingPrimary().first()
-        assertTrue(pending.any {
-            it.entity == "booking_nights" && it.op == "update" &&
-                it.localUuid == revived.localUuid
-        })
+        assertTrue(pending.isEmpty())
     }
 
     @Test

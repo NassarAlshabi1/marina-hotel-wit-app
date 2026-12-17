@@ -285,6 +285,76 @@ describe('pull: normalizeTimestamps (legacy ms → seconds repair)', () => {
     expect(row!.last_modified).toBe(1_700_000_123); // preserved, not re-stamped
   });
 
+  it('heals last_modified > updated_at divergence so delta can see the row', async () => {
+    const auth = await adminAuthHeader();
+    // ✅ (2026-12-17) رفع Dart المباشر ختم last_modified بوقت الرفع دون
+    // updated_at، ودلتا السحب مفتاحها updated_at > cursor وحده — الصف
+    // وصل D1 لكنه خلف مؤشر الأجهزة الأخرى. الصيانة تعيد ختم updated_at.
+    const uuid = await seedRoomAt(1_700_000_100, {
+      roomNumber: 'DIV1',
+      lastModified: 1_700_100_000,
+    });
+    // Healthy row (stamps equal) must be left alone.
+    const healthy = await seedRoomAt(1_700_000_200, {
+      roomNumber: 'DIVOK',
+      lastModified: 1_700_000_200,
+    });
+
+    // A device whose cursor already passed the stale updated_at sees
+    // nothing before maintenance.
+    const before = (await pull(auth, {
+      cursor: '1700050000',
+      limit: '200',
+      entity: 'rooms',
+    })) as PullResponseBody;
+    expect(
+      before.changes.some((c) => c.local_uuid === uuid)
+    ).toBe(false);
+
+    const data = (await pull(auth, {
+      cursor: '0',
+      limit: '200',
+      normalize_timestamps: '1',
+    })) as PullResponseBody;
+    expect(data.normalization!.normalized).toBe(1);
+    expect(data.normalization!.remaining).toBe(0);
+    expect(data.normalization!.perTable['rooms']).toBe(1);
+
+    const row = await env.DB.prepare(
+      'SELECT updated_at, last_modified FROM rooms WHERE room_number = ?'
+    )
+      .bind('DIV1')
+      .first<{ updated_at: number; last_modified: number }>();
+    expect(row!.updated_at).toBeGreaterThan(1_700_050_000); // re-stamped past cursor
+    expect(row!.last_modified).toBe(1_700_100_000); // preserved
+
+    const healthyRow = await env.DB.prepare(
+      'SELECT updated_at, last_modified FROM rooms WHERE local_uuid = ?'
+    )
+      .bind(healthy)
+      .first<{ updated_at: number; last_modified: number }>();
+    expect(healthyRow!.updated_at).toBe(1_700_000_200); // untouched
+
+    // Now the same delta cursor surfaces the healed row exactly once.
+    const after = (await pull(auth, {
+      cursor: '1700050000',
+      limit: '200',
+      entity: 'rooms',
+    })) as PullResponseBody;
+    expect(
+      after.changes.filter((c) => c.local_uuid === uuid)
+    ).toHaveLength(1);
+
+    // Idempotent: second maintenance pass finds nothing.
+    const again = (await pull(auth, {
+      cursor: '0',
+      limit: '200',
+      normalize_timestamps: '1',
+    })) as PullResponseBody;
+    expect(again.normalization!.normalized).toBe(0);
+    expect(again.normalization!.remaining).toBe(0);
+  });
+
   it('repairs progressively: huge backlog drains across repeated pulls (maxRows bound)', async () => {
     const auth = await adminAuthHeader();
     // 12 ms rows; normalizeTimestamps is invoked with maxRows=500 per pull
