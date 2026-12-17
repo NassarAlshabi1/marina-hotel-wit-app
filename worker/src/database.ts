@@ -1064,8 +1064,13 @@ export class Database {
         if (bad > 0) {
           remainingTotal += bad;
         }
-        if (bad > 0 && normalized < maxRows) {
-          const take = Math.min(maxRows - normalized, bad, 1000);
+        // ✅ (2026-12-18) تفريغ كامل بدفعات داخلية: السحب الكامل يمرر
+        // ميزانية كبيرة فيشفي كل الصفوف في تشغيل واحد (طلب المالك:
+        // «يفترض من اول سحب كامل»)، والدفعات 1000/جدول تحمي من
+        // استعلام واحد ضخم. الميزانية الصغيرة (500) تبقى حدًّا كما هي.
+        let badLeft = bad;
+        while (badLeft > 0 && normalized < maxRows) {
+          const take = Math.min(maxRows - normalized, badLeft, 1000);
           const rows = await this.db
             .prepare(
               `SELECT local_uuid, updated_at, last_modified FROM ${table}
@@ -1085,6 +1090,10 @@ export class Database {
             normalized += fixed;
             perTable[table] = (perTable[table] ?? 0) + fixed;
             remainingTotal = Math.max(0, remainingTotal - fixed);
+            badLeft -= fixed;
+            if (fixed === 0) break;
+          } else {
+            break;
           }
         }
 
@@ -1109,8 +1118,9 @@ export class Database {
         if (divergent > 0) {
           remainingTotal += divergent;
         }
-        if (divergent > 0 && normalized < maxRows) {
-          const take = Math.min(maxRows - normalized, divergent, 1000);
+        let divergentLeft = divergent;
+        while (divergentLeft > 0 && normalized < maxRows) {
+          const take = Math.min(maxRows - normalized, divergentLeft, 1000);
           const rows = await this.db
             .prepare(
               `SELECT local_uuid, updated_at, last_modified FROM ${table}
@@ -1126,6 +1136,10 @@ export class Database {
             normalized += fixed;
             perTable[table] = (perTable[table] ?? 0) + fixed;
             remainingTotal = Math.max(0, remainingTotal - fixed);
+            divergentLeft -= fixed;
+            if (fixed === 0) break;
+          } else {
+            break;
           }
         }
       } catch (err) {

@@ -356,6 +356,45 @@ describe('pull: normalizeTimestamps (legacy ms → seconds repair)', () => {
     expect(again.normalization!.remaining).toBe(0);
   });
 
+  it('heals more than 500 divergent rows in ONE full pull (owner: first full pull)', async () => {
+    const auth = await adminAuthHeader();
+    // ✅ (2026-12-18) المالك: «يفترض من اول سحب كامل» — 712 صفاً
+    // متباعداً (last_modified > updated_at) كانت تُشفى 500 ثم يبقى
+    // 221 لسحب ثانٍ. أول سحب كامل (cursor=0 + normalize_timestamps=1)
+    // يجب أن يشفيها كلها في تشغيل واحد.
+    const total = 712;
+    for (let start = 0; start < total; start += 100) {
+      const stmts = [];
+      for (let i = start; i < Math.min(start + 100, total); i++) {
+        stmts.push(
+          env.DB.prepare(
+            `INSERT INTO rooms
+               (room_number, type, price, status, cleaning_status, requires_maintenance,
+                local_uuid, created_at, updated_at, last_modified, version, origin,
+                vector_clock, device_id)
+             VALUES (?, 'double', 100.0, 'available', 'clean', 0,
+                ?, 1700000100, 1700000100, 1700100000, 1, 'local', '{}', 'legacy-device')`
+          ).bind(`DV${i}`, uniqueUuid('dv'))
+        );
+      }
+      await env.DB.batch(stmts);
+    }
+
+    const data = (await pull(auth, {
+      cursor: '0',
+      limit: '200',
+      normalize_timestamps: '1',
+    })) as PullResponseBody;
+    expect(data.normalization!.normalized).toBe(total);
+    expect(data.normalization!.remaining).toBe(0);
+    expect(data.normalization!.perTable['rooms']).toBe(total);
+
+    const left = await env.DB.prepare(
+      'SELECT COUNT(*) AS c FROM rooms WHERE last_modified > updated_at'
+    ).first<{ c: number }>();
+    expect(left!.c).toBe(0);
+  });
+
   it('repairs progressively: huge backlog drains across repeated pulls (maxRows bound)', async () => {
     const auth = await adminAuthHeader();
     // 12 ms rows; normalizeTimestamps is invoked with maxRows=500 per pull

@@ -386,7 +386,14 @@ export async function handlePull(
     let normalization: Awaited<ReturnType<Database['normalizeTimestamps']>> | null = null;
     if (normalizeTimestamps && roleAllowsMaintenance) {
       try {
-        normalization = await db.normalizeTimestamps(500);
+        // ✅ (2026-12-18) طلب المالك: الشفاء يكتمل من أول سحب كامل.
+        // العميل يطلب normalize_timestamps في أول صفحة سحب كامل فقط
+        // (cursor=0)، فميزانيتها هنا تشفي كل الصفوف المتباعدة/المسمومة
+        // في تشغيل واحد بدفعات داخلية، بسقف حماية 100 ألف صف ضد
+        // الإساءة/المهلة (admin/manager فقط أصلاً). أي طلب بمؤشر غير
+        // صفري يبقى على ميزانية 500 التدريجية.
+        const normalizeBudget = cursor === 0 ? 100_000 : 500;
+        normalization = await db.normalizeTimestamps(normalizeBudget);
       } catch (err) {
         console.error('[SYNC/PULL] normalization failed (pull continues):', err);
       }
