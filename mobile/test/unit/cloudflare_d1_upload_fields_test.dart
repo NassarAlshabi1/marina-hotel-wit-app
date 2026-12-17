@@ -575,8 +575,11 @@ void main() {
             RoomsCompanion.insert(
               localUuid: 'room-102-uuid',
               createdAt: 1735603200000,
-              updatedAt: 1735689600000,
-              lastModified: 1735776123456,
+              // طابعا حداثة فوق «الآن» عمداً: ختم الرفع يرفع القديم إلى
+              // وقت الرفع (مغطى في اختبار bookings المحروس) ويُبقي ما
+              // فوقه كما هو، فتبقى القيم الحرفية هنا قابلة للتتبع.
+              updatedAt: 1999999900,
+              lastModified: 1999999999,
               roomNumber: '102',
               type: 'suite',
               price: 250,
@@ -724,7 +727,7 @@ void main() {
         reason: 'العبارة المرسلة لا تطابق القيم الحرفية للصف',
       );
       // تحقق صريح بأثر واضح:
-      expect(sql, contains('1735776123456')); // last_modified
+      expect(sql, contains('1999999999')); // last_modified
       expect(sql, isNot(contains('1735776999'))); // sync_timestamp لا يُرفع
       expect(sql, contains('42')); // version — ليس 1
       expect(sql, contains("'idem-rooms-102'"));
@@ -1264,7 +1267,9 @@ void main() {
       // الهوية لا تُستبدل في SET.
       expect(insert, isNot(contains('"local_uuid"=excluded')));
       expect(insert, isNot(contains('"id"=excluded')));
-      // حارس حداثة مطبّع للثواني + ختم last_modified + عدم تراجع.
+      // حارس حداثة مطبّع للثواني + ختم updated_at/last_modified بوقت
+      // الرفع + عدم تراجع. دلتا سحب Worker مفتاحها updated_at وحده،
+      // فختم last_modified وحده يترك التعديل غير مرئي.
       expect(insert, contains('ON CONFLICT DO UPDATE SET'));
       expect(
         insert,
@@ -1273,6 +1278,18 @@ void main() {
         ),
       );
       expect(insert, contains("strftime('%s', 'now')"));
+      expect(
+        insert,
+        contains(
+          '"updated_at"=MAX(COALESCE((CASE WHEN "bookings"."updated_at" '
+          '> 2000000000',
+        ),
+      );
+      // قيمة updated_at في VALUES مختومة بوقت الرفع فلا يصل الطابع
+      // المحلي القديم كما هو حتى في مسار الإدراج الجديد، بينما يبقى
+      // last_modified طابع التعديل المحلي ليقارنه حارس الحداثة.
+      expect(insert, isNot(contains('1797382008')));
+      expect(insert, contains('1796929081'));
       expect(
         insert,
         contains(

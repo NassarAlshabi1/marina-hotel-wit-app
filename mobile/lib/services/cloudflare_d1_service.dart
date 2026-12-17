@@ -444,7 +444,7 @@ class CloudflareD1Service {
   /// - [overwrite] == true: ON CONFLICT DO UPDATE محروس — لا يكتب فوق
   ///   السجل المتطابق إلا إذا لم يكن الوارد أقدم منه، ولا يستبدل
   ///   id/local_uuid، ولا يُرجع version/vector_clock/الطوابع، ويختم
-  ///   last_modified بوقت الرفع (انظر _guardedOverwriteClause).
+  ///   updated_at/last_modified بوقت الرفع (انظر _guardedOverwriteClause).
   ///   الحقول المشتقة والوصفية (_neverUploadColumns) لا تُرفع أصلاً.
   ///   id المحلي autoincrement يُسكَت من الأعمدة عندما يكون local_uuid
   ///   فريداً (D1 يملك تسلسله الخاص).
@@ -613,8 +613,8 @@ class CloudflareD1Service {
           // مرئي لدلتا الأجهزة الأخرى وولّد تعارضات. الآن الكتابة فوق
           // محروسة (انظر _guardedOverwriteClause): لا تحديث إلا إذا لم
           // يكن الوارد أقدم من الموجود، والهوية لا تُستبدل، والطوابع
-          // والإصدار لا يتراجعان ويُختم last_modified بوقت الرفع حتى
-          // تراه الدلتا.
+          // والإصدار لا يتراجعان ويُختم updated_at/last_modified بوقت
+          // الرفع حتى تراه الدلتا (مفتاحها updated_at وحده).
           final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
           final conflictClause = overwrite && setColumns.isNotEmpty
               ? _guardedOverwriteClause(t.name, columns, setColumns)
@@ -642,13 +642,27 @@ class CloudflareD1Service {
                     }
                     return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
                   }
-                  // طابع حداثة فارغ/صفر يجعل الصف الجديد غير مرئي
-                  // لدلتا الأجهزة الأخرى؛ يُختم بوقت الرفع (ثوانٍ).
+                  // دلتا سحب Worker مفتاحها updated_at > cursor وحده
+                  // (لا last_modified ولا sync_log): صف جديد يُدرج
+                  // بطابع محلي قديم يقع خلف مؤشر الأجهزة الأخرى فلا
+                  // يُسحب أبداً رغم وصوله D1. يُختم updated_at بوقت
+                  // الرفع على الأقل (تطبيع ms إلى ثوانٍ أولاً)، نظير
+                  // ختم Worker عند الدفع عبر API. أما last_modified
+                  // فيبقى طابع التعديل المحلي كما هو: حارس الحداثة في
+                  // عبارة الكتابة فوق يقارنه بالموجود، ورفعه إلى «الآن»
+                  // هنا كان سيجعل أي وارد قديم يطمس الأحدث. يُختم فقط
+                  // إن كان فارغاً/صفراً، ويُطبَّع من ms إلى ثوانٍ.
                   final lc = c.toLowerCase();
-                  if ((lc == 'last_modified' || lc == 'updated_at') &&
-                      (raw == null || (raw is num && raw <= 0))) {
-                    return (DateTime.now().millisecondsSinceEpoch ~/ 1000)
-                        .toString();
+                  if (lc == 'updated_at' || lc == 'last_modified') {
+                    final nowSec =
+                        DateTime.now().millisecondsSinceEpoch ~/ 1000;
+                    var v = raw is num
+                        ? raw.toInt()
+                        : int.tryParse(raw?.toString() ?? '') ?? 0;
+                    if (v > 2000000000) v ~/= 1000;
+                    if (lc == 'updated_at' && v < nowSec) v = nowSec;
+                    if (lc == 'last_modified' && v <= 0) v = nowSec;
+                    return v.toString();
                   }
                   return _sqlLiteral(raw);
                 })
@@ -1144,9 +1158,11 @@ class CloudflareD1Service {
   ///   (last_modified وإلا updated_at، مطبّعاً للثواني) — فلا طمس
   ///   للأحدث ولا إحياء لمحذوف أحدث من الوارد؛ الإحياء لا يحدث إلا
   ///   بوارد أحدث من قبره (LWW مشروع).
-  /// - version/updated_at/last_modified_epoch لا تتراجع (MAX).
-  /// - last_modified يُختم بـ MAX(الموجود، الوارد، الآن) حتى ترى دلتا
-  ///   الأجهزة الأخرى التغيير بدل طابع قديم غير مرئي.
+  /// - version/last_modified_epoch لا يتراجعان (MAX).
+  /// - updated_at وlast_modified يُختمان بـ MAX(الموجود، الوارد، الآن):
+  ///   دلتا سحب Worker مفتاحها updated_at > cursor وحده، فختم
+  ///   last_modified وحده كان يترك التعديل خلف مؤشر الأجهزة الأخرى
+  ///   غير مرئي رغم وصوله D1.
   /// - vector_clock لا يتراجع: يُبقى الموجود (قد يكون مدمجاً من أجهزة
   ///   أخرى) ولا يُستبدل بساعة وارد أضيق.
   /// الجداول بلا أي عمود حداثة (محلية/مساعدة) تبقى كتابتها فوق بلا
@@ -1166,10 +1182,10 @@ class CloudflareD1Service {
       final String value;
       switch (lc) {
         case 'version':
-        case 'updated_at':
         case 'last_modified_epoch':
           value =
               'MAX(COALESCE(${existing(c)}, 0), COALESCE(${incoming(c)}, 0))';
+        case 'updated_at':
         case 'last_modified':
           value =
               'MAX(COALESCE(${_epochSecondsSql(existing(c))}, 0), '
