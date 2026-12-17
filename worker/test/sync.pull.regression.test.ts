@@ -185,14 +185,15 @@ describe('pull: degraded multi-page drain contract (per-table isolation)', () =>
       await seedRoomAt(1700000100 + i, { roomNumber: `D${String(i).padStart(3, '0')}` });
     }
     // Simulate a migration applied to code but not to live D1.
-    await env.DB.prepare('DROP TABLE devices').run();
+    // devices is pull-excluded (2026-12-18) — break a pulled table instead.
+    await env.DB.prepare('DROP TABLE blacklist').run();
 
     let cursor = '0';
     const seen = new Set<string>();
     const data = await pull(auth, { cursor, limit: '3' });
     for (const c of data.changes) seen.add(c.local_uuid as string);
     expect(seen.size).toBe(3);
-    expect(data.errors.some((e) => e.entity === 'devices')).toBe(true);
+    expect(data.errors.some((e) => e.entity === 'blacklist')).toBe(true);
     expect(data.cursor).toBe('0');
     expect(data.has_more).toBe(false);
   });

@@ -340,7 +340,8 @@ describe('pull: per-table isolation (missed D1 migration)', () => {
     const auth = await adminAuthHeader();
     await seedRooms(3);
     // Simulate a migration applied to code but not to live D1.
-    await env.DB.prepare('DROP TABLE devices').run();
+    // devices is pull-excluded (2026-12-18) — break a pulled table instead.
+    await env.DB.prepare('DROP TABLE blacklist').run();
     const res = await fetchWithAuth('/api/sync/pull?cursor=0&limit=25', auth);
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
@@ -349,10 +350,50 @@ describe('pull: per-table isolation (missed D1 migration)', () => {
       has_more: boolean;
       errors: Array<{ entity: string; error: string }>;
     };
-    expect(body.errors.some((e) => e.entity === 'devices')).toBe(true);
+    expect(body.errors.some((e) => e.entity === 'blacklist')).toBe(true);
     // Healthy tables still flow through the same response.
     const roomRows = body.changes.filter((c) => c._entity === 'rooms');
     expect(roomRows).toHaveLength(3);
+  });
+});
+
+describe('pull: devices excluded (owner directive 2026-12-18)', () => {
+  it('never returns devices rows in full/delta/explicit pull, push still works', async () => {
+    const auth = await adminAuthHeader();
+    // Push to devices stays accepted (registry/FCM path unchanged).
+    const devRes = await pushOperations(auth, [
+      pushOp('devices', 'create', {
+        local_uuid: 'device-row-uuid-1',
+        device_id: 'device-B',
+        device_name: 'هاتف الاستقبال',
+        status: 'active',
+      }),
+    ]);
+    const devBody = (await devRes.json()) as PushResponseBody;
+    expect(devBody.summary.failed).toBe(0);
+    await seedRooms(2);
+
+    // Full pull (cursor=0) + remaining counter: rooms only, no devices,
+    // and remaining must not count the devices row either.
+    const full = await pull(auth, {
+      cursor: '0',
+      limit: '25',
+      include_remaining: '1',
+    });
+    expect(full.changes.filter((c) => c._entity === 'devices')).toHaveLength(0);
+    expect(full.changes.filter((c) => c._entity === 'rooms')).toHaveLength(2);
+    expect(full.remaining).toBe(0);
+    expect(full.errors).toEqual([]);
+
+    // Explicit entity pull for devices is an empty page, not an error.
+    const explicit = await pull(auth, {
+      cursor: '0',
+      limit: '25',
+      entity: 'devices',
+    });
+    expect(explicit.changes).toHaveLength(0);
+    expect(explicit.errors).toEqual([]);
+    expect(explicit.has_more).toBe(false);
   });
 });
 

@@ -55,7 +55,7 @@ import kotlinx.coroutines.launch
  *    (same performance contract as the Flutter provider).
  * 3. [sessionReceipts] — the current user's receipts within the login
  *    session (no hotel-day filter; a shift may cross 14:01).
- * 4. [otherUserSummaries] — other users' receipts for the current hotel
+ * 4. [userReceiptSummaries] — all users' receipts for the current hotel
  *    day, visible to admin / manager / supervisor only.
  * 5. Auto-pull on open + hourly cloud safety net, mirroring the Flutter
  *    `_autoPullFromAppwrite` / `_dashboardCloudRefreshTimer` behavior.
@@ -159,8 +159,14 @@ class DashboardViewModel @Inject constructor(
     val sessionStartedAt: Long?
         get() = sessionManager.sessionStartedAt
 
-    /** Other users' hotel-day receipts (admin / manager / supervisor only). */
-    val otherUserSummaries: StateFlow<List<PaymentUserHotelDaySummary>> =
+    /**
+     * ✅ (2026-12-18 طلب المالك «استلامات المستخدمين في شاشة dashboard»)
+     * استلامات كل المستخدمين لليوم الفندقي الحالي بمن فيهم المستخدم
+     * الحالي (كانت تستبعده بوصفها «الآخرين»)، مجمعة بهوية المستلِم
+     * المستقرة من received_by_* في الدفعات غير الملغاة. العرض مقيد
+     * بالمدير/المشرف كما في Dart.
+     */
+    val userReceiptSummaries: StateFlow<List<PaymentUserHotelDaySummary>> =
         combine(sessionManager.currentUser, hotelDayKeyFlow) { user, hotelDay -> user to hotelDay }
             .flatMapLatest { (user, hotelDay) ->
                 if (user == null) {
@@ -168,16 +174,16 @@ class DashboardViewModel @Inject constructor(
                 } else {
                     paymentsRepository.watchPaymentUserHotelDaySummaries(
                         hotelDayKey = hotelDay,
-                        excludedUserId = user.id.toLong(),
-                        excludedUserName = user.name,
-                        excludedUserCloudId = user.cloudUserId
+                        excludedUserId = null,
+                        excludedUserName = null,
+                        excludedUserCloudId = null
                     )
                 }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Whether the current user may see other users' receipts. */
-    val canViewOtherUsers: Boolean
+    /** Whether the current user may see users' receipts. */
+    val canViewUserReceipts: Boolean
         get() = sessionManager.currentUser.value
             ?.let { it.isAdmin || it.userType == "manager" || it.userType == "supervisor" } == true
 

@@ -128,6 +128,10 @@ const ENTITY_TABLES: Record<string, string> = {
   // sync; local Drift table Devices schemaVersion 67 replaces the
   // Appwrite devices collection; REST /api/devices/register upserts the
   // same row via local_uuid so both paths converge)
+  // ✅ (2026-12-18 توجيه المالك «لا اريد سحب جدول devices»): الجدول
+  // تضخّم تاريخيًا (3,968 صفًا حيًا في D1) وسحبه يثقل كل سحب كامل،
+  // فخرج من نطاق السحب وحده (PULL_EXCLUDED_ENTITIES أدناه) — الرفع
+  // وتسجيل الجهاز/الحضور وFCM كما هي، ولا حذف لبيانات D1.
   devices: 'devices',
 
   // Blacklist (guests blacklisted across devices — local Drift table
@@ -143,6 +147,16 @@ const ENTITY_TABLES: Record<string, string> = {
 };
 
 const VALID_ENTITIES = new Set(Object.keys(ENTITY_TABLES));
+
+/**
+ * ✅ (2026-12-18 توجيه المالك) كيانات صالحة للرفع/التسجيل لكنها لا
+ * تُسحب أبدًا (دلتا ولا كامل ولا طلب صريح بالكيان): `devices` سجل
+ * أجهزة/أهداف FCM تضخّم إلى آلاف الصفوف التاريخية، ولا يحتاج أي
+ * جهاز نسخة من سجل الأجهزة كلها — التسجيل والحضور يمران بـ
+ * `/api/devices/register` والرفع عبر outbox، وكلاهما باقٍ كما هو.
+ * الاستبعاد هنا في الخادم يحمي حتى العملاء القدامى من ثقل السحب.
+ */
+const PULL_EXCLUDED_ENTITIES = new Set(['devices']);
 
 export function isValidEntity(entity: string): boolean {
   return VALID_ENTITIES.has(entity);
@@ -541,7 +555,11 @@ export class Database {
      *  batch لكل الجداول — السحب الكامل يطلبه، الدلتا لا (صفر كلفة). */
     includeRemaining: boolean = false
   ): Promise<PullResult> {
-    const entities = entity ? [entity] : Object.keys(ENTITY_TABLES);
+    // ✅ (2026-12-18) devices خارج السحب حتى بطلب صريح بالكيان —
+    // صفحة فارغة بلا خطأ، فلا يتعطل عميل قديم يطلبه.
+    const entities = (entity ? [entity] : Object.keys(ENTITY_TABLES)).filter(
+      (ent) => !PULL_EXCLUDED_ENTITIES.has(ent)
+    );
     const baseLimit = Math.max(1, limit);
     const allChanges: SyncRecord[] = [];
     const delClause = tombstonesOnly ? 'deleted_at IS NOT NULL AND ' : '';
@@ -828,7 +846,11 @@ export class Database {
     let remaining: number | null = null;
     if (includeRemaining) {
       try {
-        const tables = Object.values(ENTITY_TABLES);
+        // ✅ (2026-12-18) عدّاد المتبقي بنفس نطاق السحب — devices
+        // المستبعد لا يُحسب وإلا لم يصل المؤشر التقدمي إلى صفر أبدًا.
+        const tables = Object.entries(ENTITY_TABLES)
+          .filter(([ent]) => !PULL_EXCLUDED_ENTITIES.has(ent))
+          .map(([, table]) => table);
         const counts = await this.db.batch(
           tables.map((t) =>
             excludeDevice
@@ -1026,7 +1048,10 @@ export class Database {
     let normalized = 0;
     let remainingTotal = 0;
 
-    for (const table of Object.values(ENTITY_TABLES)) {
+    for (const [ent, table] of Object.entries(ENTITY_TABLES)) {
+      // ✅ (2026-12-18) devices لا يُسحب فلا معنى لشفاء طوابعه —
+      // إعادة ختمه تستهلك ميزانية maxRows وتؤخر شفاء الجداول المسحوبة.
+      if (PULL_EXCLUDED_ENTITIES.has(ent)) continue;
       try {
         // Indexed by idx_<table>_updated → cheap COUNT on every pull.
         const countRow = await this.db

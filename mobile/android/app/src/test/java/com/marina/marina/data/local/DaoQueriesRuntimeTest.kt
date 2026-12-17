@@ -71,6 +71,41 @@ class DaoQueriesRuntimeTest {
     }
 
     @Test
+    fun userReceiptSummariesIncludeEveryUserAndExcludeVoidedPending() = runBlocking {
+        // ✅ (2026-12-18) بطاقة «استلامات المستخدمين» في Dashboard تشمل
+        // كل المستخدمين بمن فيهم الحالي: لا استبعاد (nulls)، والملغاة
+        // والمعلقة لا تُحتسب.
+        fun payment(uuid: String, userId: Long, name: String, amount: Double) =
+            com.marina.marina.data.local.entity.PaymentEntity(
+                amount = amount, paymentDate = "2026-12-18T10:00:00",
+                paymentMethod = "cash", revenueType = "room",
+                hotelDayKey = "2026-12-18",
+                receivedByUserId = userId, receivedByName = name,
+                localUuid = uuid
+            )
+        db.paymentsDao().insert(payment("p-me-1", 1L, "هادي", 100.0))
+        db.paymentsDao().insert(payment("p-me-2", 1L, "هادي", 50.0))
+        db.paymentsDao().insert(payment("p-other", 2L, "موظف الاستقبال", 200.0))
+        db.paymentsDao().insert(payment("p-voided", 1L, "هادي", 999.0).copy(isVoided = true))
+        db.paymentsDao().insert(payment("p-pending", 2L, "موظف الاستقبال", 888.0).copy(isPendingBalance = true))
+
+        val summaries = db.paymentsDao().watchPaymentUserHotelDaySummaries(
+            hotelDayKey = "2026-12-18",
+            hotelDayKeyPrefix = "2026-12-18%",
+            excludedUserId = null,
+            excludedUserName = null,
+            excludedCloudId = null
+        ).first()
+        assertEquals(2, summaries.size)
+        assertEquals("موظف الاستقبال", summaries[0].userName)
+        assertEquals(200.0, summaries[0].totalAmount!!, 0.001)
+        assertEquals(1, summaries[0].paymentCount)
+        assertEquals("هادي", summaries[1].userName)
+        assertEquals(150.0, summaries[1].totalAmount!!, 0.001)
+        assertEquals(2, summaries[1].paymentCount)
+    }
+
+    @Test
     fun undeliveredBadgeIncludesProcessingAndFailedLocalRowsOnly() = runBlocking {
         val row = com.marina.marina.data.local.entity.OutboxEntity(
             entity = "payments", op = "insert", localUuid = "payment", payload = "{}", clientTs = 1L

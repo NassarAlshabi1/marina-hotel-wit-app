@@ -99,7 +99,7 @@ import com.marina.marina.components.SidebarMenuButton
  *    maintenance dialog and tap navigation (vacant → new booking,
  *    occupied → payment screen, maintenance → details dialog).
  * 4. "إجمالي استلاماتي خلال النوبة الحالية" session-receipts card.
- * 5. "استلامات المستخدمين الآخرين بحسب اليوم الفندقي" card
+ * 5. "استلامات المستخدمين" card — كل المستخدمين بمن فيهم الحالي
  *    (admin / manager / supervisor only, top 12 rows).
  */
 @Composable
@@ -110,7 +110,7 @@ fun DashboardScreen(
 ) {
     val financialStats by viewModel.financialStats.collectAsStateWithLifecycle()
     val roomsWithStatus by viewModel.roomsWithStatus.collectAsStateWithLifecycle()
-    val otherUserSummaries by viewModel.otherUserSummaries.collectAsStateWithLifecycle()
+    val userReceiptSummaries by viewModel.userReceiptSummaries.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val activeBookingByRoom by viewModel.activeBookingByRoom.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -233,7 +233,7 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 if (currentUser?.let { it.isAdmin || it.userType == "manager" || it.userType == "supervisor" } == true) {
-                    OtherUsersReceiptsCard(summaries = otherUserSummaries)
+                    UserReceiptsCard(summaries = userReceiptSummaries)
                 }
             }
         }
@@ -772,7 +772,7 @@ private fun RoomTile(
 // -----------------------------------------------------------------------------
 
 @Composable
-private fun OtherUsersReceiptsCard(
+private fun UserReceiptsCard(
     summaries: List<com.marina.marina.domain.model.PaymentUserHotelDaySummary>
 ) {
     // Main section panel, unified with the rooms section: Section (16dp)
@@ -821,6 +821,7 @@ private fun OtherUsersReceiptsCard(
                             text = summary.userName,
                             fontSize = 11.sp, lineHeight = 14.sp,
                             fontWeight = FontWeight.W600,
+                            color = DashboardColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -834,6 +835,31 @@ private fun OtherUsersReceiptsCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = formatCurrency(summary.totalAmount),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DashboardColors.PrimaryBlueDark
+                        )
+                    }
+                    // إجمالي استلامات كل المستخدمين لليوم الفندقي.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = "الإجمالي",
+                            fontSize = 11.sp, lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DashboardColors.TextPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "${summaries.sumOf { it.paymentCount }} دفعة",
+                            fontSize = 11.sp, lineHeight = 14.sp,
+                            color = DashboardColors.TextSecondary
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = formatCurrency(summaries.sumOf { it.totalAmount }),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = DashboardColors.PrimaryBlueDark

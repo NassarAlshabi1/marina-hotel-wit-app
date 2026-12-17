@@ -786,6 +786,11 @@ class SyncIngestorRegistry @Inject constructor(
         // `record['_entity'] ?? _detectEntity(record)` في Dart) — قديم
         // الـWorker لا يوسم السجلات، وكان غياب الوسم هنا يُعزل صفاً سليماً.
         val entity = resolveEntity(record) ?: return ApplyOutcome.Failed("missing_entity")
+        // ✅ (2026-12-18 توجيه المالك «لا اريد سحب جدول devices»):
+        // الخادم يستبعده من السحب، وهذا حارس دفاعي ضد Worker أقدم —
+        // تخطٍّ صامت محسوب Skipped لا عزل ولا فشل، فالمؤشر يتقدم.
+        // الرفع وتسجيل الجهاز باقيان كما هما.
+        if (entity == "devices") return ApplyOutcome.Skipped
         if (entityClass(entity) == null) return ApplyOutcome.Failed("unsupported_entity: $entity")
         if ((record["local_uuid"] as? String).isNullOrBlank()) {
             return ApplyOutcome.Failed("missing_local_uuid: $entity")

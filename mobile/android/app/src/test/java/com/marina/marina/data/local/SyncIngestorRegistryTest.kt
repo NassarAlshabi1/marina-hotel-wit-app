@@ -172,6 +172,22 @@ class SyncIngestorRegistryTest {
     )
 
     @Test
+    fun devicesRowsAreSkippedOnPullWithoutQuarantine() = runBlocking {
+        // ✅ (2026-12-18 توجيه المالك) devices لا يُسحب — حتى لو أرسله
+        // Worker أقدم يُتخطى بلا إدراج محلي وبلا عزل.
+        val report = registry.ingestPage(listOf(mapOf(
+            "_entity" to "devices", "local_uuid" to "device-row-1",
+            "device_id" to "device-B", "device_name" to "هاتف الاستقبال",
+            "status" to "active"
+        )))
+        assertEquals(0, report.applied)
+        assertEquals(1, report.skipped)
+        assertEquals(0, report.failed)
+        assertNull(db.devicesDao().getByLocalUuid("device-row-1"))
+        assertTrue(db.syncQuarantineDao().getAll().isEmpty())
+    }
+
+    @Test
     fun nonFinitePayloadsAreQuarantinedWithoutRollingBackHealthyRows() = runBlocking {
         val bad = quarantineTestRoom("infinite-price") + ("price" to Double.POSITIVE_INFINITY)
         val anonymous = (quarantineTestRoom("anonymous") - "local_uuid") +
