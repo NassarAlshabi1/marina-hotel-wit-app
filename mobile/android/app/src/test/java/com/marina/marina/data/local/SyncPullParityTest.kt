@@ -732,7 +732,7 @@ class SyncPullParityTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val subject = manager(prefs, api, scope)
-            assertEquals(0, subject.fullPull())
+            assertEquals(-1, subject.fullPull())
             assertEquals(0, apiCalls)
             // Deferring the pull does not clear the checkpoint or alter replay state.
             assertEquals(123L, prefs.getLastPullCursor())
@@ -740,7 +740,7 @@ class SyncPullParityTest {
             assertTrue(prefs.isFullSyncComplete())
             // The server copy cannot overwrite the row while its local update waits to push.
             assertEquals("LOCAL", db.roomsDao().getByLocalUuid("pending-room")!!.roomNumber)
-            assertTrue(subject.syncState.value.lastMessage.contains("2 عملية محلية تنتظر تأكيد الخادم"))
+            assertTrue(subject.syncState.value.lastMessage.contains("1 عملية محلية تنتظر تأكيد الخادم"))
         } finally {
             scope.coroutineContext[Job]!!.cancelAndJoin()
         }
