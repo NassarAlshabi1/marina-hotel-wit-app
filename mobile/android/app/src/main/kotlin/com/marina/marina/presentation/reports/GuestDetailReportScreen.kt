@@ -357,7 +357,7 @@ internal fun exportGuestBalancesPdf(
                         leftColor = if (remaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
                     )
                 )
-                add(PdfExporter.InfoRow.Divider)
+                add(PdfExporter.InfoRow.Divider())
                 add(
                     PdfExporter.InfoRow.Amount(
                         "إجمالي المدفوع", fmt(b.totalPaidCached), PdfExporter.SUCCESS
