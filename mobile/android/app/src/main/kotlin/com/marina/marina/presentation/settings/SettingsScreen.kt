@@ -130,50 +130,62 @@ fun SettingsScreen(
     // محفوظة بمفتاح السمة لأن DartColors تقرأها: لا إعادة بناء للقوائم
     // وعناصرها عند كل إعادة تركيب، وتُبنى من جديد عند تبدّل المظهر فقط.
     val colorScheme = MaterialTheme.colorScheme
+    // ألوان DartColors/AppColors قراءات @Composable: تُلتقط هنا خارج
+    // remember (لا تُستدعى داخل حسابه) وتدخل القوائم قيمًا جاهزة.
+    val dartPurple = DartColors.purple
+    val dartBlue = DartColors.blue
+    val dartGreen = DartColors.green
+    val dartBrown = DartColors.brown
+    val dartIndigo = DartColors.indigo
+    val dartTeal = DartColors.teal
+    val dartAmber = DartColors.amber700
+    val dartGrey = DartColors.grey
+    val warningColor = AppColors.WarningColor
+    val dangerColor = AppColors.DangerColor
     val dataItems = remember(colorScheme) { listOf(
-        HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, DartColors.purple, route = "settings_users"),
-        HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, DartColors.blue, route = "employees"),
-        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, DartColors.green, route = "information"),
-        HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, DartColors.brown, route = "inventory"),
-        HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, DartColors.indigo, route = "salary_entitlements"),
-        HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, DartColors.teal, route = "custom_lists")
+        HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, dartPurple, route = "settings_users"),
+        HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, dartBlue, route = "employees"),
+        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, dartGreen, route = "information"),
+        HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, dartBrown, route = "inventory"),
+        HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, dartIndigo, route = "salary_entitlements"),
+        HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, dartTeal, route = "custom_lists")
     ) }
     val syncItems = remember(colorScheme) { listOf(
         HubItem(
             "المزامنة السحابية بين الأجهزة",
             "رفع وسحب البيانات عبر Cloudflare D1 — الإعدادات والأداء والشبكة",
-            Icons.Default.CloudSync, DartColors.blue, route = "cloudflare_sync_settings"
+            Icons.Default.CloudSync, dartBlue, route = "cloudflare_sync_settings"
         ),
         // نظير بطاقة النسخ الاحتياطي في settings_screen.dart (نفس النصوص).
         HubItem(
             "النسخ الاحتياطي والاستعادة",
             "نسخ محلية آمنة ومزامنة Cloudflare D1",
-            Icons.Default.Backup, AppColors.WarningColor, route = "backup"
+            Icons.Default.Backup, warningColor, route = "backup"
         ),
         HubItem(
             "حالة المزامنة", "صحة الطابور والتغييرات العالقة وسلامة العلاقات",
-            Icons.Default.CloudSync, DartColors.green, route = "sync_health"
+            Icons.Default.CloudSync, dartGreen, route = "sync_health"
         ),
         HubItem(
             "سجل أخطاء المزامنة",
             "تفاصيل أسباب فشل السحب والرفع المحفوظة على الجهاز",
-            Icons.Default.ErrorOutline, AppColors.DangerColor, route = "sync_diagnostics"
+            Icons.Default.ErrorOutline, dangerColor, route = "sync_diagnostics"
         )
     ) }
     val maintenanceItems = remember(colorScheme) { listOf(
         HubItem("النسخ الاحتياطي المحلي والاستعادة", "إنشاء واستيراد واستعادة نسخ الجهاز — للمدير فقط",
-            Icons.Default.Backup, AppColors.WarningColor, route = "local_backup"),
+            Icons.Default.Backup, warningColor, route = "local_backup"),
         HubItem("صيانة البيانات", "تشخيص وإصلاح آمن وتقارير — للمدير فقط",
-            Icons.Default.Build, DartColors.indigo, route = "maintenance")
+            Icons.Default.Build, dartIndigo, route = "maintenance")
     ) }
     val whatsappItems = remember(colorScheme) { listOf(
-        HubItem("إقفال اليوم", "تقرير يومي عبر WhatsApp و Telegram", Icons.Default.NightlightRound, DartColors.indigo, action = { showNightAudit = true }),
-        HubItem("تذكير المتبقي", "تذكير واتساب بالمتأخر للحجوزات النشطة", Icons.Default.Payment, DartColors.blue, route = "bookings_reminder")
+        HubItem("إقفال اليوم", "تقرير يومي عبر WhatsApp و Telegram", Icons.Default.NightlightRound, dartIndigo, action = { showNightAudit = true }),
+        HubItem("تذكير المتبقي", "تذكير واتساب بالمتأخر للحجوزات النشطة", Icons.Default.Payment, dartBlue, route = "bookings_reminder")
     ) }
     val appItems = remember(colorScheme) { listOf(
-        HubItem("المظهر", "الوضع الليلي والألوان", Icons.Default.Palette, DartColors.purple, action = { showAppSettings = true }),
-        HubItem("المساعد الذكي", "Gemini AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, DartColors.amber700, route = "ai_chat"),
-        HubItem("معلومات التطبيق", "الإصدار ومعلومات المطور", Icons.Default.Info, DartColors.grey, action = { showAbout = true })
+        HubItem("المظهر", "الوضع الليلي والألوان", Icons.Default.Palette, dartPurple, action = { showAppSettings = true }),
+        HubItem("المساعد الذكي", "Gemini AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, dartAmber, route = "ai_chat"),
+        HubItem("معلومات التطبيق", "الإصدار ومعلومات المطور", Icons.Default.Info, dartGrey, action = { showAbout = true })
     ) }
 
     // معالج نقر واحد محفوظ للشبكات الخمس بدل lambda جديدة لكل شبكة،
