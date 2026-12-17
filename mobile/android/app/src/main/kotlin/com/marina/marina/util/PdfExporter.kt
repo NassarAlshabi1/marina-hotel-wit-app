@@ -229,8 +229,8 @@ object PdfExporter {
                     )
                 }
                 cur.canvas?.drawRoundRect(bounds, 4f, 4f, gradient)
-                val label = layout(stat.first, cur.fonts.paint(8f, color = Color.WHITE), 106, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
-                val value = layout(stat.second, cur.fonts.paint(15f, true, Color.WHITE), 106, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
+                val label = layout(stat.first, cur.fonts.paint(8f, color = Color.WHITE), 106f, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
+                val value = layout(stat.second, cur.fonts.paint(15f, true, Color.WHITE), 106f, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
                 val top = cur.y + (64 - label.height - 2 - value.height) / 2
                 drawLayout(cur.canvas, label, left + 7f, top)
                 drawLayout(cur.canvas, value, left + 7f, top + label.height + 2)
