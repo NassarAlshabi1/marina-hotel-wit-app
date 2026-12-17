@@ -76,6 +76,7 @@ class InformationViewModel @Inject constructor(
         issueDate: String,
         issuePlace: String,
         governorate: String,
+        entryDate: String,
         notes: String
     ) {
         viewModelScope.launch {
@@ -90,6 +91,8 @@ class InformationViewModel @Inject constructor(
                         issueDate = issueDate.ifEmpty { null },
                         issuePlace = issuePlace,
                         governorate = governorate,
+                        // نظير Dart create: entryDate كما هو (المحرر يملؤه بتاريخ اليوم).
+                        entryDate = entryDate,
                         notes = notes
                     )
                 )
@@ -117,6 +120,7 @@ class InformationViewModel @Inject constructor(
         issueDate: String,
         issuePlace: String,
         governorate: String,
+        entryDate: String,
         notes: String
     ) {
         viewModelScope.launch {
@@ -132,6 +136,8 @@ class InformationViewModel @Inject constructor(
                         issueDate = issueDate,
                         issuePlace = issuePlace,
                         governorate = governorate,
+                        // نظير Dart update: فارغ يصبح null (مسح صريح).
+                        entryDate = entryDate.ifEmpty { null },
                         notes = notes
                     )
                 )

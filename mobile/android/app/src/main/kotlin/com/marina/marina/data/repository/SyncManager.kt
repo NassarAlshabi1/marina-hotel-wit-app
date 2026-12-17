@@ -77,8 +77,8 @@ class SyncManager @Inject constructor(
         // ✅ P0-17: Outbox pull gate for manual pull too
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
-            return@runOwned 0
+            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً") }
+            return@runOwned -1
         }
         performPullOnly()
     }
@@ -95,7 +95,7 @@ class SyncManager @Inject constructor(
             val unacknowledged = pullGateBlockCount()
             if (unacknowledged > 0) {
                 _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
-                return@runOwned 0
+                return@runOwned -1
             }
             val pulled = performPullOnly()
             // تجديد اليوم الفندقي صار في AutoNightProcessingService
@@ -265,8 +265,8 @@ class SyncManager @Inject constructor(
         // ✅ P0-17: Outbox pull gate - final safety net
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
-            return 0
+            _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً") }
+            return -1
         }
         _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب...")
         if (!syncService.ensureLoggedIn()) {
@@ -351,7 +351,7 @@ class SyncManager @Inject constructor(
             _syncState.update {
                 it.copy(lastMessage = "سحب كامل معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم")
             }
-            return 0
+            return -1
         }
         if (!syncService.ensureLoggedIn()) {
             finishWithError("فشل تسجيل الدخول إلى الخادم", operation = "login")

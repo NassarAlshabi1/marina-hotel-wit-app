@@ -750,11 +750,11 @@ fun BookingPaymentScreen(
                             "عدد الليالي" to "${summary.nightsCount}"
                         ),
                         stats = listOf(
-                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFF242476.toInt()),
-                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF2E7D32.toInt()),
+                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFFB46B00.toInt()),
+                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF00B34D.toInt()),
                             Triple(
                                 "المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount),
-                                if (summary.remainingAmount > 0) 0xFFC62828.toInt() else 0xFF2E7D32.toInt()
+                                if (summary.remainingAmount > 0) 0xFFE63333.toInt() else 0xFF00B34D.toInt()
                             )
                         ),
                         tables = listOf(
@@ -808,9 +808,9 @@ fun BookingPaymentScreen(
                             "المغادرة" to (checkout?.let { HotelTimeEngine.formatDisplay(it) } ?: "—")
                         ),
                         stats = listOf(
-                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFF242476.toInt()),
-                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF2E7D5B.toInt()),
-                            Triple("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount), 0xFFE5484D.toInt())
+                            Triple("الإجمالي", CurrencyFormatter.formatAmount(summary.totalAmount), 0xFFB46B00.toInt()),
+                            Triple("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount), 0xFF00B34D.toInt()),
+                            Triple("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount), 0xFFE63333.toInt())
                         ),
                         tables = listOf(
                             PdfExporter.PdfTable(

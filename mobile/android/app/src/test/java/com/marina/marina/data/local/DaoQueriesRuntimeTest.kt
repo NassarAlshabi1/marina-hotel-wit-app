@@ -84,6 +84,25 @@ class DaoQueriesRuntimeTest {
     }
 
     @Test
+    fun deadLetterDoesNotBlockPullGateButItsRowStaysOverwriteProtected() = runBlocking {
+        val row = com.marina.marina.data.local.entity.OutboxEntity(
+            entity = "payments", op = "update", localUuid = "dead-letter",
+            payload = "{}", clientTs = 1L, processingStatus = "completed",
+            deliveredToPrimary = true, primaryProcessingStatus = "failed",
+            primaryLastError = "rejected"
+        )
+        db.outboxDao().insert(row)
+        // dead-letter مسلَّم وحمولته محفوظة للمراجعة — لا يحبس زر السحب للأبد.
+        assertEquals(0, db.outboxDao().pullProtectionCount().first())
+        // لكن استبدال صفّه بعينه عند السحب يُسجَّل تعارضاً مرئياً لا طمساً صامتاً.
+        assertTrue(db.outboxDao().hasPendingLocalEdit("payments", "dead-letter"))
+
+        db.outboxDao().insert(row.copy(localUuid = "pending", deliveredToPrimary = false,
+            processingStatus = "pending", primaryProcessingStatus = "pending"))
+        assertEquals(1, db.outboxDao().pullProtectionCount().first())
+    }
+
+    @Test
     fun outboxStateTransitionsDoNotIncrementPushAttempts() = runBlocking {
         val row = com.marina.marina.data.local.entity.OutboxEntity(
             entity = "payments", op = "insert", localUuid = "attempt-count",

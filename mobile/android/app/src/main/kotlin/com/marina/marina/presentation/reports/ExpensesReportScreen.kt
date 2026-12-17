@@ -241,9 +241,9 @@ internal fun exportExpensesPdf(context: android.content.Context, state: Expenses
             "يشمل" to "مصروفات تشغيلية + سحوبات الرواتب"
         ),
         stats = listOf(
-            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.totalAmount), 0xFFF57C00.toInt()),
-            Triple("سحوبات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFF7B1FA2.toInt()),
-            Triple("مصروفات تشغيلية", CurrencyFormatter.formatAmount(state.operationalTotal), 0xFF00897B.toInt())
+            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.totalAmount), 0xFFFF9900.toInt()),
+            Triple("سحوبات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFFD9A621.toInt()),
+            Triple("مصروفات تشغيلية", CurrencyFormatter.formatAmount(state.operationalTotal), 0xFF1A99E6.toInt())
         ),
         tables = listOf(
             expensesPdfTable(state)

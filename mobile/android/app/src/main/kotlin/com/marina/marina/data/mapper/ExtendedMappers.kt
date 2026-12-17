@@ -37,14 +37,14 @@ fun BlacklistEntry.toEntity(): BlacklistEntryEntity = BlacklistEntryEntity(
 fun GuestInfoEntity.toDomain(): GuestInfo = GuestInfo(
     id = id, roomNumber = roomNumber, guestName = guestName, nationality = nationality,
     idNumber = idNumber, idType = idType, issueDate = issueDate, issuePlace = issuePlace,
-    governorate = governorate, notes = notes, guestPhone = guestPhone,
+    governorate = governorate, entryDate = entryDate, notes = notes, guestPhone = guestPhone,
     localUuid = localUuid, createdAt = createdAt, updatedAt = updatedAt
 )
 
 fun GuestInfo.toEntity(): GuestInfoEntity = GuestInfoEntity(
     roomNumber = roomNumber, guestName = guestName, nationality = nationality,
     idNumber = idNumber, idType = idType, issueDate = issueDate, issuePlace = issuePlace,
-    governorate = governorate, notes = notes, guestPhone = guestPhone
+    governorate = governorate, entryDate = entryDate, notes = notes, guestPhone = guestPhone
 ).copy(id = id, localUuid = localUuid, createdAt = createdAt, updatedAt = updatedAt)
 
 fun CashTransactionEntity.toDomain(): CashTransaction = CashTransaction(

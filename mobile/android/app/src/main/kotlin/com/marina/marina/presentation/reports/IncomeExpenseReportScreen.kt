@@ -281,10 +281,10 @@ internal fun exportIncomeExpensePdf(context: android.content.Context, state: Inc
             "موظفون منتهي خدمتهم" to "${state.terminatedEmployees}"
         ),
         stats = listOf(
-            Triple("إجمالي الإيرادات", CurrencyFormatter.formatAmount(state.incomeTotal), 0xFF2E7D5B.toInt()),
-            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.expenseTotal), 0xFFE5484D.toInt()),
-            Triple("مصروفات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFFF57C00.toInt()),
-            Triple("صافي الربح", CurrencyFormatter.formatAmount(state.net), if (state.net >= 0) 0xFF00897B.toInt() else 0xFFE5484D.toInt())
+            Triple("إجمالي الإيرادات", CurrencyFormatter.formatAmount(state.incomeTotal), 0xFF00B34D.toInt()),
+            Triple("إجمالي المصروفات", CurrencyFormatter.formatAmount(state.expenseTotal), 0xFFE63333.toInt()),
+            Triple("مصروفات الرواتب", CurrencyFormatter.formatAmount(state.salaryTotal), 0xFFFF9900.toInt()),
+            Triple("صافي الربح", CurrencyFormatter.formatAmount(state.net), if (state.net >= 0) 0xFF00B34D.toInt() else 0xFFE63333.toInt())
         ),
         tables = listOf(
             PdfExporter.PdfTable(

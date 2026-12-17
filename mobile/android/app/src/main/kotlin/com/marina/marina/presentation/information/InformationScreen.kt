@@ -2,6 +2,7 @@ package com.marina.marina.presentation.information
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
@@ -154,52 +154,25 @@ fun InformationScreen(
                 val exportEntries = InformationViewModel.sortedByRoomNumber(entries)
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
                 val file = withContext(Dispatchers.IO) {
-                    val entryDateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
-                    PdfExporter.buildReport(
+                    // نظير _handleExport في Dart: تاريخ الدخول من حقل
+                    // entryDate نفسه (لا createdAt)، وفارغ يصبح '-'.
+                    PdfExporter.buildGuestInfoReport(
                         context = context,
-                        reportTitle = "سجل المعلومية",
-                        periodText = null,
-                        infoRows = emptyList(),
-                        stats = emptyList(),
-                        tables = listOf(
-                            PdfExporter.PdfTable(
-                                title = "سجل المعلومية",
-                                headers = listOf(
-                                    "#",
-                                    "رقم الغرفة",
-                                    "اسم النزيل",
-                                    "الجنسية",
-                                    "نوع الهوية",
-                                    "رقم الهوية",
-                                    "تاريخ الإصدار",
-                                    "مكان الإصدار",
-                                    "المحافظة",
-                                    "تاريخ الدخول",
-                                    "الملاحظات"
-                                ),
-                                rows = exportEntries.mapIndexed { index, info ->
-                                    listOf(
-                                        "${index + 1}",
-                                        safe(info.roomNumber),
-                                        safe(info.guestName),
-                                        safe(info.nationality),
-                                        safe(info.idType),
-                                        safe(info.idNumber),
-                                        safe(info.issueDate),
-                                        safe(info.issuePlace),
-                                        safe(info.governorate),
-                                        info.createdAt.takeIf { it > 0L }
-                                            ?.let { entryDateFormat.format(Date(it * 1_000L)) }
-                                            ?: "-",
-                                        safe(info.notes)
-                                    )
-                                },
-                                columnWeights = listOf(
-                                    0.5f, 0.8f, 1.5f, 1.0f, 1.2f, 1.3f,
-                                    1.1f, 1.2f, 1.0f, 1.5f, 1.8f
-                                )
+                        rows = exportEntries.mapIndexed { index, info ->
+                            listOf(
+                                "${index + 1}",
+                                safe(info.roomNumber),
+                                safe(info.guestName),
+                                safe(info.nationality),
+                                safe(info.idType),
+                                safe(info.idNumber),
+                                safe(info.issueDate),
+                                safe(info.issuePlace),
+                                safe(info.governorate),
+                                safe(info.notes),
+                                safe(info.entryDate)
                             )
-                        ),
+                        },
                         fileName = "guest-info-$stamp.pdf"
                     )
                 }
@@ -302,14 +275,14 @@ fun InformationScreen(
         InformationEditorDialog(
             existing = editorEntry,
             onDismiss = { showEditor = false; editorEntry = null },
-            onSave = { idType, room, guestName, nationality, idNumber, issueDate, issuePlace, governorate, notes ->
+            onSave = { idType, room, guestName, nationality, idNumber, issueDate, issuePlace, governorate, entryDate, notes ->
                 showEditor = false
                 val existing = editorEntry
                 editorEntry = null
                 if (existing == null) {
-                    viewModel.create(room, guestName, nationality, idNumber, idType, issueDate, issuePlace, governorate, notes)
+                    viewModel.create(room, guestName, nationality, idNumber, idType, issueDate, issuePlace, governorate, entryDate, notes)
                 } else {
-                    viewModel.update(existing, room, guestName, nationality, idNumber, idType, issueDate, issuePlace, governorate, notes)
+                    viewModel.update(existing, room, guestName, nationality, idNumber, idType, issueDate, issuePlace, governorate, entryDate, notes)
                 }
             }
         )
@@ -398,8 +371,10 @@ private fun InformationEmptyState() {
 private data class InfoColumn(val title: String, val width: Dp)
 
 /**
- * نظير _buildTable (information_screen.dart l.179-312): DataTable برأس
- * ملوّن بالـ primary ونص أبيض — الأعمدة بالترتيب نفسه من اليمين.
+ * جدول بنفس تصميم PDF في Dart (_handleExport): رأس blue800 ‏(#1565C0)
+ * بنص أبيض عريض 10sp، خلايا 9sp موسّطة، حدود grey400 ‏(#BDBDBD)،
+ * وعمود تاريخ الدخول أخيرًا كما في ترتيب PDF البصري. نصوص الخلايا
+ * TextPrimary فتبقى بيضاء ناصعة في الوضع الليلي.
  */
 @Composable
 private fun InformationTable(
@@ -418,33 +393,44 @@ private fun InformationTable(
         InfoColumn("تاريخ الإصدار", 110.dp),
         InfoColumn("مكان الإصدار", 120.dp),
         InfoColumn("المحافظة", 110.dp),
-        InfoColumn("الملاحظات", 170.dp)
+        InfoColumn("الملاحظات", 170.dp),
+        InfoColumn("تاريخ الدخول", 110.dp)
     )
+    val headerBg = Color(0xFF1565C0)
+    val borderColor = Color(0xFFBDBDBD)
 
     MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             Column {
-                Row(
-                    modifier = Modifier
-                        .background(AppColors.PrimaryActionColor)
-                        .padding(vertical = 14.dp)
-                ) {
+                Row(modifier = Modifier.background(headerBg)) {
                     columns.forEach { column ->
-                        Box(modifier = Modifier.width(column.width)) {
+                        Box(
+                            modifier = Modifier
+                                .width(column.width)
+                                .border(0.5.dp, borderColor)
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 column.title,
                                 color = Color.White,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 14.dp)
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
                 }
                 entries.forEachIndexed { index, info ->
-                    HorizontalDivider(color = AppColors.DividerColor)
-                    Row(modifier = Modifier.padding(vertical = 10.dp)) {
+                    Row {
                         columns.forEachIndexed { columnIndex, column ->
-                            Box(modifier = Modifier.width(column.width)) {
+                            Box(
+                                modifier = Modifier
+                                    .width(column.width)
+                                    .border(0.5.dp, borderColor)
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 if (columnIndex == 1) {
                                     // خلية الإجراءات — PopupMenuButton (Dart l.253-291).
                                     var menuExpanded by remember { mutableStateOf(false) }
@@ -498,12 +484,14 @@ private fun InformationTable(
                                         7 -> info.issueDate ?: "-"
                                         8 -> info.issuePlace ?: "-"
                                         9 -> info.governorate ?: "-"
-                                        else -> info.notes ?: "-"
+                                        10 -> info.notes ?: "-"
+                                        else -> info.entryDate ?: "-"
                                     }
                                     Text(
                                         value,
-                                        fontWeight = if (columnIndex == 2) FontWeight.Bold else null,
-                                        modifier = Modifier.padding(horizontal = 14.dp)
+                                        fontSize = 9.sp,
+                                        color = AppColors.TextPrimary,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }
@@ -526,7 +514,7 @@ private fun InformationEditorDialog(
     onDismiss: () -> Unit,
     onSave: (
         idType: String, room: String, guestName: String, nationality: String,
-        idNumber: String, issueDate: String, issuePlace: String, governorate: String, notes: String
+        idNumber: String, issueDate: String, issuePlace: String, governorate: String, entryDate: String, notes: String
     ) -> Unit
 ) {
     val idTypesBase = listOf(
@@ -567,6 +555,15 @@ private fun InformationEditorDialog(
     var issueDate by remember { mutableStateOf(existing?.issueDate ?: "") }
     var issuePlace by remember { mutableStateOf(existing?.issuePlace ?: "") }
     var governorate by remember { mutableStateOf(existing?.governorate ?: "") }
+    var entryDate by remember {
+        mutableStateOf(
+            existing?.entryDate ?: if (existing == null) {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            } else {
+                ""
+            }
+        )
+    }
     var notes by remember { mutableStateOf(existing?.notes ?: "") }
 
     var roomError by remember { mutableStateOf(false) }
@@ -575,7 +572,7 @@ private fun InformationEditorDialog(
     var idNumberError by remember { mutableStateOf(false) }
 
     var idTypeMenuExpanded by remember { mutableStateOf(false) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var datePickerTarget by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -666,7 +663,7 @@ private fun InformationEditorDialog(
                     readOnly = true,
                     label = { Text("تاريخ الإصدار") },
                     trailingIcon = {
-                        IconButton(onClick = { showDatePicker = true }) {
+                        IconButton(onClick = { datePickerTarget = "issue" }) {
                             Icon(Icons.Filled.DateRange, contentDescription = "اختيار التاريخ")
                         }
                     },
@@ -684,6 +681,19 @@ private fun InformationEditorDialog(
                     value = governorate,
                     onValueChange = { governorate = it },
                     label = { Text("المحافظة") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = entryDate,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("تاريخ الدخول") },
+                    trailingIcon = {
+                        IconButton(onClick = { datePickerTarget = "entry" }) {
+                            Icon(Icons.Filled.DateRange, contentDescription = "اختيار التاريخ")
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -708,7 +718,7 @@ private fun InformationEditorDialog(
                     if (!roomError && !guestNameError && !nationalityError && !idNumberError) {
                         onSave(
                             selectedIdType, room, guestName, nationality,
-                            idNumber, issueDate, issuePlace, governorate, notes
+                            idNumber, issueDate, issuePlace, governorate, entryDate, notes
                         )
                     }
                 }
@@ -721,30 +731,35 @@ private fun InformationEditorDialog(
         }
     )
 
-    if (showDatePicker) {
-        // نظير _pickIssueDate (information_screen.dart l.561-574):
+    if (datePickerTarget != null) {
+        // نظير _pickIssueDate/_pickEntryDate (information_screen.dart):
         // firstDate 1990 / lastDate 2100 وتنسيق yyyy-MM-dd.
-        val initialMillis = remember(showDatePicker) {
-            parseIssueDate(issueDate) ?: System.currentTimeMillis()
+        val initialMillis = remember(datePickerTarget) {
+            parseIssueDate(if (datePickerTarget == "entry") entryDate else issueDate)
+                ?: System.currentTimeMillis()
         }
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = initialMillis,
             yearRange = 1990..2100
         )
         DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
+            onDismissRequest = { datePickerTarget = null },
             confirmButton = {
                 TextButton(
                     onClick = {
                         pickerState.selectedDateMillis?.let {
-                            issueDate = formatIssueDate(it)
+                            if (datePickerTarget == "entry") {
+                                entryDate = formatIssueDate(it)
+                            } else {
+                                issueDate = formatIssueDate(it)
+                            }
                         }
-                        showDatePicker = false
+                        datePickerTarget = null
                     }
                 ) { Text("موافق") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("إلغاء") }
+                TextButton(onClick = { datePickerTarget = null }) { Text("إلغاء") }
             }
         ) {
             DatePicker(state = pickerState)

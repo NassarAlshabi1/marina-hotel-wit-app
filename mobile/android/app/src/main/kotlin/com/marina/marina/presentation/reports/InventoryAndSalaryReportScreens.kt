@@ -167,10 +167,10 @@ private fun exportInventoryPdf(context: android.content.Context, state: Inventor
             "إجمالي الحركات" to "${state.movementCount}"
         ),
         stats = listOf(
-            Triple("الأصناف", "${state.rows.size}", 0xFF242476.toInt()),
-            Triple("تحت الحد", "${state.lowStockCount}", 0xFFF57C00.toInt()),
-            Triple("الوارد", CurrencyFormatter.formatAmount(state.totalIn), 0xFF2E7D5B.toInt()),
-            Triple("الصرف", CurrencyFormatter.formatAmount(state.totalOut), 0xFFE5484D.toInt())
+            Triple("الأصناف", "${state.rows.size}", 0xFFB46B00.toInt()),
+            Triple("تحت الحد", "${state.lowStockCount}", 0xFFFF9900.toInt()),
+            Triple("الوارد", CurrencyFormatter.formatAmount(state.totalIn), 0xFF00B34D.toInt()),
+            Triple("الصرف", CurrencyFormatter.formatAmount(state.totalOut), 0xFFE63333.toInt())
         ),
         tables = listOf(
             PdfExporter.PdfTable(
@@ -377,8 +377,8 @@ private fun exportSalaryPdf(context: android.content.Context, state: SalaryRepor
             "عدد السجلات" to "${state.rows.size}"
         ),
         stats = listOf(
-            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), 0xFF7B1FA2.toInt()),
-            Triple("عدد العمليات", "${state.rows.size}", 0xFF1976D2.toInt())
+            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAmount), 0xFFD9A621.toInt()),
+            Triple("عدد العمليات", "${state.rows.size}", 0xFF1A99E6.toInt())
         ),
         tables = listOf(
             PdfExporter.PdfTable(

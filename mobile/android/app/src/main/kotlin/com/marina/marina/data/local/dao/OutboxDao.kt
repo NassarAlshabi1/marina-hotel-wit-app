@@ -103,8 +103,14 @@ interface OutboxDao {
     @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0")
     fun undeliveredCount(): Flow<Int>
 
-    /** Protect pending, processing, and dead-letter local mutations from any pull overwrite. */
-    @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND (delivered_to_primary = 0 OR primary_processing_status = 'failed')")
+    /**
+     * بوابة السحب: غير المسلَّم فقط (pending/processing) يحجب السحب.
+     * صفوف dead-letter مسلَّمة (delivered_to_primary=1) وحمولتها محفوظة
+     * للمراجعة في التشخيص — حجبها كان يوقف كل سحب للأبد (زر Dashboard
+     * يرجع بلا سحب) حتى تجاهلها يدوياً. حماية صفها بعينه من الطمس
+     * الصامت في [hasPendingLocalEdit] (تسجيل تعارض مرئي عند الاستبدال).
+     */
+    @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0")
     fun pullProtectionCount(): Flow<Int>
 
     /**
@@ -180,7 +186,10 @@ interface OutboxDao {
      * (delivered_to_primary=1)، فوجود صف غير مُسلَّم لنفس (entity, local_uuid)
      * يعني أن الكتابة القادمة ستُفقد قيمها المحلية صامتاً بلا هذا الفحص.
      */
-    @Query("SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid AND delivered_to_primary = 0)")
+    @Query(
+        "SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND (delivered_to_primary = 0 OR primary_processing_status = 'failed'))"
+    )
     suspend fun hasPendingLocalEdit(entity: String, localUuid: String): Boolean
 
     /**

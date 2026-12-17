@@ -30,6 +30,12 @@ object PdfExporter {
     // Footer stays inside the reference 48pt bottom margin, not below it.
     private const val BOTTOM = PAGE_HEIGHT - 48f - 28f
     internal const val PRIMARY = 0xFFB46B00.toInt()
+    // PdfColors في enhanced_pdf_utils.dart حرفيًا.
+    internal const val SUCCESS = 0xFF00B34D.toInt()
+    internal const val DANGER = 0xFFE63333.toInt()
+    internal const val WARNING = 0xFFFF9900.toInt()
+    internal const val INFO = 0xFF1A99E6.toInt()
+    internal const val SECONDARY = 0xFFD9A621.toInt()
     private const val TEXT_DARK = 0xFF262626.toInt()
     private const val MUTED = 0xFF6B6B73.toInt()
     private const val STRIPE = 0xFFF4F4F6.toInt()
@@ -130,13 +136,7 @@ object PdfExporter {
         fun render(cur: PageCursor) {
             cur.newPage()
             drawHeader(cur, reportTitle, periodText, compactHeader)
-            infoRows.forEach { (label, value) ->
-                val text = layout("$label: $value", fonts.paint(11f), WIDTH - 20)
-                cur.ensureSpace(text.height + 12f)
-                cur.canvas?.drawRect(RectF(MARGIN, cur.y, PAGE_WIDTH - MARGIN, cur.y + text.height + 12), fill(CARD))
-                drawLayout(cur.canvas, text, MARGIN + 10, cur.y + 6)
-                cur.y += text.height + 12
-            }
+            if (infoRows.isNotEmpty()) drawInfoCard(cur, infoRows)
             cur.y += 12
             if (!statsAfterTables) drawStats(cur, stats)
             tables.forEach { drawTable(cur, it) }
@@ -188,27 +188,61 @@ object PdfExporter {
         }
     }
 
-    private fun drawStats(cur: PageCursor, stats: List<Triple<String, String, Int>>) {
-        // Up to four cards per row; do not shrink every card to unreadable widths.
-        stats.chunked(4).forEach { group ->
-            val width = (WIDTH - (group.size - 1) * 8) / group.size
-            val layouts = group.map { (label, value, color) ->
-                layout(label, cur.fonts.paint(11f), width - 20, Layout.Alignment.ALIGN_CENTER) to
-                    layout(value, cur.fonts.paint(16f, true, color), width - 20, Layout.Alignment.ALIGN_CENTER)
-            }
-            val height = layouts.maxOf { it.first.height + it.second.height } + 24f
-            cur.ensureSpace(height)
-            group.forEachIndexed { i, stat ->
-                val left = PAGE_WIDTH - MARGIN - width - i * (width + 8)
-                val bounds = RectF(left, cur.y, left + width, cur.y + height)
-                cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
-                cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(stat.third, 0.7f))
-                val (label, value) = layouts[i]
-                drawLayout(cur.canvas, label, left + 10, cur.y + 10)
-                drawLayout(cur.canvas, value, left + 10, cur.y + 14 + label.height)
-            }
-            cur.y += height + 12
+    /** نظير buildInfoCard + buildKeyValueRow: بطاقة بخلفية cardBackground
+     * وحد border وشريط جانبي 4pt باللون الرئيسي، مفتاح عريض 9.5 بعرض 88
+     * وقيمة body ‏10. */
+    private fun drawInfoCard(cur: PageCursor, infoRows: List<Pair<String, String>>) {
+        val fonts = cur.fonts
+        val rows = infoRows.map { (label, value) ->
+            layout("$label:", fonts.paint(9.5f, true), 88f) to
+                layout(value, fonts.paint(10f), WIDTH - 4 - 20 - 88)
         }
+        val height = rows.sumOf { maxOf(it.first.height, it.second.height) + 3 } + 8 + 9
+        cur.ensureSpace(height.toFloat())
+        val bounds = RectF(MARGIN, cur.y, PAGE_WIDTH - MARGIN, cur.y + height)
+        cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
+        cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(BORDER, 0.5f))
+        // الشريط الجانبي أول عمود في RTL = أقصى اليمين.
+        cur.canvas?.drawRect(RectF(PAGE_WIDTH - MARGIN - 4, cur.y, PAGE_WIDTH - MARGIN, cur.y + height), fill(PRIMARY))
+        var y = cur.y + 8
+        rows.forEach { (label, value) ->
+            drawLayout(cur.canvas, label, PAGE_WIDTH - MARGIN - 4 - 10 - 88, y)
+            drawLayout(cur.canvas, value, MARGIN + 10, y)
+            y += maxOf(label.height, value.height) + 3
+        }
+        cur.y += height + 8
+    }
+
+    /** نظير buildStatisticsBox/Grid: بطاقة 120×64 متدرجة من اللون إلى
+     * مزجه بالأبيض 12%، عنوان 8 أبيض وقيمة 15 عريضة بيضاء، تباعد 6. */
+    private fun drawStats(cur: PageCursor, stats: List<Triple<String, String, Int>>) {
+        stats.chunked(4).forEach { group ->
+            cur.ensureSpace(64f)
+            group.forEachIndexed { i, stat ->
+                val left = PAGE_WIDTH - MARGIN - 120 - i * (120 + 6)
+                val bounds = RectF(left, cur.y, left + 120, cur.y + 64)
+                val lighter = mixWithWhite(stat.third, 0.12f)
+                val gradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = android.graphics.LinearGradient(
+                        bounds.right, bounds.top, bounds.left, bounds.bottom,
+                        stat.third, lighter, android.graphics.Shader.TileMode.CLAMP
+                    )
+                }
+                cur.canvas?.drawRoundRect(bounds, 4f, 4f, gradient)
+                val label = layout(stat.first, cur.fonts.paint(8f, color = Color.WHITE), 106, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
+                val value = layout(stat.second, cur.fonts.paint(15f, true, Color.WHITE), 106, Layout.Alignment.ALIGN_CENTER, maxLines = 1)
+                val top = cur.y + (64 - label.height - 2 - value.height) / 2
+                drawLayout(cur.canvas, label, left + 7, top)
+                drawLayout(cur.canvas, value, left + 7, top + label.height + 2)
+            }
+            cur.y += 64 + 6
+        }
+        if (stats.isNotEmpty()) cur.y += 6
+    }
+
+    private fun mixWithWhite(color: Int, whiteRatio: Float): Int {
+        fun mix(channel: Int) = (channel + (255 - channel) * whiteRatio).toInt().coerceIn(0, 255)
+        return Color.rgb(mix(Color.red(color)), mix(Color.green(color)), mix(Color.blue(color)))
     }
 
     private fun drawTable(cur: PageCursor, table: PdfTable) {
@@ -269,6 +303,127 @@ object PdfExporter {
     private fun fill(color: Int) = Paint().apply { this.color = color; style = Paint.Style.FILL }
     private fun stroke(color: Int = BORDER, width: Float = 0.55f) = Paint().apply {
         this.color = color; style = Paint.Style.STROKE; strokeWidth = width
+    }
+
+    // ─── سجل المعلومية: نظير _handleExport في information_screen.dart ───
+    // A4 أفقي، هوامش top10/sides20/bottom20، رأس جدول blue800 بخط 10
+    // عريض أبيض، خلايا 9 عادية موسّطة، حدود grey400 بعرض 0.5.
+    internal const val GUEST_HEADER_BG = 0xFF1565C0.toInt() // PdfColors.blue800
+    internal const val GUEST_HOTEL_COLOR = 0xFF0D47A1.toInt() // PdfColors.blue900
+    internal const val GUEST_GREY_800 = 0xFF424242.toInt()
+    internal const val GUEST_GREY_400 = 0xFFBDBDBD.toInt()
+    internal const val GUEST_HEADER_FONT = 10f
+    internal const val GUEST_CELL_FONT = 9f
+
+    /**
+     * PDF سجل المعلومية بنفس تصميم Dart: ترويسة (اسم الفندق 18 عريض
+     * blue900 يمينًا، العنوان 12 grey800، «سجل المعلومية» 16 عريض وسطًا،
+     * تاريخ التقرير 12 عريض يسارًا)، جدول 11 عمودًا متساوي العرض،
+     * وتذييل «تاريخ الطباعة» و«صفحة X من Y» بخط 10.
+     * [rows] بترتيب منطقي أوله أقصى اليمين: #، رقم الغرفة، اسم النزيل،
+     * الجنسية، نوع الهوية، رقم الهوية، تاريخ الإصدار، مكان الإصدار،
+     * المحافظة، الملاحظات، تاريخ الدخول.
+     */
+    fun buildGuestInfoReport(context: Context, rows: List<List<String>>, fileName: String): File {
+        val headers = listOf(
+            "#", "رقم الغرفة", "اسم النزيل", "الجنسية", "نوع الهوية", "رقم الهوية",
+            "تاريخ الإصدار", "مكان الإصدار", "المحافظة", "الملاحظات", "تاريخ الدخول"
+        )
+        require(rows.all { it.size == headers.size })
+        val fonts = Fonts(context)
+        val printDate = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US)
+            .format(System.currentTimeMillis())
+        val pageW = 842f
+        val pageH = 595f
+        val marginX = 20f
+        val contentW = pageW - 2 * marginX
+        val colW = contentW / headers.size
+        val tableBottom = pageH - 20f - 24f // هامش سفلي 20 + تذييل
+
+        fun cellLayout(value: String, header: Boolean) = layout(
+            value,
+            fonts.paint(
+                if (header) GUEST_HEADER_FONT else GUEST_CELL_FONT,
+                bold = header,
+                color = if (header) Color.WHITE else Color.BLACK
+            ),
+            colW - 8,
+            Layout.Alignment.ALIGN_CENTER
+        )
+
+        fun render(doc: PdfDocument?, totalPages: Int): Int {
+            var pageNo = 0
+            var page: PdfDocument.Page? = null
+            var y = 0f
+            fun finishPage() {
+                page?.let { current ->
+                    val canvas = current.canvas
+                    canvas.drawLine(marginX, pageH - 20f - 18f, pageW - marginX, pageH - 20f - 18f, stroke(GUEST_GREY_400, 0.5f))
+                    drawLayout(canvas, layout("تاريخ الطباعة: $printDate", fonts.paint(10f), contentW / 2), marginX, pageH - 20f - 14f)
+                    drawLayout(
+                        canvas,
+                        layout("صفحة $pageNo من $totalPages", fonts.paint(10f), contentW / 2, Layout.Alignment.ALIGN_OPPOSITE),
+                        marginX + contentW / 2, pageH - 20f - 14f
+                    )
+                    doc!!.finishPage(current)
+                }
+                page = null
+            }
+            fun newPage() {
+                finishPage()
+                pageNo++
+                page = doc?.startPage(
+                    PdfDocument.PageInfo.Builder(pageW.toInt(), pageH.toInt(), pageNo).create()
+                )
+                val canvas = page?.canvas
+                y = 10f
+                val third = contentW / 3
+                // يمين: اسم الفندق والعنوان؛ وسط: عنوان التقرير؛ يسار: تاريخ التقرير.
+                drawLayout(canvas, layout("فندق مارينا بلازا", fonts.paint(18f, true, GUEST_HOTEL_COLOR), third, Layout.Alignment.ALIGN_OPPOSITE), pageW - marginX - third, y)
+                drawLayout(canvas, layout("سجل المعلومية", fonts.paint(16f, true, GUEST_GREY_800), third, Layout.Alignment.ALIGN_CENTER), marginX + third, y)
+                drawLayout(canvas, layout("تاريخ التقرير: $printDate", fonts.paint(12f, true, GUEST_GREY_800), third), marginX, y)
+                y += 24f
+                drawLayout(canvas, layout("القاهرة - شارع أحمد قاسم", fonts.paint(12f, color = GUEST_GREY_800), third, Layout.Alignment.ALIGN_OPPOSITE), pageW - marginX - third, y)
+                y += 18f + 10f
+                canvas?.drawLine(marginX, y, pageW - marginX, y, stroke(GUEST_GREY_400, 0.5f))
+                y += 10f
+            }
+            fun drawRow(values: List<String>, header: Boolean) {
+                val cells = values.map { cellLayout(it, header) }
+                val rowH = cells.maxOf { it.height } + 10f
+                if (y + rowH > tableBottom) {
+                    newPage()
+                    if (!header) drawRow(headers, true)
+                }
+                val canvas = page?.canvas
+                if (header) {
+                    canvas?.drawRect(RectF(marginX, y, pageW - marginX, y + rowH), fill(GUEST_HEADER_BG))
+                }
+                var right = pageW - marginX
+                cells.forEach { cell ->
+                    drawLayout(canvas, cell, right - colW + 4, y + 5f)
+                    canvas?.drawRect(RectF(right - colW, y, right, y + rowH), stroke(GUEST_GREY_400, 0.5f))
+                    right -= colW
+                }
+                y += rowH
+            }
+            newPage()
+            drawRow(headers, true)
+            rows.forEach { drawRow(it, false) }
+            finishPage()
+            return pageNo
+        }
+
+        val totalPages = render(null, 0)
+        val file = File(context.cacheDir, fileName)
+        val doc = PdfDocument()
+        try {
+            render(doc, totalPages)
+            file.outputStream().use { doc.writeTo(it) }
+        } finally {
+            doc.close()
+        }
+        return file
     }
 
     /** Shares a PDF file through the OS share sheet (Dart `Printing.sharePdf`). */

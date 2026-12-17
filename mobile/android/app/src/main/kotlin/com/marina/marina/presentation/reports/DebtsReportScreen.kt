@@ -190,9 +190,9 @@ private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportU
             "غير مسدد" to "${state.unsettledCount} سجل"
         ),
         stats = listOf(
-            Triple("إجمالي الديون", CurrencyFormatter.formatAmount(state.totalDebt), 0xFFE5484D.toInt()),
-            Triple("المدفوع", "${CurrencyFormatter.formatAmount(state.totalPaid)} ($settledPercent%)", 0xFF2E7D5B.toInt()),
-            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFF57C00.toInt())
+            Triple("إجمالي الديون", CurrencyFormatter.formatAmount(state.totalDebt), 0xFFE63333.toInt()),
+            Triple("المدفوع", "${CurrencyFormatter.formatAmount(state.totalPaid)} ($settledPercent%)", 0xFF00B34D.toInt()),
+            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFFF9900.toInt())
         ),
         tables = listOf(
             PdfExporter.PdfTable(

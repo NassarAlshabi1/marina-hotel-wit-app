@@ -210,10 +210,10 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
         periodText = "الفترة من تاريخ ${state.range.fromHotelDayKey} إلى تاريخ ${state.range.toHotelDayKey}",
         infoRows = listOf("الغرفة" to roomLabel, "عدد الدفعات" to "${state.rows.size}"),
         stats = listOf(
-            Triple("مدفوعات الغرفة", CurrencyFormatter.formatAmount(state.totalRoomPaid), 0xFF2E7D5B.toInt()),
-            Triple("مدفوعات أخرى", CurrencyFormatter.formatAmount(state.totalOtherPaid), 0xFF00897B.toInt()),
-            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAll), 0xFF242476.toInt()),
-            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFE5484D.toInt())
+            Triple("مدفوعات الغرفة", CurrencyFormatter.formatAmount(state.totalRoomPaid), 0xFF00B34D.toInt()),
+            Triple("مدفوعات أخرى", CurrencyFormatter.formatAmount(state.totalOtherPaid), 0xFF1A99E6.toInt()),
+            Triple("الإجمالي", CurrencyFormatter.formatAmount(state.totalAll), 0xFFB46B00.toInt()),
+            Triple("المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining), 0xFFE63333.toInt())
         ),
         tables = listOf(
             PdfExporter.PdfTable(

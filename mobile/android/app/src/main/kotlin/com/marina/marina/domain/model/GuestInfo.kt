@@ -14,6 +14,8 @@ data class GuestInfo(
     val issueDate: String? = null,
     val issuePlace: String? = null,
     val governorate: String? = null,
+    /** تاريخ الدخول yyyy-MM-dd — نظير entryDate في Dart (عمود entry_date). */
+    val entryDate: String? = null,
     val notes: String? = null,
     val guestPhone: String? = null,
     val localUuid: String = "",
