@@ -84,6 +84,8 @@ import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.model.Room
+import com.marina.marina.domain.util.BlacklistNameMatcher
+import com.marina.marina.domain.util.BlacklistPrivacy
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
@@ -159,25 +161,16 @@ fun BookingEditScreen(
     }
 
     // ─── السناك-بار ─────────────────────────────────────────────────────
-    var blacklistEntry by remember { mutableStateOf<BlacklistEntry?>(null) }
-    var blacklistMatch by remember {
-        mutableStateOf<com.marina.marina.domain.util.BlacklistNameMatcher.Result?>(null)
-    }
+    // تنبيه Blacklist لم يعد سناك-بار بعد الحفظ (فحص #1): حوار تأكيد
+    // قبل الحفظ أدناه، وزر متابعته إقرار موثّق.
     LaunchedEffect(state.snackbar) {
         val event = state.snackbar ?: return@LaunchedEffect
-        blacklistEntry = event.blacklistEntry
-        blacklistMatch = event.blacklistMatch
-        val result = snackbarHostState.showSnackbar(
+        snackbarHostState.showSnackbar(
             message = event.text,
-            actionLabel = if (event.blacklistEntry != null) "متابعة الحجز" else null,
-            duration = if (event.blacklistEntry != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            duration = SnackbarDuration.Short,
             withDismissAction = true
         )
-        if (result == SnackbarResult.ActionPerformed || result == SnackbarResult.Dismissed) {
-            blacklistEntry = null
-            blacklistMatch = null
-            viewModel.consumeSnackbar()
-        }
+        viewModel.consumeSnackbar()
     }
 
     // ─── حقول النموذج ───────────────────────────────────────────────────
@@ -335,95 +328,7 @@ fun BookingEditScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                val entry = blacklistEntry
-                if (entry != null) {
-                    // سناك-بار القائمة السوداء — Dart l.630-710 (خلفية red900،
-                    // أبيض/أبيض شفاف، وزر «متابعة الحجز» أصفر).
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(FLUTTER_RED_900, RoundedCornerShape(8.dp))
-                            .padding(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Gavel,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "تحذير أمني — اسم في القائمة السوداء",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "في القائمة السوداء: ${entry.name}",
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.W600
-                        )
-                        blacklistMatch?.let { match ->
-                            Text(
-                                "في الحجز: ${match.bookingName}",
-                                color = Color.White, fontSize = 14.sp
-                            )
-                            Text(
-                                match.summary(),
-                                color = Color(0xB3FFFFFF), fontSize = 13.sp
-                            )
-                            match.comparisons.forEach { c ->
-                                Text(
-                                    "${c.part.label}: ${c.blacklistPart ?: "—"} / " +
-                                        "${c.bookingPart ?: "—"}" +
-                                        if (c.matched) " ✓ متطابق" else " ✗ مختلف",
-                                    color = Color(0xB3FFFFFF), fontSize = 12.sp
-                                )
-                            }
-                        }
-                        if (!entry.nationality.isNullOrEmpty()) {
-                            Text(
-                                "الجنسية: ${entry.nationality}",
-                                color = Color(0xB3FFFFFF),
-                                fontSize = 13.sp
-                            )
-                        }
-                        if (!entry.nationalId.isNullOrEmpty()) {
-                            Text(
-                                "الهوية: ${entry.nationalId}",
-                                color = Color(0xB3FFFFFF),
-                                fontSize = 13.sp
-                            )
-                        }
-                        if (!entry.phone.isNullOrEmpty()) {
-                            Text(
-                                "الهاتف: ${entry.phone}",
-                                color = Color(0xB3FFFFFF),
-                                fontSize = 13.sp
-                            )
-                        }
-                        if (!entry.reason.isNullOrEmpty()) {
-                            Text(
-                                "السبب: ${entry.reason}",
-                                color = Color(0xB3FFFFFF),
-                                fontSize = 13.sp
-                            )
-                        }
-                        TextButton(onClick = { data.performAction() }) {
-                            Text("متابعة الحجز", color = Color.White)
-                        }
-                    }
-                } else {
-                    Snackbar(data)
-                }
-            }
-        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             MarinaTopAppBar(
                 title = {
@@ -775,6 +680,16 @@ fun BookingEditScreen(
         }
     }
 
+    // ─── حوار تأكيد Blacklist قبل الحفظ (فحصا #1 و#15) ─────────────────
+    if (state.blacklistConfirmation.isNotEmpty()) {
+        BlacklistConfirmationDialog(
+            matches = state.blacklistConfirmation,
+            canViewSensitive = state.canViewBlacklistSensitive,
+            onConfirm = { viewModel.confirmBlacklistAndSave() },
+            onCancel = { viewModel.cancelBlacklistConfirmation() }
+        )
+    }
+
     // ─── حوارات التاريخ/الوقت (Dart _pickDate: تاريخ ثم وقت) ─────────────
     pickerTarget?.let { target ->
         val initialMillis = when (target) {
@@ -1024,4 +939,115 @@ private fun normalizePhoneForWhatsApp(value: String): String {
     if (phone.startsWith("0") && phone.length == 10) phone = "967${phone.substring(1)}"
     if (!phone.startsWith("967") && phone.length == 9) phone = "967$phone"
     return phone
+}
+
+/**
+ * حوار تأكيد Blacklist قبل حفظ الحجز (فحصا #1 و#15): يعرض كل
+ * التطابقات المنبِّهة مرتبة بالمستوى، الاسمين والأجزاء المتطابقة/
+ * المختلفة ومواضعها، والهوية/الهاتف/السبب مخفية جزئيًا عن غير
+ * المدير/المشرف (فحص #7). «متابعة الحجز» إقرار موثّق بالمستخدم
+ * والوقت، و«إلغاء» يوقف الحفظ دون منع دائم. التشابه ليس إثبات
+ * هوية ولا يمنع الحجز.
+ */
+@Composable
+private fun BlacklistConfirmationDialog(
+    matches: List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>>,
+    canViewSensitive: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Text(
+                "تحذير أمني — تطابق محتمل مع القائمة السوداء",
+                color = AppColors.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "التشابه ليس إثباتًا للهوية ولا يمنع الحجز. " +
+                        "راجع التطابقات التالية؛ متابعة الحجز تُوثَّق " +
+                        "إقرارًا باسمك ووقتها.",
+                    color = AppColors.TextPrimary,
+                    fontSize = 13.sp
+                )
+                matches.forEach { (entry, match) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${match.level.label} — في القائمة: ${entry.name}",
+                            color = AppColors.TextPrimary,
+                            fontWeight = FontWeight.W600,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            "في الحجز: ${match.bookingName}",
+                            color = AppColors.TextPrimary,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            match.summary(),
+                            color = AppColors.TextPrimary,
+                            fontSize = 13.sp
+                        )
+                        match.comparisons.forEach { c ->
+                            Text(
+                                "${c.part.label}: ${c.blacklistPart ?: "—"} / " +
+                                    "${c.bookingPart ?: "—"}" +
+                                    if (c.matched) {
+                                        " ✓ متطابق" +
+                                            (c.positionNote()?.let { " ($it)" } ?: "") +
+                                            if (c.fuzzy) " (تقريبي)" else ""
+                                    } else {
+                                        " ✗ مختلف"
+                                    },
+                                color = AppColors.TextPrimary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        BlacklistPrivacy.maskNationalId(
+                            entry.nationalId, canViewSensitive
+                        )?.let {
+                            Text(
+                                "الهوية: $it",
+                                color = AppColors.TextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                        BlacklistPrivacy.maskPhone(
+                            entry.phone, canViewSensitive
+                        )?.let {
+                            Text(
+                                "الهاتف: $it",
+                                color = AppColors.TextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                        BlacklistPrivacy.maskReason(
+                            entry.reason, canViewSensitive
+                        )?.let {
+                            Text(
+                                "السبب: $it",
+                                color = AppColors.TextPrimary,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("متابعة الحجز") }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("إلغاء") }
+        }
+    )
 }

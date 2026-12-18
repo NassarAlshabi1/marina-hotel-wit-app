@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.blacklist.BlacklistAlertService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +59,12 @@ data class BookingRowUi(
     val paymentStatusText: String,
     val paymentStatus: BookingPaymentStatus,
     val bookingStatusText: String,
-    val bookingStatusTone: BookingStatusTone
+    val bookingStatusTone: BookingStatusTone,
+    /**
+     * تنبيه Blacklist قائم لهذا النزيل الحالي (فحص #16): شارة فقط
+     * دون أي تفاصيل حساسة في القائمة.
+     */
+    val hasBlacklistAlert: Boolean = false
 )
 
 /** رسالة سناك-بار مع لون الخلفية (نظير رسائل SnackBar في Dart). */
@@ -77,7 +83,8 @@ class BookingsViewModel @Inject constructor(
     bookingsRepository: BookingsRepository,
     roomsRepository: RoomsRepository,
     paymentsRepository: PaymentsRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    blacklistAlertService: BlacklistAlertService
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BookingsUiState())
@@ -87,11 +94,15 @@ class BookingsViewModel @Inject constructor(
         combine(
             bookingsRepository.getAll(),
             roomsRepository.getAll(),
-            paymentsRepository.getAll()
-        ) { bookings, rooms, payments ->
-            Triple(bookings, rooms, payments)
+            paymentsRepository.getAll(),
+            blacklistAlertService.alertsFlow
+        ) { bookings, rooms, payments, alerts ->
+            // شارة تنبيه قائم بالUUID حصرًا (فحص #16).
+            val alertBookingUuids = alerts.map { it.bookingUuid }.toSet()
+            Triple(bookings, rooms, payments) to alertBookingUuids
         }
-            .map { (bookings, rooms, payments) ->
+            .map { (triple, alertBookingUuids) ->
+                val (bookings, rooms, payments) = triple
                 val prices = rooms.associate { it.roomNumber to it.price }
                 // المعلّقة/الملغاة ليست مدفوعاً (قرار المالك: المعلّقة
                 // الإرثية مستبعدة حتى تُحسم يدوياً) — كانت تُحتسب هنا.
@@ -99,7 +110,7 @@ class BookingsViewModel @Inject constructor(
                     .filter { !it.isVoided && !it.isPendingBalance }
                     .groupBy { it.bookingLocalId }
                     .mapValues { (_, list) -> list.sumOf { it.amount } }
-                buildRows(bookings, prices, paidByBooking)
+                buildRows(bookings, prices, paidByBooking, alertBookingUuids)
             }
             // Keep parsing, sorting, payment aggregation and row construction off
             // Main. State publication below remains on viewModelScope's Main.
@@ -129,7 +140,8 @@ class BookingsViewModel @Inject constructor(
     private fun buildRows(
         bookings: List<Booking>,
         prices: Map<String, Double>,
-        paidByBooking: Map<Long?, Double>
+        paidByBooking: Map<Long?, Double>,
+        alertBookingUuids: Set<String> = emptySet()
     ): List<BookingRowUi> {
         val filtered = bookings
             .filter { b ->
@@ -224,7 +236,9 @@ class BookingsViewModel @Inject constructor(
                 paymentStatusText = paymentStatusText,
                 paymentStatus = paymentStatus,
                 bookingStatusText = bookingStatusText,
-                bookingStatusTone = bookingStatusTone
+                bookingStatusTone = bookingStatusTone,
+                hasBlacklistAlert = booking.localUuid.isNotBlank() &&
+                    booking.localUuid in alertBookingUuids
             )
         }
     }

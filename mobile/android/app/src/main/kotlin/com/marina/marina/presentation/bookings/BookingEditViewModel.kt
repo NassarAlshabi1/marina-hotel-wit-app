@@ -3,6 +3,7 @@ package com.marina.marina.presentation.bookings
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.model.BlacklistAcknowledgement
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
@@ -11,7 +12,11 @@ import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.ArabicNameMatcher
+import com.marina.marina.domain.util.BlacklistAckPolicy
 import com.marina.marina.domain.util.BlacklistNameMatcher
+import com.marina.marina.presentation.blacklist.BlacklistAlertService
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -55,10 +60,7 @@ enum class BookingEditSnackKind { RED, RED_DARK, ORANGE }
 
 data class BookingEditSnackbar(
     val text: String,
-    val kind: BookingEditSnackKind = BookingEditSnackKind.RED,
-    /** تحذير القائمة السوداء — محتوى متعدد الأسطر مع زر «متابعة الحجز». */
-    val blacklistEntry: BlacklistEntry? = null,
-    val blacklistMatch: BlacklistNameMatcher.Result? = null
+    val kind: BookingEditSnackKind = BookingEditSnackKind.RED
 )
 
 data class BookingEditUiState(
@@ -73,6 +75,15 @@ data class BookingEditUiState(
     val defaultStatus: String = "محجوزة",
     val saved: Boolean = false,
     val isSaving: Boolean = false,
+    /**
+     * تطابقات Blacklist المنبِّهة غير المُقرّ بها بانتظار تأكيد
+     * المستخدم قبل الحفظ (فحصا #1 و#15): كلها مرتبة بالمستوى،
+     * والحفظ متوقف حتى «متابعة الحجز» (إقرار موثّق) أو الإلغاء.
+     */
+    val blacklistConfirmation: List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> =
+        emptyList(),
+    /** كشف هوية/هاتف/سبب السجل كاملًا للمدير/المشرف فقط (فحص #7). */
+    val canViewBlacklistSensitive: Boolean = false,
     /** مؤشر حالة المزامنة في AppBar — Dart _buildSyncIndicator (l.875-931). */
     val isSyncing: Boolean = false,
     val pendingSyncCount: Int = 0,
@@ -86,7 +97,9 @@ class BookingEditViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
     private val blacklistRepository: BlacklistRepository,
     private val syncRepository: SyncRepository,
-    private val financeOperations: BookingFinanceOperations
+    private val financeOperations: BookingFinanceOperations,
+    private val sessionManager: UserSessionManager,
+    private val blacklistAlertService: BlacklistAlertService
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -104,6 +117,11 @@ class BookingEditViewModel @Inject constructor(
 
     /** حارس حفظ مزدوج ذري — isSaving وحده يُضبط داخل coroutine فيمر سباق. */
     private val saveGuard = SingleFlightGuard()
+
+    /** النموذج المعلّق بانتظار تأكيد Blacklist، وتطابقاته المعروضة. */
+    private var pendingBlacklistForm: BookingEditForm? = null
+    private var confirmedBlacklistMatches:
+        List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> = emptyList()
 
     init {
         combine(bookingsRepository.getAll(), roomsRepository.getAll()) { bookings, rooms ->
@@ -144,11 +162,36 @@ class BookingEditViewModel @Inject constructor(
     }
 
     /**
-     * Dart `_saveBooking` (l.560-873) — نفس العقد بالكامل: تحقق، تطبيع هاتف،
-     * فحص تسلسل التواريخ، فحص القائمة السوداء (غير معطِّل — تحذير فقط)، حفظ،
-     * دفعة مقدمة كـ deposit، تحديث إشغال الغرف، رفع فوري ثم مزامنة وإغلاق.
+     * Dart `_saveBooking` (l.560-873) مع عقد Blacklist الجديد (فحص #1):
+     * تحقق، تطبيع هاتف، فحص تسلسل التواريخ، فحص القائمة السوداء بحوار
+     * تأكيد قبل الحفظ وإقرار موثّق (لا منع حجز أبدًا)، حفظ، دفعة مقدمة
+     * كـ deposit، تحديث إشغال الغرف، رفع فوري ثم مزامنة وإغلاق.
      */
-    fun save(form: BookingEditForm) {
+    fun save(form: BookingEditForm) = saveInternal(form, blacklistConfirmed = false)
+
+    /**
+     * «متابعة الحجز» في حوار Blacklist = إقرار موثّق: يُستأنف الحفظ
+     * ويُسجَّل الإقرار بعد نجاحه بمفتاح bookingUuid × blacklistUuid.
+     */
+    fun confirmBlacklistAndSave() {
+        val form = pendingBlacklistForm ?: return
+        confirmedBlacklistMatches = _state.value.blacklistConfirmation
+        pendingBlacklistForm = null
+        _state.value = _state.value.copy(blacklistConfirmation = emptyList())
+        saveInternal(form, blacklistConfirmed = true)
+    }
+
+    /** إلغاء حوار Blacklist يوقف الحفظ دون منع دائم ودون إقرار. */
+    fun cancelBlacklistConfirmation() {
+        pendingBlacklistForm = null
+        confirmedBlacklistMatches = emptyList()
+        _state.value = _state.value.copy(
+            blacklistConfirmation = emptyList(),
+            isSaving = false
+        )
+    }
+
+    private fun saveInternal(form: BookingEditForm, blacklistConfirmed: Boolean) {
         if (_state.value.isSaving) return // Dart _isSaving double-tap guard.
         if (!saveGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -205,21 +248,34 @@ class BookingEditViewModel @Inject constructor(
                 }
                 val notes = form.notes.trim().ifEmpty { null }
 
-                // فحص القائمة السوداء (Dart l.622-713) — مطابقة أول 3 أسماء.
-                // لا يوقف الحجز — يعرض التحذير فقط مع زر «متابعة الحجز» الشكلي.
-                // محرك الأجزاء الأربعة: تنبيه فقط، لا منع للحجز أبدًا.
-                val blacklisted = blacklistRepository.findBlacklistMatches(
-                    name, form.guestIdNumber.trim(), phone
-                ).firstOrNull { it.second.shouldAlert }
-                if (blacklisted != null) {
-                    _state.value = _state.value.copy(
-                        snackbar = BookingEditSnackbar(
-                            "تحذير أمني — ${blacklisted.second.level.label}",
-                            kind = BookingEditSnackKind.RED_DARK,
-                            blacklistEntry = blacklisted.first,
-                            blacklistMatch = blacklisted.second
-                        )
+                // فحص Blacklist قبل الحفظ (فحص #1): كل التطابقات
+                // المنبِّهة غير المُقرّ بها تُعرض في حوار تأكيد ويتوقف
+                // الحفظ؛ «متابعة» إقرار موثّق و«إلغاء» إيقاف بلا منع
+                // دائم. التشابه ليس إثبات هوية ولا يمنع الحجز أبدًا.
+                if (!blacklistConfirmed) {
+                    val matches = blacklistRepository.findBlacklistMatches(
+                        name, form.guestIdNumber.trim(), phone
                     )
+                    val acknowledgements = existing?.localUuid
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { blacklistRepository.findAcknowledgements(it) }
+                        ?: emptyList()
+                    val unacknowledged = BlacklistAckPolicy.unacknowledgedAlerts(
+                        matches,
+                        ArabicNameMatcher.normalize(name),
+                        acknowledgements
+                    )
+                    if (unacknowledged.isNotEmpty()) {
+                        pendingBlacklistForm = form
+                        _state.value = _state.value.copy(
+                            isSaving = false,
+                            blacklistConfirmation = unacknowledged,
+                            canViewBlacklistSensitive =
+                                sessionManager.currentUser.value
+                                    ?.canManageRecords == true
+                        )
+                        return@launch
+                    }
                 }
 
                 // الدفعة المقدمة تُبنى قبل الحفظ وتُكتب مع الحجز ذرياً:
@@ -336,6 +392,54 @@ class BookingEditViewModel @Inject constructor(
                 } catch (_: Exception) {
                     // Dart: dlog فقط — أخطاء الإشغال لا تُعطّل الحفظ.
                 }
+
+                // إقرار Blacklist الموثّق بعد نجاح الحفظ (فحص #1):
+                // بمفتاح bookingUuid × blacklistUuid والمستخدم والوقت
+                // والمستوى والملخص. فشل التسجيل لا يلغي الحجز لكنه
+                // يُعلَن، وسيعيد التنبيه عند التعديل التالي.
+                if (confirmedBlacklistMatches.isNotEmpty()) {
+                    val bookingUuid = existing?.localUuid?.takeIf { it.isNotBlank() }
+                        ?: bookingsRepository.getById(newBookingId)?.localUuid
+                            ?.takeIf { it.isNotBlank() }
+                    val performedBy = sessionManager.currentUser.value
+                        ?.let { it.name.ifBlank { it.username } } ?: "unknown"
+                    var ackFailed = bookingUuid == null
+                    if (bookingUuid != null) {
+                        for ((entry, result) in confirmedBlacklistMatches) {
+                            if (entry.localUuid.isBlank()) {
+                                ackFailed = true
+                                continue
+                            }
+                            val recorded = runCatching {
+                                blacklistRepository.recordAcknowledgement(
+                                    BlacklistAcknowledgement(
+                                        bookingUuid = bookingUuid,
+                                        blacklistUuid = entry.localUuid,
+                                        level = result.level,
+                                        summary = result.summary(),
+                                        guestNameNormalized =
+                                            ArabicNameMatcher.normalize(name),
+                                        identityMatch = result.identityMatch,
+                                        phoneMatch = result.phoneMatch,
+                                        performedBy = performedBy,
+                                        timestampMillis =
+                                            System.currentTimeMillis()
+                                    )
+                                )
+                            }.isSuccess
+                            if (!recorded) ackFailed = true
+                        }
+                    }
+                    confirmedBlacklistMatches = emptyList()
+                    if (ackFailed) {
+                        snack(
+                            "حُفظ الحجز لكن تعذّر توثيق إقرار مراجعة القائمة السوداء",
+                            BookingEditSnackKind.ORANGE
+                        )
+                    }
+                }
+                // تحديث تنبيهات النزلاء الحاليين القائمة (شارة القائمة).
+                blacklistAlertService.rescan()
 
                 // مزامنة ثم إغلاق — Dart l.862-866 (await syncNow ثم pop).
                 runCatching { syncRepository.syncNow() }

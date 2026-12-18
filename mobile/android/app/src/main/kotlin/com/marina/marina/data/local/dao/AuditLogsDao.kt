@@ -16,6 +16,17 @@ interface AuditLogsDao {
     @Query("SELECT * FROM audit_logs WHERE deleted_at IS NULL ORDER BY id DESC")
     suspend fun getAllOnce(): List<AuditLogEntity>
 
+    /** إقرارات/إغلاقات Blacklist لحجز بالUUID (فحصا #1 و#11). */
+    @Query(
+        "SELECT * FROM audit_logs WHERE deleted_at IS NULL " +
+            "AND operation_type = :operationType AND entity_uuid = :entityUuid " +
+            "ORDER BY id DESC"
+    )
+    suspend fun getByOperationAndEntityUuid(
+        operationType: String,
+        entityUuid: String
+    ): List<AuditLogEntity>
+
     @Query("SELECT * FROM audit_logs WHERE id = :id")
     suspend fun getById(id: Long): AuditLogEntity?
 

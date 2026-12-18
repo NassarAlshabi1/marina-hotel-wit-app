@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Hotel
@@ -360,14 +361,26 @@ private fun WideBookingRow(
                     state = rememberTooltipState()
                 ) {
                     Column {
-                        Text(
-                            booking.guestName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.W600,
-                            color = AppColors.TextPrimary
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                booking.guestName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.W600,
+                                color = AppColors.TextPrimary
+                            )
+                            if (row.hasBlacklistAlert) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    Icons.Filled.WarningAmber,
+                                    contentDescription =
+                                        "تنبيه قائمة سوداء قائم — للمراجعة",
+                                    tint = AppColors.DangerColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         if (booking.guestPhone.isNotEmpty()) {
                             Text(
                                 booking.guestPhone,
@@ -512,12 +525,24 @@ private fun CompactBookingCard(
                         color = AppColors.TextPrimary
                     )
                     Spacer(Modifier.height(3.dp))
-                    Text(
-                        booking.guestName,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.TextPrimary
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            booking.guestName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.TextPrimary
+                        )
+                        if (row.hasBlacklistAlert) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.Filled.WarningAmber,
+                                contentDescription =
+                                    "تنبيه قائمة سوداء قائم — للمراجعة",
+                                tint = AppColors.DangerColor,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
                     if (booking.guestPhone.isNotEmpty()) {
                         Text(
                             booking.guestPhone,

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.repository.BlacklistRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BlacklistNameMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -21,19 +22,43 @@ data class BlacklistUiState(
     val entries: List<BlacklistEntry> = emptyList(),
     val query: String = "",
     val error: String? = null,
-    val message: String? = null
+    val message: String? = null,
+    /** تنبيهات قائمة لنزلاء حاليين من خدمة التنبيهات (فحص #2). */
+    val activeAlerts: List<BlacklistAlertService.BlacklistAlert> = emptyList(),
+    /** نتائج الفحص اليدوي من الشاشة، مرتبة بالمستوى (فحص #2). */
+    val checkResults: List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> =
+        emptyList(),
+    val checkPerformed: Boolean = false,
+    /** كشف الحساس كاملًا للمدير/المشرف فقط (فحص #7). */
+    val canViewSensitive: Boolean = false
 )
 
 @HiltViewModel
 class BlacklistViewModel @Inject constructor(
-    private val repository: BlacklistRepository
+    private val repository: BlacklistRepository,
+    private val alertService: BlacklistAlertService,
+    private val sessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BlacklistUiState())
     val state: StateFlow<BlacklistUiState> = _state.asStateFlow()
     private var watchJob: Job? = null
 
-    init { observe("") }
+    init {
+        observe("")
+        alertService.alertsFlow
+            .onEach { alerts ->
+                _state.value = _state.value.copy(activeAlerts = alerts)
+            }
+            .launchIn(viewModelScope)
+        sessionManager.currentUser
+            .onEach { user ->
+                _state.value = _state.value.copy(
+                    canViewSensitive = user?.canManageRecords == true
+                )
+            }
+            .launchIn(viewModelScope)
+    }
 
     fun setQuery(query: String) {
         _state.value = _state.value.copy(query = query)
@@ -49,13 +74,39 @@ class BlacklistViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    /** فحص يدوي بمحرك الأجزاء الأربعة، مرتبًا بالأعلى مستوى. */
-    suspend fun checkGuest(
+    /**
+     * فحص يدوي من الشاشة بمحرك الأجزاء (فحص #2): النتائج في الحالة
+     * مرتبة بالمستوى، وتشمل تطابق الهوية/الهاتف وحده.
+     */
+    fun checkGuest(
         guestName: String,
         nationalId: String? = null,
         phone: String? = null
-    ): List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> =
-        repository.findBlacklistMatches(guestName, nationalId, phone)
+    ) {
+        viewModelScope.launch {
+            try {
+                val results = repository.findBlacklistMatches(
+                    guestName.trim(),
+                    nationalId?.trim()?.ifBlank { null },
+                    phone?.trim()?.ifBlank { null }
+                )
+                _state.value = _state.value.copy(
+                    checkResults = results,
+                    checkPerformed = true,
+                    error = null
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message)
+            }
+        }
+    }
+
+    /** إغلاق تنبيه قائم موثّق بالمستخدم الحالي والوقت (فحص #11). */
+    fun dismissAlert(alert: BlacklistAlertService.BlacklistAlert) {
+        val performedBy = sessionManager.currentUser.value
+            ?.let { it.name.ifBlank { it.username } } ?: "unknown"
+        alertService.dismissAlert(alert, performedBy)
+    }
 
     fun save(entry: BlacklistEntry) {
         viewModelScope.launch {

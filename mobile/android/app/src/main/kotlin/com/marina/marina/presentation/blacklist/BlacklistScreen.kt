@@ -3,6 +3,7 @@ package com.marina.marina.presentation.blacklist
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.BlacklistEntry
+import com.marina.marina.domain.util.BlacklistPrivacy
 
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaTopAppBar
@@ -51,6 +53,9 @@ fun BlacklistScreen(
     val snackbar = remember { SnackbarHostState() }
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BlacklistEntry?>(null) }
+    var checkName by remember { mutableStateOf("") }
+    var checkId by remember { mutableStateOf("") }
+    var checkPhone by remember { mutableStateOf("") }
 
     LaunchedEffect(state.message, state.error) {
         (state.message ?: state.error)?.let { snackbar.showSnackbar(it) }
@@ -76,6 +81,102 @@ fun BlacklistScreen(
         }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            // تنبيهات قائمة لنزلاء حاليين (فحص #2): إغلاق موثّق،
+            // وحساس مخفي عن غير المدير/المشرف (فحص #7).
+            if (state.activeAlerts.isNotEmpty()) {
+                Text(
+                    "تنبيهات قائمة (${state.activeAlerts.size})",
+                    color = AppColors.TextPrimary
+                )
+                state.activeAlerts.forEach { alert ->
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        containerColor = AppColors.DangerContainerColor,
+                        borderColor = AppColors.DangerColor
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${alert.level.label} — ${alert.guestName} " +
+                                        "(غرفة ${alert.roomNumber})",
+                                    color = AppColors.TextPrimary
+                                )
+                                Text(
+                                    "في القائمة: ${alert.blacklistEntry.name}",
+                                    color = AppColors.TextPrimary
+                                )
+                                if (alert.matchSummary.isNotEmpty()) {
+                                    Text(
+                                        alert.matchSummary,
+                                        color = AppColors.TextPrimary
+                                    )
+                                }
+                                BlacklistPrivacy.maskReason(
+                                    alert.blacklistEntry.reason,
+                                    state.canViewSensitive
+                                )?.let {
+                                    Text(it, color = AppColors.DangerColor)
+                                }
+                            }
+                            TextButton(onClick = { viewModel.dismissAlert(alert) }) {
+                                Text("إغلاق")
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.padding(top = 12.dp))
+            }
+            // فحص يدوي لنزيل بالاسم/الهوية/الهاتف (فحص #2).
+            OutlinedTextField(
+                value = checkName,
+                onValueChange = { checkName = it },
+                label = { Text("فحص يدوي: اسم النزيل") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = checkId,
+                    onValueChange = { checkId = it },
+                    label = { Text("الهوية (اختياري)") },
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = checkPhone,
+                    onValueChange = { checkPhone = it },
+                    label = { Text("الهاتف (اختياري)") },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = {
+                        viewModel.checkGuest(checkName, checkId, checkPhone)
+                    }
+                ) { Text("فحص") }
+            }
+            if (state.checkPerformed) {
+                if (state.checkResults.isEmpty()) {
+                    Text(
+                        "لا تطابق ذا دلالة",
+                        color = AppColors.TextPrimary,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                } else {
+                    state.checkResults.forEach { (entry, result) ->
+                        Text(
+                            "${result.level.label} — ${entry.name}: " +
+                                result.summary(),
+                            color = AppColors.TextPrimary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.padding(top = 12.dp))
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
@@ -96,12 +197,23 @@ fun BlacklistScreen(
                         ) {
                             Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(entry.name)
+                                    Text(entry.name, color = AppColors.TextPrimary)
                                     Text(
-                                        listOfNotNull(entry.nationalId, entry.phone).joinToString(" • "),
+                                        listOfNotNull(
+                                            BlacklistPrivacy.maskNationalId(
+                                                entry.nationalId,
+                                                state.canViewSensitive
+                                            ),
+                                            BlacklistPrivacy.maskPhone(
+                                                entry.phone,
+                                                state.canViewSensitive
+                                            )
+                                        ).joinToString(" • "),
                                         color = AppColors.TextSecondary
                                     )
-                                    entry.reason?.let { Text(it, color = AppColors.DangerColor) }
+                                    BlacklistPrivacy.maskReason(
+                                        entry.reason, state.canViewSensitive
+                                    )?.let { Text(it, color = AppColors.DangerColor) }
                                 }
                                 Row {
                                     IconButton(onClick = { viewModel.toggleActive(entry) }) {

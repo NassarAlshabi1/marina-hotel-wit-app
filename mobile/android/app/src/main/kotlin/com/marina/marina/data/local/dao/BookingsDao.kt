@@ -224,23 +224,30 @@ interface BookingsDao {
     suspend fun getByServerBookingIdCandidates(serverBookingId: Long): List<BookingEntity>
 
     /**
-     * All currently checked-in guests for blacklist scanning.
-     * Returns only id, guest_name, room_number for efficiency.
-     * Matches Dart: status = 'checked_in' AND deleted_at IS NULL AND actual_checkout IS NULL
+     * النزلاء الحاليون لمسح Blacklist (فحصا #11 و#16): كل الحالات
+     * الحية باتحاد قائمتي الإشغال والإقامة (لا 'checked_in' وحدها —
+     * حالات التطبيق عربية أصلًا فكان المسح أعمى)، مع UUID الحجز
+     * وهويته وهاتفه للفحص الكامل، وبلا مغادرة فعلية.
      */
     @Query(
         """
-        SELECT id, guest_name, room_number FROM bookings
+        SELECT local_uuid, guest_name, room_number, guest_id_number,
+               guest_phone, status FROM bookings
         WHERE deleted_at IS NULL
-          AND actual_checkout IS NULL
-          AND status = 'checked_in'
+          AND (actual_checkout IS NULL OR actual_checkout = '')
+          AND status IN ('محجوزة', 'محجوز', 'نشط', 'active', 'confirmed',
+                         'قيد الحجز', 'in_progress', 'مؤقت', 'provisional',
+                         'مؤكد', 'مسجل دخول', 'checked_in', 'checked-in')
         """
     )
     suspend fun getCheckedInGuests(): List<CheckedInGuest>
 
     data class CheckedInGuest(
-        val id: Long,
+        val local_uuid: String,
         val guest_name: String,
-        val room_number: String
+        val room_number: String,
+        val guest_id_number: String,
+        val guest_phone: String,
+        val status: String
     )
 }
