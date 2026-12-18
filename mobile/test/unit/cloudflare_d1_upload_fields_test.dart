@@ -998,14 +998,30 @@ void main() {
         return "'${v.toString().replaceAll("'", "''")}'";
       }
 
-      expect(
-        expSql,
-        'INSERT INTO "expenses" '
-        '(${cols.map((c) => '"$c"').join(',')}) '
-        'VALUES (${cols.map((c) => lit(row[c])).join(',')}) '
-        'ON CONFLICT DO NOTHING',
-        reason: 'عبارة expenses المرسلة لا تطابق القيم الحرفية للصف',
-      );
+      // القيم حرفية عدا طابعي المزامنة: updated_at طابع فريد محجوز
+      // من sync_clock وlast_modified مقصوص بوقت الخادم (ثوانٍ لا ms).
+      final expValues = expSql
+          .substring(
+            expSql.indexOf('VALUES (') + 'VALUES ('.length,
+            expSql.indexOf(') ON CONFLICT'),
+          )
+          .split(',')
+          .map((v) => v.trim())
+          .toList();
+      expect(expValues, hasLength(cols.length));
+      for (var i = 0; i < cols.length; i++) {
+        if (cols[i] == 'updated_at' || cols[i] == 'last_modified') {
+          final stamp = int.parse(expValues[i]);
+          expect(stamp, greaterThanOrEqualTo(1735689600));
+          expect(stamp, lessThan(2000000000));
+          continue;
+        }
+        expect(
+          expValues[i],
+          lit(row[cols[i]]),
+          reason: 'قيمة ${cols[i]} لم تُحفظ حرفياً في expenses',
+        );
+      }
     },
   );
 
@@ -1119,12 +1135,12 @@ void main() {
     // الفلتر يسمح بـ NULL ويستبعد 'blacklist' حرفياً.
     expect(kShiftNotesD1ExclusionWhere, contains('created_by IS NULL'));
     expect(kShiftNotesD1ExclusionWhere, contains("created_by <> 'blacklist'"));
-    // app_users ليس جدول Drift متزامناً؛ تعرضه شاشة D1 كمصدر تركيبي مبني من
-    // الحسابات والصلاحيات، بينما blacklist جدول Drift حقيقي منذ migration 72.
+    // app_users مستبعد من رفع D1 (لا مصدر تركيبي بعد الآن)، بينما
+    // blacklist جدول Drift حقيقي منذ migration 72.
     expect(
       kD1SyntheticTables,
-      {'app_users'},
-      reason: 'app_users مصدر تركيبي مُصدّر عبر مسار D1',
+      isEmpty,
+      reason: 'app_users مستبعد من مسار D1 فلا جداول تركيبية',
     );
     expect(kAppwriteSyncedTables, isNot(contains('app_users')));
     expect(
