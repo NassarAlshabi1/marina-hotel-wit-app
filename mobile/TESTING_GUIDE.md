@@ -692,3 +692,5 @@ lcov --list coverage/combined.lcov
 ---
 
 **F44B Happy Testing! F389**
+
+<!-- CI retrigger 2026-12-18: Maven Central 429 transient failure in Build Flutter Release APK #3193. -->
