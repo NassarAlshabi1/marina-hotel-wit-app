@@ -141,7 +141,7 @@ object BlacklistNameMatcher {
             return "مستوى التنبيه: ${level.label} — أجزاء متطابقة: " +
                 (matched.ifEmpty { "لا شيء" }) +
                 " — أجزاء مختلفة: " + (differing.ifEmpty { "لا شيء" }) +
-                if (reasons.isEmpty()) "" else " — السبب: " + reasons.joinToString("، ") +
+                (if (reasons.isEmpty()) "" else " — السبب: " + reasons.joinToString("، ")) +
                 ". التشابه ليس إثباتًا للهوية."
         }
     }
