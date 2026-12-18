@@ -125,7 +125,7 @@ class FinanceHighItemsRepositoryTest {
 
     private suspend fun seedRoom(number: String = "101", price: Double = 10_000.0) {
         db.roomsDao().insert(
-            RoomEntity(roomNumber = number, type = "مزدوجة", price = price, status = "شاغرة")
+            RoomEntity(roomNumber = number, type = "مزدوجة", price = price, status = "شاغرة", localUuid = "room-$number")
         )
     }
 
@@ -377,9 +377,8 @@ class FinanceHighItemsRepositoryTest {
             BookingEntity(
                 roomNumber = "101", guestName = "ضيف", guestPhone = "700",
                 guestNationality = "يمني", checkinDate = "2026-09-01 15:00",
-                // مغادرة بعد حدّ 14:01 كي تُحتسب ليلة واحدة كاملة.
-                checkoutDate = "2026-09-02 15:00",
-                actualCheckout = "2026-09-02 15:00",
+                checkoutDate = "2026-09-02 12:00",
+                actualCheckout = "2026-09-02 12:00",
                 status = "مكتمل", localUuid = "b-transfer"
             )
         )
