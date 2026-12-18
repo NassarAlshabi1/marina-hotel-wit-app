@@ -55,11 +55,14 @@ class BlacklistNameMatcherTest {
         assertEquals(1, weak.matchedCount)
         assertEquals(Level.WEAK, weak.level)
         assertFalse(weak.shouldAlert)
+        // جزء واحد + هاتف مطابق = مرتفع مفسَّر لا «ضعيف» غامض (فحص #3).
         val boosted = BlacklistNameMatcher.match(
             "محمد أحمد صالح القحطاني", "محمد خالد علي العريقي",
             additionalInfoMatch = true
         )
+        assertEquals(Level.HIGH, boosted.level)
         assertTrue(boosted.shouldAlert)
+        assertTrue(boosted.summary().contains("جزء اسم واحد + هاتف مطابق"))
     }
 
     @Test fun arabicVariants_hamzaTaaMaqsuraTashkeel() {
@@ -85,10 +88,15 @@ class BlacklistNameMatcherTest {
         assertEquals(3, r.matchedCount)
     }
 
-    @Test fun differentOrderStillPartialMatch() {
+    @Test fun differentOrderCrossPositionDowngraded() {
+        // فحص #6: جزآن عبر المواضع وحدهما ينزلان درجة إلى مؤشر ضعيف،
+        // مع عرض موضع كل جزء صراحة.
         val r = BlacklistNameMatcher.match("محمد أحمد صالح القحطاني", "أحمد محمد علي العريقي")
         assertEquals(2, r.matchedCount)
-        assertTrue(r.shouldAlert)
+        assertEquals(2, r.crossPositionCount)
+        assertEquals(Level.WEAK, r.level)
+        assertFalse(r.shouldAlert)
+        assertTrue(r.summary().contains("الاسم الأول في القائمة = الاسم الثاني في الحجز"))
     }
 
     @Test fun repeatedTokenNotCountedTwice() {
@@ -119,3 +127,5 @@ class BlacklistNameMatcherTest {
         )
     }
 }
+
+// CI rerun trigger: unrelated time-sensitive test flake.
