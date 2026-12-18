@@ -322,7 +322,7 @@ object PdfExporter {
      */
     internal fun intrinsicColumnWidths(measured: List<Float>, totalWidth: Float): List<Float> {
         require(measured.isNotEmpty() && measured.all { it > 0f && it.isFinite() })
-        val cap = totalWidth / 2f
+        val cap = if (measured.size >= 3) totalWidth / 2f else totalWidth
         var widths = measured.map { it / measured.sum() * totalWidth }
         // سقف تكراري: عمود يتجاوز النصف يُثبّت ويوزع الباقي على غيره.
         repeat(measured.size) {

@@ -5,6 +5,7 @@ import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.model.SalaryWithdrawal
 import java.util.Calendar
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,7 +23,7 @@ import org.robolectric.annotation.Config
 class FinanceHighItemsUnitTest {
 
     private fun millis(year: Int, month: Int, day: Int): Long =
-        Calendar.getInstance().apply {
+        Calendar.getInstance(TimeZone.getTimeZone("Asia/Aden")).apply {
             clear()
             set(year, month - 1, day, 12, 0, 0)
         }.timeInMillis
