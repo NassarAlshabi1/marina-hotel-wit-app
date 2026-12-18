@@ -870,6 +870,26 @@ void main() {
       final captured = <String>[];
       final client = MockClient((request) async {
         captured.add(request.body);
+        final sql =
+            (jsonDecode(request.body) as Map<String, dynamic>)['sql']
+                as String;
+        // حلّ FK من D1 بالـUUID: الموظف موجود في D1 بمعرّفه المحلي نفسه.
+        if (sql.contains('FROM "employees"') &&
+            sql.contains('"local_uuid" IN')) {
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'result': [
+                {
+                  'results': [
+                    {'local_uuid': 'emp-uuid-9', 'id': empId},
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        }
         return http.Response('{"success": true, "result": []}', 200);
       });
       final service = CloudflareD1Service(
