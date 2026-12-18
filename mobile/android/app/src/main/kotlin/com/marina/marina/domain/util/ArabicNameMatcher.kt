@@ -13,7 +13,7 @@ object ArabicNameMatcher {
     private val HAMZA_FORMS = Regex("[إأٱآ]")
     private val NON_NAME_CHARS = Regex("[^\u0621-\u064Aa-zA-Z0-9 ]+")
     private val MULTI_SPACE = Regex(" +")
-    private val WHITESPACE = Regex("\s+")
+    private val WHITESPACE = Regex("\\s+")
 
     fun normalize(input: String): String {
         var s = input.trim()
