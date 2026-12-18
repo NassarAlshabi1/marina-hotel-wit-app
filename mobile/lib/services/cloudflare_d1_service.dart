@@ -442,9 +442,16 @@ class CloudflareD1Service {
   /// - [overwrite] == false (الافتراضي): ON CONFLICT DO NOTHING — التعارضات
   ///   مع المفاتيح الفريدة تتخطى السجل الموجود ولا تستبدله.
   /// - [overwrite] == true: ON CONFLICT DO UPDATE محروس — لا يكتب فوق
-  ///   السجل المتطابق إلا إذا لم يكن الوارد أقدم منه، ولا يستبدل
-  ///   id/local_uuid، ولا يُرجع version/vector_clock/الطوابع، ويختم
-  ///   updated_at/last_modified بوقت الرفع (انظر _guardedOverwriteClause).
+  ///   السجل المتطابق إلا إذا كان الوارد أحدث فعلاً (هيمنة ساعة متجهة، أو
+  ///   حداثة أعلى، أو تعادل حداثة مع version أعلى؛ التعادل وحده لا يطمس
+  ///   نسخة الخادم)، ولا يستبدل id/local_uuid، ويرفع version، ويدمج
+  ///   vector_clock ويقدّمه (انظر _guardedOverwriteClause).
+  /// - updated_at لكل صف يُختم بطابع فريد محجوز ذرياً من sync_clock في D1
+  ///   (نظير مخصّص Worker) لا بوقت جهاز واحد لكل الصفوف: مجموعات الثانية
+  ///   الواحدة قد تقع خلف مؤشر دلتا ساحب متزامن، وساعة جهاز متقدمة كانت
+  ///   تختم مستقبلاً فيتقدم مؤشر الجميع فوق كتابات Worker اللاحقة.
+  ///   last_modified يبقى طابع التعديل المحلي مقصوصاً بوقت الخادم حتى لا
+  ///   يهيمن طابع مستقبلي على حارس الحداثة.
   ///   الحقول المشتقة والوصفية (_neverUploadColumns) لا تُرفع أصلاً.
   ///   id المحلي autoincrement يُسكَت من الأعمدة عندما يكون local_uuid
   ///   فريداً (D1 يملك تسلسله الخاص).
@@ -508,6 +515,20 @@ class CloudflareD1Service {
         break; // DDL محجوب — لا داعي لمحاولة الدفعات الباقية
       }
       di = end;
+    }
+
+    // موزّع طوابع updated_at الفريدة من sync_clock (انظر
+    // _ensureStampPool). الأرضية = أحدث updated_at سليم موجود أصلاً في
+    // الجداول المحددة: طابع مستقبلي قديم من ختم جهاز متقدم قد يكون فوق
+    // sync_clock وقد تقدّم مؤشر الساحبين فوقه، فحجز فوقه وحده يعيد تقديم
+    // المعدَّل إليهم؛ والقصّ بأسبوع فوق وقت الخادم داخل عبارة الحجز يمنع
+    // طابعاً مسموماً بعيداً من تسميم الساعة نفسها.
+    final stampPool = _SyncStampPool();
+    if (!_cancelled) {
+      stampPool.floor = await _existingStampFloor(
+        tables,
+        onCall: () => callCount++,
+      );
     }
 
     // 2) بيانات الجداول — بترتيب «الأب قبل الابن» وفق المفاتيح الأجنبية
@@ -611,17 +632,58 @@ class CloudflareD1Service {
           // وأحيا محذوفاً، واستبدل local_uuid عند التعارض على id،
           // وتراجع بـ version/vector_clock والطوابع فصار التغيير غير
           // مرئي لدلتا الأجهزة الأخرى وولّد تعارضات. الآن الكتابة فوق
-          // محروسة (انظر _guardedOverwriteClause): لا تحديث إلا إذا لم
-          // يكن الوارد أقدم من الموجود، والهوية لا تُستبدل، والطوابع
-          // والإصدار لا يتراجعان ويُختم updated_at/last_modified بوقت
-          // الرفع حتى تراه الدلتا (مفتاحها updated_at وحده).
+          // محروسة (انظر _guardedOverwriteClause): لا تحديث إلا بوارد
+          // أحدث فعلاً، والهوية لا تُستبدل، وversion يُرفع وvector_clock
+          // يُدمج ويُقدَّم.
           final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
-          final conflictClause = overwrite && setColumns.isNotEmpty
-              ? _guardedOverwriteClause(t.name, columns, setColumns)
-              : 'ON CONFLICT DO NOTHING';
+          final lowerColumns = columns.map((c) => c.toLowerCase()).toSet();
+          final hasUpdatedAt = lowerColumns.contains('updated_at');
+          final hasLastModified = lowerColumns.contains('last_modified');
+          // حجز طوابع فريدة لهذه الدفعة (ونطاق بقية الجدول دفعة واحدة
+          // حتى لا يتكاثر النداء) + وقت الخادم سقفاً لقصّ طوابع الجهاز.
+          // الجداول بلا طوابع مزامنة لا تلمس sync_clock إطلاقاً.
+          if (hasUpdatedAt || hasLastModified) {
+            await _ensureStampPool(
+              stampPool,
+              needed: hasUpdatedAt ? chunk.length : 0,
+              refillHint: t.rowCount - offset,
+              warnings: warnings,
+              onCall: () => callCount++,
+            );
+          }
+          final serverNow = stampPool.serverNow;
           final statements = <String>[];
           final fkColumns = _foreignKeyIdColumns(t);
           for (final row in chunk) {
+            // طابع فريد لهذا الصف وحده من النطاق المحجوز ذرياً — لا
+            // وقت جهاز مشترك لمجموعة ثانية واحدة قد تقع خلف مؤشر دلتا
+            // ساحب متزامن أو تتقدم مستقبلاً بساعة جهاز متقدمة.
+            final allocatedStamp = hasUpdatedAt ? stampPool.next() : null;
+            // حداثة الوارد الأصلية (تعديل محلي) مقصوصة بوقت الخادم:
+            // هي مدخل حارس الكتابة فوق، لا الطابع المحجوز (المخصص
+            // للدلتا) ولا طابع جهاز مستقبلي يهيمن على المقارنة.
+            final freshRaw = hasLastModified
+                ? row[columns.firstWhere(
+                    (c) => c.toLowerCase() == 'last_modified',
+                  )]
+                : (hasUpdatedAt
+                      ? row[columns.firstWhere(
+                          (c) => c.toLowerCase() == 'updated_at',
+                        )]
+                      : null);
+            final incomingFreshSec = _clippedFreshSeconds(
+              freshRaw,
+              serverNow,
+            );
+            final conflictClause = overwrite && setColumns.isNotEmpty
+                ? _guardedOverwriteClause(
+                    t.name,
+                    columns,
+                    setColumns,
+                    serverNow: serverNow,
+                    incomingFreshSec: incomingFreshSec,
+                  )
+                : 'ON CONFLICT DO NOTHING';
             final values = columns
                 .map((c) {
                   final relation = fkColumns[c.toLowerCase()];
@@ -642,27 +704,32 @@ class CloudflareD1Service {
                     }
                     return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
                   }
-                  // دلتا سحب Worker مفتاحها updated_at > cursor وحده
-                  // (لا last_modified ولا sync_log): صف جديد يُدرج
-                  // بطابع محلي قديم يقع خلف مؤشر الأجهزة الأخرى فلا
-                  // يُسحب أبداً رغم وصوله D1. يُختم updated_at بوقت
-                  // الرفع على الأقل (تطبيع ms إلى ثوانٍ أولاً)، نظير
-                  // ختم Worker عند الدفع عبر API. أما last_modified
-                  // فيبقى طابع التعديل المحلي كما هو: حارس الحداثة في
-                  // عبارة الكتابة فوق يقارنه بالموجود، ورفعه إلى «الآن»
-                  // هنا كان سيجعل أي وارد قديم يطمس الأحدث. يُختم فقط
-                  // إن كان فارغاً/صفراً، ويُطبَّع من ms إلى ثوانٍ.
                   final lc = c.toLowerCase();
-                  if (lc == 'updated_at' || lc == 'last_modified') {
-                    final nowSec =
-                        DateTime.now().millisecondsSinceEpoch ~/ 1000;
-                    var v = raw is num
+                  if (lc == 'updated_at') {
+                    // دلتا سحب Worker مفتاحها updated_at > cursor وحده:
+                    // الطابع المحجوز فريد وفوق sync_clock والأرضية
+                    // الموجودة، فيصل الصف كل جهاز مرة واحدة بالضبط.
+                    return allocatedStamp.toString();
+                  }
+                  if (lc == 'last_modified') {
+                    // طابع التعديل المحلي كما هو بعد تطبيع ms وقصّ ما
+                    // يتجاوز وقت الخادم — رفعه إلى «الآن» كان سيجعل أي
+                    // وارد قديم يطمس الأحدث في حارس الحداثة.
+                    return incomingFreshSec.toString();
+                  }
+                  if (lc == 'last_modified_epoch') {
+                    // مرآة last_modified (ثوانٍ أو ms): تُقصّ بنفس سقف
+                    // الخادم حتى لا يبقى طابع مستقبلي في أي مرآة.
+                    final v = raw is num
                         ? raw.toInt()
-                        : int.tryParse(raw?.toString() ?? '') ?? 0;
-                    if (v > 2000000000) v ~/= 1000;
-                    if (lc == 'updated_at' && v < nowSec) v = nowSec;
-                    if (lc == 'last_modified' && v <= 0) v = nowSec;
-                    return v.toString();
+                        : int.tryParse(raw?.toString() ?? '');
+                    if (v == null || v <= 0 || serverNow <= 0) {
+                      return _sqlLiteral(raw);
+                    }
+                    final ceiling = v > 2000000000
+                        ? serverNow * 1000
+                        : serverNow;
+                    return (v > ceiling ? ceiling : v).toString();
                   }
                   return _sqlLiteral(raw);
                 })
@@ -1153,28 +1220,249 @@ class CloudflareD1Service {
   static String _epochSecondsSql(String expr) =>
       '(CASE WHEN $expr > 2000000000 THEN $expr / 1000 ELSE $expr END)';
 
+  /// تطبيع طابع حداثة وارد إلى الثواني وقصّه بوقت الخادم: ساعة جهاز
+  /// متقدمة لا تختم مستقبلاً فتهيمن على حارس الحداثة وتتقدم بمؤشر
+  /// الدلتا فوق كتابات لاحقة. الفارغ/الصفر يختم بوقت الخادم (صف بلا
+  /// طابع تعديل معروف يُعامل كمعدَّل الآن، ويحسم التعادلَ version).
+  static int _clippedFreshSeconds(Object? raw, int serverNow) {
+    var v = raw is num
+        ? raw.toInt()
+        : int.tryParse(raw?.toString() ?? '') ?? 0;
+    if (v > 2000000000) v ~/= 1000;
+    if (v <= 0) return serverNow;
+    return v > serverNow ? serverNow : v;
+  }
+
+  /// أحدث updated_at سليم موجود في الجداول المحددة (أرضية الحجز):
+  /// طابع مستقبلي قديم من ختم جهاز متقدم قد يكون فوق sync_clock وقد
+  /// تقدّم مؤشر الساحبين فوقه، فلا يعيد تقديم المعدَّل إليهم إلا حجز
+  /// فوقه. الطوابع المسمومة (>2e9) تُستبعد من المسح — شفاء Worker
+  /// يعيد ختمها — وقصّ الأرضية بأسبوع فوق وقت الخادم داخل عبارة
+  /// الحجز يمنع طابعاً بعيداً من تسميم الساعة. نداء واحد متعدد
+  /// العبارات؛ فشله (جدول غائب في D1 بعد) يترك الأرضية صفراً ويستمر
+  /// الرفع بحجز فوق sync_clock ووقت الخادم فقط.
+  Future<int> _existingStampFloor(
+    List<CloudflareD1SourceTable> tables, {
+    void Function()? onCall,
+  }) async {
+    final statements = <String>[];
+    for (final t in tables) {
+      var hasUpdatedAt = false;
+      for (final ddlSql in t.createSqlList) {
+        // DDL المحلي قد يقتبس أسماء الأعمدة أو لا يقتبسها؛ ذكر
+        // updated_at في تعريف الجدول يكفي لغرض المسح (جدول بلا العمود
+        // فعلاً يفشل المسح كله فيُترك الأرضية صفراً بأمان).
+        if (ddlSql.trimLeft().toUpperCase().startsWith('CREATE TABLE') &&
+            RegExp(
+              r'\bupdated_at\b',
+              caseSensitive: false,
+            ).hasMatch(ddlSql)) {
+          hasUpdatedAt = true;
+          break;
+        }
+      }
+      if (!hasUpdatedAt) continue;
+      statements.add(
+        'SELECT COALESCE(MAX(CAST("updated_at" AS INTEGER)), 0) AS m '
+        'FROM ${_quotedIdent(t.name)} '
+        'WHERE CAST("updated_at" AS INTEGER) <= 2000000000',
+      );
+    }
+    if (statements.isEmpty) return 0;
+    try {
+      final sets = await _query(statements.join(';\n'));
+      onCall?.call();
+      var floor = 0;
+      for (final set in sets) {
+        final rows = set['results'];
+        if (rows is! List || rows.isEmpty) continue;
+        final first = rows.first;
+        if (first is! Map) continue;
+        final m = first['m'];
+        final v = m is num ? m.toInt() : int.tryParse(m?.toString() ?? '');
+        if (v != null && v > floor && v <= 2000000000) floor = v;
+      }
+      return floor;
+    } on CloudflareD1Exception {
+      return 0;
+    }
+  }
+
+  /// ضمان توفر [needed] طابعاً فريداً في [pool] ووقت خادم معروف للقصّ.
+  ///
+  /// الحجز عبارة واحدة ذرية على sync_clock نظير مخصّص Worker
+  /// (allocateUpdatedAt/reStampPoisoned): الأساس الأعلى من الساعة
+  /// الحالية ووقت الخادم والأرضية الموجودة مقصوصة بأسبوع فوق وقت
+  /// الخادم، ثم +N فيرجع النطاق (last_ts-N, last_ts] — لا يمكن لرفعين
+  /// أو دفع Worker متزامنين تقاسم طابع، وكل صف يأخذ طابعه وحده فلا
+  /// مجموعة ثانية واحدة تقع خلف مؤشر ساحب متزامن. الفجوات (صفوف
+  /// رفضها الحارس/DO NOTHING أو إلغاء) غير ضارة: المؤشر يقفز فوقها.
+  /// [refillHint] بقية صفوف الجدول حتى يكون الحجز نداءً واحداً للجدول
+  /// لا لكل دفعة.
+  ///
+  /// غياب صف/جدول sync_clock يُزرع كسولاً نظير Worker. تعذّر الحجز
+  /// كلياً (توكن بلا صلاحية كافية لقاعدة قديمة بلا sync_clock) لا
+  /// يُفشل نسخة احتياطية طلبها المستخدم: يُستخدم احتياطي طوابع جهاز
+  /// متزايدة فريدة داخل الرفع مع تحذير صريح — يبقى خطر ساعة الجهاز
+  /// المتقدمة قائماً في هذا المسار وحده ومعلناً.
+  Future<void> _ensureStampPool(
+    _SyncStampPool pool, {
+    required int needed,
+    required int refillHint,
+    required List<String> warnings,
+    void Function()? onCall,
+  }) async {
+    if (pool.serverNow > 0 && pool.available >= needed) return;
+    // needed == 0: جدول بلا updated_at يحتاج وقت الخادم للقصّ فقط،
+    // فيُحجز طابع واحد لا نطاق بحجم الجدول.
+    final reserve = needed == 0
+        ? 1
+        : (needed > refillHint ? needed : refillHint);
+    final count = reserve < 1 ? 1 : reserve;
+    if (!pool.fallback) {
+      final reserved = await _reserveStampRange(pool.floor, count, onCall);
+      if (reserved != null) {
+        pool.nextStamp = reserved.$1;
+        pool.endStamp = reserved.$2;
+        pool.serverNow = reserved.$3;
+        return;
+      }
+      pool.fallback = true;
+      warnings.add(
+        'تعذر حجز طوابع فريدة من sync_clock في D1؛ ستُستخدم طوابع '
+        'جهاز متزايدة لهذا الرفع — تحقق من ساعة الجهاز قبل الاعتماد '
+        'على ترتيب المزامنة.',
+      );
+    }
+    // احتياطي: أساس وقت الجهاز الآن وطوابع متزايدة فريدة داخل الرفع.
+    final deviceNow = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    if (pool.serverNow <= 0) pool.serverNow = deviceNow;
+    final base = pool.endStamp >= deviceNow ? pool.endStamp : deviceNow;
+    pool.nextStamp = base + 1;
+    pool.endStamp = base + count;
+  }
+
+  /// محاولة حجز نطاق [count] طابعاً من sync_clock؛ ترجع
+  /// (أول طابع، آخر طابع، وقت الخادم) أو null عند التعذر.
+  Future<(int, int, int)?> _reserveStampRange(
+    int floor,
+    int count,
+    void Function()? onCall,
+  ) async {
+    // أسبوع فوق وقت الخادم سقفاً للأرضية: طابع موجود أبعد من ذلك
+    // مسموم عملياً فلا تُرفع الساعة إليه.
+    const floorCapSeconds = 7 * 24 * 60 * 60;
+    final update =
+        'UPDATE sync_clock SET last_ts = MAX(last_ts, '
+        "CAST(strftime('%s', 'now') AS INTEGER), "
+        "MIN($floor, CAST(strftime('%s', 'now') AS INTEGER) "
+        '+ $floorCapSeconds)) + $count '
+        'WHERE id = 1 RETURNING last_ts, '
+        "CAST(strftime('%s', 'now') AS INTEGER) AS server_now";
+    Future<(int, int, int)?> attempt() async {
+      final sets = await _query(update);
+      onCall?.call();
+      if (sets.isEmpty) return null;
+      final rows = sets.first['results'];
+      if (rows is! List || rows.isEmpty) return null;
+      final first = rows.first;
+      if (first is! Map) return null;
+      final lastTs = first['last_ts'];
+      final serverNow = first['server_now'];
+      if (lastTs is! num || serverNow is! num) return null;
+      final end = lastTs.toInt();
+      return (end - count + 1, end, serverNow.toInt());
+    }
+
+    try {
+      final first = await attempt();
+      if (first != null) return first;
+      // صف المفرد غائب (قاعدة قبل الزرع) — ازرع وأعد، نظير Worker.
+      await _query(
+        'INSERT OR IGNORE INTO sync_clock (id, last_ts) VALUES '
+        "(1, CAST(strftime('%s', 'now') AS INTEGER))",
+      );
+      onCall?.call();
+      final second = await attempt();
+      if (second != null) return second;
+      // الجدول نفسه غائب — أنشئه وازرعه ثم أعد (قد يُرفض DDL بتوكن
+      // محدود، عندها يسقط للاحتياطي المعلن).
+      await executeStatements(const [
+        'CREATE TABLE IF NOT EXISTS sync_clock ('
+            'id INTEGER PRIMARY KEY CHECK (id = 1), '
+            'last_ts INTEGER NOT NULL)',
+        'INSERT OR IGNORE INTO sync_clock (id, last_ts) VALUES '
+            "(1, CAST(strftime('%s', 'now') AS INTEGER))",
+      ]);
+      onCall?.call();
+      return await attempt();
+    } on CloudflareD1Exception {
+      return null;
+    }
+  }
+
+  /// مسار JSON لمكوّن الساعة المتجهة الذي يقدّمه الرفع المباشر عند
+  /// تطبيق تحديث: الدمج وحده قد يساوي ساعة الوارد فلا تتقدم النسخة
+  /// سببياً، وتقديم مكوّن خاص بالرفع المباشر يجعل الناتج مهيمناً على
+  /// الموجود والوارد معاً دون انتحال هوية جهاز آخر.
+  static const String _directUploadVcPath = '\$."d1_direct_upload"';
+
+  /// سقف version السليم — نظير MAX_SANE_VERSION في Worker: قيمة فوقه
+  /// ملوثة (حقن ترحيل خام) فلا يُبنى عليها عند الرفع.
+  static const int _maxSaneVersion = 1000000;
+
+  /// تعبير كائن ساعة متجهة صالح من قيمة خام: فارغ/غير JSON صالح يعامل
+  /// كساعة فارغة بدل إفشال دفعة كاملة بصف ملوث واحد.
+  static String _vectorClockObjectSql(String expr) =>
+      "CASE WHEN json_valid(COALESCE($expr, '{}')) "
+      "THEN COALESCE($expr, '{}') ELSE '{}' END";
+
+  /// هل توجد مفاتيح في [greater] تتجاوز نظيرتها في [other]؟ منه تُشتق
+  /// الهيمنة الصارمة: وارد مهيمن = (وارد أكبر في مفتاح) ولا (موجود أكبر
+  /// في أي مفتاح)، والعكس للموجود؛ وجودهما معاً = تزامن سببي.
+  static String _vcHasGreaterKeySql(String greater, String other) =>
+      'EXISTS (SELECT 1 FROM json_each($greater) g '
+      'WHERE CAST(g.value AS INTEGER) > COALESCE('
+      '(SELECT CAST(o.value AS INTEGER) FROM json_each($other) o '
+      'WHERE o.key = g.key), 0))';
+
   /// عبارة ON CONFLICT DO UPDATE محروسة بعقد المزامنة:
-  /// - حارس حداثة: لا تحديث إذا كان الوارد أقدم من الموجود
-  ///   (last_modified وإلا updated_at، مطبّعاً للثواني) — فلا طمس
-  ///   للأحدث ولا إحياء لمحذوف أحدث من الوارد؛ الإحياء لا يحدث إلا
-  ///   بوارد أحدث من قبره (LWW مشروع).
-  /// - version/last_modified_epoch لا يتراجعان (MAX).
-  /// - updated_at وlast_modified يُختمان بـ MAX(الموجود، الوارد، الآن):
-  ///   دلتا سحب Worker مفتاحها updated_at > cursor وحده، فختم
-  ///   last_modified وحده كان يترك التعديل خلف مؤشر الأجهزة الأخرى
-  ///   غير مرئي رغم وصوله D1.
-  /// - vector_clock لا يتراجع: يُبقى الموجود (قد يكون مدمجاً من أجهزة
-  ///   أخرى) ولا يُستبدل بساعة وارد أضيق.
+  /// - حارس حداثة لا يطمس الأحدث خادمياً: يُطبَّق التحديث فقط إذا هيمنت
+  ///   ساعة الوارد المتجهة سببياً على الموجودة، أو كانت حداثته
+  ///   (last_modified وإلا updated_at الأصلي، مطبّعة للثواني ومقصوصة
+  ///   بوقت الخادم) أعلى من حداثة الموجود مقصوصة بوقت الخادم أيضاً —
+  ///   فطابع موجود مستقبلي (حجز جماعي/ساعة جهاز متقدمة) لا يرفض تعديلاً
+  ///   أحدث فعلاً — أو داخل نافذة انحراف 90 ثانية (ومنها التعادل)
+  ///   وتفوق version الوارد (كاسر تعادل Worker نفسه). التعادل وحده لا
+  ///   يطمس، وهيمنة الموجود سببياً ترفض
+  ///   وارداً قديماً ولو حمل طابع ساعة متقدمة. الإحياء من قبر لا يحدث
+  ///   إلا بوارد أحدث من قبره (LWW مشروع).
+  /// - updated_at = الطابع الفريد المحجوز من sync_clock (في VALUES) لا
+  ///   MAX مع الموجود: إبقاء طابع مستقبلي كان يمنع إعادة تقديم المعدَّل
+  ///   لمن تقدّم مؤشرهم فوقه، والمحجوز فوق الساعة والأرضية الموجودة.
+  /// - last_modified = الأعلى من حداثة الموجود المقصوصة بوقت الخادم
+  ///   وحداثة الوارد المقصوصة: لا تراجع ولا إبقاء مستقبلي يصدّ التعديل
+  ///   التالي في الحارس.
+  /// - version يُرفع فعلاً: MAX(موجود مطهَّر، وارد مطهَّر) + 1 نظير
+  ///   Worker، لا MAX وحده الذي كان يبقي النسخة كما هي.
+  /// - vector_clock يُدمج بمفتاح-مفتاح (الأعلى لكل مكوّن) ثم يُقدَّم
+  ///   مكوّن الرفع المباشر، لا يُبقى الموجود وحده فيضيع تقدم الوارد.
+  /// - last_modified_epoch مرآة مقصوصة في VALUES وتُكتب كما هي، فلا
+  ///   يبقى طابع مستقبلي في المرآة بعد إزالته من الأصل.
   /// الجداول بلا أي عمود حداثة (محلية/مساعدة) تبقى كتابتها فوق بلا
   /// حارس كما كانت، فلا عقد مزامنة لها.
   static String _guardedOverwriteClause(
     String table,
     List<String> columns,
-    List<String> setColumns,
-  ) {
+    List<String> setColumns, {
+    required int serverNow,
+    required int incomingFreshSec,
+  }) {
     final lower = columns.map((c) => c.toLowerCase()).toSet();
     String existing(String c) => '${_quotedIdent(table)}.${_quotedIdent(c)}';
     String incoming(String c) => 'excluded.${_quotedIdent(c)}';
+    String columnNamed(String lowerName) =>
+        columns.firstWhere((c) => c.toLowerCase() == lowerName);
 
     final assignments = <String>[];
     for (final c in setColumns) {
@@ -1182,17 +1470,34 @@ class CloudflareD1Service {
       final String value;
       switch (lc) {
         case 'version':
-        case 'last_modified_epoch':
+          String sanitized(String expr) =>
+              'CASE WHEN COALESCE($expr, 0) > $_maxSaneVersion '
+              'THEN 1 ELSE COALESCE($expr, 0) END';
           value =
-              'MAX(COALESCE(${existing(c)}, 0), COALESCE(${incoming(c)}, 0))';
+              'MAX(${sanitized(existing(c))}, '
+              '${sanitized(incoming(c))}) + 1';
         case 'updated_at':
+          value = incoming(c);
         case 'last_modified':
           value =
-              'MAX(COALESCE(${_epochSecondsSql(existing(c))}, 0), '
-              'COALESCE(${_epochSecondsSql(incoming(c))}, 0), '
-              "CAST(strftime('%s', 'now') AS INTEGER))";
+              'MAX(MIN(COALESCE(${_epochSecondsSql(existing(c))}, 0), '
+              '$serverNow), '
+              'COALESCE(${_epochSecondsSql(incoming(c))}, 0))';
         case 'vector_clock':
-          value = 'COALESCE(${existing(c)}, ${incoming(c)})';
+          final existingVc = _vectorClockObjectSql(existing(c));
+          final incomingVc = _vectorClockObjectSql(incoming(c));
+          final merged =
+              "COALESCE((SELECT json_group_object(k, v) FROM "
+              '(SELECT key AS k, MAX(CAST(value AS INTEGER)) AS v FROM '
+              '(SELECT key, value FROM json_each($existingVc) '
+              'UNION ALL SELECT key, value FROM json_each($incomingVc)) '
+              "GROUP BY key)), '{}')";
+          value =
+              "json_set($merged, '$_directUploadVcPath', "
+              'MAX(COALESCE(CAST(json_extract($existingVc, '
+              "'$_directUploadVcPath') AS INTEGER), 0), "
+              'COALESCE(CAST(json_extract($incomingVc, '
+              "'$_directUploadVcPath') AS INTEGER), 0)) + 1)";
         default:
           value = incoming(c);
       }
@@ -1204,10 +1509,33 @@ class CloudflareD1Service {
         : (lower.contains('updated_at') ? 'updated_at' : null);
     var guard = '';
     if (freshness != null) {
-      final col = columns.firstWhere((c) => c.toLowerCase() == freshness);
-      guard =
-          ' WHERE COALESCE(${_epochSecondsSql(incoming(col))}, 0) >= '
-          'COALESCE(${_epochSecondsSql(existing(col))}, 0)';
+      final col = columnNamed(freshness);
+      // حداثة الموجود مقصوصة بوقت الخادم: طابع مستقبلي موجود لا يجعل
+      // كل تعديل لاحق «أقدم» منه فيُرفض حتى يلحقه الزمن الحقيقي.
+      final existingFresh =
+          'MIN(COALESCE(${_epochSecondsSql(existing(col))}, 0), $serverNow)';
+      // داخل نافذة انحراف الساعة (90 ثانية نظير CLOCK_SKEW_ALLOWANCE_S
+      // في Worker) يحسم version الأعلى بدل الطابع — ومنها التعادل:
+      // التعادل وحده بلا version أعلى لا يطمس نسخة الخادم.
+      final versionWin = lower.contains('version')
+          ? ' OR ($incomingFreshSec >= $existingFresh - 90 AND '
+                'COALESCE(${incoming(columnNamed('version'))}, 0) > '
+                'COALESCE(${existing(columnNamed('version'))}, 0))'
+          : '';
+      final timestampWin = '($incomingFreshSec > $existingFresh$versionWin)';
+      if (lower.contains('vector_clock')) {
+        final vcCol = columnNamed('vector_clock');
+        final existingVc = _vectorClockObjectSql(existing(vcCol));
+        final incomingVc = _vectorClockObjectSql(incoming(vcCol));
+        final incomingGreater = _vcHasGreaterKeySql(incomingVc, existingVc);
+        final existingGreater = _vcHasGreaterKeySql(existingVc, incomingVc);
+        guard =
+            ' WHERE (($incomingGreater) AND NOT ($existingGreater)) '
+            'OR ((NOT ($existingGreater) OR ($incomingGreater)) '
+            'AND $timestampWin)';
+      } else {
+        guard = ' WHERE $timestampWin';
+      }
     }
     return 'ON CONFLICT DO UPDATE SET ${assignments.join(', ')}$guard';
   }
@@ -1246,6 +1574,21 @@ class CloudflareD1Service {
 // ══════════════════════════════════════════════════════════════════
 //  النماذج
 // ══════════════════════════════════════════════════════════════════
+
+/// نطاق طوابع updated_at محجوز من sync_clock لهذا الرفع: كل صف يستهلك
+/// طابعاً واحداً متزايداً، و[serverNow] وقت الخادم لحظة الحجز سقفاً
+/// لقصّ طوابع الجهاز. [floor] أحدث طابع موجود سليم في الجداول المحددة.
+class _SyncStampPool {
+  int floor = 0;
+  int serverNow = 0;
+  int nextStamp = 0;
+  int endStamp = -1;
+  bool fallback = false;
+
+  int get available => endStamp >= nextStamp ? endStamp - nextStamp + 1 : 0;
+
+  int next() => nextStamp++;
+}
 
 class _D1ForeignKey {
   const _D1ForeignKey({required this.parentTable, required this.parentColumn});

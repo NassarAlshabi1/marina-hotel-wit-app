@@ -575,9 +575,10 @@ void main() {
             RoomsCompanion.insert(
               localUuid: 'room-102-uuid',
               createdAt: 1735603200000,
-              // طابعا حداثة فوق «الآن» عمداً: ختم الرفع يرفع القديم إلى
-              // وقت الرفع (مغطى في اختبار bookings المحروس) ويُبقي ما
-              // فوقه كما هو، فتبقى القيم الحرفية هنا قابلة للتتبع.
+              // طابعا حداثة فوق «الآن» عمداً (ساعة جهاز متقدمة):
+              // updated_at يُستبدل بطابع فريد محجوز من sync_clock
+              // وlast_modified يُقصّ بوقت الخادم، فلا يصل أي مستقبلي
+              // إلى D1؛ بقية القيم تبقى حرفية قابلة للتتبع.
               updatedAt: 1999999900,
               lastModified: 1999999999,
               roomNumber: '102',
@@ -696,7 +697,9 @@ void main() {
       expect(colList, isNot(contains('syncTimestamp')));
       expect(sql, isNot(contains('localUuid')));
 
-      // 2) القيم محفوظة حرفياً — timestamps/version/idempotency_key لم تُعد إنشاؤها.
+      // 2) القيم محفوظة حرفياً عدا طابعي المزامنة: updated_at طابع
+      // محجوز فريد وlast_modified مقصوص بوقت الخادم (الاحتياطي هنا
+      // لأن المرآة لا تحاكي sync_clock، فالسقف وقت الجهاز).
       final row =
           (await db.customSelect('SELECT * FROM "rooms"').get()).first.data;
       // id هو مفتاح Drift محلي autoincrement؛ لا يجوز إرساله إلى D1 لأن
@@ -716,28 +719,76 @@ void main() {
         isNot(contains('"id"')),
         reason: 'يجب ألا يصل id المحلي إلى INSERT الخاص بـ D1',
       );
-      final expectedSql =
-          'INSERT INTO "rooms" '
-          '(${cols.map((c) => '"$c"').join(',')}) '
-          'VALUES (${cols.map((c) => lit(row[c])).join(',')}) '
-          'ON CONFLICT DO NOTHING';
-      expect(
-        sql,
-        expectedSql,
-        reason: 'العبارة المرسلة لا تطابق القيم الحرفية للصف',
-      );
+      // استخراج قيم VALUES بترتيب الأعمدة (تقسيم يحترم الاقتباس).
+      List<String> valuesOf(String insert) {
+        final valuesSql = insert.substring(
+          insert.indexOf('VALUES (') + 'VALUES ('.length,
+          insert.indexOf(') ON CONFLICT'),
+        );
+        final values = <String>[];
+        final buffer = StringBuffer();
+        var inQuote = false;
+        for (var i = 0; i < valuesSql.length; i++) {
+          final ch = valuesSql[i];
+          if (ch == "'") {
+            if (inQuote &&
+                i + 1 < valuesSql.length &&
+                valuesSql[i + 1] == "'") {
+              buffer.write("''");
+              i++;
+              continue;
+            }
+            inQuote = !inQuote;
+            buffer.write(ch);
+          } else if (ch == ',' && !inQuote) {
+            values.add(buffer.toString().trim());
+            buffer.clear();
+          } else {
+            buffer.write(ch);
+          }
+        }
+        values.add(buffer.toString().trim());
+        return values;
+      }
+
+      final values = valuesOf(sql);
+      expect(values, hasLength(cols.length));
+      for (var i = 0; i < cols.length; i++) {
+        if (cols[i] == 'updated_at' || cols[i] == 'last_modified') continue;
+        expect(
+          values[i],
+          lit(row[cols[i]]),
+          reason: 'قيمة ${cols[i]} لم تُحفظ حرفياً',
+        );
+      }
       // تحقق صريح بأثر واضح:
-      expect(sql, contains('1999999999')); // last_modified
+      expect(sql, isNot(contains('1999999999'))); // last_modified مقصوص
+      expect(sql, isNot(contains('1999999900'))); // updated_at محجوز
+      final clippedLastModified = int.parse(
+        values[cols.indexOf('last_modified')],
+      );
+      final allocatedStamp = int.parse(values[cols.indexOf('updated_at')]);
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      expect(clippedLastModified, lessThanOrEqualTo(nowSec));
+      expect(allocatedStamp, greaterThan(1735689600));
       expect(sql, isNot(contains('1735776999'))); // sync_timestamp لا يُرفع
       expect(sql, contains('42')); // version — ليس 1
       expect(sql, contains("'idem-rooms-102'"));
 
-      // 3) إعادة الرفع: نفس العبارة حرفياً — لا تُولَّد قيم جديدة.
+      // 3) إعادة الرفع: نفس العبارة عدا الطابع المحجوز الجديد لكل
+      // رفع (ON CONFLICT DO NOTHING يجعل إعادة الإدراج بلا أثر).
       final secondRun = await runUpload();
+      String normalizeStamps(String insert) {
+        final vals = valuesOf(insert);
+        vals[cols.indexOf('updated_at')] = '<stamp>';
+        vals[cols.indexOf('last_modified')] = '<fresh>';
+        return vals.join(',');
+      }
+
       expect(
-        secondRun.single,
-        sql,
-        reason: 'إعادة الرفع غيّرت العبارة — يتم إعادة إنشاء قيم بشكل خاطئ',
+        normalizeStamps(secondRun.single),
+        normalizeStamps(sql),
+        reason: 'إعادة الرفع غيّرت قيماً غير طوابع المزامنة',
       );
     },
   );
@@ -1267,43 +1318,48 @@ void main() {
       // الهوية لا تُستبدل في SET.
       expect(insert, isNot(contains('"local_uuid"=excluded')));
       expect(insert, isNot(contains('"id"=excluded')));
-      // حارس حداثة مطبّع للثواني + ختم updated_at/last_modified بوقت
-      // الرفع + عدم تراجع. دلتا سحب Worker مفتاحها updated_at وحده،
-      // فختم last_modified وحده يترك التعديل غير مرئي.
+      // حارس حداثة: هيمنة ساعة متجهة أو حداثة وارد أعلى من حداثة
+      // الموجود مقصوصة بوقت الخادم أو version أعلى داخل نافذة
+      // الانحراف — التعادل وحده لا يطمس. دلتا سحب Worker مفتاحها
+      // updated_at وحده، فيُختم بطابع فريد محجوز من sync_clock
+      // (الاحتياطي هنا لأن المرآة لا تحاكي الحجز) لا بوقت جهاز مشترك
+      // ولا MAX مع طابع مستقبلي موجود يمنع إعادة التقديم.
       expect(insert, contains('ON CONFLICT DO UPDATE SET'));
+      expect(insert, contains('WHERE ((EXISTS (SELECT 1 FROM json_each'));
       expect(
         insert,
         contains(
-          'WHERE COALESCE((CASE WHEN excluded."last_modified" > 2000000000',
+          '(1796929081 > MIN(COALESCE((CASE WHEN '
+          '"bookings"."last_modified" > 2000000000',
         ),
       );
-      expect(insert, contains("strftime('%s', 'now')"));
+      expect(insert, contains('"updated_at"=excluded."updated_at"'));
       expect(
         insert,
         contains(
-          '"updated_at"=MAX(COALESCE((CASE WHEN "bookings"."updated_at" '
-          '> 2000000000',
+          '"last_modified"=MAX(MIN(COALESCE((CASE WHEN '
+          '"bookings"."last_modified" > 2000000000',
         ),
       );
-      // قيمة updated_at في VALUES مختومة بوقت الرفع فلا يصل الطابع
+      // قيمة updated_at في VALUES هي الطابع المحجوز فلا يصل الطابع
       // المحلي القديم كما هو حتى في مسار الإدراج الجديد، بينما يبقى
       // last_modified طابع التعديل المحلي ليقارنه حارس الحداثة.
       expect(insert, isNot(contains('1797382008')));
       expect(insert, contains('1796929081'));
+      // version يُرفع فعلاً (+1 فوق الأعلى المطهَّر) وvector_clock
+      // يُدمج ويُقدَّم مكوّن الرفع المباشر، لا يبقيان كما هما.
       expect(
         insert,
         contains(
-          '"version"=MAX(COALESCE("bookings"."version", 0), '
-          'COALESCE(excluded."version", 0))',
+          '"version"=MAX(CASE WHEN COALESCE("bookings"."version", 0) '
+          '> 1000000 THEN 1 ELSE COALESCE("bookings"."version", 0) END, '
+          'CASE WHEN COALESCE(excluded."version", 0) > 1000000 THEN 1 '
+          'ELSE COALESCE(excluded."version", 0) END) + 1',
         ),
       );
-      expect(
-        insert,
-        contains(
-          '"vector_clock"=COALESCE("bookings"."vector_clock", '
-          'excluded."vector_clock")',
-        ),
-      );
+      expect(insert, contains('"vector_clock"=json_set(COALESCE(('));
+      expect(insert, contains('json_group_object(k, v)'));
+      expect(insert, contains(r'$."d1_direct_upload"'));
     },
   );
 
