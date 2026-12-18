@@ -1,5 +1,4 @@
 import '../utils/time.dart';
-import 'package:drift/drift.dart' as d;
 
 import 'local_db.dart';
 import '../repositories/expenses_repository.dart';
