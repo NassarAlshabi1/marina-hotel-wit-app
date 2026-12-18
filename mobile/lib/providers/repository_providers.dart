@@ -179,8 +179,8 @@ final blacklistRepoProvider = Provider<BlacklistRepository>(
 
 final blacklistEntriesProvider =
     StreamProvider.autoDispose<List<BlacklistEntry>>(
-  (ref) => ref.watch(blacklistRepoProvider).watchAll(),
-);
+      (ref) => ref.watch(blacklistRepoProvider).watchAll(),
+    );
 
 /// مؤشر تنبيه Blacklist القائم: UUIDs الحجوزات النشطة ذات تطابق
 /// قابل للتنبيه (بلا أي بيانات حساسة — أيقونة فقط في القائمة).
@@ -188,24 +188,25 @@ final blacklistEntriesProvider =
 /// بفهرس الحرف الأول داخل المستودع.
 final blacklistFlaggedBookingUuidsProvider =
     Provider.autoDispose<Set<String>>((ref) {
-  final bookings = ref.watch(bookingsListProvider).valueOrNull ?? const [];
-  final entries = ref.watch(blacklistEntriesProvider).valueOrNull ?? const [];
-  if (bookings.isEmpty || entries.isEmpty) return const {};
-  final guests =
-      <({String uuid, String name, String? nationalId, String? phone})>[
-        for (final b in bookings)
-          if (!_isClosedBookingStatus(b.status))
-            (
-              uuid: b.localUuid,
-              name: b.guestName,
-              nationalId: b.guestIdNumber,
-              phone: b.guestPhone,
-            ),
-      ];
-  return ref
-      .watch(blacklistRepoProvider)
-      .flaggedBookingUuids(entries, guests);
-});
+      final bookings = ref.watch(bookingsListProvider).valueOrNull ?? const [];
+      final entries =
+          ref.watch(blacklistEntriesProvider).valueOrNull ?? const [];
+      if (bookings.isEmpty || entries.isEmpty) return const {};
+      final guests =
+          <({String uuid, String name, String? nationalId, String? phone})>[
+            for (final b in bookings)
+              if (!_isClosedBookingStatus(b.status))
+                (
+                  uuid: b.localUuid,
+                  name: b.guestName,
+                  nationalId: b.guestIdNumber,
+                  phone: b.guestPhone,
+                ),
+          ];
+      return ref
+          .watch(blacklistRepoProvider)
+          .flaggedBookingUuids(entries, guests);
+    });
 
 bool _isClosedBookingStatus(String status) {
   final s = status.toLowerCase();
@@ -217,6 +218,7 @@ bool _isClosedBookingStatus(String status) {
       s == 'cancelled' ||
       s == 'canceled';
 }
+
 final whatsappSettingsProvider = FutureProvider<Map<String, String>>((
   ref,
 ) async {

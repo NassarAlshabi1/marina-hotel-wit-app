@@ -143,6 +143,20 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                       itemCount: entries.length,
                       itemBuilder: (context, index) {
                         final e = entries[index];
+                        final maskedNationalId =
+                            BlacklistNameMatcher.maskSensitive(
+                              e.nationalId,
+                              canViewFull: canViewSensitive,
+                            );
+                        final maskedPhone =
+                            BlacklistNameMatcher.maskSensitive(
+                              e.phone,
+                              canViewFull: canViewSensitive,
+                            );
+                        final maskedReason = BlacklistNameMatcher.maskReason(
+                          e.reason,
+                          canViewFull: canViewSensitive,
+                        );
                         return Card(
                           elevation: 2,
                           shape: RoundedRectangleBorder(
@@ -241,18 +255,18 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                                     if (e.nationalId != null &&
                                         e.nationalId!.isNotEmpty)
                                       Text(
-                                        'الهوية: ${BlacklistNameMatcher.maskSensitive(e.nationalId, canViewFull: canViewSensitive)}',
+                                        'الهوية: $maskedNationalId',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.phone != null && e.phone!.isNotEmpty)
                                       Text(
-                                        'الهاتف: ${BlacklistNameMatcher.maskSensitive(e.phone, canViewFull: canViewSensitive)}',
+                                        'الهاتف: $maskedPhone',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.reason != null &&
                                         e.reason!.isNotEmpty)
                                       Text(
-                                        'السبب: ${BlacklistNameMatcher.maskReason(e.reason, canViewFull: canViewSensitive)}',
+                                        'السبب: $maskedReason',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                   ],

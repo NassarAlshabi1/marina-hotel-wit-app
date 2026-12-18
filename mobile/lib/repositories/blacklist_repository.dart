@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart' as d;
 
-import '../utils/id.dart';
-import '../utils/time.dart';
 import '../services/blacklist_name_matcher.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/local_db.dart';
+import '../utils/id.dart';
+import '../utils/time.dart';
 
 /// تطابق Blacklist واحد: السجل + نتيجة المحرك (مستوى، أجزاء
 /// متطابقة/مختلفة بمواضعها، أسباب صريحة).
@@ -47,8 +47,7 @@ class BlacklistEntry {
 
   /// هوية السجل للإقرارات ومنع التكرار: UUID حصرًا، لا `id` الرقمي.
   /// سجل قديم بلا UUID (قبل المزامنة) يُعرَّف ببصمة اسمه المطبّع.
-  String get uuidKey =>
-      (localUuid != null && localUuid!.isNotEmpty)
+  String get uuidKey => localUuid != null && localUuid!.isNotEmpty
       ? localUuid!
       : 'blacklist-no-uuid:${BlacklistNameMatcher.nameFingerprint(name)}';
 }

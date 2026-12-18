@@ -42,7 +42,10 @@ void main() {
     });
 
     test('ثانٍ+لقب = تنبيه مراجعة (لا يرتفع رغم وزن اللقب)', () {
-      final r = match('علي عبدالله محمد القحطاني', 'خالد عبدالله صالح القحطاني');
+      final r = match(
+        'علي عبدالله محمد القحطاني',
+        'خالد عبدالله صالح القحطاني',
+      );
       expect(r.matchedCount, 2);
       expect(r.level, BlacklistMatchLevel.review);
       expect(
@@ -193,7 +196,7 @@ void main() {
 
   group('مسافة تحرير مقيدة — أزواج سلبية', () {
     // الاسم الأول مختلف في كل زوج وبقية الأجزاء متطابقة: العدد 3 لا 4.
-    final negatives = <(String, String)>[
+    const negatives = <(String, String)>[
       ('محمد أحمد صالح القحطاني', 'محمود أحمد صالح القحطاني'),
       ('أحمد سالم محمد العريقي', 'محمد سالم محمد العريقي'),
       ('حسن علي محمد القحطاني', 'حسين علي محمد القحطاني'),
@@ -458,7 +461,6 @@ void main() {
       expect(r.level, BlacklistMatchLevel.weak);
       expect(r.shouldAlert, isFalse);
     });
-  });
 
     test('هاتف قصير لا يطابق أبدًا (العتبة ≥9 بعد التطبيع)', () {
       expect(BlacklistNameMatcher.normalizePhone('12345'), isNull);

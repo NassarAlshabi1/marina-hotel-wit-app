@@ -1225,6 +1225,18 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
   }) {
     final entry = match.entry;
     final result = match.result;
+    final maskedNationalId = BlacklistNameMatcher.maskSensitive(
+      entry.nationalId,
+      canViewFull: canViewSensitive,
+    );
+    final maskedPhone = BlacklistNameMatcher.maskSensitive(
+      entry.phone,
+      canViewFull: canViewSensitive,
+    );
+    final maskedReason = BlacklistNameMatcher.maskReason(
+      entry.reason,
+      canViewFull: canViewSensitive,
+    );
     final levelColor = switch (result.level) {
       BlacklistMatchLevel.veryHigh => Colors.red.shade900,
       BlacklistMatchLevel.high => Colors.red,
@@ -1299,17 +1311,11 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
             if (entry.nationality != null && entry.nationality!.isNotEmpty)
               Text('الجنسية: ${entry.nationality}'),
             if (entry.nationalId != null && entry.nationalId!.isNotEmpty)
-              Text(
-                'الهوية: ${BlacklistNameMatcher.maskSensitive(entry.nationalId, canViewFull: canViewSensitive)}',
-              ),
+              Text('الهوية: $maskedNationalId'),
             if (entry.phone != null && entry.phone!.isNotEmpty)
-              Text(
-                'الهاتف: ${BlacklistNameMatcher.maskSensitive(entry.phone, canViewFull: canViewSensitive)}',
-              ),
+              Text('الهاتف: $maskedPhone'),
             if (entry.reason != null && entry.reason!.isNotEmpty)
-              Text(
-                'سبب الإدراج: ${BlacklistNameMatcher.maskReason(entry.reason, canViewFull: canViewSensitive)}',
-              ),
+              Text('سبب الإدراج: $maskedReason'),
           ],
         ),
       ),
@@ -1323,12 +1329,13 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     required List<BlacklistMatch> matches,
     required List<BlacklistMatch> pendingMatches,
     required String? existingBookingUuid,
-    required int bookingLocalId,
+    required int? bookingLocalId,
     required String bookingName,
     required String roomNumber,
   }) async {
     try {
       var bookingUuid = existingBookingUuid;
+      if (bookingUuid == null && bookingLocalId == null) return;
       if (bookingUuid == null) {
         final database = ref.read(databaseProvider);
         final row =

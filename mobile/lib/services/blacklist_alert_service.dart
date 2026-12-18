@@ -1,5 +1,6 @@
 import '../repositories/blacklist_repository.dart';
 import 'blacklist_ack_store.dart';
+import 'blacklist_name_matcher.dart';
 import 'sync_notification_manager.dart';
 
 /// تنبيه أمني عند تسجيل اسم يشبه سجل Blacklist في الحجوزات.
@@ -49,17 +50,18 @@ class BlacklistAlertService {
       if (fresh.isEmpty) return const [];
 
       final top = fresh.first.result;
+      final roomSuffix = roomNumber != null && roomNumber.isNotEmpty
+          ? ' لغرفة $roomNumber'
+          : '';
+      final bookingSuffix = bookingUuid != null ? ':$bookingUuid' : '';
       try {
         await SyncNotificationManager.instance.showSystemNotification(
           title: 'تحذير أمني — تنبيه Blacklist (${top.level.label})',
           body:
-              '${fresh.length} تطابق محتمل'
-              '${roomNumber != null && roomNumber.isNotEmpty ? ' لغرفة $roomNumber' : ''}'
+              '${fresh.length} تطابق محتمل$roomSuffix'
               ' يحتاج مراجعة. التشابه ليس إثباتًا للهوية — '
               'راجع تفاصيل الحجز قبل أي إجراء.',
-          payload:
-              'blacklist:${fresh.first.entry.uuidKey}'
-              '${bookingUuid != null ? ':$bookingUuid' : ''}',
+          payload: 'blacklist:${fresh.first.entry.uuidKey}$bookingSuffix',
         );
       } catch (_) {
         // فشل الإشعار لا يلغي التنبيه: الحوار والمؤشر القائم باقيان،
