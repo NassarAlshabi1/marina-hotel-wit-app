@@ -10,6 +10,8 @@ import com.marina.marina.data.sync.evaluateStoredCursor
 import com.marina.marina.data.sync.isPendingCursorSafeToInstall
 import com.marina.marina.data.sync.isServerCursorRejected
 import com.marina.marina.data.sync.tombstoneSweepDue
+import com.marina.marina.domain.model.PullOutcome
+import com.marina.marina.domain.model.PushOutcome
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.SyncRepository
 import kotlinx.coroutines.CancellationException
@@ -73,15 +75,28 @@ class SyncManager @Inject constructor(
         onFailure = { _syncState.value }
     ) { performSyncNow() }
 
-    override suspend fun pullOnly(): Int = runOwned(onBusy = { -1 }) {
-        // ✅ P0-17: Outbox pull gate for manual pull too
-        val unacknowledged = pullGateBlockCount()
-        if (unacknowledged > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً") }
-            return@runOwned -1
+    override suspend fun pullOnly(): Int =
+        pullOnlyOutcome().let { if (it.isFailure) -1 else it.pulledCount }
+
+    override suspend fun pullOnlyOutcome(onAccepted: () -> Unit): PullOutcome =
+        runOwned(onBusy = { PullOutcome(busy = true) }, onAccepted = onAccepted) {
+            // ✅ P0-17: Outbox pull gate for manual pull too
+            val unacknowledged = pullGateBlockCount()
+            if (unacknowledged > 0) {
+                val message = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً"
+                _syncState.update { it.copy(lastMessage = message) }
+                return@runOwned PullOutcome(failureMessage = message)
+            }
+            val pulled = performPullOnly()
+            if (pulled < 0) {
+                PullOutcome(
+                    failureMessage = _syncState.value.lastMessage
+                        .ifBlank { "تعذر السحب؛ أعد المحاولة" }
+                )
+            } else {
+                PullOutcome(pulledCount = pulled)
+            }
         }
-        performPullOnly()
-    }
 
     /** Recheck under the shared operation lock, including after a concurrent manual pull. */
     suspend fun pullAutomaticallyIfDue(): Int = runOwned(onBusy = { -1 }) {
@@ -104,7 +119,16 @@ class SyncManager @Inject constructor(
         }
     }
 
-    override suspend fun pushOnly(): Int = runOwned(onBusy = { -1 }) { performPushOnly() }
+    override suspend fun pushOnly(): Int =
+        pushOnlyOutcome().let { if (it.isFailure) -1 else it.deliveredCount }
+
+    override suspend fun pushOnlyOutcome(onAccepted: () -> Unit): PushOutcome =
+        runOwned(onBusy = { PushOutcome(busy = true) }, onAccepted = onAccepted) {
+            performPushOnly()
+        }
+
+    override fun isCloudflareSyncEnabled(): Boolean =
+        preferences.getCloudflareSyncEnabled()
 
     /**
      * تصريف outbox + إعادة اشتقاق متأثري اعتماد الفائزين (بند 2):
@@ -112,10 +136,15 @@ class SyncManager @Inject constructor(
      * فتُعاد حسابات المتأثرين فقط بلا رفع — لا ليالٍ تُرفع عند الفتح
      * ولا outbox من الاعتماد نفسه.
      */
-    private suspend fun drainOutboxWithAdoption(): Int {
-        val pushed = outboxRepository.processPending() + outboxRepository.syncOutbox()
+    private suspend fun drainOutboxWithAdoption(): PushOutcome {
+        val drain = outboxRepository.processPendingDetailed()
+        outboxRepository.syncOutbox()
         refreshDerivedAfterCycle(outboxRepository.consumeAdoptedAffectedBookingUuids())
-        return pushed
+        return PushOutcome(
+            appliedCount = drain.appliedCount,
+            supersededCount = drain.supersededCount,
+            transientFailure = drain.transientFailure
+        )
     }
 
     override suspend fun fullPull(): Int = runOwned(onBusy = { -1 }) { performFullPull() }
@@ -174,6 +203,7 @@ class SyncManager @Inject constructor(
     private suspend fun <T> runOwned(
         onBusy: () -> T,
         onFailure: () -> T = onBusy,
+        onAccepted: () -> Unit = {},
         operation: suspend () -> T
     ): T = try {
         operationRunner.runIfIdle(
@@ -183,6 +213,8 @@ class SyncManager @Inject constructor(
                     it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ بدء المزامنة...",
                         pushedCount = 0, pulledCount = 0)
                 }
+                // بعد قبول القفل فقط — سبينر الاتجاه لا يسبق القبول (#6).
+                onAccepted()
             },
             onFinished = { cause ->
                 _syncState.update {
@@ -205,6 +237,7 @@ class SyncManager @Inject constructor(
 
     override fun pendingCount(): Flow<Int> = outboxRepository.pendingCount()
     override fun undeliveredCount(): Flow<Int> = outboxRepository.undeliveredCount()
+    override fun deadLetterCount(): Flow<Int> = outboxRepository.deadLetterCount()
 
     /**
      * Runs a full sync cycle: ensure login, push local changes, then pull
@@ -222,12 +255,21 @@ class SyncManager @Inject constructor(
 
         // ---- Phase 1: push -------------------------------------------------
         _syncState.value = _syncState.value.copy(lastMessage = "جارٍ الدفع...")
-        val pushed = try {
+        val outcome = try {
             drainOutboxWithAdoption()
         } catch (e: Exception) {
             finishWithError("فشل الدفع: ${e.message}", operation = "push")
             return _syncState.value
         }
+        if (outcome.isFailure) {
+            // فشل شبكة كامل يُسمّى فشلاً ولا يُحفظ وقت «آخر رفع» (#1).
+            finishWithError(
+                "فشل الرفع: تعذر الاتصال بالخادم — بقيت التغييرات معلّقة",
+                operation = "push"
+            )
+            return _syncState.value
+        }
+        val pushed = outcome.deliveredCount
         preferences.saveLastPushTs(System.currentTimeMillis())
 
         // ---- Phase 2: pull -------------------------------------------------
@@ -313,28 +355,71 @@ class SyncManager @Inject constructor(
      * unified_sync_settings_screen.dart: رفع فقط بدون سحب — يفرّغ outbox
      * إلى السيرفر بلا أي سحب (فصل الرفع عن السحب الكامل — طلب المستخدم).
      *
-     * @return عدد الصفوف المرفوعة بنجاح، أو -1 عند الفشل.
+     * @return حصيلة صادقة: مطبَّق/متجاوز/فشل عابر أو صريح.
      */
-    private suspend fun performPushOnly(): Int {
+    private suspend fun performPushOnly(): PushOutcome {
+        // مفتاح التعطيل يُحترم في الرفع كما في السحب التلقائي (#4):
+        // رسالة صريحة بلا أي شبكة.
+        if (!preferences.getCloudflareSyncEnabled()) {
+            val message = "مزامنة Cloudflare معطّلة — فعّلها من الإعدادات قبل الرفع"
+            _syncState.update {
+                it.copy(isSyncing = false, isError = true, lastMessage = message)
+            }
+            return PushOutcome(failureMessage = message)
+        }
+        // استرداد processing العالق ثم عدّ طازج: صفر معلّق يردّ
+        // صراحة دون تسجيل دخول أو شبكة (#3/#8) — ولو وُجد
+        // dead-letter وحده فهو ليس معلّقاً وتعرضه الواجهة منفصلاً.
+        runCatching { outboxRepository.recoverTimedOutProcessing() }
+        val outstanding = outboxRepository.undeliveredCount()
+            .firstOrNull() ?: 0
+        if (outstanding == 0) {
+            _syncState.update {
+                it.copy(
+                    isSyncing = false, isError = false, pushedCount = 0,
+                    lastMessage = "لا تغييرات معلّقة للرفع"
+                )
+            }
+            return PushOutcome()
+        }
         _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ الرفع...")
         if (!syncService.ensureLoggedIn()) {
-            finishWithError("فشل تسجيل الدخول إلى الخادم", operation = "login")
-            return -1
+            val message = "فشل الرفع: تعذر تسجيل الدخول إلى الخادم — تحقق من الشبكة"
+            finishWithError(message, operation = "login")
+            return PushOutcome(transientFailure = true, failureMessage = message)
         }
-        val pushed = try {
+        val outcome = try {
             drainOutboxWithAdoption()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            finishWithError("فشل الرفع: ${e.message}", operation = "push")
-            return -1
+            val message = "فشل الرفع: ${e.message}"
+            finishWithError(message, operation = "push")
+            return PushOutcome(failureMessage = message)
+        }
+        if (outcome.isFailure) {
+            // شبكة مقطوعة: فشل صريح، ولا وقت «آخر رفع» كأنه نجح (#1).
+            val message = "فشل الرفع: تعذر الاتصال بالخادم (شبكة) — بقيت التغييرات معلّقة"
+            finishWithError(message, operation = "push")
+            return outcome.copy(failureMessage = message)
         }
         preferences.saveLastPushTs(System.currentTimeMillis())
         _syncState.value = _syncState.value.copy(
             isSyncing = false,
+            isError = false,
             lastSyncAt = System.currentTimeMillis(),
-            lastMessage = "تم رفع $pushed سجل",
-            pushedCount = pushed
+            lastMessage = buildString {
+                append("تم رفع ${outcome.appliedCount} تغيير")
+                if (outcome.supersededCount > 0) {
+                    append(" — ${outcome.supersededCount} لم تُطبَّق (بقيت نسخة الخادم)")
+                }
+                if (outcome.isPartialTransient) {
+                    append(" — وتعذر رفع الباقي (شبكة)")
+                }
+            },
+            pushedCount = outcome.deliveredCount
         )
-        return pushed
+        return outcome
     }
 
     /**

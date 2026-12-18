@@ -116,6 +116,13 @@ class DaoQueriesRuntimeTest {
         db.outboxDao().insert(row.copy(localUuid = "delivered", deliveredToPrimary = true))
         db.outboxDao().insert(row.copy(localUuid = "remote", source = "remote"))
         assertEquals(3, db.outboxDao().undeliveredCount().first())
+        // طابور الرفع وعدّاده بنفس مرشح source='local' (#8):
+        // الصف البعيد لا يُرفع ولا يُعدّ، وprocessing لا يدخل pending.
+        assertEquals(1, db.outboxDao().pendingCount().first())
+        assertEquals(
+            listOf("local-0"),
+            db.outboxDao().getPendingPrimary().first().map { it.localUuid }
+        )
     }
 
     @Test

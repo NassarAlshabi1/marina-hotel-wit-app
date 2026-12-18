@@ -477,14 +477,25 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                 }
                 if (!ensureCloudflareConnected()) return@launch
 
-                val pushed = syncRepository.pushOnly()
+                val outcome = syncRepository.pushOnlyOutcome()
                 when {
-                    pushed == -1 -> showSyncSnack(
+                    outcome.busy -> showSyncSnack(false, "❌ توجد عملية مزامنة أخرى جارية")
+                    outcome.isFailure -> showSyncSnack(
                         false,
-                        "❌ تعذر الرفع: ${friendlySyncError(syncRepository.syncState.value.lastMessage)}"
+                        "❌ ${friendlySyncError(outcome.failureMessage ?: syncRepository.syncState.value.lastMessage)}"
                     )
-                    pushed == 0 -> showSyncSnack(true, "✅ لا توجد تغييرات محلية معلّقة للرفع")
-                    else -> showSyncSnack(true, "✅ اكتمل الرفع — رُفع $pushed سجل إلى السيرفر")
+                    outcome.deliveredCount == 0 ->
+                        showSyncSnack(true, "✅ لا توجد تغييرات محلية معلّقة للرفع")
+                    else -> showSyncSnack(
+                        outcome.supersededCount == 0 && !outcome.isPartialTransient,
+                        buildString {
+                            append("✅ اكتمل الرفع — رُفع ${outcome.appliedCount} سجل إلى السيرفر")
+                            if (outcome.supersededCount > 0) {
+                                append(" — ${outcome.supersededCount} لم تُطبَّق وبقيت نسخة الخادم")
+                            }
+                            if (outcome.isPartialTransient) append(" — وتعذر رفع الباقي (شبكة)")
+                        }
+                    )
                 }
             } catch (e: Exception) {
                 showSyncSnack(false, "❌ خطأ غير متوقع أثناء الرفع: $e")

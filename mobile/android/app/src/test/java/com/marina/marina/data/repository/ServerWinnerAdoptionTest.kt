@@ -161,7 +161,11 @@ class ServerWinnerAdoptionTest {
             )
         }
 
-        assertEquals(1, outbox.processPending())
+        // خسارة السباق تُحسب متجاوزة لا مطبَّقة (مراجعة زر الرفع #2).
+        val drain = outbox.processPendingDetailed()
+        assertEquals(0, drain.appliedCount)
+        assertEquals(1, drain.supersededCount)
+        assertEquals(1, drain.deliveredCount)
 
         // الفائز اعتُمد رغم طابع محلي أحدث ظاهرياً (تجاوز LWW).
         assertEquals(150.0, db.roomsDao().getByLocalUuid("room-1")!!.price, 0.001)

@@ -11,7 +11,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface OutboxDao {
-    @Query("SELECT * FROM outbox WHERE processing_status = 'pending' AND delivered_to_primary = 0 ORDER BY client_ts ASC, id ASC")
+    // source='local' حصراً كالعدّادات: صف إرثي بمصدر آخر لا يُرفع
+    // ولا يُعدّ — تطابق ما يراه الزر مع ما يُدفع فعلاً (#8).
+    @Query("SELECT * FROM outbox WHERE processing_status = 'pending' AND delivered_to_primary = 0 AND source = 'local' ORDER BY client_ts ASC, id ASC")
     fun getPendingPrimary(): Flow<List<OutboxEntity>>
 
     @Query("SELECT * FROM outbox WHERE processing_status = 'pending' AND delivered_to_secondary = 0 ORDER BY client_ts ASC, id ASC")
@@ -110,7 +112,7 @@ interface OutboxDao {
     @Query("UPDATE outbox SET primary_last_error = :error, last_error = :error WHERE id = :id")
     suspend fun markAttemptError(id: Long, error: String): Int
 
-    @Query("SELECT COUNT(*) FROM outbox WHERE processing_status = 'pending' AND delivered_to_primary = 0")
+    @Query("SELECT COUNT(*) FROM outbox WHERE processing_status = 'pending' AND delivered_to_primary = 0 AND source = 'local'")
     fun pendingCount(): Flow<Int>
 
     /** Include pending, processing and failed rows until primary acknowledgement. */
@@ -164,6 +166,9 @@ interface OutboxDao {
      */
     @Query("SELECT * FROM outbox WHERE delivered_to_primary = 1 AND primary_processing_status = 'failed' AND source = 'local' ORDER BY client_ts DESC")
     fun getDeadLetterPrimary(): Flow<List<OutboxEntity>>
+
+    @Query("SELECT COUNT(*) FROM outbox WHERE delivered_to_primary = 1 AND primary_processing_status = 'failed' AND source = 'local'")
+    fun deadLetterCount(): Flow<Int>
 
     /**
      * Retry a dead-letter row by resetting its primary status to pending.

@@ -126,6 +126,27 @@ class OutboxRepository @Inject constructor(
                 result.isSuperseded() ||
                 !result.mergeConflicts.isNullOrEmpty() ||
                 result.serverWinnerRecord() != null
+
+        /**
+         * نجاح شكلي لم تُطبَّق فيه العملية كما هي (مراجعة زر الرفع
+         * #2): نسخة الخادم بقيت أو تخطّى الخادم الحمولة أو أسقط
+         * حقولاً/صدم حقول دمج. يُحسب «متجاوزاً» لا «مرفوعاً».
+         * دمج نظيف بلا حقول مصدومة تطبيق فعلي.
+         */
+        internal fun isSupersededOutcome(result: WorkerPushResult): Boolean =
+            result.status in setOf("lost_race", "duplicate", "superseded", "deleted") ||
+                result.isSuperseded() ||
+                !result.mergeConflicts.isNullOrEmpty() ||
+                !result.droppedFields.isNullOrEmpty()
+    }
+
+    /** حصيلة تصريف واحدة: مطبَّق فعلاً مقابل متجاوز/مكرر وفشل عابر. */
+    data class DrainOutcome(
+        val appliedCount: Int = 0,
+        val supersededCount: Int = 0,
+        val transientFailure: Boolean = false
+    ) {
+        val deliveredCount: Int get() = appliedCount + supersededCount
     }
 
     // ✅ فجوة #10: serializeNulls حتى يبقى قصد المسح الصريح
@@ -166,6 +187,7 @@ class OutboxRepository @Inject constructor(
 
     fun pendingCount(): Flow<Int> = outboxDao.pendingCount()
     fun undeliveredCount(): Flow<Int> = outboxDao.undeliveredCount()
+    fun deadLetterCount(): Flow<Int> = outboxDao.deadLetterCount()
     fun pullProtectionCount(): Flow<Int> = outboxDao.pullProtectionCount()
 
     suspend fun enqueue(
@@ -398,7 +420,10 @@ class OutboxRepository @Inject constructor(
      *
      * @return the number of rows successfully delivered in this pass.
      */
-    suspend fun processPending(): Int {
+    suspend fun processPending(): Int = processPendingDetailed().deliveredCount
+
+    /** كـ[processPending] لكن بحصيلة صادقة: مطبَّق/متجاوز/فشل عابر. */
+    suspend fun processPendingDetailed(): DrainOutcome {
         lastDrainHadTransientFailure = false
         // ✅ (فجوة #27) استرداد بمهلة قبل أي شيء: صفوف processing عالقة
         // من دورة انهارت داخل العملية الحية تعود pending هنا، لا عند
@@ -406,7 +431,7 @@ class OutboxRepository @Inject constructor(
         runCatching { recoverTimedOutProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
         val pending = outboxDao.getPendingPrimary().first()
-        if (pending.isEmpty()) return 0
+        if (pending.isEmpty()) return DrainOutcome()
 
         // ✅ لا دفن قبل الإرسال (بند 3): كان صف attempts>=5 يُدفن هنا
         // ولو كانت محاولاته كلها فشل شبكة لم يصل الخادم — جهاز شبكته
@@ -422,11 +447,12 @@ class OutboxRepository @Inject constructor(
             // لا شبكة الآن — الصفوف بقيت pending أصلاً. لا تُسجّل محاولة دفع
             // ولا تغيّر الحالة ما لم يبدأ طلب دفع فعلي.
             lastDrainHadTransientFailure = true
-            return 0
+            return DrainOutcome(transientFailure = true)
         }
 
         val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
-        var delivered = 0
+        var applied = 0
+        var superseded = 0
 
         pending.chunked(CloudflareConfig.PUSH_BATCH_SIZE).forEach { chunk ->
             // 1) مطالبة ذرّية بالصفوف ثم إعادة قراءتها (#17): التجميع قد
@@ -570,7 +596,7 @@ class OutboxRepository @Inject constructor(
                                 }
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                                delivered++
+                                if (isSupersededOutcome(opResult)) superseded++ else applied++
                             }
                             isDuplicateRejection(opResult) -> {
                                 // ✅ (فجوة #9) duplicate: نفس الهوية
@@ -594,7 +620,7 @@ class OutboxRepository @Inject constructor(
                                 adoptServerWinner(row, opResult, allowDifferentUuid = true)
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                                delivered++
+                                superseded++
                             }
                             isPermanentRejection(opResult) -> {
                                 // Permanent rejections are terminal for this idempotency
@@ -649,7 +675,7 @@ class OutboxRepository @Inject constructor(
 
         // Fully delivered rows can finally leave the queue.
         outboxDao.cleanupDelivered()
-        return delivered
+        return DrainOutcome(applied, superseded, lastDrainHadTransientFailure)
     }
 
     /**

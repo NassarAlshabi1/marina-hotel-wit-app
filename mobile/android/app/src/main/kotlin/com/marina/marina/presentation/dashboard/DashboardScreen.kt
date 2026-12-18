@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -80,7 +82,6 @@ import com.marina.marina.ui.components.SyncProgressBanner
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -132,56 +133,35 @@ fun DashboardScreen(
 
     // Snackbar events — Arabic messages identical to the Flutter originals,
     // rendered through the typed Marina snackbar system (color-coded + icon).
+    val canOpenConflicts by viewModel.canOpenConflicts.collectAsStateWithLifecycle()
+    val latestCanOpenConflicts by rememberUpdatedState(canOpenConflicts)
     LaunchedEffect(Unit) {
-        viewModel.events.collectLatest { event ->
-            when (event) {
-                is DashboardEvent.AutoPullSucceeded ->
-                    snackbarHostState.showSnackbar(
-                        MarinaSnackbarVisuals(
-                            message = "تم سحب ${event.pulledCount} سجل جديد من Cloudflare تلقائياً",
-                            type = MarinaSnackbarType.SUCCESS,
-                            icon = Icons.Filled.CloudDownload,
-                            requestedDuration = SnackbarDuration.Short
-                        )
-                    )
-                is DashboardEvent.SyncCompleted ->
-                    snackbarHostState.showSnackbar(
-                        MarinaSnackbarVisuals(
-                            message = buildString {
-                                append("تمت المزامنة: دُفع ${event.pushedCount}، سُحب ${event.pulledCount}")
-                                if (event.remainingCount > 0) {
-                                    append(" — تبقّى ${event.remainingCount} غير مسلَّمة (مرفوضة أو متعذرة)")
-                                }
-                            },
-                            type = MarinaSnackbarType.SUCCESS,
-                            requestedDuration = SnackbarDuration.Short
-                        )
-                    )
-                is DashboardEvent.SyncFailed ->
-                    snackbarHostState.showSnackbar(
-                        MarinaSnackbarVisuals(
-                            message = event.message,
-                            type = MarinaSnackbarType.ERROR,
-                            requestedDuration = SnackbarDuration.Long
-                        )
-                    )
-                is DashboardEvent.RoomStatusUpdated ->
-                    snackbarHostState.showSnackbar(
-                        MarinaSnackbarVisuals(
-                            message = "تم تحديث حالة الغرفة ${event.roomNumber} إلى ${event.newStatus}",
-                            type = MarinaSnackbarType.INFO,
-                            requestedDuration = SnackbarDuration.Short
-                        )
-                    )
-                is DashboardEvent.Error ->
-                    snackbarHostState.showSnackbar(
-                        MarinaSnackbarVisuals(
-                            message = event.message,
-                            type = MarinaSnackbarType.ERROR,
-                            requestedDuration = SnackbarDuration.Long
-                        )
-                    )
-            }
+        // collect لا collectLatest: تحذير طويل لا يلغيه حدث لاحق (#5).
+        viewModel.events.collect { event ->
+            val message = dashboardSyncMessage(event, latestCanOpenConflicts)
+            snackbarHostState.showSnackbar(
+                MarinaSnackbarVisuals(
+                    message = message.text,
+                    type = when {
+                        event is DashboardEvent.SyncFailed || event is DashboardEvent.Error ->
+                            MarinaSnackbarType.ERROR
+                        message.isWarning -> MarinaSnackbarType.WARNING
+                        event is DashboardEvent.RoomStatusUpdated -> MarinaSnackbarType.INFO
+                        else -> MarinaSnackbarType.SUCCESS
+                    },
+                    icon = if (event is DashboardEvent.AutoPullSucceeded) {
+                        Icons.Filled.CloudDownload
+                    } else {
+                        null
+                    },
+                    // رسائل التحذير الطويلة تحتاج وقت قراءة (#11).
+                    requestedDuration = if (message.isWarning) {
+                        SnackbarDuration.Long
+                    } else {
+                        SnackbarDuration.Short
+                    }
+                )
+            )
         }
     }
 
@@ -205,7 +185,7 @@ fun DashboardScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp)
             ) {
-                DashboardLiveHeader(viewModel)
+                DashboardLiveHeader(viewModel, onNavigate)
 
                 // المسافات الدقيقة من Dart: header→stats 16 · stats→rooms 20
                 // · rooms→الاستلامات 24 (بطاقة «إجمالي استلاماتي» أُزيلت
@@ -293,9 +273,15 @@ fun DashboardScreen(
 
 /** Sync progress invalidates only this small header, not the rooms/receipts. */
 @Composable
-private fun DashboardLiveHeader(viewModel: DashboardViewModel) {
+private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (String) -> Unit) {
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val pendingChanges by viewModel.pendingChanges.collectAsStateWithLifecycle()
+    val deadLetterChanges by viewModel.deadLetterChanges.collectAsStateWithLifecycle()
+    val manualPushing by viewModel.manualPushing.collectAsStateWithLifecycle()
+    val syncResult by viewModel.syncResult.collectAsStateWithLifecycle()
+    val canPushChanges by viewModel.canPushChanges.collectAsStateWithLifecycle()
+    val canOpenConflicts by viewModel.canOpenConflicts.collectAsStateWithLifecycle()
+    val cloudflareSyncEnabled = viewModel.isCloudflareSyncEnabled()
     val automaticStatus by viewModel.automaticSyncStatus.collectAsStateWithLifecycle()
     val realtimeState by viewModel.realtimeState.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -312,20 +298,88 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DashboardSyncAction(
-                text = "سحب التغييرات (Delta)", icon = Icons.Filled.CloudDownload,
+                text = if (manualPushing == false) "جارٍ السحب…" else "سحب التغييرات (Delta)",
+                icon = Icons.Filled.CloudDownload,
                 color = MarinaPalette.Ocean, enabled = !syncState.isSyncing,
+                isRunning = manualPushing == false,
                 onClick = viewModel::pullDeltaChanges, modifier = Modifier.weight(1f)
             )
             DashboardSyncAction(
                 text = when {
-                    pendingChanges < 0 -> "جارٍ الفحص…"
-                    pendingChanges == 0 -> "محدّث"
+                    manualPushing == true -> "جارٍ الرفع…"
+                    pendingChanges < 0 -> "رفع التغييرات (جارٍ الفحص…)"
                     else -> "رفع التغييرات ($pendingChanges)"
                 },
                 icon = Icons.Filled.CloudUpload, color = MarinaPalette.OceanMid,
-                enabled = !syncState.isSyncing && pendingChanges > 0,
+                // يبقى مفعّلًا عند الصفر للإداري: الضغط يردّ صراحة
+                // «لا تغييرات معلّقة» بدل زر رمادي مجهول الاسم.
+                // ولغير الإداري معطّل ببوابة الصلاحية (#4).
+                enabled = !syncState.isSyncing && pendingChanges >= 0 && canPushChanges,
+                isRunning = manualPushing == true,
                 onClick = viewModel::pushChanges, modifier = Modifier.weight(1f)
             )
+        }
+        if (syncState.isSyncing && manualPushing == null) {
+            // الزرّان معطّلان لسبب ظاهر لا تعطلاً مظنوناً (#10).
+            Text(
+                text = "مزامنة تلقائية جارية…",
+                style = MaterialTheme.typography.bodySmall,
+                color = DashboardColors.TextSecondary
+            )
+        }
+        if (!cloudflareSyncEnabled) {
+            Text(
+                text = "مزامنة Cloudflare معطّلة من الإعدادات — لن تُرفع التغييرات حتى تفعيلها",
+                style = MaterialTheme.typography.bodySmall,
+                color = DashboardColors.WarningOrange
+            )
+        } else if (!canPushChanges) {
+            Text(
+                text = "الرفع اليدوي للمدير أو المشرف — تغييراتك تُرفع تلقائياً",
+                style = MaterialTheme.typography.bodySmall,
+                color = DashboardColors.TextSecondary
+            )
+        }
+        if (deadLetterChanges > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (canOpenConflicts) {
+                        "⚠️ $deadLetterChanges تغيير في dead-letter يحتاج مراجعة"
+                    } else {
+                        "⚠️ $deadLetterChanges تغيير في dead-letter يحتاج مراجعة — أبلغ المدير"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DashboardColors.WarningOrange,
+                    modifier = Modifier.weight(1f)
+                )
+                if (canOpenConflicts) {
+                    TextButton(onClick = { onNavigate("conflict_resolution") }) {
+                        Text("معالجة التعارضات")
+                    }
+                }
+            }
+        }
+        syncResult?.let { result ->
+            // نتيجة دائمة لا تضيع بمغادرة الشاشة (#5) — تُغلق يدوياً.
+            val message = dashboardSyncMessage(result, canOpenConflicts)
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (message.isWarning) DashboardColors.WarningOrange.copy(alpha = 0.15f)
+                        else MarinaPalette.OceanMid.copy(alpha = 0.12f)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = DashboardColors.TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = viewModel::dismissSyncResult) { Text("إغلاق") }
+            }
         }
     }
 }
@@ -398,6 +452,7 @@ private fun DashboardSyncAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     color: Color,
     enabled: Boolean,
+    isRunning: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier
 ) {
@@ -405,12 +460,29 @@ private fun DashboardSyncAction(
     Row(
         modifier = modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
             .background(Brush.linearGradient(listOf(fill.copy(alpha = 0.9f), fill)))
+            .semantics {
+                contentDescription = text
+                stateDescription = when {
+                    isRunning -> "جارٍ التنفيذ"
+                    enabled -> "متاح"
+                    else -> "معطّل"
+                }
+            }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (isRunning) {
+            CircularProgressIndicator(
+                color = Color.White, strokeWidth = 2.dp,
+                modifier = Modifier.size(14.dp).semantics {
+                    contentDescription = "جارٍ التنفيذ"
+                }
+            )
+        } else {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+        }
         Spacer(Modifier.width(6.dp))
         Text(text, color = Color.White, fontSize = 11.sp, lineHeight = 16.sp,
             fontWeight = FontWeight.Bold, maxLines = 2)

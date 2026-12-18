@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -193,6 +194,41 @@ class DashboardViewModel @Inject constructor(
     val syncState: StateFlow<SyncUiState> = syncManager.syncState
     val pendingChanges: StateFlow<Int> = syncManager.undeliveredCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    val deadLetterChanges: StateFlow<Int> = syncManager.deadLetterCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    /** Manual direction in flight: true = push, false = pull, null = none/auto.
+     * يُضبط عند قبول قفل المزامنة فقط، لا عند الضغط (#6). */
+    private val _manualPushing = MutableStateFlow<Boolean?>(null)
+    val manualPushing: StateFlow<Boolean?> = _manualPushing
+
+    /**
+     * آخر نتيجة مزامنة يدوية دائمة في الحالة (#5): لا تضيع بمغادرة
+     * الشاشة والعودة كما كانت أحداث السناك-بار وحدها.
+     */
+    private val _syncResult = MutableStateFlow<DashboardEvent?>(null)
+    val syncResult: StateFlow<DashboardEvent?> = _syncResult
+
+    fun dismissSyncResult() {
+        _syncResult.value = null
+    }
+
+    /**
+     * بوابة الرفع اليدوي (#4): الرفع يجري باعتماد خدمة الخادم ويشمل
+     * كل المعلّق بما فيه كيانات مدير أنشأها غيره، فهو للإداري
+     * (admin/manager/supervisor) فقط. تغييرات الاستقبال تُرفع
+     * تلقائياً بمراقب outbox كالمعتاد.
+     */
+    val canPushChanges: StateFlow<Boolean> = sessionManager.currentUser
+        .map { it?.canManageRecords == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** شاشة معالجة التعارضات للمدير (admin) فقط كمسارها في NavGraph. */
+    val canOpenConflicts: StateFlow<Boolean> = sessionManager.currentUser
+        .map { it?.isAdmin == true }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** مفتاح مزامنة Cloudflare — يُقرأ عند كل إعادة تركيب للرأس. */
+    fun isCloudflareSyncEnabled(): Boolean = syncManager.isCloudflareSyncEnabled()
 
     /** One-shot UI events (snackbars). */
     private val _events = MutableSharedFlow<DashboardEvent>(extraBufferCapacity = 8)
@@ -218,13 +254,29 @@ class DashboardViewModel @Inject constructor(
 
     private fun runDirectionalSync(push: Boolean) {
         if (manualSyncJob?.isActive == true || syncState.value.isSyncing) return
+        if (push && sessionManager.currentUser.value?.canManageRecords != true) {
+            val denied = DashboardEvent.Error(
+                "رفع التغييرات يدوياً متاح للمدير أو المشرف — تغييراتك تُرفع تلقائياً"
+            )
+            _syncResult.value = denied
+            manualSyncJob = viewModelScope.launch { _events.emit(denied) }
+            return
+        }
         manualSyncJob = viewModelScope.launch {
             try {
-                _events.emit(runDashboardDirectionalSync(syncManager, push))
+                val event = runDashboardDirectionalSync(syncManager, push) {
+                    _manualPushing.value = push
+                }
+                _syncResult.value = event
+                _events.emit(event)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                _events.emit(DashboardEvent.SyncFailed(error.message ?: "تعذرت المزامنة"))
+                val failed = DashboardEvent.SyncFailed(error.message ?: "تعذرت المزامنة")
+                _syncResult.value = failed
+                _events.emit(failed)
+            } finally {
+                _manualPushing.value = null
             }
         }
     }
@@ -291,7 +343,12 @@ sealed interface DashboardEvent {
     data class SyncCompleted(
         val pushedCount: Int,
         val pulledCount: Int,
-        val remainingCount: Int = 0
+        val remainingCount: Int = 0,
+        val isPush: Boolean = false,
+        val deadLetterCount: Int = 0,
+        /** سُلّمت دون تطبيق (بقيت نسخة الخادم) — لا تُحسب مرفوعة. */
+        val supersededCount: Int = 0,
+        val partialTransientFailure: Boolean = false
     ) : DashboardEvent
     data class SyncFailed(val message: String) : DashboardEvent
     data class RoomStatusUpdated(val roomNumber: String, val newStatus: String) : DashboardEvent
