@@ -184,9 +184,7 @@ fun DebtsReportScreen(
  */
 private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportUiState): java.io.File {
     fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
-    val paidPercent = if (state.totalDebt > 0) {
-        (state.totalPaid / state.totalDebt * 100).toInt()
-    } else 0
+    val paidPercent = CurrencyFormatter.formatPercentOf(state.totalPaid, state.totalDebt)
     return PdfExporter.buildReport(
         context = context,
         reportTitle = "تقرير الديون",
@@ -201,7 +199,7 @@ private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportU
                     ),
                     PdfExporter.PdfStat(
                         "المدفوع", fmt(state.totalPaid), PdfExporter.SUCCESS,
-                        subtitle = "$paidPercent%"
+                        subtitle = paidPercent
                     ),
                     PdfExporter.PdfStat(
                         "المتبقي", fmt(state.totalRemaining), PdfExporter.WARNING,

@@ -93,7 +93,10 @@ class BookingsViewModel @Inject constructor(
         }
             .map { (bookings, rooms, payments) ->
                 val prices = rooms.associate { it.roomNumber to it.price }
+                // المعلّقة/الملغاة ليست مدفوعاً (قرار المالك: المعلّقة
+                // الإرثية مستبعدة حتى تُحسم يدوياً) — كانت تُحتسب هنا.
                 val paidByBooking = payments
+                    .filter { !it.isVoided && !it.isPendingBalance }
                     .groupBy { it.bookingLocalId }
                     .mapValues { (_, list) -> list.sumOf { it.amount } }
                 buildRows(bookings, prices, paidByBooking)

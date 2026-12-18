@@ -44,6 +44,7 @@ sealed class Screen(val route: String) {
     object CloudflareSyncSettings : Screen("cloudflare_sync_settings")
     object SyncHealth : Screen("sync_health")
     object SyncDiagnostics : Screen("sync_diagnostics")
+    object ConflictResolution : Screen("conflict_resolution")
     object BookingCheckout : Screen("booking_checkout/{bookingId}") {
         const val ARG_BOOKING_ID = "bookingId"
         fun createRoute(bookingId: Long) = "booking_checkout/$bookingId"

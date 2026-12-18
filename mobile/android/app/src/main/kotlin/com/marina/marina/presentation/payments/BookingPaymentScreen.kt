@@ -188,7 +188,8 @@ private data class PayDialogRequest(
     val method: PayMethodUi,
     val presetAmount: Double?,
     val presetNotes: String?,
-    val isPendingBalance: Boolean
+    val isPendingBalance: Boolean,
+    val isCumulativeBalance: Boolean = false
 )
 
 /**
@@ -350,7 +351,9 @@ fun BookingPaymentScreen(
                             onAddBalancePayment = {
                                 if (canCreatePayment) {
                                     payRequest = PayDialogRequest(
-                                        PayMethodUi.CASH, null, "رصيد تراكمي للنزيل", false
+                                        PayMethodUi.CASH, null, "رصيد تراكمي للنزيل",
+                                        isPendingBalance = false,
+                                        isCumulativeBalance = true
                                     )
                                 } else {
                                     snackbarTone = MsgTone.ERROR
@@ -496,7 +499,8 @@ fun BookingPaymentScreen(
                     amount = amount,
                     method = request.method.db,
                     notes = notes,
-                    isPendingBalance = request.isPendingBalance
+                    isPendingBalance = request.isPendingBalance,
+                    isCumulativeBalance = request.isCumulativeBalance
                 )
                 payRequest = null
             }
@@ -558,7 +562,7 @@ fun BookingPaymentScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.confirmExtensionAndPay("نقدي") },
+                    onClick = { viewModel.confirmExtensionAndPay() },
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White)
                 ) { Text("تأكيد التمديد والدفع", color = Color.White) }
             },
@@ -569,8 +573,8 @@ fun BookingPaymentScreen(
     }
 
     state.surplusChoice?.let { choice ->
-        // Dart `_chooseSurplusAction` (l.1832-1847): المبلغ يتجاوز المتبقي —
-        // لا يُعتمد مسار تلقائياً، المستخدم يختار المعالجة.
+        // المبلغ يتجاوز متبقياً موجباً — المستخدم يختار المعالجة:
+        // تفاوض، تمديد، أو إبقاؤه رصيداً تراكمياً دائناً.
         AlertDialog(
             onDismissRequest = { viewModel.dismissSurplusChoice() },
             title = {
@@ -586,6 +590,22 @@ fun BookingPaymentScreen(
                     Text("المبلغ الفائض: ${CurrencyFormatter.formatAmount(choice.surplus)}")
                     Spacer(Modifier.height(8.dp))
                     Text("كيف تريد معالجة المبلغ الفائض؟", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    // توجيه المالك: الدفع التراكمي رصيد حقيقي — خيار ثالث
+                    // يقبل الدفعة رصيداً دائناً بلا تمديد ولا تفاوض.
+                    OutlinedButton(
+                        onClick = { viewModel.chooseKeepAsCumulativeBalance() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.AccountBalanceWallet, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("إبقاؤه رصيداً تراكمياً")
+                    }
+                    Text(
+                        "سيُسجَّل رصيداً دائناً للنزيل يُخصم من ليالٍ قادمة",
+                        color = AppColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
                 }
             },
             confirmButton = {
@@ -883,7 +903,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     )
                 }
                 if (booking.discount > 0) {
-                    SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(booking.discount), PurplePrimary)
+                    SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)), PurplePrimary)
                 }
                 if (summary.normalNights > 0) {
                     SummaryDetailChip(Icons.Filled.NightsStay, "ليالي عادية", "${summary.normalNights}", BlueGrey)
@@ -913,7 +933,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
-                    Text("${"%.1f".format(summary.paidPercentage)}%", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
+                    Text("${summary.paidPercentage.toInt()}%", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 LinearProgressIndicator(
@@ -1032,7 +1052,7 @@ private fun LastPaymentCard(payment: Payment) {
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    CurrencyFormatter.formatAmount(payment.amount),
+                    CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(payment.amount)),
                     fontSize = 12.sp, lineHeight = 15.sp,
                     fontWeight = FontWeight.Bold, color = Green800
                 )
@@ -1089,20 +1109,24 @@ private fun NewPaymentTab(
         Text("دفعات سريعة", fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
 
-        // دفعات سريعة 25/50/75/100% من المتبقي (Dart l.796-846).
-        val remaining = kotlin.math.round(summary.remainingAmount).toInt()
+        // دفعات سريعة 25/50/75/100% من المتبقي، مقربة لريال صحيح
+        // (75% من 10001 = 7501 لا 7500 بالاقتطاع) وبلا كسور.
+        val remaining = BookingFinancials.wholeAmount(summary.remainingAmount)
+        val quick25 = BookingFinancials.wholePercentage(remaining, 25)
+        val quick50 = BookingFinancials.wholePercentage(remaining, 50)
+        val quick75 = BookingFinancials.wholePercentage(remaining, 75)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickPaymentButton("25%", (remaining * 25 / 100.0).toInt(), Modifier.weight(1f)) {
-                onPay(PayMethodUi.CASH, (remaining * 25 / 100.0).toDouble(), null)
+            QuickPaymentButton("25%", quick25.toInt(), Modifier.weight(1f)) {
+                onPay(PayMethodUi.CASH, quick25, null)
             }
-            QuickPaymentButton("50%", (remaining * 50 / 100.0).toInt(), Modifier.weight(1f)) {
-                onPay(PayMethodUi.CASH, (remaining * 50 / 100.0).toDouble(), null)
+            QuickPaymentButton("50%", quick50.toInt(), Modifier.weight(1f)) {
+                onPay(PayMethodUi.CASH, quick50, null)
             }
-            QuickPaymentButton("75%", (remaining * 75 / 100.0).toInt(), Modifier.weight(1f)) {
-                onPay(PayMethodUi.CASH, (remaining * 75 / 100.0).toDouble(), null)
+            QuickPaymentButton("75%", quick75.toInt(), Modifier.weight(1f)) {
+                onPay(PayMethodUi.CASH, quick75, null)
             }
-            QuickPaymentButton("100%", remaining, Modifier.weight(1f)) {
-                onPay(PayMethodUi.CASH, remaining.toDouble(), null)
+            QuickPaymentButton("100%", remaining.toInt(), Modifier.weight(1f)) {
+                onPay(PayMethodUi.CASH, remaining, null)
             }
         }
     }
@@ -1398,7 +1422,7 @@ private fun PaymentDialog(
     onDismiss: () -> Unit,
     onConfirm: (amount: Double, notes: String?) -> Unit
 ) {
-    var amount by remember { mutableStateOf(request.presetAmount?.toInt()?.toString() ?: "") }
+    var amount by remember { mutableStateOf(request.presetAmount?.let { BookingFinancials.wholeAmount(it).toLong().toString() } ?: "") }
     var notes by remember { mutableStateOf(request.presetNotes ?: "") }
     var reference by remember { mutableStateOf("") }
     var cardDigits by remember { mutableStateOf("") }
@@ -1517,15 +1541,18 @@ private fun NegotiatedRateDialog(
     }
     val valid = increase != null && errorText == null
 
-    // معاينة لحظية بحتة — نفس معادلات Dart l.2290-2301.
-    val newNightlyRate = if (valid) prompt.baseRoomRate + increase!! else prompt.baseRoomRate
-    val newStayTotal = if (valid) prompt.stayTotal + increase!! * prompt.nightsCount else prompt.stayTotal
-    val rawRemainingAfter = if (valid) {
-        prompt.remaining + increase!! * prompt.nightsCount - prompt.amount
-    } else {
-        prompt.remaining - prompt.amount
-    }
-    val remainingAfter = if (rawRemainingAfter < 0) 0.0 else rawRemainingAfter
+    // معاينة لحظية بحتة بالسعر الفعلي الصافي وريالات صحيحة،
+    // والرصيد بعد الدفعة موقّع: السالب رصيد دائن لا يُقصّ صفراً.
+    val preview = BookingFinancials.negotiatedRatePreview(
+        stayTotal = prompt.stayTotal,
+        nightsCount = prompt.nightsCount,
+        remaining = prompt.remaining,
+        amount = prompt.amount,
+        increasePerNight = if (valid) increase!! else 0
+    )
+    val newNightlyRate = preview.newEffectiveRate
+    val newStayTotal = preview.newStayTotal
+    val remainingAfter = preview.remainingAfter
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1553,7 +1580,7 @@ private fun NegotiatedRateDialog(
                 )
                 if (valid) {
                     Spacer(Modifier.height(6.dp))
-                    Text("سعر الليلة الأصلي: ${CurrencyFormatter.formatAmount(prompt.baseRoomRate)}")
+                    Text("سعر الليلة الفعلي الحالي: ${CurrencyFormatter.formatAmount(prompt.effectiveNightlyRate)}")
                     Text("الزيادة: ${CurrencyFormatter.formatAmount(increase!!.toDouble())}")
                     Text(
                         "السعر الجديد لليلة: ${CurrencyFormatter.formatAmount(newNightlyRate)}",
@@ -1564,7 +1591,15 @@ private fun NegotiatedRateDialog(
                         "إجمالي الإقامة بعد التعديل: ${CurrencyFormatter.formatAmount(newStayTotal)}",
                         fontWeight = FontWeight.Bold
                     )
-                    Text("المتبقي بعد هذه الدفعة: ${CurrencyFormatter.formatAmount(remainingAfter)}")
+                    if (remainingAfter < 0) {
+                        Text(
+                            "رصيد دائن للنزيل بعد هذه الدفعة: " +
+                                CurrencyFormatter.formatAmount(-remainingAfter),
+                            fontWeight = FontWeight.Bold, color = GreenPrimary
+                        )
+                    } else {
+                        Text("المتبقي بعد هذه الدفعة: ${CurrencyFormatter.formatAmount(remainingAfter)}")
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "التعديل مالي فقط — لا يتغير تاريخ المغادرة ولا عدد الليالي",
@@ -1604,9 +1639,16 @@ private fun ReceiptDialog(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(64.dp), tint = GreenPrimary)
                 Spacer(Modifier.height(16.dp))
-                Text("المبلغ: ${CurrencyFormatter.formatAmount(receipt.amount)}")
+                Text("المبلغ: ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(receipt.amount))}")
                 Text("طريقة الدفع: ${receipt.methodLabel}")
-                Text("المتبقي: ${CurrencyFormatter.formatAmount(receipt.remaining)}")
+                if (receipt.remaining < 0) {
+                    Text(
+                        "رصيد دائن للنزيل: ${CurrencyFormatter.formatAmount(-receipt.remaining)}",
+                        fontWeight = FontWeight.Bold, color = GreenPrimary
+                    )
+                } else {
+                    Text("المتبقي: ${CurrencyFormatter.formatAmount(receipt.remaining)}")
+                }
             }
         },
         confirmButton = {
@@ -1629,12 +1671,12 @@ private fun CheckoutConfirmDialog(
     onConfirm: () -> Unit
 ) {
     val summary = state.summary ?: return
-    // Dart l.1947-1958: المتبقي الفعلي = ليالي السجل − المدفوع.
-    val effectiveNightTotal = if (state.nights.isNotEmpty()) {
-        state.nights.sumOf { if (it.finalRate > 0) it.finalRate else it.nightlyRate }
-    } else summary.totalAmount
-    val effectiveRemaining = (effectiveNightTotal - summary.paidAmount).coerceIn(0.0, effectiveNightTotal)
+    // متبقي الملخص نفسه: يشمل الخصم الكلي والليلي والزيادة والصفر
+    // الحقيقي — لا مجموع دفتر خام يتجاهل الخصم الكلي فيحذّر خطأً.
+    val effectiveRemaining = summary.remainingAmount
     val hasRemaining = effectiveRemaining > 0
+    // قرار المالك: الرصيد الدائن يُرد نقداً عند المغادرة بتأكيد صريح.
+    val creditRefund = summary.creditAmount
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1679,6 +1721,35 @@ private fun CheckoutConfirmDialog(
                     }
                     Spacer(Modifier.height(16.dp))
                 }
+                if (creditRefund > 0) {
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Green50,
+                        borderColor = Green300
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "رصيد دائن يُرد نقداً: " +
+                                        CurrencyFormatter.formatAmount(creditRefund),
+                                    fontWeight = FontWeight.Bold,
+                                    color = GreenPrimary, fontSize = 16.sp
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "سيُسلَّم المبلغ للنزيل نقداً ويُسجَّل حركة سالبة " +
+                                    "مرتبطة بالحجز تخصم من مقبوضات الصندوق، " +
+                                    "فيصبح الرصيد صفراً.",
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
                 Text("هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟")
             }
         },
@@ -1689,7 +1760,15 @@ private fun CheckoutConfirmDialog(
                     containerColor = if (hasRemaining) AppColors.DangerActionColor else AppColors.SuccessActionColor,
                     contentColor = Color.White
                 )
-            ) { Text(if (hasRemaining) "متابعة رغم ذلك" else "تأكيد المغادرة") }
+            ) {
+                Text(
+                    when {
+                        hasRemaining -> "متابعة رغم ذلك"
+                        creditRefund > 0 -> "تأكيد المغادرة والرد النقدي"
+                        else -> "تأكيد المغادرة"
+                    }
+                )
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }
@@ -1753,7 +1832,7 @@ private fun EarlyCheckoutDialog(
                             Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "المبلغ المردود: ${CurrencyFormatter.formatAmount(kotlin.math.round(early.refundAmount))}",
+                                "المبلغ المردود: ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(early.refundAmount))}",
                                 fontWeight = FontWeight.Bold, color = GreenPrimary, fontSize = 16.sp
                             )
                         }
@@ -1780,7 +1859,7 @@ private fun EarlyCheckoutDialog(
                 Button(
                     onClick = {
                         onConfirmRefund(
-                            kotlin.math.round(early.refundAmount),
+                            BookingFinancials.wholeAmount(early.refundAmount),
                             early.unusedNights,
                             early.actualNights
                         )
@@ -1830,10 +1909,8 @@ private fun CancelTodayDialog(
     onConfirm: () -> Unit
 ) {
     val hotelDay = HotelTimeEngine.currentHotelDayKey()
-    val todays = state.payments.filter { p ->
-        !p.isVoided && (p.hotelDayKey == hotelDay ||
-            (p.hotelDayKey == null && p.paymentDate.startsWith(hotelDay)))
-    }
+    // بمفتاح اليوم الفندقي المحلول لا ببادئة التاريخ التقويمي.
+    val todays = BookingFinancials.paymentsForHotelDay(state.payments, hotelDay)
 
     if (todays.isEmpty()) {
         AlertDialog(
@@ -1853,7 +1930,7 @@ private fun CancelTodayDialog(
         return
     }
 
-    val todayTotal = todays.sumOf { it.amount }
+    val todayTotal = BookingFinancials.wholeAmount(todays.sumOf { BookingFinancials.wholeAmount(it.amount) })
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1903,7 +1980,7 @@ private fun CancelTodayDialog(
                             modifier = Modifier.weight(1f)
                         )
                         Text(
-                            CurrencyFormatter.formatAmount(p.amount),
+                            CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(p.amount)),
                             fontWeight = FontWeight.Bold, fontSize = 11.sp, color = RedPrimary
                         )
                     }
@@ -1939,6 +2016,16 @@ private fun DiscountDialog(
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     var amountText by remember { mutableStateOf("") }
+    // لا كسور: 100.5 تُرفض صراحة لا تُقتطع إلى 100 بصمت.
+    val parsedAmount = amountText.toDoubleOrNull()
+    val hasFraction = amountText.isNotBlank() &&
+        (parsedAmount == null || !BookingFinancials.isWholeAmount(parsedAmount))
+    // قاعدة «لا ليالٍ مجانية»: سقف الخصم الإضافي يبقي ريالاً واحداً
+    // على الأقل لكل ليلة؛ فوقه خطأ فوري وزر معطّل (وViewModel يرفض
+    // دفاعياً أيضاً إن وصلته قيمة فوق السقف).
+    val maxDiscount = BookingFinancials.maxAdditionalAdminDiscount(summary, state.nights)
+    val exceedsCap = parsedAmount != null &&
+        BookingFinancials.isWholeAmount(parsedAmount) && parsedAmount > maxDiscount
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1960,8 +2047,12 @@ private fun DiscountDialog(
                 DialogInfoRow("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount))
                 DialogInfoRow("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount))
                 if (booking.discount > 0) {
-                    DialogInfoRow("خصم حالي", CurrencyFormatter.formatAmount(booking.discount))
+                    DialogInfoRow("خصم حالي", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)))
                 }
+                DialogInfoRow(
+                    "أقصى خصم (لا ليالٍ مجانية)",
+                    CurrencyFormatter.formatAmount(maxDiscount)
+                )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 Text("مبلغ الخصم الجديد:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
@@ -1973,6 +2064,21 @@ private fun DiscountDialog(
                     placeholder = { Text("0", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     suffix = { Text("ريال", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                     leadingIcon = { Icon(Icons.Filled.AttachMoney, null, modifier = Modifier.size(18.dp)) },
+                    isError = hasFraction || exceedsCap,
+                    supportingText = when {
+                        hasFraction -> {
+                            { Text("مبلغ الخصم يجب أن يكون بدون كسور", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                        }
+                        exceedsCap -> {
+                            {
+                                Text(
+                                    "لا ليالٍ مجانية: أقصى خصم ${CurrencyFormatter.formatAmount(maxDiscount)} ريال (ريال واحد على الأقل لكل ليلة)",
+                                    fontSize = 11.sp, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        else -> null
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
@@ -1986,8 +2092,12 @@ private fun DiscountDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    CurrencyFormatter.parseAmount(amountText)?.let { onApply(it) }
+                    // قيمة خام بلا اقتطاع: الكسري لا يصل هنا أصلاً (معطّل)،
+                    // وViewModel يرفضه دفاعياً إن وصل.
+                    parsedAmount?.takeIf { BookingFinancials.isWholeAmount(it) }
+                        ?.let { onApply(it) }
                 },
+                enabled = parsedAmount != null && !hasFraction && !exceedsCap && parsedAmount > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
             ) { Text("تطبيق الخصم") }
         },
@@ -2262,7 +2372,7 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
                         Text(method.label, fontSize = 10.sp)
                     }
                     Text(
-                        "${CurrencyFormatter.formatAmount(p.amount)} ريال",
+                        "${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(p.amount))} ريال",
                         textAlign = TextAlign.Center,
                         fontSize = 11.sp, fontWeight = FontWeight.Bold, color = GreenPrimary,
                         modifier = Modifier.weight(2f)
@@ -2345,8 +2455,8 @@ private fun buildReceiptFile(
             guestName = booking?.guestName ?: "غير متوفر",
             guestPhone = booking?.guestPhone?.ifBlank { "غير متوفر" } ?: "غير متوفر",
             roomNumber = booking?.roomNumber ?: "-",
-            amount = receipt.amount,
-            amountText = "${CurrencyFormatter.formatAmount(receipt.amount)} ريال",
+            amount = BookingFinancials.wholeAmount(receipt.amount),
+            amountText = "${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(receipt.amount))} ريال",
             methodLabel = receipt.methodLabel,
             purpose = lastPayment?.notes?.takeIf { it.isNotBlank() }
                 ?: booking?.let { "حجز رقم ${it.id}" } ?: "دفعة",
@@ -2371,20 +2481,24 @@ private fun buildGuestStatementFile(
 ): java.io.File {
     val booking = requireNotNull(state.booking)
     val summary = requireNotNull(state.summary)
-    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(v))
     val spentDays = summary.actualNights
     val remainingDays = (summary.expectedNights - spentDays).coerceAtLeast(0)
     val remaining = summary.remainingAmount
-    val paidNights = if (summary.effectiveNightlyRate > 0) {
-        (summary.paidAmount / summary.effectiveNightlyRate).toInt()
-    } else 0
+    // ليالٍ مدفوعة بسعر كل ليلة الفعلي ثم الحدي — لا قسمة على متوسط.
+    val paidNights = state.stayBalance?.totalPaidNights ?: 0
     val plannedCheckout = booking.checkoutDate?.take(10)?.replace('-', '/')
         ?: "غير محددة يدوياً"
     val consumedCost = summary.nightTotal
     val actualBalance = summary.paidAmount - consumedCost
     val surplus = if (actualBalance > 0) actualBalance else 0.0
     val extensionDays = (spentDays - summary.expectedNights).coerceAtLeast(0)
-    val extensionCost = extensionDays * summary.effectiveNightlyRate
+    // تكلفة أيام التمديد المستحقة بسعر كل ليلة الفعلي/الحدي لا المتوسط.
+    val extensionCost = BookingFinancials.nightCostsTotal(
+        booking, state.roomPrice, state.nights,
+        startNightIndex = summary.expectedNights.coerceAtLeast(0),
+        count = extensionDays
+    )
 
     val plannedRows = buildList {
         add(PdfExporter.InfoRow.KeyValue("إجمالي المدفوع", fmt(summary.paidAmount)))
@@ -2487,7 +2601,7 @@ private fun buildInvoiceFile(
 ): java.io.File {
     val booking = requireNotNull(state.booking)
     val summary = requireNotNull(state.summary)
-    fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
+    fun fmt(v: Double) = CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(v))
     val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
     val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
     val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
@@ -2517,7 +2631,7 @@ private fun buildInvoiceFile(
             roomRateText = "${fmt(state.roomPrice)} ريال",
             totalText = "${fmt(summary.totalAmount)} ريال",
             paidText = "${fmt(summary.paidAmount)} ريال",
-            remainingAmount = summary.remainingAmount,
+            remainingAmount = BookingFinancials.wholeAmount(summary.remainingAmount),
             remainingText = "${fmt(kotlin.math.abs(summary.remainingAmount))} ريال",
             payments = state.payments.sortedBy { it.paymentDate }.map { p ->
                 val reference = p.referenceNumber?.takeIf { it.isNotBlank() }

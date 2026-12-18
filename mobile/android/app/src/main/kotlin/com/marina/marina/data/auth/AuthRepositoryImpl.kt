@@ -29,46 +29,23 @@ class AuthRepositoryImpl @Inject constructor(
 
     companion object {
         /**
-         * عمر جلسة «تذكرني» الأقصى: 30 يوماً من الدخول، بعدها
-         * دخول جديد بكلمة المرور. التوكن المحلي بلا انتهاء كان
-         * جلسة أبدية على جهاز مشترك (مراجعة 2026-12-18 أمن 3).
+         * عمر جلسة الاحتفاظ الأقصى دون فتح: 30 يوماً من آخر دخول
+         * أو استعادة ناجحة (تجديد منزلق عند كل فتح)، بعدها دخول
+         * جديد بكلمة المرور. جلسة تُستخدم يومياً لا تنتهي عملياً
+         * بأمر المالك «الاحتفاظ بالجلسة» (2026-12-18).
          */
         internal const val SESSION_TTL_MS = 30L * 24L * 60L * 60L * 1_000L
 
         /** هل انتهت جلسة مختومة عند [issuedAtMs] بحلول [nowMs]؟ غياب الختم = منتهية. */
         internal fun isSessionExpired(issuedAtMs: Long, nowMs: Long): Boolean =
             issuedAtMs <= 0L || nowMs < issuedAtMs || nowMs - issuedAtMs > SESSION_TTL_MS
-
-        /**
-         * انتهاء JWT خادمي من دعوى `exp` إن حملها (Worker الحالي قد
-         * لا يختم انتهاءً — غيابها لا يرفض وحده، وختم جلستنا المحلي
-         * يحكم الاستعادة). توكن غير JWT الشكل يعيد null.
-         */
-        internal fun jwtExpiryMillis(token: String): Long? {
-            val parts = token.split('.')
-            if (parts.size != 3) return null
-            return try {
-                val payload = String(
-                    android.util.Base64.decode(
-                        parts[1],
-                        android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or
-                            android.util.Base64.NO_WRAP
-                    ),
-                    Charsets.UTF_8
-                )
-                val exp = com.google.gson.JsonParser.parseString(payload)
-                    .asJsonObject.get("exp")?.takeIf { it.isJsonPrimitive }?.asLong
-                exp?.times(1_000L)
-            } catch (_: Exception) {
-                null
-            }
-        }
     }
 
     override suspend fun login(username: String, password: String, rememberMe: Boolean): Result<AuthUser> {
-        // ✅ (2026-09-24) حفظ تفضيل «تذكرني» — نفس عقد Dart (login_screen.dart
-        // → authProvider.login(…, rememberMe:)) — يقرر استعادة الجلسة لاحقاً.
-        preferences.setRememberMe(rememberMe)
+        // أمر المالك (2026-12-18): الجلسة تُحتفظ دائماً وتُستعاد
+        // عند كل فتح — خانة «تذكرني» لم تعد تقطع الاحتفاظ، وقيمة
+        // قديمة false مخزنة لا تحبس المستخدم في دخول كل مرة.
+        preferences.setRememberMe(true)
 
         // Built-in administrator: admin/admin unlocks the app locally.
         // Checked BEFORE the network so the login screen works offline
@@ -127,34 +104,31 @@ class AuthRepositoryImpl @Inject constructor(
      * JSON هوية غائب/فاسد لا يفترض مديراً أبداً — كان غيابه مع
      * توكن متبقٍّ يفتح جلسة admin/all كاملة. كل شك يقطع الجلسة
      * ويمسح بقاياها فيعود المستخدم لشاشة الدخول:
-     *  • لا ختم إصدار أو تجاوز 30 يوماً أو ختم مستقبلي (ساعة رجعت).
+     *  • لا ختم إصدار أو تجاوز 30 يوماً دون فتح أو ختم مستقبلي
+     *    (ساعة رجعت).
      *  • هوية app_users (cloudUserId): فحص وجود/نشاط/
      *    credentials_version مقابل الحساب الحي — تعطيل/حذف/تغيير
      *    كلمة أو صلاحيات (يزيد النسخة) يقطع الجلسة، والصلاحيات
      *    تُبنى من الحساب الحالي لا اللقطة. لقطة قبل عقد النسخة
      *    (0) تُعتمد بعد فحص الوجود/النشاط وتُختم بالنسخة الحالية.
-     *  • JWT خادمي منتهي الدعوى exp يُرفض.
-     * توكن المزامنة قد يكون JWT خدمياً كتبه الدخول الكسول فوق
-     * التوكن المحلي، لذا فحص app_users يتبع هوية اللقطة لا شكل
-     * التوكن.
+     * جلسة المستخدم منفصلة عن توكن المزامنة (2026-12-18): التوكن
+     * نفسه كان يُكتب فوقه JWT خدمي ويُمسح عند 401 مزامنة أو ينتهي
+     * exp فيقتل جلسة صالحة ويفرض دخولاً جديداً. حضور الجلسة هو
+     * لقطة الهوية المشفرة + ختمها — تسجيل الخروج يمسحهما معاً،
+     * فلا تُبعث جلسة خرجت. عطل قاعدة بيانات عابر عند فحص الحساب
+     * لا يمسح الجلسة: يُرفض هذا الفتح فقط وتُعاد المحاولة لاحقاً.
+     * استعادة ناجحة تجدّد الختم (منزلق) فلا تنتهي جلسة مستخدمة.
      */
     override suspend fun restoreSession(): AuthUser? {
-        // ✅ «تذكرني» غير مفعّل = لا استعادة للجلسة (نفس Dart).
-        if (!preferences.getRememberMe()) return null
-        val token = preferences.getAuthToken()
-        val deviceId = preferences.getDeviceId()
-        // An empty token is what logout() leaves behind — treating it as
-        // "session present" would resurrect a signed-out session, so an
-        // empty token (or missing device id) means signed out.
-        if (token.isNullOrEmpty() || deviceId == null) return null
-
         val now = System.currentTimeMillis()
         if (isSessionExpired(preferences.getSessionIssuedAt(), now)) {
-            clearStoredSession()
-            return null
-        }
-        val jwtExpiry = jwtExpiryMillis(token)
-        if (jwtExpiry != null && jwtExpiry <= now) {
+            // لا ختم = لا جلسة محفوظة أصلاً (أو قبل عقد الختم):
+            // مسح البقايا مرة واحدة، وبعد دخول واحد تُحتفظ الجلسة.
+            if (preferences.getCurrentUserJson().isNullOrBlank() &&
+                preferences.getSessionIssuedAt() <= 0L
+            ) {
+                return null
+            }
             clearStoredSession()
             return null
         }
@@ -173,7 +147,9 @@ class AuthRepositoryImpl @Inject constructor(
             val account = try {
                 appUsersRepositoryProvider.get().accountByUuid(appUserUuid)
             } catch (_: Exception) {
-                null
+                // عطل عابر (قفل/ترحيل قاعدة): إغلاق آمن لهذا الفتح
+                // دون مسح الجلسة، فتُستعاد في فتح لاحق بدل دخول جديد.
+                return null
             }
             if (account == null || !account.active) {
                 clearStoredSession()
@@ -209,6 +185,9 @@ class AuthRepositoryImpl @Inject constructor(
         } else {
             snapshot
         }
+        // تجديد منزلق: كل فتح ناجح يمدّ الاحتفاظ 30 يوماً أخرى،
+        // فلا يفاجأ مستخدم يومي بدخول جديد بعد شهر من أول دخول.
+        preferences.saveSessionIssuedAt(now)
         sessionManager.startSession(restored)
         return restored
     }
@@ -218,11 +197,31 @@ class AuthRepositoryImpl @Inject constructor(
         clearStoredSession()
     }
 
-    /** مسح بقايا جلسة مرفوضة/منتهية كي لا تُبعث في إقلاع لاحق. */
+    /**
+     * مسح بقايا جلسة مستخدم مرفوضة/منتهية كي لا تُبعث في إقلاع
+     * لاحق — دون مسح توكن دخول الخادم (JWT المزامنة منفصل ويُحتفظ
+     * به كما في 1.0.0.204؛ كان مسحه هنا يفرض دخول خادم جديد بعد
+     * كل رفض جلسة محلية). التوكن المحلي وحده يُمسح.
+     */
     private fun clearStoredSession() {
-        preferences.saveAuthToken("")
+        val token = preferences.getAuthToken()
+        if (!token.isNullOrEmpty() && LocalSessionToken.isLocal(token)) {
+            preferences.saveAuthToken("")
+        }
         preferences.clearCurrentUser()
         preferences.clearSessionIssuedAt()
+    }
+
+    /**
+     * الدخول المحلي لا يكتب فوق JWT خادم قائم: الاحتفاظ بدخول
+     * الخادم كما في 1.0.0.204 يعني مزامنة جاهزة فوراً بلا دخول
+     * جديد. التوكن المحلي يُحفظ فقط عند غياب توكن خادم.
+     */
+    private fun preserveServerTokenOrSaveLocal(localToken: String) {
+        val current = preferences.getAuthToken()
+        if (current.isNullOrEmpty() || LocalSessionToken.isLocal(current)) {
+            preferences.saveAuthToken(localToken)
+        }
     }
 
     private fun persistUser(user: AuthUser) {
@@ -236,7 +235,7 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     private fun startLocalAdminSession(username: String): AuthUser {
-        preferences.saveAuthToken(LocalAdminAuth.LOCAL_ADMIN_TOKEN)
+        preserveServerTokenOrSaveLocal(LocalAdminAuth.LOCAL_ADMIN_TOKEN)
         ensureDeviceId()
         val user = AuthUser(
             id = 1,
@@ -257,7 +256,7 @@ class AuthRepositoryImpl @Inject constructor(
      * يحصل `all` كما في Dart.
      */
     private fun startLocalAppUserSession(account: AppUserAccount): AuthUser {
-        preferences.saveAuthToken(LocalSessionToken.forAppUser(account.localUuid))
+        preserveServerTokenOrSaveLocal(LocalSessionToken.forAppUser(account.localUuid))
         ensureDeviceId()
         val user = AuthUser(
             id = 0,

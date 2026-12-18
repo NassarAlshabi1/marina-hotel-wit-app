@@ -16,6 +16,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Employee
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.AppColors
@@ -117,7 +118,7 @@ fun EmployeesListScreen(
                     ) {
                         Text("إجمالي الرواتب الشهرية:", style = AppTypography.bodyMedium)
                         Text(
-                            "${state.totalSalaries.toInt()} ريال",
+                            "${CurrencyFormatter.formatAmount(state.totalSalaries)} ريال",
                             style = AppTypography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.TextPrimary
@@ -315,8 +316,8 @@ private fun EmployeeCard(
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                EmpCell("الراتب", "${employee.basicSalary.toInt()} ريال")
-                EmpCell("إجمالي المسحوب", "${item.totalWithdrawn.toInt()}")
+                EmpCell("الراتب", "${CurrencyFormatter.formatAmount(employee.basicSalary)} ريال")
+                EmpCell("إجمالي المسحوب", CurrencyFormatter.formatAmount(item.totalWithdrawn))
                 EmpCell("عدد العمليات", "${item.withdrawals.size}")
                 employee.hireDate.takeIf { it.isNotBlank() }?.let {
                     EmpCell("التعيين", it.take(10))

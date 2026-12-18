@@ -190,8 +190,13 @@ fun BookingCheckoutScreen(
                                 tone = MarinaTone.Success
                             )
                             MarinaStatCard(
-                                label = "المتبقي",
-                                value = CurrencyFormatter.formatAmount(state.remaining),
+                                label = if (state.creditRefund > 0) {
+                                    "رصيد دائن يُرد نقداً"
+                                } else "المتبقي",
+                                value = CurrencyFormatter.formatAmount(
+                                    if (state.creditRefund > 0) state.creditRefund
+                                    else state.remaining
+                                ),
                                 modifier = Modifier.weight(1f),
                                 tone = if (state.remaining > 0) MarinaTone.Danger else MarinaTone.Success
                             )
@@ -267,13 +272,27 @@ fun BookingCheckoutScreen(
             onDismissRequest = { showCompleteConfirm = false },
             title = { Text("تأكيد إتمام الحجز") },
             text = {
-                Text("هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى 'مكتمل' وحالة الغرفة إلى 'شاغرة'.")
+                Text(
+                    if (state.creditRefund > 0) {
+                        "للنزيل رصيد دائن ${CurrencyFormatter.formatAmount(state.creditRefund)} ريال. " +
+                            "سيُسلَّم له نقداً عند المغادرة ويُسجَّل حركة سالبة مرتبطة " +
+                            "بالحجز تخصم من مقبوضات الصندوق فيصبح الرصيد صفراً، " +
+                            "وتُحدَّث حالة الحجز إلى 'مكتمل' والغرفة إلى 'شاغرة'."
+                    } else {
+                        "هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى 'مكتمل' وحالة الغرفة إلى 'شاغرة'."
+                    }
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.completeCheckout()
                     showCompleteConfirm = false
-                }) { Text("إتمام", color = AppColors.SuccessColor, fontWeight = FontWeight.Bold) }
+                }) {
+                    Text(
+                        if (state.creditRefund > 0) "إتمام والرد النقدي" else "إتمام",
+                        color = AppColors.SuccessColor, fontWeight = FontWeight.Bold
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showCompleteConfirm = false }) { Text("إلغاء") }

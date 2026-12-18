@@ -235,7 +235,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("تغطية التكاليف الحالية", fontSize = 9.sp, color = AppColors.TextSecondary)
-                    Text("${"%.0f".format(row.paidPercent)}%", fontSize = 9.sp, color = AppColors.TextSecondary)
+                    Text(CurrencyFormatter.formatPercent(row.paidPercent), fontSize = 9.sp, color = AppColors.TextSecondary)
                 }
                 LinearProgressIndicator(
                     progress = { (row.paidPercent / 100.0).coerceIn(0.0, 1.0).toFloat() },

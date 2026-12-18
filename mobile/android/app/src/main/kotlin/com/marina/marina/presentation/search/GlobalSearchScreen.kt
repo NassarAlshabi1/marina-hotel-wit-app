@@ -89,7 +89,7 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
-import java.text.DecimalFormat
+import com.marina.marina.domain.util.CurrencyFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -148,7 +148,6 @@ fun kindColor(kind: SearchEntityKind): Color = when (kind) {
     SearchEntityKind.BLACKLIST -> AppColors.DangerColor
 }
 
-private val currencyFmt = DecimalFormat("#,##0")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -448,7 +447,7 @@ private fun HitCard(hit: GlobalSearchHit) {
                 )
                 hit.amount?.let { amount ->
                     Text(
-                        currencyFmt.format(amount),
+                        CurrencyFormatter.formatAmount(amount),
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = if (amount < 0) AppColors.DangerColor else AppColors.SuccessColor
@@ -544,7 +543,7 @@ private fun EmptyStateView(icon: ImageVector, title: String, message: String) {
 
 /** نظير `_detailRowsFor` — صفوف التفصيل لكل نوع سجل. */
 private fun detailRowsFor(hit: GlobalSearchHit): List<Pair<String, String>> {
-    fun fmt(value: Double): String = currencyFmt.format(value)
+    fun fmt(value: Double): String = CurrencyFormatter.formatAmount(value)
     val rows: List<Pair<String, String>> = when (val record = hit.record) {
         is BookingEntity -> listOf(
             "رقم الحجز" to "#${record.id.toString().padStart(6, '0')}",

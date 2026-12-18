@@ -181,14 +181,37 @@ class EncryptedSharedPreferencesManager @Inject constructor(
         check(editor.commit()) { "تعذر حفظ حالة المزامنة بأمان؛ لم تبدأ الاستعادة" }
     }
 
-    fun saveString(key: String, value: String) {
-        val stored = if (key in SECRET_KEYS && value.isNotEmpty()) {
+    private fun encodeForStorage(key: String, value: String): String =
+        if (key in SECRET_KEYS && value.isNotEmpty()) {
             // encryptOrNull: عطل تشفير لا يقتل الإقلاع/الدخول أبدًا.
             secretKey()?.let { SecretValueCodec.encryptOrNull(it, value) } ?: value
         } else {
             value
         }
-        prefs().edit().putString(key, stored).apply()
+
+    fun saveString(key: String, value: String) {
+        prefs().edit().putString(key, encodeForStorage(key, value)).apply()
+    }
+
+    /**
+     * حفظ متين على القرص فوراً (commit) لقيم الجلسة: apply()
+     * غير المتزامن قد يضيع إن قُتلت العملية فور الدخول/الخروج
+     * فيُطلب دخول جديد رغم الاحتفاظ.
+     */
+    fun saveStringDurable(key: String, value: String) {
+        prefs().edit().putString(key, encodeForStorage(key, value)).commit()
+    }
+
+    fun saveLongDurable(key: String, value: Long) {
+        if (key in SECRET_KEYS) {
+            saveStringDurable(key, value.toString())
+        } else {
+            prefs().edit().putLong(key, value).commit()
+        }
+    }
+
+    fun putBooleanDurable(key: String, value: Boolean) {
+        prefs().edit().putBoolean(key, value).commit()
     }
 
     fun getString(key: String): String? {
@@ -212,6 +235,11 @@ class EncryptedSharedPreferencesManager @Inject constructor(
 
     fun removeString(key: String) {
         prefs().edit().remove(key).apply()
+    }
+
+    /** إزالة متينة على القرص فوراً — لاعتمادات دخول الخادم. */
+    fun removeStringDurable(key: String) {
+        prefs().edit().remove(key).commit()
     }
 
     fun contains(key: String): Boolean = prefs().contains(key)

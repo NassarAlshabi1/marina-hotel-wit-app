@@ -217,7 +217,7 @@ fun CreateDebtFromBookingScreen(
                     Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
                         value = state.amountText,
-                        onValueChange = { viewModel.setAmountText(it.filter { ch -> ch.isDigit() || ch == '.' }) },
+                        onValueChange = { viewModel.setAmountText(it.filter { ch -> ch.isDigit() }) },
                         label = { Text("مبلغ الدين", style = LabelStyle) },
                         leadingIcon = { Icon(Icons.Filled.AttachMoney, contentDescription = null) },
                         textStyle = FieldStyle,

@@ -144,20 +144,20 @@ fun IncomeExpenseReportScreen(
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("المؤشرات المالية الرئيسية", fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor, fontSize = 13.sp)
                             IndicatorsRow(
-                                "هامش الربح", "${"%.1f".format(state.profitMargin)}% ${rating(state.profitMargin, 20.0, 10.0, true)}",
+                                "هامش الربح", "${CurrencyFormatter.formatPercent(state.profitMargin)} ${rating(state.profitMargin, 20.0, 10.0, true)}",
                                 ratingColor(state.profitMargin, 20.0, 10.0)
                             )
                             IndicatorsRow(
-                                "نسبة المصروفات من الدخل", "${"%.1f".format(state.expenseRatio)}% ${rating(100 - state.expenseRatio, 40.0, 20.0, true)}",
+                                "نسبة المصروفات من الدخل", "${CurrencyFormatter.formatPercent(state.expenseRatio)} ${rating(100 - state.expenseRatio, 40.0, 20.0, true)}",
                                 ratingColor(100 - state.expenseRatio, 40.0, 20.0)
                             )
                             IndicatorsRow(
-                                "نسبة الرواتب من الدخل", "${"%.1f".format(state.salaryExpenseRatio)}% ${rating(100 - state.salaryExpenseRatio, 70.0, 50.0, true)}",
+                                "نسبة الرواتب من الدخل", "${CurrencyFormatter.formatPercent(state.salaryExpenseRatio)} ${rating(100 - state.salaryExpenseRatio, 70.0, 50.0, true)}",
                                 ratingColor(100 - state.salaryExpenseRatio, 70.0, 50.0)
                             )
                             IndicatorsRow(
                                 "قدرة تغطية الديون",
-                                if (state.debtCoverage > 0) "${"%.2f".format(state.debtCoverage)}x ${rating(state.debtCoverage, 2.0, 1.0, false)}" else "غير كافٍ",
+                                if (state.debtCoverage > 0) "${CurrencyFormatter.formatRatio(state.debtCoverage)}x ${rating(state.debtCoverage, 2.0, 1.0, false)}" else "غير كافٍ",
                                 if (state.debtCoverage > 2) AppColors.SuccessColor else if (state.debtCoverage > 1) AppColors.WarningColor else AppColors.DangerColor
                             )
                         }
@@ -278,7 +278,7 @@ private fun incomeTypeArabic(raw: String): String = when (raw) {
 }
 
 private fun percentText(part: Double, whole: Double): String =
-    if (whole > 0) String.format(java.util.Locale.US, "%.1f%%", part / whole * 100) else "0.0%"
+    CurrencyFormatter.formatPercentOf(part, whole)
 
 /**
  * نظير IncomeExpenseReportPdf في Dart: تسعة أقسام بعناوين شريطية،
@@ -324,7 +324,7 @@ internal fun exportIncomeExpensePdf(
             ),
             PdfExporter.PdfStat(
                 "هامش الربح",
-                String.format(java.util.Locale.US, "%.1f%%", margin),
+                CurrencyFormatter.formatPercent(margin),
                 if (margin >= 0) PdfExporter.SUCCESS else PdfExporter.DANGER
             )
         )
@@ -368,7 +368,7 @@ internal fun exportIncomeExpensePdf(
             rows = methodGroups.map {
                 listOf(it.first, fmt(it.second), "${it.third}", percentText(it.second, totalIncome))
             },
-            totalRow = listOf("الإجمالي", fmt(totalIncome), "${revenueRows.size}", "100.0%"),
+            totalRow = listOf("الإجمالي", fmt(totalIncome), "${revenueRows.size}", "100%"),
             columnWeights = listOf(1.5f, 1.2f, 0.8f, 0.8f),
             alignments = listOf(
                 PdfExporter.PdfAlign.RIGHT, PdfExporter.PdfAlign.CENTER,
@@ -420,7 +420,7 @@ internal fun exportIncomeExpensePdf(
             },
             totalRow = listOf(
                 "الإجمالي", fmt(totalExpenses),
-                percentText(totalExpenses, totalIncome), "100.0%"
+                percentText(totalExpenses, totalIncome), "100%"
             ),
             columnWeights = listOf(1.5f, 1.2f, 1.15f, 1.15f),
             alignments = listOf(
@@ -494,22 +494,22 @@ internal fun exportIncomeExpensePdf(
             rows = listOf(
                 listOf(
                     "هامش الربح",
-                    String.format(java.util.Locale.US, "%.1f%%", margin),
+                    CurrencyFormatter.formatPercent(margin),
                     evaluate(margin, 30.0, 10.0, true)
                 ),
                 listOf(
                     "نسبة المصروفات إلى الإيرادات",
-                    String.format(java.util.Locale.US, "%.1f%%", state.expenseRatio),
+                    CurrencyFormatter.formatPercent(state.expenseRatio),
                     evaluate(state.expenseRatio, 60.0, 80.0, false)
                 ),
                 listOf(
                     "نسبة الرواتب إلى الإيرادات",
-                    String.format(java.util.Locale.US, "%.1f%%", state.salaryExpenseRatio),
+                    CurrencyFormatter.formatPercent(state.salaryExpenseRatio),
                     evaluate(state.salaryExpenseRatio, 30.0, 40.0, false)
                 ),
                 listOf(
                     "تغطية الديون",
-                    String.format(java.util.Locale.US, "%.2f", state.debtCoverage),
+                    CurrencyFormatter.formatRatio(state.debtCoverage),
                     evaluate(state.debtCoverage, 1.0, 0.5, true)
                 )
             ),

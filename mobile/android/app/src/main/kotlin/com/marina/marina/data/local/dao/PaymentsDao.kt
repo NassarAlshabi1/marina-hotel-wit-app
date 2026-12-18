@@ -72,7 +72,18 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE id = :id AND deleted_at IS NULL")
     suspend fun getById(id: Long): PaymentEntity?
 
-    @Query("SELECT * FROM payments WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY payment_date DESC")
+    /**
+     * اتحاد الربطين (booking_local_id | booking_uuid_cache لحجز :bookingId):
+     * شاشة الدفع تقرأ بالمعرف المحلي وحده فكانت دفعة عبر جهاز آخر تحمل
+     * UUID فقط تختفي عنها. التوقيع كما هو فلا ينكسر مستدعٍ.
+     */
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR booking_uuid_cache = " +
+            "(SELECT local_uuid FROM bookings WHERE id = :bookingId " +
+            "AND local_uuid IS NOT NULL AND local_uuid <> '')) " +
+            "ORDER BY payment_date DESC"
+    )
     fun getByBooking(bookingId: Long): Flow<List<PaymentEntity>>
 
     @Query(
@@ -83,8 +94,14 @@ interface PaymentsDao {
     )
     fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): Flow<List<PaymentEntity>>
 
-    /** نفس [getByBooking] بلا تدفق: تُقرأ داخل معاملة إعادة بناء الحقول المشتقة. */
-    @Query("SELECT * FROM payments WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY payment_date DESC")
+    /** نفس [getByBooking] (اتحاد id/UUID) بلا تدفق. */
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR booking_uuid_cache = " +
+            "(SELECT local_uuid FROM bookings WHERE id = :bookingId " +
+            "AND local_uuid IS NOT NULL AND local_uuid <> '')) " +
+            "ORDER BY payment_date DESC"
+    )
     suspend fun getByBookingOnce(bookingId: Long): List<PaymentEntity>
 
     /**

@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
+import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
 import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.local.entity.RoomEntity
 import com.marina.marina.data.mapper.toDomain
@@ -22,6 +23,7 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingPriceAdjustmentService
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -359,5 +361,388 @@ class FinanceHighItemsRepositoryTest {
         assertTrue(enhanced.refreshCompletedStay(booking))
         val refreshed = db.bookingsDao().getById(bookingId)!!
         assertEquals(14_000.0, refreshed.totalDueCached, 0.0)
+    }
+
+    // ── نقل الغرفة: التخفيض/الزيادة والمدفوعات تنتقل مع الحجز ───────
+
+    @Test
+    fun roomTransferMovesActiveAdjustmentsAndPaymentsWithOutboxPerRow() = runBlocking {
+        // غرفتان بنفس السعر كي يعزل المثال أثر النقل عن فرق سعر الغرفة:
+        // ليلة 10,000 − تخفيض 2,000 + زيادة 500 = 8,500 قبل النقل وبعده
+        // (بلا الإصلاح كان المحرك يُسقط التعديلين بعد النقل فيصبح 10,000).
+        seedRoom("101", price = 10_000.0)
+        seedRoom("102", price = 10_000.0)
+        // حجز مكتمل عمداً: النقل لا يُمنع للمكتمل.
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "101", guestName = "ضيف", guestPhone = "700",
+                guestNationality = "يمني", checkinDate = "2026-09-01 15:00",
+                checkoutDate = "2026-09-02 12:00",
+                actualCheckout = "2026-09-02 12:00",
+                status = "مكتمل", localUuid = "b-transfer"
+            )
+        )
+        val otherBookingId = seedBooking(uuid = "b-other", roomNumber = "101")
+
+        // تخفيض نشط مرتبط بـbooking_uuid فقط (بلا رقمي وبلا local_uuid أب).
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "", bookingLocalId = null,
+                bookingUuid = "b-transfer", roomNumber = "101",
+                amount = 2_000.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, adjustmentMode = "per_night",
+                reason = "تخفيض متفق عليه", localUuid = "adj-discount"
+            )
+        )
+        // زيادة نشطة مرتبطة بالرقمي فقط.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "", bookingLocalId = bookingId,
+                bookingUuid = null, roomNumber = "101",
+                amount = 500.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 1, adjustmentMode = "per_night",
+                reason = "زيادة متفق عليها", localUuid = "adj-surcharge"
+            )
+        )
+        // تعديل غير نشط: أثر تاريخي لا ينتقل.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-transfer", bookingLocalId = bookingId,
+                bookingUuid = "b-transfer", roomNumber = "101",
+                amount = 300.0, effectiveHotelDay = "2026-09-01",
+                isActive = false, adjustmentType = 0,
+                reason = "ملغي", localUuid = "adj-inactive"
+            )
+        )
+        // تعديل حجز آخر: لا يُلمس.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-other", bookingLocalId = otherBookingId,
+                bookingUuid = "b-other", roomNumber = "101",
+                amount = 700.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, reason = "آخر", localUuid = "adj-other"
+            )
+        )
+
+        fun payment(
+            uuid: String, amount: Double, localId: Long?, cache: String?,
+            voided: Boolean = false, deletedAt: Long? = null
+        ) = PaymentEntity(
+            bookingLocalId = localId, bookingUuidCache = cache,
+            roomNumber = "101", amount = amount,
+            paymentDate = "2026-09-01 16:00", paymentMethod = "نقدي",
+            revenueType = "room", isVoided = voided,
+            deletedAt = deletedAt, localUuid = uuid
+        )
+        // دفعة بالرقمي فقط + دفعة بـUUID فقط = 8,500 (كامل المستحق).
+        db.paymentsDao().insert(payment("pay-by-id", 6_000.0, bookingId, null))
+        db.paymentsDao().insert(payment("pay-by-uuid", 2_500.0, null, "b-transfer"))
+        // ملغاة غير محذوفة تنتقل أيضاً (نسبة إيرادها التاريخية تتبع الحجز).
+        db.paymentsDao().insert(payment("pay-voided", 1_000.0, bookingId, "b-transfer", voided = true))
+        // محذوفة (قبر) وحجز آخر: لا تُلمس.
+        db.paymentsDao().insert(payment("pay-deleted", 400.0, bookingId, "b-transfer", deletedAt = 1L))
+        db.paymentsDao().insert(payment("pay-other", 900.0, otherBookingId, "b-other"))
+
+        val before = bookings.getById(bookingId)!!
+        assertEquals(
+            8_500.0,
+            enhanced.calculateForBooking(before).financialSummary.totalDue, 0.0
+        )
+
+        bookings.update(before.copy(roomNumber = "102"))
+
+        val after = bookings.getById(bookingId)!!
+        assertEquals("102", after.roomNumber)
+        // التخفيض والزيادة ما زالا مطبقين على الغرفة الجديدة.
+        assertEquals(
+            8_500.0,
+            enhanced.calculateForBooking(after).financialSummary.totalDue, 0.0
+        )
+        assertEquals("102", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-discount")?.roomNumber)
+        assertEquals("102", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-surcharge")?.roomNumber)
+        assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-inactive")?.roomNumber)
+        assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-other")?.roomNumber)
+        // روابط الأب الناقصة أُكملت في الاتجاهين.
+        val discount = db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-discount")!!
+        assertEquals(bookingId, discount.bookingLocalId)
+        assertEquals("b-transfer", discount.bookingLocalUuid)
+        assertEquals(
+            "b-transfer",
+            db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-surcharge")?.bookingUuid
+        )
+
+        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-by-id")?.roomNumber)
+        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-by-uuid")?.roomNumber)
+        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-voided")?.roomNumber)
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-deleted")?.roomNumber)
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-other")?.roomNumber)
+        assertEquals(bookingId, db.paymentsDao().getByLocalUuid("pay-by-uuid")?.bookingLocalId)
+        assertEquals("b-transfer", db.paymentsDao().getByLocalUuid("pay-by-id")?.bookingUuidCache)
+
+        // outbox update مستقل لكل صف منقول (2 تعديل + 3 دفعات)،
+        // بحمولة تحمل الغرفة الجديدة، ولا شيء لغير المنقول.
+        val pending = db.outboxDao().getPendingPrimary().first()
+        val adjustmentOps = pending.filter { it.entity == "booking_price_adjustments" }
+        assertEquals(
+            setOf("adj-discount", "adj-surcharge"),
+            adjustmentOps.map { it.localUuid }.toSet()
+        )
+        assertTrue(adjustmentOps.all { it.op == "update" && it.payload.contains("\"102\"") })
+        val paymentOps = pending.filter { it.entity == "payments" }
+        assertEquals(
+            setOf("pay-by-id", "pay-by-uuid", "pay-voided"),
+            paymentOps.map { it.localUuid }.toSet()
+        )
+        assertTrue(paymentOps.all { it.op == "update" && it.payload.contains("\"102\"") })
+    }
+
+    @Test
+    fun sameRoomSaveDoesNotTouchLinkedRowsOrEnqueueTransferOps() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedBooking(uuid = "b-same-room", roomNumber = "101")
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-same-room", bookingLocalId = bookingId,
+                bookingUuid = "b-same-room", roomNumber = "101",
+                amount = 1_000.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, reason = "تخفيض", localUuid = "adj-same"
+            )
+        )
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, bookingUuidCache = "b-same-room",
+                roomNumber = "101", amount = 5_000.0,
+                paymentDate = "2026-09-01 16:00", paymentMethod = "نقدي",
+                revenueType = "room", localUuid = "pay-same"
+            )
+        )
+
+        val booking = bookings.getById(bookingId)!!
+        bookings.update(booking.copy(notes = "تعديل بلا نقل"))
+
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertTrue(pending.none { it.entity == "booking_price_adjustments" })
+        assertTrue(pending.none { it.entity == "payments" })
+        assertEquals(1, db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-same")?.version)
+        assertEquals(1, db.paymentsDao().getByLocalUuid("pay-same")?.version)
+    }
+
+    @Test
+    fun roomTransferRollsBackWhenAdvancePaymentFails() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        seedRoom("102", price = 10_000.0)
+        val bookingId = seedBooking(uuid = "b-transfer-rollback", roomNumber = "101")
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-transfer-rollback", bookingLocalId = bookingId,
+                bookingUuid = "b-transfer-rollback", roomNumber = "101",
+                amount = 1_000.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, reason = "تخفيض", localUuid = "adj-rollback"
+            )
+        )
+        val existingPaymentId = db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, bookingUuidCache = "b-transfer-rollback",
+                roomNumber = "101", amount = 5_000.0,
+                paymentDate = "2026-09-01 16:00", paymentMethod = "نقدي",
+                revenueType = "room", localUuid = "pay-rollback"
+            )
+        )
+
+        // مسار حفظ التعديل نفسه: نقل + دفعة مقدمة بهوية رقمية مكررة تفشل
+        // ABORT — يجب ألا يبقى أي أثر للنقل (حجز/تعديل/دفعة/outbox).
+        try {
+            operations.updateBookingWithAdvance(
+                booking = bookings.getById(bookingId)!!.copy(roomNumber = "102"),
+                advancePayment = Payment(
+                    id = existingPaymentId, bookingLocalId = bookingId,
+                    roomNumber = "102", amount = 1_000.0,
+                    paymentMethod = "نقدي", localUuid = "pay-advance-duplicate"
+                )
+            )
+            fail("كان يجب أن تفشل الدفعة المقدمة")
+        } catch (expected: Exception) {
+            // متوقع: تعارض ABORT
+        }
+
+        assertEquals("101", bookings.getById(bookingId)?.roomNumber)
+        assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-rollback")?.roomNumber)
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-rollback")?.roomNumber)
+        assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
+    }
+
+    // ── رد نقدي للرصيد الدائن عند المغادرة (قرار المالك) ─────────────
+
+    private suspend fun seedCreditBooking(
+        uuid: String,
+        paid: Double,
+        roomNumber: String = "101"
+    ): Long {
+        val bookingId = seedBooking(uuid = uuid, roomNumber = roomNumber)
+        payments.insert(
+            Payment(
+                bookingLocalId = bookingId, bookingUuidCache = uuid,
+                roomNumber = roomNumber, amount = paid,
+                paymentMethod = "نقدي", revenueType = "room",
+                localUuid = "pay-$uuid"
+            )
+        )
+        return bookingId
+    }
+
+    private fun refundPayment(bookingId: Long, uuid: String, amount: Double) = Payment(
+        bookingLocalId = bookingId, bookingUuidCache = uuid,
+        roomNumber = "101", amount = -amount,
+        paymentMethod = "نقدي", revenueType = "room",
+        notes = "رد نقدي عند المغادرة - رصيد دائن للنزيل"
+    )
+
+    @Test
+    fun checkoutRefundsCreditInFullAndZeroesBalance() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        // مستحق 30,000 ومدفوع تراكمي 37,000 ← رصيد دائن 7,000 يُرد نقداً.
+        val bookingId = seedCreditBooking("b-credit", paid = 37_000.0)
+        val booking = bookings.getById(bookingId)!!
+
+        val result = operations.checkout(
+            updatedBooking = booking.copy(
+                status = "مكتمل", actualCheckout = "2026-09-04 12:00",
+                calculatedNights = 3
+            ),
+            refundPayment = refundPayment(bookingId, "b-credit", 7_000.0),
+            totalDueAtCheckout = 30_000.0
+        )
+
+        assertEquals(7_000.0, result.refundAmount, 0.0)
+        val rows = db.paymentsDao().getByBookingOnce(bookingId)
+        // حركة سالبة واحدة مرتبطة بالUUID بمرجع الرد، بلا حذف الدفعة.
+        val refund = rows.single { it.amount < 0 }
+        assertEquals(-7_000.0, refund.amount, 0.0)
+        assertEquals("b-credit", refund.bookingUuidCache)
+        assertEquals(
+            BookingFinanceOperations.CHECKOUT_REFUND_REFERENCE, refund.referenceNumber
+        )
+        assertEquals("نقدي", refund.paymentMethod)
+        // الرصيد صفر: مجموع المقبوضات الصافي = المستحق تماماً.
+        assertEquals(
+            30_000.0,
+            rows.filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount },
+            0.0
+        )
+        assertEquals("مكتمل", bookings.getById(bookingId)?.status)
+        // الحركة في outbox للمزامنة.
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertTrue(
+            pending.any {
+                it.entity == "payments" && it.localUuid == refund.localUuid &&
+                    it.payload.contains("CHECKOUT_REFUND")
+            }
+        )
+    }
+
+    @Test
+    fun secondCheckoutRefundAttemptIsRejectedAtomically() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedCreditBooking("b-credit-twice", paid = 37_000.0)
+        val booking = bookings.getById(bookingId)!!
+        val completed = booking.copy(
+            status = "مكتمل", actualCheckout = "2026-09-04 12:00",
+            calculatedNights = 3
+        )
+        operations.checkout(
+            updatedBooking = completed,
+            refundPayment = refundPayment(bookingId, "b-credit-twice", 7_000.0),
+            totalDueAtCheckout = 30_000.0
+        )
+
+        // محاولة ثانية بنسخة شاشة متقادمة: تُرفض ولا حركة ثانية.
+        try {
+            operations.checkout(
+                updatedBooking = completed,
+                refundPayment = refundPayment(bookingId, "b-credit-twice", 7_000.0),
+                totalDueAtCheckout = 30_000.0
+            )
+            fail("كان يجب رفض الرد الثاني")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("مسبقاً"))
+        }
+        assertEquals(
+            1,
+            db.paymentsDao().getByBookingOnce(bookingId).count { it.amount < 0 }
+        )
+
+        // مبلغ متقادم قبل أي مغادرة: تغيّر المدفوع يلغي العملية كلها.
+        val staleId = seedCreditBooking("b-credit-stale", paid = 40_000.0)
+        val stale = bookings.getById(staleId)!!
+        try {
+            operations.checkout(
+                updatedBooking = stale.copy(
+                    status = "مكتمل", actualCheckout = "2026-09-04 12:00"
+                ),
+                refundPayment = refundPayment(staleId, "b-credit-stale", 7_000.0),
+                totalDueAtCheckout = 30_000.0
+            )
+            fail("كان يجب رفض مبلغ متقادم")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("تغيّر رصيد النزيل"))
+        }
+        // لا مغادرة ولا رد جزئي بقيا.
+        assertEquals(null, bookings.getById(staleId)?.actualCheckout)
+        assertTrue(
+            db.paymentsDao().getByBookingOnce(staleId).none { it.amount < 0 }
+        )
+    }
+
+    @Test
+    fun earlyCheckoutRefundAndVoidReversalRestoreCredit() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        // مدفوع 50,000 لخمس ليالٍ، مغادرة بعد ليلتين (تكلفة 20,000)
+        // ← مردود مبكر 30,000.
+        val bookingId = seedCreditBooking("b-early-refund", paid = 50_000.0)
+        val booking = bookings.getById(bookingId)!!
+        val result = operations.checkout(
+            updatedBooking = booking.copy(
+                status = "مكتمل", actualCheckout = "2026-09-03 12:00",
+                calculatedNights = 2
+            ),
+            refundPayment = refundPayment(bookingId, "b-early-refund", 30_000.0)
+                .copy(notes = "مردود مغادرة مبكرة - 3 ليالي غير مستخدمة"),
+            totalDueAtCheckout = 20_000.0
+        )
+        assertEquals(30_000.0, result.refundAmount, 0.0)
+
+        // عكس الرد بنمط void القائم يعيد الرصيد الدائن كاملاً.
+        payments.void(
+            result.refundPaymentId!!,
+            voidedBy = "مدير", voidReason = "رد سُجّل بالخطأ"
+        )
+        val rows = db.paymentsDao().getByBookingOnce(bookingId)
+        assertEquals(
+            50_000.0,
+            rows.filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount },
+            0.0
+        )
+        assertTrue(rows.single { it.amount < 0 }.isVoided)
+
+        // إلغاء الدفعة الأصلية بعد رد قائم: يظهر متبقٍّ موجب بقدر
+        // المستحق بدل رصيد سالب مخفي (لا ابتلاع صامت).
+        val secondId = seedCreditBooking("b-void-after-refund", paid = 37_000.0)
+        val second = bookings.getById(secondId)!!
+        operations.checkout(
+            updatedBooking = second.copy(
+                status = "مكتمل", actualCheckout = "2026-09-04 12:00",
+                calculatedNights = 3
+            ),
+            refundPayment = refundPayment(secondId, "b-void-after-refund", 7_000.0),
+            totalDueAtCheckout = 30_000.0
+        )
+        val original = db.paymentsDao().getByBookingOnce(secondId)
+            .single { it.amount > 0 }
+        payments.void(original.id, voidedBy = "مدير", voidReason = "دفعة خاطئة")
+        val net = db.paymentsDao().getByBookingOnce(secondId)
+            .filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount }
+        // الصافي -7,000 مقابل مستحق 30,000 ← متبقٍّ 37,000 ظاهر.
+        assertEquals(-7_000.0, net, 0.0)
+        assertEquals(37_000.0, 30_000.0 - net, 0.0)
     }
 }

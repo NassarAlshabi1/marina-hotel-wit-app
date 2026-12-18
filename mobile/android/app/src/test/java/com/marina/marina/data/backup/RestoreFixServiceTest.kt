@@ -201,6 +201,30 @@ class RestoreFixServiceTest {
     }
 
     @Test
+    fun financialRecalcExcludesVoidedAndPendingAndKeepsCreditBalance() = runBlocking {
+        // مستحق الحجز المزروع 300 (3 ليالٍ × 100). دفعة صالحة 500.75
+        // تُقصّ إلى 500 فيبقى رصيد دائن -200 لا صفراً مقصوصاً؛
+        // الملغاة 1,000 والمعلقة 700 لا تُحتسبان مالاً مقبوضاً.
+        fun payment(uuid: String, amount: Double, voided: Boolean, pending: Boolean) =
+            com.marina.marina.data.local.entity.PaymentEntity(
+                bookingLocalId = bookingId, bookingUuidCache = "test-booking",
+                roomNumber = "101", amount = amount, paymentDate = "2020-01-02",
+                paymentMethod = "نقدي", revenueType = "room",
+                isVoided = voided, isPendingBalance = pending, localUuid = uuid
+            )
+        db.paymentsDao().insert(payment("pay-valid", 500.75, voided = false, pending = false))
+        db.paymentsDao().insert(payment("pay-voided", 1_000.0, voided = true, pending = false))
+        db.paymentsDao().insert(payment("pay-pending", 700.0, voided = false, pending = true))
+
+        val report = RestoreFixService(db).runAutoFixAfterRestore()
+        report.requireSuccess()
+        val booking = db.bookingsDao().getById(bookingId)!!
+        assertEquals(300.0, booking.totalDueCached, 0.001)
+        assertEquals(500.0, booking.totalPaidCached, 0.001)
+        assertEquals(-200.0, booking.remainingBalanceCached, 0.001)
+    }
+
+    @Test
     fun roomFailureRollsBackEarlierBookingAndDetailLogWrites() = runBlocking {
         rejectRoomUpdate()
         val report = RestoreFixService(db).runAutoFixAfterRestore()

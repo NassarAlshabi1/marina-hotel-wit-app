@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.marina.marina.data.repository.PaymentsRepositoryImpl
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
@@ -68,7 +69,9 @@ data class DebtsUiState(
     /** Dart _buildQuickStats — totals computed over ALL debts. */
     val totalDebts: Int get() = debts.size
     val pendingDebts: Int get() = debts.count { !it.isSettled }
-    val totalRemaining: Double get() = debts.sumOf { it.remainingAmount }
+    /** ريالات كاملة فقط: قصّ متبقي كل دين نحو الصفر قبل الجمع. */
+    val totalRemaining: Double
+        get() = debts.sumOf { CurrencyFormatter.truncate(it.remainingAmount) }
 }
 
 /** Dart: `DateTime.tryParse(dateRecorded.isNotEmpty ? dateRecorded : checkoutDate)`. */
@@ -81,6 +84,7 @@ internal fun daysPassed(debtDateMillis: Long): Long =
 @HiltViewModel
 class DebtsViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
+    private val paymentsRepository: PaymentsRepositoryImpl,
     private val bookingsRepository: BookingsRepository,
     private val syncRepository: SyncRepository,
     private val userSessionManager: UserSessionManager
@@ -133,14 +137,29 @@ class DebtsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
-                debtsRepository.update(
-                    debt.copy(
-                        isSettled = true,
-                        paidAmount = debt.totalAmount,
-                        remainingAmount = 0.0,
-                        paymentDate = today
+                // ريالات كاملة: مبلغ السداد هو المتبقي مقصوصاً نحو الصفر.
+                val amount = CurrencyFormatter.truncate(debt.remainingAmount)
+                if (amount > 0) {
+                    // دفعة مرتبطة بالدين ذرياً مع تحديثه وكاش الحجز —
+                    // لا تحديث دين وحده ينقطع عن الحجز والصندوق.
+                    paymentsRepository.settleDebtWithPayment(
+                        debt = debt,
+                        amount = amount,
+                        paymentDate = today,
+                        debtNote = debt.note,
+                        paymentNotes = "سداد دين ${debt.guestName}"
                     )
-                )
+                } else {
+                    // لا متبقي فعلياً: إغلاق الحالة فقط، بلا دفعة صفرية.
+                    debtsRepository.update(
+                        debt.copy(
+                            isSettled = true,
+                            paidAmount = CurrencyFormatter.truncate(debt.totalAmount),
+                            remainingAmount = 0.0,
+                            paymentDate = today
+                        )
+                    )
+                }
                 pushLocalChanges()
                 _state.value = _state.value.copy(
                     message = DebtsUiMessage("تم تسجيل سداد دين ${debt.guestName}")
@@ -163,13 +182,15 @@ class DebtsViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
-            if (amount <= 0) {
+            // ريالات كاملة فقط: أي كسر مدخل يُقصّ نحو الصفر.
+            val wholeAmount = CurrencyFormatter.truncate(amount)
+            if (wholeAmount <= 0) {
                 _state.value = _state.value.copy(
                     message = DebtsUiMessage("⚠️ المبلغ غير صالح", DebtsMsgKind.ERROR_RED)
                 )
                 return@launch
             }
-            if (amount > debt.remainingAmount) {
+            if (wholeAmount > CurrencyFormatter.truncate(debt.remainingAmount)) {
                 _state.value = _state.value.copy(
                     message = DebtsUiMessage(
                         "⚠️ المبلغ يتجاوز المتبقي (${CurrencyFormatter.formatAmount(debt.remainingAmount)})",
@@ -179,27 +200,26 @@ class DebtsViewModel @Inject constructor(
                 return@launch
             }
             try {
-                val newPaidAmount = debt.paidAmount + amount
-                val newRemaining = (debt.totalAmount - newPaidAmount).coerceAtLeast(0.0)
+                val newRemaining = CurrencyFormatter
+                    .truncate(debt.remainingAmount - wholeAmount).coerceAtLeast(0.0)
                 val isSettled = newRemaining <= 0
 
                 val payments = parsePaymentHistory(debt.note).toMutableList()
-                payments.add(Triple(amount, paymentDate, note.trim()))
+                payments.add(Triple(wholeAmount, paymentDate, note.trim()))
                 val newNote = buildPaymentHistoryNote(debt.note, payments)
 
-                debtsRepository.update(
-                    debt.copy(
-                        paidAmount = newPaidAmount,
-                        remainingAmount = newRemaining,
-                        isSettled = isSettled,
-                        paymentDate = paymentDate,
-                        note = newNote
-                    )
+                // دفعة مرتبطة + تحديث الدين (بسجل دفعاته) ذرياً.
+                paymentsRepository.settleDebtWithPayment(
+                    debt = debt,
+                    amount = wholeAmount,
+                    paymentDate = paymentDate,
+                    debtNote = newNote,
+                    paymentNotes = note.trim().ifBlank { "دفعة جزئية من دين ${debt.guestName}" }
                 )
                 pushLocalChanges()
                 _state.value = _state.value.copy(
                     message = DebtsUiMessage(
-                        "✅ تم تسجيل دفعة ${CurrencyFormatter.formatAmount(amount)} بتاريخ $paymentDate" +
+                        "✅ تم تسجيل دفعة ${CurrencyFormatter.formatAmount(wholeAmount)} بتاريخ $paymentDate" +
                             if (isSettled) " — تمت تسوية الدين بالكامل" else "",
                         DebtsMsgKind.BLUE
                     )
@@ -228,7 +248,10 @@ class DebtsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
-                val remaining = (totalAmount - paidAmount).coerceAtLeast(0.0)
+                // ريالات كاملة فقط في إنشاء/تعديل الدين.
+                val wholeTotal = CurrencyFormatter.truncate(totalAmount)
+                val wholePaid = CurrencyFormatter.truncate(paidAmount)
+                val remaining = (wholeTotal - wholePaid).coerceAtLeast(0.0)
                 if (existing == null) {
                     debtsRepository.insert(
                         Debt(
@@ -237,8 +260,8 @@ class DebtsViewModel @Inject constructor(
                             checkoutDate = checkoutDate,
                             dateRecorded = today,
                             debtReason = debtReason,
-                            totalAmount = totalAmount,
-                            paidAmount = paidAmount,
+                            totalAmount = wholeTotal,
+                            paidAmount = wholePaid,
                             remainingAmount = remaining,
                             paymentDate = today,
                             isSettled = remaining <= 0,
@@ -254,8 +277,8 @@ class DebtsViewModel @Inject constructor(
                             checkinDate = checkinDate,
                             checkoutDate = checkoutDate,
                             debtReason = debtReason,
-                            totalAmount = totalAmount,
-                            paidAmount = paidAmount,
+                            totalAmount = wholeTotal,
+                            paidAmount = wholePaid,
                             remainingAmount = remaining,
                             paymentDate = today,
                             isSettled = remaining <= 0,

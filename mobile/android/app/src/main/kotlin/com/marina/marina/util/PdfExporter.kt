@@ -21,7 +21,6 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.max
-import kotlin.math.roundToLong
 
 /**
  * مولّد PDF بنفس تنسيق Dart حرفياً (قرار المالك: مطابقة بعيوبها).
@@ -1274,9 +1273,15 @@ object PdfExporter {
         return file
     }
 
-    /** نظير formatYemeniAmount في arabic_amount_formatter.dart. */
+    /**
+     * نظير formatYemeniAmount في arabic_amount_formatter.dart — مع قاعدة
+     * المالك: ريالات كاملة فقط، فالكسر يُقتطع نحو الصفر كما في المبلغ
+     * الرقمي (CurrencyFormatter) لا يُقرَّب، حتى لا يختلف المبلغ
+     * بالحروف عن المبلغ بالأرقام في الإيصال نفسه.
+     */
     internal fun formatYemeniAmount(amount: Double): String {
-        val words = convertNumberToArabicWords(amount.roundToLong())
+        val whole = if (amount.isNaN() || amount.isInfinite()) 0L else amount.toLong()
+        val words = convertNumberToArabicWords(whole)
         return "$words ريال يمني فقط"
     }
 

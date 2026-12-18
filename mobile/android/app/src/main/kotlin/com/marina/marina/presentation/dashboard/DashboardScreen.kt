@@ -998,7 +998,7 @@ private fun RoomDetailsDialog(
             Column {
                 DetailRow("الحالة", room.status)
                 DetailRow("النوع", room.type)
-                DetailRow("السعر", "${room.price.toInt()} ريال")
+                DetailRow("السعر", "${formatCurrency(room.price)} ريال")
             }
         }
     )

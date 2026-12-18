@@ -122,17 +122,17 @@ class CloudflareConfig @Inject constructor(
     fun setCredentialOverrides(username: String?, password: String?) {
         val trimmedUser = username?.trim().orEmpty()
         if (trimmedUser.isNotEmpty()) {
-            plainPrefs.edit().putString(USERNAME_OVERRIDE_KEY, trimmedUser).apply()
+            plainPrefs.edit().putString(USERNAME_OVERRIDE_KEY, trimmedUser).commit()
         }
         if (!password.isNullOrEmpty()) {
-            securePrefs.saveString(PASSWORD_OVERRIDE_SECURE_KEY, password)
+            securePrefs.saveStringDurable(PASSWORD_OVERRIDE_SECURE_KEY, password)
         }
     }
 
     /** مسح الاعتمادات المخصّصة والرجوع للمدمجة (admin/admin). */
     fun clearCredentialOverrides() {
-        plainPrefs.edit().remove(USERNAME_OVERRIDE_KEY).apply()
-        securePrefs.removeString(PASSWORD_OVERRIDE_SECURE_KEY)
+        plainPrefs.edit().remove(USERNAME_OVERRIDE_KEY).commit()
+        securePrefs.removeStringDurable(PASSWORD_OVERRIDE_SECURE_KEY)
     }
 
     // ─── D1 direct API token ────────────────────────────────────

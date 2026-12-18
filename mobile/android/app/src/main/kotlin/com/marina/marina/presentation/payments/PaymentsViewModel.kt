@@ -34,17 +34,18 @@ data class PaymentsUiState(
 ) {
     private val todayKey: String = HotelTimeEngine.currentHotelDayKey()
 
-    /** Dart l.147-161: today's payments exclude voided; legacy fallback on paymentDate prefix. */
+    /** Dart l.147-161: today's payments exclude voided; legacy fallback on paymentDate prefix.
+     *  المعلّقة مستبعدة أيضاً (قرار المالك: لا احتساب حتى الحسم اليدوي). */
     val todayPayments: List<Payment>
         get() = payments.filter {
-            !it.isVoided && (it.hotelDayKey == todayKey ||
+            !it.isVoided && !it.isPendingBalance && (it.hotelDayKey == todayKey ||
                 (it.hotelDayKey == null && it.paymentDate.startsWith(todayKey)))
         }
 
     val todayTotal: Double get() = todayPayments.sumOf { it.amount }
 
     /** إجمالي المقبوضات فقط؛ سجلات الإلغاء تبقى في البيانات لأغراض التدقيق. */
-    val grandTotal: Double get() = payments.filterNot { it.isVoided }.sumOf { it.amount }
+    val grandTotal: Double get() = payments.filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount }
 
     /** Dart l.181-192: month stat keeps payments at/after the current month start. */
     val monthTotal: Double
@@ -56,7 +57,7 @@ data class PaymentsUiState(
             cal.set(java.util.Calendar.SECOND, 0)
             cal.set(java.util.Calendar.MILLISECOND, 0)
             val monthStart = cal.timeInMillis
-            return payments.filter { !it.isVoided }.filter {
+            return payments.filter { !it.isVoided && !it.isPendingBalance }.filter {
                 HotelTimeEngine.parseDate(it.paymentDate)?.let { t -> t >= monthStart } ?: false
             }.sumOf { it.amount }
         }

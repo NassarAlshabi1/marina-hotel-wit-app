@@ -1,7 +1,6 @@
 package com.marina.marina.presentation.dashboard
 
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
+import com.marina.marina.domain.util.CurrencyFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -13,9 +12,13 @@ import java.util.Locale
  */
 internal object DashboardFormatters {
 
-    /** Thousands-separated integer currency — Dart `NumberFormat('#,##0')`. */
-    fun currency(amount: Double): String =
-        DecimalFormat("#,##0", DecimalFormatSymbols(Locale.US)).format(amount)
+    /**
+     * Thousands-separated whole-riyal currency, no decimals ever.
+     * Delegates to [CurrencyFormatter] so the Dashboard truncates a
+     * fractional riyal toward zero like every other financial screen
+     * instead of rounding it up (owner rule: no decimal fractions).
+     */
+    fun currency(amount: Double): String = CurrencyFormatter.formatAmount(amount)
 
     /** "HH:mm" — the Dart `DateFormat('HH:mm')` shift-start label. */
     fun hourMinute(epochMillis: Long): String =

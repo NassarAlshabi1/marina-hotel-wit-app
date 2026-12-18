@@ -37,6 +37,7 @@ fun MaintenanceScreen(
     onBack: () -> Unit,
     onOpenSyncHealth: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenConflicts: () -> Unit = {},
     onOpenBackup: () -> Unit,
     viewModel: MaintenanceViewModel = hiltViewModel()
 ) {
@@ -149,6 +150,7 @@ fun MaintenanceScreen(
                                         enabled = !busy && state.error == null) { Text("حفظ تقرير الصيانة") }
                                     TextButton(onClick = onOpenSyncHealth) { Text("حالة المزامنة") }
                                     TextButton(onClick = onOpenDiagnostics) { Text("أخطاء المزامنة") }
+                                    TextButton(onClick = onOpenConflicts) { Text("معالجة التعارضات") }
                                     TextButton(onClick = onOpenBackup) { Text("النسخ الاحتياطي الكامل والاستعادة") }
                                 }
                             }

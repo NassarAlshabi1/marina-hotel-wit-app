@@ -49,6 +49,10 @@ fun PaymentHistoryScreen(
     val state by viewModel.state.collectAsState()
     var showFilterDialog by remember { mutableStateOf(false) }
     var detailsPayment by remember { mutableStateOf<Payment?>(null) }
+    // حسم المعلّقة: تأكيد ثانٍ صريح قبل التأكيد كمدفوعة أو الإلغاء.
+    var pendingResolution by remember { mutableStateOf<Pair<Payment, Boolean>?>(null) }
+    // إلغاء دفعة اليوم الفندقي الحالي فقط بصلاحية payments.void.
+    var voidTarget by remember { mutableStateOf<Payment?>(null) }
 
     LaunchedEffect(bookingId) { viewModel.filterBooking(bookingId) }
 
@@ -104,6 +108,16 @@ fun PaymentHistoryScreen(
                     }
                 }
 
+                (state.message ?: state.error)?.let { text ->
+                    Text(
+                        text,
+                        color = if (state.error != null) AppColors.DangerColor
+                            else AppColors.SuccessColor,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -138,7 +152,10 @@ fun PaymentHistoryScreen(
                                         )
                                     }
                                     Text(
-                                        "عدد المدفوعات: ${state.paymentCount}",
+                                        "عدد المدفوعات: ${state.paymentCount}" +
+                                            if (state.pendingCount > 0)
+                                                " • معلّقة بلا احتساب: ${state.pendingCount}"
+                                            else "",
                                         color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
@@ -192,11 +209,146 @@ fun PaymentHistoryScreen(
                     payment.notes?.let { if (it.isNotBlank()) HistoryDetailRow("ملاحظات", it) }
                     if (payment.isVoided) {
                         HistoryDetailRow("الحالة", "ملغاة — ${payment.voidReason ?: ""}", AppColors.DangerColor)
+                    } else if (payment.isPendingBalance) {
+                        HistoryDetailRow(
+                            "الحالة",
+                            "معلّقة — لا تُحتسب مدفوعاً ولا في الصندوق حتى تُحسم يدوياً",
+                            AppColors.WarningColor
+                        )
+                        if (state.canResolvePending) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = {
+                                        pendingResolution = payment to true
+                                        detailsPayment = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("تأكيد كمدفوعة", fontSize = 12.sp) }
+                                OutlinedButton(
+                                    onClick = {
+                                        pendingResolution = payment to false
+                                        detailsPayment = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(
+                                        "إلغاء الدفعة", fontSize = 12.sp,
+                                        color = AppColors.DangerColor
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                "حسم الدفعة المعلّقة يحتاج صلاحية إلغاء الدفعات — راجع مدير النظام",
+                                fontSize = 11.sp, color = AppColors.TextSecondary
+                            )
+                        }
+                    } else if (state.canVoidPayment(payment)) {
+                        // دفعة محتسبة من اليوم الفندقي الحالي فقط تُلغى
+                        // بصلاحية payments.void مع تأكيد وسبب.
+                        OutlinedButton(
+                            onClick = {
+                                voidTarget = payment
+                                detailsPayment = null
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "إلغاء الدفعة", fontSize = 12.sp,
+                                color = AppColors.DangerColor
+                            )
+                        }
+                    } else if (state.canVoidPayments) {
+                        Text(
+                            "إلغاء الدفعات مسموح لليوم الفندقي الحالي فقط",
+                            fontSize = 11.sp, color = AppColors.TextSecondary
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = { detailsPayment = null }) { Text("إغلاق") }
+            }
+        )
+    }
+
+    voidTarget?.let { payment ->
+        var reason by remember(payment.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { voidTarget = null },
+            title = { Text("إلغاء الدفعة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "ستُلغى دفعة بمبلغ " +
+                            "${CurrencyFormatter.formatAmount(payment.amount)} ريال " +
+                            "بتاريخ ${payment.paymentDate.take(16).replace("T", " ")} " +
+                            "ويُحدَّث الرصيد والصندوق والتقارير، " +
+                            "مع بقاء أثرها للتدقيق. متابعة؟"
+                    )
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("سبب الإلغاء") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.voidPayment(payment, reason)
+                        voidTarget = null
+                    },
+                    enabled = reason.isNotBlank()
+                ) {
+                    Text(
+                        "تأكيد الإلغاء",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { voidTarget = null }) { Text("تراجع") }
+            }
+        )
+    }
+
+    pendingResolution?.let { (payment, confirm) ->
+        AlertDialog(
+            onDismissRequest = { pendingResolution = null },
+            title = { Text(if (confirm) "تأكيد دفعة معلّقة" else "إلغاء دفعة معلّقة") },
+            text = {
+                Text(
+                    if (confirm)
+                        "سيُحتسب مبلغ ${CurrencyFormatter.formatAmount(payment.amount)} ريال " +
+                            "مدفوعاً فعلياً في الرصيد والصندوق والتقارير من الآن. متابعة؟"
+                    else
+                        "ستُلغى الدفعة المعلّقة بمبلغ " +
+                            "${CurrencyFormatter.formatAmount(payment.amount)} ريال نهائياً " +
+                            "مع بقاء أثرها للتدقيق. متابعة؟"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (confirm) viewModel.confirmPending(payment)
+                    else viewModel.voidPending(payment)
+                    pendingResolution = null
+                }) {
+                    Text(
+                        if (confirm) "تأكيد كمدفوعة" else "إلغاء الدفعة",
+                        color = if (confirm) AppColors.SuccessColor else AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingResolution = null }) { Text("تراجع") }
             }
         )
     }
@@ -234,6 +386,12 @@ private fun HistoryPaymentRow(payment: Payment, onTap: () -> Unit) {
                     Text(
                         "ملغاة${payment.voidReason?.let { " — $it" } ?: ""}",
                         fontSize = 9.sp, color = AppColors.DangerColor
+                    )
+                } else if (payment.isPendingBalance) {
+                    Text(
+                        "معلّقة — مستبعدة من الاحتساب حتى تُحسم يدوياً",
+                        fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        color = AppColors.WarningColor
                     )
                 }
             }

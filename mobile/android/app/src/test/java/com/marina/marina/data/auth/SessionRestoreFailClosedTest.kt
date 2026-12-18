@@ -27,7 +27,8 @@ import org.robolectric.annotation.Config
 /**
  * استعادة جلسة بإغلاق آمن (مراجعة 2026-12-18 أمن 3): JSON غائب/
  * فاسد لا يفترض مديراً، فحص وجود/نشاط/credentials_version،
- * انتهاء 30 يوماً وJWT منتهٍ.
+ * انتهاء 30 يوماً دون فتح؛ توكن المزامنة المنتهي/الممسوح
+ * لا يقتل جلسة المستخدم، والاستعادة تجدّد الختم منزلقاً.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
@@ -97,8 +98,10 @@ class SessionRestoreFailClosedTest {
         preferences.saveCurrentUserJson("")
         assertNull(repository().restoreSession())
         assertNull(sessions.currentUser.value)
-        // بقايا الجلسة مُسحت فلا تُبعث.
-        assertTrue(preferences.getAuthToken().isNullOrEmpty())
+        // بقايا جلسة المستخدم مُسحت فلا تُبعث، وتوكن دخول الخادم
+        // منفصل يُحتفظ به كما في 1.0.0.204.
+        assertTrue(preferences.getCurrentUserJson().isNullOrEmpty())
+        assertEquals("synthetic-jwt", preferences.getAuthToken())
     }
 
     @Test
@@ -165,7 +168,9 @@ class SessionRestoreFailClosedTest {
         account = liveAccount(credentialsVersion = 4)
         preferences.saveCurrentUserJson(Gson().toJson(appUserSnapshot(3)))
         assertNull(repository().restoreSession())
-        assertTrue(preferences.getAuthToken().isNullOrEmpty())
+        // جلسة المستخدم قُطعت، ودخول الخادم الخدمي محفوظ منفصلاً.
+        assertTrue(preferences.getCurrentUserJson().isNullOrEmpty())
+        assertEquals("synthetic-jwt", preferences.getAuthToken())
     }
 
     @Test
@@ -190,7 +195,9 @@ class SessionRestoreFailClosedTest {
     }
 
     @Test
-    fun expiredJwtClaimIsRejected() = runBlocking {
+    fun expiredSyncJwtDoesNotKillUserSession() = runBlocking {
+        // توكن المزامنة الخدمي منفصل عن جلسة المستخدم: انتهاء exp
+        // أو مسحه عند 401 مزامنة لا يفرض دخولاً جديداً (2026-12-18).
         fun b64(text: String) = android.util.Base64.encodeToString(
             text.toByteArray(Charsets.UTF_8),
             android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or
@@ -200,6 +207,75 @@ class SessionRestoreFailClosedTest {
         preferences.saveAuthToken(expired)
         val user = AuthUser(username = "worker-user", userType = "employee")
         preferences.saveCurrentUserJson(Gson().toJson(user))
+        assertEquals("worker-user", repository().restoreSession()!!.username)
+    }
+
+    @Test
+    fun clearedSyncTokenStillRestoresSession() = runBlocking {
+        // 401 مزامنة مسح التوكن وفشل الدخول الخدمي: الجلسة تبقى.
+        preferences.clearAuthToken()
+        val user = AuthUser(username = "admin", userType = "admin", permissions = listOf("all"))
+        preferences.saveCurrentUserJson(Gson().toJson(user))
+        assertEquals("admin", repository().restoreSession()!!.username)
+        assertTrue(sessions.isSessionActive)
+    }
+
+    @Test
+    fun successfulRestoreRenewsStampSliding() = runBlocking {
+        val user = AuthUser(username = "admin", userType = "admin", permissions = listOf("all"))
+        preferences.saveCurrentUserJson(Gson().toJson(user))
+        val oldStamp = System.currentTimeMillis() - 29L * 24 * 60 * 60 * 1_000
+        preferences.saveSessionIssuedAt(oldStamp)
+        assertEquals("admin", repository().restoreSession()!!.username)
+        // الختم تجدّد لليوم فلا تنتهي الجلسة غداً رغم قرب الشهر.
+        assertTrue(preferences.getSessionIssuedAt() > oldStamp)
+        assertFalse(
+            AuthRepositoryImpl.isSessionExpired(
+                preferences.getSessionIssuedAt(),
+                System.currentTimeMillis() + 29L * 24 * 60 * 60 * 1_000
+            )
+        )
+    }
+
+    @Test
+    fun localLoginPreservesServerToken() = runBlocking {
+        // دخول محلي admin/admin لا يكتب فوق JWT خادم قائم —
+        // الاحتفاظ بدخول الخادم كما في 1.0.0.204.
+        val result = repository().login("admin", "admin", rememberMe = true)
+        assertTrue(result.isSuccess)
+        assertEquals("synthetic-jwt", preferences.getAuthToken())
+    }
+
+    @Test
+    fun jwtExpiryDetectionOnlyOnProvenExp() {
+        fun b64(text: String) = android.util.Base64.encodeToString(
+            text.toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or
+                android.util.Base64.NO_WRAP
+        )
+        val now = 2_000_000_000L
+        val expired = "${b64("{}")}.${b64("{\"exp\":1000000000}")}.sig"
+        val valid = "${b64("{}")}.${b64("{\"exp\":3000000000}")}.sig"
+        assertTrue(
+            com.marina.marina.data.remote.CloudflareSyncService
+                .isJwtExpired(expired, now)
+        )
+        assertFalse(
+            com.marina.marina.data.remote.CloudflareSyncService
+                .isJwtExpired(valid, now)
+        )
+        // توكن غير JWT لا دليل انتهاء عليه — يُحتفظ به كما في 204.
+        assertFalse(
+            com.marina.marina.data.remote.CloudflareSyncService
+                .isJwtExpired("opaque-token", now)
+        )
+    }
+
+    @Test
+    fun logoutSessionIsNotResurrected() = runBlocking {
+        val user = AuthUser(username = "admin", userType = "admin", permissions = listOf("all"))
+        preferences.saveCurrentUserJson(Gson().toJson(user))
+        repository().logout()
         assertNull(repository().restoreSession())
         assertNull(sessions.currentUser.value)
     }

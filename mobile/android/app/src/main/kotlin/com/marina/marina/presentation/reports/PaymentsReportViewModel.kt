@@ -40,7 +40,10 @@ data class PaymentsReportUiState(
     val totalRoomPaid: Double = 0.0,
     val totalOtherPaid: Double = 0.0,
     val totalDue: Double = 0.0,
+    /** متبقي من عليهم فقط — لا يقاصّ فائض نزيل بمتبقي آخر. */
     val totalRemaining: Double = 0.0,
+    /** فائض/رصيد دائن لمن دفعوا زيادة، إجمالي مستقل. */
+    val totalSurplus: Double = 0.0,
     /** دفعات بلا حجز قابل للحل — سجل الاستثناء (نظير banner Dart l.442-491). */
     val unattributedCount: Int = 0,
     val unattributedTotal: Double = 0.0
@@ -119,7 +122,7 @@ class PaymentsReportViewModel @Inject constructor(
                     if (booking == null) {
                         // سجل الاستثناء: دفعة بلا حجز قابل للحل (Dart l.442-457).
                         unattributedCount++
-                        unattributedTotal += p.amount
+                        unattributedTotal += CurrencyFormatter.truncate(p.amount)
                     }
                     PaymentReportRow(
                         payment = p,
@@ -136,15 +139,14 @@ class PaymentsReportViewModel @Inject constructor(
                 rows.forEach { row ->
                     val rt = row.payment.revenueType.trim().lowercase()
                     val isRoom = rt.isEmpty() || rt == "room" || rt == "غرفة" || rt == "إقامة"
-                    if (isRoom) totalRoomPaid += row.payment.amount else totalOtherPaid += row.payment.amount
+                    // ريالات كاملة فقط.
+                    val wholeAmount = CurrencyFormatter.truncate(row.payment.amount)
+                    if (isRoom) totalRoomPaid += wholeAmount else totalOtherPaid += wholeAmount
                     row.booking?.let { bookingsWithPayments.add(it.id) }
                 }
-                var totalDue = 0.0
-                var totalRemaining = 0.0
-                bookings.filter { it.id in bookingsWithPayments }.forEach {
-                    totalDue += it.totalDueCached
-                    totalRemaining += it.remainingBalanceCached
-                }
+                val reportBookings = bookings.filter { it.id in bookingsWithPayments }
+                val totalDue = reportBookings.sumOf { CurrencyFormatter.truncate(it.totalDueCached) }
+                val (totalRemaining, totalSurplus) = paymentsReportBalanceTotals(reportBookings)
 
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -154,6 +156,7 @@ class PaymentsReportViewModel @Inject constructor(
                     totalOtherPaid = totalOtherPaid,
                     totalDue = totalDue,
                     totalRemaining = totalRemaining,
+                    totalSurplus = totalSurplus,
                     unattributedCount = unattributedCount,
                     unattributedTotal = unattributedTotal
                 )
@@ -162,4 +165,19 @@ class PaymentsReportViewModel @Inject constructor(
             }
         }
     }
+}
+
+/**
+ * إجماليا رصيد تقرير المدفوعات منفصلين بريالات كاملة: المتبقي مجموع
+ * الأرصدة الموجبة فقط، والفائض مجموع مقادير الأرصدة السالبة — فائض
+ * نزيل (مثلاً ‎-20,000) لا يقاصّ متبقي آخر (30,000) إلى 10,000.
+ */
+internal fun paymentsReportBalanceTotals(bookings: Collection<Booking>): Pair<Double, Double> {
+    var remaining = 0.0
+    var surplus = 0.0
+    for (booking in bookings) {
+        val balance = CurrencyFormatter.truncate(booking.remainingBalanceCached)
+        if (balance > 0) remaining += balance else surplus += -balance
+    }
+    return remaining to surplus
 }

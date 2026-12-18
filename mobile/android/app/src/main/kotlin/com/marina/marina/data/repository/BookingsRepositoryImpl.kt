@@ -78,17 +78,19 @@ class BookingsRepositoryImpl @Inject constructor(
         // و`version = existing.version + 1` (كاسر التعادل في الـ Worker عند
         // تساوي updated_at). هذا هو مسار «إنهاء الحجز (مكتمل)» في التطبيق.
         val now = SyncEpochs.nowSeconds()
-        val existing = bookingsDao.getById(booking.id)
         val prepared = booking.copy(updatedAt = now)
         // نفس عقد create: كتابة + outbox + إعادة بناء المشتقات في معاملة واحدة
-        // (bookings_repository.dart update l.205-227).
+        // (bookings_repository.dart update l.205-227). قراءة الصف القائم داخل
+        // المعاملة نفسها كي يكون كشف تغيّر الغرفة (النقل) ذرياً مع الكتابة.
         db.withTransaction {
+            val existing = bookingsDao.getById(booking.id)
+            val bookingUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() }
             assertNoConflictingActiveBooking(
-                prepared.copy(localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() })
+                prepared.copy(localUuid = bookingUuid)
             )
             bookingsDao.update(
                 prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                    localUuid = bookingUuid,
                     createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                     lastModified = now,
                     lastModifiedEpoch = now,
@@ -96,6 +98,23 @@ class BookingsRepositoryImpl @Inject constructor(
                 )
             )
             outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared), baseObject = existing)
+            // نقل الغرفة (قرار المالك): التخفيض/الزيادة والمدفوعات تنتقل مع
+            // الحجز إلى الغرفة الجديدة داخل المعاملة نفسها وقبل إعادة بناء
+            // المشتقات، وإلا أسقط المحرك التعديلات لاختلاف room_number وبقيت
+            // نسبة إيراد المدفوعات على الغرفة القديمة. لا استثناء للمكتمل.
+            // تسعير الماضي عند النقل (قرار المالك: تقسيم الإقامة) في محرك
+            // التفكيك الليلي: الليالي المنقضية بسعر غرفتها المخزن والجارية
+            // والقادمة بسعر الغرفة الجديدة — إعادة البناء أدناه تطبّقه.
+            val oldRoomNumber = existing?.roomNumber?.trim().orEmpty()
+            val newRoomNumber = prepared.roomNumber.trim()
+            if (existing != null && newRoomNumber.isNotEmpty() && oldRoomNumber != newRoomNumber) {
+                transferRoomNumberToLinkedRows(
+                    bookingId = prepared.id,
+                    bookingUuid = bookingUuid.ifBlank { null },
+                    newRoomNumber = newRoomNumber,
+                    now = now
+                )
+            }
             // نظير Dart bookings_repository.dart update l.269-273:
             // forceRebuild عند أول خروج فعلي (إنهاء الحجز) — كي تُسعَّر
             // الإقامة كاملة ولا يُعتمد الإجمالي المحلي المخزن القديم.
@@ -185,6 +204,75 @@ class BookingsRepositoryImpl @Inject constructor(
 
     override suspend fun getActiveBookingForRoom(roomNumber: String): Booking? =
         bookingsDao.getActiveBookingForRoom(roomNumber)?.toDomain()
+
+    /**
+     * نقل `room_number` إلى الصفوف المرتبطة بالحجز عند تغيّر غرفته:
+     * التعديلات النشطة في `booking_price_adjustments` وكل المدفوعات غير
+     * المحذوفة، بالربط الاتحادي (UUID الحجز أو معرّفه المحلي) كي تصل
+     * الصفوف المسحوبة بـUUID فقط والقديمة بالرقمي فقط على حد سواء.
+     *
+     * كل صف يُكتب ويُدرج له outbox update مستقل داخل معاملة تحديث الحجز
+     * القائمة (المستدعي داخل `db.withTransaction`) — إما ينتقل الحجز
+     * وصفوفه معاً أو لا ينتقل شيء. الصف الذي يحمل الغرفة الجديدة أصلاً
+     * لا يُلمس ولا يُدرج له outbox. التعديلات غير النشطة والمحذوفة
+     * والمدفوعات المحذوفة تبقى كما هي (أثر تاريخي/قبر مزامنة).
+     */
+    private suspend fun transferRoomNumberToLinkedRows(
+        bookingId: Long,
+        bookingUuid: String?,
+        newRoomNumber: String,
+        now: Long
+    ) {
+        val adjustments = db.bookingPriceAdjustmentsDao()
+            .getActiveByBookingOrId(bookingId, bookingUuid)
+        for (adjustment in adjustments) {
+            if (adjustment.roomNumber?.trim() == newRoomNumber) continue
+            val updated = adjustment.copy(
+                roomNumber = newRoomNumber,
+                // إكمال روابط الأب الناقصة من الحجز نفسه: صف مرتبط بـUUID
+                // فقط يأخذ الظل المحلي، وصف مرتبط بالرقمي فقط يأخذ UUID
+                // العابر للأجهزة، فلا يضيع الربط على جهاز آخر.
+                bookingLocalId = adjustment.bookingLocalId ?: bookingId,
+                bookingLocalUuid = adjustment.bookingLocalUuid.ifBlank { bookingUuid.orEmpty() },
+                bookingUuid = adjustment.bookingUuid?.ifBlank { bookingUuid } ?: bookingUuid,
+                localUuid = adjustment.localUuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = nextVersion(adjustment.version),
+                origin = "local"
+            )
+            db.bookingPriceAdjustmentsDao().update(updated)
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "update", updated.localUuid, updated,
+                baseObject = adjustment
+            )
+        }
+
+        val payments = db.paymentsDao().getByBookingOrUuidOnce(bookingId, bookingUuid)
+        for (payment in payments) {
+            if (payment.roomNumber?.trim() == newRoomNumber) continue
+            val updated = payment.copy(
+                roomNumber = newRoomNumber,
+                bookingLocalId = payment.bookingLocalId ?: bookingId,
+                bookingUuidCache = payment.bookingUuidCache?.ifBlank { bookingUuid } ?: bookingUuid,
+                localUuid = payment.localUuid.ifBlank { UUID.randomUUID().toString() },
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = nextVersion(payment.version),
+                origin = "local"
+            )
+            db.paymentsDao().update(updated)
+            outboxRepository.enqueueObject(
+                "payments", "update", updated.localUuid, updated,
+                baseObject = payment
+            )
+        }
+    }
+
+    private fun nextVersion(version: Int): Int =
+        if (version < Int.MAX_VALUE) version + 1 else Int.MAX_VALUE
 
     // ---------------------------------------------------------------------------
     // Dart behavioural contracts

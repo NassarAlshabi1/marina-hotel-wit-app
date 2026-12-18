@@ -42,6 +42,20 @@ class PdfLayoutMathTest {
     }
 
     @Test
+    fun yemeniAmountWordsTruncateFractionLikeNumericAmount() {
+        // قاعدة المالك: لا كسور — المبلغ بالحروف يقتطع الكسر نحو الصفر
+        // كما المبلغ الرقمي، فلا يختلفان في الإيصال نفسه.
+        assertEquals(
+            PdfExporter.formatYemeniAmount(1000.0),
+            PdfExporter.formatYemeniAmount(1000.99)
+        )
+        assertEquals(
+            PdfExporter.formatYemeniAmount(0.0),
+            PdfExporter.formatYemeniAmount(0.9)
+        )
+    }
+
+    @Test
     fun fileNameSanitizationRemovesPathCharacters() {
         val name = PdfExporter.generateFileName("كشف/حساب: نزيل*؟")
         assertFalse(name.contains("/"))

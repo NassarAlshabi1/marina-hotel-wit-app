@@ -267,6 +267,22 @@ class BookingEditViewModel @Inject constructor(
                     var actualCheckoutValue: String? = null
                     var checkoutCalculatedNights: Int? = null
                     if (isNowCompleted && wasNotCompleted) {
+                        // قرار المالك: الرصيد الدائن يُرد نقداً عند المغادرة
+                        // بتأكيد صريح بالمبلغ — لا إكمال صامت من التعديل
+                        // يبتلع الرصيد. يُوجَّه لشاشة مدفوعات الحجز حيث
+                        // حوار المغادرة يعرض الرد ويسجله ذرياً.
+                        val estimatedCredit = -(existing.remainingBalanceCached -
+                            (advancePayment?.amount ?: 0.0))
+                        if (estimatedCredit > 0) {
+                            snack(
+                                "للنزيل رصيد دائن ${estimatedCredit.toLong()} ريال يُرد نقداً " +
+                                    "عند المغادرة — سجّل المغادرة من شاشة مدفوعات الحجز " +
+                                    "لتأكيد الرد وتسجيله",
+                                BookingEditSnackKind.ORANGE
+                            )
+                            _state.value = _state.value.copy(isSaving = false)
+                            return@launch
+                        }
                         val now = System.currentTimeMillis()
                         actualCheckoutValue = HotelTimeEngine.formatIso(now)
                         checkoutCalculatedNights = HotelTimeEngine.nightsWithCutoff(
@@ -274,6 +290,11 @@ class BookingEditViewModel @Inject constructor(
                         )
                     }
 
+                    // تغيير رقم الغرفة هنا نقلٌ كامل (قرار المالك): مستودع
+                    // الحجوزات يحدّث ذرياً room_number في التعديلات النشطة
+                    // والمدفوعات المرتبطة مع outbox لكل صف، فلا يسقط
+                    // التخفيض/الزيادة ولا تبقى الإيرادات على الغرفة القديمة.
+                    // الدفعة المقدمة أعلاه مبنية برقم الغرفة الجديد أصلاً.
                     financeOperations.updateBookingWithAdvance(
                         advancePayment = advancePayment,
                         booking = existing.copy(

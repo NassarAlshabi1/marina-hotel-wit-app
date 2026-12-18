@@ -14,6 +14,7 @@ import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
+import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentVoid
@@ -92,7 +93,9 @@ class PaymentsAndNightsGapsTest {
         db.close()
     }
 
-    private fun paymentsRepository(): PaymentsRepositoryImpl {
+    private fun paymentsRepository(
+        sessions: UserSessionManager = UserSessionManager()
+    ): PaymentsRepositoryImpl {
         val enhanced = EnhancedBookingCalculationService(
             db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
             db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox, db
@@ -103,7 +106,7 @@ class PaymentsAndNightsGapsTest {
         )
         val bookings = BookingsRepositoryImpl(db, db.bookingsDao(), outbox, derived)
         return PaymentsRepositoryImpl(
-            db.paymentsDao(), db.paymentVoidsDao(), outbox, db, bookings, UserSessionManager()
+            db.paymentsDao(), db.paymentVoidsDao(), outbox, db, bookings, sessions
         )
     }
 
@@ -186,9 +189,11 @@ class PaymentsAndNightsGapsTest {
     fun voidWritesAuditRowWithStableUuidLinksAndBothOutboxOps() = runBlocking {
         val bookingId = seedBooking()
         val payments = paymentsRepository()
+        val currentDay = HotelTimeEngine.currentHotelDayKey()
         val id = payments.insert(
             Payment(
-                amount = 400.6, paymentDate = "2026-09-02 15:00", paymentMethod = "نقدي",
+                amount = 401.0, paymentDate = "$currentDay 15:00",
+                hotelDayKey = currentDay, paymentMethod = "نقدي",
                 revenueType = "room", bookingLocalId = bookingId
             )
         )
@@ -206,8 +211,8 @@ class PaymentsAndNightsGapsTest {
         assertEquals(inserted.localUuid, audit.paymentUuid)
         assertEquals("booking-uuid-1", audit.bookingUuid)
         assertEquals(401L, audit.voidedAmount)
-        assertEquals(400.6, audit.originalAmount ?: -1.0, 0.001)
-        assertEquals("2026-09-02", audit.hotelDayKey)
+        assertEquals(401.0, audit.originalAmount ?: -1.0, 0.0)
+        assertEquals(currentDay, audit.hotelDayKey)
         assertTrue(audit.localUuid.isNotBlank())
         assertTrue(audit.createdAt in 1_000_000_000L..2_000_000_000L)
 
@@ -226,6 +231,91 @@ class PaymentsAndNightsGapsTest {
         payments.void(9999L, voidedBy = "مدير", voidReason = "وهمي")
         assertEquals(1, db.paymentVoidsDao().getAllOnce().size)
         assertEquals(pendingBefore, db.outboxDao().getPendingPrimary().first().size)
+    }
+
+    @Test
+    fun voidOnlyCurrentHotelDayPaymentEvenWithPaymentsVoidPermission() = runBlocking {
+        // قرار المالك الأحدث 2026-12-18: إلغاء الدفعات لليوم الفندقي
+        // الحالي فقط حتى بصلاحية payments.void؛ حسم المعلّقة الإرثية
+        // اليدوي الصريح قرار مستقل لا يخضع لقيد اليوم.
+        val bookingId = seedBooking()
+        val sessions = UserSessionManager()
+        val payments = paymentsRepository(sessions)
+        val currentDay = HotelTimeEngine.currentHotelDayKey()
+        val previousDay = HotelTimeEngine.shiftCalendarDateKey(currentDay, -3)!!
+        val previousId = payments.insert(
+            Payment(
+                amount = 7000.0, paymentDate = "$previousDay 15:00",
+                hotelDayKey = previousDay, paymentMethod = "نقدي",
+                revenueType = "room", bookingLocalId = bookingId
+            )
+        )
+        // بلا صلاحية: مرفوض ولا أثر.
+        val denied = runCatching { payments.softDelete(previousId, "خطأ") }
+        assertTrue(denied.exceptionOrNull() is IllegalStateException)
+        assertTrue(!requireNotNull(db.paymentsDao().getById(previousId)).isVoided)
+
+        sessions.startSession(
+            AuthUser(
+                id = 7, username = "cashier", userType = "employee",
+                permissions = listOf("payments.view", "payments.void")
+            )
+        )
+        // بصلاحية payments.void: دفعة اليوم السابق مرفوضة برسالة واضحة،
+        // في الإلغاء الفردي softDelete والمباشر void على السواء.
+        val previousDenied = runCatching {
+            payments.softDelete(previousId, "أُدخلت بالخطأ في يوم سابق")
+        }
+        assertTrue(previousDenied.exceptionOrNull() is IllegalStateException)
+        assertEquals(
+            "إلغاء الدفعات مسموح لليوم الفندقي الحالي فقط",
+            previousDenied.exceptionOrNull()?.message
+        )
+        val directDenied = runCatching {
+            payments.void(previousId, voidedBy = "cashier", voidReason = "خطأ")
+        }
+        assertTrue(directDenied.exceptionOrNull() is IllegalStateException)
+        assertTrue(!requireNotNull(db.paymentsDao().getById(previousId)).isVoided)
+        assertTrue(db.paymentVoidsDao().getAllOnce().isEmpty())
+
+        // دفعة اليوم الفندقي الحالي تُلغى بصلاحية payments.void.
+        val currentId = payments.insert(
+            Payment(
+                amount = 7000.0, paymentDate = "$currentDay 15:00",
+                hotelDayKey = currentDay, paymentMethod = "نقدي",
+                revenueType = "room", bookingLocalId = bookingId
+            )
+        )
+        payments.softDelete(currentId, "أُدخلت بالخطأ اليوم")
+        val voided = requireNotNull(db.paymentsDao().getById(currentId))
+        assertTrue(voided.isVoided)
+        assertEquals("أُدخلت بالخطأ اليوم", voided.voidReason)
+        val audit = db.paymentVoidsDao().getAllOnce().single()
+        assertEquals(currentDay, audit.hotelDayKey)
+        assertEquals(7000L, audit.voidedAmount)
+        // إعادة الإلغاء لا تدقيق مكرر.
+        payments.softDelete(currentId, "مرة أخرى")
+        assertEquals(1, db.paymentVoidsDao().getAllOnce().size)
+
+        // المعلّقة الإرثية من يوم سابق: الإلغاء العادي مرفوض، والحسم
+        // اليدوي الصريح يمر رغم قيد اليوم لأنه قرار مستقل.
+        val pendingId = payments.insert(
+            Payment(
+                amount = 3000.0, paymentDate = "$previousDay 16:00",
+                hotelDayKey = previousDay, paymentMethod = "نقدي",
+                revenueType = "room", bookingLocalId = bookingId,
+                isPendingBalance = true
+            )
+        )
+        val pendingDenied = runCatching { payments.softDelete(pendingId, "خطأ") }
+        assertTrue(pendingDenied.exceptionOrNull() is IllegalStateException)
+        assertTrue(!requireNotNull(db.paymentsDao().getById(pendingId)).isVoided)
+        payments.softDelete(
+            pendingId, "إلغاء دفعة معلّقة عند الحسم اليدوي",
+            allowPendingResolution = true
+        )
+        assertTrue(requireNotNull(db.paymentsDao().getById(pendingId)).isVoided)
+        sessions.endSession()
     }
 
     @Test

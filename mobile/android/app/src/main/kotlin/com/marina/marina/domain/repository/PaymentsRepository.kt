@@ -10,6 +10,8 @@ interface PaymentsRepository {
     fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): Flow<List<Payment>>
     suspend fun insert(payment: Payment): Long
     suspend fun update(payment: Payment)
+
+    /** إلغاء دفعة محتسبة من اليوم الفندقي الحالي فقط (حدّ 14:01). */
     suspend fun void(id: Long, voidedBy: String, voidReason: String)
 
     /** Dart `PaymentsRepository.paymentsByBooking` — one-shot, excludes soft-deleted. */
@@ -40,7 +42,24 @@ interface PaymentsRepository {
      * بالدور (admin/manager/supervisor) — يرمي [IllegalStateException]
      * لغير المخوّلين.
      */
-    suspend fun softDelete(id: Long, voidReason: String = "إلغاء من واجهة التطبيق")
+    suspend fun softDelete(
+        id: Long,
+        voidReason: String = "إلغاء من واجهة التطبيق",
+        // true فقط لحسم المعلّقة الإرثية يدوياً؛ الإلغاء العادي
+        // لليوم الفندقي الحالي فقط ويرفض المعلّقة حتى تُحسم، بينما
+        // حسم المعلّقة الصريح قرار مستقل لا يخضع لقيد اليوم.
+        allowPendingResolution: Boolean = false
+    )
+
+    /**
+     * حسم يدوي لدفعة معلّقة (`is_pending_balance`) بتأكيدها مدفوعة:
+     * قرار المالك أن المعلّقة الإرثية تبقى مستبعدة من المدفوع
+     * والرصيد والصندوق والتقارير حتى تُحسم يدوياً — فلا احتساب
+     * تلقائي أبداً. ببوابة [com.marina.marina.domain.model.AuthUser.canVoidPayments]
+     * نفسها (حسم مالي حساس)، ويرمي [IllegalStateException] لغير
+     * المخوّل. لا-عمل إن لم تكن الدفعة معلّقة/كانت ملغاة.
+     */
+    suspend fun confirmPendingBalance(id: Long)
 
     /**
      * Live total of non-voided payments for the given hotel day

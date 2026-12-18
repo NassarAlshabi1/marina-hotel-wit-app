@@ -886,7 +886,7 @@ private fun PartialPaymentDialog(
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("0") },
                     leadingIcon = { Icon(Icons.Filled.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -1078,7 +1078,7 @@ private fun DebtFormDialog(
                 Row {
                     OutlinedTextField(
                         value = total,
-                        onValueChange = { total = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { total = it.filter { ch -> ch.isDigit() } },
                         label = { Text("إجمالي المبلغ*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
                         textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
@@ -1088,7 +1088,7 @@ private fun DebtFormDialog(
                     Spacer(Modifier.width(8.dp))
                     OutlinedTextField(
                         value = paid,
-                        onValueChange = { paid = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { paid = it.filter { ch -> ch.isDigit() } },
                         label = { Text("المدفوع", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
                         textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),

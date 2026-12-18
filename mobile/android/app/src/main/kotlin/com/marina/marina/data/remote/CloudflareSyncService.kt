@@ -48,6 +48,30 @@ class CloudflareSyncService @Inject constructor(
          * صف — أضعاف حجم D1 الحالي، وحارس حلقة فقط لا حد عملي.
          */
         private const val MAX_RECORD_SEARCH_PAGES = 200
+
+        /**
+         * هل انتهى JWT بحسب exp؟ فحص حداثة عميل فقط (لا تحقق توقيع —
+         * الخادم وحده يتحقق). توكن غير JWT أو بلا exp يُعامل صالحاً
+         * كما في 1.0.0.204 فلا يُفرض دخول جديد بلا دليل انتهاء.
+         */
+        internal fun isJwtExpired(token: String, nowEpochSec: Long): Boolean {
+            val parts = token.split('.')
+            if (parts.size != 3) return false
+            return try {
+                val payload = parts[1].replace('-', '+').replace('_', '/')
+                val padded = payload.padEnd((payload.length + 3) / 4 * 4, '=')
+                val json = String(
+                    android.util.Base64.decode(padded, android.util.Base64.DEFAULT),
+                    Charsets.UTF_8
+                )
+                val exp = com.google.gson.JsonParser.parseString(json)
+                    .asJsonObject.get("exp")?.takeIf { it.isJsonPrimitive }
+                    ?.asLong ?: return false
+                exp <= nowEpochSec
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     /**
@@ -111,8 +135,12 @@ class CloudflareSyncService @Inject constructor(
     suspend fun ensureLoggedIn(): Boolean {
         val current = preferences.getAuthToken()
         // التوكن المحلي (local:admin-session) يفتح التطبيق فقط — ليس Bearer
-        // صالحاً لمسارات المزامنة؛ نحتاج JWT من الخادم.
-        if (!current.isNullOrEmpty() && !LocalSessionToken.isLocal(current)) {
+        // صالحاً لمسارات المزامنة؛ نحتاج JWT من الخادم. JWT منتهي exp
+        // يُجدَّد تلقائياً بالاعتمادات المحفوظة كما في 1.0.0.204،
+        // وفشل التجديد العابر لا يمسح التوكن ولا الاعتمادات.
+        if (!current.isNullOrEmpty() && !LocalSessionToken.isLocal(current) &&
+            !isJwtExpired(current, System.currentTimeMillis() / 1_000L)
+        ) {
             return true
         }
         val result = login(config.username, config.password)
@@ -230,9 +258,8 @@ class CloudflareSyncService @Inject constructor(
             ).execute()
             var body = response.body()
             
-            // ✅ P0-18: Handle 401 by clearing token and re-login, then retry once
+            // ✅ P0-18: Handle 401 by re-login (token kept until a new one succeeds), then retry once
             if (response.code() == 401) {
-                preferences.clearAuthToken()
                 val loginResult = login(config.username, config.password)
                 if (loginResult.isSuccess) {
                     // Retry the pull with new token
@@ -299,7 +326,6 @@ class CloudflareSyncService @Inject constructor(
     ): Result<Map<String, Any>?>? {
         var response = api.record(entity, localUuid).execute()
         if (response.code() == 401) {
-            preferences.clearAuthToken()
             if (!login(config.username, config.password).isSuccess) {
                 return Result.failure(Exception("HTTP 401: re-login failed"))
             }
@@ -349,7 +375,6 @@ class CloudflareSyncService @Inject constructor(
             ).execute()
             if (response.code() == 401 && !reloggedIn) {
                 reloggedIn = true
-                preferences.clearAuthToken()
                 if (!login(config.username, config.password).isSuccess) {
                     return Result.failure(Exception("HTTP 401: re-login failed"))
                 }
@@ -453,10 +478,9 @@ class CloudflareSyncService @Inject constructor(
                 }
                 var response = api.push(WorkerPushRequest(operations)).execute()
 
-                // ✅ P0-18: Handle 401 by clearing token and re-login, then retry once
+                // ✅ P0-18: Handle 401 by re-login (token kept until a new one succeeds), then retry once
                 if (response.code() == 401) {
-                    preferences.clearAuthToken()
-                    val loginResult = login(config.username, config.password)
+                        val loginResult = login(config.username, config.password)
                     if (loginResult.isSuccess) {
                         response = api.push(WorkerPushRequest(operations)).execute()
                     } else {
@@ -663,7 +687,8 @@ class SyncPreferences @Inject constructor(
 
     /** يثبّت المستخدم الداخل (JSON) كي تحتفظ استعادة الجلسة بالهوية الحقيقية. */
     fun saveCurrentUserJson(json: String) {
-        preferencesManager.saveString(KEY_CURRENT_USER, json)
+        // متين: لقطة الجلسة يجب أن تنجو إغلاقاً فورياً بعد الدخول.
+        preferencesManager.saveStringDurable(KEY_CURRENT_USER, json)
     }
 
     fun getCurrentUserJson(): String? {
@@ -671,23 +696,24 @@ class SyncPreferences @Inject constructor(
     }
 
     fun clearCurrentUser() {
-        preferencesManager.saveString(KEY_CURRENT_USER, "")
+        preferencesManager.saveStringDurable(KEY_CURRENT_USER, "")
     }
 
     /** ختم إصدار الجلسة عند كل دخول ناجح؛ الاستعادة تفرض انتهاءه. */
     fun saveSessionIssuedAt(millis: Long) {
-        preferencesManager.saveLong(KEY_SESSION_ISSUED_AT, millis)
+        preferencesManager.saveLongDurable(KEY_SESSION_ISSUED_AT, millis)
     }
 
     /** 0 = لا ختم (جلسة قبل هذا العقد) — الاستعادة ترفضها إغلاقاً آمناً. */
     fun getSessionIssuedAt(): Long = preferencesManager.getLong(KEY_SESSION_ISSUED_AT, 0L)
 
     fun clearSessionIssuedAt() {
-        preferencesManager.saveLong(KEY_SESSION_ISSUED_AT, 0L)
+        preferencesManager.saveLongDurable(KEY_SESSION_ISSUED_AT, 0L)
     }
 
     fun saveAuthToken(token: String) {
-        preferencesManager.saveString(KEY_AUTH_TOKEN, token)
+        // متين: دخول الخادم يُحتفظ به عبر إغلاق فوري كما في 1.0.0.204.
+        preferencesManager.saveStringDurable(KEY_AUTH_TOKEN, token)
     }
 
     fun getAuthToken(): String? {
@@ -695,7 +721,7 @@ class SyncPreferences @Inject constructor(
     }
 
     fun clearAuthToken() {
-        preferencesManager.saveString(KEY_AUTH_TOKEN, "")
+        preferencesManager.saveStringDurable(KEY_AUTH_TOKEN, "")
     }
 
     /** ✅ P1: توكن FCM للجهاز — يُخزّن من onNewToken ويُرسل للخادم. */
@@ -913,6 +939,6 @@ class SyncPreferences @Inject constructor(
     fun getRememberMe(): Boolean = preferencesManager.getBoolean(KEY_REMEMBER_ME, true)
 
     fun setRememberMe(value: Boolean) {
-        preferencesManager.putBoolean(KEY_REMEMBER_ME, value)
+        preferencesManager.putBooleanDurable(KEY_REMEMBER_ME, value)
     }
 }

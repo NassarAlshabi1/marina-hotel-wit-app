@@ -6,6 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.entity.AutoFixRunEntity
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -135,13 +136,16 @@ class RestoreFixService @Inject constructor(
 
             // ── إعادة حساب الماليات (نظير _recalculateBookingFinancials) ──
             var totalPaid = 0.0
+            // الملغاة والمعلقة ليست مالاً مقبوضاً: احتسابها كان يمحو
+            // متبقياً حقيقياً. وUUID فارغ لا يطابق دفعات بلا ربط.
             sq.query(
                 "SELECT COALESCE(SUM(amount), 0) FROM payments WHERE deleted_at IS NULL " +
-                    "AND (booking_local_id = ? OR booking_uuid_cache = ?)",
-                arrayOf(b.id, b.localUuid)
-            ).use { c -> if (c.moveToFirst()) totalPaid = c.getDouble(0) }
+                    "AND is_voided = 0 AND is_pending_balance = 0 " +
+                    "AND (booking_local_id = ? OR (? <> '' AND booking_uuid_cache = ?))",
+                arrayOf(b.id, b.localUuid, b.localUuid)
+            ).use { c -> if (c.moveToFirst()) totalPaid = CurrencyFormatter.truncate(c.getDouble(0)) }
 
-            val nightsTotal = queryNightsTotal(b.id)
+            val nightsTotal = queryNightsTotal(b.id)?.let { CurrencyFormatter.truncate(it) }
             val expectedTotal: Double? = if (nightsTotal != null) {
                 nightsTotal
             } else {
@@ -159,13 +163,16 @@ class RestoreFixService @Inject constructor(
                 }
             }
             if (expectedTotal != null) {
-                val remaining = (expectedTotal - totalPaid).coerceAtLeast(0.0)
+                val expectedWhole = CurrencyFormatter.truncate(expectedTotal)
+                // بلا قصّ للسالب: الفائض رصيد دائن للنزيل يبقى ظاهراً
+                // (متبقي سالب) ولا يُمحى إلى صفر.
+                val remaining = expectedWhole - totalPaid
                 sq.execSQL(
                     "UPDATE bookings SET total_due_cached = ?, total_paid_cached = ?, " +
                         "remaining_balance_cached = ? WHERE id = ? AND (" +
                         "ABS(total_due_cached - ?) > 0.01 OR ABS(total_paid_cached - ?) > 0.01 " +
                         "OR ABS(remaining_balance_cached - ?) > 0.01)",
-                    arrayOf(expectedTotal, totalPaid, remaining, b.id, expectedTotal, totalPaid, remaining)
+                    arrayOf(expectedWhole, totalPaid, remaining, b.id, expectedWhole, totalPaid, remaining)
                 )
                 paymentsChecked++
             }

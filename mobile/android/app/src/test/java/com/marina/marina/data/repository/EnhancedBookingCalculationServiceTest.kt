@@ -574,4 +574,106 @@ class EnhancedBookingCalculationServiceTest {
         assertEquals(first.updatedAt, second.updatedAt)
         assertEquals(1, db.outboxDao().getPendingPrimary().first().size)
     }
+
+    /**
+     * تقسيم الإقامة عند نقل الغرفة (قرار المالك): 3 ليالٍ منقضية في غرفة
+     * بسعر 10000 مع تخفيض 2000 وزيادة 500 (صافي 8500/ليلة)، ثم نقل في
+     * اليوم الفندقي الرابع لغرفة 15000 فالليلة الجارية 13500، ودفع جزئي
+     * 20000 — الإجمالي 39000 والمتبقي 19000 بلا إعادة تسعير الماضي
+     * (إعادة التسعير الكاملة كانت ستعطي 4×13500=54000).
+     * نقل متكرر في اليوم الخامس لغرفة 20000: الليلة الرابعة تبقى 13500
+     * والخامسة 18500 — الإجمالي 57500.
+     */
+    @Test
+    fun roomTransferSplitsStayPricingWithoutRepricingPast() = runBlocking {
+        db.roomsDao().insert(
+            RoomEntity(roomNumber = "102", type = "double", price = 15_000.0, status = "محجوزة", localUuid = "room-102")
+        )
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "102", guestName = "ضيف", guestPhone = "", guestNationality = "يمني",
+                checkinDate = "2026-01-01T14:01:00", checkoutDate = "2026-01-10T14:01:00",
+                status = "نشط", localUuid = "transfer-b1", expectedNights = 9
+            )
+        )
+        // دفتر الليالي المنقضية بسعر الغرفة القديمة 10000.
+        for ((index, day) in listOf("2026-01-01", "2026-01-02", "2026-01-03").withIndex()) {
+            db.bookingNightsDao().insert(
+                BookingNightEntity(
+                    bookingLocalId = bookingId, hotelDayKey = day,
+                    nightStart = "s", nightEnd = "e",
+                    nightlyRate = 8_500.0, baseRate = 10_000.0,
+                    adjustment = -1_500.0, finalRate = 8_500.0,
+                    sequence = index + 1, localUuid = "transfer-night-$day",
+                    bookingUuidCache = "transfer-b1"
+                )
+            )
+        }
+        // التخفيض والزيادة انتقلا ذرياً لرقم الغرفة الجديدة.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "transfer-b1", bookingUuid = "transfer-b1",
+                amount = 2_000.0, roomNumber = "102", reason = "تخفيض إداري",
+                effectiveHotelDay = "2026-01-01", endHotelDay = null,
+                adjustmentMode = "per_night", adjustmentType = 0, localUuid = "transfer-disc"
+            )
+        )
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "transfer-b1", bookingUuid = "transfer-b1",
+                amount = 500.0, roomNumber = "102",
+                effectiveHotelDay = "2026-01-01", endHotelDay = null,
+                adjustmentMode = "per_night", adjustmentType = 1, localUuid = "transfer-surch"
+            )
+        )
+        db.paymentsDao().insert(
+            PaymentEntity(
+                bookingLocalId = bookingId, amount = 20_000.0, paymentDate = "2026-01-02",
+                paymentMethod = "cash", revenueType = "room", localUuid = "transfer-pay",
+                roomNumber = "102", bookingUuidCache = "transfer-b1"
+            )
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val dayFour = HotelTimeEngine.parseDate("2026-01-04T15:00:00")!!
+        val result = service.calculateForBooking(booking, dayFour)
+        assertEquals(4, result.breakdown.size)
+        assertEquals(
+            listOf(8_500.0, 8_500.0, 8_500.0, 13_500.0),
+            result.breakdown.map { it.finalRate }
+        )
+        assertEquals(
+            listOf(10_000.0, 10_000.0, 10_000.0, 15_000.0),
+            result.breakdown.map { it.baseRate }
+        )
+        assertEquals(39_000.0, result.financialSummary.totalDue, 0.001)
+        assertEquals(20_000.0, result.financialSummary.totalPaid, 0.001)
+        assertEquals(19_000.0, result.financialSummary.remainingBalance, 0.001)
+
+        // إعادة توليد الليالي تكتب التقسيم في الدفتر بهوياته القائمة.
+        service.rebuildActiveNights(booking, result.breakdown, enqueueOutbox = false)
+        val storedFourth = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-04")!!
+        assertEquals(15_000.0, storedFourth.baseRate, 0.001)
+        assertEquals(13_500.0, storedFourth.finalRate, 0.001)
+        val storedFirst = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
+        assertEquals("transfer-night-2026-01-01", storedFirst.localUuid)
+        assertEquals(10_000.0, storedFirst.baseRate, 0.001)
+
+        // نقل متكرر في اليوم الخامس لغرفة 20000 مع نقل التعديلات إليها.
+        db.roomsDao().insert(
+            RoomEntity(roomNumber = "103", type = "suite", price = 20_000.0, status = "محجوزة", localUuid = "room-103")
+        )
+        for (adjustment in db.bookingPriceAdjustmentsDao()
+            .getActiveByBookingOrId(bookingId, "transfer-b1")) {
+            db.bookingPriceAdjustmentsDao().update(adjustment.copy(roomNumber = "103"))
+        }
+        val movedAgain = booking.copy(roomNumber = "103")
+        val dayFive = HotelTimeEngine.parseDate("2026-01-05T15:00:00")!!
+        val second = service.calculateForBooking(movedAgain, dayFive)
+        assertEquals(
+            listOf(8_500.0, 8_500.0, 8_500.0, 13_500.0, 18_500.0),
+            second.breakdown.map { it.finalRate }
+        )
+        assertEquals(57_500.0, second.financialSummary.totalDue, 0.001)
+        assertEquals(37_500.0, second.financialSummary.remainingBalance, 0.001)
+    }
 }

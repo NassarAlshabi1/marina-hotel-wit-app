@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
+import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 /**
  * تاريخ المدفوعات — 1:1 port of `payment_history_screen.dart`:
@@ -31,8 +34,22 @@ data class PaymentHistoryUiState(
     val selectedPaymentMethod: String? = null,
     val fromDate: Long? = null,
     val toDate: Long? = null,
-    val error: String? = null
+    val error: String? = null,
+    val message: String? = null,
+    /** حسم المعلّقة (تأكيد/إلغاء) ببوابة canVoidPayments نفسها. */
+    val canResolvePending: Boolean = false,
+    /** إلغاء دفعة اليوم الفندقي الحالي فقط بصلاحية payments.void. */
+    val canVoidPayments: Boolean = false
 ) {
+    /** زر الإلغاء لدفعة محتسبة من اليوم الفندقي الحالي فقط. */
+    fun canVoidPayment(
+        payment: Payment,
+        currentHotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
+    ): Boolean = canVoidPayments && !payment.isVoided && !payment.isPendingBalance &&
+        HotelTimeEngine.resolvePaymentHotelDayKey(
+            payment.hotelDayKey, payment.paymentDate
+        ) == currentHotelDayKey
+
     val visible: List<Payment>
         get() {
             // Dart payment_history_screen.dart:152 — الملغاة لا تُعرض أصلًا،
@@ -58,8 +75,15 @@ data class PaymentHistoryUiState(
     /** visible نفسها بلا ملغاة أصلًا (Dart)؛ يبقى الاسم لمستهلكي الإجمالي. */
     val nonVoidedVisible: List<Payment> get() = visible
 
-    val totalAmount: Double get() = nonVoidedVisible.sumOf { it.amount }
-    val paymentCount: Int get() = nonVoidedVisible.size
+    /** الإجمالي للمقبوض فعلياً: المعلّقة تظهر موسومة للحسم اليدوي
+     *  لكنها لا تدخل الإجمالي ولا العدد (قرار المالك 2026-12-18). */
+    val totalAmount: Double
+        get() = BookingFinancials.wholeAmount(
+            nonVoidedVisible.filterNot { it.isPendingBalance }
+                .sumOf { BookingFinancials.wholeAmount(it.amount) }
+        )
+    val paymentCount: Int get() = nonVoidedVisible.count { !it.isPendingBalance }
+    val pendingCount: Int get() = nonVoidedVisible.count { it.isPendingBalance }
 
     val hasActiveFilters: Boolean
         get() = selectedRevenueType != null || selectedPaymentMethod != null ||
@@ -73,12 +97,18 @@ data class PaymentHistoryUiState(
 class PaymentHistoryViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
+    private val userSessionManager: UserSessionManager,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
 
     private val initialBookingId = savedStateHandle.get<Long>("bookingId")?.takeIf { it > 0L }
     private val bookingFilter = MutableStateFlow(initialBookingId)
-    private val _state = MutableStateFlow(PaymentHistoryUiState(bookingFilter = initialBookingId))
+    private val _state = MutableStateFlow(
+        PaymentHistoryUiState(
+            bookingFilter = initialBookingId,
+            canVoidPayments = userSessionManager.currentUser.value?.canVoidPayments == true
+        )
+    )
     val state: StateFlow<PaymentHistoryUiState> = _state.asStateFlow()
 
     init {
@@ -101,10 +131,55 @@ class PaymentHistoryViewModel @Inject constructor(
                     isLoading = false,
                     payments = payments,
                     bookingFilter = bookingFilter.value,
-                    error = null
+                    canVoidPayments =
+                        userSessionManager.currentUser.value?.canVoidPayments == true
                 )
             }
             .launchIn(viewModelScope)
+        userSessionManager.currentUser
+            .onEach { user ->
+                _state.value = _state.value.copy(
+                    canResolvePending = user?.canVoidPayments == true
+                )
+            }
+            .launchIn(viewModelScope)
+    }
+
+    /** حسم يدوي: تأكيد المعلّقة مدفوعة فتدخل الاحتساب من الآن. */
+    fun confirmPending(payment: Payment) {
+        if (!payment.isPendingBalance || payment.isVoided) return
+        viewModelScope.launch {
+            try {
+                paymentsRepository.confirmPendingBalance(payment.id)
+                _state.value = _state.value.copy(
+                    message = "تم تأكيد الدفعة المعلّقة مدفوعة", error = null
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "فشل تأكيد الدفعة")
+            }
+        }
+    }
+
+    /** حسم يدوي: إلغاء المعلّقة نهائياً (void بأثر تدقيق). */
+    fun voidPending(payment: Payment) {
+        if (!payment.isPendingBalance || payment.isVoided) return
+        viewModelScope.launch {
+            try {
+                paymentsRepository.softDelete(
+                    payment.id, "إلغاء دفعة معلّقة عند الحسم اليدوي",
+                    allowPendingResolution = true
+                )
+                _state.value = _state.value.copy(
+                    message = "تم إلغاء الدفعة المعلّقة", error = null
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(error = e.message ?: "فشل إلغاء الدفعة")
+            }
+        }
+    }
+
+    fun consumeMessage() {
+        _state.value = _state.value.copy(message = null)
     }
 
     fun filterBooking(id: Long?) {
@@ -137,6 +212,58 @@ class PaymentHistoryViewModel @Inject constructor(
             fromDate = null,
             toDate = null
         )
+    }
+
+    /**
+     * إلغاء دفعة فردية من اليوم الفندقي الحالي فقط (قرار المالك
+     * الأحدث 2026-12-18، حدّ 14:01 Asia/Aden) — ببوابة
+     * canVoidPayments (payments.void الصريح أو الدور الإداري أو
+     * المدير)، نفس حارس المستودع في softDelete. الملغاة والمعلقة
+     * ودفعة أي يوم آخر لا تُلغى؛ حسم المعلّقة اليدوي مسار مستقل.
+     */
+    fun voidPayment(payment: Payment, reason: String) {
+        if (userSessionManager.currentUser.value?.canVoidPayments != true) {
+            _state.value = _state.value.copy(
+                error = "ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام"
+            )
+            return
+        }
+        if (payment.isVoided) {
+            _state.value = _state.value.copy(error = "الدفعة ملغاة أصلاً")
+            return
+        }
+        if (payment.isPendingBalance) {
+            _state.value = _state.value.copy(
+                error = "الدفعة المعلقة لا تُلغى — احسمها يدوياً أولاً"
+            )
+            return
+        }
+        if (HotelTimeEngine.resolvePaymentHotelDayKey(
+                payment.hotelDayKey, payment.paymentDate
+            ) != HotelTimeEngine.currentHotelDayKey()
+        ) {
+            _state.value = _state.value.copy(
+                error = "إلغاء الدفعات مسموح لليوم الفندقي الحالي فقط"
+            )
+            return
+        }
+        val trimmed = reason.trim()
+        if (trimmed.isBlank()) {
+            _state.value = _state.value.copy(error = "أدخل سبب الإلغاء")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                paymentsRepository.softDelete(payment.id, trimmed)
+                _state.value = _state.value.copy(
+                    message = "تم إلغاء الدفعة بنجاح", error = null
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    error = "فشل إلغاء الدفعة: ${e.message}"
+                )
+            }
+        }
     }
 
     fun consumeError() {

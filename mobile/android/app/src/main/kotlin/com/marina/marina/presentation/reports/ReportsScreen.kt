@@ -64,7 +64,7 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
-import java.text.DecimalFormat
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 
@@ -78,7 +78,6 @@ import com.marina.marina.ui.components.MarinaCardVariant
  *   مصروفات الشهر الفندقي، أعلى الغرف إشغالاً (آخر 30 يوم فندقي).
  */
 
-private val hubMoneyFmt = DecimalFormat("#,##0")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -267,7 +266,7 @@ private fun QuickFinancialSummary(state: ReportsHubUiState) {
 @Composable
 private fun FinIndicator(label: String, value: Double, color: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(hubMoneyFmt.format(value), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color)
+        Text(CurrencyFormatter.formatAmount(value), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color)
         Spacer(modifier = Modifier.height(2.dp))
         Text(label, fontSize = 10.sp, color = AppColors.TextSecondary)
     }

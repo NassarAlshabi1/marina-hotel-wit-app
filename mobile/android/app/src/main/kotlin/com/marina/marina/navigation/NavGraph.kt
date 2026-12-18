@@ -59,6 +59,7 @@ import com.marina.marina.presentation.settings.SettingsScreen
 import com.marina.marina.presentation.settings.SettingsUsersScreen
 import com.marina.marina.presentation.settings.SyncHealthScreen
 import com.marina.marina.presentation.settings.SyncDiagnosticsScreen
+import com.marina.marina.presentation.settings.ConflictResolutionScreen
 import com.marina.marina.presentation.settings.backup.LocalBackupScreen
 import com.marina.marina.presentation.settings.backup.ComprehensiveBackupScreen
 import com.marina.marina.ui.theme.AppColors
@@ -370,6 +371,7 @@ fun MarinaNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenSyncHealth = { navController.navigate(Screen.SyncHealth.route) },
                 onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
+                onOpenConflicts = { navController.navigate(Screen.ConflictResolution.route) },
                 onOpenBackup = { navController.navigate(Screen.LocalBackup.route) }
             )
         }
@@ -472,6 +474,17 @@ fun MarinaNavGraph(
         composable(Screen.SyncDiagnostics.route) {
             SettingsGatedScreen(authViewModel, navController) {
                 SyncDiagnosticsScreen(onBack = { navController.popBackStack() })
+            }
+        }
+
+        // معالجة التعارضات تكتب بيانات (اعتماد محلي/خادم) فهي للمدير
+        // فقط — لا يكفي مفتاح settings وحده.
+        composable(Screen.ConflictResolution.route) {
+            ModuleGatedScreen(
+                authViewModel, navController, adminOnly = true,
+                deniedMessage = "معالجة التعارضات متاحة لمدير النظام فقط"
+            ) {
+                ConflictResolutionScreen(onBack = { navController.popBackStack() })
             }
         }
 

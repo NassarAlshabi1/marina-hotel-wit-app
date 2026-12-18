@@ -14,6 +14,11 @@ import java.util.Locale
  *   ceils ("never add to a guest's bill via rounding").
  * - Parsing accepts Arabic-Indic / Persian digits and Arabic thousands
  *   separators, then truncates any fraction (`1000.5 -> 1000`).
+ * - Owner rule (2026-12-18): no decimal fractions anywhere in financial
+ *   screens, reports or PDFs — money, percentages, ratios and averages
+ *   alike. Percentages/ratios are whole numbers too (see [formatPercent]
+ *   and [formatRatio]); averages go through [formatAmount], which
+ *   truncates the fractional riyal.
  */
 object CurrencyFormatter {
 
@@ -21,8 +26,40 @@ object CurrencyFormatter {
         isDecimalSeparatorAlwaysShown = false
     }
 
-    /** Formats an amount with thousands commas, truncating toward zero. */
-    fun formatAmount(amount: Double): String = format.format(truncate(amount))
+    /**
+     * Formats an amount with thousands commas, truncating toward zero.
+     * Non-finite values render as `0` — never `NaN`/`∞` on a financial
+     * screen. Synchronized: [DecimalFormat] is not thread-safe and this
+     * formatter is shared app-wide.
+     */
+    fun formatAmount(amount: Double): String =
+        if (amount.isNaN() || amount.isInfinite()) "0"
+        else synchronized(format) { format.format(truncate(amount)) }
+
+    /**
+     * Whole-number percentage with no decimal fraction: `12.6 -> "13%"`,
+     * `-0.4 -> "0%"` (never `-0%`). Display statistics round to the
+     * nearest whole percent; money itself still truncates via
+     * [formatAmount] so a bill is never rounded up.
+     */
+    fun formatPercent(percent: Double): String = "${wholeRounded(percent)}%"
+
+    /** [part] as a whole-number percentage of [whole]; `0%` when [whole] <= 0. */
+    fun formatPercentOf(part: Double, whole: Double): String =
+        if (whole > 0) formatPercent(part / whole * 100) else "0%"
+
+    /**
+     * Whole-number ratio (e.g. debt coverage): `1.75 -> "2"`, callers add
+     * any suffix such as `x`. No decimal fraction, never `-0`.
+     */
+    fun formatRatio(ratio: Double): String = wholeRounded(ratio)
+
+    /** Rounds half-up to a whole number as text; `-0` and non-finite become `0`. */
+    private fun wholeRounded(value: Double): String {
+        if (value.isNaN() || value.isInfinite()) return "0"
+        val text = String.format(Locale.US, "%.0f", value)
+        return if (text == "-0") "0" else text
+    }
 
     /**
      * Truncates toward zero (Dart contract: floor for >= 0, ceil for < 0) so

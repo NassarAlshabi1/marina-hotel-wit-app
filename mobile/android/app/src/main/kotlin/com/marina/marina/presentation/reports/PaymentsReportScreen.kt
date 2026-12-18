@@ -108,6 +108,11 @@ fun PaymentsReportScreen(
                                 Modifier.weight(1f), large = true
                             )
                         }
+                        if (state.totalSurplus > 0) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                ReportStat("رصيد دائن للنزلاء", CurrencyFormatter.formatAmount(state.totalSurplus), MarinaTone.Success, Modifier.weight(1f), large = true)
+                            }
+                        }
                     }
                 }
 
@@ -267,6 +272,17 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
                             )
                         )
                     )
+                    if (state.totalSurplus > 0) {
+                        add(
+                            listOf(
+                                PdfExporter.TotalItem(
+                                    "رصيد دائن للنزلاء:",
+                                    CurrencyFormatter.formatAmount(state.totalSurplus),
+                                    PdfExporter.SUCCESS
+                                )
+                            )
+                        )
+                    }
                     if (state.totalDue > 0) {
                         add(
                             listOf(

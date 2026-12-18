@@ -91,12 +91,16 @@ class AuthStartupLazyTest {
     }
 
     @Test
-    fun disabledRememberMeNeverRestoresSavedToken() = runBlocking {
+    fun sessionIsRetainedEvenIfRememberMeWasOff() = runBlocking {
+        // أمر المالك 2026-12-18: الاحتفاظ بالجلسة دائماً — قيمة
+        // «تذكرني» قديمة false لا تمنع الاستعادة عند كل فتح.
         preferences.setRememberMe(false)
-        preferences.saveAuthToken("synthetic-token")
-        preferences.saveDeviceId("synthetic-device")
-        assertNull(localRepository().restoreSession())
-        assertFalse(sessions.isSessionActive)
+        preferences.saveSessionIssuedAt(System.currentTimeMillis())
+        preferences.saveCurrentUserJson(
+            Gson().toJson(AuthUser(username = "admin", userType = "admin", permissions = listOf("all")))
+        )
+        assertEquals("admin", localRepository().restoreSession()!!.username)
+        assertTrue(sessions.isSessionActive)
         assertEquals(0, remoteResolutions)
     }
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.repository.BookingDerivedRefreshService
+import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.Payment
@@ -97,17 +98,24 @@ data class CheckoutUiState(
     val totalDue: Double
         get() {
             val booking = booking ?: return 0.0
-            return if (booking.discount > 0 && booking.discountType == "total") {
+            val due = if (booking.discount > 0 && booking.discountType == "total") {
                 (nightTotal - booking.discount).coerceIn(0.0, nightTotal)
             } else nightTotal
+            return BookingFinancials.wholeAmount(due)
         }
 
     /** Dart l.251-254: actual payments only — not voided, not pending-balance. */
     val totalPaid: Double
-        get() = payments.filter { !it.isVoided && !it.isPendingBalance }.sumOf { it.amount }
+        get() = BookingFinancials.wholeAmount(
+            payments.filter { !it.isVoided && !it.isPendingBalance }
+                .sumOf { BookingFinancials.wholeAmount(it.amount) }
+        )
 
     /** Dart l.255-256: signed balance — negative is guest credit, never clamped. */
-    val remaining: Double get() = totalDue - totalPaid
+    val remaining: Double get() = BookingFinancials.wholeAmount(totalDue - totalPaid)
+
+    /** رصيد دائن يُرد نقداً عند المغادرة (قرار المالك)، ريالات صحيحة. */
+    val creditRefund: Double get() = if (remaining < 0) -remaining else 0.0
 
     val hasExtraNightsAfterCutoff: Boolean
         get() = booking?.let { b ->
@@ -125,6 +133,7 @@ class BookingCheckoutViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
     private val syncRepository: SyncRepository,
     private val derivedRefresh: BookingDerivedRefreshService,
+    private val financeOperations: BookingFinanceOperations,
     private val hotelDayTicker: HotelDayTicker,
     private val userSessionManager: UserSessionManager
 ) : ViewModel() {
@@ -269,14 +278,28 @@ class BookingCheckoutViewModel @Inject constructor(
                 val now = System.currentTimeMillis()
                 val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: now
                 val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, now)
-                // Single write — one row update + one outbox entry (Dart
-                // repo.update). The old checkout()+update() pair wrote twice.
-                bookingsRepository.update(
-                    booking.copy(
+                // ذرياً: الإكمال + رد الرصيد الدائن نقداً (حركة سالبة
+                // مرتبطة بالحجز) + تحرير الغرفة، بمنع رد مزدوج داخل
+                // المعاملة وإعادة حساب الرصيد من الدفعات الطازجة.
+                val credit = _state.value.creditRefund
+                val result = financeOperations.checkout(
+                    updatedBooking = booking.copy(
                         status = "مكتمل",
                         actualCheckout = HotelTimeEngine.formatIso(now),
                         calculatedNights = finalNights
-                    )
+                    ),
+                    refundPayment = if (credit > 0) {
+                        Payment(
+                            bookingLocalId = booking.id,
+                            bookingUuidCache = booking.localUuid.ifBlank { null },
+                            roomNumber = booking.roomNumber,
+                            amount = -credit,
+                            paymentMethod = "نقدي",
+                            revenueType = "room",
+                            notes = "رد نقدي عند المغادرة - رصيد دائن للنزيل"
+                        )
+                    } else null,
+                    totalDueAtCheckout = if (credit > 0) _state.value.totalDue else null
                 )
                 // نظير Dart حرفياً (`booking_checkout_screen.dart` l.702-711):
                 // «استخدام refreshAllRoomOccupancy بدلاً من تحديث يدوي جزئي —
@@ -290,7 +313,12 @@ class BookingCheckoutViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     isProcessing = false,
                     checkedOut = true,
-                    message = "تم إتمام الحجز بنجاح"
+                    message = if (result.refundAmount > 0) {
+                        "تم إتمام الحجز ورد ${CurrencyFormatter.formatAmount(result.refundAmount)} " +
+                            "ريال نقداً للنزيل"
+                    } else {
+                        "تم إتمام الحجز بنجاح"
+                    }
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")

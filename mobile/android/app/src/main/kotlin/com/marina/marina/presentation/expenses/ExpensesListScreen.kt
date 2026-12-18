@@ -591,7 +591,7 @@ private fun ExpenseDialog(
 
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
                     label = { Text("المبلغ") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

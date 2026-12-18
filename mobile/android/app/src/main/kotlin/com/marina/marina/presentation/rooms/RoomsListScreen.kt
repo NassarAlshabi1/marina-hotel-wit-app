@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.model.RoomWithPaymentStatus
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
@@ -262,7 +263,7 @@ private fun RoomTile(room: Room, hasActiveBooking: Boolean, onClick: () -> Unit)
         // a bottom overlay so no information is lost.
         if (room.price > 0) {
             Text(
-                "${room.price.toInt()}",
+                CurrencyFormatter.formatAmount(room.price),
                 color = roomTileContentColor(backgroundColor).copy(alpha = 0.85f),
                 fontSize = 11.sp,
                 modifier = Modifier
@@ -304,7 +305,7 @@ private fun RoomDetailsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DetailRow("النوع", room.type)
-                DetailRow("السعر / الليلة", if (room.price > 0) "${room.price.toInt()} ريال" else "—")
+                DetailRow("السعر / الليلة", if (room.price > 0) "${CurrencyFormatter.formatAmount(room.price)} ريال" else "—")
                 DetailRow("الحالة", room.status)
                 if (hasActiveBooking) {
                     Text(

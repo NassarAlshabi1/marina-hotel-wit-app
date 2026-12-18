@@ -1,0 +1,114 @@
+package com.marina.marina.presentation.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.local.dao.SyncConflictsDao
+import com.marina.marina.data.local.entity.OutboxEntity
+import com.marina.marina.data.local.entity.SyncConflictEntity
+import com.marina.marina.data.remote.SyncErrorRecord
+import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.data.repository.ConflictResolutionRepository
+import com.marina.marina.data.repository.OutboxRepository
+import com.marina.marina.data.sync.ConflictReport
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+class ConflictResolutionViewModel @Inject constructor(
+    private val syncPreferences: SyncPreferences,
+    private val resolution: ConflictResolutionRepository,
+    private val outboxRepository: OutboxRepository,
+    syncConflictsDao: SyncConflictsDao
+) : ViewModel() {
+
+    data class UiState(
+        val conflicts: List<SyncConflictEntity> = emptyList(),
+        val errors: List<SyncErrorRecord> = emptyList(),
+        val busyConflictId: Long? = null,
+        val message: String? = null
+    )
+
+    private val _state = MutableStateFlow(UiState())
+    val state = _state.asStateFlow()
+
+    val deadLetter = outboxRepository.getDeadLetter()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        refreshErrors()
+        syncConflictsDao.getAll().onEach { conflicts ->
+            _state.value = _state.value.copy(conflicts = conflicts)
+        }.launchIn(viewModelScope)
+    }
+
+    fun refreshErrors() {
+        _state.value = _state.value.copy(errors = syncPreferences.getSyncErrorHistory())
+    }
+
+    /** التقرير الكامل الواحد لزر «نسخ كل الأخطاء». */
+    fun fullReport(deadLetterRows: List<OutboxEntity>): String = ConflictReport.fullReport(
+        conflicts = _state.value.conflicts,
+        errors = _state.value.errors,
+        deadLetter = deadLetterRows,
+        generatedAtMillis = System.currentTimeMillis()
+    )
+
+    fun adoptLocal(entry: SyncConflictEntity) = runAction(entry, "اعتُمد المحلي وأُدرج للرفع") {
+        resolution.adoptLocal(entry)
+    }
+
+    fun adoptServer(entry: SyncConflictEntity) = runAction(entry, "اعتُمدت نسخة الخادم محلياً") {
+        resolution.adoptServer(entry)
+    }
+
+    fun dismiss(entry: SyncConflictEntity) {
+        viewModelScope.launch {
+            resolution.dismiss(entry)
+            _state.value = _state.value.copy(message = "تُجاهل التعارض وحُذف سجله")
+        }
+    }
+
+    fun retryDeadLetter(row: OutboxEntity) {
+        viewModelScope.launch {
+            outboxRepository.retryDeadLetter(row.id)
+            _state.value = _state.value.copy(message = "أُعيد الصف المدفون إلى الانتظار")
+        }
+    }
+
+    fun discardDeadLetter(row: OutboxEntity) {
+        viewModelScope.launch {
+            outboxRepository.discardDeadLetter(row.id)
+            _state.value = _state.value.copy(message = "تُجاهل الصف المدفون نهائياً")
+        }
+    }
+
+    fun clearMessage() {
+        _state.value = _state.value.copy(message = null)
+    }
+
+    private fun runAction(
+        entry: SyncConflictEntity,
+        successMessage: String,
+        action: suspend () -> Result<Unit>
+    ) {
+        if (_state.value.busyConflictId != null) return
+        _state.value = _state.value.copy(busyConflictId = entry.id, message = null)
+        viewModelScope.launch {
+            val result = action()
+            _state.value = _state.value.copy(
+                busyConflictId = null,
+                message = result.fold(
+                    onSuccess = { successMessage },
+                    onFailure = { "فشلت المعالجة: ${it.message ?: "خطأ غير معروف"}" }
+                )
+            )
+        }
+    }
+}

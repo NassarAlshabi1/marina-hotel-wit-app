@@ -38,7 +38,9 @@ class FinancialStatsTest {
         assertEquals("0", formatCurrency(0.0))
         assertEquals("1,000,000", formatCurrency(1000000.0))
         assertEquals("999", formatCurrency(999.4))
-        // Rounding follows HALF_EVEN like Dart's NumberFormat('#,##0').
-        assertEquals("1,000", formatCurrency(999.5))
+        // Owner rule: no decimal fractions — a fractional riyal truncates
+        // toward zero like CurrencyFormatter, never rounds up to 1,000.
+        assertEquals("999", formatCurrency(999.5))
+        assertEquals("999", formatCurrency(999.99))
     }
 }

@@ -148,7 +148,25 @@ class EnhancedBookingCalculationService @Inject constructor(
         }
         if (nightsCount <= 0) return emptyList()
 
-        val roomRate = roomsDao.getByNumber(booking.roomNumber)?.price ?: 0.0
+        // تقسيم الإقامة عند نقل الغرفة (قرار المالك 2026-12-18): الليالي
+        // المنقضية قبل اليوم الفندقي الجاري تحتفظ بسعر أساسها المخزن في
+        // دفتر الليالي (سعر الغرفة التي قضاها النزيل فعلاً مع تعديلاتها)،
+        // والليلة الجارية والقادمة بسعر الغرفة الحالية. لا إعادة تسعير
+        // للماضي عند النقل، والنقل المتكرر يجمّد كل مقطع بسعره، والتمديد
+        // بعد النقل بالسعر الجديد، والمغادرة تجمّد الكل من الدفتر.
+        // ليلة منقضية بلا صف مخزن (حجز مسحوب بلا ليالٍ) تسقط لسعر الغرفة
+        // الحالية لعدم وجود مصدر تاريخي. أثر جانبي مقصود ومتسق: تعديل
+        // سعر الغرفة نفسه لا يعيد تسعير الليالي المنقضية أيضاً.
+        val roomRate = wholeRiyals(roomsDao.getByNumber(booking.roomNumber)?.price ?: 0.0)
+        val currentHotelDay = HotelTimeEngine.hotelDayKey(nowMillis)
+        val storedLiveByDay = storedEntities
+            .filter { it.deletedAt == null }
+            .groupBy { it.hotelDayKey }
+            .mapValues { (_, rows) ->
+                rows.maxWithOrNull(
+                    compareBy({ it.updatedAt }, { it.version }, { it.localUuid })
+                )
+            }
         val firstDayStart = HotelTimeEngine.hotelDayStart(checkinMillis)
         val segments = (0 until nightsCount).map { index ->
             val start = if (index == 0) checkinMillis else firstDayStart + index * DAY_MILLIS
@@ -169,18 +187,30 @@ class EnhancedBookingCalculationService @Inject constructor(
 
         return segments.map { segment ->
             val key = segment.key
-            val (adjustmentAmount, applied) =
+            val (rawAdjustment, applied) =
                 adjustmentsForNight(key, nightKeys, adjustments, booking)
+            // كل المبالغ ريالات صحيحة بلا كسور (قرار المالك): الأساس
+            // والتعديل والنهائي تُقرَّب قبل أي جمع أو تخزين.
+            val adjustmentAmount = wholeRiyals(rawAdjustment)
+            val storedBase = if (key < currentHotelDay) {
+                storedLiveByDay[key]?.let { wholeRiyals(storedBaseRate(it)) }
+                    ?.takeIf { it > 0 }
+            } else {
+                null
+            }
+            val baseRate = storedBase ?: roomRate
             NightlyBreakdown(
                 hotelDayKey = key,
                 nightStart = HotelTimeEngine.formatIso(segment.start),
                 nightEnd = HotelTimeEngine.formatIso(segment.end),
-                baseRate = roomRate,
+                baseRate = baseRate,
                 adjustmentAmount = adjustmentAmount,
                 // Keep every nightly price within the documented safety band:
                 // [0, 100 * base rate]. This also protects against malformed or
                 // duplicated remote adjustments without hiding the raw ledger.
-                finalRate = (roomRate + adjustmentAmount).coerceIn(0.0, roomRate * 100.0),
+                finalRate = wholeRiyals(
+                    (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0)
+                ),
                 appliedAdjustments = applied
             )
         }
@@ -715,6 +745,10 @@ class EnhancedBookingCalculationService @Inject constructor(
         // adjustmentType=0 for discounts, 1 for surcharges.
         return if (adjustmentType == 0) -abs(raw) else abs(raw)
     }
+
+    /** ريال صحيح بلا كسور: NaN/∞ تصبح صفراً والتقريب لأقرب عدد صحيح. */
+    private fun wholeRiyals(value: Double): Double =
+        if (value.isFinite()) value.roundToLong().toDouble() else 0.0
 
     private data class NightSegment(val key: String, val start: Long, val end: Long)
 
