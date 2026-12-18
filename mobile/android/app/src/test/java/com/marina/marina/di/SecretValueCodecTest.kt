@@ -50,6 +50,36 @@ class SecretValueCodecTest {
         assertNull(SecretValueCodec.decrypt(key(), SecretValueCodec.PREFIX + "!!!"))
     }
 
+    /**
+     * انحدار إغلاق 1.0.0.207 عند الفتح: مفتاح AndroidKeystore
+     * باشتراط التشفير العشوائي يرفض IV المستدعي، فالتشفير يجب أن
+     * يترك توليد IV للـCipher ويخزّن IV المولّد (12 بايت) في
+     * الصيغة نفسها، وفشل التشفير يعود null لا استثناءً يقتل الإقلاع.
+     * المفتاح البرمجي هنا لا يحاكي رفض Keystore نفسه؛ يثبّت الصيغة
+     * ومسار عدم الرمي، والتحقق الحاسم على جهاز بمفتاح Keystore.
+     */
+    @Test
+    fun encryptStoresCipherGeneratedIvAndFailureYieldsNull() {
+        val key = key()
+        val encoded = SecretValueCodec.encrypt(key, "legacy-token")
+        val raw = android.util.Base64.decode(
+            encoded.removePrefix(SecretValueCodec.PREFIX),
+            android.util.Base64.NO_WRAP
+        )
+        assertTrue(raw.size > 12)
+        assertEquals("legacy-token", SecretValueCodec.decrypt(key, encoded))
+
+        val incompatibleKey = javax.crypto.spec.SecretKeySpec(ByteArray(8), "DES")
+        assertNull(SecretValueCodec.encryptOrNull(incompatibleKey, "legacy-token"))
+        assertEquals(
+            "legacy-token",
+            SecretValueCodec.decrypt(
+                key,
+                SecretValueCodec.encryptOrNull(key, "legacy-token")!!
+            )
+        )
+    }
+
     @Test
     fun secretKeySetCoversKnownSecretPreferences() {
         val expected = setOf(

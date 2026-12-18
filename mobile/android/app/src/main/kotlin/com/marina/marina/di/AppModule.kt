@@ -183,7 +183,8 @@ class EncryptedSharedPreferencesManager @Inject constructor(
 
     fun saveString(key: String, value: String) {
         val stored = if (key in SECRET_KEYS && value.isNotEmpty()) {
-            secretKey()?.let { SecretValueCodec.encrypt(it, value) } ?: value
+            // encryptOrNull: عطل تشفير لا يقتل الإقلاع/الدخول أبدًا.
+            secretKey()?.let { SecretValueCodec.encryptOrNull(it, value) } ?: value
         } else {
             value
         }
@@ -198,12 +199,13 @@ class EncryptedSharedPreferencesManager @Inject constructor(
             return SecretValueCodec.decrypt(keyMaterial, raw)
         }
         // قيمة صريحة إرثية: تُقرأ (لا كسر جلسة) وتُرحَّل مشفرة الآن.
+        // فشل الترحيل يتركها صريحة ولا يرمي في مسار الفتح.
         if (raw.isNotEmpty()) {
-            secretKey()?.let { material ->
-                prefs().edit()
-                    .putString(key, SecretValueCodec.encrypt(material, raw))
-                    .apply()
-            }
+            secretKey()
+                ?.let { material -> SecretValueCodec.encryptOrNull(material, raw) }
+                ?.let { encrypted ->
+                    prefs().edit().putString(key, encrypted).apply()
+                }
         }
         return raw
     }

@@ -1,7 +1,6 @@
 package com.marina.marina.di
 
 import android.util.Base64
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -33,12 +32,30 @@ internal object SecretValueCodec {
     fun isEncrypted(value: String?): Boolean = value?.startsWith(PREFIX) == true
 
     fun encrypt(key: SecretKey, plaintext: String): String {
-        val iv = ByteArray(IV_BYTES).also { SecureRandom().nextBytes(it) }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        // لا IV من المستدعي: مفتاح AndroidKeystore مولّد باشتراط
+        // التشفير العشوائي (setRandomizedEncryptionRequired) يرفض
+        // IV المقدَّم ويرمي InvalidAlgorithmParameterException —
+        // وهو ما أغلق 1.0.0.207 عند الفتح على جهاز ببيانات قائمة.
+        // الـCipher/Keystore يولّد IV ونقرؤه منه ونخزّنه كما كان.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val ciphertext = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        val iv = cipher.iv
+        require(iv != null && iv.size == IV_BYTES) { "GCM IV غير متوقع" }
         return PREFIX + Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
     }
+
+    /**
+     * تشفير لا يرمي أبدًا: null عند أي عطل Keystore/تشفير، فيعود
+     * المستدعي للتخزين الصريح بدل قتل إقلاع التطبيق — توفر الدخول
+     * أولى من قفل التطبيق.
+     */
+    fun encryptOrNull(key: SecretKey, plaintext: String): String? =
+        try {
+            encrypt(key, plaintext)
+        } catch (_: Exception) {
+            null
+        }
 
     /** null عند أي فساد/مفتاح مختلف — لا يُعاد النص المشفر كقيمة أبداً. */
     fun decrypt(key: SecretKey, encoded: String): String? {
