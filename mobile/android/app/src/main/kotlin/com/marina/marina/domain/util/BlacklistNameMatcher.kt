@@ -118,7 +118,12 @@ object BlacklistNameMatcher {
             return false
         }
         for (i in 0..3) tryAssign(i, BooleanArray(4))
-        return matchB.mapIndexedNotNull { j, i -> if (i >= 0) i to j else null }
+        val pairs = mutableListOf<Pair<Int, Int>>()
+        for (j in matchB.indices) {
+            val i = matchB[j]
+            if (i >= 0) pairs.add(i to j)
+        }
+        return pairs
     }
 
     /** تشابه جزءين: تطبيع عربي + إسقاط «ال» + اختلاف إملائي بسيط. */
