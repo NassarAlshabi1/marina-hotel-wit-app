@@ -104,10 +104,10 @@ object BlacklistNameMatcher {
 
     private fun maximumMatching(a: List<String?>, b: List<String?>): List<Pair<Int, Int>> {
         // ترتيب المحاولات: الموضع نفسه أولًا ثم بقية المواضع.
-        val order = (0..3).flatMap { i -> listOf(i) + (0..3).filter { it != i } }
+        fun candidates(i: Int): List<Int> = listOf(i) + (0..3).filter { it != i }
         val matchB = IntArray(4) { -1 }
         fun tryAssign(i: Int, seen: BooleanArray): Boolean {
-            for (j in order.filter { it / 4 == i }.map { it % 4 }) {
+            for (j in candidates(i)) {
                 if (seen[j] || !similar(a[i], b[j])) continue
                 seen[j] = true
                 if (matchB[j] == -1 || tryAssign(matchB[j], seen)) {
