@@ -221,13 +221,50 @@ class GuestPaymentCalculationService {
         costSoFar = (costSoFar - allocatedDiscount).clamp(0.0, costSoFar);
       }
     } else {
-      // توافق مع الحجوزات القديمة التي لا تحتوي على سجلات ليالي.
-      costSoFar = actualDaysSpent * nightlyRate;
-      if (booking.discountType == 'per_night' && booking.discount > 0) {
-        costSoFar = (costSoFar - booking.discount * actualDaysSpent).clamp(
-          0.0,
-          costSoFar,
+      // احتياط جزئي/قديم: الليالي المنقضية الموجودة في الدفتر بسعرها
+      // المخزّن (قبل النقل/تغيير السعر)، والجارية أو المفقودة بسعر
+      // الغرفة الحالية — لا إعادة تسعير الماضي كله بالسعر الجديد.
+      final storedByKey = {
+        for (final night in storedNights) night.hotelDayKey: night,
+      };
+      final currentHotelDayKey = HotelTimeEngine.getHotelDayKey(
+        dateTime: moment,
+      );
+      final firstHotelDay = HotelTimeEngine.getHotelDay(checkin);
+      final discountStart = booking.discountStartDate == null
+          ? null
+          : DateTime.tryParse(booking.discountStartDate!);
+      final discountStartKey = discountStart == null
+          ? null
+          : HotelTimeEngine.getHotelDayKey(dateTime: discountStart);
+      var fallbackCost = 0.0;
+      var fallbackDiscountedNights = 0;
+      for (var i = 0; i < actualDaysSpent; i++) {
+        final key = Time.dateToString(
+          firstHotelDay.add(Duration(days: i)),
         );
+        final stored = storedByKey[key];
+        if (stored != null && key.compareTo(currentHotelDayKey) < 0) {
+          fallbackCost += stored.finalRate > 0
+              ? stored.finalRate
+              : (stored.nightlyRate > 0 ? stored.nightlyRate : nightlyRate);
+        } else {
+          fallbackCost += nightlyRate;
+          if (booking.discountType == 'per_night' &&
+              booking.discount > 0 &&
+              (discountStartKey == null ||
+                  key.compareTo(discountStartKey) >= 0)) {
+            fallbackDiscountedNights++;
+          }
+        }
+      }
+      costSoFar = fallbackCost;
+      if (booking.discountType == 'per_night' && booking.discount > 0) {
+        costSoFar =
+            (costSoFar - booking.discount * fallbackDiscountedNights).clamp(
+              0.0,
+              costSoFar,
+            );
       } else if (booking.discountType == 'total' &&
           booking.discount > 0 &&
           totalPlannedDays > 0) {

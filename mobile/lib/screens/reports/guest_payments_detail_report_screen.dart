@@ -45,6 +45,10 @@ class _GuestPaymentsDetailReportScreenState
   /// خريطة أسعار الغرف الأساسية لتمريرها إلى StayBalanceCalculator ومنع ازدواجية الخصم
   Map<String, double> _roomPricesByNumber = const {};
 
+  /// baseRate المخزّن لليالي المنقضية لكل حجز — تقسيم الإقامة عند
+  /// النقل حتى لا تُعاد تسعير الماضي بسعر الغرفة الجديدة في التقرير.
+  Map<int, Map<String, double>> _storedBaseRatesByBookingId = const {};
+
   /// ✅ إصلاح: تخزين مؤقت لنتائج _calculateCoverage لتجنب إعادة الحساب
   /// لكل بطاقة عدة مرات. المفتاح = معرّف الحجز.
   Map<int, StayBalanceResult> _coverageCache = {};
@@ -172,6 +176,7 @@ class _GuestPaymentsDetailReportScreenState
         b,
         roomRate: _roomPricesByNumber[b.roomNumber],
         priceAdjustments: filtered,
+        storedNightBaseRates: _storedBaseRatesByBookingId[b.id],
       );
       // حفظ في التخزين المؤقت
       _coverageCache[b.id] = result;
@@ -275,6 +280,25 @@ class _GuestPaymentsDetailReportScreenState
         grouped[targetBookingId]!.add(adj);
       }
 
+      // أسعار الليالي المنقضية المخزّنة (استعلام واحد مفهرس برقم
+      // الحجز) — الماضي بسعر غرفته الأصلية لا بسعر غرفة النقل.
+      final todayKey = HotelTimeEngine.getHotelDayKey();
+      final storedNights = validBookingIds.isEmpty
+          ? const <BookingNight>[]
+          : await (db.select(db.bookingNights)
+                  ..where((n) => n.bookingLocalId.isIn(validBookingIds))
+                  ..where((n) => n.deletedAt.isNull())
+                  ..where((n) => n.hotelDayKey.isSmallerThanValue(todayKey)))
+                .get();
+      final storedBaseRatesByBookingId = <int, Map<String, double>>{};
+      for (final night in storedNights) {
+        if (night.baseRate <= 0) continue;
+        storedBaseRatesByBookingId.putIfAbsent(
+          night.bookingLocalId,
+          () => {},
+        )[night.hotelDayKey] = night.baseRate;
+      }
+
       // ✅ إصلاح حرج: حساب مسبق لكل التغطيات هنا بدلاً من أثناء build
       // السبب: _calculateCoverage يستدعي StayBalanceCalculator.calculate الذي
       // يُنفّذ حلقات محاكاة يومية (حتى 3650 تكرار) — تشغيلها على الخيط
@@ -291,6 +315,7 @@ class _GuestPaymentsDetailReportScreenState
             b,
             roomRate: roomPricesByNumber[b.roomNumber],
             priceAdjustments: filtered,
+            storedNightBaseRates: storedBaseRatesByBookingId[b.id],
           );
         } catch (e) {
           dlog(() => '⚠️ خطأ في حساب تغطية الحجز ${b.id}: $e');
@@ -306,6 +331,7 @@ class _GuestPaymentsDetailReportScreenState
         setState(() {
           _roomPricesByNumber = roomPricesByNumber;
           _adjustmentsByBookingId = grouped;
+          _storedBaseRatesByBookingId = storedBaseRatesByBookingId;
           _coverageCache = newCache;
         });
       }

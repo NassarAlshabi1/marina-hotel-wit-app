@@ -138,10 +138,51 @@ class PriceAdjustmentService {
       );
 
       // ─── إعادة حساب عبر EnhancedBookingCalculationService ───
-      // هذه الدالة تستخدم room.price الجديد كـ baseRate وتطبق
-      // التخفيضات (legacy + booking_price_adjustments) بشكل صحيح
-      // وتُحدّث جميع حقول booking_nights (baseRate, adjustment, finalRate, ...)
+      // المحرك يبقي الليالي المنقضية على baseRate المخزّن (تقسيم
+      // الإقامة عند النقل)؛ لذلك تغيير السعر بتاريخ سريان ماضٍ يجب أن
+      // يعيد تأسيس الليالي من تاريخ السريان فقط إلى السعر الجديد قبل
+      // إعادة الحساب، وتبقى الليالي قبله بسعرها الأصلي. السريان
+      // اليوم/المستقبل: ليلة اليوم وما بعدها بالجديد من تاريخه عبر
+      // المحرك وسجل price_adjustments.
       try {
+        // فقط الليالي المسعّرة أصلاً بسعر هذه الغرفة القديم — ليلة
+        // قضاها الضيف في غرفة أخرى قبل النقل إليها لا تُمسّ ولو وقعت
+        // بعد تاريخ السريان.
+        final nightsToRebase = nightsBefore
+            .where(
+              (n) =>
+                  n.baseRate.round() == oldPriceInt &&
+                  n.baseRate.round() != newPriceInt,
+            )
+            .toList(growable: false);
+        if (nightsToRebase.isNotEmpty) {
+          final stamp = Time.nowEpoch();
+          for (final night in nightsToRebase) {
+            await (db.update(
+              db.bookingNights,
+            )..where((n) => n.localUuid.equals(night.localUuid))).write(
+              BookingNightsCompanion(
+                baseRate: Value(newPriceInt.toDouble()),
+                updatedAt: Value(stamp),
+                lastModified: Value(stamp),
+                lastModifiedEpoch: Value(stamp),
+              ),
+            );
+          }
+          await outboxDao.mergeBatch([
+            for (final night in nightsToRebase)
+              <String, dynamic>{
+                'entity': 'booking_nights',
+                'op': 'update',
+                'localUuid': night.localUuid,
+                'payload': <String, dynamic>{
+                  'localUuid': night.localUuid,
+                  'baseRate': newPriceInt.toDouble(),
+                },
+                'clientTs': stamp,
+              },
+          ]);
+        }
         await BookingDerivedFieldsService(
           db,
         ).refreshForBookingId(booking.id, forceRebuild: true);
@@ -149,11 +190,15 @@ class PriceAdjustmentService {
         dlog(() => '⚠️ خطأ في إعادة حساب حجز ${booking.id}: $e');
       }
 
-      // حساب النتيجة بعد إعادة الحساب
+      // حساب النتيجة بعد إعادة الحساب — على نفس مجموعة الليالي
+      // المتأثرة (من تاريخ السريان) لا كل ليالي الإقامة.
       final nightsAfter =
           await (db.select(db.bookingNights)
                 ..where((n) => n.bookingLocalId.equals(booking.id))
-                ..where((n) => n.deletedAt.isNull()))
+                ..where((n) => n.deletedAt.isNull())
+                ..where(
+                  (n) => n.hotelDayKey.isBiggerOrEqualValue(effectiveHotelDay),
+                ))
               .get();
 
       final newTotal = nightsAfter.fold<int>(
@@ -305,7 +350,18 @@ class PriceAdjustmentService {
 
         var adjustedRate = newPriceInt;
         if (booking.discount > 0 && booking.discountType != 'total') {
-          adjustedRate -= booking.discount.round();
+          final discountStart = booking.discountStartDate == null
+              ? null
+              : DateTime.tryParse(booking.discountStartDate!);
+          final discountStartDay = discountStart == null
+              ? null
+              : DateTime.parse(
+                  HotelTimeEngine.getHotelDayKey(dateTime: discountStart),
+                );
+          if (discountStartDay == null ||
+              !nightDate.isBefore(discountStartDay)) {
+            adjustedRate -= booking.discount.round();
+          }
         }
 
         for (final adjustment in adjustments) {
@@ -338,11 +394,8 @@ class PriceAdjustmentService {
         bookingNewTotal += adjustedRate.clamp(0, 1 << 31).toInt();
       }
 
-      if (booking.discountType == 'total') {
-        bookingNewTotal = (bookingNewTotal - booking.discount.round())
-            .clamp(0, 1 << 31)
-            .toInt();
-      }
+      // الخصم الكلي يخص الإقامة كلها قبل التغيير وبعده بالقدر نفسه،
+      // فلا يُطرح من مجموع الليالي المتأثرة وحده (كان يشوّه الفرق).
 
       totalNightsAffected += nights.length;
       totalOldAmount += bookingOldTotal;

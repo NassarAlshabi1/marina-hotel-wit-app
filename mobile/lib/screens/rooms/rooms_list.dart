@@ -503,7 +503,9 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     );
     final typeCtrl = TextEditingController(text: existing?.type ?? '');
     final priceCtrl = TextEditingController(
-      text: existing?.price.toString() ?? '',
+      text: existing == null
+          ? ''
+          : CurrencyFormatter.formatAmount(existing.price),
     );
     String status = existing?.status ?? 'شاغرة';
     final String? imageUrl = existing?.imageUrl;

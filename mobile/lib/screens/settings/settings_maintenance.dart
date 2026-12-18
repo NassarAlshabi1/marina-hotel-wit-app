@@ -303,13 +303,14 @@ class _SettingsMaintenanceScreenState
           _buildSectionTitle('أدوات متقدمة', Colors.red),
           const SizedBox(height: 8),
 
-          _buildMaintenanceCard(
-            title: 'معالجة الرصيد التراكمي',
-            subtitle: 'تحويل المدفوعات التراكمية المعلقة إلى مدفوعات فعلية',
-            icon: Icons.account_balance_wallet,
-            color: Colors.teal,
-            onTap: () => _showProcessPendingBalanceDialog(context, ref),
-          ),
+          if (canManage)
+            _buildMaintenanceCard(
+              title: 'معالجة الرصيد التراكمي',
+              subtitle: 'تحويل المدفوعات التراكمية المعلقة إلى مدفوعات فعلية',
+              icon: Icons.account_balance_wallet,
+              color: Colors.teal,
+              onTap: () => _showProcessPendingBalanceDialog(context, ref),
+            ),
 
           if (canManage)
             _buildMaintenanceCard(
@@ -852,7 +853,21 @@ class _SettingsMaintenanceScreenState
 
   // ─── معالجة الرصيد التراكمي ──────────────────────────
 
-  void _showProcessPendingBalanceDialog(BuildContext context, WidgetRef ref) {
+  Future<void> _showProcessPendingBalanceDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    // بوابة صلاحية: حسم المعلّقة يحوّلها مالاً فعلياً — للمدير/المشرف فقط.
+    if (!_requireManage()) return;
+    final db = ref.read(databaseProvider);
+    final pending =
+        await (db.select(db.payments)
+              ..where((p) => p.isPendingBalance.equals(true))
+              ..where((p) => p.isVoided.equals(false))
+              ..where((p) => p.deletedAt.isNull()))
+            .get();
+    if (!mounted) return;
+    final total = pending.fold<double>(0, (sum, p) => sum + p.amount);
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -863,38 +878,43 @@ class _SettingsMaintenanceScreenState
             Text('معالجة الرصيد التراكمي'),
           ],
         ),
-        content: const Text(
-          'سيتم البحث عن المدفوعات التراكمية المعلقة وتحويلها '
-          'إلى مدفوعات فعلية مع إعادة حساب الأرصدة.',
+        content: Text(
+          pending.isEmpty
+              ? 'لا توجد مدفوعات تراكمية معلقة لحسمها.'
+              : 'سيتم حسم ${pending.length} دفعة معلقة '
+                    'بإجمالي ${total.toStringAsFixed(0)} ر.ي '
+                    'وتحويلها إلى مدفوعات فعلية مع إعادة حساب الأرصدة. '
+                    'الدفعات الملغاة مستبعدة.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('إلغاء'),
           ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              _showLoading('جاري معالجة الرصيد التراكمي...');
-              try {
-                final result = await _processPendingBalances(ref);
-                _hideLoading();
-                if (result.isEmpty) {
-                  _showSnack(
-                    'لا توجد مدفوعات تراكمية معلقة',
-                    color: Colors.blue,
-                  );
-                } else if (mounted) {
-                  _showProcessingResultDialog(context, result);
+          if (pending.isNotEmpty)
+            ElevatedButton(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                _showLoading('جاري معالجة الرصيد التراكمي...');
+                try {
+                  final result = await _processPendingBalances(ref);
+                  _hideLoading();
+                  if (result.isEmpty) {
+                    _showSnack(
+                      'لا توجد مدفوعات تراكمية معلقة',
+                      color: Colors.blue,
+                    );
+                  } else if (mounted) {
+                    _showProcessingResultDialog(context, result);
+                  }
+                } catch (e) {
+                  _hideLoading();
+                  _showSnack('خطأ: $e', color: Colors.red);
                 }
-              } catch (e) {
-                _hideLoading();
-                _showSnack('خطأ: $e', color: Colors.red);
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
-            child: const Text('معالجة'),
-          ),
+              },
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.teal),
+              child: const Text('حسم المعلّقة'),
+            ),
         ],
       ),
     );
@@ -903,14 +923,19 @@ class _SettingsMaintenanceScreenState
   Future<List<Map<String, dynamic>>> _processPendingBalances(
     WidgetRef ref,
   ) async {
+    if (!_canManage()) {
+      throw StateError('حسم المدفوعات المعلّقة متاح للمدير والمشرف فقط');
+    }
     final db = ref.read(databaseProvider);
     final paymentsRepo = ref.read(paymentsRepoProvider);
     final derivedService = BookingDerivedFieldsService(db);
     final results = <Map<String, dynamic>>[];
 
+    // الملغاة مستبعدة: حسمها كان سيُحيي مالاً أُلغي عمداً.
     final pendingPayments =
         await (db.select(db.payments)
               ..where((p) => p.isPendingBalance.equals(true))
+              ..where((p) => p.isVoided.equals(false))
               ..where((p) => p.deletedAt.isNull()))
             .get();
 

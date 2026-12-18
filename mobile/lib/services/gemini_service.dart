@@ -3356,7 +3356,7 @@ class GeminiService {
     final sorted = byType.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     for (final entry in sorted) {
-      final pct = (entry.value * 100 / totalExpenses).toStringAsFixed(1);
+      final pct = (entry.value * 100 / totalExpenses).toStringAsFixed(0);
       lines.add(
         '  ${entry.key}: ${entry.value.toStringAsFixed(0)} ريال ($pct%)',
       );

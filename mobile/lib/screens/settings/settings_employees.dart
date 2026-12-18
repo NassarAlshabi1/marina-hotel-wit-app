@@ -547,7 +547,9 @@ class SettingsEmployeesScreen extends ConsumerWidget {
       text: employee?.position ?? '',
     );
     final salaryController = TextEditingController(
-      text: employee?.salary.toString() ?? '',
+      text: employee == null
+          ? ''
+          : CurrencyFormatter.formatAmount(employee.salary),
     );
     final phoneController = TextEditingController(text: employee?.phone ?? '');
     final hireDateController = TextEditingController(
@@ -661,7 +663,8 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                 }
 
                 // ✅ P0 fix: التحقق من صحة الراتب قبل الحفظ
-                final salary = double.tryParse(salaryController.text);
+                final salary =
+                    CurrencyFormatter.parseAmount(salaryController.text);
                 if (salary == null || salary < 0) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
@@ -1367,7 +1370,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                     prefixIcon: const Icon(Icons.attach_money),
                   ),
                   keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                    decimal: false,
                   ),
                   inputFormatters: const [englishIntegerInputFormatter],
                 ),

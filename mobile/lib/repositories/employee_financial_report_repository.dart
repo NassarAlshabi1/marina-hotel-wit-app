@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' as d;
 import '../utils/time.dart';
 import '../services/local_db.dart';
 import '../services/salary_expense_classifier.dart';
+import '../utils/currency_formatter.dart';
 
 /// ✅ (2026-11-04 — وثيقة الربط والمزامنة الموحدة §16) مستودع التقارير
 /// المالية للموظف — طبقة استعلام موحّدة UUID-first.
@@ -568,7 +569,7 @@ class EmployeeFinancialReportRepository {
         if (isSalary && empUuid.isEmpty) {
           unlinked.add(
             'مصروف راتبي بلا employeeUuid: ${e.localUuid} '
-            '(مبلغ ${e.amount} — $type)',
+            '(مبلغ ${CurrencyFormatter.formatAmount(e.amount)} — $type)',
           );
           continue;
         }
@@ -664,7 +665,7 @@ class EmployeeFinancialReportRepository {
       if (empUuid.isEmpty) {
         unresolved.add(
           'مسحوب بلا employeeUuid: ${w.localUuid} '
-          '(مبلغ ${w.amount}، ${w.withdrawDate})',
+          '(مبلغ ${CurrencyFormatter.formatAmount(w.amount)}، ${w.withdrawDate})',
         );
         continue;
       }

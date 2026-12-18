@@ -550,16 +550,16 @@ class _IncomeExpenseReportScreenState
       for (final entry in allEntries) {
         // ✅ تهريب علامات التنصيص وفق معيار CSV حتى لا تكسر الأعمدة
         buffer.writeln(
-          '${csvEscape(entry["type"])},${entry["date"]},"${csvEscape(entry["desc"])}",${entry["amount"]},${csvEscape(entry["category"])}',
+          '${csvEscape(entry["type"])},${entry["date"]},"${csvEscape(entry["desc"])}",${(entry["amount"] as num).truncate()},${csvEscape(entry["category"])}',
         );
       }
 
       buffer.writeln();
       buffer.writeln('الملخص');
-      buffer.writeln('إجمالي الدخل,$_incomeTotal');
-      buffer.writeln('إجمالي المصروفات,$_expenseTotal');
-      buffer.writeln('مصروفات الرواتب,$_salaryTotal');
-      buffer.writeln('صافي الربح,$_net');
+      buffer.writeln('إجمالي الدخل,${_incomeTotal.truncate()}');
+      buffer.writeln('إجمالي المصروفات,${_expenseTotal.truncate()}');
+      buffer.writeln('مصروفات الرواتب,${_salaryTotal.truncate()}');
+      buffer.writeln('صافي الربح,${_net.truncate()}');
 
       // ✅ إصلاح: الترميز UTF-8 لا codeUnits — codeUnits كانت تقتطع وحدات
       // UTF-16 العربية (0x0600+) إلى بايت واحد فيتلف النص العربي كاملاً

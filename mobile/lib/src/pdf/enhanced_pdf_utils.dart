@@ -3,6 +3,8 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart' hide PdfColors;
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../utils/currency_formatter.dart';
+
 /// ألوان مخصصة للـ PDF
 class PdfColors {
   static const primary = PdfColor(0.706, 0.420, 0.0); // #b46b00
@@ -861,15 +863,10 @@ class EnhancedPdfUtils {
     return formatNumber(amount);
   }
 
-  /// تنسيق الأرقام بالفواصل
-  static String formatNumber(double number) {
-    return number
-        .toStringAsFixed(0)
-        .replaceAllMapped(
-          RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-          (Match match) => '${match[1]},',
-        );
-  }
+  /// تنسيق المبلغ بالفواصل وفق سياسة الفندق: اقتطاع الكسور نحو الصفر
+  /// (لا تقريب) — موحّد مع [CurrencyFormatter.formatAmount].
+  static String formatNumber(double number) =>
+      CurrencyFormatter.formatAmount(number);
 
   /// بناء مربع نائب لـ QR Code
   static pw.Widget buildQRCodePlaceholder({

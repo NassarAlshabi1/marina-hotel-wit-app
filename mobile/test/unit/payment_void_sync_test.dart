@@ -44,6 +44,7 @@ void main() {
         voidReason: 'تصحيح إدخال مكرر',
         voidedBy: 'manager-1',
         approvedBy: 'owner-1',
+        now: DateTime(2026, 8, 13, 15),
       );
 
       expect(completed, isTrue);
@@ -111,6 +112,7 @@ void main() {
         paymentUuid: 'legacy-payment-void-uuid',
         voidReason: 'اختبار اليوم الفندقي',
         voidedBy: 'manager-1',
+        now: DateTime(2026, 8, 14, 14, 0, 59),
       );
 
       expect(completed, isTrue);

@@ -385,6 +385,12 @@ class PaymentsRepository {
     // debts فقط. العمود موجود أصلاً في الجدول والمزامنة (migration قديم)
     // لكنه لم يكن يُملأ من أي مسار إنشاء دفعة قبل هذا الإصلاح.
     String? linkedDebtUuid,
+    // معرّف حتمي اختياري (ردّ مغادرة مشتق من UUID الحجز) — يمنع تكرار
+    // الحركة عند إعادة المحاولة/المزامنة. غيابه = UUID عشوائي كالمعتاد.
+    String? localUuid,
+    // ربط UUID صريح عندما لا يوجد bookingLocalId محلي (دين مرتبط بحجز
+    // وصل بالمزامنة) — وإلا يُشتق من الحجز المحلي.
+    String? bookingUuidCacheOverride,
   }) async {
     try {
       if (!PaymentSessionContext.isActive) {
@@ -397,18 +403,21 @@ class PaymentsRepository {
           ) ??
           HotelTimeEngine.getHotelDayKey();
 
-      String? bookingUuidCache;
+      String? bookingUuidCache = bookingUuidCacheOverride;
       if (bookingLocalId != null) {
         final booking = await (db.select(
           db.bookings,
         )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull();
-        bookingUuidCache = booking?.localUuid;
+        bookingUuidCache = booking?.localUuid ?? bookingUuidCache;
       }
 
       // ✅ تغليف العملية في معاملة لضمان اتساق البيانات
       final result = await db.transaction(() async {
         final id = await dao.insertOne(
           PaymentsCompanion(
+            localUuid: localUuid != null
+                ? d.Value(localUuid)
+                : const d.Value.absent(),
             bookingLocalId: d.Value(bookingLocalId),
             serverBookingId: d.Value(serverBookingId),
             roomNumber: d.Value(roomNumber),
@@ -569,7 +578,15 @@ class PaymentsRepository {
   /// يُعلّم الدفعة isVoided=true مع voidedBy/voidReason بدل tombstone،
   /// فيبقى أثرها المالي قابلاً للتدقيق وتُستثنى من الأرصدة والقوائم.
   /// [voidReason] سبب الإلغاء — من cascade حذف الحجز مرّر سبباً أوضح.
-  Future<int> delete(int id, {String? voidReason}) async {
+  /// الإلغاء لليوم الفندقي الحالي فقط (يُفحص لحظة التنفيذ داخل
+  /// PaymentVoidService). الاستثناء الوحيد المسمّى صراحة:
+  /// [allowOutsideCurrentHotelDayForBookingDeletion] لحذف حجز/ضيف
+  /// كاملاً — لا يُمرَّر من أي مسار إلغاء عادي.
+  Future<int> delete(
+    int id, {
+    String? voidReason,
+    bool allowOutsideCurrentHotelDayForBookingDeletion = false,
+  }) async {
     try {
       final payment = await (db.select(
         db.payments,
@@ -592,6 +609,8 @@ class PaymentsRepository {
         paymentUuid: payment.localUuid,
         voidReason: voidReason ?? 'إلغاء من واجهة التطبيق',
         voidedBy: deleter.name ?? 'مستخدم غير معروف',
+        allowOutsideCurrentHotelDayForBookingDeletion:
+            allowOutsideCurrentHotelDayForBookingDeletion,
       );
       final result = voided ? 1 : 0;
 
@@ -654,7 +673,8 @@ class PaymentsRepository {
     final result = await db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE payment_date LIKE ? AND deleted_at IS NULL AND is_voided = 0',
+          'WHERE payment_date LIKE ? AND deleted_at IS NULL AND is_voided = 0 '
+          'AND is_pending_balance = 0',
           variables: [d.Variable.withString('$date%')],
           readsFrom: {db.payments},
         )

@@ -122,10 +122,11 @@ void main() {
     });
 
     group('الكسور العشرية', () {
-      test('يجب تقريب الكسور', () {
+      test('يجب اقتطاع الكسور نحو الصفر لا تقريبها (سياسة الفندق)', () {
         expect(formatYemeniAmount(1000.4), 'ألف ريال يمني فقط');
-        expect(formatYemeniAmount(1000.5), 'ألف و واحد ريال يمني فقط');
-        expect(formatYemeniAmount(1000.6), 'ألف و واحد ريال يمني فقط');
+        expect(formatYemeniAmount(1000.5), 'ألف ريال يمني فقط');
+        expect(formatYemeniAmount(1000.99), 'ألف ريال يمني فقط');
+        expect(formatYemeniAmount(-1000.99), 'سالب ألف ريال يمني فقط');
       });
     });
   });

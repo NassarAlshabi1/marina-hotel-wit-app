@@ -305,7 +305,7 @@ class IncomeExpenseReportPdf {
           ),
           EnhancedPdfUtils.buildStatisticsBox(
             title: 'هامش الربح',
-            value: '${data.profitMargin.toStringAsFixed(1)}%',
+            value: '${data.profitMargin.toStringAsFixed(0)}%',
             fonts: fonts,
             color: data.profitMargin > 0 ? PdfColors.success : PdfColors.danger,
           ),
@@ -401,11 +401,11 @@ class IncomeExpenseReportPdf {
                   entry.key,
                   EnhancedPdfUtils.formatNumber(entry.value),
                   if (data.incomeTotal > 0)
-                    '${(entry.value / data.incomeTotal * 100).toStringAsFixed(1)}%'
+                    '${(entry.value / data.incomeTotal * 100).toStringAsFixed(0)}%'
                   else
                     '0%',
                   if (data.expenseTotal > 0)
-                    '${(entry.value / data.expenseTotal * 100).toStringAsFixed(1)}%'
+                    '${(entry.value / data.expenseTotal * 100).toStringAsFixed(0)}%'
                   else
                     '0%',
                 ],
@@ -439,12 +439,12 @@ class IncomeExpenseReportPdf {
           ],
           [
             'نسبة الرواتب من الإيرادات',
-            '${data.salaryRatio.toStringAsFixed(1)}%',
+            '${data.salaryRatio.toStringAsFixed(0)}%',
           ],
           [
             'نسبة الرواتب من المصروفات',
             if (data.expenseTotal > 0)
-              '${(data.salaryTotal / data.expenseTotal * 100).toStringAsFixed(1)}%'
+              '${(data.salaryTotal / data.expenseTotal * 100).toStringAsFixed(0)}%'
             else
               '0%',
           ],
@@ -606,7 +606,7 @@ class IncomeExpenseReportPdf {
           ],
           [
             'نسبة الرواتب من الإيرادات',
-            '${data.salaryRatio.toStringAsFixed(1)}%',
+            '${data.salaryRatio.toStringAsFixed(0)}%',
           ],
         ],
       ),
@@ -1069,7 +1069,7 @@ class IncomeExpenseReportPdf {
         data.incomeTotal - cashIncome - cardIncome - transferIncome;
 
     String pct(double v) => data.incomeTotal > 0
-        ? '${(v / data.incomeTotal * 100).toStringAsFixed(1)}%'
+        ? '${(v / data.incomeTotal * 100).toStringAsFixed(0)}%'
         : '0%';
 
     return EnhancedPdfUtils.buildProfessionalTable(
@@ -1139,7 +1139,7 @@ class IncomeExpenseReportPdf {
       data: [
         [
           'هامش الربح الصافي',
-          '${profitMargin.toStringAsFixed(1)}%',
+          '${profitMargin.toStringAsFixed(0)}%',
           if (profitMargin > 20)
             'ممتاز'
           else if (profitMargin > 10)
@@ -1151,7 +1151,7 @@ class IncomeExpenseReportPdf {
         ],
         [
           'نسبة المصروفات إلى الإيرادات',
-          '${expenseRatio.toStringAsFixed(1)}%',
+          '${expenseRatio.toStringAsFixed(0)}%',
           if (expenseRatio < 60)
             'ممتاز'
           else if (expenseRatio < 80)
@@ -1161,7 +1161,7 @@ class IncomeExpenseReportPdf {
         ],
         [
           'نسبة الرواتب إلى الإيرادات',
-          '${salaryRatio.toStringAsFixed(1)}%',
+          '${salaryRatio.toStringAsFixed(0)}%',
           if (salaryRatio < 30)
             'ممتاز'
           else if (salaryRatio < 50)

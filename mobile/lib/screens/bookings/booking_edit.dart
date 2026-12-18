@@ -15,6 +15,7 @@ import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../services/blacklist_alert_service.dart';
+import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
 import '../../services/screen_sync_controller.dart';
 import '../../utils/status_utils.dart';
@@ -749,6 +750,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           try {
                             setState(() => _isSaving = true);
                             int? newBookingId;
+                            var checkoutRefundAmount = 0;
                             if (widget.existing == null) {
                               newBookingId = await repo.create(
                                 roomNumber: roomNumber,
@@ -792,27 +794,43 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     );
                               }
 
-                              await repo.update(
-                                widget.existing!.id,
-                                roomNumber: roomNumber,
-                                guestName: name,
-                                guestPhone: phone,
-                                guestIdType: _idType,
-                                guestIdNumber: idNumber,
-                                guestIdIssueDate: idIssueDate,
-                                guestIdIssuePlace: idIssuePlace,
-                                guestNationality: nationality,
-                                guestAddress: address,
-                                checkinDate: checkin,
-                                checkoutDate: checkout,
-                                actualCheckout: actualCheckoutValue,
-                                status: _status,
-                                notes: notes,
-                                expectedNights: expectedNights,
-                                calculatedNights:
-                                    checkoutCalculatedNights ??
-                                    calculatedNights,
-                              );
+                              // إكمال الحجز + ردّ الرصيد الدائن ذرياً:
+                              // التحديث والرد في معاملة واحدة، والرد
+                              // يُعاد حسابه داخلها بعد قصّ الليالي.
+                              final database = ref.read(databaseProvider);
+                              await database.transaction(() async {
+                                await repo.update(
+                                  widget.existing!.id,
+                                  roomNumber: roomNumber,
+                                  guestName: name,
+                                  guestPhone: phone,
+                                  guestIdType: _idType,
+                                  guestIdNumber: idNumber,
+                                  guestIdIssueDate: idIssueDate,
+                                  guestIdIssuePlace: idIssuePlace,
+                                  guestNationality: nationality,
+                                  guestAddress: address,
+                                  checkinDate: checkin,
+                                  checkoutDate: checkout,
+                                  actualCheckout: actualCheckoutValue,
+                                  status: _status,
+                                  notes: notes,
+                                  expectedNights: expectedNights,
+                                  calculatedNights:
+                                      checkoutCalculatedNights ??
+                                      calculatedNights,
+                                );
+                                if (isNowCompleted && wasNotCompleted) {
+                                  final refund =
+                                      await CheckoutRefundService(database)
+                                          .refundCreditBalanceInTransaction(
+                                            bookingId: widget.existing!.id,
+                                            refundNote:
+                                                'رد نقدي — رصيد دائن عند المغادرة',
+                                          );
+                                  checkoutRefundAmount = refund.refundAmount;
+                                }
+                              });
 
                               // ✅ تحديث حالة الغرف بعد تسجيل المغادرة
                               if (isNowCompleted && wasNotCompleted) {
@@ -898,6 +916,17 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
                             await syncNow();
                             if (mounted) {
+                              if (checkoutRefundAmount > 0) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'تم إكمال الحجز — رُدّ رصيد دائن '
+                                      '$checkoutRefundAmount نقداً',
+                                    ),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                              }
                               Navigator.pop(context);
                             }
                           } on StateError catch (e) {

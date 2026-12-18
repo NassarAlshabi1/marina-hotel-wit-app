@@ -12,6 +12,7 @@ import '../../utils/performance_config.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
+import '../../services/debt_settlement_service.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/time.dart';
@@ -878,45 +879,19 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
     if (confirmed ?? false) {
       try {
-        final repo = ref.read(debtsRepoProvider);
-        final paymentsRepo = ref.read(paymentsRepoProvider);
-
-        // ✅ إصلاح: تسجيل المبلغ المسدَّد كدفعة حقيقية في جدول payments
-        // حتى يظهر في مدفوعات اليوم الفندقي وفي الداشبورد (نفس الاستعلام
-        // الموحّد الذي تستخدمه كل الدفعات الأخرى) — بدل أن يبقى تحديثاً
-        // معزولاً داخل جدول debts فقط لا يراه أي تقرير أو شاشة أخرى.
-        // تحديث الدين وإنشاء الدفعة داخل transaction واحدة حتى لا يبقى الدين
-        // مسدداً إذا تعذّر إنشاء الإيصال الذي تعتمد عليه لوحة اليوم والنوبات.
-        await repo.db.transaction(() async {
-          final updatedRows = await repo.update(
-            id: debt.id,
-            isSettled: 1,
-            paidAmount: debt.totalAmount,
-            remainingAmount: 0,
-            paymentDate: Time.nowDateString(),
-          );
-          if (updatedRows != 1) {
-            throw StateError('تعذر تحديث سجل الدين');
-          }
-
-          if (amountNow > 0) {
-            await paymentsRepo.create(
-              amount: amountNow,
-              paymentDate: Time.nowPaymentIso(),
-              paymentMethod: selectedMethod,
-              revenueType: 'other',
-              bookingLocalId: debt.bookingLocalId,
-              notes: 'تسديد دين — ${debt.guestName}',
-              linkedDebtUuid: debt.localUuid,
-            );
-          }
-        });
-
+        // السداد عبر الخدمة الموحدة: إعادة قراءة داخل المعاملة ورفض
+        // المسدَّد/التجاوز وربط UUID الحجز والغرفة — رقم الحوار تقدير.
+        final result = await DebtSettlementService(
+          ref.read(databaseProvider),
+        ).settle(debtId: debt.id, paymentMethod: selectedMethod);
         markDataChanged();
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تم تسجيل سداد دين ${debt.guestName}')),
+            SnackBar(content: Text(
+              'تم تسجيل سداد دين ${debt.guestName} '
+              'بمبلغ ${NumberFormat('#,##0', 'en_US').format(result.amountNow)}',
+            )),
           );
         }
       } catch (e) {
@@ -957,35 +932,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     } catch (_) {
       return [];
     }
-  }
-
-  /// بناء سجل الدفعات JSON لحفظه في note.
-  /// يحافظ على النص الأصلي (original_note) إن وُجد.
-  String _buildPaymentHistoryNote(
-    Debt debt,
-    List<Map<String, dynamic>> payments,
-  ) {
-    final existing = _parsePaymentHistory(debt);
-    String? originalNote;
-    if (existing.isNotEmpty) {
-      // استخرج النص الأصلي إن وُجد
-      try {
-        final decoded = jsonDecode(debt.note ?? '{}') as Map<String, dynamic>;
-        originalNote = decoded['original_note'] as String?;
-      } catch (_) {}
-    } else if (debt.note != null &&
-        debt.note!.isNotEmpty &&
-        !debt.note!.startsWith('{')) {
-      // النص القديم wasn't JSON → احفظه كـ original_note
-      originalNote = debt.note;
-    }
-
-    final data = <String, dynamic>{
-      'payments': payments,
-      if (originalNote != null && originalNote.isNotEmpty)
-        'original_note': originalNote,
-    };
-    return jsonEncode(data);
   }
 
   /// عرض سجل الدفعات في بطاقة الدين (Compact)
@@ -1124,7 +1070,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     TextField(
                       controller: amountController,
                       keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+                        decimal: false,
                       ),
                       inputFormatters: const [englishIntegerInputFormatter],
                       decoration: const InputDecoration(
@@ -1250,8 +1196,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
     if (confirmed != true) return;
 
-    final amountStr = amountController.text.replaceAll(RegExp('[^0-9.]'), '');
-    final amount = double.tryParse(amountStr) ?? 0;
+    final amount =
+        CurrencyFormatter.parseAmount(amountController.text) ?? 0;
     if (amount <= 0) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1277,22 +1223,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     }
 
     try {
-      final repo = ref.read(debtsRepoProvider);
-      final newPaidAmount = debt.paidAmount + amount;
-      final newRemaining = (debt.totalAmount - newPaidAmount)
-          .clamp(0, double.infinity)
-          .toDouble();
-      final isSettled = newRemaining <= 0 ? 1 : 0;
-
-      // ✅ تحديث سجل الدفعات في note
-      final payments = _parsePaymentHistory(debt);
-      payments.add({
-        'amount': amount,
-        'date': DateFormat('yyyy-MM-dd').format(selectedDate),
-        'note': noteController.text.trim(),
-      });
-      final newNote = _buildPaymentHistoryNote(debt, payments);
-
       // ✅ منتصف الليل الآمن: showDatePicker يُرجع تاريخاً بوقت 00:00:00
       // بالضبط. حدود اليوم الفندقي عند 14:01 — فمنتصف الليل يقع فعلياً
       // ضمن اليوم الفندقي السابق. لتجنّب هذا الالتباس عند تغيير التاريخ
@@ -1313,34 +1243,26 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                   : selectedDate)
               .toIso8601String();
 
-      // تحديث سجل الدين وإنشاء إيصال التحصيل داخل transaction واحدة؛ عند
-      // فشل الإيصال لا نعتمد الدفعة الجزئية داخل الدين وحده.
-      final paymentsRepo = ref.read(paymentsRepoProvider);
-      await repo.db.transaction(() async {
-        final updatedRows = await repo.update(
-          id: debt.id,
-          paidAmount: newPaidAmount,
-          remainingAmount: newRemaining,
-          isSettled: isSettled,
-          paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
-          note: newNote,
-        );
-        if (updatedRows != 1) {
-          throw StateError('تعذر تحديث سجل الدين');
-        }
-
-        await paymentsRepo.create(
-          amount: amount,
-          paymentDate: paymentIso,
-          paymentMethod: selectedMethod,
-          revenueType: 'other',
-          bookingLocalId: debt.bookingLocalId,
-          notes: noteController.text.trim().isEmpty
-              ? 'سداد جزئي من دين — ${debt.guestName}'
-              : 'سداد جزئي من دين — ${debt.guestName}: ${noteController.text.trim()}',
-          linkedDebtUuid: debt.localUuid,
-        );
-      });
+      // السداد عبر الخدمة الموحدة: إعادة قراءة داخل المعاملة ورفض
+      // المسدَّد/التجاوز وربط UUID الحجز والغرفة، وسجل الدفعات يُبنى
+      // من نسخة الدين الطازجة داخل المعاملة لا نسخة الحوار.
+      final result = await DebtSettlementService(
+        ref.read(databaseProvider),
+      ).settle(
+        debtId: debt.id,
+        amount: amount,
+        paymentMethod: selectedMethod,
+        paymentDateIso: paymentIso,
+        paymentNotes: noteController.text.trim().isEmpty
+            ? 'سداد جزئي من دين — ${debt.guestName}'
+            : 'سداد جزئي من دين — ${debt.guestName}: ${noteController.text.trim()}',
+        historyEntry: {
+          'amount': amount,
+          'date': DateFormat('yyyy-MM-dd').format(selectedDate),
+          'note': noteController.text.trim(),
+        },
+      );
+      final isSettled = result.isSettled ? 1 : 0;
 
       markDataChanged();
 
@@ -1534,9 +1456,14 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                           Expanded(
                             child: TextField(
                               controller: paidCtrl,
+                              // المدفوع لا يُعدَّل يدوياً بعد الإنشاء —
+                              // يتحرك فقط بسداد حقيقي مرتبط بدفعة.
+                              readOnly: existing != null,
                               style: fieldStyle,
-                              decoration: const InputDecoration(
-                                labelText: 'المدفوع',
+                              decoration: InputDecoration(
+                                labelText: existing == null
+                                    ? 'المدفوع عند الإنشاء'
+                                    : 'المدفوع (عبر السداد فقط)',
                                 labelStyle: labelStyle,
                                 floatingLabelStyle: labelStyle,
                                 border: OutlineInputBorder(),
@@ -1640,6 +1567,18 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     // ✅ إصلاح: التحقق من أن المدفوع لا يتجاوز الإجمالي
                     final paidAmount =
                         CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0;
+                    if (existing != null &&
+                        totalAmount < existing.paidAmount) {
+                      ScaffoldMessenger.of(dialogContext).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'إجمالي الدين لا يمكن أن يقل عن المدفوع فعلياً',
+                          ),
+                          backgroundColor: Colors.orange,
+                        ),
+                      );
+                      return;
+                    }
                     if (paidAmount > totalAmount) {
                       ScaffoldMessenger.of(dialogContext).showSnackBar(
                         const SnackBar(
@@ -1688,20 +1627,34 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
       final repo = ref.read(debtsRepoProvider);
       if (existing == null) {
-        await repo.create(
-          guestName: guestName,
-          checkinDate: checkinDate,
-          checkoutDate: checkoutDate,
-          dateRecorded: Time.nowDateString(),
-          debtReason: debtReason,
-          totalAmount: totalAmount,
-          paidAmount: paidAmount,
-          paymentDate: Time.nowDateString(),
-          pledge: pledge,
-          pledgeType: pledgeType,
-          note: note,
-        );
+        // المدفوع عند الإنشاء يتحول لدفعة سداد حقيقية مرتبطة بالدين،
+        // لا رقماً يدوياً بلا مال خلفه — إنشاء + سداد في معاملة واحدة.
+        final database = ref.read(databaseProvider);
+        await database.transaction(() async {
+          final debtId = await repo.create(
+            guestName: guestName,
+            checkinDate: checkinDate,
+            checkoutDate: checkoutDate,
+            dateRecorded: Time.nowDateString(),
+            debtReason: debtReason,
+            totalAmount: totalAmount,
+            paidAmount: 0,
+            paymentDate: Time.nowDateString(),
+            pledge: pledge,
+            pledgeType: pledgeType,
+            note: note,
+          );
+          if (paidAmount > 0) {
+            await DebtSettlementService(database).settle(
+              debtId: debtId,
+              amount: paidAmount,
+              paymentMethod: _kDebtPaymentMethods.first,
+              paymentNotes: 'دفعة عند إنشاء الدين — $guestName',
+            );
+          }
+        });
       } else {
+        // لا paidAmount هنا: يبقى كما سجّله السداد الفعلي.
         await repo.update(
           id: existing.id,
           guestName: guestName,
@@ -1709,7 +1662,6 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
           checkoutDate: checkoutDate,
           debtReason: debtReason,
           totalAmount: totalAmount,
-          paidAmount: paidAmount,
           paymentDate: Time.nowDateString(),
           pledge: pledge,
           pledgeType: pledgeType,
@@ -1728,6 +1680,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                   ? 'تم إضافة الدين بنجاح'
                   : 'تم تحديث الدين بنجاح',
             ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('فشل حفظ الدين: $e'),
+            backgroundColor: Colors.red.shade900,
           ),
         );
       }

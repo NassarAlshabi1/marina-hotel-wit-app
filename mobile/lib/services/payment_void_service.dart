@@ -2,6 +2,7 @@
 
 import 'package:drift/drift.dart' as drift;
 
+import '../repositories/debts_repository.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/id.dart';
 import '../utils/time.dart';
@@ -60,12 +61,19 @@ class PaymentVoidService {
   /// - `true` — نجح الإلغاء
   /// - `false` — فشل (الدفعة غير موجودة، مُلغاة مسبقاً، أو تعذر حل bookingUuid)
   ///
-  /// Throws: لا يرمي استثناءات — كل الأخطاء تُسجّل ويُرجع false.
+  /// Throws: StateError عند محاولة إلغاء دفعة يوم فندقي سابق بلا
+  /// استثناء حذف الحجز — رفض صريح لا يمرّ صامتاً كنجاح. بقية
+  /// الأخطاء تُسجّل ويُرجع false.
   Future<bool> voidPayment({
     required String paymentUuid,
     required String voidReason,
     required String voidedBy,
     String? approvedBy,
+    // استثناء صريح مسمّى: حذف حجز/ضيف كاملاً يلغي دفعاته مهما كان
+    // يومها الفندقي. أي إلغاء عادي يبقى لليوم الفندقي الحالي فقط.
+    bool allowOutsideCurrentHotelDayForBookingDeletion = false,
+    // لحظة التنفيذ لحساب اليوم الفندقي الحالي (اختبارات/حتمية).
+    DateTime? now,
   }) async {
     try {
       return await _db.transaction(() async {
@@ -108,6 +116,18 @@ class PaymentVoidService {
         );
         if (hotelDayKey == null) {
           throw StateError('تعذر تحديد اليوم الفندقي للدفعة المراد إلغاؤها');
+        }
+
+        // ✅ قاعدة اليوم الفندقي الحالي — إعادة فحص لحظة التنفيذ داخل
+        // المعاملة (لا اعتماد على فحص الواجهة وقت فتح الحوار): دفعة
+        // يوم سابق لا تُلغى، حتى لو عبرت منتصف اليوم الفندقي أثناء
+        // بقاء الحوار مفتوحاً. الاستثناء الوحيد حذف حجز/ضيف كاملاً.
+        if (!allowOutsideCurrentHotelDayForBookingDeletion &&
+            hotelDayKey != HotelTimeEngine.getHotelDayKey(dateTime: now)) {
+          throw StateError(
+            'لا يمكن إلغاء دفعة من يوم فندقي سابق ($hotelDayKey) — '
+            'الإلغاء لليوم الفندقي الحالي فقط',
+          );
         }
 
         // إذا لم يكن bookingUuid متوفراً، نحاول حله من bookingLocalId
@@ -243,6 +263,36 @@ class PaymentVoidService {
           },
         );
 
+        // 5.5) دفعة سداد دين: إلغاؤها يعيد فتح الدين داخل نفس المعاملة
+        // — ينقص paidAmount بمبلغها ويُعاد حساب المتبقي/المسدد، فلا
+        // يبقى الدين «مسدداً» بلا مال فعلي خلفه.
+        final linkedDebtUuid = payment.linkedDebtUuid?.trim() ?? '';
+        if (linkedDebtUuid.isNotEmpty && payment.amount > 0) {
+          final debt =
+              await (_db.select(_db.debts)
+                    ..where(
+                      (t) => t.localUuid.isIn(IdGen.uuidVariants(linkedDebtUuid)),
+                    )
+                    ..where((t) => t.deletedAt.isNull())
+                    ..limit(1))
+                  .getSingleOrNull();
+          if (debt != null) {
+            final newPaid = (debt.paidAmount - payment.amount)
+                .clamp(0.0, double.infinity)
+                .toDouble();
+            final newRemaining = (debt.totalAmount - newPaid)
+                .clamp(0.0, double.infinity)
+                .toDouble();
+            await DebtsRepository(_db).update(
+              id: debt.id,
+              paidAmount: newPaid,
+              remainingAmount: newRemaining,
+              isSettled: newRemaining <= 0 ? 1 : 0,
+              allowPaidAmountChangeFromPaymentFlow: true,
+            );
+          }
+        }
+
         // 6) تحديث الحقول المشتقة للحجز فوراً (الرصيد الفعلي) — حتى لا
         // تبقى totalPaidCached/remainingBalanceCached تحسب الدفعة الملغاة
         // إلى أن يُTrigger تحديث لاحق. معاملة متداخلة (savepoint) آمنة.
@@ -255,6 +305,9 @@ class PaymentVoidService {
         dlog(() => '✅ PaymentVoid: تم إلغاء الدفعة $paymentUuid بنجاح');
         return true;
       });
+    } on StateError {
+      // رفض اليوم الفندقي/تعذر تحديده — يصل للمستدعي كفشل صريح.
+      rethrow;
     } catch (e, st) {
       dlog(() => '❌ PaymentVoid: فشل إلغاء الدفعة $paymentUuid: $e');
       dlog(() => 'Stack: $st');

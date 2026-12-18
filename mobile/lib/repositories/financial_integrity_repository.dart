@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' as d;
 import '../services/adapters/id_resolver.dart';
 import '../services/local_db.dart';
 import '../services/salary_expense_classifier.dart';
+import '../utils/currency_formatter.dart';
 
 /// صف تقرير السلامة العام (§11) — قراءة فقط، لا حذف ولا تصحيح تلقائي.
 class FinancialIntegrityReport {
@@ -368,8 +369,8 @@ class _UuidIndex {
 }
 
 String _expenseLabel(Expense e) =>
-    'expenses/${e.localUuid} — ${e.expenseType} — ${e.amount.toStringAsFixed(2)} — ${e.date}';
+    'expenses/${e.localUuid} — ${e.expenseType} — ${CurrencyFormatter.formatAmount(e.amount)} — ${e.date}';
 
 String _withdrawalLabel(SalaryWithdrawal w) =>
     'salary_withdrawals/${w.localUuid} — ${w.withdrawalType ?? 'سحب'} — '
-    '${w.amount.toStringAsFixed(2)} — ${w.withdrawDate}';
+    '${CurrencyFormatter.formatAmount(w.amount)} — ${w.withdrawDate}';

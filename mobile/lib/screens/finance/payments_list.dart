@@ -860,6 +860,11 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
 
   List<dynamic> _applyFilters(List<dynamic> payments) {
     final result = payments.where((p) {
+      // المعلّقة (رصيد تراكمي لم يُحسم) ليست مالاً فعلياً — تُستبعد من
+      // القائمة والإحصائيات معاً، كما في المحرك والتقارير.
+      if (p.isPendingBalance == true) {
+        return false;
+      }
       // فلتر البحث
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();

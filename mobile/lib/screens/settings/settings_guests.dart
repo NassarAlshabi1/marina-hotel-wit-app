@@ -767,7 +767,12 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
       // 3. حذف المدفوعات المرتبطة
       final payments = await paymentsRepo.paymentsByBooking(booking.id).first;
       for (final payment in payments) {
-        await paymentsRepo.delete(payment.id, voidReason: 'حُذف الحجز');
+        await paymentsRepo.delete(
+          payment.id,
+          voidReason: 'حُذف الحجز',
+          // استثناء مسمّى: حذف حجز/ضيف كاملاً يلغي دفعات أي يوم فندقي.
+          allowOutsideCurrentHotelDayForBookingDeletion: true,
+        );
       }
 
       // 4. حذف الديون المرتبطة
@@ -1316,7 +1321,12 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
               .paymentsByBooking(booking.id)
               .first;
           for (final payment in payments) {
-            await paymentsRepo.delete(payment.id, voidReason: 'حُذف الحجز');
+            await paymentsRepo.delete(
+              payment.id,
+              voidReason: 'حُذف الحجز',
+              // استثناء مسمّى: حذف حجز/ضيف كاملاً يلغي دفعات أي يوم فندقي.
+              allowOutsideCurrentHotelDayForBookingDeletion: true,
+            );
           }
         }
 

@@ -160,6 +160,7 @@ class BookingsRepository {
     double? discount,
     String? discountType,
     String? discountStartDate,
+    bool clearDiscountStartDate = false,
     bool emitPostCommitEffects = true,
   }) async {
     // ✅ فحص الحجز المزدوج عند تغيير الغرفة
@@ -259,7 +260,11 @@ class BookingsRepository {
             discountType: discountType != null
                 ? d.Value(discountType)
                 : const d.Value.absent(),
-            discountStartDate: discountStartDate != null
+            // null وحده يعني «لا تغيير»؛ المسح الصريح بعلم مستقل حتى
+            // لا يبقى تاريخ بداية قديم بعد إفراغ حقله في إدارة الضيوف.
+            discountStartDate: clearDiscountStartDate
+                ? const d.Value(null)
+                : discountStartDate != null
                 ? d.Value(discountStartDate)
                 : const d.Value.absent(),
           ),
@@ -312,6 +317,9 @@ class BookingsRepository {
     required int id,
     required String actualCheckout,
     required int calculatedNights,
+    // عمل مالي يُنفَّذ داخل نفس معاملة المغادرة (ردّ الرصيد الدائن):
+    // فشله يُرجع المغادرة كلها، فلا مغادرة بلا ردّ ولا ردّ بلا مغادرة.
+    Future<void> Function()? withinTransaction,
   }) async {
     final roomsRepository = RoomsRepository(db);
     final changedRoomNumbers = <String>[];
@@ -331,6 +339,9 @@ class BookingsRepository {
           emitPostCommitEffects: false,
         ),
       );
+      if (withinTransaction != null) {
+        await withinTransaction();
+      }
       return result;
     });
 

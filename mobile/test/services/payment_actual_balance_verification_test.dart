@@ -277,6 +277,7 @@ void main() {
         paymentUuid: servicePayment.localUuid,
         voidReason: 'اختبار: استبعاد الملغاة من الرصيد الفعلي',
         voidedBy: 'اختبار',
+        now: checkin, // الإلغاء داخل اليوم الفندقي للدفعة
       );
       expect(ok, true, reason: 'مسار الإلغاء يجب أن ينجح');
 
@@ -355,6 +356,7 @@ void main() {
           paymentUuid: voidMe.localUuid,
           voidReason: 'اختبار الاتساق',
           voidedBy: 'اختبار',
+          now: checkin,
         );
 
         const int expectedPaid = 350; // 100 + 250 فقط

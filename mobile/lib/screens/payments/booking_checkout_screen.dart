@@ -9,6 +9,7 @@ import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
+import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
@@ -728,6 +729,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   }
 
   Future<void> _completeCheckout(BuildContext context) async {
+    if (_isProcessing) return;
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -735,7 +737,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         child: AlertDialog(
           title: const Text('تأكيد إتمام الحجز'),
           content: const Text(
-            'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة".',
+            'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة"، ويُردّ أي رصيد دائن للنزيل نقداً.',
           ),
           actions: [
             TextButton(
@@ -756,21 +758,23 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       setState(() => _isProcessing = true);
 
       try {
-        final bookingsRepo = ref.read(bookingsRepoProvider);
-
         final nowIso = Time.nowIso();
         final checkin =
             DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
         final nowDate = DateTime.parse(nowIso);
         final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
 
-        final updated = await bookingsRepo
-            .completeCheckoutAndRefreshRoomOccupancy(
-              id: widget.booking.id,
-              actualCheckout: nowIso,
-              calculatedNights: actualNights,
-            );
-        if (updated == 0) {
+        // المغادرة + ردّ الرصيد الدائن ذرياً (إعادة حساب داخل المعاملة،
+        // حركة سالبة بهوية حتمية من UUID الحجز — لا ردّ مزدوج).
+        final checkoutResult = await CheckoutRefundService(
+          ref.read(databaseProvider),
+        ).completeCheckoutWithCreditRefund(
+          bookingId: widget.booking.id,
+          actualCheckout: nowIso,
+          calculatedNights: actualNights,
+          refundNote: 'رد نقدي — رصيد دائن عند المغادرة',
+        );
+        if (checkoutResult.updated == 0) {
           throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
         }
         markDataChanged();
@@ -781,7 +785,12 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
           // ignore: use_build_context_synchronously
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text('تم إتمام الحجز بنجاح'),
+              content: Text(
+                checkoutResult.refundAmount > 0
+                    ? 'تم إتمام الحجز — رُدّ رصيد دائن '
+                          '${CurrencyFormatter.formatAmount(checkoutResult.refundAmount.toDouble())} نقداً'
+                    : 'تم إتمام الحجز بنجاح',
+              ),
               backgroundColor: Colors.green,
               duration: const Duration(seconds: 5),
               action: SnackBarAction(

@@ -3,10 +3,6 @@ import 'package:intl/intl.dart';
 /// دوال تنسيق الأرقام المالية (بدون رموز عملة)
 class CurrencyFormatter {
   static final NumberFormat _intFormatter = NumberFormat('#,##0', 'en_US');
-  static final NumberFormat _decimalFormatter = NumberFormat(
-    '#,##0.00',
-    'en_US',
-  );
 
   /// معالجة المبلغ المالي: **اقتطاع الكسور (بدون تقريب)**.
   ///
@@ -97,7 +93,4 @@ class CurrencyFormatter {
 
   /// إنشاء NumberFormat للاستخدام المتكرر.
   static NumberFormat get defaultFormatter => _intFormatter;
-
-  /// متاح للتوافق مع الإصدارات السابقة، ولا ينبغي استخدامه لعرض مبالغ الفندق.
-  static NumberFormat get decimalFormatter => _decimalFormatter;
 }

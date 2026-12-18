@@ -104,10 +104,6 @@ void main() {
         expect(CurrencyFormatter.defaultFormatter, isNotNull);
         expect(CurrencyFormatter.defaultFormatter.format(1000), '1,000');
       });
-
-      test('decimalFormatter يجب أن يكون متاحاً', () {
-        expect(CurrencyFormatter.decimalFormatter, isNotNull);
-      });
     });
 
     group('حالات واقعية من الفندق', () {

@@ -205,7 +205,7 @@ class EnhancedPaymentsReport {
               payments.where((p) => p.method == 'cash').length.toString(),
               EnhancedPdfUtils.formatCurrency(cashPayments),
               if (totalAmount > 0)
-                '${((cashPayments / totalAmount) * 100).toStringAsFixed(1)}%'
+                '${((cashPayments / totalAmount) * 100).toStringAsFixed(0)}%'
               else
                 '0%',
             ],
@@ -214,7 +214,7 @@ class EnhancedPaymentsReport {
               payments.where((p) => p.method == 'card').length.toString(),
               EnhancedPdfUtils.formatCurrency(cardPayments),
               if (totalAmount > 0)
-                '${((cardPayments / totalAmount) * 100).toStringAsFixed(1)}%'
+                '${((cardPayments / totalAmount) * 100).toStringAsFixed(0)}%'
               else
                 '0%',
             ],
@@ -223,7 +223,7 @@ class EnhancedPaymentsReport {
               payments.where((p) => p.method == 'transfer').length.toString(),
               EnhancedPdfUtils.formatCurrency(transferPayments),
               if (totalAmount > 0)
-                '${((transferPayments / totalAmount) * 100).toStringAsFixed(1)}%'
+                '${((transferPayments / totalAmount) * 100).toStringAsFixed(0)}%'
               else
                 '0%',
             ],
@@ -233,7 +233,7 @@ class EnhancedPaymentsReport {
                 payments.where((p) => p.method == 'check').length.toString(),
                 EnhancedPdfUtils.formatCurrency(checkPayments),
                 if (totalAmount > 0)
-                  '${((checkPayments / totalAmount) * 100).toStringAsFixed(1)}%'
+                  '${((checkPayments / totalAmount) * 100).toStringAsFixed(0)}%'
                 else
                   '0%',
               ],
@@ -571,7 +571,7 @@ class EnhancedExpensesReport {
                     cat.count.toString(),
                     EnhancedPdfUtils.formatCurrency(cat.totalAmount),
                     if (totalAmount > 0)
-                      '${((cat.totalAmount / totalAmount) * 100).toStringAsFixed(1)}%'
+                      '${((cat.totalAmount / totalAmount) * 100).toStringAsFixed(0)}%'
                     else
                       '0%',
                   ],

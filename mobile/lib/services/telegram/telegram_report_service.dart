@@ -151,7 +151,8 @@ SELECT
   (SELECT COUNT(*) FROM bookings WHERE deleted_at IS NULL
       AND status IN ('نشط', 'محجوزة')) AS active_bookings,
   (SELECT COALESCE(SUM(amount), 0.0) FROM payments
-      WHERE deleted_at IS NULL AND is_voided = 0 AND hotel_day_key = ?)
+      WHERE deleted_at IS NULL AND is_voided = 0
+        AND is_pending_balance = 0 AND hotel_day_key = ?)
       AS revenue,
   (SELECT COALESCE(SUM(amount), 0.0) FROM expenses
       WHERE deleted_at IS NULL AND hotel_day_key = ?) AS expenses,

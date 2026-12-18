@@ -41,8 +41,18 @@ class DebtsRepository {
     String? pledge,
     String? pledgeType,
     String? note,
+    String? bookingUuidCache,
   }) async {
     try {
+      // ربط UUID الحجز من الحجز المحلي إن لم يُمرَّر صراحة — الهوية
+      // الثابتة عبر الأجهزة، لا الرقم المحلي وحده.
+      var resolvedBookingUuidCache = bookingUuidCache;
+      if (resolvedBookingUuidCache == null && bookingLocalId != null) {
+        final booking = await (db.select(
+          db.bookings,
+        )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull();
+        resolvedBookingUuidCache = booking?.localUuid;
+      }
       final remaining = (totalAmount - paidAmount)
           .clamp(0, double.infinity)
           .toDouble();
@@ -63,6 +73,7 @@ class DebtsRepository {
           pledge: d.Value(pledge),
           pledgeType: d.Value(pledgeType),
           note: d.Value(note),
+          bookingUuidCache: d.Value(resolvedBookingUuidCache),
         ),
       );
       unawaited(
@@ -102,11 +113,22 @@ class DebtsRepository {
     String? pledge,
     String? pledgeType,
     String? note,
+    String? bookingUuidCache,
+    // paidAmount لا يتغير إلا من تدفق دفعة حقيقية (سداد/إلغاء سداد)
+    // يمرّر هذا العلم صراحة — نموذج تعديل الدين لا يملكه.
+    bool allowPaidAmountChangeFromPaymentFlow = false,
   }) async {
     try {
       final existing = await dao.getById(id);
       if (existing == null) {
         return 0;
+      }
+      if (paidAmount != null &&
+          paidAmount != existing.paidAmount &&
+          !allowPaidAmountChangeFromPaymentFlow) {
+        throw StateError(
+          'لا يمكن تعديل المبلغ المدفوع يدوياً — يُسجَّل عبر سداد الدين فقط',
+        );
       }
       final newTotal = totalAmount ?? existing.totalAmount;
       final newPaid = paidAmount ?? existing.paidAmount;
@@ -154,6 +176,9 @@ class DebtsRepository {
               ? d.Value(pledgeType)
               : const d.Value.absent(),
           note: note != null ? d.Value(note) : const d.Value.absent(),
+          bookingUuidCache: bookingUuidCache != null
+              ? d.Value(bookingUuidCache)
+              : const d.Value.absent(),
         ),
       );
       if (result > 0) {

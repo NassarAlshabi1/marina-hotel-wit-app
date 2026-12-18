@@ -147,9 +147,12 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
           );
         }
 
-        // الرصيد الفعلي: تُستثنى الدفعات الملغاة (voided) من القائمة
-        // والإجمالي — متطابق مع تقارير المدفوعات المالية (listForReport).
-        var payments = snapshot.data!.where((p) => !p.isVoided).toList();
+        // الرصيد الفعلي: تُستثنى الملغاة (voided) والمعلّقة
+        // (isPendingBalance) من القائمة والإجمالي — متطابق مع تقارير
+        // المدفوعات المالية (listForReport) والمحرك الموحد.
+        var payments = snapshot.data!
+            .where((p) => !p.isVoided && !p.isPendingBalance)
+            .toList();
         payments = _applyFilters(payments);
 
         if (payments.isEmpty) {

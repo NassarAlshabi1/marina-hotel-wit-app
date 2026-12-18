@@ -24,6 +24,7 @@ class PaymentSummaryCard extends StatelessWidget {
     this.liveBooking,
     this.roomRate,
     this.priceAdjustments,
+    this.storedNightBaseRates,
     this.plannedCheckout,
     this.actualCheckout,
     this.discount = 0,
@@ -50,6 +51,9 @@ class PaymentSummaryCard extends StatelessWidget {
   final db.Booking? liveBooking;
   final double? roomRate;
   final List<db.BookingPriceAdjustment>? priceAdjustments;
+
+  /// baseRate المخزّن لكل ليلة منقضية — تقسيم الإقامة عند النقل.
+  final Map<String, double>? storedNightBaseRates;
   final DateTime? plannedCheckout;
   final DateTime? actualCheckout;
   final double discount;
@@ -206,6 +210,7 @@ class PaymentSummaryCard extends StatelessWidget {
                     liveBooking ?? booking,
                     roomRate: roomRate,
                     priceAdjustments: priceAdjustments,
+                    storedNightBaseRates: storedNightBaseRates,
                   );
                   if (!balanceResult.hasPayments) {
                     return const SizedBox.shrink();
@@ -369,7 +374,7 @@ class PaymentSummaryCard extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
             ),
             Text(
-              '${summary.paidPercentage.toStringAsFixed(1)}%',
+              '${summary.paidPercentage.toStringAsFixed(0)}%',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
             ),
           ],

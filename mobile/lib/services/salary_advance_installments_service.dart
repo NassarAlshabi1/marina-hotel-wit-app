@@ -6,6 +6,21 @@ import '../repositories/expenses_repository.dart';
 import '../repositories/salary_withdrawals_repository.dart';
 
 class SalaryAdvanceInstallmentsService {
+  /// توزيع مبلغ السلفة على أقساط صحيحة بلا كسور عشرية (سياسة الفندق):
+  /// قسمة صحيحة، والباقي كاملاً في القسط الأخير حتى يساوي المجموع
+  /// الإجمالي المقتطع الكسور تماماً. مثال: 10000 على 3 → [3333, 3333, 3334].
+  static List<int> installmentAmounts(double totalAmount, int installments) {
+    if (installments <= 0) {
+      return const [];
+    }
+    final total = totalAmount.truncate();
+    final base = total ~/ installments;
+    return List<int>.generate(
+      installments,
+      (i) => i == installments - 1 ? total - base * (installments - 1) : base,
+    );
+  }
+
   SalaryAdvanceInstallmentsService(
     this._db,
     this._expensesRepo,
@@ -31,6 +46,12 @@ class SalaryAdvanceInstallmentsService {
       return;
     }
     if (installments <= 0) {
+      return;
+    }
+    // سياسة الفندق: لا كسور عشرية — يُقتطع الإجمالي مرة واحدة حتى تتطابق
+    // السلفة وأقساطها الصحيحة تماماً.
+    totalAmount = totalAmount.truncateToDouble();
+    if (totalAmount <= 0) {
       return;
     }
 
@@ -70,9 +91,7 @@ class SalaryAdvanceInstallmentsService {
         // ✅ hotelDayKey يُحتسب تلقائياً من date داخل المستودع
       );
 
-      final base = totalAmount / installments;
-      final baseRounded = double.parse(base.toStringAsFixed(2));
-      double remaining = double.parse(totalAmount.toStringAsFixed(2));
+      final amounts = installmentAmounts(totalAmount, installments);
 
       DateTime baseDate;
       try {
@@ -82,9 +101,7 @@ class SalaryAdvanceInstallmentsService {
       }
 
       for (var i = 1; i <= installments; i++) {
-        final isLast = i == installments;
-        final amt = isLast ? remaining : baseRounded;
-        remaining = double.parse((remaining - amt).toStringAsFixed(2));
+        final amt = amounts[i - 1].toDouble();
 
         final monthsToAdd = (startNextMonth ? 1 : 0) + (i - 1);
         final due = _addMonthsPreserveDay(baseDate, monthsToAdd);

@@ -540,6 +540,7 @@ void main() {
       expect(find.textContaining('المبلغ الفائض:'), findsOneWidget);
       expect(find.text('تمديد الإقامة'), findsOneWidget);
       expect(find.text('التفاوض على سعر الغرفة'), findsOneWidget);
+      expect(find.text('إبقاؤه رصيدًا تراكميًا'), findsOneWidget);
 
       // إلغاء حوار الفائض (فوق حوار الدفع) ثم إلغاء نافذة الدفع — بلا كتابة
       await tester.tap(find.text('إلغاء').last);

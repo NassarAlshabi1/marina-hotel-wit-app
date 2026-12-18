@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../components/app_scaffold.dart';
 import '../../../providers/repository_providers.dart';
 import '../../../repositories/financial_integrity_repository.dart';
+import '../../../utils/currency_formatter.dart';
 
 /// ✅ «وثيقة الربط والمزامنة Appwrite الموحدة» — §11 تقرير سلامة دائم.
 ///
@@ -236,9 +237,9 @@ class _FinancialIntegrityReportScreenState
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Text(
                   '${e.key.substring(0, e.key.length.clamp(0, 13))}… — '
-                  'مصروفات: ${t.expenseCount} (${t.expenseAmount.toStringAsFixed(2)}) — '
+                  'مصروفات: ${t.expenseCount} (${CurrencyFormatter.formatAmount(t.expenseAmount)}) — '
                   'مسحوبات: ${t.withdrawalCount} '
-                  '(${t.withdrawalAmount.toStringAsFixed(2)})',
+                  '(${CurrencyFormatter.formatAmount(t.withdrawalAmount)})',
                   style: const TextStyle(fontSize: 11.5, height: 1.5),
                 ),
               );

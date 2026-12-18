@@ -22,6 +22,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
+import '../../services/checkout_refund_service.dart';
 import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../services/payment_session_context.dart';
@@ -313,32 +314,52 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ? nightTotal / nightsCount
           : roomRate;
     } else {
-      // Fallback: حساب من السعر الأساسي مع الخصم إذا وجد
-      final checkout = effectiveCheckout;
-      if (discount > 0 && discountType == 'per_night') {
-        final discountedNights = _countNightsWithDiscount(
-          checkin,
-          checkout,
-          discountStartDate,
+      // احتياط عند غياب/فساد دفتر الليالي: الليالي المنقضية الموجودة
+      // بسعرها المخزّن النهائي (سعر غرفتها قبل النقل)، والجارية أو
+      // المفقودة بسعر الغرفة الحالية مع الخصم الليلي من تاريخه.
+      final storedByKey = {for (final n in nights) n.hotelDayKey: n};
+      final currentHotelDayKey = HotelTimeEngine.getHotelDayKey(
+        dateTime: now,
+      );
+      final firstHotelDay = HotelTimeEngine.getHotelDay(checkin);
+      final discountStartKey = discountStartDate == null
+          ? null
+          : HotelTimeEngine.getHotelDayKey(dateTime: discountStartDate);
+      var fallbackTotal = 0.0;
+      for (var i = 0; i < actualNights; i++) {
+        final key = Time.dateToString(
+          firstHotelDay.add(Duration(days: i)),
         );
-        final fullNightsRaw = actualNights - discountedNights;
-        final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-        final discountedRate = (roomRate - discount)
-            .clamp(0, roomRate)
-            .toDouble();
-        nightTotal =
-            (fullNights * roomRate) + (discountedNights * discountedRate);
-        effectiveNightlyRate = actualNights > 0
-            ? nightTotal / actualNights
-            : roomRate;
-      } else {
-        nightTotal = actualNights * roomRate;
-        effectiveNightlyRate = roomRate;
+        final stored = storedByKey[key];
+        if (stored != null && key.compareTo(currentHotelDayKey) < 0) {
+          fallbackTotal += stored.finalRate > 0
+              ? stored.finalRate
+              : stored.nightlyRate;
+        } else if (discount > 0 &&
+            discountType == 'per_night' &&
+            (discountStartKey == null ||
+                key.compareTo(discountStartKey) >= 0)) {
+          fallbackTotal += (roomRate - discount)
+              .clamp(0, roomRate)
+              .toDouble();
+        } else {
+          fallbackTotal += roomRate;
+        }
       }
+      nightTotal = fallbackTotal;
+      effectiveNightlyRate = actualNights > 0
+          ? nightTotal / actualNights
+          : roomRate;
     }
 
+    // لا ليالٍ مجانية: الخصم الكلي يبقي ريالاً على الأقل لكل ليلة.
     final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount).clamp(0, nightTotal).toDouble()
+        ? (nightTotal - discount)
+              .clamp(
+                nightTotal < nightsCount ? nightTotal : nightsCount.toDouble(),
+                nightTotal,
+              )
+              .toDouble()
         : nightTotal;
 
     // ── تفصيل الخصم/الإضافات من السجلات النظيفة فقط ───────────────
@@ -673,6 +694,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                   liveBooking: booking,
                   roomRate: roomRate,
                   priceAdjustments: filteredAdjustments,
+                  storedNightBaseRates: {
+                    for (final night in nights)
+                      if (night.baseRate > 0)
+                        night.hotelDayKey: night.baseRate,
+                  },
                   plannedCheckout: plannedCheckout,
                   actualCheckout: actualCheckout,
                   discount: discount,
@@ -1349,7 +1375,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         'تم استلام دفعتك بقيمة ${_formatAmountForMessage(amountPaidNow)} ريال',
       )
       ..writeln('رقم الغرفة: ${widget.booking.roomNumber}')
-      ..writeln('المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال')
+      ..writeln(
+        remaining < 0
+            ? 'رصيد دائن لصالحك: ${_formatAmountForMessage(-remaining)} ريال'
+            : 'المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال',
+      )
       ..writeln('شكراً لاختيارك فندق مارينا')
       ..write('للاستفسار: 9677734587456');
 
@@ -1708,7 +1738,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
     message +=
         'دفع $nightsPaid ${nightsPaid == 1 ? 'ليلة إضافية' : 'ليالي إضافية'}\n';
-    message += 'المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال\n';
+    message += remaining < 0
+        ? 'رصيد دائن لصالحك: ${_formatAmountForMessage(-remaining)} ريال\n'
+        : 'المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال\n';
     message += 'شكراً لاختيارك فندق مارينا\n';
     message += 'للاستفسار: 9677734587456';
 
@@ -1839,6 +1871,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       int? extraNights;
       bool needsNegotiatedRate = false;
       _NegotiatedRatePreview? negotiatedPreview;
+      bool keepSurplusAsCredit = false;
 
       if (!isPendingBalance && amount > totals.remaining) {
         // المبلغ يتجاوز المتبقي — المستخدم المخوّل يختار المعالجة:
@@ -1851,6 +1884,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         );
         if (action == null) {
           return; // إلغاء — لا يُكتب شيء
+        }
+
+        if (action == _SurplusAction.keepAsCredit) {
+          // رصيد دائن صريح: دفعة فعلية كاملة، لا تمديد ولا تفاوض —
+          // المتبقي يصبح سالباً بمقدار الفائض ويُردّ عند المغادرة.
+          keepSurplusAsCredit = true;
         }
 
         if (action == _SurplusAction.negotiateRate) {
@@ -2063,7 +2102,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           roomNumber: widget.booking.roomNumber,
           amount: amount,
           paymentDate: Time.nowPaymentIso(),
-          notes: notes.isEmpty ? null : notes,
+          notes: keepSurplusAsCredit
+              ? (notes.isEmpty
+                    ? 'فائض أُبقي رصيدًا تراكميًا دائنًا للنزيل'
+                    : '$notes — فائض أُبقي رصيدًا تراكميًا دائنًا للنزيل')
+              : (notes.isEmpty ? null : notes),
           paymentMethod: _mapUiMethodToDb(method),
           revenueType: 'room',
         );
@@ -2080,9 +2123,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         // وفق السعر المتفاوض عليه المعتمد.
         newRemaining = negotiatedPreview.remainingAfter;
       }
-      if (newRemaining < 0) {
-        newRemaining = 0;
-      }
+      // لا قصّ إلى صفر: السالب رصيد دائن للنزيل يظهر في الواتساب
+      // والإيصال كما هو.
 
       if (cleanedPhone.isNotEmpty) {
         // إرسال رسالة الواتساب قبل إغلاق الشاشة لضمان وجود السياق (Context)
@@ -2187,26 +2229,54 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               'كيف تريد معالجة المبلغ الفائض؟',
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
+            const SizedBox(height: 4),
+            const Text(
+              'إبقاؤه رصيدًا تراكميًا: يُسجَّل الفائض رصيدًا دائنًا '
+              'للنزيل دون تمديد الإقامة أو تغيير سعر الغرفة، '
+              'ويُردّ نقداً عند المغادرة إن بقي.',
+              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            // خيارات بعرض كامل عمودياً — ثلاثة أزرار في صف actions
+            // تفيض على الشاشات الضيقة.
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    Navigator.pop(ctx, _SurplusAction.keepAsCredit),
+                icon: const Icon(Icons.account_balance_wallet),
+                label: const Text('إبقاؤه رصيدًا تراكميًا'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.pop(ctx, _SurplusAction.extend),
+                icon: const Icon(Icons.update),
+                label: const Text('تمديد الإقامة'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () =>
+                    Navigator.pop(ctx, _SurplusAction.negotiateRate),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.indigo,
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.price_change),
+                label: const Text('التفاوض على سعر الغرفة'),
+              ),
+            ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('إلغاء'),
-          ),
-          OutlinedButton.icon(
-            onPressed: () => Navigator.pop(ctx, _SurplusAction.extend),
-            icon: const Icon(Icons.update),
-            label: const Text('تمديد الإقامة'),
-          ),
-          ElevatedButton.icon(
-            onPressed: () => Navigator.pop(ctx, _SurplusAction.negotiateRate),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.indigo,
-              foregroundColor: Colors.white,
-            ),
-            icon: const Icon(Icons.price_change),
-            label: const Text('التفاوض على سعر الغرفة'),
           ),
         ],
       ),
@@ -2438,7 +2508,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             const SizedBox(height: 16),
             Text('المبلغ: ${_currencyFmt.format(payment.amount)}'),
             Text('طريقة الدفع: ${payment.method.displayName}'),
-            Text('المتبقي: ${_currencyFmt.format(_remainingAmount)}'),
+            Text(
+              _remainingAmount < 0
+                  ? 'رصيد دائن للنزيل: ${_currencyFmt.format(-_remainingAmount)}'
+                  : 'المتبقي: ${_currencyFmt.format(_remainingAmount)}',
+            ),
           ],
         ),
         actions: [
@@ -2947,7 +3021,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     _checkoutOperationInFlight = true;
     try {
       final bookingsRepo = ref.read(bookingsRepoProvider);
-      final paymentsRepo = ref.read(paymentsRepoProvider);
 
       // ✅ P1: قراءة الحالة الحية — لا مغادرة لحجز مكتمل مسبقاً.
       final current = await bookingsRepo.watchOne(widget.booking.id).first;
@@ -2986,30 +3059,30 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       final nowIso = Time.nowIso();
 
-      // تسجيل المغادرة وتحديث إشغال الغرفة في معاملة واحدة. لا نفرض
-      // «شاغرة» هنا؛ فقد يكون هناك حجز نشط آخر للغرفة نفسها.
-      final updated = await bookingsRepo
-          .completeCheckoutAndRefreshRoomOccupancy(
-            id: widget.booking.id,
-            actualCheckout: nowIso,
-            calculatedNights: actualNights,
-          );
-      if (updated == 0) {
+      // المغادرة والمردود ذريان في معاملة واحدة، والمبلغ يُعاد حسابه
+      // داخل المعاملة من المستحق/المدفوع الفعليين لحظة التنفيذ — رقم
+      // الحوار ($refundAmount) تقدير عرض فقط قد تغيّر بعده الرصيد.
+      // الحركة سالبة بهوية حتمية من UUID الحجز فلا مردود مزدوج.
+      final checkoutResult = await CheckoutRefundService(
+        ref.read(databaseProvider),
+      ).completeCheckoutWithCreditRefund(
+        bookingId: widget.booking.id,
+        actualCheckout: nowIso,
+        calculatedNights: actualNights,
+        refundNote:
+            'مردود مغادرة مبكرة - $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'} غير مستخدمة',
+      );
+      if (checkoutResult.updated == 0) {
         throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
-
-      // 2. تسجيل دفعة المردود (مبلغ سالب)
-      await paymentsRepo.create(
-        bookingLocalId: widget.booking.id,
-        serverBookingId: widget.booking.serverBookingId,
-        roomNumber: widget.booking.roomNumber,
-        amount: refundAmount.toDouble() * -1,
-        paymentDate: Time.nowPaymentIso(),
-        notes:
-            'مردود مغادرة مبكرة - $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'} غير مستخدمة',
-        paymentMethod: 'نقدي',
-        revenueType: 'room',
-      );
+      final actualRefundAmount = checkoutResult.refundAmount;
+      if (actualRefundAmount != refundAmount) {
+        dlog(
+          () =>
+              'ℹ️ [EarlyCheckout] المردود المعاد حسابه داخل المعاملة '
+              '$actualRefundAmount بدل تقدير الحوار $refundAmount',
+        );
+      }
 
       // تم تحديث حالة الغرفة ذرياً مع الحجز؛ تبقى محجوزة إن كان هناك
       // حجز نشط آخر، وإلا تصبح شاغرة. يسجل هذا التغيير للمزامنة.
@@ -3043,7 +3116,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // 4. إرسال رسالة واتساب
       final cleanedPhone = _cleanAndFormatPhone(_currentGuestPhone);
       if (cleanedPhone.isNotEmpty) {
-        await _sendRefundConfirmation(refundAmount, unusedNights, cleanedPhone);
+        await _sendRefundConfirmation(actualRefundAmount, unusedNights, cleanedPhone);
       }
 
       if (!mounted) {
@@ -3054,7 +3127,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            'تم تسجيل مغادرة مبكرة — المردود: ${_currencyFmt.format(refundAmount)} ($unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'})',
+            'تم تسجيل مغادرة مبكرة — المردود: ${_currencyFmt.format(actualRefundAmount)} ($unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'})',
           ),
           backgroundColor: Colors.green,
           duration: const Duration(seconds: 3),
@@ -3234,13 +3307,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
   }
 
-  /// ✅ خصم مبلغ من الليالي الفعلية (تخفيض على إجمالي الفاتورة)
+  /// ✅ خصم إداري كلي من الليالي الفعلية (تخفيض على إجمالي الفاتورة)
   ///
-  /// يطبّق خصم بمبلغ ثابت على الحجز عبر تحديث حقل `discount` و
-  /// `discountType = 'total'`. هذا يقلّل `totalAmount` وبالتالي
-  /// يقلّل `remainingAmount` — لا يؤثر على الديون السابقة.
+  /// يُسجَّل سجل تعديل سعر مستقل (booking_price_adjustments، total على
+  /// الليالي الفعلية) — لا يُجمع فوق حقل `discount` الليلي ثم يُقلب
+  /// نوعه إلى total، وهو ما كان يمحو الخصم الليلي المتراكم فيرفع
+  /// المستحق (يقلبه زيادة) أو يصفّره. الخصم القائم بنوعيه يبقى كما
+  /// هو، والسقف يبقي ريالاً واحداً على الأقل لكل ليلة.
   ///
-  /// مثال: لو الإجمالي 50,000 والمدفوع 20,000 → المتبقي 30,000.
+  /// مثال: إجمالي 50,000 والمدفوع 20,000 → المتبقي 30,000.
   /// خصم 5,000 → الإجمالي الجديد 45,000 → المتبقي 25,000.
   Future<void> _showDiscountAmountDialog(
     BookingPaymentSummary summary,
@@ -3253,6 +3328,34 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('⚠️ صلاحية الخصم متاحة للمدير فقط'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final database = ref.read(databaseProvider);
+    final adjustmentService = BookingPriceAdjustmentService(database);
+    final plan = await adjustmentService.planAdminTotalDiscount(booking);
+    if (!mounted) return;
+    if (plan.maxAmount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            '⚠️ لا يمكن خصم إضافي: قاعدة الفندق تبقي ريالاً واحداً على الأقل لكل ليلة',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    final maxAllowed = plan.maxAmount < summary.remainingAmount
+        ? plan.maxAmount
+        : summary.remainingAmount.floor();
+    if (maxAllowed <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('⚠️ لا يوجد متبقٍّ يمكن الخصم منه'),
           backgroundColor: Colors.red,
         ),
       );
@@ -3293,18 +3396,27 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                   _currencyFmt.format(summary.remainingAmount),
                 ),
                 if (booking.discount > 0)
-                  _infoRow('خصم حالي', _currencyFmt.format(booking.discount)),
+                  _infoRow(
+                    booking.discountType == 'total'
+                        ? 'خصم إداري كلي حالي (يبقى كما هو)'
+                        : 'خصم ليلي حالي (يبقى كما هو)',
+                    booking.discountType == 'total'
+                        ? _currencyFmt.format(booking.discount)
+                        : '${_currencyFmt.format(booking.discount)} / ليلة',
+                  ),
+                _infoRow(
+                  'الحد الأقصى للخصم الإضافي',
+                  _currencyFmt.format(maxAllowed),
+                ),
                 const Divider(),
                 const Text(
-                  'مبلغ الخصم الجديد:',
+                  'مبلغ الخصم الكلي الإضافي:',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 4),
                 TextField(
                   controller: amountController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
+                  keyboardType: TextInputType.number,
                   inputFormatters: const [englishIntegerInputFormatter],
                   decoration: const InputDecoration(
                     hintText: '0',
@@ -3319,7 +3431,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.',
+                  'يُسجَّل خصماً كلياً مستقلاً على الليالي الفعلية دون تغيير '
+                  'الخصم الحالي، وبسقف يبقي ريالاً واحداً على الأقل لكل ليلة.',
                   style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
                 ),
               ],
@@ -3340,10 +3453,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       ),
     );
 
-    if (confirmed != true) return;
+    if (confirmed != true) {
+      amountController.dispose();
+      return;
+    }
 
-    final amountStr = amountController.text.replaceAll(RegExp('[^0-9.]'), '');
-    final amount = double.tryParse(amountStr) ?? 0;
+    final amountStr = amountController.text.replaceAll(RegExp('[^0-9]'), '');
+    amountController.dispose();
+    final amount = int.tryParse(amountStr) ?? 0;
     if (amount <= 0) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3355,12 +3472,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       return;
     }
 
-    if (amount > summary.remainingAmount) {
+    if (amount > maxAllowed) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '⚠️ مبلغ الخصم يتجاوز المتبقي (${_currencyFmt.format(summary.remainingAmount)})',
+            '⚠️ مبلغ الخصم يتجاوز الحد المسموح (${_currencyFmt.format(maxAllowed)}) — '
+            'يبقى ريال واحد على الأقل لكل ليلة ولا يتجاوز المتبقي',
           ),
           backgroundColor: Colors.red,
         ),
@@ -3369,13 +3487,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     try {
-      final bookingsRepo = ref.read(bookingsRepoProvider);
-      // ✅ أضف مبلغ الخصم الجديد إلى الخصم الحالي + اضبط discountType = 'total'
-      final newDiscount = booking.discount + amount;
-      await bookingsRepo.update(
-        booking.id,
-        discount: newDiscount,
-        discountType: 'total',
+      await adjustmentService.applyTemporaryAdjustment(
+        bookingLocalUuid: booking.localUuid,
+        amount: amount,
+        type: AdjustmentType.discount,
+        mode: AdjustmentMode.total,
+        effectiveHotelDay: plan.effectiveHotelDay,
+        endHotelDay: plan.endHotelDay,
+        reason: 'خصم إداري كلي من شاشة الدفع',
+        appliedBy: currentUser.username,
       );
 
       // ✅ تسجيل تغيير المزامنة + push فوري
@@ -3487,13 +3607,18 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
       final nowDate = DateTime.parse(nowIso);
       final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
-      final updated = await bookingsRepo
-          .completeCheckoutAndRefreshRoomOccupancy(
-            id: widget.booking.id,
-            actualCheckout: nowIso,
-            calculatedNights: actualNights,
-          );
-      if (updated == 0) {
+      // المغادرة + ردّ أي رصيد دائن نقداً في معاملة واحدة: يُعاد حساب
+      // المستحق داخل المعاملة، وإن فاق المدفوعُ المستحقَ أُنشئت حركة
+      // سالبة مرتبطة بـ UUID الحجز تصفّر الرصيد (لا ردّ مزدوج).
+      final checkoutResult = await CheckoutRefundService(
+        ref.read(databaseProvider),
+      ).completeCheckoutWithCreditRefund(
+        bookingId: widget.booking.id,
+        actualCheckout: nowIso,
+        calculatedNights: actualNights,
+        refundNote: 'رد نقدي — رصيد دائن عند المغادرة',
+      );
+      if (checkoutResult.updated == 0) {
         throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
       // تم تحديث حالة الغرفة ذرياً مع الحجز، مع مراعاة أي حجز نشط آخر.
@@ -3531,10 +3656,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       }
       final messenger = ScaffoldMessenger.of(context);
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('تم تسجيل المغادرة بنجاح وتحرير الغرفة'),
+        SnackBar(
+          content: Text(
+            checkoutResult.refundAmount > 0
+                ? 'تم تسجيل المغادرة وتحرير الغرفة — رُدّ رصيد دائن '
+                      '${_currencyFmt.format(checkoutResult.refundAmount)} نقداً'
+                : 'تم تسجيل المغادرة بنجاح وتحرير الغرفة',
+          ),
           backgroundColor: Colors.green,
-          duration: Duration(seconds: 3),
+          duration: const Duration(seconds: 3),
         ),
       );
       Navigator.pop(context);
@@ -3849,8 +3979,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                           valueColor: Colors.green,
                         ),
                         _buildStatementPreviewRow(
-                          'المتبقي',
-                          '${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال',
+                          summary.remainingAmount < 0
+                              ? 'رصيد دائن للنزيل'
+                              : 'المتبقي',
+                          '${CurrencyFormatter.formatAmount(summary.remainingAmount.abs())} ريال',
                           valueColor: summary.remainingAmount > 0
                               ? Colors.red
                               : Colors.green,
@@ -4412,7 +4544,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
     }
     buf.writeln('المدفوع: ${CurrencyFormatter.formatAmount(paid)} ريال');
-    buf.writeln('المتبقي: ${CurrencyFormatter.formatAmount(remaining)} ريال');
+    buf.writeln(
+      remaining < 0
+          ? 'رصيد دائن لصالحك: ${CurrencyFormatter.formatAmount(-remaining)} ريال'
+          : 'المتبقي: ${CurrencyFormatter.formatAmount(remaining)} ريال',
+    );
     buf.writeln(remaining <= 0 ? 'الحالة: مكتمل ✓' : 'الحالة: دفع جزئي');
 
     // ═══════════════════════════════════════════════════════════════════
@@ -4973,7 +5109,7 @@ class _NegotiatedRatePreview {
 }
 
 /// خيارات معالجة فائض الدفعة في شاشة الدفع.
-enum _SurplusAction { extend, negotiateRate }
+enum _SurplusAction { extend, negotiateRate, keepAsCredit }
 
 class _StayCalculation {
   final int actualNights;

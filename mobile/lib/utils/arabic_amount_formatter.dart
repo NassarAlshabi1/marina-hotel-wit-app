@@ -1,5 +1,7 @@
 String formatYemeniAmount(double amount) {
-  final intAmount = amount.round();
+  // سياسة الفندق: لا كسور عشرية — اقتطاع نحو الصفر لا تقريب،
+  // موحّداً مع CurrencyFormatter (1000.99 → ألف لا ألف وواحد).
+  final intAmount = amount.truncate();
   final words = _convertNumberToArabicWords(intAmount);
   return '$words ريال يمني فقط';
 }

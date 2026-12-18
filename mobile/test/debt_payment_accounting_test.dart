@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/debt_settlement_service.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/repositories/debts_repository.dart';
 import 'package:marina_hotel_mobile/repositories/payments_repository.dart';
@@ -70,7 +71,6 @@ void main() {
 
       AdapterRegistry.initialize(db);
       final debtsRepository = DebtsRepository(db);
-      final paymentsRepository = PaymentsRepository(db);
       final debtId = await debtsRepository.create(
         guestName: 'ضيف اختبار',
         checkinDate: '2026-08-21',
@@ -82,22 +82,13 @@ void main() {
       );
       PaymentSessionContext.clear();
 
+      // بلا جلسة دفع يفشل إنشاء الدفعة داخل خدمة السداد، فيتراجع
+      // تحديث الدين معه (معاملة واحدة).
       await expectLater(
-        db.transaction(() async {
-          await debtsRepository.update(
-            id: debtId,
-            paidAmount: 5000,
-            remainingAmount: 0,
-            isSettled: 1,
-          );
-          await paymentsRepository.create(
-            amount: 5000,
-            paymentDate: '2026-08-22T15:00:00.000Z',
-            paymentMethod: 'نقدي',
-            revenueType: 'other',
-            linkedDebtUuid: 'test-debt-uuid',
-          );
-        }),
+        DebtSettlementService(db).settle(
+          debtId: debtId,
+          paymentMethod: 'نقدي',
+        ),
         throwsA(isA<StateError>()),
       );
 

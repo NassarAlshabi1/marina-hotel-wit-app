@@ -16,6 +16,7 @@ import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/status_utils.dart';
 import 'guest_info.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
 class GuestEditScreen extends ConsumerStatefulWidget {
@@ -37,9 +38,20 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
   late final TextEditingController _idIssuePlaceController;
   late final TextEditingController _addressController;
 
-  final Map<int, TextEditingController> _discountControllers = {};
-  final Map<int, TextEditingController> _discountStartDateControllers = {};
-  final Map<int, String> _discountTypeSelections = {};
+  // الخصم الإداري القديم (booking.discount) — قسم مستقل تماماً عن
+  // تعديل السعر الجديد أدناه؛ كانا يتشاركان حقلاً واحداً فمسحُ حقل
+  // التعديل بعد تطبيقه كان يمسح الخصم الإداري عند الحفظ، وكتابة
+  // زيادة فيه كانت تُحفظ خصماً.
+  final Map<int, TextEditingController> _legacyDiscountControllers = {};
+  final Map<int, TextEditingController> _legacyDiscountStartControllers = {};
+  final Map<int, String> _legacyDiscountTypeSelections = {};
+  final Map<int, int> _originalLegacyDiscounts = {};
+  final Map<int, String> _originalLegacyDiscountTypes = {};
+  final Map<int, String> _originalLegacyDiscountStarts = {};
+  // تعديل سعر جديد (تخفيض/زيادة) — يُطبق فوراً بزرّه ولا علاقة له
+  // بحفظ بيانات الضيف.
+  final Map<int, TextEditingController> _adjustmentAmountControllers = {};
+  final Map<int, TextEditingController> _adjustmentStartControllers = {};
   final Map<int, TextEditingController> _checkinDateControllers = {};
   final Map<int, AdjustmentType> _adjustmentTypeSelections = {};
   final Map<int, AdjustmentMode> _adjustmentModeSelections = {};
@@ -97,20 +109,28 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     for (final booking in widget.guest.bookings) {
       _roomSelections[booking.id] = booking.roomNumber;
       _originalRooms[booking.id] = booking.roomNumber;
-      _discountControllers[booking.id] = TextEditingController(
+      _legacyDiscountControllers[booking.id] = TextEditingController(
         text: booking.discount > 0 ? booking.discount.toStringAsFixed(0) : '',
       );
-      _discountTypeSelections[booking.id] = booking.discountType;
-      _discountStartDateControllers[booking.id] = TextEditingController(
+      _legacyDiscountTypeSelections[booking.id] =
+          booking.discountType == 'total' ? 'total' : 'per_night';
+      _legacyDiscountStartControllers[booking.id] = TextEditingController(
         text: booking.discountStartDate ?? '',
       );
+      _originalLegacyDiscounts[booking.id] = booking.discount.round();
+      _originalLegacyDiscountTypes[booking.id] =
+          booking.discountType == 'total' ? 'total' : 'per_night';
+      _originalLegacyDiscountStarts[booking.id] =
+          booking.discountStartDate ?? '';
+      _adjustmentAmountControllers[booking.id] = TextEditingController();
+      _adjustmentStartControllers[booking.id] = TextEditingController();
       _checkinDateControllers[booking.id] = TextEditingController(
         text: booking.checkinDate.split('T').first,
       );
       _adjustmentTypeSelections[booking.id] = AdjustmentType.discount;
       _adjustmentModeSelections[booking.id] = AdjustmentMode.perNight;
-      _discountControllers[booking.id]?.addListener(_markUnsaved);
-      _discountStartDateControllers[booking.id]?.addListener(_markUnsaved);
+      _legacyDiscountControllers[booking.id]?.addListener(_markUnsaved);
+      _legacyDiscountStartControllers[booking.id]?.addListener(_markUnsaved);
       _checkinDateControllers[booking.id]?.addListener(_markUnsaved);
     }
   }
@@ -133,12 +153,18 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     _idIssueDateController.dispose();
     _idIssuePlaceController.dispose();
     _addressController.dispose();
-    for (final controller in _discountControllers.values) {
+    for (final controller in _legacyDiscountControllers.values) {
       controller.removeListener(_markUnsaved);
       controller.dispose();
     }
-    for (final controller in _discountStartDateControllers.values) {
+    for (final controller in _legacyDiscountStartControllers.values) {
       controller.removeListener(_markUnsaved);
+      controller.dispose();
+    }
+    for (final controller in _adjustmentAmountControllers.values) {
+      controller.dispose();
+    }
+    for (final controller in _adjustmentStartControllers.values) {
       controller.dispose();
     }
     for (final controller in _checkinDateControllers.values) {
@@ -146,6 +172,27 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  /// حالة قسم الخصم الإداري القديم لحجز: هل عُدّل صراحة عن أصله؟
+  /// الحفظ لا يكتب discount/discountType/discountStartDate إلا عندها.
+  ({bool changed, int amount, String type, String startText})
+  _legacyDiscountEdit(Booking booking) {
+    final amountText =
+        _legacyDiscountControllers[booking.id]?.text.trim() ?? '';
+    final parsed = amountText.isEmpty ? 0.0 : _parseAmount(amountText);
+    if (parsed < 0 || parsed != parsed.roundToDouble()) {
+      throw ArgumentError('قيمة الخصم الإداري يجب أن تكون مبلغاً صحيحاً');
+    }
+    final amount = parsed.round();
+    final type = _legacyDiscountTypeSelections[booking.id] ?? 'per_night';
+    final startText =
+        _legacyDiscountStartControllers[booking.id]?.text.trim() ?? '';
+    final changed =
+        amount != (_originalLegacyDiscounts[booking.id] ?? 0) ||
+        type != (_originalLegacyDiscountTypes[booking.id] ?? 'per_night') ||
+        startText != (_originalLegacyDiscountStarts[booking.id] ?? '');
+    return (changed: changed, amount: amount, type: type, startText: startText);
   }
 
   Future<void> _saveChanges() async {
@@ -183,19 +230,28 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     final address = _addressController.text.trim();
 
     try {
+      // حارس «لا ليالٍ مجانية» لأي تعديل صريح في قسم الخصم القديم —
+      // قبل حفظ أي حجز حتى لا يقع حفظ جزئي ثم رفض.
+      for (final booking in widget.guest.bookings) {
+        final legacyEdit = _legacyDiscountEdit(booking);
+        if (legacyEdit.changed) {
+          await BookingPriceAdjustmentService(db)
+              .assertLegacyDiscountNoFreeNights(
+                booking: booking,
+                discount: legacyEdit.amount,
+                discountType: legacyEdit.type,
+                discountStartDate: legacyEdit.startText.isEmpty
+                    ? null
+                    : legacyEdit.startText,
+              );
+        }
+      }
+
       for (final booking in widget.guest.bookings) {
         final oldRoomNumber = _originalRooms[booking.id]!;
         final newRoomNumber = _roomSelections[booking.id]!;
         final roomChanged = oldRoomNumber != newRoomNumber;
-        final discountText =
-            _discountControllers[booking.id]?.text.trim() ?? '';
-        final discount = _parseAmount(discountText);
-        final discountType = _discountTypeSelections[booking.id] ?? 'per_night';
-        final discountStartDateText =
-            _discountStartDateControllers[booking.id]?.text.trim() ?? '';
-        final discountStartDate = discountStartDateText.isNotEmpty
-            ? discountStartDateText
-            : null;
+        final legacyEdit = _legacyDiscountEdit(booking);
         final checkinDateText =
             _checkinDateControllers[booking.id]?.text.trim() ?? '';
         final checkinDateChanged =
@@ -214,9 +270,17 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
           guestIdIssuePlace: idIssuePlace.isNotEmpty ? idIssuePlace : null,
           guestAddress: address.isNotEmpty ? address : null,
           roomNumber: newRoomNumber,
-          discount: discount,
-          discountType: discountType,
-          discountStartDate: discountStartDate,
+          // لا كتابة للخصم القديم إلا إذا عُدّل قسمه صراحة — null هنا
+          // تعني «لا تغيير» في المستودع، فلا يمسح حفظُ بيانات الضيف
+          // خصماً إدارياً ولا يقلب نوعه.
+          discount: legacyEdit.changed ? legacyEdit.amount.toDouble() : null,
+          discountType: legacyEdit.changed ? legacyEdit.type : null,
+          discountStartDate:
+              legacyEdit.changed && legacyEdit.startText.isNotEmpty
+              ? legacyEdit.startText
+              : null,
+          clearDiscountStartDate:
+              legacyEdit.changed && legacyEdit.startText.isEmpty,
           checkinDate: checkinDateChanged ? checkinDateText : null,
         );
 
@@ -228,6 +292,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
               db: db,
               paymentsRepo: paymentsRepo,
               bookingId: booking.id,
+              bookingUuid: booking.localUuid,
               newRoomNumber: newRoomNumber,
             );
 
@@ -297,12 +362,24 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     required AppDatabase db,
     required PaymentsRepository paymentsRepo,
     required int bookingId,
+    required String bookingUuid,
     required String newRoomNumber,
   }) async {
     // 1. نقل المدفوعات — تحديث roomNumber في كل دفعة مرتبطة بالحجز
+    // بالرقم المحلي أو UUID الثابت (مع صيغته المضغوطة)؛ دفعة وصلت
+    // بالمزامنة مربوطة بـ UUID فقط كانت تبقى على الغرفة القديمة.
+    final compactUuid = bookingUuid.replaceAll('-', '');
+    final uuidVariants = <String>{
+      bookingUuid,
+      if (compactUuid.isNotEmpty) compactUuid,
+    }.toList(growable: false);
     final payments =
         await (db.select(db.payments)
-              ..where((tbl) => tbl.bookingLocalId.equals(bookingId))
+              ..where(
+                (tbl) =>
+                    tbl.bookingLocalId.equals(bookingId) |
+                    tbl.bookingUuidCache.isIn(uuidVariants),
+              )
               ..where((tbl) => tbl.deletedAt.isNull()))
             .get();
 
@@ -378,9 +455,18 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       changedRooms.add({'old': oldRoom, 'new': newRoom});
 
       // عد التعديلات النشطة
+      final compactUuid = booking.localUuid.replaceAll('-', '');
+      final uuidVariants = <String>{
+        booking.localUuid,
+        if (compactUuid.isNotEmpty) compactUuid,
+      }.toList(growable: false);
       final adjustments =
           await (db.select(db.bookingPriceAdjustments)
-                ..where((a) => a.bookingLocalId.equals(booking.id))
+                ..where(
+                  (a) =>
+                      a.bookingLocalId.equals(booking.id) |
+                      a.bookingLocalUuid.isIn(uuidVariants),
+                )
                 ..where((a) => a.isActive.equals(true))
                 ..where((a) => a.deletedAt.isNull()))
               .get();
@@ -844,10 +930,13 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
 
   Widget _buildBookingRoomCard(Booking booking) {
     final roomsAsync = ref.watch(roomsListProvider);
-    final discountController =
-        _discountControllers[booking.id] ?? TextEditingController();
-    final discountStartDateController =
-        _discountStartDateControllers[booking.id] ?? TextEditingController();
+    final adjustmentAmountController =
+        _adjustmentAmountControllers[booking.id]!;
+    final adjustmentStartController =
+        _adjustmentStartControllers[booking.id]!;
+    final legacyDiscountController = _legacyDiscountControllers[booking.id]!;
+    final legacyDiscountStartController =
+        _legacyDiscountStartControllers[booking.id]!;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1129,7 +1218,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              '$typeName: ${adj.amount} ريال',
+                                              '$typeName: ${CurrencyFormatter.formatAmount(adj.amount)} ريال',
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.w600,
                                               ),
@@ -1189,6 +1278,112 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         );
                       },
                     ),
+                    // ─── الخصم الإداري القديم: قسم مستقل صريح ───
+                    // لا يُكتب عند الحفظ إلا إذا عُدّل هنا فعلاً، ولا
+                    // يمسّه تطبيق تخفيض/زيادة جديدة أسفله.
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.green.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.green.shade200),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Icon(Icons.discount, color: Colors.green),
+                              SizedBox(width: 8),
+                              Text(
+                                'الخصم الإداري الحالي',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'يُحفظ فقط إذا عدّلت هذا القسم؛ إفراغ المبلغ يلغي الخصم.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          DropdownButtonFormField<String>(
+                            initialValue: const ['per_night', 'total'].contains(
+                                  _legacyDiscountTypeSelections[booking.id],
+                                )
+                                ? _legacyDiscountTypeSelections[booking.id]
+                                : 'per_night',
+                            decoration: const InputDecoration(
+                              labelText: 'نوع الخصم الإداري',
+                              prefixIcon: Icon(Icons.swap_vert),
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'per_night',
+                                child: Text('لكل ليلة'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'total',
+                                child: Text('على الإجمالي'),
+                              ),
+                            ],
+                            onChanged: (value) {
+                              setState(() {
+                                _legacyDiscountTypeSelections[booking.id] =
+                                    value ?? 'per_night';
+                                _hasUnsavedChanges = true;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: legacyDiscountController,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: const [
+                              englishIntegerInputFormatter,
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'مبلغ الخصم الإداري',
+                              prefixIcon: Icon(Icons.attach_money),
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                              hintText: '0 = لا خصم',
+                            ),
+                            validator: (value) {
+                              final text = value?.trim() ?? '';
+                              if (text.isEmpty) return null;
+                              final parsed = _parseAmount(text);
+                              return parsed < 0 ||
+                                      parsed != parsed.roundToDouble()
+                                  ? 'أدخل مبلغاً صحيحاً'
+                                  : null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: legacyDiscountStartController,
+                            readOnly: true,
+                            decoration: const InputDecoration(
+                              labelText: 'ابتداءً من تاريخ (اختياري)',
+                              prefixIcon: Icon(Icons.event),
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onTap: () =>
+                                _pickDate(legacyDiscountStartController),
+                          ),
+                        ],
+                      ),
+                    ),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -1244,7 +1439,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                             onChanged: (value) {
                               setState(() {
                                 _adjustmentTypeSelections[booking.id] = value!;
-                                _hasUnsavedChanges = true;
                               });
                             },
                           ),
@@ -1270,13 +1464,12 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                             onChanged: (value) {
                               setState(() {
                                 _adjustmentModeSelections[booking.id] = value!;
-                                _hasUnsavedChanges = true;
                               });
                             },
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: discountController,
+                            controller: adjustmentAmountController,
                             keyboardType: TextInputType.number,
                             inputFormatters: const [
                               englishIntegerInputFormatter,
@@ -1291,7 +1484,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                           ),
                           const SizedBox(height: 12),
                           TextFormField(
-                            controller: discountStartDateController,
+                            controller: adjustmentStartController,
                             readOnly: true,
                             decoration: const InputDecoration(
                               labelText: 'ابتداءً من تاريخ',
@@ -1300,7 +1493,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                               isDense: true,
                               helperText: 'يستمر حتى الإلغاء',
                             ),
-                            onTap: () => _pickDate(discountStartDateController),
+                            onTap: () => _pickDate(adjustmentStartController),
                           ),
                           const SizedBox(height: 12),
                           SizedBox(
@@ -1338,14 +1531,14 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
   }
 
   Future<void> _applyPriceAdjustment(Booking booking) async {
-    final discountController = _discountControllers[booking.id];
-    final startDateController = _discountStartDateControllers[booking.id];
+    final amountController = _adjustmentAmountControllers[booking.id];
+    final startDateController = _adjustmentStartControllers[booking.id];
 
-    if (discountController == null || startDateController == null) {
+    if (amountController == null || startDateController == null) {
       return;
     }
 
-    final amountText = discountController.text.trim();
+    final amountText = amountController.text.trim();
     if (amountText.isEmpty) {
       ScaffoldMessenger.of(
         context,
@@ -1402,7 +1595,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         ),
       );
 
-      discountController.clear();
+      amountController.clear();
       startDateController.clear();
     } catch (e) {
       if (!mounted) {
@@ -1427,7 +1620,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         isNegotiatedRateSurcharge &&
         adjustment.adjustmentMode == AdjustmentMode.perNight.value;
     final amountController = TextEditingController(
-      text: adjustment.amount.toStringAsFixed(0),
+      text: adjustment.amount.truncate().toString(),
     );
     var mode = AdjustmentMode.fromValue(adjustment.adjustmentMode);
     final dateController = TextEditingController(
@@ -1450,6 +1643,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: false,
                     ),
+                    inputFormatters: const [englishIntegerInputFormatter],
                     decoration: const InputDecoration(
                       labelText: 'قيمة التعديل',
                     ),

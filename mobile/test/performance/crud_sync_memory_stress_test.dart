@@ -36,8 +36,9 @@ const _runRemoteSync = bool.fromEnvironment(
   defaultValue: false,
 );
 
+// اليوم الفندقي الحالي: إلغاء الدفعة في الدورة مسموح لليوم الحالي فقط.
 String _isoForCycle(int cycle) =>
-    DateTime.utc(2026, 8, 20, 10, cycle).toIso8601String();
+    DateTime.now().subtract(Duration(minutes: cycle)).toIso8601String();
 
 void main() {
   test('five CRUD + Outbox/Appwrite sync cycles remain bounded', () async {

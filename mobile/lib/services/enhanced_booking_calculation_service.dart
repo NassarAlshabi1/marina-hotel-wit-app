@@ -254,9 +254,17 @@ class EnhancedBookingCalculationService {
     Booking booking, {
     bool enqueueOutbox = true,
   }) async {
+    // الربط بالرقم المحلي وUUID بصيغتيه (مشروطة/مضغوطة بلا شرطات)
+    // حتى لا تضيع ليالٍ وصلت بالمزامنة قبل ربط رقمها المحلي.
     final nights =
         await (db.select(db.bookingNights)
-              ..where((n) => n.bookingLocalId.equals(booking.id))
+              ..where(
+                (n) =>
+                    n.bookingLocalId.equals(booking.id) |
+                    n.bookingUuidCache.isIn(
+                      IdGen.uuidVariants(booking.localUuid),
+                    ),
+              )
               ..where((n) => n.deletedAt.isNull())
               ..orderBy([(n) => d.OrderingTerm.asc(n.hotelDayKey)]))
             .get();
@@ -405,13 +413,51 @@ class EnhancedBookingCalculationService {
               ..where((r) => r.roomNumber.equals(booking.roomNumber))
               ..where((r) => r.deletedAt.isNull()))
             .getSingleOrNull();
-    final int baseRate = _asInt(room?.price ?? 0);
+    final int currentRoomRate = _asInt(room?.price ?? 0);
+
+    // ✅ تقسيم الإقامة عند النقل/تغيير السعر (قرار المالك): الليالي
+    // المنقضية (قبل اليوم الفندقي الجاري) تحتفظ بـ baseRate المخزّن في
+    // دفتر الليالي — سعر الغرفة التي قضاها فيها فعلاً — ولا تُعاد
+    // تسعيرها بسعر الغرفة الجديدة. ليلة اليوم الجاري والقادمة بسعر
+    // الغرفة الحالية، فيسري النقل/تغيير السعر من ليلة يومه فقط.
+    // ليلة منقضية بلا سجل مخزّن (جهاز لم يصله الدفتر) تسقط احتياطياً
+    // إلى سعر الغرفة الحالية — لا مصدر آخر لها على هذا الجهاز.
+    final currentHotelDayKey = HotelTimeEngine.getHotelDayKey(
+      dateTime: context.moment,
+    );
+    final storedBaseRates = await _storedNightBaseRates(booking);
+    final pendingPriceChange = room == null
+        ? null
+        : await _pendingRoomPriceChange(room, currentRoomRate);
+
+    int baseRateForNight(String nightKey) {
+      if (nightKey.compareTo(currentHotelDayKey) < 0) {
+        final stored = storedBaseRates[nightKey];
+        if (stored != null && stored > 0) {
+          return stored;
+        }
+        return currentRoomRate;
+      }
+      // تغيير سعر مجدول بتاريخ سريان مستقبلي: قبل تاريخه يبقى السعر
+      // السابق، ومن تاريخه يسري الجديد — لا من لحظة إدخاله.
+      if (pendingPriceChange != null &&
+          nightKey.compareTo(pendingPriceChange.effectiveHotelDay) < 0) {
+        return pendingPriceChange.previousRate;
+      }
+      return currentRoomRate;
+    }
 
     final adjustments = await _fetchActiveAdjustments(booking);
     final legacyDiscount = booking.discountType == 'total'
         ? 0
         : _asInt(booking.discount);
     final legacyDiscountStart = _parseDateTime(booking.discountStartDate);
+    final plannedCheckout = _parseDateTime(booking.checkoutDate);
+    final plannedCheckoutHotelDay = plannedCheckout == null
+        ? null
+        : DateTime.parse(
+            HotelTimeEngine.getHotelDayKey(dateTime: plannedCheckout),
+          );
 
     final segments = _buildNightSegments(context.checkin, context.checkout);
     final breakdown = <NightlyBreakdown>[];
@@ -419,6 +465,7 @@ class EnhancedBookingCalculationService {
     for (final segment in segments) {
       final nightKey = segment.hotelDayKey;
       final nightDate = DateTime.parse(nightKey);
+      final baseRate = baseRateForNight(nightKey);
 
       final nightAdjustments = _adjustmentsForNight(
         nightDate: nightDate,
@@ -426,6 +473,7 @@ class EnhancedBookingCalculationService {
         adjustments: adjustments,
         legacyDiscount: legacyDiscount,
         legacyDiscountStart: legacyDiscountStart,
+        plannedCheckoutHotelDay: plannedCheckoutHotelDay,
       );
       final applied = nightAdjustments.applied;
       final adjustmentTotal = nightAdjustments.total;
@@ -449,15 +497,17 @@ class EnhancedBookingCalculationService {
     }
 
     if (breakdown.isEmpty) {
+      final fallbackKey = Time.dateToString(
+        DateTime(
+          context.checkin.year,
+          context.checkin.month,
+          context.checkin.day,
+        ),
+      );
+      final baseRate = baseRateForNight(fallbackKey);
       breakdown.add(
         NightlyBreakdown(
-          hotelDayKey: Time.dateToString(
-            DateTime(
-              context.checkin.year,
-              context.checkin.month,
-              context.checkin.day,
-            ),
-          ),
+          hotelDayKey: fallbackKey,
           nightStart: context.checkin,
           nightEnd: context.checkout,
           baseRate: baseRate,
@@ -471,12 +521,74 @@ class EnhancedBookingCalculationService {
     return breakdown;
   }
 
+  /// baseRate المخزّن لكل ليلة في دفتر الليالي (مفتاح اليوم الفندقي).
+  /// الربط بالرقم المحلي وUUID معاً (مع صيغته المضغوطة) حتى لا تضيع
+  /// ليالٍ وصلت بالمزامنة قبل ربط رقمها المحلي.
+  Future<Map<String, int>> _storedNightBaseRates(Booking booking) async {
+    final uuidVariants = IdGen.uuidVariants(booking.localUuid);
+    final nights =
+        await (db.select(db.bookingNights)
+              ..where(
+                (n) =>
+                    n.bookingLocalId.equals(booking.id) |
+                    n.bookingUuidCache.isIn(uuidVariants),
+              )
+              ..where((n) => n.deletedAt.isNull())
+              ..orderBy([(n) => d.OrderingTerm.asc(n.updatedAt)]))
+            .get();
+    final rates = <String, int>{};
+    for (final night in nights) {
+      final base = _storedBaseRate(night);
+      if (base > 0) {
+        // الأحدث تحديثاً يفوز عند تكرار اليوم (ترتيب تصاعدي أعلاه).
+        rates[night.hotelDayKey] = base;
+      }
+    }
+    return rates;
+  }
+
+  /// آخر تغيير سعر غرفة مسجّل لم يسرِ بعد (تاريخ سريانه بعد الليلة
+  /// الجارية) وما زال سعر الغرفة الحالي هو قيمته الجديدة — عندها
+  /// الليالي قبل تاريخ السريان بالسعر السابق لا بالجديد.
+  Future<({String effectiveHotelDay, int previousRate})?>
+  _pendingRoomPriceChange(Room room, int currentRoomRate) async {
+    final latest =
+        await (db.select(db.priceAdjustments)
+              ..where((p) => p.targetType.equals('room'))
+              ..where((p) => p.targetUuid.equals(room.localUuid))
+              ..where((p) => p.isReversed.equals(false))
+              ..orderBy([(p) => d.OrderingTerm.desc(p.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (latest == null) {
+      return null;
+    }
+    final effectiveHotelDay = latest.hotelDayKey;
+    if (effectiveHotelDay == null || effectiveHotelDay.isEmpty) {
+      return null;
+    }
+    // إن تغيّر سعر الغرفة بعد هذا السجل بمسار آخر فالسجل لم يعد يصف
+    // السعر الحالي — لا نطبّق سعره السابق على أي ليلة.
+    if (latest.newValue.round() != currentRoomRate) {
+      return null;
+    }
+    final previousRate = latest.previousValue.round();
+    if (previousRate <= 0) {
+      return null;
+    }
+    return (
+      effectiveHotelDay: effectiveHotelDay,
+      previousRate: previousRate,
+    );
+  }
+
   ({int total, List<AppliedAdjustment> applied}) _adjustmentsForNight({
     required DateTime nightDate,
     required List<_NightSegment> segments,
     required List<BookingPriceAdjustment> adjustments,
     required int legacyDiscount,
     required DateTime? legacyDiscountStart,
+    DateTime? plannedCheckoutHotelDay,
   }) {
     final applied = <AppliedAdjustment>[];
     int adjustmentTotal = 0;
@@ -494,29 +606,51 @@ class EnhancedBookingCalculationService {
 
       int adjAmount = rawAmount;
       if (adj.adjustmentMode == 'total') {
-        final nightsInRange = _countNightsInRange(
+        // ✅ التوزيع على النطاق المخطط لا على الليالي المنقضية فقط:
+        // خصم كلي بنطاق مستقبلي (نهاية محددة، أو بداية مستقبلية حتى
+        // المغادرة المخططة) يُقسّم على ليالي نطاقه كاملة منذ أول ليلة،
+        // بدل تركيزه كاملاً على أول ليلة منقضية فيصفّرها. بلا نهاية
+        // وبداية منقضية يبقى المقام ليالي الإقامة الفعلية في النطاق
+        // (السلوك القائم للخصومات الكلية المفتوحة).
+        final segmentNights = _countNightsInRange(
           segments,
           effectiveDate,
           endDate,
         );
+        final lastSegmentDay = segments.isEmpty
+            ? null
+            : DateTime.parse(segments.last.hotelDayKey);
+        final plannedEnd =
+            endDate ??
+            (plannedCheckoutHotelDay != null &&
+                    lastSegmentDay != null &&
+                    effectiveDate.isAfter(lastSegmentDay) &&
+                    plannedCheckoutHotelDay.isAfter(effectiveDate)
+                ? plannedCheckoutHotelDay
+                : null);
+        // النطاق المخطط متقاطعاً مع الإقامة: لا تُحسب أيام قبل الدخول.
+        final firstSegmentDay = segments.isEmpty
+            ? effectiveDate
+            : DateTime.parse(segments.first.hotelDayKey);
+        final plannedStart = effectiveDate.isAfter(firstSegmentDay)
+            ? effectiveDate
+            : firstSegmentDay;
+        final plannedNights = plannedEnd == null
+            ? 0
+            : plannedEnd.difference(plannedStart).inDays + 1;
+        final nightsInRange = plannedNights > segmentNights
+            ? plannedNights
+            : segmentNights;
         if (nightsInRange > 0) {
           // حساب المبلغ الموزع بدقة مع معالجة الباقي في آخر ليلة
           final int basePart = rawAmount ~/ nightsInRange;
           final int remainder = rawAmount % nightsInRange;
 
-          // تحديد ترتيب الليلة الحالية ضمن النطاق المتأثر
-          int nightIndexInRange = 0;
-          for (final s in segments) {
-            final d = DateTime.parse(s.hotelDayKey);
-            if (!_isWithinRange(d, effectiveDate, endDate)) {
-              continue;
-            }
-            if (d.isBefore(nightDate)) {
-              nightIndexInRange++;
-            } else {
-              break;
-            }
-          }
+          // ترتيب الليلة الحالية ضمن النطاق — بالتقويم لا بعدّ الشرائح،
+          // حتى يصحّ حين يمتد النطاق المخطط بعد آخر شريحة منقضية.
+          final nightIndexInRange = nightDate
+              .difference(plannedStart)
+              .inDays;
 
           // إضافة 1 من الباقي لأول 'remainder' ليالي لضمان تطابق المجموع
           adjAmount = basePart + (nightIndexInRange < remainder ? 1 : 0);
@@ -576,7 +710,11 @@ class EnhancedBookingCalculationService {
         ? _asInt(booking.discount)
         : 0;
     if (totalDiscount > 0) {
-      totalDue = (totalDue - totalDiscount).clamp(0, totalDue);
+      // ✅ لا ليالٍ مجانية: الخصم الإداري الكلي لا يصفّر المستحق —
+      // يبقى ريال واحد على الأقل لكل ليلة (ولا يُرفع مستحق كان أصلاً
+      // دون ذلك من بيانات قديمة).
+      final floorDue = totalDue < totalNights ? totalDue : totalNights;
+      totalDue = (totalDue - totalDiscount).clamp(floorDue, totalDue);
       totalAdjustments -= totalDiscount;
     }
 
@@ -607,12 +745,16 @@ class EnhancedBookingCalculationService {
   /// Kept public so completed-booking refreshes can update balances without
   /// recalculating historical nightly rates.
   Future<int> totalPaymentsForBooking(Booking booking) async {
+    // مطابقة UUID بصيغتيه: دفعة خُزّن bookingUuidCache مضغوطاً بلا
+    // شرطات (مزامنة/جهاز آخر) هي نفس حجز الصيغة المشروطة.
     final payments =
         await (db.select(db.payments)
               ..where(
                 (p) =>
                     (p.bookingLocalId.equals(booking.id) |
-                    p.bookingUuidCache.equals(booking.localUuid)),
+                    p.bookingUuidCache.isIn(
+                      IdGen.uuidVariants(booking.localUuid),
+                    )),
               )
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false))
@@ -630,7 +772,9 @@ class EnhancedBookingCalculationService {
               ..where(
                 (a) =>
                     (a.bookingLocalId.equals(booking.id) |
-                    a.bookingLocalUuid.equals(booking.localUuid)),
+                    a.bookingLocalUuid.isIn(
+                      IdGen.uuidVariants(booking.localUuid),
+                    )),
               )
               ..where((a) => a.isActive.equals(true))
               ..where((a) => a.deletedAt.isNull()))
@@ -715,7 +859,7 @@ class EnhancedBookingCalculationService {
               current.finalRate != night.finalRate.toDouble() ||
               current.appliedAdjustmentUuid != appliedUuid ||
               current.appliedAdjustmentsJson != appliedJson ||
-              current.bookingUuidCache != booking.localUuid) {
+              !IdGen.sameUuid(current.bookingUuidCache, booking.localUuid)) {
             shouldRebuild = true;
             break;
           }
@@ -822,7 +966,7 @@ class EnhancedBookingCalculationService {
                 current.appliedAdjustmentUuid == appliedUuid &&
                 current.appliedAdjustmentsJson == appliedJson &&
                 current.sequence == sequence &&
-                current.bookingUuidCache == booking.localUuid;
+                IdGen.sameUuid(current.bookingUuidCache, booking.localUuid);
             if (unchanged) {
               continue;
             }
@@ -952,6 +1096,7 @@ class EnhancedBookingCalculationService {
       checkin: checkin,
       checkout: checkout,
       bookingActive: bookingActive,
+      moment: moment,
     );
   }
 
@@ -1126,11 +1271,15 @@ class _BookingDateRange {
     required this.checkin,
     required this.checkout,
     required this.bookingActive,
+    required this.moment,
   });
 
   final DateTime checkin;
   final DateTime checkout;
   final bool bookingActive;
+
+  /// لحظة الحساب الموحدة — حدّ «المنقضية/الجارية» لتقسيم سعر الليالي.
+  final DateTime moment;
 }
 
 class _NightSegment {
