@@ -119,14 +119,18 @@ function validatePushOperation(op: PushOperation): string | null {
     // ومسار migration الخام لا يمر من هنا إطلاقاً فلا يتأثر.
     return 'updatedAt must be a positive number';
   }
-  if (op.deviceId !== undefined && (typeof op.deviceId !== 'string' || op.deviceId.length > PUSH_FIELD_LIMITS.deviceId)) {
+  // null الصريح = غياب: عميل Kotlin يهيّئ Gson بـ serializeNulls
+  // (لمسح الحقول الصريح في data) فيخرج كل حقل اختياري غائب null
+  // على السلك. رفضه هنا دفن دفعة حقيقية dead-letter (2026-12-19).
+  if (op.deviceId != null && (typeof op.deviceId !== 'string' || op.deviceId.length > PUSH_FIELD_LIMITS.deviceId)) {
     return `deviceId must be a string of at most ${PUSH_FIELD_LIMITS.deviceId} chars`;
   }
-  // ✅ الدمج الثلاثي: base اختيارية (غيابها = LWW الحالي لعملاء
-  // Dart/القدامى)؛ إن حضرت وجب أن تكون كائناً عادياً بحجم معقول —
-  // لقطة صف واحد لا تتجاوز 64KB بأي قيمة شرعية.
-  if (op.base !== undefined) {
-    if (!op.base || typeof op.base !== 'object' || Array.isArray(op.base)) {
+  // ✅ الدمج الثلاثي: base اختيارية (غيابها أو null = LWW الحالي
+  // لعملاء Dart/القدامى وعمليات الإنشاء/الحذف)؛ إن حضرت بقيمة
+  // وجب أن تكون كائناً عادياً بحجم معقول — لقطة صف واحد لا
+  // تتجاوز 64KB بأي قيمة شرعية. النص/المصفوفة/الرقم تُرفض.
+  if (op.base != null) {
+    if (typeof op.base !== 'object' || Array.isArray(op.base)) {
       return 'base must be an object when present';
     }
     if (JSON.stringify(op.base).length > 64 * 1024) {

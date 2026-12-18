@@ -126,4 +126,46 @@ class PushWireThreeWayMergeTest {
         assertFalse(create.data.containsKey(PushWireContract.BASE_PAYLOAD_KEY))
         assertFalse(delete.data.containsKey(PushWireContract.BASE_PAYLOAD_KEY))
     }
+
+    @Test
+    fun `wire gson omits absent base and deviceId but keeps explicit data nulls`() {
+        // دفعة غرفة 103 (2026-12-19): serializeNulls أخرج "base":null
+        // فرفضها Worker ودُفنت. الغائب يُحذف، ومسح data يبقى.
+        val create = WorkerPushOperation(
+            idempotencyKey = "payments_insert_pay-1",
+            entity = "payments",
+            operation = "create",
+            data = mapOf(
+                "local_uuid" to "pay-1",
+                "amount" to 12250,
+                "notes" to com.google.gson.JsonNull.INSTANCE
+            ),
+            vectorClock = "{}",
+            updatedAt = 1_700_000_000L,
+            deviceId = null,
+            base = null
+        )
+        val json = workerWireGson().toJson(WorkerPushRequest(listOf(create)))
+        assertFalse(json.contains("\"base\""))
+        assertFalse(json.contains("\"deviceId\""))
+        assertFalse(json.contains("null,\"base\""))
+        org.junit.Assert.assertTrue(json.contains("\"notes\":null"))
+    }
+
+    @Test
+    fun `wire gson keeps present base object`() {
+        val update = PushWireContract.buildOperation(
+            outboxRow(
+                payload = mapOf(
+                    "local_uuid" to "uuid-1",
+                    "price" to 250,
+                    PushWireContract.BASE_PAYLOAD_KEY to mapOf("price" to 100)
+                )
+            ),
+            deviceId = "device-A"
+        )
+        val json = workerWireGson().toJson(WorkerPushRequest(listOf(update)))
+        org.junit.Assert.assertTrue(json.contains("\"base\":{"))
+        org.junit.Assert.assertTrue(json.contains("\"deviceId\":\"device-A\""))
+    }
 }

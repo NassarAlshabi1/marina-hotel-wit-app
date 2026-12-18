@@ -114,6 +114,16 @@ class OutboxRepository @Inject constructor(
         internal fun isPermanentStatus(status: String?): Boolean =
             status == "validation_error" || status == "conflict"
 
+        /**
+         * خطأ عقد قابل للإصلاح بنشر/تحديث لا ببيانات الصف: base:null
+         * من serializeNulls رفضه Worker قديم فدُفنت دفعة حقيقية
+         * (2026-12-19). لا يُدفن فوراً — يبقى pending خاضعاً لسقف
+         * محاولات HTTP وحده، فيُرفع تلقائياً بعد إصلاح أي طرف.
+         */
+        internal fun isRecoverableContractError(result: WorkerPushResult): Boolean =
+            result.status == "validation_error" &&
+                result.error?.contains("base must be an object") == true
+
         /** تكرار حميد: نفس الهوية الطبيعية موجودة خادمياً (#9). */
         internal fun isDuplicateStatus(status: String?): Boolean = status == "duplicate"
 
@@ -436,6 +446,15 @@ class OutboxRepository @Inject constructor(
         // كان يترك العالق خمس دقائق يبدو فيها الرفع ناجحاً بصفر.
         runCatching { recoverStaleProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
+        // استعادة مدفون خطأ عقد base تلقائياً بترتيب الإنشاء وبنفس
+        // مفاتيح idempotency (لا ازدواج): إدراج الدفعة ثم تحديث
+        // إلغائها ثم payment_voids ثم المصروف — كل الكيانات.
+        runCatching {
+            syncConflictsDao.deleteDuplicateConflicts()
+            outboxDao.getDeadLetterContractErrors().forEach { buried ->
+                outboxDao.retryDeadLetter(buried.id)
+            }
+        }.onFailure { Log.w("OutboxRepository", "تعذرت استعادة مدفون خطأ العقد", it) }
         val pending = outboxDao.getPendingPrimary().first()
         if (pending.isEmpty()) return DrainOutcome()
 
@@ -657,9 +676,17 @@ class OutboxRepository @Inject constructor(
                                 // خطأ مؤقت خادمي (internal_error) برد
                                 // HTTP فعلي — عوّدها pending، والدفن
                                 // فقط إن استنفدت ردود HTTP سقفها.
+                                // خطأ عقد base القابل للإصلاح لا يحرق
+                                // محاولة ولا يُدفن أبداً: يُلغى حساب
+                                // المحاولة ويُصعَّد backoff كالعابر.
                                 val errorText = opResult.error ?: "temporary failure"
                                 outboxDao.markAttemptError(row.id, errorText)
-                                if (!buryIfHttpAttemptsExhausted(row, errorText)) {
+                                if (isRecoverableContractError(opResult)) {
+                                    outboxDao.unrecordHttpAttempt(row.id)
+                                    lastDrainHadTransientFailure = true
+                                    failureReason = errorText
+                                    outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
+                                } else if (!buryIfHttpAttemptsExhausted(row, errorText)) {
                                     outboxDao.markProcessing(row.id, "pending", System.currentTimeMillis(), WORKER_NAME)
                                 }
                             }
@@ -757,7 +784,8 @@ class OutboxRepository @Inject constructor(
 
     /** الرفض الدائم (dead-letter): conflict/validation_error (#9). */
     private fun isPermanentRejection(result: WorkerPushResult): Boolean =
-        result.success != true && isPermanentStatus(result.status)
+        result.success != true && isPermanentStatus(result.status) &&
+            !isRecoverableContractError(result)
 
     /** تكرار حميد فاشل الشكل: يُسلَّم ويُسجَّل، لا يُعاد أبداً (#9). */
     private fun isDuplicateRejection(result: WorkerPushResult): Boolean =
@@ -957,6 +985,12 @@ class OutboxRepository @Inject constructor(
         resolution: String = "dead_letter:$status"
     ) {
         runCatching {
+            // لا تعارض مكرر لنفس الصف والحسم والخطأ مهما أُعيدت المحاولة.
+            if (syncConflictsDao.hasConflict(
+                    row.entity, row.localUuid, resolution,
+                    row.payload, errorText.take(2_000)
+                )
+            ) return
             syncConflictsDao.insert(
                 SyncConflictEntity(
                     logId = row.id,

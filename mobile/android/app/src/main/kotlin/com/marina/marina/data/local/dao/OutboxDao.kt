@@ -66,6 +66,27 @@ interface OutboxDao {
     @Query("UPDATE outbox SET attempts = attempts + 1 WHERE id = :id")
     suspend fun recordHttpAttempt(id: Long): Int
 
+    /**
+     * إلغاء حساب محاولة HTTP لخطأ عقد قابل للإصلاح (base:null):
+     * الرد وصل لكن العيب في عقد الإرسال لا في الصف، فحرق
+     * المحاولات عليه دفن دفعة حقيقية بمحاولات 134-168.
+     */
+    @Query("UPDATE outbox SET attempts = MAX(attempts - 1, 0) WHERE id = :id")
+    suspend fun unrecordHttpAttempt(id: Long): Int
+
+    /**
+     * مدفون بخطأ عقد base وحده — يُستعاد تلقائياً بترتيب الإنشاء
+     * (إدراج الدفعة قبل تحديث إلغائها وقبل payment_voids) وبنفس
+     * مفتاح idempotency فلا ازدواج خادمياً.
+     */
+    @Query(
+        "SELECT * FROM outbox WHERE delivered_to_primary = 1 " +
+            "AND primary_processing_status = 'failed' AND source = 'local' " +
+            "AND primary_last_error LIKE '%base must be an object%' " +
+            "ORDER BY client_ts ASC, id ASC"
+    )
+    suspend fun getDeadLetterContractErrors(): List<OutboxEntity>
+
     @Query("UPDATE outbox SET delivered_to_primary = 1, primary_processing_status = 'completed' WHERE id = :id")
     suspend fun markDeliveredPrimary(id: Long): Int
 

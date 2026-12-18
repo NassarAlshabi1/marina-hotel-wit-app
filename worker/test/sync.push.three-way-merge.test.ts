@@ -210,6 +210,30 @@ describe('three-way merge: no device change / backward compatibility', () => {
     expect(row.price).toBe(100);
   });
 
+  it('explicit base:null and deviceId:null mean absent (Kotlin serializeNulls), create applies', async () => {
+    const auth = await adminAuthHeader();
+    const p = roomPayload({ price: 12250 });
+    const res = await pushOperations(auth, [
+      pushOp('rooms', 'create', p, { base: null, deviceId: null }),
+    ]);
+    const body = (await res.json()) as PushResponseBody;
+    expect(body.summary.success).toBe(1);
+    const row = await serverRow(p.local_uuid as string);
+    expect(row.price).toBe(12250);
+  });
+
+  it('array base is a validation_error, never silently merged', async () => {
+    const auth = await adminAuthHeader();
+    const p = await createRoom(auth, { price: 100 });
+    const res = await pushOperations(auth, [
+      pushOp('rooms', 'update', { ...p, price: 250 }, { base: [1, 2] }),
+    ]);
+    const body = (await res.json()) as PushResponseBody;
+    expect(body.results[0].success).toBe(false);
+    expect(body.results[0].status).toBe('validation_error');
+    expect(body.results[0].error).toContain('base must be an object');
+  });
+
   it('malformed base is a validation_error, never silently merged', async () => {
     const auth = await adminAuthHeader();
     const p = await createRoom(auth, { price: 100 });

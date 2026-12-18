@@ -33,6 +33,36 @@ interface SyncConflictsDao {
         remotePayload: String
     ): Boolean
 
+    /** نفس الصف والحسم والخطأ مسجل أصلاً — لا تعارض مكرر لكل إعادة. */
+    @Query("""
+        SELECT EXISTS(
+            SELECT 1 FROM sync_conflicts
+            WHERE targetTable = :targetTable AND uuid = :uuid
+              AND resolution = :resolution AND localPayload = :localPayload
+              AND remotePayload = :remotePayload
+        )
+    """)
+    suspend fun hasConflict(
+        targetTable: String,
+        uuid: String,
+        resolution: String,
+        localPayload: String,
+        remotePayload: String
+    ): Boolean
+
+    /**
+     * تنظيف المكرر التاريخي: يُبقى الأقدم لكل (كيان، UUID، حسم،
+     * حمولة محلية، خطأ) ويُحذف ما عداه — 5 تعارضات لأربعة صفوف
+     * مدفونة بخطأ العقد نفسه تصبح سجلاً واحداً لكل صف.
+     */
+    @Query("""
+        DELETE FROM sync_conflicts WHERE id NOT IN (
+            SELECT MIN(id) FROM sync_conflicts
+            GROUP BY targetTable, uuid, resolution, localPayload, remotePayload
+        )
+    """)
+    suspend fun deleteDuplicateConflicts(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SyncConflictEntity): Long
 

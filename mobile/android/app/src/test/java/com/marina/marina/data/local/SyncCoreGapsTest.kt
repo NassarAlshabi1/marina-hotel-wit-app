@@ -15,6 +15,7 @@ import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.data.remote.WorkerPushResult
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.di.DatabaseModule
@@ -213,6 +214,70 @@ class SyncCoreGapsTest {
         dao.cleanupDelivered()
         val dead = dao.getDeadLetterPrimary().first()
         assertEquals(listOf(id), dead.map { it.id })
+    }
+
+    @Test
+    fun contractDeadLettersRecoverInCreationOrderAndConflictsDedupe() = runBlocking {
+        val dao = db.outboxDao()
+        val err = "validation_error: base must be an object when present"
+        // ترتيب الإنشاء: إدراج الدفعة، تحديث إلغائها، payment_voids، مصروف.
+        val specs = listOf(
+            Triple("payments", "insert", "pay-1"),
+            Triple("payments", "update", "pay-1"),
+            Triple("payment_voids", "insert", "void-1"),
+            Triple("expenses", "insert", "exp-1")
+        )
+        val ids = specs.mapIndexed { i, (entity, op, uuid) ->
+            dao.insert(
+                OutboxEntity(
+                    entity = entity, op = op, localUuid = uuid,
+                    payload = "{}", clientTs = 1_000L + i,
+                    attempts = 150, idempotencyKey = "key-$i"
+                )
+            ).also { dao.markDeadLetterPrimary(it, err) }
+        }
+        // مدفون لسبب آخر لا يُستعاد.
+        val other = dao.insert(
+            OutboxEntity(
+                entity = "rooms", op = "update", localUuid = "room-x",
+                payload = "{}", clientTs = 500L
+            )
+        )
+        dao.markDeadLetterPrimary(other, "validation_error: Invalid expense_kind")
+
+        val buried = dao.getDeadLetterContractErrors()
+        assertEquals(ids, buried.map { it.id })
+        buried.forEach { dao.retryDeadLetter(it.id) }
+        val pending = dao.getPendingPrimary().first()
+        assertEquals(ids, pending.map { it.id })
+        // نفس مفاتيح idempotency (لا ازدواج) والمحاولات مصفّرة.
+        assertEquals(listOf("key-0", "key-1", "key-2", "key-3"), pending.map { it.idempotencyKey })
+        assertTrue(pending.all { it.attempts == 0 })
+
+        // لا حرق محاولات على خطأ العقد.
+        dao.recordHttpAttempt(ids[0])
+        dao.unrecordHttpAttempt(ids[0])
+        assertEquals(0, dao.getById(ids[0])!!.attempts)
+
+        // تعارضات مكررة لنفس UUID تُنظَّف لواحد.
+        val conflicts = db.syncConflictsDao()
+        repeat(3) {
+            conflicts.insert(
+                com.marina.marina.data.local.entity.SyncConflictEntity(
+                    logId = ids[0], targetTable = "payments", uuid = "pay-1",
+                    resolution = "dead_letter:validation_error",
+                    localPayload = "{}", remotePayload = err,
+                    createdAt = "2026-12-19T01:55:06"
+                )
+            )
+        }
+        assertEquals(2, conflicts.deleteDuplicateConflicts())
+        assertEquals(1, conflicts.getAllOnce().size)
+        assertTrue(
+            conflicts.hasConflict(
+                "payments", "pay-1", "dead_letter:validation_error", "{}", err
+            )
+        )
     }
 
     // ─── #14 روابط رقمية تُحلّ من رفقاء UUID حصراً ───
@@ -556,5 +621,28 @@ class SyncCoreGapsTest {
         assertTrue(OutboxRepository.isDuplicateStatus("duplicate"))
         assertFalse(OutboxRepository.isDuplicateStatus("conflict"))
         assertFalse(OutboxRepository.isPermanentStatus(null))
+    }
+
+    @Test
+    fun baseContractErrorIsRecoverableNotBuried() {
+        fun result(status: String, error: String) = WorkerPushResult(
+            idempotencyKey = "k", success = false, entity = "payments",
+            entityId = "pay-1", error = error, skipped = false, status = status
+        )
+        assertTrue(
+            OutboxRepository.isRecoverableContractError(
+                result("validation_error", "base must be an object when present")
+            )
+        )
+        assertFalse(
+            OutboxRepository.isRecoverableContractError(
+                result("validation_error", "Invalid expense_kind")
+            )
+        )
+        assertFalse(
+            OutboxRepository.isRecoverableContractError(
+                result("conflict", "base must be an object when present")
+            )
+        )
     }
 }

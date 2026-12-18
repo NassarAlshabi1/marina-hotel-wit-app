@@ -1,7 +1,13 @@
 package com.marina.marina.data.remote
 
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonSerializationContext
+import com.google.gson.JsonSerializer
 import com.google.gson.annotations.SerializedName
+import java.lang.reflect.Type
 import retrofit2.Call
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -121,6 +127,39 @@ data class WorkerPushOperation(
 data class WorkerPushRequest(
     @SerializedName("operations") val operations: List<WorkerPushOperation>
 )
+
+/**
+ * ✅ عقد base/deviceId (2026-12-19): الحقلان الاختياريان الغائبان
+ * يُحذفان من السلك ولا يخرجان null. Gson مهيّأ بـ serializeNulls
+ * لمسح حقول data الصريح (فجوة #10)، فكان كل إنشاء/حذف/تحديث
+ * بلا لقطة يرسل "base":null فيرفضه Worker validation_error
+ * ويُدفن dead-letter — دفعة غرفة 103 شاهدة. مسح data الصريح
+ * (JsonNull داخل الخريطة) يبقى كما هو.
+ */
+object WorkerPushOperationSerializer : JsonSerializer<WorkerPushOperation> {
+    override fun serialize(
+        src: WorkerPushOperation,
+        typeOfSrc: Type,
+        context: JsonSerializationContext
+    ): JsonElement {
+        val out = JsonObject()
+        out.addProperty("idempotencyKey", src.idempotencyKey)
+        out.addProperty("entity", src.entity)
+        out.addProperty("operation", src.operation)
+        out.add("data", context.serialize(src.data))
+        out.addProperty("vectorClock", src.vectorClock)
+        out.addProperty("updatedAt", src.updatedAt)
+        src.deviceId?.let { out.addProperty("deviceId", it) }
+        src.base?.let { out.add("base", context.serialize(it)) }
+        return out
+    }
+}
+
+/** Gson السلك الوحيد لRetrofit: serializeNulls لمسح data + حذف الاختياري الغائب. */
+fun workerWireGson(): Gson = GsonBuilder()
+    .serializeNulls()
+    .registerTypeAdapter(WorkerPushOperation::class.java, WorkerPushOperationSerializer)
+    .create()
 
 data class WorkerPushResponse(
     @SerializedName("results") val results: List<WorkerPushResult>?,
