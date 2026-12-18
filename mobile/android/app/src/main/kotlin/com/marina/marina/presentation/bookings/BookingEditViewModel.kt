@@ -11,6 +11,7 @@ import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.util.BlacklistNameMatcher
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -56,7 +57,8 @@ data class BookingEditSnackbar(
     val text: String,
     val kind: BookingEditSnackKind = BookingEditSnackKind.RED,
     /** تحذير القائمة السوداء — محتوى متعدد الأسطر مع زر «متابعة الحجز». */
-    val blacklistEntry: BlacklistEntry? = null
+    val blacklistEntry: BlacklistEntry? = null,
+    val blacklistMatch: BlacklistNameMatcher.Result? = null
 )
 
 data class BookingEditUiState(
@@ -205,13 +207,17 @@ class BookingEditViewModel @Inject constructor(
 
                 // فحص القائمة السوداء (Dart l.622-713) — مطابقة أول 3 أسماء.
                 // لا يوقف الحجز — يعرض التحذير فقط مع زر «متابعة الحجز» الشكلي.
-                val blacklistedMatch = blacklistRepository.findBlacklistMatch(name)
-                if (blacklistedMatch != null) {
+                // محرك الأجزاء الأربعة: تنبيه فقط، لا منع للحجز أبدًا.
+                val blacklisted = blacklistRepository.findBlacklistMatches(
+                    name, form.guestIdNumber.trim(), phone
+                ).firstOrNull { it.second.shouldAlert }
+                if (blacklisted != null) {
                     _state.value = _state.value.copy(
                         snackbar = BookingEditSnackbar(
-                            "تحذير أمني — اسم في القائمة السوداء",
+                            "تحذير أمني — ${blacklisted.second.level.label}",
                             kind = BookingEditSnackKind.RED_DARK,
-                            blacklistEntry = blacklistedMatch
+                            blacklistEntry = blacklisted.first,
+                            blacklistMatch = blacklisted.second
                         )
                     )
                 }

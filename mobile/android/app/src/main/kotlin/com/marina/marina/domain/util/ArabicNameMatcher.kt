@@ -9,7 +9,7 @@ object ArabicNameMatcher {
         s = s.replace("\u0640", "")
         s = s.replace(Regex("[إأٱآ]"), "ا")
         s = s.replace("ؤ", "و").replace("ئ", "ي").replace("ى", "ي")
-        s = s.replace(Regex("[^\u0621-\u064A0-9 ]+"), " ")
+        s = s.replace(Regex("[^\u0621-\u064Aa-zA-Z0-9 ]+"), " ")
         return s.replace(Regex(" +"), " ").trim().lowercase()
     }
 

@@ -7,6 +7,7 @@ import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.repository.BlacklistRepository
+import com.marina.marina.domain.util.BlacklistNameMatcher
 import com.marina.marina.data.sync.SyncEpochs
 import java.util.UUID
 import javax.inject.Inject
@@ -31,42 +32,30 @@ class BlacklistRepositoryImpl @Inject constructor(
     override suspend fun getById(id: Long): BlacklistEntry? = dao.getById(id)?.toDomain()
 
     /**
-     * Dart findBlacklistMatch (l.363-389) — the matcher normalizes Arabic
-     * (strips tashkeel/tatweel, unifies alef/hamza/yaa variants), then matches
-     * either the full normalized name or the first three name tokens.
+     * محرك الأجزاء الأربعة: جزآن فأكثر تنبيه، وجزء واحد مؤشر ضعيف
+     * لا يُنبَّه تلقائيًا إلا بمعلومة إضافية مطابقة (هوية أو هاتف).
+     * التشابه ليس إثبات هوية ولا يمنع الحجز.
      */
-    override suspend fun findBlacklistMatch(name: String): BlacklistEntry? {
-        if (name.isBlank()) return null
-        val nNorm = normalizeArabic(name)
-        val nTokens = nNorm.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    override suspend fun findBlacklistMatches(
+        name: String,
+        nationalId: String?,
+        phone: String?
+    ): List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> {
+        if (name.isBlank()) return emptyList()
         val entries = dao.getActive().firstOrNull() ?: emptyList()
-        for (row in entries) {
-            val rNorm = normalizeArabic(row.name)
-            val rTokens = rNorm.split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val fullEq = rNorm == nNorm
-            val tripleEq = rTokens.size >= 3 && nTokens.size >= 3 &&
-                rTokens[0] == nTokens[0] && rTokens[1] == nTokens[1] && rTokens[2] == nTokens[2]
-            if (fullEq || tripleEq) {
-                val domain = row.toDomain()
-                if (domain.active) return domain
+        return entries.map { it.toDomain() }
+            .filter { it.active }
+            .map { entry ->
+                val extra = (!nationalId.isNullOrBlank() && entry.nationalId == nationalId) ||
+                    (!phone.isNullOrBlank() && entry.phone == phone)
+                entry to BlacklistNameMatcher.match(entry.name, name, extra)
             }
-        }
-        return null
+            .filter { it.second.matchedCount > 0 }
+            .sortedByDescending { it.second.matchedCount }
     }
 
-    /** Dart _normalizeArabic (l.11-29). */
-    private fun normalizeArabic(input: String): String {
-        var s = input.trim()
-        s = Regex("[\u0617-\u061A\u064B-\u0652\u0670\u0653-\u065F\u06D6-\u06ED]").replace(s, "") // tashkeel
-        s = s.replace("\u0640", "") // tatweel
-        s = s.replace(Regex("[إأٱآ]"), "ا")
-        s = s.replace("ؤ", "و")
-        s = s.replace("ئ", "ي")
-        s = s.replace("ى", "ي")
-        s = Regex("[^\u0621-\u064A0-9 ]+").replace(s, " ")
-        s = Regex(" +").replace(s, " ").trim()
-        return s.lowercase()
-    }
+    override suspend fun findBlacklistMatch(name: String): BlacklistEntry? =
+        findBlacklistMatches(name).firstOrNull { it.second.shouldAlert }?.first
 
     override suspend fun insert(entry: BlacklistEntry): Long {
         return databaseTransaction {

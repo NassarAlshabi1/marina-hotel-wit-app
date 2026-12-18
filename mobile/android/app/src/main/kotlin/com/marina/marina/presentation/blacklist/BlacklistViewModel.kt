@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.repository.BlacklistRepository
-import com.marina.marina.domain.util.ArabicNameMatcher
+import com.marina.marina.domain.util.BlacklistNameMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -50,12 +49,13 @@ class BlacklistViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    /** Returns blacklist hits for a guest name using triple-token matching. */
-    suspend fun checkGuest(guestName: String): List<BlacklistEntry> {
-        if (guestName.isBlank()) return emptyList()
-        return repository.getActive().first()
-            .filter { ArabicNameMatcher.tripleMatch(it.name, guestName) }
-    }
+    /** فحص يدوي بمحرك الأجزاء الأربعة، مرتبًا بالأعلى مستوى. */
+    suspend fun checkGuest(
+        guestName: String,
+        nationalId: String? = null,
+        phone: String? = null
+    ): List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> =
+        repository.findBlacklistMatches(guestName, nationalId, phone)
 
     fun save(entry: BlacklistEntry) {
         viewModelScope.launch {

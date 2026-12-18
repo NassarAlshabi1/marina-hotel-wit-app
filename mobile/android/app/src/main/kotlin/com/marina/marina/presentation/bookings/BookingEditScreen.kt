@@ -160,9 +160,13 @@ fun BookingEditScreen(
 
     // ─── السناك-بار ─────────────────────────────────────────────────────
     var blacklistEntry by remember { mutableStateOf<BlacklistEntry?>(null) }
+    var blacklistMatch by remember {
+        mutableStateOf<com.marina.marina.domain.util.BlacklistNameMatcher.Result?>(null)
+    }
     LaunchedEffect(state.snackbar) {
         val event = state.snackbar ?: return@LaunchedEffect
         blacklistEntry = event.blacklistEntry
+        blacklistMatch = event.blacklistMatch
         val result = snackbarHostState.showSnackbar(
             message = event.text,
             actionLabel = if (event.blacklistEntry != null) "متابعة الحجز" else null,
@@ -171,6 +175,7 @@ fun BookingEditScreen(
         )
         if (result == SnackbarResult.ActionPerformed || result == SnackbarResult.Dismissed) {
             blacklistEntry = null
+            blacklistMatch = null
             viewModel.consumeSnackbar()
         }
     }
@@ -359,11 +364,29 @@ fun BookingEditScreen(
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            entry.name,
+                            "في القائمة السوداء: ${entry.name}",
                             color = Color.White,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.W600
                         )
+                        blacklistMatch?.let { match ->
+                            Text(
+                                "في الحجز: ${match.bookingName}",
+                                color = Color.White, fontSize = 14.sp
+                            )
+                            Text(
+                                match.summary(),
+                                color = Color(0xB3FFFFFF), fontSize = 13.sp
+                            )
+                            match.comparisons.forEach { c ->
+                                Text(
+                                    "${c.part.label}: ${c.blacklistPart ?: "—"} / " +
+                                        "${c.bookingPart ?: "—"}" +
+                                        if (c.matched) " ✓ متطابق" else " ✗ مختلف",
+                                    color = Color(0xB3FFFFFF), fontSize = 12.sp
+                                )
+                            }
+                        }
                         if (!entry.nationality.isNullOrEmpty()) {
                             Text(
                                 "الجنسية: ${entry.nationality}",
