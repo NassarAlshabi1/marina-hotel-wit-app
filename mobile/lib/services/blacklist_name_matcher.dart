@@ -512,7 +512,7 @@ abstract final class BlacklistNameMatcher {
       } else if (t != 'الدين' &&
           i + 1 < raw.length &&
           raw[i + 1] == 'الدين') {
-        out.add('${t}الدين'); // نور الدين ← نورالدين
+        out.add('$tالدين'); // نور الدين ← نورالدين
         i += 2;
       } else {
         out.add(t);

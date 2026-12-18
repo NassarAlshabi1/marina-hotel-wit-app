@@ -1340,7 +1340,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
         final database = ref.read(databaseProvider);
         final row =
             await (database.select(database.bookings)
-                  ..where((t) => t.id.equals(bookingLocalId)))
+                  ..where((t) => t.id.equals(bookingLocalId!)))
                 .getSingleOrNull();
         bookingUuid = row?.localUuid;
       }
