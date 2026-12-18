@@ -423,11 +423,21 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const d1Start = Date.now();
         try {
           await db.raw.prepare('SELECT 1 AS ok').first<{ ok: number }>();
+          // قدرة expense_kind (عقد docs/expense-kind-contract.md): العميل
+          // لا يرسل مصروفاً مصنّفاً حتى يعلن Worker أن ترحيل 0015 مطبّق
+          // فعلاً في D1 المربوطة — غياب الإعلان كان يحبس كل دفعة فيها
+          // مصروف مصنّف رغم وجود العمود. يُفحص العمود نفسه لا يُفترض.
+          const expenseKindColumn = await db.raw
+            .prepare(
+              "SELECT name FROM pragma_table_info('expenses') WHERE name = 'expense_kind'"
+            )
+            .first<{ name: string }>();
           logRequest(method, path, 200, Date.now() - startTime, clientIp);
           return json(
             {
               status: 'ok',
               d1: 'ok',
+              expense_kind: expenseKindColumn != null,
               latency_ms: Date.now() - d1Start,
               server_time: Math.floor(Date.now() / 1000),
               timestamp: Date.now(),
