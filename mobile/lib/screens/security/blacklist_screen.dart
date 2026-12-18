@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../repositories/blacklist_repository.dart';
+import '../../services/blacklist_name_matcher.dart';
 import '../../services/sync_service.dart';
 import '../../utils/english_digits_input_formatter.dart';
 
@@ -24,6 +26,9 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(blacklistRepoProvider);
+    // الهوية/الهاتف/سبب الإدراج مخفية جزئيًا عن غير المدير/المشرف.
+    final canViewSensitive =
+        ref.watch(authProvider).currentUser?.canManageRecords ?? false;
     final syncService = ref.watch(syncServiceProvider);
 
     return AppScaffold(
@@ -236,18 +241,18 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                                     if (e.nationalId != null &&
                                         e.nationalId!.isNotEmpty)
                                       Text(
-                                        'الهوية: ${e.nationalId!}',
+                                        'الهوية: ${BlacklistNameMatcher.maskSensitive(e.nationalId, canViewFull: canViewSensitive)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.phone != null && e.phone!.isNotEmpty)
                                       Text(
-                                        'الهاتف: ${e.phone!}',
+                                        'الهاتف: ${BlacklistNameMatcher.maskSensitive(e.phone, canViewFull: canViewSensitive)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.reason != null &&
                                         e.reason!.isNotEmpty)
                                       Text(
-                                        'السبب: ${e.reason!}',
+                                        'السبب: ${BlacklistNameMatcher.maskReason(e.reason, canViewFull: canViewSensitive)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                   ],

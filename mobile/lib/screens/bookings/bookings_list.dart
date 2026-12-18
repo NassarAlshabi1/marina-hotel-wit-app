@@ -75,6 +75,9 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
         ref.watch(authProvider).currentUser?.canPerform('bookings', 'create') ??
         false;
     final bookingsAsync = ref.watch(bookingsListProvider);
+    final blacklistFlagged = ref.watch(
+      blacklistFlaggedBookingUuidsProvider,
+    );
     final roomsAsync = ref.watch(roomsListProvider);
 
     return wrapWithSyncOnExit(
@@ -202,6 +205,9 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                                 currencyFmt: _currencyFmt,
                                 plannedCheckout: plannedCheckout,
                                 actualCheckout: actualCheckout,
+                                blacklistFlagged: blacklistFlagged.contains(
+                                  booking.localUuid,
+                                ),
                               ),
                             );
                           },
@@ -256,6 +262,9 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
                           plannedCheckout: plannedCheckout,
                           actualCheckout: actualCheckout,
                           compact: true,
+                          blacklistFlagged: blacklistFlagged.contains(
+                            booking.localUuid,
+                          ),
                         ),
                       );
                     },
@@ -284,6 +293,7 @@ class _CompactBookingCard extends StatelessWidget {
     required this.currencyFmt,
     required this.pricePerNight,
     required this.totalAmount,
+    this.blacklistFlagged = false,
   });
 
   final Booking booking;
@@ -298,6 +308,7 @@ class _CompactBookingCard extends StatelessWidget {
   final NumberFormat currencyFmt;
   final double pricePerNight;
   final double totalAmount;
+  final bool blacklistFlagged;
 
   @override
   Widget build(BuildContext context) {
@@ -347,12 +358,22 @@ class _CompactBookingCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          booking.guestName,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                booking.guestName,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            if (blacklistFlagged) ...[
+                              const SizedBox(width: 6),
+                              const _BlacklistFlagIcon(),
+                            ],
+                          ],
                         ),
                         if (booking.guestPhone.isNotEmpty)
                           Text(
@@ -485,6 +506,7 @@ class _BookingRow extends ConsumerWidget {
     this.plannedCheckout,
     this.actualCheckout,
     this.compact = false,
+    this.blacklistFlagged = false,
   });
 
   final int index;
@@ -497,6 +519,9 @@ class _BookingRow extends ConsumerWidget {
   final DateTime? plannedCheckout;
   final DateTime? actualCheckout;
   final bool compact;
+
+  /// مؤشر تنبيه Blacklist قائم — أيقونة فقط، بلا بيانات حساسة.
+  final bool blacklistFlagged;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -560,6 +585,7 @@ class _BookingRow extends ConsumerWidget {
             currencyFmt: currencyFmt,
             pricePerNight: pricePerNight,
             totalAmount: totalAmount,
+            blacklistFlagged: blacklistFlagged,
           )
         : InkWell(
             onTap: () async {
@@ -595,11 +621,24 @@ class _BookingRow extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.end,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              booking.guestName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: boldTextStyle.copyWith(fontSize: 16),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    booking.guestName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: boldTextStyle.copyWith(
+                                      fontSize: 16,
+                                    ),
+                                  ),
+                                ),
+                                if (blacklistFlagged) ...[
+                                  const SizedBox(width: 6),
+                                  const _BlacklistFlagIcon(),
+                                ],
+                              ],
                             ),
                             if (booking.guestPhone.isNotEmpty)
                               Text(booking.guestPhone, style: smallTextStyle),
@@ -756,5 +795,23 @@ String _formatDate(String s) {
     return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   } catch (_) {
     return s;
+  }
+}
+
+/// أيقونة مؤشر تنبيه Blacklist القائم — بلا اسم السجل ولا سبب
+/// ولا هوية؛ التفاصيل في حوار مراجعة الحجز للمخوّلين.
+class _BlacklistFlagIcon extends StatelessWidget {
+  const _BlacklistFlagIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Tooltip(
+      message: 'تنبيه مراجعة Blacklist — التشابه ليس إثبات هوية',
+      child: Icon(
+        Icons.warning_amber_rounded,
+        size: 18,
+        color: Colors.red,
+      ),
+    );
   }
 }

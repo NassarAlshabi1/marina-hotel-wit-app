@@ -14,7 +14,10 @@ import '../../providers/custom_list_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
+import '../../repositories/blacklist_repository.dart';
+import '../../services/blacklist_ack_store.dart';
 import '../../services/blacklist_alert_service.dart';
+import '../../services/blacklist_name_matcher.dart';
 import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
 import '../../services/screen_sync_controller.dart';
@@ -654,97 +657,71 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           final notes = _optionalText(_notes.text);
                           // email removed - unused
 
-                          // فحص القائمة السوداء (مطابقة أول 3 أسماء)
-                          final blacklist = ref.read(blacklistRepoProvider);
-                          final blacklistedMatch = await blacklist
-                              .findBlacklistMatch(name);
-                          if (blacklistedMatch != null && mounted) {
-                            final e = blacklistedMatch;
-                            final snackBar = SnackBar(
-                              duration: const Duration(seconds: 30),
-                              backgroundColor: Colors.red.shade900,
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.gavel,
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                      SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'تحذير أمني — اسم في القائمة السوداء',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    e.name,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (e.nationality != null &&
-                                      e.nationality!.isNotEmpty)
-                                    Text(
-                                      'الجنسية: ${e.nationality}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.nationalId != null &&
-                                      e.nationalId!.isNotEmpty)
-                                    Text(
-                                      'الهوية: ${e.nationalId}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.phone != null && e.phone!.isNotEmpty)
-                                    Text(
-                                      'الهاتف: ${e.phone}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.reason != null && e.reason!.isNotEmpty)
-                                    Text(
-                                      'السبب: ${e.reason}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              action: SnackBarAction(
-                                label: 'متابعة الحجز',
-                                textColor: Colors.yellow,
-                                onPressed: () {
-                                  /* يكمل التنفيذ تلقائياً */
-                                },
-                              ),
-                            );
-                            ScaffoldMessenger.of(context).clearSnackBars();
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(snackBar);
-                            // لا نوقف الحجز — نعرض التحذير فقط
+                          // فحص Blacklist بالمحرك الموحّد مع Kotlin:
+                          // كل التطابقات القابلة للتنبيه مرتبة بالمستوى.
+                          // التشابه ليس إثبات هوية ولا يمنع الحجز
+                          // تلقائيًا — حوار مراجعة، والمتابعة إقرار
+                          // موثّق. إقرار سابق لنفس الحجز والسجل
+                          // والمستوى وبصمة الاسم يمنع التكرار، وتغيّر
+                          // الاسم/المستوى أو سجل جديد يعيد التنبيه.
+                          // منع نقر مزدوج أثناء فحص Blacklist والحوار.
+                          // فشل الفحص نفسه لا يكسر الحجز أبدًا.
+                          setState(() => _isSaving = true);
+                          var blacklistMatches = <BlacklistMatch>[];
+                          var pendingMatches = <BlacklistMatch>[];
+                          final existingBookingUuid =
+                              widget.existing?.localUuid;
+                          try {
+                            blacklistMatches = await ref
+                                .read(blacklistRepoProvider)
+                                .findBlacklistMatches(
+                                  name,
+                                  nationalId: idNumber,
+                                  phone: phone,
+                                );
+                            pendingMatches = blacklistMatches;
+                            if (existingBookingUuid != null &&
+                                blacklistMatches.isNotEmpty) {
+                              final ackStore = BlacklistAckStore();
+                              final nameFingerprint =
+                                  BlacklistNameMatcher.nameFingerprint(name);
+                              pendingMatches = [];
+                              for (final match in blacklistMatches) {
+                                final acked = await ackStore.isAcknowledged(
+                                  bookingUuid: existingBookingUuid,
+                                  blacklistUuid: match.entry.uuidKey,
+                                  level: match.result.level,
+                                  nameFingerprint: nameFingerprint,
+                                  identityMatch: match.result.identityMatch,
+                                  phoneMatch: match.result.phoneMatch,
+                                );
+                                if (!acked) pendingMatches.add(match);
+                              }
+                            }
+                            if (pendingMatches.isNotEmpty && mounted) {
+                              final proceed =
+                                  await _showBlacklistReviewDialog(
+                                    pendingMatches,
+                                    bookingName: name,
+                                    canViewSensitive:
+                                        ref
+                                            .read(authProvider)
+                                            .currentUser
+                                            ?.canManageRecords ??
+                                        false,
+                                  );
+                              if (proceed != true) {
+                                // إلغاء بقرار المستخدم، لا منع تلقائي.
+                                if (mounted) {
+                                  setState(() => _isSaving = false);
+                                }
+                                return;
+                              }
+                            }
+                          } catch (e) {
+                            dlog(() => '⚠️ تعذّر فحص Blacklist: $e');
+                            blacklistMatches = [];
+                            pendingMatches = [];
                           }
 
                           try {
@@ -852,19 +829,17 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                   .pushLocalChanges(),
                             );
 
-                            // ✅ تنبيه أمني: عند تسجيل حجز جديد باسم مطلوب في
-                            // القائمة السوداء يُرسل إشعار نظام يظهر على
-                            // الشاشة الرئيسية (fire-and-forget — لا يكسر الحفظ).
-                            // ملاحظة: newBookingId مضمونة غير null هنا لأن كلا
-                            // فرعي الإنشاء/التحديث يسندان قيمة int غير قابلة للـ null.
-                            if (widget.existing == null &&
-                                blacklistedMatch != null) {
+                            // ✅ إقرار موثّق + إشعار أمني بمنع تكرار
+                            // (bookingUuid × blacklistUuid × مستوى).
+                            // لا يكسر الحفظ أبدًا، ولا أسماء في log.
+                            if (blacklistMatches.isNotEmpty) {
                               unawaited(
-                                BlacklistAlertService(
-                                  ref.read(blacklistRepoProvider),
-                                ).notifyIfBlacklisted(
-                                  guestName: name,
-                                  bookingId: newBookingId,
+                                _recordBlacklistAckAndNotify(
+                                  matches: blacklistMatches,
+                                  pendingMatches: pendingMatches,
+                                  existingBookingUuid: existingBookingUuid,
+                                  bookingLocalId: newBookingId,
+                                  bookingName: name,
                                   roomNumber: roomNumber,
                                 ),
                               );
@@ -1174,6 +1149,225 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
         );
       },
     );
+  }
+
+  /// حوار مراجعة تطابقات Blacklist قبل الحفظ: كل التطابقات مرتبة
+  /// بالمستوى، اسم Blacklist واسم الحجز والأجزاء المتطابقة
+  /// والمختلفة بمواضعها، والهوية/الهاتف/السبب مخفية جزئيًا عن
+  /// غير المدير/المشرف. يعيد `true` عند المتابعة (إقرار).
+  Future<bool?> _showBlacklistReviewDialog(
+    List<BlacklistMatch> matches, {
+    required String bookingName,
+    required bool canViewSensitive,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.gavel, color: Colors.red),
+              SizedBox(width: 8),
+              Expanded(child: Text('تنبيه Blacklist — مراجعة قبل الحفظ')),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'التشابه ليس إثباتًا للهوية، ولن يُمنع الحجز '
+                    'تلقائيًا. راجع التطابقات التالية؛ المتابعة '
+                    'إقرار موثّق بالمراجعة.',
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: matches.length,
+                      itemBuilder: (context, index) =>
+                          _blacklistMatchCard(
+                            matches[index],
+                            bookingName: bookingName,
+                            canViewSensitive: canViewSensitive,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء الحفظ'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('متابعة الحجز — إقرار بالمراجعة'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _blacklistMatchCard(
+    BlacklistMatch match, {
+    required String bookingName,
+    required bool canViewSensitive,
+  }) {
+    final entry = match.entry;
+    final result = match.result;
+    final levelColor = switch (result.level) {
+      BlacklistMatchLevel.veryHigh => Colors.red.shade900,
+      BlacklistMatchLevel.high => Colors.red,
+      BlacklistMatchLevel.review => Colors.orange.shade800,
+      _ => Colors.grey,
+    };
+    String partLine(BlacklistPartComparison c) {
+      if (c.matched) {
+        final cross = c.crossPosition
+            ? ' (${c.part.label} في Blacklist ↔ '
+                  '${c.bookingPartRole?.label ?? ''} في الحجز)'
+            : ' (${c.part.label})';
+        final fuzzy = c.fuzzy ? ' — تطابق تقريبي' : '';
+        return '✓ ${c.blacklistPart} = ${c.bookingPart ?? ''}$cross$fuzzy';
+      }
+      return '✗ ${c.part.label}: ${c.blacklistPart} ≠ '
+          '${c.bookingPart ?? '—'}';
+    }
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: levelColor,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    result.level.label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    result.reasons.join(' — '),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'درجة الترجيح: ${result.score.toStringAsFixed(2)} '
+              '(عدد فعّال ${result.effectiveCount.toStringAsFixed(1)} '
+              'من ${result.matchedCount} أجزاء متطابقة)',
+              style: const TextStyle(fontSize: 12),
+            ),
+            Text(
+              'اسم Blacklist: ${entry.name}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            Text('اسم الحجز: $bookingName'),
+            const SizedBox(height: 6),
+            for (final c in result.comparisons) Text(partLine(c)),
+            for (final extra in result.unmatchedBookingParts)
+              Text('✗ ${extra.part.label} في الحجز فقط: ${extra.token}'),
+            if (entry.nationality != null && entry.nationality!.isNotEmpty)
+              Text('الجنسية: ${entry.nationality}'),
+            if (entry.nationalId != null && entry.nationalId!.isNotEmpty)
+              Text(
+                'الهوية: ${BlacklistNameMatcher.maskSensitive(entry.nationalId, canViewFull: canViewSensitive)}',
+              ),
+            if (entry.phone != null && entry.phone!.isNotEmpty)
+              Text(
+                'الهاتف: ${BlacklistNameMatcher.maskSensitive(entry.phone, canViewFull: canViewSensitive)}',
+              ),
+            if (entry.reason != null && entry.reason!.isNotEmpty)
+              Text(
+                'سبب الإدراج: ${BlacklistNameMatcher.maskReason(entry.reason, canViewFull: canViewSensitive)}',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// بعد نجاح الحفظ: توثيق إقرار التطابقات المعروضة (مستخدم، وقت،
+  /// bookingUuid×blacklistUuid، مستوى، ملخص بلا أسماء) وإرسال
+  /// إشعار بمنع تكرار. أي فشل يُبتلع — الحفظ تمّ ولا يُكسر.
+  Future<void> _recordBlacklistAckAndNotify({
+    required List<BlacklistMatch> matches,
+    required List<BlacklistMatch> pendingMatches,
+    required String? existingBookingUuid,
+    required int bookingLocalId,
+    required String bookingName,
+    required String roomNumber,
+  }) async {
+    try {
+      var bookingUuid = existingBookingUuid;
+      if (bookingUuid == null) {
+        final database = ref.read(databaseProvider);
+        final row =
+            await (database.select(database.bookings)
+                  ..where((t) => t.id.equals(bookingLocalId)))
+                .getSingleOrNull();
+        bookingUuid = row?.localUuid;
+      }
+      if (bookingUuid == null || bookingUuid.isEmpty) return;
+      final ackStore = BlacklistAckStore();
+      final userName =
+          ref.read(authProvider).currentUser?.name ?? 'غير معروف';
+      final fingerprint = BlacklistNameMatcher.nameFingerprint(bookingName);
+      for (final match in pendingMatches) {
+        await ackStore.recordAck(
+          BlacklistAcknowledgement(
+            bookingUuid: bookingUuid,
+            blacklistUuid: match.entry.uuidKey,
+            level: match.result.level,
+            userName: userName,
+            acknowledgedAtIso: DateTime.now().toUtc().toIso8601String(),
+            nameFingerprint: fingerprint,
+            summary: match.result.summary(),
+            identityMatch: match.result.identityMatch,
+            phoneMatch: match.result.phoneMatch,
+          ),
+        );
+      }
+      await BlacklistAlertService(
+        ref.read(blacklistRepoProvider),
+        ackStore: ackStore,
+      ).notifyMatches(
+        matches: matches,
+        bookingUuid: bookingUuid,
+        roomNumber: roomNumber,
+      );
+    } catch (e) {
+      dlog(() => '⚠️ تعذّر توثيق إقرار Blacklist: $e');
+    }
   }
 
   Future<void> _refreshRoomOccupancy(WidgetRef ref) async {
