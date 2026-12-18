@@ -868,7 +868,7 @@ class _SettingsMaintenanceScreenState
             .get();
     if (!mounted) return;
     final total = pending.fold<double>(0, (sum, p) => sum + p.amount);
-    showDialog<void>(
+    unawaited(showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Row(
@@ -917,7 +917,7 @@ class _SettingsMaintenanceScreenState
             ),
         ],
       ),
-    );
+    ));
   }
 
   Future<List<Map<String, dynamic>>> _processPendingBalances(

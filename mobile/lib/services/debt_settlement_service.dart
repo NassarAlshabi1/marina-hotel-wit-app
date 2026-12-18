@@ -142,8 +142,8 @@ class DebtSettlementService {
         final raw = decoded['payments'];
         if (raw is List) {
           payments.addAll(
-            raw.whereType<Map>().map(
-              (p) => Map<String, dynamic>.from(p),
+            raw.whereType<Map<String, dynamic>>().map(
+              Map<String, dynamic>.from,
             ),
           );
         }

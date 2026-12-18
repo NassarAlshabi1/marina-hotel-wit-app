@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart' hide Column;
+
 import '../utils/time.dart';
 
 import 'local_db.dart';

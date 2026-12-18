@@ -1466,7 +1466,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                                     : 'المدفوع (عبر السداد فقط)',
                                 labelStyle: labelStyle,
                                 floatingLabelStyle: labelStyle,
-                                border: OutlineInputBorder(),
+                                border: const OutlineInputBorder(),
                                 // suffixText: 'ر.س',
                               ),
                               keyboardType: TextInputType.number,

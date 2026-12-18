@@ -31,12 +31,22 @@ void main() {
   late EnhancedBookingCalculationService engine;
   late BookingPriceAdjustmentService adjustmentService;
 
-  final today = DateTime.now();
-  DateTime day(int offset, [int hour = 15]) =>
-      DateTime(today.year, today.month, today.day + offset, hour);
+  // «اليوم» هنا هو اليوم الفندقي الجاري لا اليوم التقويمي: خدمات
+  // التطبيق (خصم/سعر) تحدّث دفتر الليالي بلحظة الآن الحقيقية، فقبل
+  // 14:01 يكون اليوم الفندقي أمس، ولو بُنيت البذرة على اليوم التقويمي
+  // لعامل التحديث ليلة أمس المخزّنة (10,000) كليلة نقل جارية وأعاد
+  // كتابتها بسعر الغرفة الجديدة (20,000) — +10,000 وهمية.
+  late DateTime hotelToday;
+  DateTime day(int offset, [int hour = 15]) => DateTime(
+        hotelToday.year,
+        hotelToday.month,
+        hotelToday.day + offset,
+        hour,
+      );
   String hotelKey(DateTime dt) => HotelTimeEngine.getHotelDayKey(dateTime: dt);
 
   setUp(() {
+    hotelToday = DateTime.parse(HotelTimeEngine.getHotelDayKey());
     db = AppDatabase.forTesting(NativeDatabase.memory());
     engine = EnhancedBookingCalculationService(db);
     adjustmentService = BookingPriceAdjustmentService(db);
