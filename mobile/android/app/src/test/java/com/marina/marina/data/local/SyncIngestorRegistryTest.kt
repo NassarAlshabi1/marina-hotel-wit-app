@@ -1776,8 +1776,18 @@ class SyncIngestorRegistryTest {
             .single { it.entity == "payments" && it.data["local_uuid"] == before.localUuid && it.operation == "create" }
         assertEquals(beforeSecond.localUuid, paymentPush.data["booking_uuid_cache"])
         assertEquals(2, db.paymentsDao().getAllOnce().size)
-        assertEquals(beforeFirst.copy(totalPaidCached = 0.0, remainingBalanceCached = 1000.0), db.bookingsDao().getById(firstBooking))
-        assertEquals(beforeSecond.copy(totalPaidCached = 350.0, remainingBalanceCached = 650.0), db.bookingsDao().getById(secondBooking))
+        // Derived stay fields (stayDurationIso/lastNightEpoch/…) are
+        // recomputed from the wall clock during the payment update, so a
+        // whole-entity equality flakes when a second ticks over. Assert the
+        // financial refresh and identity this test actually covers.
+        val afterFirst = db.bookingsDao().getById(firstBooking)!!
+        assertEquals(beforeFirst.localUuid, afterFirst.localUuid)
+        assertEquals(0.0, afterFirst.totalPaidCached, 0.0)
+        assertEquals(1000.0, afterFirst.remainingBalanceCached, 0.0)
+        val afterSecond = db.bookingsDao().getById(secondBooking)!!
+        assertEquals(beforeSecond.localUuid, afterSecond.localUuid)
+        assertEquals(350.0, afterSecond.totalPaidCached, 0.0)
+        assertEquals(650.0, afterSecond.remainingBalanceCached, 0.0)
         assertEquals(bookingOutbox, db.outboxDao().getPendingPrimary().first().filter { it.entity == "bookings" })
         assertEditOutbox("payments", before.localUuid, 1)
     }
