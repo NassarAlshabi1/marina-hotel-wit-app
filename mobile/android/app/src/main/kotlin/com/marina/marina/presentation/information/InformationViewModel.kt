@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.presentation.common.SnackColors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -206,5 +207,23 @@ class InformationViewModel @Inject constructor(
         /** نسخة جديدة مرتّبة تصاعدياً حسب رقم الغرفة دون تعديل الأصل. */
         fun sortedByRoomNumber(entries: List<GuestInfo>): List<GuestInfo> =
             entries.sortedWith { a, b -> compareByRoomNumber(a, b) }
+
+        /**
+         * بحث فوري باسم النزيل: مطابقة جزئية بعد تطبيع عربي
+         * ([ArabicQuery.normalizeArabicForSearch]) يوحّد الهمزات
+         * والتاء المربوطة ويحذف التشكيل، ويُصغّر الحروف اللاتينية
+         * فلا حساسية لحالة الأحرف. كل كلمة في الاستعلام يجب أن تظهر
+         * داخل الاسم، واستعلام فارغ يُرجع القائمة كاملة كما هي.
+         */
+        fun filterByName(entries: List<GuestInfo>, query: String): List<GuestInfo> {
+            val tokens = ArabicQuery.normalizeArabicForSearch(query)
+                .split(' ')
+                .filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return entries
+            return entries.filter { entry ->
+                val name = ArabicQuery.normalizeArabicForSearch(entry.guestName)
+                tokens.all { token -> name.contains(token) }
+            }
+        }
     }
 }

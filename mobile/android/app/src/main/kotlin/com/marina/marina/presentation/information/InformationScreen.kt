@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MoreVert
@@ -59,6 +61,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +119,13 @@ fun InformationScreen(
     var deleteTarget by remember { mutableStateOf<GuestInfo?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var exportingPdf by remember { mutableStateOf(false) }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(searchVisible) {
+        if (searchVisible) searchFocusRequester.requestFocus()
+    }
 
     LaunchedEffect(state.snackbar) {
         state.snackbar?.let {
@@ -130,7 +141,15 @@ fun InformationScreen(
         showDiscardDialog = true
     }
 
-    val sorted = InformationViewModel.sortedByRoomNumber(state.entries)
+    // رجوع أثناء البحث يغلقه ويمسحه أولاً بدل مغادرة الشاشة.
+    BackHandler(enabled = searchVisible && !state.hasUnsyncedChanges) {
+        searchVisible = false
+        searchQuery = ""
+    }
+
+    val sorted = InformationViewModel.sortedByRoomNumber(
+        InformationViewModel.filterByName(state.entries, searchQuery)
+    )
 
     fun openEditor(existing: GuestInfo?) {
         editorEntry = existing
@@ -195,6 +214,23 @@ fun InformationScreen(
                     title = { Text("سجل المعلومية", style = AppTypography.titleLarge) },
                     navigationIcon = { SidebarMenuButton() },
                     actions = {
+                        // زر بحث عن اسم النزيل — يفتح حقل فلترة فورية.
+                        MarinaToolbarActionButton(
+                            onClick = {
+                                searchVisible = !searchVisible
+                                if (!searchVisible) searchQuery = ""
+                            },
+                            enabled = state.entries.isNotEmpty()
+                        ) {
+                            Icon(
+                                if (searchVisible) Icons.Filled.Close else Icons.Filled.Search,
+                                contentDescription = if (searchVisible) {
+                                    "إغلاق البحث"
+                                } else {
+                                    "بحث عن اسم النزيل"
+                                }
+                            )
+                        }
                         // نظير SyncActionButton في AppScaffold (Dart).
                         AppBarSyncIconButton(syncViewModel, snackbarHostState)
                         MarinaToolbarActionButton(
@@ -259,13 +295,65 @@ fun InformationScreen(
                             .padding(12.dp)
                             .verticalScroll(rememberScrollState())
                     ) {
-                        // ترتيب حسب رقم الغرفة (أرقام أولاً، ثم أبجدي) — نفس
-                        // دالة ترتيب الـ PDF (Dart l.163-164).
-                        InformationTable(
-                            entries = sorted,
-                            onEdit = { openEditor(it) },
-                            onDelete = { deleteTarget = it }
-                        )
+                        if (searchVisible) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = { Text("بحث عن اسم النزيل") },
+                                placeholder = { Text("اكتب جزءًا من الاسم") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Search, contentDescription = null)
+                                },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(
+                                                Icons.Filled.Close,
+                                                contentDescription = "مسح البحث"
+                                            )
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
+                        if (sorted.isEmpty()) {
+                            // بحث بلا نتائج — القائمة الكاملة تعود بمسح البحث.
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    Icons.Filled.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(48.dp),
+                                    tint = AppColors.DividerColor
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    "لا توجد نتائج مطابقة لاسم «${searchQuery.trim()}»",
+                                    style = AppTypography.titleMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                                TextButton(onClick = { searchQuery = "" }) {
+                                    Text("مسح البحث وعرض الكل")
+                                }
+                            }
+                        } else {
+                            // ترتيب حسب رقم الغرفة (أرقام أولاً، ثم أبجدي) — نفس
+                            // دالة ترتيب الـ PDF (Dart l.163-164).
+                            InformationTable(
+                                entries = sorted,
+                                onEdit = { openEditor(it) },
+                                onDelete = { deleteTarget = it }
+                            )
+                        }
                     }
                 }
             }
