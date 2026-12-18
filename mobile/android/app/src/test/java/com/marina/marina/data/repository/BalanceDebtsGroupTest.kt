@@ -19,6 +19,7 @@ import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelTimeEngine
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -204,9 +205,10 @@ class BalanceDebtsGroupTest {
         val autoId = seedDebt("debt-a", bookingId, "b-partial", total = 40_000.0, auto = true)
         val debt = db.debtsDao().getById(manualId)!!.toDomain()
 
+        val today = HotelTimeEngine.currentHotelDayKey()
         val paymentId = payments.settleDebtWithPayment(
-            debt = debt, amount = 15_000.9, paymentDate = "2026-09-03",
-            debtNote = """{"payments":[{"amount":15000,"date":"2026-09-03","note":""}]}""",
+            debt = debt, amount = 15_000.9, paymentDate = today,
+            debtNote = """{"payments":[{"amount":15000,"date":"$today","note":""}]}""",
             paymentNotes = "دفعة جزئية"
         )
         assertEquals(15_000.0, db.paymentsDao().getById(paymentId)!!.amount, 0.0)
@@ -235,12 +237,15 @@ class BalanceDebtsGroupTest {
         val d2 = seedDebt("debt-2", bookingId, "b-fifo", 10_000.0, auto = true,
             dateRecorded = "2026-09-02", createdAt = 101L)
 
+        val today = HotelTimeEngine.currentHotelDayKey()
         val p1 = payments.insert(Payment(bookingLocalId = bookingId, roomNumber = "101",
-            amount = 10_000.0, paymentMethod = "نقدي", localUuid = "pay-1"))
+            amount = 10_000.0, paymentDate = today, hotelDayKey = today,
+            paymentMethod = "نقدي", localUuid = "pay-1"))
         // كاش الحجز بعد الإدراج مباشرة.
         assertEquals(10_000.0, db.bookingsDao().getById(bookingId)!!.totalPaidCached, 0.0)
         val p2 = payments.insert(Payment(bookingLocalId = bookingId, roomNumber = "101",
-            amount = 10_000.0, paymentMethod = "نقدي", localUuid = "pay-2"))
+            amount = 10_000.0, paymentDate = today, hotelDayKey = today,
+            paymentMethod = "نقدي", localUuid = "pay-2"))
         assertEquals(20_000.0, db.bookingsDao().getById(bookingId)!!.totalPaidCached, 0.0)
         assertEquals(1, db.debtsDao().getById(d1)!!.isSettled)
         assertEquals(1, db.debtsDao().getById(d2)!!.isSettled)

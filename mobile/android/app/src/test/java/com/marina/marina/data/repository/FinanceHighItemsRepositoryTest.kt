@@ -377,8 +377,9 @@ class FinanceHighItemsRepositoryTest {
             BookingEntity(
                 roomNumber = "101", guestName = "ضيف", guestPhone = "700",
                 guestNationality = "يمني", checkinDate = "2026-09-01 15:00",
-                checkoutDate = "2026-09-02 12:00",
-                actualCheckout = "2026-09-02 12:00",
+                // مغادرة بعد حدّ 14:01 كي تُحتسب ليلة واحدة كاملة.
+                checkoutDate = "2026-09-02 15:00",
+                actualCheckout = "2026-09-02 15:00",
                 status = "مكتمل", localUuid = "b-transfer"
             )
         )

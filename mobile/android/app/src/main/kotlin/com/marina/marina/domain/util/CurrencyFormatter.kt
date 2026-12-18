@@ -34,7 +34,11 @@ object CurrencyFormatter {
      */
     fun formatAmount(amount: Double): String =
         if (amount.isNaN() || amount.isInfinite()) "0"
-        else synchronized(format) { format.format(truncate(amount)) }
+        else synchronized(format) {
+            // ‎-0.4 يقصّ إلى ‎-0.0 فيعرض DecimalFormat ‏"-0" — الصفر بلا إشارة.
+            val truncated = truncate(amount)
+            format.format(if (truncated == 0.0) 0.0 else truncated)
+        }
 
     /**
      * Whole-number percentage with no decimal fraction: `12.6 -> "13%"`,

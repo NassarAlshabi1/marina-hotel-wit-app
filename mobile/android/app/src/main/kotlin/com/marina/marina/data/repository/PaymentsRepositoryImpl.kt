@@ -320,9 +320,11 @@ class PaymentsRepositoryImpl @Inject constructor(
         // تستهلك من دينها، وغير المرتبطة توزَّع FIFO على الأقدم.
         val capacity = autoDebts.associate { it.id to wholeRiyals(it.totalAmount) }.toMutableMap()
         val targetShares = mutableMapOf<Long, Double>()
+        // السجل التاريخي كاملاً بما فيه الملغاة سابقاً: استبعادها يُزيح
+        // حصص FIFO فتُنسب دفعة لاحقة لدين سدّدته دفعة ملغاة قبلها.
         val payments = paymentsDao
             .getByBookingOrUuidOnce(booking.id, booking.localUuid.ifBlank { null })
-            .filter { it.amount > 0 && !it.isPendingBalance && (!it.isVoided || it.id == payment.id) }
+            .filter { it.amount > 0 && !it.isPendingBalance }
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
         for (row in payments) {
             var left = wholeRiyals(row.amount)
