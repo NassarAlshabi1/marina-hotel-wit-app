@@ -401,21 +401,37 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
       if (changesOnly) watermarks[table.name] = uploadCutoff;
 
       final filters = <String>[];
+      final filterVariables = <Variable>[];
       if (table.name == 'shift_notes') {
         filters.add(kShiftNotesD1ExclusionWhere);
       }
       if (changesOnly) {
-        filters.add('updated_at > ? AND updated_at <= ?');
+        // لا updated_at وحده: صف لم يُرفع قط قد يحمل طابعاً قديماً
+        // (استيراد/ترحيل) فيخرج من النافذة نهائياً. يُلتقط أيضاً
+        // بحداثة إنشائه، وعلامة الماء لا تتقدم فوق متجاوز فلا
+        // يضيع ما التُقط ولم يُطبق.
+        final clauses = <String>['(updated_at > ? AND updated_at <= ?)'];
+        filterVariables.addAll([
+          Variable.withInt(watermark),
+          Variable.withInt(uploadCutoff),
+        ]);
+        if (columns.contains('created_at')) {
+          // created_at قد يكون ms في جداول محلية: تطبيع للثواني.
+          const createdSec =
+              '(CASE WHEN CAST(created_at AS INTEGER) > 2000000000 '
+              'THEN CAST(created_at AS INTEGER) / 1000 '
+              'ELSE CAST(created_at AS INTEGER) END)';
+          clauses.add('($createdSec > ? AND $createdSec <= ?)');
+          filterVariables.addAll([
+            Variable.withInt(watermark),
+            Variable.withInt(uploadCutoff),
+          ]);
+        }
+        filters.add('(${clauses.join(' OR ')})');
       }
       final uploadWhere = filters.isEmpty
           ? ''
           : 'WHERE ${filters.join(' AND ')}';
-      final filterVariables = changesOnly
-          ? <Variable>[
-              Variable.withInt(watermark),
-              Variable.withInt(uploadCutoff),
-            ]
-          : <Variable>[];
       final countRows = await db
           .customSelect(
             'SELECT COUNT(*) AS n FROM "$quotedTable" $uploadWhere',
@@ -480,8 +496,15 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         _uploading = false;
         _stage = result.cancelled ? 'أُوقف الرفع' : 'اكتمل الرفع';
       });
-      if (result.ok && changesOnly) {
+      if (changesOnly && !result.cancelled) {
+        // علامة الماء لكل جدول على حدة ولا تتقدم فوق صف متجاوز:
+        // جدول فيه صف تخطّاه الحارس/DO NOTHING أو FK غير مطابق يبقى
+        // عند علامته القديمة فيُعاد في الرفع التالي، وجدول نظيف
+        // يتقدم حتى لو فشل جدول آخر (خطأ salary_withdrawals كان
+        // يجمّد علامات كل الجداول فيُعاد رفع كل شيء كل مرة).
         for (final entry in watermarks.entries) {
+          final stats = result.tableStats[entry.key];
+          if (stats == null || !stats.watermarkSafe) continue;
           await CloudflareD1Settings.saveTableWatermark(
             _config,
             entry.key,
@@ -931,10 +954,22 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'جداول: ${_result!.tablesDone} — صفوف تمت معالجتها (قد تشمل المتجاوزة): ${_result!.rowsUploaded} — '
+                    'جداول: ${_result!.tablesDone} — '
+                    'صفوف مطبقة فعلاً: ${_result!.rowsUploaded} — '
+                    'متجاوزة لم تُطبق: ${_result!.rowsSkipped} — '
+                    'معالجة: ${_result!.rowsProcessed} — '
                     'نداءات: ${_result!.apiCalls} — '
                     'الزمن: ${_result!.elapsed.inSeconds}ث',
                   ),
+                  if (_result!.rowsSkipped > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        'الصفوف المتجاوزة لم تتقدم علامة ماء جداولها، '
+                        'وستُعاد في رفع التغييرات التالي.',
+                        style: TextStyle(color: Colors.orange.shade800),
+                      ),
+                    ),
                   for (final w in _result!.warnings.take(3))
                     Padding(
                       padding: const EdgeInsets.only(top: 4),

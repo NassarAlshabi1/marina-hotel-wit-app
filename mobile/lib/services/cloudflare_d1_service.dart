@@ -228,6 +228,27 @@ class CloudflareD1Service {
     await _query(statements.join(';\n'));
   }
 
+  /// تنفيذ عبارات وإرجاع `meta.changes` لكل عبارة بترتيبها.
+  ///
+  /// هذا هو الدليل الوحيد على أن INSERT طُبّق فعلاً: صف رفضه حارس
+  /// الحداثة أو تخطّاه DO NOTHING يرجع changes=0 رغم نجاح النداء،
+  /// فعدّه «مرفوعاً» كان يقدّم علامة الماء فوقه فيخرج من نافذة
+  /// «التغييرات فقط» نهائياً. غياب meta/المجموعات (ردود قديمة أو
+  /// محاكاة) يرجع null للعبارة فيُعامل كغير معروف لا كمطبق مؤكد.
+  Future<List<int?>> executeStatementsWithChanges(
+    List<String> statements,
+  ) async {
+    if (statements.isEmpty) return const <int?>[];
+    final sets = await _query(statements.join(';\n'));
+    return List<int?>.generate(statements.length, (i) {
+      if (i >= sets.length) return null;
+      final meta = sets[i]['meta'];
+      if (meta is! Map) return null;
+      final changes = meta['changes'];
+      return changes is num ? changes.toInt() : null;
+    });
+  }
+
   // ════════════════════════════════════════════════════════════════
   //  الفحص والاكتشاف
   // ════════════════════════════════════════════════════════════════
@@ -464,6 +485,9 @@ class CloudflareD1Service {
     _cancelled = false;
     final sw = Stopwatch()..start();
     var rowsUploaded = 0;
+    var rowsProcessed = 0;
+    var rowsSkipped = 0;
+    final tableStats = <String, CloudflareD1TableUploadStats>{};
     final errors = <String>[];
     final warnings = <String>[];
     final doneTables = <String>[];
@@ -571,6 +595,13 @@ class CloudflareD1Service {
             remoteIdsByTable[t.name.toLowerCase()] = <int, int>{};
           }
           doneTables.add(t.name);
+          tableStats[t.name] = CloudflareD1TableUploadStats(
+            table: t.name,
+            processed: 0,
+            applied: 0,
+            skipped: 0,
+            unknown: 0,
+          );
           continue;
         }
 
@@ -578,6 +609,10 @@ class CloudflareD1Service {
         List<Map<String, Object?>>? firstChunk;
         List<String> columns = const [];
         var rowsForTable = 0;
+        var appliedForTable = 0;
+        var skippedForTable = 0;
+        var unknownForTable = 0;
+        final fkErrors = <String>[];
         // ✅ تسريع (2026-10-12): حتى _maxParallelCalls دفعة في الطيران لهذا
         // الجدول. الزمن الكلي يقوده زمن النداء الثابت (RTT) لا حجم العمل،
         // فإخفاء زمن الشبكة بالتوازي مع دفعات أكبر (800 عبارة) يقلّص الزمن
@@ -654,7 +689,49 @@ class CloudflareD1Service {
           final serverNow = stampPool.serverNow;
           final statements = <String>[];
           final fkColumns = _foreignKeyIdColumns(t);
+          // حلّ المفاتيح الأجنبية الناقصة من خريطة الأب قبل بناء العبارات:
+          // في وضع «التغييرات فقط» خريطة الأب لا تشمل إلا الصفوف المعدّلة،
+          // فموظف لم يتغير (مثل المحلي 11) يغيب عنها رغم وجوده في D1
+          // بمعرّف مختلف. المطابقة بالهوية الثابتة: employee_uuid ←
+          // employees.local_uuid، ثم employee_id النصي في employees.
+          await _resolveMissingForeignKeys(
+            table: t,
+            chunk: chunk,
+            fkColumns: fkColumns,
+            remoteIdsByTable: remoteIdsByTable,
+            onQuery: () => callCount++,
+          );
           for (final row in chunk) {
+            // صف رابطه الأجنبي غير قابل للمطابقة يُتخطى وحده ويُحسب
+            // متجاوزاً غير مطبق (لا يُفشل الجدول كله ولا يتقدم فوقه
+            // مؤشر)، بدل ربطه برقم محلي قد يشير لصف آخر في D1.
+            String? unresolvedFk;
+            for (final entry in fkColumns.entries) {
+              final relation = entry.value;
+              if (relation.parentColumn.toLowerCase() != 'id') continue;
+              final rawFk = row[columns.firstWhere(
+                (c) => c.toLowerCase() == entry.key,
+                orElse: () => entry.key,
+              )];
+              if (rawFk is! num) continue;
+              final parentMap =
+                  remoteIdsByTable[relation.parentTable.toLowerCase()];
+              if (parentMap == null ||
+                  !parentMap.containsKey(rawFk.toInt())) {
+                unresolvedFk =
+                    '${t.name}.${entry.key}: لم يُعثر على معرّف D1 '
+                    'المقابل للسجل المحلي ${rawFk.toInt()} في جدول '
+                    '${relation.parentTable} لا بالـUUID ولا بالمعرّف النصي.';
+                break;
+              }
+            }
+            if (unresolvedFk != null) {
+              skippedForTable++;
+              if (!fkErrors.contains(unresolvedFk)) {
+                fkErrors.add(unresolvedFk);
+              }
+              continue;
+            }
             // طابع فريد لهذا الصف وحده من النطاق المحجوز ذرياً — لا
             // وقت جهاز مشترك لمجموعة ثانية واحدة قد تقع خلف مؤشر دلتا
             // ساحب متزامن أو تتقدم مستقبلاً بساعة جهاز متقدمة.
@@ -693,16 +770,9 @@ class CloudflareD1Service {
                       raw is num) {
                     final parentName = relation.parentTable.toLowerCase();
                     final parentMap = remoteIdsByTable[parentName];
-                    if (parentMap != null &&
-                        !parentMap.containsKey(raw.toInt())) {
-                      throw CloudflareD1Exception(
-                        'تعذر مطابقة المفتاح الأجنبي ${t.name}.$c',
-                        details:
-                            'لم يُعثر على معرّف D1 المقابل للسجل المحلي '
-                            '${raw.toInt()} في جدول $parentName.',
-                      );
-                    }
-                    return _sqlLiteral(parentMap?[raw.toInt()] ?? raw);
+                    // الصفوف غير القابلة للمطابقة تُخطيت أعلاه وحُسبت
+                    // متجاوزة، فالوصول هنا يعني وجود مقابل مؤكد.
+                    return _sqlLiteral(parentMap![raw.toInt()]);
                   }
                   final lc = c.toLowerCase();
                   if (lc == 'updated_at') {
@@ -759,7 +829,23 @@ class CloudflareD1Service {
                 // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
                 // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
                 // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
-                await executeStatements(<String>[_deferFkPragma, ...batch]);
+                final changes = await executeStatementsWithChanges(
+                  <String>[_deferFkPragma, ...batch],
+                );
+                // changes لكل INSERT: 1 = طُبّق، 0 = تخطّاه الحارس أو
+                // DO NOTHING، null = نتيجة غير معروفة فلا يُحسب مطبقاً.
+                var applied = 0;
+                var unknown = 0;
+                for (var i = 1; i < changes.length; i++) {
+                  if (changes[i] == null) {
+                    unknown++;
+                  } else if (changes[i]! > 0) {
+                    applied++;
+                  }
+                }
+                appliedForTable += applied + unknown;
+                unknownForTable += unknown;
+                skippedForTable += batchRows - applied - unknown;
               } catch (e) {
                 // أول فشل يوقف إرسال دفعات جديدة للجدول فوراً، ويُعاد إطلاقه
                 // بعد تفريغ النافذة ليُسجَّل خطأ الجدول برسالته الأصلية.
@@ -805,8 +891,20 @@ class CloudflareD1Service {
             onWarning: warnings.add,
           );
         }
-        rowsUploaded += rowsForTable;
-        doneTables.add(t.name);
+        // أخطاء مطابقة FK: الصفوف تُخطيت ولم تُطبق، فتظهر أخطاءً
+        // صريحة ولا يتقدم مؤشر الجدول فوقها.
+        errors.addAll(fkErrors);
+        rowsProcessed += appliedForTable + skippedForTable;
+        rowsUploaded += appliedForTable;
+        rowsSkipped += skippedForTable;
+        tableStats[t.name] = CloudflareD1TableUploadStats(
+          table: t.name,
+          processed: appliedForTable + skippedForTable,
+          applied: appliedForTable,
+          skipped: skippedForTable,
+          unknown: unknownForTable,
+        );
+        if (fkErrors.isEmpty) doneTables.add(t.name);
       } on CloudflareD1Exception catch (e) {
         errors.add(
           '${t.name}: ${e.message}${e.details != null ? ' — ${e.details}' : ''}',
@@ -850,6 +948,9 @@ class CloudflareD1Service {
       cancelled: _cancelled,
       tablesDone: doneTables.length,
       rowsUploaded: rowsUploaded,
+      rowsProcessed: rowsProcessed,
+      rowsSkipped: rowsSkipped,
+      tableStats: tableStats,
       apiCalls: callCount,
       errors: errors,
       warnings: warnings,
@@ -911,6 +1012,121 @@ class CloudflareD1Service {
       }
     }
     return result;
+  }
+
+  /// حلّ روابط FK الرقمية الغائبة عن خريطة الأب من D1 بالهوية الثابتة.
+  ///
+  /// خريطة الأب تُبنى من صفوفه المرفوعة في هذا الرفع فقط، ففي وضع
+  /// «التغييرات فقط» يغيب عنها أب لم يتغير (موظف محلي 11 موجود في D1
+  /// بمعرّف 267 وemployee_id نصي '11'). المطابقة هنا:
+  /// 1) عمود `<fk>_uuid` في صف الابن (employee_uuid) مقابل
+  ///    `local_uuid` في جدول الأب.
+  /// 2) لجدول employees فقط: `employee_id` النصي مقابل الرقم المحلي.
+  /// لا يُستخدم id المحلي الخام أبداً بديلاً، فقد يشير لصف آخر في D1.
+  Future<void> _resolveMissingForeignKeys({
+    required CloudflareD1SourceTable table,
+    required List<Map<String, Object?>> chunk,
+    required Map<String, _D1ForeignKey> fkColumns,
+    required Map<String, Map<int, int>> remoteIdsByTable,
+    void Function()? onQuery,
+  }) async {
+    for (final entry in fkColumns.entries) {
+      final relation = entry.value;
+      if (relation.parentColumn.toLowerCase() != 'id') continue;
+      final parentName = relation.parentTable.toLowerCase();
+      final parentMap = remoteIdsByTable.putIfAbsent(
+        parentName,
+        () => <int, int>{},
+      );
+      // localId -> UUID المرشح من عمود الربط الثابت في صف الابن.
+      final missing = <int, String?>{};
+      final uuidColumn = entry.key.endsWith('_id')
+          ? '${entry.key.substring(0, entry.key.length - 3)}_uuid'
+          : null;
+      for (final row in chunk) {
+        final raw = row[entry.key] ??
+            row.entries
+                .where((e) => e.key.toLowerCase() == entry.key)
+                .map((e) => e.value)
+                .firstOrNull;
+        if (raw is! num) continue;
+        final localId = raw.toInt();
+        if (parentMap.containsKey(localId)) continue;
+        String? uuid;
+        if (uuidColumn != null) {
+          final value = row[uuidColumn] ??
+              row.entries
+                  .where((e) => e.key.toLowerCase() == uuidColumn)
+                  .map((e) => e.value)
+                  .firstOrNull;
+          final text = value?.toString().trim() ?? '';
+          if (text.isNotEmpty) uuid = text;
+        }
+        missing[localId] = uuid ?? missing[localId];
+      }
+      if (missing.isEmpty) continue;
+
+      // 1) بالـUUID الثابت.
+      final uuidToLocal = <String, int>{
+        for (final e in missing.entries)
+          if (e.value != null) e.value!: e.key,
+      };
+      if (uuidToLocal.isNotEmpty) {
+        try {
+          final inValues = uuidToLocal.keys.map(_sqlLiteral).join(',');
+          final sets = await _query(
+            'SELECT "local_uuid", "id" FROM ${_quotedIdent(parentName)} '
+            'WHERE "local_uuid" IN ($inValues)',
+          );
+          onQuery?.call();
+          final rows = sets.isEmpty
+              ? const <dynamic>[]
+              : (sets.first['results'] as List? ?? const <dynamic>[]);
+          for (final value in rows) {
+            if (value is! Map) continue;
+            final localId = uuidToLocal[value['local_uuid']?.toString()];
+            final remoteId = value['id'];
+            if (localId != null && remoteId is num) {
+              parentMap[localId] = remoteId.toInt();
+            }
+          }
+        } on CloudflareD1Exception {
+          // جدول أب بلا local_uuid أو غائب: جرّب المعرّف النصي أدناه.
+        }
+      }
+
+      // 2) employees: employee_id النصي هو رقم الموظف المحلي الأصلي.
+      final stillMissing = missing.keys
+          .where((id) => !parentMap.containsKey(id))
+          .toList();
+      if (parentName == 'employees' && stillMissing.isNotEmpty) {
+        try {
+          final inValues = stillMissing
+              .map((id) => _sqlLiteral(id.toString()))
+              .join(',');
+          final sets = await _query(
+            'SELECT "employee_id", "id" FROM "employees" '
+            'WHERE CAST("employee_id" AS TEXT) IN ($inValues)',
+          );
+          onQuery?.call();
+          final rows = sets.isEmpty
+              ? const <dynamic>[]
+              : (sets.first['results'] as List? ?? const <dynamic>[]);
+          for (final value in rows) {
+            if (value is! Map) continue;
+            final localId = int.tryParse(
+              value['employee_id']?.toString() ?? '',
+            );
+            final remoteId = value['id'];
+            if (localId != null && remoteId is num) {
+              parentMap[localId] = remoteId.toInt();
+            }
+          }
+        } on CloudflareD1Exception {
+          // يبقى غير محلول فيُتخطى الصف ويُحسب متجاوزاً.
+        }
+      }
+    }
   }
 
   /// يبني خريطة local id -> D1 id اعتماداً على UUID الثابت، على دفعات
@@ -1677,12 +1893,42 @@ class CloudflareD1Progress {
             tableCount);
 }
 
+/// إحصاء جدول واحد في الرفع: المعالج = المطبق + المتجاوز.
+/// المتجاوز صف أُرسل ولم يطبّقه D1 (حارس حداثة/DO NOTHING/FK غير
+/// قابل للمطابقة/نتيجة غير معروفة) — لا يجوز تقديم علامة ماء الجدول
+/// فوقه وإلا خرج من نافذة «التغييرات فقط» نهائياً.
+class CloudflareD1TableUploadStats {
+  const CloudflareD1TableUploadStats({
+    required this.table,
+    required this.processed,
+    required this.applied,
+    required this.skipped,
+    this.unknown = 0,
+  });
+
+  final String table;
+  final int processed;
+  final int applied;
+  final int skipped;
+
+  /// صفوف بلا meta.changes في الرد: نتيجتها غير مؤكدة فلا تتقدم
+  /// علامة الماء فوقها وإن حُسبت ضمن المرفوع تاريخياً.
+  final int unknown;
+
+  /// آمن لتقديم علامة الماء: كل صف عولج طُبّق فعلاً ومؤكداً.
+  bool get watermarkSafe =>
+      skipped == 0 && unknown == 0 && applied == processed;
+}
+
 class CloudflareD1UploadResult {
   const CloudflareD1UploadResult({
     required this.ok,
     required this.cancelled,
     required this.tablesDone,
     required this.rowsUploaded,
+    this.rowsProcessed = 0,
+    this.rowsSkipped = 0,
+    this.tableStats = const <String, CloudflareD1TableUploadStats>{},
     required this.apiCalls,
     required this.errors,
     required this.warnings,
@@ -1692,7 +1938,12 @@ class CloudflareD1UploadResult {
   final bool ok;
   final bool cancelled;
   final int tablesDone;
+
+  /// الصفوف المطبقة فعلاً في D1 (changes>0) لا المرسلة.
   final int rowsUploaded;
+  final int rowsProcessed;
+  final int rowsSkipped;
+  final Map<String, CloudflareD1TableUploadStats> tableStats;
   final int apiCalls;
   final List<String> errors;
   final List<String> warnings;
