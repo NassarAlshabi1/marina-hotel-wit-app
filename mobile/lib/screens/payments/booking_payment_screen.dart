@@ -3454,12 +3454,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     );
 
     if (confirmed != true) {
-      amountController.dispose();
+      // تأجيل التخلص حتى تنتهي حركة إغلاق الحوار فلا يُبنى الحقل بعدها
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => amountController.dispose(),
+      );
       return;
     }
 
     final amountStr = amountController.text.replaceAll(RegExp('[^0-9]'), '');
-    amountController.dispose();
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => amountController.dispose(),
+    );
     final amount = int.tryParse(amountStr) ?? 0;
     if (amount <= 0) {
       if (!mounted) return;

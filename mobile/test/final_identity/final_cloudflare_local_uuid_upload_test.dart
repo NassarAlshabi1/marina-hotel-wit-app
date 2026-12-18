@@ -98,8 +98,8 @@ void main() {
       expect(insertSql, contains('ON CONFLICT DO UPDATE'));
       expect(
         insertSql,
-        contains('"local_uuid"=excluded."local_uuid"'),
-        reason: 'SET يجب أن يشمل كل عمود مُرسل (باستثناء مفاتيح الهوية)',
+        isNot(contains('"local_uuid"=excluded."local_uuid"')),
+        reason: 'مفاتيح الهوية خارج SET فلا تُستبدل هوية الصف القائم',
       );
       expect(insertSql, contains('"name"=excluded."name"'));
       expect(insertSql, isNot(contains('"id"=excluded')));

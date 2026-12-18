@@ -698,7 +698,7 @@ void main() {
       await tester.tap(find.text('تطبيق الخصم'));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('مبلغ الخصم يتجاوز المتبقي'), findsOneWidget);
+      expect(find.textContaining('مبلغ الخصم يتجاوز الحد المسموح'), findsOneWidget);
 
       // الحجز لم يتغير: الخصم ما يزال صفراً
       final updated = await tester.runAsync(
