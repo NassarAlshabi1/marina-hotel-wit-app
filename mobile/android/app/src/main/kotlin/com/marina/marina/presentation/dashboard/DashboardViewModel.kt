@@ -348,7 +348,8 @@ sealed interface DashboardEvent {
         val deadLetterCount: Int = 0,
         /** سُلّمت دون تطبيق (بقيت نسخة الخادم) — لا تُحسب مرفوعة. */
         val supersededCount: Int = 0,
-        val partialTransientFailure: Boolean = false
+        val partialTransientFailure: Boolean = false,
+        val failureReason: String? = null
     ) : DashboardEvent
     data class SyncFailed(val message: String) : DashboardEvent
     data class RoomStatusUpdated(val roomNumber: String, val newStatus: String) : DashboardEvent

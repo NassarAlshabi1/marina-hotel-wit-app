@@ -55,7 +55,8 @@ internal suspend fun runDashboardDirectionalSync(
         isPush = true,
         deadLetterCount = deadLetters,
         supersededCount = outcome.supersededCount,
-        partialTransientFailure = outcome.isPartialTransient
+        partialTransientFailure = outcome.isPartialTransient,
+        failureReason = outcome.failureReason
     )
 }
 
@@ -82,7 +83,7 @@ internal fun dashboardSyncMessage(
                     append(" — ${event.supersededCount} لم تُطبَّق وبقيت نسخة الخادم (سُجّلت تعارضاً)")
                 }
                 if (event.partialTransientFailure) {
-                    append(" — وتعذر رفع الباقي (شبكة)")
+                    append(" — وتعذر رفع الباقي: ${event.failureReason ?: "تعذر الاتصال بالخادم"}")
                 }
                 if (event.remainingCount > 0) {
                     append(" — تبقّى ${event.remainingCount} لم تُرفع بعد")

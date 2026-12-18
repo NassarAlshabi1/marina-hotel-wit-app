@@ -287,6 +287,17 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         DashboardHeader(syncState, pendingChanges)
         Text(automaticStatus.message, style = MaterialTheme.typography.bodySmall)
+        // مؤشر أوفلاين صادق: العمل المحلي مستمر والمحفوظ سيُرفع
+        // تلقائياً عند عودة الإنترنت دون تدخل.
+        if (pendingChanges > 0 &&
+            automaticStatus.name in setOf("OFFLINE", "UNREACHABLE", "RETRY")
+        ) {
+            Text(
+                text = "يعمل أوفلاين — $pendingChanges تغيير محفوظ محلياً وسيُرفع تلقائياً عند عودة الإنترنت",
+                style = MaterialTheme.typography.bodySmall,
+                color = DashboardColors.WarningOrange
+            )
+        }
         // شارة Realtime: تغييرات وصلت من أجهزة أخرى وسُحب حدثها (السحب
         // التلقائي يجري خلال ثوانٍ — النص إعلامي لا زر إضافي).
         if (realtimeState.hasRemoteChanges && realtimeState.enabled) {

@@ -53,3 +53,30 @@ class PushBackoffTest {
         assertEquals(PushBackoff.nextDelayMs(2, 0.0), PushBackoff.nextDelayMs(2, -1.0))
     }
 }
+
+/** بوابة شبكة الرفع: غياب التحقق لا يحجب، وWi-Fi فقط يُحترم. */
+class PushNetworkPolicyTest {
+    @org.junit.Test
+    fun `internet capability alone allows push attempt`() {
+        org.junit.Assert.assertTrue(
+            PushNetworkPolicy.isAllowed(hasInternet = true, wifiOnly = false, wifiOrEthernet = false)
+        )
+    }
+
+    @org.junit.Test
+    fun `no internet blocks attempt but keeps rows pending`() {
+        org.junit.Assert.assertFalse(
+            PushNetworkPolicy.isAllowed(hasInternet = false, wifiOnly = false, wifiOrEthernet = true)
+        )
+    }
+
+    @org.junit.Test
+    fun `wifi only setting is honoured`() {
+        org.junit.Assert.assertFalse(
+            PushNetworkPolicy.isAllowed(hasInternet = true, wifiOnly = true, wifiOrEthernet = false)
+        )
+        org.junit.Assert.assertTrue(
+            PushNetworkPolicy.isAllowed(hasInternet = true, wifiOnly = true, wifiOrEthernet = true)
+        )
+    }
+}

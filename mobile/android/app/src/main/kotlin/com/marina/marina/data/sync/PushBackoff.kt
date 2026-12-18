@@ -39,3 +39,17 @@ object PushBackoff {
     /** Delay after a *successful* drain that still left rows pending. */
     const val PENDING_AFTER_SUCCESS_MS = 30_000L
 }
+
+/**
+ * بوابة شبكة الرفع التلقائي.
+ *
+ * لا نشترط `NET_CAPABILITY_VALIDATED`: التحقق يعتمد على خوادم Google
+ * التي قد تُحجب على شبكات اليمن بينما يصل Worker فعلاً، فكانت الصفوف
+ * تبقى عالقة بلا أي محاولة رغم عودة الاتصال (حادثة 2026-12-18).
+ * المحاولة نفسها هي الدليل، وفشلها يخضع لـ[PushBackoff] فلا حلقة ساخنة.
+ * يبقى قيد «Wi-Fi فقط» كما اختاره المستخدم.
+ */
+object PushNetworkPolicy {
+    fun isAllowed(hasInternet: Boolean, wifiOnly: Boolean, wifiOrEthernet: Boolean): Boolean =
+        hasInternet && (!wifiOnly || wifiOrEthernet)
+}

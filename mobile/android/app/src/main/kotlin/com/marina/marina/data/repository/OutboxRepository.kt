@@ -20,8 +20,11 @@ import com.marina.marina.data.sync.SyncReconciliation
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 /**
  * Sync-outbox queue. This is internal plumbing (not a business entity exposed
@@ -144,7 +147,9 @@ class OutboxRepository @Inject constructor(
     data class DrainOutcome(
         val appliedCount: Int = 0,
         val supersededCount: Int = 0,
-        val transientFailure: Boolean = false
+        val transientFailure: Boolean = false,
+        /** سبب الاتصال الدقيق عند فشل عابر (DNS/مهلة/TLS/HTTP). */
+        val failureReason: String? = null
     ) {
         val deliveredCount: Int get() = appliedCount + supersededCount
     }
@@ -425,10 +430,11 @@ class OutboxRepository @Inject constructor(
     /** كـ[processPending] لكن بحصيلة صادقة: مطبَّق/متجاوز/فشل عابر. */
     suspend fun processPendingDetailed(): DrainOutcome {
         lastDrainHadTransientFailure = false
-        // ✅ (فجوة #27) استرداد بمهلة قبل أي شيء: صفوف processing عالقة
-        // من دورة انهارت داخل العملية الحية تعود pending هنا، لا عند
-        // إعادة تشغيل التطبيق فقط.
-        runCatching { recoverTimedOutProcessing() }
+        // استرداد كل processing قبل أي شيء: التصريف لا يُستدعى إلا
+        // تحت قفل SyncOperationRunner فلا دورة حية تملك حجزاً الآن،
+        // وكل محجوز يتيم من دورة أُلغيت/انهارت. استرداد المهلة وحده
+        // كان يترك العالق خمس دقائق يبدو فيها الرفع ناجحاً بصفر.
+        runCatching { recoverStaleProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
         val pending = outboxDao.getPendingPrimary().first()
         if (pending.isEmpty()) return DrainOutcome()
@@ -447,13 +453,18 @@ class OutboxRepository @Inject constructor(
             // لا شبكة الآن — الصفوف بقيت pending أصلاً. لا تُسجّل محاولة دفع
             // ولا تغيّر الحالة ما لم يبدأ طلب دفع فعلي.
             lastDrainHadTransientFailure = true
-            return DrainOutcome(transientFailure = true)
+            return DrainOutcome(
+                transientFailure = true,
+                failureReason = syncService.lastFailureReason
+            )
         }
 
         val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
         var applied = 0
         var superseded = 0
+        var failureReason: String? = null
 
+        try {
         pending.chunked(CloudflareConfig.PUSH_BATCH_SIZE).forEach { chunk ->
             // 1) مطالبة ذرّية بالصفوف ثم إعادة قراءتها (#17): التجميع قد
             //    يكون حدّث الحمولة بعد قراءة القائمة، والمطالبة تمنع أي
@@ -662,7 +673,11 @@ class OutboxRepository @Inject constructor(
                     // رد HTTP غير عابر (4xx) حُسبت محاولته في الخدمة
                     // فيخضع لسقف الدفن وحده.
                     val transient = (error as? PushFailureException)?.isTransient ?: true
-                    if (transient) lastDrainHadTransientFailure = true
+                    if (transient) {
+                        lastDrainHadTransientFailure = true
+                        failureReason = (error as? PushFailureException)?.userReason
+                            ?: error.message
+                    }
                     batch.forEach { row ->
                         outboxDao.markAttemptError(row.id, error.message ?: "network error")
                         if (transient || !buryIfHttpAttemptsExhausted(row, error.message ?: "push failed")) {
@@ -673,9 +688,19 @@ class OutboxRepository @Inject constructor(
             )
         }
 
+        } catch (cancelled: CancellationException) {
+            // إلغاء الدورة (إيقاف نظام/خدمة) لا يترك صفوفاً محجوزة
+            // processing عالقة: تُعاد pending فوراً في سياق غير قابل
+            // للإلغاء، ثم يُعاد رمي الإلغاء كما هو.
+            withContext(NonCancellable) {
+                runCatching { recoverStaleProcessing() }
+            }
+            throw cancelled
+        }
+
         // Fully delivered rows can finally leave the queue.
         outboxDao.cleanupDelivered()
-        return DrainOutcome(applied, superseded, lastDrainHadTransientFailure)
+        return DrainOutcome(applied, superseded, lastDrainHadTransientFailure, failureReason)
     }
 
     /**

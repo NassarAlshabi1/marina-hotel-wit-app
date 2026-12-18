@@ -95,6 +95,20 @@ class AutoSyncEngine @Inject constructor(
     /** عمل outbox ظهر والتطبيق في الخلفية — يُرفع عند العودة للواجهة. */
     @Volatile private var pushDeferredWhileBackgrounded = false
 
+    /**
+     * دورة تصريف جارية فعلاً. جدولة جديدة أثناءها لا تلغيها أبداً:
+     * إلغاء الدورة كان يترك صفوفاً محجوزة `processing` ويمنع حساب
+     * backoff (مجمّع pendingCount ينبعث عند عودة الصفوف pending بعد
+     * فشل شبكة فيلغي الدورة قبل تصعيد التأخير — حلقة إعادة كل 3s
+     * وصفوف عالقة). بدلاً من ذلك تُسجَّل إعادة تُستهلك بعد الدورة.
+     */
+    @Volatile private var pushDraining = false
+    @Volatile private var pushAgainAfterDrain = false
+    @Volatile private var pushForceAfterDrain = false
+
+    /** إعادة جدولة طلبتها الدورة نفسها (backoff/باقٍ بعد نجاح). */
+    @Volatile private var drainRescheduleDelayMs: Long? = null
+
     @Synchronized
     fun start() {
         if (started) return
@@ -120,7 +134,14 @@ class AutoSyncEngine @Inject constructor(
         }
         appScope.launch {
             outboxRepository.pendingCount().collect { count ->
-                if (count > 0) schedulePush(3_000L)
+                if (count > 0) {
+                    schedulePush(3_000L)
+                    // شبكة أمان مضمونة: لو أُغلق التطبيق أو ماتت العملية
+                    // قبل الرفع، WorkManager يرفع عند عودة الشبكة.
+                    if (masterSyncEnabled()) {
+                        OutboxPushWorker.enqueue(context, preferences.getWifiOnly())
+                    }
+                }
             }
         }
         // معالجة الليالي التلقائية (خوارزمية المالك): عند البدء، وعند
@@ -151,12 +172,12 @@ class AutoSyncEngine @Inject constructor(
             remoteSignalWhileBackgrounded = false
             realtime.noteRemoteChange("foreground")
         }
-        // رفع مؤجل: صفوف outbox انتظرت لأن Android يمنع بدء خدمة أمامية من
-        // الخلفية — تُرفع الآن فوراً بدل انتظار الدورة الدورية.
-        if (pushDeferredWhileBackgrounded) {
-            pushDeferredWhileBackgrounded = false
-            schedulePush(0L, force = true)
-        }
+        // عودة الواجهة فرصة جديدة فعلاً: حاول رفع أي معلّق فوراً وكاسراً
+        // backoff، لا فقط ما أُجّل من الخلفية — دورة حُجبت ببوابة شبكة
+        // أو فشلت قبل الإغلاق لا تنتظر مراقب الخمس دقائق بعد فتح
+        // التطبيق. طابور فارغ يردّ بلا شبكة داخل performPushOnly.
+        pushDeferredWhileBackgrounded = false
+        if (masterSyncEnabled()) schedulePush(0L, force = true)
         if (preferences.getSyncOnStartup()) requestPullCheck(probeWhenFresh = true)
         // عودة الواجهة محفّز معالجة ليلية أيضاً (عبور 14:01 أثناء الغياب).
         scope?.launch { recover { autoNightProvider.get().processIfNeeded() } }
@@ -192,6 +213,10 @@ class AutoSyncEngine @Inject constructor(
         remoteSignalWhileBackgrounded = false
         pushJob?.cancel()
         pushJob = null
+        pushDraining = false
+        pushAgainAfterDrain = false
+        pushForceAfterDrain = false
+        drainRescheduleDelayMs = null
         pullCheckJob?.cancel()
         pullCheckJob = null
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
@@ -218,6 +243,13 @@ class AutoSyncEngine @Inject constructor(
     @Synchronized
     private fun schedulePush(delayMs: Long, force: Boolean = false) {
         val appScope = scope ?: return
+        // دورة جارية لا تُلغى أبداً بجدولة جديدة (انظر pushDraining):
+        // تُسجَّل إعادة تُستهلك فور انتهائها، وforce يكسر backoff عندها.
+        if (pushDraining) {
+            pushAgainAfterDrain = true
+            if (force) pushForceAfterDrain = true
+            return
+        }
         val effectiveDelay = if (force) {
             pushNotBeforeMs = 0L
             delayMs
@@ -232,7 +264,43 @@ class AutoSyncEngine @Inject constructor(
     }
 
     private suspend fun drainOutbox() {
-        if (!masterSyncEnabled() || !networkAllowed()) return
+        synchronized(this) {
+            if (pushDraining) {
+                pushAgainAfterDrain = true
+                return
+            }
+            pushDraining = true
+        }
+        try {
+            drainOutboxOnce()
+        } finally {
+            val again: Boolean
+            val forceAgain: Boolean
+            val rescheduleDelay: Long?
+            synchronized(this) {
+                pushDraining = false
+                again = pushAgainAfterDrain
+                forceAgain = pushForceAfterDrain
+                rescheduleDelay = drainRescheduleDelayMs
+                pushAgainAfterDrain = false
+                pushForceAfterDrain = false
+                drainRescheduleDelayMs = null
+            }
+            // طلب خارجي أثناء الدورة (عودة شبكة/واجهة) يتقدم فوراً،
+            // وإلا تُحترم إعادة جدولة الدورة نفسها بتأخير backoff.
+            if (again) schedulePush(0L, force = forceAgain)
+            else if (rescheduleDelay != null) schedulePush(rescheduleDelay)
+        }
+    }
+
+    private suspend fun drainOutboxOnce() {
+        if (!masterSyncEnabled()) return
+        if (!networkAllowed()) {
+            // أوفلاين: العمل المحلي لا يُحجب، والصفوف تنتظر عودة الشبكة
+            // (callback الاتصال أو عودة الواجهة أو مراقب الخمس دقائق).
+            pushDeferredWhileBackgrounded = true
+            return
+        }
         // لا يُبدأ Foreground Service من عملية غير ظاهرة (قيد Android 12+).
         // الصفوف تبقى `pending` في outbox (لا فقدان) وتُرفع فور العودة —
         // نفس عقد Dart («الرفع يُؤجَّل، الـ outbox يحتفظ بالصفوف»)، بديل
@@ -257,12 +325,12 @@ class AutoSyncEngine @Inject constructor(
             if (pushed != null && pushed >= 0 && !transientFailure) {
                 pushFailureStreak = 0
                 pushNotBeforeMs = 0L
-                schedulePush(PushBackoff.PENDING_AFTER_SUCCESS_MS)
+                drainRescheduleDelayMs = PushBackoff.PENDING_AFTER_SUCCESS_MS
             } else {
                 pushFailureStreak = (pushFailureStreak + 1).coerceAtMost(8)
                 val backoffMs = PushBackoff.nextDelayMs(pushFailureStreak)
                 pushNotBeforeMs = System.currentTimeMillis() + backoffMs
-                schedulePush(backoffMs)
+                drainRescheduleDelayMs = backoffMs
             }
         } else {
             pushFailureStreak = 0
@@ -310,10 +378,14 @@ class AutoSyncEngine @Inject constructor(
         val cm = connectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return false
-        return !preferences.getWifiOnly() || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        // بلا اشتراط VALIDATED (انظر PushNetworkPolicy): تحقق Google
+        // قد يُحجب بينما Worker يصل، فلا تبقى الصفوف عالقة بلا محاولة.
+        return PushNetworkPolicy.isAllowed(
+            hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+            wifiOnly = preferences.getWifiOnly(),
+            wifiOrEthernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        )
     }
 
     private fun registerNetworkCallback(appScope: CoroutineScope) {

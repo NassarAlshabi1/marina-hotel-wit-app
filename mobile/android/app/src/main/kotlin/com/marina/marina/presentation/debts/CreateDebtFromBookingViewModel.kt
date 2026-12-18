@@ -211,10 +211,9 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                         note = _state.value.notes.ifEmpty { null }
                     )
                 )
-                // ✅ رفع فوري لدين جديد منشأ من حجز (نظير pushLocalChanges في Dart).
-                try {
-                    syncRepository.pushOnly()
-                } catch (_: Exception) {
+                // رفع خلفي صامت: الدين حُفظ محلياً ولا انتظار شبكة.
+                viewModelScope.launch {
+                    runCatching { syncRepository.pushOnly() }
                 }
                 _state.value = _state.value.copy(isProcessing = false, saved = true)
             } catch (e: Exception) {

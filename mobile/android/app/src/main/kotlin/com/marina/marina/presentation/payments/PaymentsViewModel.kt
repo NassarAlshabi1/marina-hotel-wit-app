@@ -124,7 +124,7 @@ class PaymentsViewModel @Inject constructor(
                         notes = notes
                     )
                 )
-                try { syncRepository.syncNow() } catch (_: Exception) { }
+                viewModelScope.launch { runCatching { syncRepository.syncNow() } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isSaving = false,
                     message = "تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",

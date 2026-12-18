@@ -24,7 +24,9 @@ data class PushOutcome(
     /** عملية مزامنة أخرى كانت جارية فلم يبدأ الدفع أصلاً. */
     val busy: Boolean = false,
     /** سبب فشل صريح يصلح للعرض كما هو. */
-    val failureMessage: String? = null
+    val failureMessage: String? = null,
+    /** سبب الاتصال الدقيق (DNS/مهلة/TLS/HTTP) عند فشل عابر. */
+    val failureReason: String? = null
 ) {
     val deliveredCount: Int get() = appliedCount + supersededCount
 

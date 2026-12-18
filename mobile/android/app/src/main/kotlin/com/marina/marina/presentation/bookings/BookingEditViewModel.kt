@@ -441,8 +441,10 @@ class BookingEditViewModel @Inject constructor(
                 // تحديث تنبيهات النزلاء الحاليين القائمة (شارة القائمة).
                 blacklistAlertService.rescan()
 
-                // مزامنة ثم إغلاق — Dart l.862-866 (await syncNow ثم pop).
-                runCatching { syncRepository.syncNow() }
+                // أوفلاين أولاً: الحفظ المحلي اكتمل، فلا انتظار شبكة
+                // قبل الإغلاق — المزامنة خلفية صامتة ومراقب outbox
+                // وWorkManager يرفعان عند عودة الإنترنت.
+                launch { runCatching { syncRepository.syncNow() } }
                 _state.value = _state.value.copy(isSaving = false, saved = true)
             } catch (e: IllegalStateException) {
                 // خطأ منطقي (مثل: حجز مزدوج لنفس الغرفة) — Dart StateError l.849-858.

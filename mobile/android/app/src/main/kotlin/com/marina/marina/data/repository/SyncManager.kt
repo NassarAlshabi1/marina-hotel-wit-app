@@ -143,7 +143,8 @@ class SyncManager @Inject constructor(
         return PushOutcome(
             appliedCount = drain.appliedCount,
             supersededCount = drain.supersededCount,
-            transientFailure = drain.transientFailure
+            transientFailure = drain.transientFailure,
+            failureReason = drain.failureReason
         )
     }
 
@@ -264,7 +265,7 @@ class SyncManager @Inject constructor(
         if (outcome.isFailure) {
             // فشل شبكة كامل يُسمّى فشلاً ولا يُحفظ وقت «آخر رفع» (#1).
             finishWithError(
-                "فشل الرفع: تعذر الاتصال بالخادم — بقيت التغييرات معلّقة",
+                "فشل الرفع: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"} — بقيت التغييرات معلّقة وستُرفع تلقائياً عند عودة الإنترنت",
                 operation = "push"
             )
             return _syncState.value
@@ -399,7 +400,7 @@ class SyncManager @Inject constructor(
         }
         if (outcome.isFailure) {
             // شبكة مقطوعة: فشل صريح، ولا وقت «آخر رفع» كأنه نجح (#1).
-            val message = "فشل الرفع: تعذر الاتصال بالخادم (شبكة) — بقيت التغييرات معلّقة"
+            val message = "فشل الرفع: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"} — بقيت التغييرات معلّقة وستُرفع تلقائياً عند عودة الإنترنت"
             finishWithError(message, operation = "push")
             return outcome.copy(failureMessage = message)
         }
@@ -414,7 +415,7 @@ class SyncManager @Inject constructor(
                     append(" — ${outcome.supersededCount} لم تُطبَّق (بقيت نسخة الخادم)")
                 }
                 if (outcome.isPartialTransient) {
-                    append(" — وتعذر رفع الباقي (شبكة)")
+                    append(" — وتعذر رفع الباقي: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"}")
                 }
             },
             pushedCount = outcome.deliveredCount

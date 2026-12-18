@@ -89,6 +89,14 @@ class CloudflareSyncService @Inject constructor(
     var lastLoginUser: WorkerLoginUser? = null
         private set
 
+    /**
+     * سبب آخر فشل شبكة/خادم بصياغة دقيقة للعرض (DNS/مهلة/TLS/HTTP…)
+     * بدل «شبكة» العامة — يقرؤه مسار الرفع عند فشل الدخول الكسول.
+     */
+    @Volatile
+    var lastFailureReason: String? = null
+        private set
+
     // ─── Login ───────────────────────────────────────────────────
 
     /**
@@ -107,6 +115,7 @@ class CloudflareSyncService @Inject constructor(
                     val body = response.body()
                     if (response.isSuccessful && !body?.token.isNullOrEmpty()) {
                         val token = body!!.token!!
+                        lastFailureReason = null
                         lastLoginUser = body.user
                         preferences.saveAuthToken(token)
                         return@withContext Result.success(token)
@@ -119,8 +128,10 @@ class CloudflareSyncService @Inject constructor(
                         )
                     }
                     lastError = Exception("Login failed: HTTP ${response.code()}")
+                    lastFailureReason = PushFailureReason.forHttp(response.code())
                 } catch (e: Exception) {
                     lastError = e
+                    lastFailureReason = PushFailureReason.forThrowable(e)
                 }
             }
             Result.failure(lastError ?: Exception("Login failed"))
@@ -496,7 +507,10 @@ class CloudflareSyncService @Inject constructor(
                     onHttpResponse()
                 }
                 when {
-                    response.isSuccessful && body != null -> Result.success(body)
+                    response.isSuccessful && body != null -> {
+                        lastFailureReason = null
+                        Result.success(body)
+                    }
                     else -> Result.failure(
                         PushFailureException(response.code(), "HTTP ${response.code()}")
                     )
@@ -504,10 +518,13 @@ class CloudflareSyncService @Inject constructor(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: PushFailureException) {
+                lastFailureReason = e.userReason
                 Result.failure(e)
             } catch (e: Exception) {
                 // لا رد HTTP (DNS/socket/timeout/قدرة محلية): عابر دائماً.
-                Result.failure(PushFailureException(null, e.message ?: "network error", e))
+                val failure = PushFailureException(null, e.message ?: "network error", e)
+                lastFailureReason = failure.userReason
+                Result.failure(failure)
             }
         }
 
@@ -570,6 +587,12 @@ class PushFailureException(
 ) : Exception(message, cause) {
 
     val isTransient: Boolean get() = !isCountableHttpStatus(httpStatus)
+
+    /** سبب دقيق للعرض بدل «شبكة» العامة. */
+    val userReason: String
+        get() = httpStatus?.let { PushFailureReason.forHttp(it) }
+            ?: cause?.let { PushFailureReason.forThrowable(it) }
+            ?: message ?: "تعذر الاتصال بالخادم"
 
     companion object {
         /** رد يستهلك محاولة: وصل فعلاً وليس عطلاً عابراً معروفاً. */
@@ -940,5 +963,44 @@ class SyncPreferences @Inject constructor(
 
     fun setRememberMe(value: Boolean) {
         preferencesManager.putBooleanDurable(KEY_REMEMBER_ME, value)
+    }
+}
+
+
+/**
+ * تصنيف سبب فشل الاتصال بصياغة عربية دقيقة: رسالة «شبكة» العامة
+ * كانت تخفي DNS والحجب والمهلة وTLS و5xx كلها فلا يعرف المستخدم
+ * ولا التشخيص أين انقطع الطريق.
+ */
+object PushFailureReason {
+    fun forHttp(status: Int): String = when {
+        status == 401 || status == 403 -> "رفض الخادم الدخول (HTTP $status)"
+        status == 408 -> "انتهت مهلة الخادم (HTTP 408)"
+        status == 429 -> "تجاوز حد الطلبات على الخادم (HTTP 429)"
+        status in 521..530 -> "نقطة Cloudflare لا تصل إلى الخادم (HTTP $status)"
+        status >= 500 -> "خطأ داخل الخادم (HTTP $status)"
+        else -> "رفض الخادم الطلب (HTTP $status)"
+    }
+
+    fun forThrowable(error: Throwable): String {
+        var current: Throwable? = error
+        while (current != null) {
+            when (current) {
+                is java.net.UnknownHostException ->
+                    return "تعذر حل اسم الخادم (DNS) — الشبكة أو الحجب يمنع الوصول"
+                is java.net.SocketTimeoutException,
+                is java.io.InterruptedIOException ->
+                    return "انتهت مهلة الاتصال بالخادم"
+                is javax.net.ssl.SSLException ->
+                    return "فشل اتصال TLS/SSL الآمن بالخادم"
+                is java.net.ConnectException ->
+                    return "رُفض الاتصال بالخادم"
+                is java.net.SocketException ->
+                    return "قُطع الاتصال بالخادم أثناء الرفع"
+            }
+            current = current.cause
+        }
+        return error.message?.takeIf { it.isNotBlank() }
+            ?: "تعذر الاتصال بالخادم"
     }
 }

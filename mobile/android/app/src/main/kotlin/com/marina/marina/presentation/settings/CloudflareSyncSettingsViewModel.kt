@@ -493,7 +493,7 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                             if (outcome.supersededCount > 0) {
                                 append(" — ${outcome.supersededCount} لم تُطبَّق وبقيت نسخة الخادم")
                             }
-                            if (outcome.isPartialTransient) append(" — وتعذر رفع الباقي (شبكة)")
+                            if (outcome.isPartialTransient) append(" — وتعذر رفع الباقي: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"}")
                         }
                     )
                 }
