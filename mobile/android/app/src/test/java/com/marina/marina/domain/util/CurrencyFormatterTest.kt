@@ -68,8 +68,8 @@ class CurrencyFormatterTest {
 
     @Test
     fun `parsing truncates any typed fraction`() {
-        assertEquals(1000.0, CurrencyFormatter.parseAmount("1000.99")!!, 0.0)
-        assertEquals(1000.0, CurrencyFormatter.parseAmount("١٠٠٠٫٩٩")!!, 0.0)
+        assertNull(CurrencyFormatter.parseAmount("1000.99"))
+        assertNull(CurrencyFormatter.parseAmount("١٠٠٠٫٩٩"))
     }
 
     @Test
@@ -97,7 +97,7 @@ class CurrencyFormatterTest {
     @Test
     fun `whole amount rejects fraction but accepts zero fraction`() {
         assertEquals(100.0, CurrencyFormatter.parseWholeAmount("١٠٠")!!, 0.0)
-        assertEquals(100.0, CurrencyFormatter.parseWholeAmount("100.0")!!, 0.0)
+        assertNull(CurrencyFormatter.parseWholeAmount("100.0"))
         assertNull(CurrencyFormatter.parseWholeAmount("100.5"))
         assertNull(CurrencyFormatter.parseWholeAmount("١٠٠٫٥"))
     }
@@ -107,7 +107,7 @@ class CurrencyFormatterTest {
         assertEquals("5000", CurrencyFormatter.normalizeAmountInput("٥٠٠٠"))
         assertEquals("5000", CurrencyFormatter.normalizeAmountInput("۵۰۰۰"))
         assertEquals("1500", CurrencyFormatter.normalizeAmountInput("١٬٥٠٠"))
-        assertEquals("100.5", CurrencyFormatter.normalizeAmountInput("١٠٠٫٥", allowDecimal = true))
+        assertEquals("100", CurrencyFormatter.normalizeAmountInput("100.5"))
         assertEquals("100", CurrencyFormatter.normalizeAmountInput("١٠٠٫٥"))
         assertEquals("967734587456", CurrencyFormatter.normalizeDigits("٩٦٧٧٣٤٥٨٧٤٥٦"))
         assertEquals("+967-734", CurrencyFormatter.normalizeDigits("+٩٦٧-٧٣٤"))

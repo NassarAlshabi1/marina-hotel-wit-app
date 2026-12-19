@@ -13,7 +13,8 @@ import java.util.Locale
  * - Truncation, not rounding: a positive amount floors, a negative amount
  *   ceils ("never add to a guest's bill via rounding").
  * - Parsing accepts Arabic-Indic / Persian digits and Arabic thousands
- *   separators, then truncates any fraction (`1000.5 -> 1000`).
+ *   separators; a decimal point or any fraction is rejected outright
+ *   (owner rule 2026-12-20: whole riyals only, no decimal point).
  * - Owner rule (2026-12-18): no decimal fractions anywhere in financial
  *   screens, reports or PDFs — money, percentages, ratios and averages
  *   alike. Percentages/ratios are whole numbers too (see [formatPercent]
@@ -92,22 +93,23 @@ object CurrencyFormatter {
     /**
      * Sanitizes a money/quantity field while typing: Arabic/Persian digits
      * become ASCII (٥٠٠٠ -> "5000", visible to the user) and anything that
-     * is not a digit is dropped. With [allowDecimal] a single decimal point
-     * (`.` or `٫`) is kept so fraction validation can reject it explicitly
-     * instead of silently truncating.
+     * is not a digit is dropped. A decimal point (`.` or `٫`) is never
+     * kept and everything after it is discarded, so pasting `100.5`
+     * yields `100`, never `1005` (owner rule: no decimal fractions).
      */
-    fun normalizeAmountInput(raw: String, allowDecimal: Boolean = false): String {
+    fun normalizeAmountInput(raw: String): String {
         val sb = StringBuilder(raw.length)
-        var dotSeen = false
         for (ch in raw) {
+            if (ch == '.' || ch == '٫') break
             val mapped = arabicDigits[ch]
             when {
                 mapped != null -> sb.append(mapped)
                 ch in '0'..'9' -> sb.append(ch)
-                allowDecimal && (ch == '.' || ch == '٫') && !dotSeen -> {
-                    sb.append('.')
-                    dotSeen = true
-                }
+                else -> Unit
+            }
+        }
+        return sb.toString()
+    }
                 else -> Unit
             }
         }
@@ -116,11 +118,11 @@ object CurrencyFormatter {
 
     // Strict amount shape after digit/separator normalization: optional
     // leading minus, plain digits or correctly grouped thousands
-    // (1,500 / 12,500,000), optional fraction with digits on both sides.
-    // Anything else — letters, currency labels, inner spaces, "1.2.3",
-    // "12,34", "5-", "--5", ".5", "5." — is malformed and rejected, never
-    // salvaged into a different number (audit items 6/21).
-    private val amountPattern = Regex("""-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?""")
+    // (1,500 / 12,500,000). No decimal point and no fraction ever
+    // (owner rule 2026-12-20). Anything else — letters, currency labels,
+    // inner spaces, "100.5", "100.0", "12,34", "5-", "--5", ".5" — is
+    // malformed and rejected, never salvaged into a different number.
+    private val amountPattern = Regex("""-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)""")
 
     /** Exact (untruncated) strict parse; `null` when malformed/empty. */
     private fun parseExact(raw: String): Double? {
@@ -132,7 +134,7 @@ object CurrencyFormatter {
         if (!amountPattern.matches(normalized)) return null
         // Whole riyals must stay exact in a Double: cap the integer part
         // well below 2^53 instead of accepting a silently rounded fortune.
-        val integerDigits = normalized.substringBefore('.').count { it in '0'..'9' }
+        val integerDigits = normalized.count { it in '0'..'9' }
         if (integerDigits > 15) return null
         val value = normalized.replace(",", "").toDoubleOrNull() ?: return null
         if (value.isNaN() || value.isInfinite()) return null
@@ -141,16 +143,16 @@ object CurrencyFormatter {
 
     /**
      * Parses a user-typed amount: Arabic digits and Arabic thousands
-     * separators are accepted, any fraction truncates (whole riyals).
-     * Returns `null` when the text is empty or malformed — callers must
-     * reject with a message, never substitute `0.0` silently.
+     * separators are accepted; a decimal point or fraction is rejected
+     * (whole riyals only). Returns `null` when the text is empty or
+     * malformed — callers must reject with a message, never substitute
+     * `0.0` silently.
      */
-    fun parseAmount(raw: String): Double? = parseExact(raw)?.let { truncate(it) }
+    fun parseAmount(raw: String): Double? = parseExact(raw)
 
     /**
-     * Like [parseAmount] but a non-zero fraction is malformed (`100.5`
-     * rejected, `100.0` accepted) — for fields where truncating a typed
-     * fraction would silently change the money (e.g. discount).
+     * Whole-riyal amount; identical to [parseAmount] now that any decimal
+     * point is malformed (`100.5` and `100.0` both rejected).
      */
     fun parseWholeAmount(raw: String): Double? {
         val value = parseExact(raw) ?: return null

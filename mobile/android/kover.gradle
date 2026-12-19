@@ -18,16 +18,8 @@
 // per-package floor (finance/sync) from the real baseline instead of
 // inventing a number that either fails CI on day one or means nothing.
 
-buildscript {
-    repositories {
-        mavenCentral()
-        gradlePluginPortal()
-    }
-    dependencies {
-        classpath 'org.jetbrains.kotlinx:kover-gradle-plugin:0.7.6'
-    }
-}
-
+// Classpath declared in root build.gradle buildscript (applied-script
+// buildscript blocks are ignored by Gradle, which broke CI).
 apply plugin: 'org.jetbrains.kotlinx.kover'
 
 kover {

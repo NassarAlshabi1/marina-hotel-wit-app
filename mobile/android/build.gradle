@@ -21,6 +21,7 @@ buildscript {
         // (Proven by emulator launch probe: even a bare framework-only
         // activity dies during installContentProviders, before any app code.)
         classpath "com.google.firebase:firebase-crashlytics-gradle:3.0.2"
+        classpath "org.jetbrains.kotlinx:kover-gradle-plugin:0.7.6"
     }
 }
 

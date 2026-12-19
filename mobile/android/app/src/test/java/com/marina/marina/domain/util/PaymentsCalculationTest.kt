@@ -121,7 +121,7 @@ class PaymentsCalculationTest {
     fun `parse maps arabic digits and separators`() {
         assertEquals(1500.0, CurrencyFormatter.parseAmount("١٬٥٠٠")!!, 0.001)
         assertEquals(2500.0, CurrencyFormatter.parseAmount("2,500")!!, 0.001)
-        assertEquals(1000.0, CurrencyFormatter.parseAmount("1000.5")!!, 0.001)
+        assertNull(CurrencyFormatter.parseAmount("1000.5"))
     }
 
     @Test

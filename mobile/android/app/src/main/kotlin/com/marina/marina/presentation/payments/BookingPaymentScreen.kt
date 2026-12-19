@@ -2067,7 +2067,7 @@ private fun DiscountDialog(
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = amountText,
-                    onValueChange = { amountText = CurrencyFormatter.normalizeAmountInput(it, allowDecimal = true) },
+                    onValueChange = { amountText = CurrencyFormatter.normalizeAmountInput(it) },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("0", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                     suffix = { Text("ريال", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
