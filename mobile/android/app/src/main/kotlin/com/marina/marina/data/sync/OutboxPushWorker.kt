@@ -92,7 +92,7 @@ class OutboxPushWorker(
         const val MAX_NON_TRANSIENT_ATTEMPTS = 5
 
         /**
-         * جدولة فريدة (UPDATE): عشر تعديلات سريعة لا تصنع عشر
+         * جدولة فريدة (REPLACE؛ UPDATE غير متاح في WorkManager 2.9.1): عشر تعديلات سريعة لا تصنع عشر
          * مزامنات، وتبديل Wi-Fi/إعادة التفعيل يحدّث قيد العمل
          * المعلّق بدل KEEP الذي كان يبقي UNMETERED قديماً بعد إيقاف
          * «Wi-Fi فقط» فيعلق الرفع على بيانات الجوال إلى الأبد.
@@ -108,7 +108,7 @@ class OutboxPushWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.UPDATE, request)
+                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
         }
 
         /** إلغاء عند تعطيل المزامنة: لا عمل قديم ينهض بعد إعادة تفعيل بقيد منتهٍ. */

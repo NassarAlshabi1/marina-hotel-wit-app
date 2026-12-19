@@ -2,6 +2,7 @@ package com.marina.marina.data.repository
 
 import android.util.Log
 import androidx.room.withTransaction
+import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
