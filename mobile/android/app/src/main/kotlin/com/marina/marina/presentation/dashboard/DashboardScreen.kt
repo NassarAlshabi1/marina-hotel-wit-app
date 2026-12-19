@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.dashboard
 
+import com.marina.marina.navigation.Screen
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
@@ -214,7 +215,7 @@ fun DashboardScreen(
                                 showRoomMessage("لا يوجد حجز محجوز للغرفة $number")
                             },
                             onNewBooking = { number ->
-                                onNavigate("booking_edit?bookingId=0&roomNumber=$number")
+                                onNavigate(Screen.BookingEdit.createRoute(0L, number))
                             },
                             onOpenPayment = { bookingId ->
                                 onNavigate("booking_payment/$bookingId")
@@ -261,7 +262,7 @@ fun DashboardScreen(
             onDismiss = { roomDetailsDialog = null },
             onNewBooking = {
                 roomDetailsDialog = null
-                onNavigate("booking_edit?bookingId=0&roomNumber=${room.roomNumber}")
+                onNavigate(Screen.BookingEdit.createRoute(0L, room.roomNumber))
             }
         )
     }

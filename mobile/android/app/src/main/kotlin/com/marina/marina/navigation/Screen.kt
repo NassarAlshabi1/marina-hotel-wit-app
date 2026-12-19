@@ -1,5 +1,7 @@
 package com.marina.marina.navigation
 
+import android.net.Uri
+
 sealed class Screen(val route: String) {
     object Login : Screen("login")
     object Dashboard : Screen("dashboard")
@@ -9,7 +11,7 @@ sealed class Screen(val route: String) {
         const val ARG_BOOKING_ID = "bookingId"
         const val ARG_ROOM_NUMBER = "roomNumber"
         fun createRoute(bookingId: Long = 0L, roomNumber: String = "") =
-            "booking_edit?bookingId=$bookingId&roomNumber=$roomNumber"
+            "booking_edit?bookingId=$bookingId&roomNumber=${Uri.encode(roomNumber)}"
     }
     object BookingPayment : Screen("booking_payment/{bookingId}") {
         const val ARG_BOOKING_ID = "bookingId"
