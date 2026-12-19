@@ -88,6 +88,15 @@ class BookingsRepositoryImpl @Inject constructor(
             assertNoConflictingActiveBooking(
                 prepared.copy(localUuid = bookingUuid)
             )
+            // نقل بلا دفتر ليالٍ: تجميد الليالي المنقضية بسعر الغرفة
+            // القديمة قبل تغيير الرقم (إعادة اشتقاق محلية بلا outbox
+            // ليالٍ) وإلا أعاد البناء تسعير الماضي بسعر الجديدة.
+            val roomChanging = existing != null &&
+                prepared.roomNumber.trim().isNotEmpty() &&
+                existing.roomNumber.trim() != prepared.roomNumber.trim()
+            if (roomChanging) {
+                derivedRefresh.refreshForBookingId(existing.id, enqueueOutbox = false)
+            }
             bookingsDao.update(
                 prepared.toEntity().copy(
                     localUuid = bookingUuid,
@@ -98,10 +107,11 @@ class BookingsRepositoryImpl @Inject constructor(
                 )
             )
             outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared), baseObject = existing)
-            // نقل الغرفة (قرار المالك): التخفيض/الزيادة والمدفوعات تنتقل مع
-            // الحجز إلى الغرفة الجديدة داخل المعاملة نفسها وقبل إعادة بناء
-            // المشتقات، وإلا أسقط المحرك التعديلات لاختلاف room_number وبقيت
-            // نسبة إيراد المدفوعات على الغرفة القديمة. لا استثناء للمكتمل.
+            // نقل الغرفة (قرار المالك): تعديلات السعر النشطة تنتقل مع
+            // الحجز داخل المعاملة نفسها وقبل إعادة بناء المشتقات، وإلا
+            // أسقطها المحرك لاختلاف room_number. المدفوعات القائمة لا
+            // تُعاد كتابة غرفتها أبداً: نسبة إيرادها التاريخية تبقى
+            // للغرفة التي قُبضت فيها، والدفعات الجديدة تأخذ الجديدة.
             // تسعير الماضي عند النقل (قرار المالك: تقسيم الإقامة) في محرك
             // التفكيك الليلي: الليالي المنقضية بسعر غرفتها المخزن والجارية
             // والقادمة بسعر الغرفة الجديدة — إعادة البناء أدناه تطبّقه.
@@ -206,16 +216,12 @@ class BookingsRepositoryImpl @Inject constructor(
         bookingsDao.getActiveBookingForRoom(roomNumber)?.toDomain()
 
     /**
-     * نقل `room_number` إلى الصفوف المرتبطة بالحجز عند تغيّر غرفته:
-     * التعديلات النشطة في `booking_price_adjustments` وكل المدفوعات غير
-     * المحذوفة، بالربط الاتحادي (UUID الحجز أو معرّفه المحلي) كي تصل
-     * الصفوف المسحوبة بـUUID فقط والقديمة بالرقمي فقط على حد سواء.
+     * نقل `room_number` إلى تعديلات السعر النشطة المرتبطة بالحجز عند
+     * تغيّر غرفته، بالربط الاتحادي (UUID الحجز أو معرّفه المحلي).
+     * المدفوعات لا تُلمس: غرفتها نسبة إيراد تاريخية لا تُنقل.
      *
-     * كل صف يُكتب ويُدرج له outbox update مستقل داخل معاملة تحديث الحجز
-     * القائمة (المستدعي داخل `db.withTransaction`) — إما ينتقل الحجز
-     * وصفوفه معاً أو لا ينتقل شيء. الصف الذي يحمل الغرفة الجديدة أصلاً
-     * لا يُلمس ولا يُدرج له outbox. التعديلات غير النشطة والمحذوفة
-     * والمدفوعات المحذوفة تبقى كما هي (أثر تاريخي/قبر مزامنة).
+     * كل تعديل يُكتب ويُدرج له outbox update مستقل داخل معاملة تحديث
+     * الحجز القائمة — إما ينتقل الحجز وتعديلاته معاً أو لا شيء.
      */
     private suspend fun transferRoomNumberToLinkedRows(
         bookingId: Long,
@@ -246,27 +252,6 @@ class BookingsRepositoryImpl @Inject constructor(
             outboxRepository.enqueueObject(
                 "booking_price_adjustments", "update", updated.localUuid, updated,
                 baseObject = adjustment
-            )
-        }
-
-        val payments = db.paymentsDao().getByBookingOrUuidOnce(bookingId, bookingUuid)
-        for (payment in payments) {
-            if (payment.roomNumber?.trim() == newRoomNumber) continue
-            val updated = payment.copy(
-                roomNumber = newRoomNumber,
-                bookingLocalId = payment.bookingLocalId ?: bookingId,
-                bookingUuidCache = payment.bookingUuidCache?.ifBlank { bookingUuid } ?: bookingUuid,
-                localUuid = payment.localUuid.ifBlank { UUID.randomUUID().toString() },
-                updatedAt = now,
-                lastModified = now,
-                lastModifiedEpoch = now,
-                version = nextVersion(payment.version),
-                origin = "local"
-            )
-            db.paymentsDao().update(updated)
-            outboxRepository.enqueueObject(
-                "payments", "update", updated.localUuid, updated,
-                baseObject = payment
             )
         }
     }

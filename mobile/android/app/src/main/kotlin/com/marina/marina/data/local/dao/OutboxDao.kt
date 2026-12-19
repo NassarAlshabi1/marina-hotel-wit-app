@@ -267,9 +267,13 @@ interface OutboxDao {
      * (entity, local_uuid) يستوعب الحمولة الأحدث بدل توليد صف جديد،
      * وتُحذف الصفوف المعلّقة الأقدم لنفس الكيان في المعاملة نفسها.
      * مفتاح idempotency يبقى كما هو لأنه لم يُستعمل خادمياً بعد.
-     * دلالة العملية: إنشاء لم يُرسل ثم تحديث يبقى إنشاءً بالحمولة
-     * الأحدث (تحديث لصف لا يعرفه الخادم كان سيفشل)؛ والحذف الأحدث
-     * يغلب دائماً. الشرط pending في كل عبارة ذرّي ضد مطالبة الدفع.
+     * دلالة العملية بلا تغيير معنى: إنشاء لم يُرسل ثم تحديث يبقى
+     * إنشاءً بالحمولة الأحدث؛ تحديث ثم «إنشاء» لاحق يبقى تحديثاً
+     * (تحويله create يصطدم بالصف القائم خادمياً)؛ حذف لم يُرسل ثم
+     * تحديث/إنشاء يبقى تحديثاً (الخادم لم يرَ الحذف فلا إحياء ولا
+     * اصطدام)؛ والحذف الأحدث يغلب. client_ts الأصلي يبقى كما هو:
+     * تحديثه كان يعيد ترتيب الأب خلف أبناء أُدرجوا بين التعديلين
+     * فيصل الابن قبل أبيه. الشرط pending ذرّي ضد مطالبة الدفع.
      *
      * @return id الصف المجمَّع فيه، أو null إن لا صف قابلاً للتجميع.
      */
@@ -287,10 +291,14 @@ interface OutboxDao {
         return newestPendingId(entity, localUuid)
     }
 
+    // client_ts لا يتقدم أبداً عند التجميع: الترتيب الأصلي محفوظ (انظر أعلاه).
     @Query(
         "UPDATE outbox SET op = CASE " +
             "WHEN op IN ('insert', 'create', 'upsert') AND :op IN ('update', 'edit') THEN op " +
-            "ELSE :op END, payload = :payload, client_ts = :clientTs " +
+            "WHEN op IN ('update', 'edit') AND :op IN ('insert', 'create', 'upsert') THEN op " +
+            "WHEN op IN ('delete', 'soft_delete', 'softdelete') " +
+            "AND :op IN ('insert', 'create', 'upsert', 'update', 'edit') THEN 'update' " +
+            "ELSE :op END, payload = :payload, client_ts = MIN(client_ts, :clientTs) " +
             "WHERE id = (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
             "AND local_uuid = :localUuid AND processing_status = 'pending' " +
             "AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0)"

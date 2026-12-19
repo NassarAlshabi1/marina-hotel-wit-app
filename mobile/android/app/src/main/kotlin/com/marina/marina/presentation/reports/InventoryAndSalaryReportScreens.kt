@@ -337,9 +337,9 @@ fun SalaryWithdrawalsReportScreen(
                                                         // التاريخ من يوم السحبة والوقت الفعلي من
                                                         // createdAt إن وُجد (نظير Dart l.424-428).
                                                         run {
-                                                            val dateOnly = SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate))
+                                                            val dateOnly = SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(w.withdrawDate))
                                                             row.createdAtMillis?.let {
-                                                                "$dateOnly ${SimpleDateFormat("HH:mm", Locale.US).format(Date(it))}"
+                                                                "$dateOnly ${SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(it))}"
                                                             } ?: dateOnly
                                                         },
                                                         fontSize = 10.sp, color = AppColors.TextSecondary
@@ -412,7 +412,7 @@ private fun exportSalaryPdf(context: android.content.Context, state: SalaryRepor
                     rows = state.rows.map { row ->
                         val w = row.withdrawal
                         val cells = listOf(
-                            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(w.withdrawDate)),
+                            SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(w.withdrawDate)),
                             CurrencyFormatter.formatAmount(w.amount),
                             w.withdrawalType.ifBlank { "سحب" },
                             w.reason?.takeIf { it.isNotBlank() && !it.startsWith("exp_") } ?: "-",

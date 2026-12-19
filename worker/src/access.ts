@@ -42,7 +42,38 @@ export const PRIVILEGED_ONLY_ENTITIES: ReadonlySet<string> = new Set([
   'salary_carry_over_logs',
   'audit_logs',
   'devices',
+  // ✅ (2026-12-19) هويات النزلاء والنقد والقائمة السوداء: كانت
+  // متاحة لأي staff مصادَق سحباً ودفعاً. أجهزة الفندق تزامن بحساب
+  // خدمة مدير فلا تنكسر، وحساب staff البشري لا يحتاج نسخة كاملة.
+  'guest_infos',
+  'cash_transactions',
+  'blacklist',
 ]);
+
+/**
+ * ✅ (2026-12-19) علامات أجهزة اختبار/CI لا تُسجَّل في الإنتاج:
+ * Robolectric والمحاكيات كانت تكتب صفوف devices إنتاجية. علامات
+ * قوية فقط (اسم محاكي صريح) حتى لا تُرفض أجهزة حقيقية بموديل غريب.
+ */
+const TEST_DEVICE_MARKERS = [
+  'robolectric',
+  'sdk_gphone',
+  'emulator',
+  'goldfish',
+  'ranchu',
+  'generic_x86',
+  'vbox86p',
+];
+
+export function isTestDeviceIdentity(
+  ...parts: Array<string | undefined | null>
+): boolean {
+  const haystack = parts
+    .filter((x): x is string => typeof x === 'string')
+    .join(' ')
+    .toLowerCase();
+  return TEST_DEVICE_MARKERS.some((m) => haystack.includes(m));
+}
 
 export function canPullEntity(role: string | undefined | null, entity: string): boolean {
   return isPrivilegedRole(role) || !PRIVILEGED_ONLY_ENTITIES.has(entity);

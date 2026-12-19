@@ -8,6 +8,7 @@ import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingNightsRepository
@@ -92,7 +93,12 @@ data class NegotiatedRatePrompt(
 data class PaymentReceiptUi(
     val amount: Double,
     val methodLabel: String,
-    val remaining: Double
+    val remaining: Double,
+    /** هوية الدفعة صاحبة الإيصال — لا «آخر دفعة بالتاريخ». */
+    val paymentId: Long? = null,
+    val notes: String? = null,
+    val receivedBy: String? = null,
+    val paymentDateText: String? = null
 )
 
 data class BookingPaymentUiState(
@@ -100,6 +106,8 @@ data class BookingPaymentUiState(
     val booking: Booking? = null,
     val payments: List<Payment> = emptyList(),
     val nights: List<BookingNight> = emptyList(),
+    /** تعديلات سعر مجدولة — سعر الليالي القادمة يأخذها بسريانها. */
+    val adjustments: List<BookingPriceAdjustment> = emptyList(),
     val roomPrice: Double = 0.0,
     val debtRemaining: Double = 0.0,
     val isAdmin: Boolean = false,
@@ -124,14 +132,15 @@ data class BookingPaymentUiState(
     val hotelDayBoundaryMillis: Long = 0L
 ) {
     val summary: BookingFinancials.Summary?
-        get() = booking?.let { BookingFinancials.calculate(it, roomPrice, payments, nights, debtRemaining) }
+        get() = booking?.let { BookingFinancials.calculate(it, roomPrice, payments, nights, debtRemaining, adjustments = adjustments) }
 
     val stayBalance: BookingFinancials.StayBalance?
         get() = booking?.let {
             // الليالي المدفوعة بسعر كل ليلة الفعلي من الدفتر ثم الحدي
             // المستقبلي — لا قسمة على سعر الغرفة الخام.
             BookingFinancials.stayBalance(
-                it, roomPrice, summary?.paidAmount ?: 0.0, nights = nights
+                it, roomPrice, summary?.paidAmount ?: 0.0, nights = nights,
+                adjustments = adjustments
             )
         }
 }
@@ -198,6 +207,11 @@ class BookingPaymentViewModel @Inject constructor(
                 roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
             ).coerceAtLeast(0.0)
             val nights = nightsRepository.getByBooking(booking.id)
+            val adjustments = if (booking.localUuid.isNotBlank()) {
+                nightsRepository.getActiveAdjustments(booking.localUuid)
+            } else {
+                emptyList()
+            }
             // Dart `_checkForDebts` (l.190-210): ديون غير مسددة مرتبطة بالحجز.
             // اتحاد الربطين: دين مسحوب بـbooking_uuid_cache فقط يُحتسب.
             val debtRemaining = debts
@@ -211,7 +225,7 @@ class BookingPaymentViewModel @Inject constructor(
             // Derived-fields refresh (Dart refreshForBookingId with
             // enqueueOutbox:false) — display-only, لا ينشئ Outbox.
             val summary = withContext(Dispatchers.Default) {
-                BookingFinancials.calculate(booking, price, payments, nights, debtRemaining)
+                BookingFinancials.calculate(booking, price, payments, nights, debtRemaining, adjustments = adjustments)
             }
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
             val liveNights = if (checkin != null) {
@@ -241,6 +255,7 @@ class BookingPaymentViewModel @Inject constructor(
                 booking = refreshed,
                 payments = payments,
                 nights = nights,
+                adjustments = adjustments,
                 roomPrice = price,
                 debtRemaining = debtRemaining,
                 error = null
@@ -388,8 +403,9 @@ class BookingPaymentViewModel @Inject constructor(
             booking = booking,
             roomRate = _state.value.roomPrice,
             nights = _state.value.nights,
-            startNightIndex = summary?.nightsCount ?: 0,
-            surplus = choice.surplus
+            startNightIndex = maxOf(summary?.nightsCount ?: 0, summary?.actualNights ?: 0),
+            surplus = choice.surplus,
+            adjustments = _state.value.adjustments
         )
         if (extraNights == null || extraNights <= 0) {
             // سعر الليلة القادمة صفر (خصم 100% مستمر) أو غير محدد:
@@ -513,7 +529,7 @@ class BookingPaymentViewModel @Inject constructor(
                     appliedBy = userSessionManager.currentUser.value?.name ?: "admin",
                     payment = paymentFor(booking, prompt.amount, prompt.method, prompt.notes.ifBlank { null }, "room", false)
                 )
-                emitPaymentSuccess(booking, prompt.amount, prompt.method)
+                emitPaymentSuccess(booking, prompt.amount, prompt.method, notes = prompt.notes)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isSaving = false,
@@ -554,7 +570,7 @@ class BookingPaymentViewModel @Inject constructor(
                     updated,
                     paymentFor(updated, proposal.amount, proposal.method, proposal.notes.ifBlank { null }, proposal.revenueType, false)
                 )
-                emitPaymentSuccess(updated, proposal.amount, proposal.method)
+                emitPaymentSuccess(updated, proposal.amount, proposal.method, notes = proposal.notes)
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isSaving = false,
@@ -1008,15 +1024,21 @@ class BookingPaymentViewModel @Inject constructor(
         isPendingBalance: Boolean,
         emitUi: Boolean = true
     ) {
-        paymentsRepository.insert(
+        val paymentId = paymentsRepository.insert(
             paymentFor(booking, amount, method, notes, revenueType, isPendingBalance)
         )
         if (!emitUi) return
-        emitPaymentSuccess(booking, amount, method)
+        emitPaymentSuccess(booking, amount, method, paymentId = paymentId, notes = notes)
     }
 
     /** إيصال/رسالة نجاح دفعة سُجلت فعلاً (مباشرة أو ضمن عملية ذرية). */
-    private suspend fun emitPaymentSuccess(booking: Booking, amount: Double, method: String) {
+    private suspend fun emitPaymentSuccess(
+        booking: Booking,
+        amount: Double,
+        method: String,
+        paymentId: Long? = null,
+        notes: String? = null
+    ) {
         // متبقٍّ موقّع: الرصيد التراكمي الدائن يظهر سالباً لا صفراً.
         val remaining = BookingFinancials.wholeAmount(calculateCurrentTotals().remaining)
         val phone = BookingFinancials.cleanAndFormatPhone(booking.guestPhone)
@@ -1027,7 +1049,11 @@ class BookingPaymentViewModel @Inject constructor(
             receipt = PaymentReceiptUi(
                 amount = BookingFinancials.wholeAmount(amount),
                 methodLabel = PayMethodUi.fromDb(method).label,
-                remaining = remaining
+                remaining = remaining,
+                paymentId = paymentId,
+                notes = notes?.takeIf { it.isNotBlank() },
+                receivedBy = userSessionManager.currentUser.value?.name,
+                paymentDateText = HotelTimeEngine.formatIso(System.currentTimeMillis())
             ),
             whatsappMessage = if (phone.isNotBlank()) {
                 buildPaymentWhatsAppMessage(amount, remaining)
@@ -1041,7 +1067,14 @@ class BookingPaymentViewModel @Inject constructor(
         val rate = _state.value.roomPrice
         val payments = paymentsRepository.getByBookingOnce(booking.id)
         val nights = nightsRepository.getByBooking(booking.id)
-        val summary = BookingFinancials.calculate(booking, rate, payments, nights)
+        val adjustments = if (booking.localUuid.isNotBlank()) {
+            nightsRepository.getActiveAdjustments(booking.localUuid)
+        } else {
+            emptyList()
+        }
+        val summary = BookingFinancials.calculate(
+            booking, rate, payments, nights, adjustments = adjustments
+        )
         return PaymentTotals(summary.totalAmount, summary.remainingAmount)
     }
 

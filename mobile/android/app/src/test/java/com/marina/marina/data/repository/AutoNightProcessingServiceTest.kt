@@ -44,8 +44,14 @@ class AutoNightProcessingServiceTest {
 
     /** علامة ذاكرة للاختبار — نفس عقد SharedPreferences. */
     private class FakeMarker(var value: String? = null) : AutoNightMarkerStore {
+        val processed = mutableMapOf<String, MutableSet<String>>()
         override fun lastProcessedHotelDay(): String? = value
         override fun markProcessed(hotelDayKey: String) { value = hotelDayKey }
+        override fun processedBookingUuids(hotelDayKey: String): Set<String> =
+            processed[hotelDayKey].orEmpty()
+        override fun markBookingProcessed(hotelDayKey: String, bookingUuid: String) {
+            processed.getOrPut(hotelDayKey) { mutableSetOf() } += bookingUuid
+        }
     }
 
     @Before
@@ -149,9 +155,25 @@ class AutoNightProcessingServiceTest {
     fun sameDayMarkerSkipsWithoutWrites() = runBlocking {
         val bookingId = seedActiveBooking()
         val marker = FakeMarker(todayKey)
+        marker.markBookingProcessed(todayKey, "auto-b1")
         assertEquals(AutoNightResult.SKIPPED_SAME_DAY, service(marker, now).processIfNeeded())
         assertTrue(db.bookingNightsDao().getByBooking(bookingId).isEmpty())
         assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
+    }
+
+    @Test
+    fun bookingAppearingAfterSameDayMarkerIsProcessed() = runBlocking {
+        val bookingId = seedActiveBooking()
+        // علامة اليوم مكتوبة قبل ظهور هذا الحجز: لا توقفه.
+        val marker = FakeMarker(todayKey)
+        assertEquals(AutoNightResult.COMPLETED, service(marker, now).processIfNeeded())
+        assertTrue(db.bookingNightsDao().getByBooking(bookingId).isNotEmpty())
+        assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
+        // استدعاء ثانٍ في اليوم نفسه يتخطى بعد تسجيل الحجز.
+        assertEquals(
+            AutoNightResult.SKIPPED_SAME_DAY,
+            service(marker, now).processIfNeeded()
+        )
     }
 
     @Test

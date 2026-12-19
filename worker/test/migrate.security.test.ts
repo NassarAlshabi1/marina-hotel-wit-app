@@ -27,11 +27,10 @@ async function migrate(auth: string, sql: string): Promise<Response> {
 const VALID_ROOM_COLS =
   '(local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version)';
 
-describe('migrate: whitelist accepts the three documented INSERT forms', () => {
+describe('migrate: whitelist accepts plain/IGNORE INSERT, rejects OR REPLACE', () => {
   it.each([
     ['plain INSERT', `INSERT INTO rooms ${VALID_ROOM_COLS} VALUES ('m-room-1', 'M1', 'double', 100, 'available', 1700000000, 1700000000, 1700000000, 1);`],
     ['INSERT OR IGNORE', `INSERT OR IGNORE INTO rooms ${VALID_ROOM_COLS} VALUES ('m-room-2', 'M2', 'double', 100, 'available', 1700000000, 1700000000, 1700000000, 1);`],
-    ['INSERT OR REPLACE', `INSERT OR REPLACE INTO rooms ${VALID_ROOM_COLS} VALUES ('m-room-3', 'M3', 'double', 100, 'available', 1700000000, 1700000000, 1700000000, 1);`],
   ])('%s into a valid entity table is accepted', async (_name, sql) => {
     const auth = await adminAuthHeader();
     const res = await migrate(auth, sql);

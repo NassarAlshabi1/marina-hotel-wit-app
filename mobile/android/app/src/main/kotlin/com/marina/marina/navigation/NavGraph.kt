@@ -112,8 +112,16 @@ private fun NavGraphBuilder.adminScreen(
 }
 
 /** هل يملك المستخدم دخول مسار بوحدته (أو المدير فقط)؟ غياب الجلسة = لا. */
-private fun routeAllowed(user: AuthUser?, module: String?, adminOnly: Boolean): Boolean = when {
+private fun routeAllowed(
+    user: AuthUser?,
+    module: String?,
+    adminOnly: Boolean,
+    managerialOnly: Boolean = false
+): Boolean = when {
     adminOnly -> user?.isAdmin == true
+    // إعدادات المزامنة تحوّل الخادم وترسل اعتمادات: مدير/مشرف/مدير
+    // نظام فقط — أي مفتاح settings.* وحده لا يكفي (بند 17).
+    managerialOnly -> user?.canManageRecords == true
     module != null -> user?.canAccessModule(module) == true
     else -> user != null
 }
@@ -158,11 +166,12 @@ private fun ModuleGatedScreen(
     navController: NavHostController,
     module: String? = null,
     adminOnly: Boolean = false,
+    managerialOnly: Boolean = false,
     deniedMessage: String = "هذه الشاشة غير متاحة لحسابك — راجع مدير النظام",
     content: @Composable () -> Unit
 ) {
     val authState by authViewModel.authState.collectAsState()
-    if (routeAllowed(authState.currentUser, module, adminOnly)) {
+    if (routeAllowed(authState.currentUser, module, adminOnly, managerialOnly)) {
         content()
     } else {
         PermissionDenied(deniedMessage) {
@@ -448,7 +457,10 @@ fun MarinaNavGraph(
 
         // ✅ (2026-09-24) إعدادات المزامنة الموحدة — نظير UnifiedSyncSettingsScreen.
         composable(Screen.CloudflareSyncSettings.route) {
-            SettingsGatedScreen(authViewModel, navController) {
+            ModuleGatedScreen(
+                authViewModel, navController, managerialOnly = true,
+                deniedMessage = "إعدادات المزامنة متاحة للمدير فقط"
+            ) {
                 CloudflareSyncSettingsScreen(
                     onBack = { navController.popBackStack() },
                     onOpenCloudflareLogin = {
@@ -462,7 +474,10 @@ fun MarinaNavGraph(
         }
 
         composable(Screen.SyncHealth.route) {
-            SettingsGatedScreen(authViewModel, navController) {
+            ModuleGatedScreen(
+                authViewModel, navController, managerialOnly = true,
+                deniedMessage = "إعدادات المزامنة متاحة للمدير فقط"
+            ) {
                 SyncHealthScreen(
                     onBack = { navController.popBackStack() },
                     onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
@@ -472,7 +487,10 @@ fun MarinaNavGraph(
         }
 
         composable(Screen.SyncDiagnostics.route) {
-            SettingsGatedScreen(authViewModel, navController) {
+            ModuleGatedScreen(
+                authViewModel, navController, managerialOnly = true,
+                deniedMessage = "إعدادات المزامنة متاحة للمدير فقط"
+            ) {
                 SyncDiagnosticsScreen(onBack = { navController.popBackStack() })
             }
         }

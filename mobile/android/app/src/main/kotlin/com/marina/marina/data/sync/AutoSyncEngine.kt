@@ -177,7 +177,12 @@ class AutoSyncEngine @Inject constructor(
         // أو فشلت قبل الإغلاق لا تنتظر مراقب الخمس دقائق بعد فتح
         // التطبيق. طابور فارغ يردّ بلا شبكة داخل performPushOnly.
         pushDeferredWhileBackgrounded = false
-        if (masterSyncEnabled()) schedulePush(0L, force = true)
+        if (masterSyncEnabled()) {
+            schedulePush(0L, force = true)
+            // إعادة تفعيل/عودة واجهة تنهض بعمل WorkManager أيضاً —
+            // عامل انتهى أثناء التعطيل لا يترك صفوفاً بلا مجدول.
+            OutboxPushWorker.enqueue(context, preferences.getWifiOnly())
+        }
         if (preferences.getSyncOnStartup()) requestPullCheck(probeWhenFresh = true)
         // عودة الواجهة محفّز معالجة ليلية أيضاً (عبور 14:01 أثناء الغياب).
         scope?.launch { recover { autoNightProvider.get().processIfNeeded() } }

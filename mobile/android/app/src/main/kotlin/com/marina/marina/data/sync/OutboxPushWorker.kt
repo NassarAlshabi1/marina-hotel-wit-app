@@ -53,11 +53,26 @@ class OutboxPushWorker(
         val stillPending = entry.outboxRepository().pendingCount().first()
         return when {
             stillPending <= 0 -> Result.success()
-            // انشغال بمزامنة أخرى أو فشل عابر (شبكة/5xx/دخول): إعادة
-            // بباك أوف WorkManager الأسي حتى تصل الصفوف.
+            // انشغال أو فشل عابر (شبكة/خادم/دخول): إعادة بباك أوف
+            // أسي حتى تصل الصفوف — قيد الشبكة يمنع الحلقة الساخنة
+            // والصفوف لا تُدفن أبداً من هنا.
             outcome.busy || outcome.transientFailure -> Result.retry()
-            // فشل صريح غير عابر مع بقاء صفوف: إعادة أيضاً — الصفوف
-            // لا تُدفن هنا، والباك أوف يمنع الحلقة الساخنة.
+            // فشل غير عابر متكرر: سقف وتصعيد مرئي بدل إعادة أبدية.
+            // الصفوف تبقى pending (لا دفن) وتُستأنف عند فتح التطبيق/
+            // تبديل إعداد/تعديل جديد يعيد الجدولة.
+            runAttemptCount >= MAX_NON_TRANSIENT_ATTEMPTS -> {
+                runCatching {
+                    preferences.recordSyncError(
+                        operation = "outbox_worker_escalated",
+                        message = "توقف عامل الرفع بعد $runAttemptCount محاولات " +
+                            "غير عابرة وبقاء $stillPending صفاً معلّقاً: " +
+                            (outcome.failureMessage ?: "فشل غير عابر"),
+                        pullCursor = preferences.getLastPullCursor(),
+                        deviceId = preferences.getDeviceId()
+                    )
+                }
+                Result.failure()
+            }
             else -> Result.retry()
         }
     }
@@ -73,10 +88,14 @@ class OutboxPushWorker(
     companion object {
         const val UNIQUE_WORK_NAME = "marina-outbox-push"
 
+        /** سقف محاولات الفشل غير العابر قبل التصعيد (لا دفن للصفوف). */
+        const val MAX_NON_TRANSIENT_ATTEMPTS = 5
+
         /**
-         * جدولة فريدة (KEEP): عشر تعديلات سريعة لا تصنع عشر مزامنات،
-         * وعمل جارٍ لا يُلغى بجدولة جديدة. قيد الشبكة يطابق إعداد
-         * المستخدم: CONNECTED عادة، UNMETERED عند «Wi-Fi فقط».
+         * جدولة فريدة (UPDATE): عشر تعديلات سريعة لا تصنع عشر
+         * مزامنات، وتبديل Wi-Fi/إعادة التفعيل يحدّث قيد العمل
+         * المعلّق بدل KEEP الذي كان يبقي UNMETERED قديماً بعد إيقاف
+         * «Wi-Fi فقط» فيعلق الرفع على بيانات الجوال إلى الأبد.
          */
         fun enqueue(context: Context, wifiOnly: Boolean) {
             val constraints = Constraints.Builder()
@@ -89,7 +108,13 @@ class OutboxPushWorker(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.UPDATE, request)
+        }
+
+        /** إلغاء عند تعطيل المزامنة: لا عمل قديم ينهض بعد إعادة تفعيل بقيد منتهٍ. */
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context.applicationContext)
+                .cancelUniqueWork(UNIQUE_WORK_NAME)
         }
     }
 }

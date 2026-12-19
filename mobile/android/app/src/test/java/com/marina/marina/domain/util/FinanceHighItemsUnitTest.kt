@@ -37,7 +37,7 @@ class FinanceHighItemsUnitTest {
 
     @Test
     fun directWithdrawalsDeductedFromEntitlementMirrorsExcluded() {
-        val now = millis(2026, 4, 20) // 3 أشهر كاملة
+        val now = millis(2026, 4, 20) // 3 أشهر + 5 أيام متناسبة من دورة 30 يوماً
         val expenses = listOf(
             Expense(
                 id = 1, localUuid = "exp-1", employeeUuid = "emp-uuid",
@@ -82,11 +82,11 @@ class FinanceHighItemsUnitTest {
         val result = SalaryEntitlementCalculator.calculateEmployeeEntitlement(
             employee, expenses, now, withdrawals
         )
-        assertEquals(300_000.0, result.totalEntitlement, 0.0)
+        assertEquals(316_666.0, result.totalEntitlement, 0.0)
         assertEquals(40_000.0, result.totalWithdrawals, 0.0) // 10k مصروف + 30k مباشرة
         assertEquals(20_000.0, result.totalAdvances, 0.0)
         assertEquals(50_000.0, result.directWithdrawalsTotal, 0.0)
-        assertEquals(240_000.0, result.netEntitlement, 0.0)
+        assertEquals(256_666.0, result.netEntitlement, 0.0)
     }
 
     @Test
@@ -111,7 +111,7 @@ class FinanceHighItemsUnitTest {
         assertEquals(50_000.0, result.totalAdvances, 0.0)
         assertEquals(20_000.0, result.installmentsPaid, 0.0)
         // التسديد النقدي لا يمس الصافي (النقد عاد للصندوق لا للموظف).
-        assertEquals(250_000.0, result.netEntitlement, 0.0)
+        assertEquals(266_666.0, result.netEntitlement, 0.0)
     }
 
     // ── بند 2: بطاقة دورة بمجاميع الدورة لا العمر ────────────────────
@@ -145,14 +145,15 @@ class FinanceHighItemsUnitTest {
             employee, expenses, withdrawals, now
         )
         assertEquals(30_000.0, cycle.withdrawals, 0.0)
-        assertEquals(0.0, cycle.carriedOverFromPrevious, 0.0)
-        assertEquals(70_000.0, cycle.remainingBalance, 0.0)
-        assertEquals(0.0, cycle.carryOverToNext, 0.0)
+        // فائض الدورات السابقة يرحل موقّعاً ولا يختفي.
+        assertEquals(-260_000.0, cycle.carriedOverFromPrevious, 0.0)
+        assertEquals(330_000.0, cycle.remainingBalance, 0.0)
+        assertEquals(-330_000.0, cycle.carryOverToNext, 0.0)
     }
 
     @Test
     fun monthlyCycleCarriesOverPreviousCycleDeficit() {
-        // دورة مارس (15 مارس–14 أبريل): سحب 130k فوق راتب 100k ⇒ مرحّل 30k.
+        // دورة مارس: سحب 130k يغطيه فائض سابق مرحّل قبل أن يصير عجزاً.
         val now = millis(2026, 4, 20)
         val expenses = listOf(
             Expense(
@@ -168,8 +169,9 @@ class FinanceHighItemsUnitTest {
             employee, expenses, emptyList(), now
         )
         assertEquals(10_000.0, cycle.withdrawals, 0.0)
-        assertEquals(30_000.0, cycle.carriedOverFromPrevious, 0.0)
-        assertEquals(60_000.0, cycle.remainingBalance, 0.0)
+        // فائض يناير/فبراير المرحّل يغطي تجاوز مارس قبل أي عجز.
+        assertEquals(-170_000.0, cycle.carriedOverFromPrevious, 0.0)
+        assertEquals(260_000.0, cycle.remainingBalance, 0.0)
     }
 
     // ── بند 3: خصم إداري لا يدمر خصماً ليلياً ────────────────────────

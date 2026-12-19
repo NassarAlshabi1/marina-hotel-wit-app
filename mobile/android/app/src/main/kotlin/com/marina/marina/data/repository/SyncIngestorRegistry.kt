@@ -2,13 +2,11 @@ package com.marina.marina.data.repository
 
 import android.util.Log
 import androidx.room.withTransaction
-import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSerializer
 import com.google.gson.annotations.SerializedName
-import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.entity.PendingSyncLinkEntity
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.AppUsersDao
@@ -160,10 +158,13 @@ private const val MAX_SANE_SYNC_VERSION = 1_000_000
  * سقوف سجل الحجر المحلي — لا نهائية (تكلفة صفرية) وحمولاته في SQLite
  * المحلي: يُعاد حلّها من الحمولة في كل دورة حتى يُشفى سبب الفشل.
  */
-internal const val PULL_QUARANTINE_CAP = 300
+// سقف واسع عمداً: الإخلاء الأقدم كان يفقد صفوفاً غير مرئية بعد
+// تقدم المؤشر فوقها. الحجر دليل محلي صغير الحمولة، و5000 صف
+// أضعاف أي عطل واقعي؛ عند بلوغه يُسجَّل الإخلاء تعارضاً مرئياً.
+internal const val PULL_QUARANTINE_CAP = 5_000
 
 /** سقف محاولات الشفاء في الدورة الواحدة (نظير `_quarantineHealRetryLimit`). */
-internal const val PULL_QUARANTINE_HEAL_LIMIT = 100
+internal const val PULL_QUARANTINE_HEAL_LIMIT = 500
 
 // أسماء الحقول بين السلك والحقل المحلي انتقلت إلى `data/sync/SyncWireFields.kt`
 // (مصدر حقيقة واحد للاتجاهين: السحب عبر applyLocalAliases والرفع عبر toWire).
@@ -262,7 +263,8 @@ class SyncIngestorRegistry @Inject constructor(
     private fun shieldMissingBooleans(mapped: MutableMap<String, Any>, clazz: Class<*>, entity: String) {
         val pinned = com.marina.marina.data.sync.SyncWireFields.entityDefaults[entity].orEmpty()
         for (name in booleanWireFields(clazz)) {
-            if (mapped[name] != null) continue
+            // Boolean محلي غير قابل للnull: غياب أو null صريح = افتراضي.
+            if (mapped[name] != null && mapped[name] !is com.google.gson.JsonNull) continue
             mapped[name] = pinned[name] as? Boolean ?: false
         }
     }
@@ -383,7 +385,7 @@ class SyncIngestorRegistry @Inject constructor(
                     applyRecord(record, forceAdopt).also { result ->
                         if (result is ApplyOutcome.Deferred) {
                             require(uuid.isNotBlank()) { "Deferred row has no local_uuid" }
-                            db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, Gson().toJson(record)))
+                            db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, quarantineGson.toJson(record)))
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -494,6 +496,22 @@ class SyncIngestorRegistry @Inject constructor(
         if (all.size <= cap) return 0
         var evicted = 0
         for (row in all.take(all.size - cap)) {
+            // إخلاء اضطراري لا صامت: تعارض مرئي يحمل هوية الصف
+            // المُخلَى وسببه قبل حذف حمولته، فلا يختفي بلا أثر بعد
+            // أن تقدم المؤشر فوقه.
+            runCatching {
+                syncConflictsDao.insert(
+                    SyncConflictEntity(
+                        logId = 0L,
+                        targetTable = row.entity,
+                        uuid = row.recordKey.removePrefix("uuid:"),
+                        resolution = "quarantine_evicted",
+                        localPayload = row.payload.take(2_000),
+                        remotePayload = "quarantine cap $cap evicted oldest: ${row.reason}",
+                        createdAt = HotelTimeEngine.formatIso(System.currentTimeMillis())
+                    )
+                )
+            }
             db.syncQuarantineDao().remove(row.entity, row.recordKey)
             evicted++
         }
@@ -515,9 +533,10 @@ class SyncIngestorRegistry @Inject constructor(
     suspend fun healQuarantinedBatch(limit: Int = PULL_QUARANTINE_HEAL_LIMIT): PullApplyReport {
         val candidates = db.syncQuarantineDao().listForHeal(limit)
         if (candidates.isEmpty()) return PullApplyReport(0, 0, 0, null, emptyList(), emptySet())
-        val type = object : TypeToken<Map<String, Any>>() {}.type
         val records = candidates.mapNotNull { row ->
-            runCatching { quarantineGson.fromJson<Map<String, Any>>(row.payload, type) }.getOrNull()
+            runCatching {
+                com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(row.payload)
+            }.getOrNull()
         }
         if (records.isEmpty()) return PullApplyReport(0, 0, 0, null, emptyList(), emptySet())
         // تطبيق واحد: النجاح يُزيل الصف (من داخل ingestPage)، والفشل يُبقي
@@ -541,8 +560,18 @@ class SyncIngestorRegistry @Inject constructor(
                     affectedBookingUuids = affectedBookingUuids
                 )
             }
-            val type = object : TypeToken<Map<String, Any>>() {}.type
-            val report = ingestPage(pending.map { Gson().fromJson<Map<String, Any>>(it.payload, type) })
+            val records = pending.mapNotNull { row ->
+                runCatching {
+                    com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(row.payload)
+                }.getOrNull()
+            }
+            if (records.isEmpty()) {
+                return PullApplyReport(
+                    total, 0, 0, null, emptyList(), touched,
+                    affectedBookingUuids = affectedBookingUuids
+                )
+            }
+            val report = ingestPage(records)
             total += report.applied
             // كيانات المؤجَّل التي حُلّت في هذه المرورات تُحسب كتطبيق فعلي
             // (نظير onApplied في _retryDeferredRecords الدارتي).
@@ -936,7 +965,7 @@ class SyncIngestorRegistry @Inject constructor(
                 }
                 // ✅ (فجوة #14) رابط الصندوق بالـUUID (cash_transaction_uuid)
                 // لا بالرقمي الخام — كان يُحذف فيضيع الرابط على المستقبِل.
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "cash_transaction_local_id",
                     parentEntity = "cash_transactions", uuidKey = "cash_transaction_uuid",
                     existingId = existingPayment?.cashTransactionLocalId,
@@ -945,7 +974,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // المستلِم بالـUUID (received_by_user_uuid): الرقمي
                 // received_by_user_id فضاء مرسل ويُفلتر به محلياً فلا يجوز
                 // كتابته خاماً (قد يطابق مستخدماً محلياً مختلفاً).
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "received_by_user_id",
                     parentEntity = "app_users", uuidKey = "received_by_user_uuid",
                     existingId = existingPayment?.receivedByUserId,
@@ -1017,16 +1046,19 @@ class SyncIngestorRegistry @Inject constructor(
                 mapped["expense_kind"] = kind
 
                 val incomingUuid = asString(mapped["employee_uuid"])?.trim()?.takeIf { it.isNotEmpty() }
-                val explicitUnlink =
-                    mapped["employee_link_cleared"] == true ||
-                        asLong(mapped["employee_link_cleared"]) == 1L ||
-                        mapped["clear_employee_link"] == true ||
+                // employee_link_cleared عمود دائم في D1 (بند 2): بقاؤه
+                // 1 بعد إعادة ربط لاحقة لا يجوز أن يعامل فكاً صريحاً
+                // فيمحو الربط الجديد في كل سحب. الفك الصريح العابر
+                // clear_employee_link وحده يغلب، والدائم يفك فقط عند
+                // غياب ربط وارد؛ ربط وارد حاضر يرفع العلم.
+                val transientClear =
+                    mapped["clear_employee_link"] == true ||
                         asLong(mapped["clear_employee_link"]) == 1L
-                // ✅ (2026-10-06) يُحفظ العلم في العمود المحلي الجديد بدل
-                // إزالته: بلا حفظه كانت إعادة سحب الصف نفسه تربط الموظف
-                // القديم مجدداً (و`clear_employee_link` اسم قديم لا عمود له).
-                // لاصق: حمولة لا تحمل العلم ولا ربطاً جديداً لا تمسح فصلاً
-                // سابقاً، وحمولة تحمل `employee_uuid` جديداً ترفعه (إعادة ربط).
+                val persistentCleared =
+                    mapped["employee_link_cleared"] == true ||
+                        asLong(mapped["employee_link_cleared"]) == 1L
+                val explicitUnlink = transientClear ||
+                    (persistentCleared && incomingUuid == null)
                 mapped["employee_link_cleared"] =
                     explicitUnlink || (incomingUuid == null && existing?.employeeLinkCleared == true)
                 mapped.remove("clear_employee_link")
@@ -1055,7 +1087,7 @@ class SyncIngestorRegistry @Inject constructor(
                     else -> mapped.remove("related_id")
                 }
                 // ✅ (فجوة #14) رابط حركة الصندوق بالـUUID.
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "cash_transaction_id",
                     parentEntity = "cash_transactions", uuidKey = "cash_transaction_uuid",
                     existingId = existing?.cashTransactionId,
@@ -1117,7 +1149,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // الرقمي الخام كان يُطابَق مرآةً لمصروف محلي مختلف صدفةً
                 // فيُحذف من العدّ النقدي. غير المحلول = NULL مع بقاء
                 // expense_uuid (المطابقة بالـUUID أولاً في كل الأحوال).
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "expense_id",
                     parentEntity = "expenses", uuidKey = "expense_uuid",
                     existingId = existing?.expenseId,
@@ -1159,7 +1191,7 @@ class SyncIngestorRegistry @Inject constructor(
                     else -> return ApplyOutcome.Deferred
                 }
                 // المستخدم بالـUUID (user_uuid) لا بالرقمي الخام.
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "user_id",
                     parentEntity = "app_users", uuidKey = "user_uuid",
                     existingId = existingTx?.userId,
@@ -1202,7 +1234,7 @@ class SyncIngestorRegistry @Inject constructor(
                     else -> null
                 }
                 if (referenceEntity != null) {
-                    resolveOptionalNumericLink(
+                    resolveOptionalNumericLink(forceAdopt,
                         mapped, idKey = "reference_id",
                         parentEntity = referenceEntity, uuidKey = "reference_uuid",
                         existingId = existingCash?.referenceId,
@@ -1225,7 +1257,7 @@ class SyncIngestorRegistry @Inject constructor(
                     // يُحلّ منه — يُسقَط ويبقى register_uuid الرابط.
                     mapped.remove("register_id")
                 }
-                resolveOptionalNumericLink(
+                resolveOptionalNumericLink(forceAdopt,
                     mapped, idKey = "created_by",
                     parentEntity = "app_users", uuidKey = "created_by_uuid",
                     existingId = existingCash?.createdBy,
@@ -1240,7 +1272,7 @@ class SyncIngestorRegistry @Inject constructor(
                 val auditEntityType = asString(mapped["entity_type"])?.trim()
                     ?.let { com.marina.marina.data.sync.SyncWireFields.canonicalEntity(it) }
                 if (auditEntityType != null && localTableName(auditEntityType) != null) {
-                    resolveOptionalNumericLink(
+                    resolveOptionalNumericLink(forceAdopt,
                         mapped, idKey = "entity_id",
                         parentEntity = auditEntityType, uuidKey = "entity_uuid",
                         existingId = existingAudit?.entityId,
@@ -1493,14 +1525,8 @@ class SyncIngestorRegistry @Inject constructor(
      * حمولة الكيان بأسماء السلك (snake_case) لبوابة المحتوى — الطرفان
      * بنفس الصنف والأسماء فيُقارن المحتوى لا التمثيل.
      */
-    private fun entityPayloadMap(entity: BaseSyncEntity): Map<String, Any?> {
-        val gson = gsonFor(entity.javaClass)
-        @Suppress("UNCHECKED_CAST")
-        return gson.fromJson<Map<String, Any?>>(
-            gson.toJson(entity),
-            Map::class.java
-        ) ?: emptyMap()
-    }
+    private fun entityPayloadMap(entity: BaseSyncEntity): Map<String, Any?> =
+        com.marina.marina.data.sync.SyncEntityGson.toMap(entity)
 
     private fun remoteWinsOnTie(existing: BaseSyncEntity, remote: BaseSyncEntity): Boolean =
         remoteWinsOnTie(existing.vectorClock, remote.vectorClock, existing.version, remote.version)
@@ -1621,16 +1647,22 @@ class SyncIngestorRegistry @Inject constructor(
      * يجب أن يظهر كفشل مرئي لا صمت.
      */
     private fun applyBaseDefaults(mapped: MutableMap<String, Any>) {
-        mapped.putIfAbsent("created_at", 0L)
-        mapped.putIfAbsent("updated_at", 0L)
-        mapped.putIfAbsent("last_modified", 0L)
-        mapped.putIfAbsent("created_at_epoch", 0L)
-        mapped.putIfAbsent("last_modified_epoch", 0L)
-        mapped.putIfAbsent("version", 1)
-        mapped.putIfAbsent("origin", "local")
-        mapped.putIfAbsent("vector_clock", "{}")
-        mapped.putIfAbsent("device_id", "")
-        mapped.putIfAbsent("sync_timestamp", 0L)
+        // حقول أساس غير قابلة للnull: الغياب وnull الصريح سيان هنا.
+        fun fill(key: String, value: Any) {
+            if (mapped[key] == null || mapped[key] is com.google.gson.JsonNull) {
+                mapped[key] = value
+            }
+        }
+        fill("created_at", 0L)
+        fill("updated_at", 0L)
+        fill("last_modified", 0L)
+        fill("created_at_epoch", 0L)
+        fill("last_modified_epoch", 0L)
+        fill("version", 1)
+        fill("origin", "local")
+        fill("vector_clock", "{}")
+        fill("device_id", "")
+        fill("sync_timestamp", 0L)
     }
 
     private fun isStaleRemoteTombstone(
@@ -2189,6 +2221,7 @@ class SyncIngestorRegistry @Inject constructor(
      *  • لا رفيق ولا قائم: يُسقَط الرقمي الخام (فضاء مرسل) نهائياً.
      */
     private fun resolveOptionalNumericLink(
+        explicitNullClears: Boolean,
         mapped: MutableMap<String, Any>,
         idKey: String,
         parentEntity: String,
@@ -2196,6 +2229,13 @@ class SyncIngestorRegistry @Inject constructor(
         existingId: Long?,
         existingUuid: String?
     ) {
+        // اعتماد صف فائز: null صريح لرفيق UUID مسحٌ مقصود لا غياب
+        // إرثي — لا يُحفظ الرابط المحلي القديم مكانه.
+        if (explicitNullClears && mapped[uuidKey] is com.google.gson.JsonNull) {
+            mapped.remove(idKey)
+            mapped.remove(uuidKey)
+            return
+        }
         val incomingUuid = asString(mapped[uuidKey])?.trim()?.takeIf { it.isNotEmpty() }
         when {
             incomingUuid != null -> {
@@ -2248,9 +2288,7 @@ class SyncIngestorRegistry @Inject constructor(
     @Suppress("UNCHECKED_CAST")
     private fun <T : BaseSyncEntity> T.copyWithId(newId: Long): T {
         val entityGson = gsonFor(this.javaClass)
-        val json = entityGson.toJson(this)
-        val map = entityGson.fromJson<Map<String, Any>>(json, Map::class.java)
-            .toMutableMap()
+        val map = com.marina.marina.data.sync.SyncEntityGson.toMap(this).toMutableMap()
         map["id"] = newId
         return entityGson.fromJson(entityGson.toJson(map), this.javaClass) as T
     }

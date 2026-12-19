@@ -12,6 +12,10 @@ export interface JwtPayload {
   username: string;
   role: string;
   device_id?: string;
+  /** بصمة نسخة الاعتمادات عند الإصدار — تغيّر كلمة المرور يبطل
+   *  التوكنات الحاملة لها. غيابها (توكن قديم) يُبقي الجلسة محفوظة
+   *  مع إعادة فحص الحساب/الدور، بانتظار قرار مالك لإبطالها جملة. */
+  cred?: string;
   iat: number; // issued at
   exp?: number; // optional expiration; absent means explicitly non-expiring.
   // ✅ (2026-09-15) العقد الجديد: التوكن طويل الأجل بلا انتهاء تلقائي.
@@ -199,6 +203,19 @@ export function resolveExpiryHours(raw?: string): number | null {
   return parsed > 0 ? parsed : null; // "0" → طويل الأجل بلا انتهاء تلقائي
 }
 
+export async function credentialsFingerprint(
+  passwordHash: string
+): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(passwordHash)
+  );
+  return [...new Uint8Array(digest)]
+    .slice(0, 16)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export async function signToken(
   payload: Omit<JwtPayload, 'iat' | 'exp'>,
   secret: string,
@@ -262,12 +279,58 @@ export async function authMiddleware(
     return { authenticated: false, error: 'Invalid or expired token' };
   }
 
+  // ✅ (2026-12-19 بند 16) إعادة فحص الحساب في كل طلب: التوكن طويل
+  // الأجل بلا انتهاء، فكان حذف الحساب/خفض دوره لا يقطع شيئاً حتى
+  // تدوير السر. الآن: حساب محذوف/غائب يُرفض، والدور والاسم من
+  // القاعدة لا من التوكن (الخفض يسري فوراً)، وتغيّر كلمة المرور
+  // يبطل التوكنات الحاملة بصمة cred. الجلسات السليمة محفوظة كما
+  // هي — لا انتهاء جديد ولا قطع جماعي. تعذّر قراءة القاعدة = رفض
+  // (fail-closed) لأن بقية المسارات تحتاج D1 أصلاً.
+  const rawDb = env.DB as
+    | {
+        prepare: (sql: string) => {
+          bind: (...v: unknown[]) => {
+            first: <T>() => Promise<T | null>;
+          };
+        };
+      }
+    | undefined;
+  if (!rawDb || typeof rawDb.prepare !== 'function') {
+    return { authenticated: false, error: 'Account recheck unavailable' };
+  }
+  let account: {
+    id: string;
+    username: string;
+    role: string;
+    password_hash: string;
+  } | null;
+  try {
+    account = await rawDb
+      .prepare(
+        'SELECT id, username, role, password_hash FROM users ' +
+          'WHERE id = ? AND deleted_at IS NULL'
+      )
+      .bind(payload.sub)
+      .first();
+  } catch {
+    return { authenticated: false, error: 'Account recheck failed' };
+  }
+  if (!account) {
+    return { authenticated: false, error: 'Account no longer active' };
+  }
+  if (payload.cred) {
+    const current = await credentialsFingerprint(account.password_hash);
+    if (current !== payload.cred) {
+      return { authenticated: false, error: 'Credentials changed' };
+    }
+  }
+
   return {
     authenticated: true,
     context: {
-      userId: payload.sub,
-      username: payload.username,
-      role: payload.role,
+      userId: account.id,
+      username: account.username,
+      role: account.role,
       deviceId: payload.device_id || '',
     },
   };
@@ -333,6 +396,7 @@ export async function handleLogin(
         username: body.username,
         role: user.role,
         device_id: body.device_id || '',
+        cred: await credentialsFingerprint(user.password_hash),
       },
       jwtSecret,
       expiryHours

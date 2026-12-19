@@ -557,6 +557,11 @@ class SyncManager @Inject constructor(
         var pagesDone = 0
         var epochReset = false
         var repairRetries = 0
+        // epoch جديد يُحمل في الذاكرة حتى تثبيت المؤشر: حفظه قبل
+        // تطبيق الصفحة كان يجعل إعادة المحاولة بعد فشل تعامل الجيل
+        // الجديد مقبولاً بمؤشر الجيل القديم.
+        var pendingEpochToPersist: String? = null
+        var pendingEpochClearsPendingLinks = false
         // UUIDs الحجوزات المتأثرة اشتقاقياً بصفوف هذه الدورة المطبَّقة
         // فعلاً (بند 9: إعادة حساب المتأثرين فقط بعد السحب) — تُجمع من
         // المسح والشفاء والصفحات والمؤجَّلين وتُستهلك بعد اكتمال الدورة.
@@ -580,8 +585,10 @@ class SyncManager @Inject constructor(
 
             val includeRemaining = fullReplay &&
                 pagesDone % REMAINING_SAMPLE_EVERY_PAGES == 0
-            val normalizeTimestamps = pagesDone == 0 && fullReplay &&
-                !preferences.isTimestampNormalizationDone()
+            // كل سحب كامل صريح يطلب التطبيع: علم «تم مرة» كان يخفي
+            // طوابع ≤0/مللي ظهرت لاحقاً عن المؤشر إلى الأبد. الشفاء
+            // من أول سحب كامل، وتكرار الطلب في الكامل وحده لا الدلتا.
+            val normalizeTimestamps = pagesDone == 0 && fullReplay
             // ⚠️ العقد الدارتي: السحب الكامل وحده يستثني فلتر الصدى —
             // excludeOwnDevice: !wasFullSync (Dart l.2063).
             val excludeDevice = deviceId
@@ -602,7 +609,7 @@ class SyncManager @Inject constructor(
             // Adopt first observations silently; a changed epoch on a
             // non-zero checkpoint resets and replays the pull from zero.
             val epochDecision = SyncEpochPolicy.evaluate(
-                storedEpoch = preferences.getSyncEpoch(),
+                storedEpoch = pendingEpochToPersist ?: preferences.getSyncEpoch(),
                 responseEpoch = response.epoch,
                 pageBuiltFromZero = cursor == 0L && pagesDone == 0
             )
@@ -619,8 +626,12 @@ class SyncManager @Inject constructor(
             }
 
             epochDecision.epochToPersist?.let { epoch ->
-                if (preferences.getSyncEpoch() != null) ingestorRegistry.clearPendingLinksForEpochReset()
-                preferences.saveSyncEpoch(epoch)
+                if (preferences.getSyncEpoch() != null &&
+                    preferences.getSyncEpoch() != epoch
+                ) {
+                    pendingEpochClearsPendingLinks = true
+                }
+                pendingEpochToPersist = epoch
             }
 
             // جداول فاشلة على الخادم (schema drift عادةً) — لا نقدّم المؤشر؛
@@ -741,7 +752,14 @@ class SyncManager @Inject constructor(
 
         // Every unresolved payload is already durable before advancing the checkpoint.
         // Retry on every cycle, including an empty delta after the parent arrived earlier.
-        val retry = ingestorRegistry.retryPendingLinks()
+        // روابط مؤجلة من جيل سابق لا تُطبَّق في جيل جديد قبل تثبيته.
+        val retry = if (pendingEpochClearsPendingLinks) {
+            com.marina.marina.data.repository.PullApplyReport(
+                0, 0, 0, null, emptyList(), emptySet()
+            )
+        } else {
+            ingestorRegistry.retryPendingLinks()
+        }
         ingested += retry.applied
         affectedBookingUuids += retry.affectedBookingUuids
         // المؤجَّل الفاشل محفوظ بحمولته في pending_sync_links ويُعاد كل دورة
@@ -786,6 +804,13 @@ class SyncManager @Inject constructor(
             refreshDerivedAfterCycle(affectedBookingUuids)
             return ingested
         }
+        // epoch والمؤشر يُثبَّتان معاً بعد نجاح الصفحات كلها.
+        pendingEpochToPersist?.let { epoch ->
+            if (pendingEpochClearsPendingLinks) {
+                ingestorRegistry.clearPendingLinksForEpochReset()
+            }
+            preferences.saveSyncEpoch(epoch)
+        }
         preferences.saveLastPullCursor(cursor)
         if (fullReplay && reachedEnd) {
             preferences.setFullReplayPending(false)
@@ -821,12 +846,20 @@ class SyncManager @Inject constructor(
      * الملغاة تتوقف هنا كما في أي نقطة أخرى.
      */
     private suspend fun refreshDerivedAfterCycle(affectedBookingUuids: Set<String>) {
-        if (affectedBookingUuids.isEmpty()) return
         try {
-            derivedRefresh.refreshAffectedBookings(
-                affectedBookingUuids,
-                enqueueOutbox = false
+            // كاش كل النشطين محلياً بعد كل سحب — سحب فارغ أو متخطّى
+            // LWW لا يترك إجماليات قديمة، وبلا outbox لليالٍ مشتقة
+            // وبلا ترقية مؤقت (ليست انتقالاً تجارياً).
+            derivedRefresh.refreshAllActiveBookings(
+                enqueueOutbox = false,
+                promoteProvisional = false
             )
+            if (affectedBookingUuids.isNotEmpty()) {
+                derivedRefresh.refreshAffectedBookings(
+                    affectedBookingUuids,
+                    enqueueOutbox = false
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

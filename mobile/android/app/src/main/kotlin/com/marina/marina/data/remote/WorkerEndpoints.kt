@@ -52,6 +52,32 @@ class WorkerEndpoints @Inject constructor(
                 activeOverride = null
             }
         }
+
+        /**
+         * مضيف DNS عام: تسميات صالحة، TLD أبجدي، لا IP ولا
+         * localhost ولا نطاقات داخلية (.local/.internal/.lan/.home).
+         * النطاق المخصص العام يبقى مسموحاً للمدير (حجب workers.dev).
+         */
+        internal fun isValidPublicHostname(host: String): Boolean {
+            if (host.length !in 4..253 || !host.contains('.')) return false
+            if (host == "localhost" || host.endsWith(".localhost")) return false
+            val labels = host.split('.')
+            if (labels.size < 2) return false
+            // IP حرفي (v4) أو شبه رقمي كامل يُرفض.
+            if (labels.all { label -> label.all { it.isDigit() } }) return false
+            val tld = labels.last()
+            if (tld in setOf("local", "internal", "lan", "home", "corp", "intranet")) {
+                return false
+            }
+            if (!(tld.length >= 2 && tld.all { it in 'a'..'z' }) &&
+                !tld.startsWith("xn--")
+            ) return false
+            return labels.all { label ->
+                label.length in 1..63 &&
+                    !label.startsWith('-') && !label.endsWith('-') &&
+                    label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+            }
+        }
     }
 
     private val prefs by lazy {
@@ -110,7 +136,7 @@ class WorkerEndpoints @Inject constructor(
             throw IllegalArgumentException("رابط غير صالح: $trimmed", error)
         }
         val host = (uri.host ?: "").lowercase(Locale.ROOT)
-        require(host.isNotEmpty() && !host.contains(' ') && host.contains('.')) {
+        require(isValidPublicHostname(host)) {
             "اسم نطاق غير صالح: $trimmed"
         }
         require(uri.scheme.equals("https", ignoreCase = true)) {
@@ -213,13 +239,14 @@ class WorkerEndpoints @Inject constructor(
         return orderedBases().any { hostKey(URI(it)) == hostKey(bu) }
     }
 
+    /**
+     * قيمة محفوظة لا تُقبل إلا بنفس تحقق الإدخال الجديد: https
+     * ومضيف عام صالح بلا userinfo/مسار — قيمة قديمة/معدّلة يدوياً
+     * (http أو localhost أو IP) لا تحوّل الاعتمادات لخادم خارجي.
+     */
     private fun sanitize(raw: String?): String? {
-        if (raw == null) return null
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-        if (uri.host.isNullOrEmpty()) return null
-        return trimmed
+        if (raw.isNullOrBlank()) return null
+        return runCatching { normalizeCustomUrl(raw) }.getOrNull()
     }
 
     /** قاعدة نقية scheme://host[:port] — تقص أي مسار/استعلام عابر. */

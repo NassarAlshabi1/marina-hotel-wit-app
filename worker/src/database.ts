@@ -277,62 +277,63 @@ const COMPUTED_BOOKING_FIELDS = new Set([
 const NON_SUBSTANTIVE_FIELDS = new Set([
   'id', 'local_uuid', 'server_id', 'version', 'vector_clock',
   'idempotency_key', 'origin', 'device_id', 'deleted_at',
-  'clear_employee_link',
+  'clear_employee_link', 'employee_link_cleared',
+]);
+
+/**
+ * ✅ (2026-12-19 بند 11) حقول *_id النصية الجوهرية: ليست روابط رقمية
+ * محلية بل أكواد/هويات يحررها المستخدم (كود الموظف، الرقم الوطني).
+ * استبعادها من الدمج كان يمرّرها من لقطة الجهاز القديمة في مسار
+ * التحديث الكامل فتطمس قيمة خادمية أحدث بلا حسم. القائمة صريحة —
+ * أي *_id رقمي محلي آخر يبقى خارج الدمج ورفيقه *_uuid هو الجوهري.
+ */
+const SUBSTANTIVE_ID_FIELDS = new Set([
+  'employee_id', 'national_id', 'guest_id_number', 'employee_i_d',
+  'received_by_cloud_id', 'telegram_chat_id', 'wa_api_instance_id',
 ]);
 
 export function isSubstantiveField(key: string): boolean {
   if (COMPUTED_BOOKING_FIELDS.has(key) || NON_SUBSTANTIVE_FIELDS.has(key)) return false;
-  if (key.endsWith('_id')) return false; // رابط رقمي محلي — رفيقه *_uuid جوهري
+  if (key.endsWith('_id') && !SUBSTANTIVE_ID_FIELDS.has(key)) return false;
   if (key.startsWith('created_at') || key.startsWith('updated_at') ||
       key.startsWith('last_modified') || key.startsWith('sync_')) return false;
   return true;
 }
 
-/** غائب = null = نص فارغ (نظير تطبيع SyncConflictGate). */
-function normalizeMergeScalar(value: unknown): unknown {
-  if (value === undefined) return null;
-  if (typeof value === 'string' && value.trim() === '') return null;
-  return value;
-}
-
 const MERGE_UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const MERGE_COMPACT_UUID_RE = /^[0-9a-fA-F]{32}$/;
-const MERGE_NUMERIC_RE = /^-?\d+(\.\d+)?$/;
 
-/** مساواة قيم الدمج: أرقام بقيمتها، أعلام 1/0، UUID بصيغتيه، JSON بمحتواه. */
+/**
+ * ✅ (2026-12-19 بند 12) مساواة دقيقة: "" ليست null (مسح مقصود لنص
+ * يختلف عن مسح null الصريح)، و"00123" ليست 123 ولا "123" (أكواد
+ * بصفر بادئ)، والمسافات الطرفية جزء من القيمة. الغائب (undefined
+ * في base) وحده يُعامل كـnull لأن لقطة base قد تحذف الحقل الفارغ.
+ * تبقى معادلتان تمثيليتان فقط لا تغيّران المعنى: علم boolean مقابل
+ * 1/0 المخزّن في SQLite، وUUID بشرطات مقابل مدمج (هوية واحدة).
+ * أي اختلاف تمثيل آخر = تغيير/تعارض يُحسم ويُسجَّل، لا طمس صامت.
+ */
 export function mergeValuesEqual(a: unknown, b: unknown): boolean {
-  const left = normalizeMergeScalar(a);
-  const right = normalizeMergeScalar(b);
+  const left = a === undefined ? null : a;
+  const right = b === undefined ? null : b;
   if (left === null || right === null) return left === null && right === null;
   if (typeof left === 'boolean' || typeof right === 'boolean') {
     const toFlag = (v: unknown): boolean | null =>
       typeof v === 'boolean' ? v
       : typeof v === 'number' && (v === 0 || v === 1) ? v === 1
-      : typeof v === 'string' && ['true', 'false', '1', '0'].includes(v.trim().toLowerCase())
-        ? ['true', '1'].includes(v.trim().toLowerCase())
-        : null;
+      : null;
     const lf = toFlag(left);
     const rf = toFlag(right);
     return lf !== null && rf !== null && lf === rf;
   }
-  const toNumber = (v: unknown): number | null =>
-    typeof v === 'number' && Number.isFinite(v) ? v
-    : typeof v === 'string' && MERGE_NUMERIC_RE.test(v.trim()) ? Number(v.trim())
-    : null;
-  const ln = toNumber(left);
-  const rn = toNumber(right);
-  if (ln !== null || rn !== null) return ln !== null && rn !== null && ln === rn;
   if (typeof left === 'string' && typeof right === 'string') {
-    const l = left.trim();
-    const r = right.trim();
-    if (l === r) return true;
+    if (left === right) return true;
     const uuidLike = (s: string) => MERGE_UUID_RE.test(s) || MERGE_COMPACT_UUID_RE.test(s);
-    if (uuidLike(l) && uuidLike(r)) {
-      return l.replace(/-/g, '').toLowerCase() === r.replace(/-/g, '').toLowerCase();
+    if (uuidLike(left) && uuidLike(right)) {
+      return left.replace(/-/g, '').toLowerCase() === right.replace(/-/g, '').toLowerCase();
     }
-    if ((l.startsWith('{') || l.startsWith('[')) && (r.startsWith('{') || r.startsWith('['))) {
+    if ((left.startsWith('{') || left.startsWith('[')) && (right.startsWith('{') || right.startsWith('['))) {
       try {
-        return mergeValuesEqual(JSON.parse(l), JSON.parse(r));
+        return mergeValuesEqual(JSON.parse(left), JSON.parse(right));
       } catch {
         return false;
       }
@@ -375,6 +376,16 @@ export function planThreeWayMerge(
   base: Record<string, unknown>
 ): ThreeWayMergePlan {
   const data: Record<string, unknown> = { ...incoming };
+  // ✅ (بند 11) الحقول غير الجوهرية لا تمر من مسار الدمج إطلاقاً:
+  // deleted_at الوارد كان يحذف الصف متجاوزاً حسم الحذف، والروابط
+  // الرقمية *_id من لقطة قديمة كانت تطمس ربطاً أحدث. المحسوبة
+  // (كاش الحجز) وحدها تمر كما كانت — يشتقها الجهاز ويختمها.
+  for (const key of Object.keys(data)) {
+    if (!isSubstantiveField(key) && !COMPUTED_BOOKING_FIELDS.has(key) &&
+        key !== 'employee_link_cleared') {
+      delete data[key];
+    }
+  }
   const appliedFields: string[] = [];
   const serverKeptFields: string[] = [];
   const conflictFields: string[] = [];
@@ -395,6 +406,14 @@ export function planThreeWayMerge(
       conflictFields.push(key);
       delete data[key];
     }
+  }
+  // علم الربط خادمي (بند 2): اختلافه عن المخزّن كتابة مقصودة بذاتها
+  // (تصفير عند إعادة ربط / رفع عند مسح) فلا يُبتلع في دمج بلا كتابة.
+  if (
+    'employee_link_cleared' in data &&
+    !mergeValuesEqual(data.employee_link_cleared, existing.employee_link_cleared)
+  ) {
+    appliedFields.push('employee_link_cleared');
   }
   return { data, appliedFields, serverKeptFields, conflictFields };
 }
@@ -462,6 +481,46 @@ export function normalizeAppliedAtSeconds(value: unknown): unknown {
     return Math.floor(n / 1000);
   }
   return n;
+}
+
+/**
+ * ✅ (2026-12-19 بند 7) بصمة حمولة idempotency: مفتاح واحد لحمولتين
+ * مختلفتين ليس إعادة تشغيل بل تعديل جديد أعيد استعمال مفتاحه — كان
+ * يُردّ عليه بنتيجة العملية الأولى بصمت فيضيع التعديل. البصمة على
+ * (entity, operation, data, base) فقط: إعادة الإرسال الشرعية تحمل
+ * الحمولة نفسها ولو اختلف deviceId/vectorClock/updatedAt.
+ * تُخزَّن داخل JSON الرد المحفوظ (_idem_fp) فلا ترحيل D1 يلزم قبل
+ * النشر؛ الردود القديمة بلا بصمة تُعاد كما كانت (لا يمكن التحقق).
+ */
+export function canonicalPayloadJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalPayloadJson).join(',')}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `{${entries
+    .map(([k, v]) => `${JSON.stringify(k)}:${canonicalPayloadJson(v)}`)
+    .join(',')}}`;
+}
+
+export async function payloadFingerprint(op: PushOperation): Promise<string> {
+  const canonical = canonicalPayloadJson({
+    entity: op.entity,
+    operation: op.operation,
+    data: op.data,
+    base: op.base ?? null,
+  });
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(canonical)
+  );
+  return [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 // ─── Database wrapper ─────────────────────────────────────────
@@ -1219,6 +1278,8 @@ export class Database {
     // the current clock — ATOMICALLY (single UPDATE … RETURNING): two
     // concurrent healers could otherwise read the same clock base and
     // assign overlapping timestamps (the duplicate-ts disease).
+    // ملاحظة بند 9: طابع مشترك واحد جُرّب ورُفض — يمدّد صفحة السحب
+    // فوق حدّها. النطاق يبقى حتى قرار مؤشر مركّب.
     let alloc = await this.db
       .prepare(
         'UPDATE sync_clock SET last_ts = MAX(last_ts, ?) + ? WHERE id = 1 RETURNING last_ts'
@@ -1226,9 +1287,6 @@ export class Database {
       .bind(Math.floor(Date.now() / 1000), targets.length)
       .first<{ last_ts: number }>();
     if (!alloc || typeof alloc.last_ts !== 'number') {
-      // Singleton row missing (DB created before seeding) — seed and retry
-      // once, mirroring allocateUpdatedAt: without this the self-heal
-      // fails on every pull and the whole table gets skipped forever.
       await this.db
         .prepare('INSERT OR IGNORE INTO sync_clock (id, last_ts) VALUES (1, ?)')
         .bind(Math.floor(Date.now() / 1000))
@@ -1492,7 +1550,14 @@ export class Database {
       normalized.employee_link_cleared = 1;
       return normalized;
     }
-    if (mode === 'create' && !('employee_link_cleared' in normalized)) {
+    // ✅ (2026-12-19 بند 2) إعادة الربط تُصفِّر العلم خادمياً: تحديث
+    // يحمل employee_uuid غير فارغ هو ربط جديد، وبقاء العلم=1 كان
+    // يجعل الأجهزة تمسح الربط عند السحب. غياب الحقل (تحديث جزئي)
+    // لا يمس العلم، والمسح الصريح وحده يرفعه أعلاه.
+    const relinked =
+      typeof normalized.employee_uuid === 'string' &&
+      normalized.employee_uuid.length > 0;
+    if (mode === 'create' || relinked) {
       normalized.employee_link_cleared = 0;
     }
     return normalized;
@@ -1559,7 +1624,7 @@ export class Database {
           : now,
       updated_at: serverUpdatedAt,
       deleted_at: null,
-      version: 1,
+      version: this.incomingCreateVersion(normalized),
       // ✅ 0019 (gap #16): devices.device_id is the row's own identity,
       // not "last writer" — never overwrite a supplied identity with
       // the pusher's (that collided/hijacked other devices' rows).
@@ -1623,7 +1688,7 @@ export class Database {
     }
 
     // Log to sync_log — use local_uuid as entity_id
-    await this.logSync(entity, localUuid, 'create', 1, deviceId, record);
+    await this.logSync(entity, localUuid, 'create', record.version, deviceId, record);
 
     return record;
   }
@@ -1678,16 +1743,53 @@ export class Database {
     // والناتج يحمل opStatus:'deleted' (يرفعه handlePush) ليُوقف
     // العميل إعادة المحاولة ويُطابق نسخته المحلية مع الحذف.
     if (existing.deleted_at != null) {
-      await this.saveConflict(
-        entity,
-        recordId,
-        existing,
-        normalizedData,
-        existing.vector_clock ?? '{}',
-        vectorClock,
-        'edit_on_deleted',
+      // ✅ (بند 5) إحياء آمن: وارد مهيمن الساعة أو فائز حداثة/نسخة
+      // يُحيي القبر؛ القديم يخسر deleted صريحاً كما كان.
+      const reviveDecision = this.resolveLwwDecision(
+        existing, normalizedData, vectorClock, fallbackUpdatedAt
       );
-      return { ...existing, opStatus: 'deleted' };
+      if (reviveDecision.conflict !== 'remote_newer') {
+        await this.saveConflict(
+          entity,
+          recordId,
+          existing,
+          normalizedData,
+          existing.vector_clock ?? '{}',
+          vectorClock,
+          'edit_on_deleted',
+          deviceId
+        );
+        return { ...existing, opStatus: 'deleted' };
+      }
+      const reviveNow = await this.allocateUpdatedAt();
+      const reviveBuild = await this.buildUpdateStatement(
+        table, existing, normalizedData, reviveDecision.mergedVc,
+        reviveDecision.newVersion, deviceId, reviveNow
+      );
+      const revived = await this.db
+        .prepare(
+          `UPDATE ${table} SET ${reviveBuild.setClauses}, deleted_at = NULL ` +
+            'WHERE local_uuid = ? AND version = ? AND deleted_at IS ?'
+        )
+        .bind(...reviveBuild.values, recordId, existing.version, existing.deleted_at)
+        .run();
+      if ((revived.meta.changes ?? 0) === 0) {
+        const current = await this.db
+          .prepare(`SELECT * FROM ${table} WHERE local_uuid = ?`)
+          .bind(recordId)
+          .first<SyncRecord>();
+        return { ...(current ?? existing), opStatus: 'lost_race' };
+      }
+      await this.logSync(entity, recordId, 'revive', reviveDecision.newVersion, deviceId, reviveBuild.cleanUpdate);
+      return {
+        ...existing,
+        ...reviveBuild.cleanUpdate,
+        deleted_at: null,
+        opStatus: 'revived',
+        ...(reviveBuild.droppedFields.length > 0
+          ? { dropped_fields: reviveBuild.droppedFields }
+          : {}),
+      } as SyncRecord;
     }
 
     // ─── Conflict Detection + LWW decision (shared with the atomic
@@ -1697,7 +1799,11 @@ export class Database {
     // ✅ الدمج الثلاثي (نفس عقد المسار الذري): بحضور base يُدمج حقلاً
     // بحقل بدل رفض/قبول LWW الجملي، والتصادم الحقيقي يُسجَّل ويُرجَع
     // في merge_conflicts على الصف المرجَع.
-    const mergeBase = usableMergeBase(base);
+    const softDeleteAt =
+      typeof normalizedData.deleted_at === 'number'
+        ? normalizedData.deleted_at
+        : null;
+    const mergeBase = softDeleteAt != null ? null : usableMergeBase(base);
     if (mergeBase) {
       const merge = planThreeWayMerge(existing, normalizedData, mergeBase);
       if (merge.conflictFields.length > 0) {
@@ -1735,13 +1841,19 @@ export class Database {
       } as SyncRecord;
     }
 
-    if (decision.conflict === 'concurrent') {
-      // Save conflict for audit
-      await this.saveConflict(entity, recordId, existing, normalizedData, existing.vector_clock ?? '{}', vectorClock);
-
+    if (decision.conflict === 'concurrent' || decision.conflict === 'equal') {
+      // Save conflict for audit (✅ بند 10: مساواة الساعة القديمة تُسجَّل)
+      if (decision.conflict === 'concurrent' || decision.timestampLoss) {
+        await this.saveConflict(
+          entity, recordId, existing, normalizedData,
+          existing.vector_clock ?? '{}', vectorClock,
+          decision.conflict === 'equal' ? 'equal_clock_stale' : 'last_write_wins',
+          deviceId
+        );
+      }
       if (decision.timestampLoss) {
         // Server copy is newer — reject incoming
-        return existing;
+        return { ...existing, opStatus: 'superseded' };
       }
     } else if (decision.conflict === 'local_newer') {
       // ✅ FIX: server state strictly dominates the client clock — the edit
@@ -1767,17 +1879,26 @@ export class Database {
       );
     }
     await this.db
-      .prepare(`UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ?`)
-      .bind(...build.values, recordId)
+      .prepare(
+        softDeleteAt != null
+          ? `UPDATE ${table} SET ${build.setClauses}, deleted_at = ? WHERE local_uuid = ?`
+          : `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ?`
+      )
+      .bind(
+        ...build.values,
+        ...(softDeleteAt != null ? [softDeleteAt] : []),
+        recordId
+      )
       .run();
 
     // Log to sync_log
-    await this.logSync(entity, recordId, 'update', decision.newVersion, deviceId, build.cleanUpdate);
+    await this.logSync(entity, recordId, softDeleteAt != null ? 'delete' : 'update', decision.newVersion, deviceId, build.cleanUpdate);
 
     // Return updated record
     return {
       ...existing,
       ...build.cleanUpdate,
+      ...(softDeleteAt != null ? { deleted_at: softDeleteAt } : {}),
       ...(build.droppedFields.length > 0
         ? { dropped_fields: build.droppedFields }
         : {}),
@@ -1890,6 +2011,11 @@ export class Database {
     delete updateFields.local_uuid;
     delete updateFields.created_at;
     delete updateFields.server_id;
+    // ✅ (بند 11) deleted_at ملك الخادم: الحذف يمر بعملية delete
+    // المحسومة فقط، والإحياء يضيفه صراحة في عبارة الإحياء — تحديث
+    // عادي يحمل deleted_at لا يحذف ولا يحيي متجاوزاً الحسم.
+    delete updateFields.deleted_at;
+    delete updateFields.deleted_at_iso;
 
     // ✅ SECURITY FIX: whitelist column names against the real table schema.
     // `data` keys were previously interpolated raw into the SET clause — a
@@ -1966,7 +2092,7 @@ export class Database {
           : now,
       updated_at: serverUpdatedAt,
       deleted_at: null,
-      version: 1,
+      version: this.incomingCreateVersion(mirrored),
       // ✅ 0019 (gap #16): devices identity exception — see createRecord.
       device_id:
         table === 'devices' &&
@@ -2033,7 +2159,8 @@ export class Database {
     deviceId: string,
     /** دور الدافع — يحكم تنقية record من الاعتمادات فقط؛
      *  بوابة الكيانات الحساسة في handlePush قبل الوصول هنا. */
-    role?: string
+    role?: string,
+    opts?: { attempt?: number }
   ): Promise<
     | { kind: 'applied'; entityId: string; response: unknown }
     | { kind: 'replayed'; response: unknown }
@@ -2048,6 +2175,53 @@ export class Database {
   > {
     const table = getTableName(op.entity);
     const now = Math.floor(Date.now() / 1000);
+    const attempt = opts?.attempt ?? 0;
+    // ✅ (بند 7) بصمة الحمولة الأصلية قبل أي تطبيع خادمي، وفحص مبكر:
+    // إعادة تشغيل مطابقة تُرد فوراً (لا تخطيط ولا حرق sync_clock —
+    // بند 9)، ومفتاح معاد استعماله لحمولة مختلفة يُرفض صراحة.
+    const fingerprint = await payloadFingerprint(op);
+    const prior = await this.checkIdempotency(op.idempotencyKey);
+    if (prior.exists) {
+      const savedFp = (prior.response as { _idem_fp?: string } | null)?._idem_fp;
+      if (savedFp && savedFp !== fingerprint) {
+        return {
+          kind: 'failed',
+          status: 'conflict',
+          constraint: 'idempotency_key_payload_mismatch',
+          error:
+            'idempotencyKey already used for a different payload — ' +
+            'a new edit must carry a new idempotencyKey',
+        };
+      }
+      return { kind: 'replayed', response: prior.response };
+    }
+    const claim = (
+      entityId: string,
+      response: Record<string, unknown>,
+      guard?: { sql: string; binds: unknown[] }
+    ): D1PreparedStatement =>
+      this.claimStatement(
+        op,
+        entityId,
+        { ...response, _idem_fp: fingerprint },
+        guard
+      );
+    // ✅ (بند 6) حارس انتقال للنتائج بلا كتابة: المطالبة نفسها مشروطة
+    // ببقاء الصف كما خُطط له (version+updated_at+deleted_at) داخل
+    // الـbatch الذري — تغيّر الصف بين التخطيط والالتزام يجعل
+    // المطالبة 0 صف فيُعاد التخطيط على الحالة الجديدة بدل تثبيت
+    // قرار قديم (duplicate/merged/superseded/deleted) بلا تحقق.
+    const rowGuard = (row: SyncRecord): { sql: string; binds: unknown[] } => ({
+      sql:
+        `EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? ` +
+        'AND version = ? AND updated_at = ? AND deleted_at IS ?)',
+      binds: [row.local_uuid, row.version, row.updated_at, row.deleted_at ?? null],
+    });
+    const absentGuard = (uuid: string): { sql: string; binds: unknown[] } => ({
+      sql: `NOT EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ?)`,
+      binds: [uuid],
+    });
+    let claimGuarded = false;
 
     // ✅ اعتماد نسخة الخادم (2026-12-18، بند 2): كل نتيجة لم تُطبِّق
     // وارد الجهاز كما هو (superseded/merged/duplicate/deleted/
@@ -2120,9 +2294,65 @@ export class Database {
       }
 
       // Op-level response payload (stored inside the claim row itself).
-      let responsePayload: Record<string, unknown>;
+      let responsePayload: Record<string, unknown> = {};
       let statements: D1PreparedStatement[] = [];
       let entityId = '';
+
+      // ✅ (2026-12-19 بند 5) إحياء/تطبيق إنشاء على صف قائم بالـUUID:
+      // وارد أحدث (ساعة مهيمنة أو فوز حداثة/نسخة) يُطبَّق على القبر
+      // فيحييه (deleted_at=NULL) أو على الحي فيحدّثه، بحارس ذري على
+      // (version, deleted_at) المخططين — سباق متزامن يجعله 0 صف
+      // فيتحول lost_race صريحاً كأي تحديث. الوارد القديم لا يحيي.
+      const planApplyToExisting = async (
+        row: SyncRecord,
+        decision: ReturnType<Database['resolveLwwDecision']>
+      ): Promise<void> => {
+        const serverUpdatedAt = await this.allocateUpdatedAt();
+        const build = await this.buildUpdateStatement(
+          table, row, op.data, decision.mergedVc, decision.newVersion,
+          deviceId, serverUpdatedAt
+        );
+        entityId = row.local_uuid;
+        const revived = row.deleted_at != null;
+        responsePayload = {
+          entity: op.entity,
+          entityId,
+          operation: op.operation,
+          ...(revived ? { status: 'revived', revived: true } : {}),
+          ...(build.droppedFields.length > 0
+            ? {
+                dropped_fields: build.droppedFields,
+                // ✅ (بند 13) الإسقاط يُعاد معه الصف كما خُزّن فعلاً.
+                record: serverRecord({
+                  ...(row as Record<string, unknown>),
+                  ...build.cleanUpdate,
+                  deleted_at: null,
+                }),
+              }
+            : {}),
+        };
+        statements = [
+          claim(entityId, responsePayload),
+          this.db
+            .prepare(
+              `UPDATE ${table} SET ${build.setClauses}, deleted_at = NULL ` +
+                'WHERE local_uuid = ? AND version = ? AND deleted_at IS ?'
+            )
+            .bind(...build.values, entityId, row.version, row.deleted_at ?? null),
+          this.db
+            .prepare(
+              `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
+               SELECT ?, ?, ?, ?, ?, ?, ?
+               WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NULL)`
+            )
+            .bind(op.entity, entityId, revived ? 'revive' : 'update', decision.newVersion, deviceId, now, JSON.stringify(sanitizeAuditPayload(build.cleanUpdate)), entityId, decision.newVersion, serverUpdatedAt),
+        ];
+      };
+      const incomingWinsOver = (
+        row: SyncRecord,
+        decision: ReturnType<Database['resolveLwwDecision']>
+      ): boolean =>
+        decision.conflict === 'remote_newer' || !decision.timestampLoss;
 
       if (op.operation === 'create') {
         // Pre-check duplicate local_uuid (old INSERT OR IGNORE semantics:
@@ -2134,21 +2364,37 @@ export class Database {
               .first<SyncRecord>()
           : null;
         if (dupLocalUuid) {
-          // No mutation — claim-only batch (response = skip). Preserves the
-          // old "duplicate local_uuid with a new key does not duplicate" test.
           entityId = dataLocalUuid!;
-          // ✅ 0019 (gap #9): name the skip — a duplicate local_uuid is
-          // a benign duplicate, not an anonymous success.
-          // ✅ بند 2: الصف الموجود (حياً أو قبراً) يعود في
-          // server_record ليتبنّاه العميل بدل بقاء نسخته المتباعدة.
-          responsePayload = {
-            entity: op.entity,
-            entityId,
-            operation: 'create',
-            status: 'duplicate',
-            record: serverRecord(dupLocalUuid as Record<string, unknown>),
-          };
-          statements = [this.claimStatement(op, entityId, responsePayload)];
+          const decision = this.resolveLwwDecision(
+            dupLocalUuid, op.data, op.vectorClock, op.updatedAt
+          );
+          if (incomingWinsOver(dupLocalUuid, decision)) {
+            // ✅ (بند 5) إنشاء أحدث على قبر/قائم: إحياء/تحديث آمن
+            // بالـUUID بدل duplicate يجمّد التباعد للأبد.
+            await planApplyToExisting(dupLocalUuid, decision);
+          } else {
+            // وارد قديم: duplicate صريح + الصف الفائز، بمطالبة
+            // محروسة بحالة الصف (بند 6) وسجل عند رفض إحياء قبر.
+            responsePayload = {
+              entity: op.entity,
+              entityId,
+              operation: 'create',
+              status: 'duplicate',
+              record: serverRecord(dupLocalUuid as Record<string, unknown>),
+            };
+            claimGuarded = true;
+            statements = [claim(entityId, responsePayload, rowGuard(dupLocalUuid))];
+            if (dupLocalUuid.deleted_at != null) {
+              statements.push(
+                this.conflictStatement(
+                  op.entity, entityId, dupLocalUuid, op.data,
+                  dupLocalUuid.vector_clock ?? '{}', op.vectorClock,
+                  'revive_rejected_stale', undefined,
+                  { deviceId, claimKey: op.idempotencyKey }
+                )
+              );
+            }
+          }
         } else {
           const serverUpdatedAt = await this.allocateUpdatedAt();
           const row = await this.prepareInsertRow(table, op.data, deviceId, serverUpdatedAt, op.vectorClock);
@@ -2158,8 +2404,12 @@ export class Database {
             entityId,
             operation: 'create',
             // ✅ 0019 (gap #20): report dropped unknown fields.
+            // ✅ (بند 13) مع الصف كما خُزّن فعلاً عند أي إسقاط.
             ...(row.droppedFields.length > 0
-              ? { dropped_fields: row.droppedFields }
+              ? {
+                  dropped_fields: row.droppedFields,
+                  record: serverRecord(row.cleanRecord),
+                }
               : {}),
           };
           if (row.droppedFields.length > 0) {
@@ -2167,14 +2417,26 @@ export class Database {
               `[SYNC/PUSH] dropped unknown fields on create ${table}: ${row.droppedFields.join(', ')}`
             );
           }
+          // ✅ (بند 6) إنشاء محروس بالغياب داخل الـbatch: صف ظهر
+          // بين التخطيط والالتزام يجعل المطالبة والإدراج 0 صف
+          // فيُعاد التخطيط (duplicate/إحياء) بدل فشل UNIQUE.
+          claimGuarded = true;
           statements = [
-            this.claimStatement(op, entityId, responsePayload),
+            claim(entityId, responsePayload, absentGuard(entityId)),
             this.db
-              .prepare(`INSERT INTO ${table} (${row.columns.join(', ')}) VALUES (${row.columns.map(() => '?').join(', ')})`)
-              .bind(...row.values),
+              .prepare(
+                `INSERT INTO ${table} (${row.columns.join(', ')}) ` +
+                  `SELECT ${row.columns.map(() => '?').join(', ')} ` +
+                  `WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ?)`
+              )
+              .bind(...row.values, entityId),
             this.db
-              .prepare('INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload) VALUES (?, ?, ?, ?, ?, ?, ?)')
-              .bind(op.entity, entityId, 'create', 1, deviceId, now, JSON.stringify(sanitizeAuditPayload(row.cleanRecord))),
+              .prepare(
+                'INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload) ' +
+                  'SELECT ?, ?, ?, ?, ?, ?, ? ' +
+                  'WHERE EXISTS (SELECT 1 FROM idempotency_log WHERE key = ?)'
+              )
+              .bind(op.entity, entityId, 'create', Number(row.cleanRecord.version ?? 1), deviceId, now, JSON.stringify(sanitizeAuditPayload(row.cleanRecord)), op.idempotencyKey),
           ];
         }
       } else if (op.operation === 'update') {
@@ -2184,24 +2446,44 @@ export class Database {
           return this.executeOperationAtomically(
             { ...op, operation: 'create', data: { ...op.data, local_uuid: dataLocalUuid } },
             deviceId,
-            role
+            role,
+            opts
           );
         }
 
-        // ✅ (F1 2026-09-22) delete-vs-update contract — tombstone wins.
+        // ✅ (بند 5) تحديث على قبر: الأحدث (مهيمن الساعة أو فائز
+        // حداثة/نسخة) يُحيي الصف بالـUUID بحارس ذري؛ القديم يخسر
+        // deleted صريحاً كما كان (F1) بمطالبة محروسة (بند 6).
         if (existing.deleted_at != null) {
           entityId = existing.local_uuid;
-          responsePayload = {
-            entity: op.entity,
-            entityId,
-            operation: 'update',
-            status: 'deleted',
-            record: serverRecord(existing as Record<string, unknown>),
-          };
-          statements = [
-            this.claimStatement(op, entityId, responsePayload),
-            this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'edit_on_deleted'),
-          ];
+          const decision = this.resolveLwwDecision(
+            existing, op.data, op.vectorClock, op.updatedAt
+          );
+          // تحديث متزامن لم يرَ الحذف لا يُحيي ولو طابعه أحدث
+          // (عقد F1: الحذف يفوز) — الإحياء بالتحديث للمهيمن على
+          // ساعة القبر وحده (رأى الحذف ثم أعاد الإنشاء)، والإنشاء
+          // الصريح على قبر يكفيه فوز الحداثة أعلاه.
+          if (decision.conflict === 'remote_newer') {
+            await planApplyToExisting(existing, decision);
+          } else {
+            responsePayload = {
+              entity: op.entity,
+              entityId,
+              operation: 'update',
+              status: 'deleted',
+              record: serverRecord(existing as Record<string, unknown>),
+            };
+            claimGuarded = true;
+            statements = [
+              claim(entityId, responsePayload, rowGuard(existing)),
+              this.conflictStatement(
+                op.entity, entityId, existing, op.data,
+                existing.vector_clock ?? '{}', op.vectorClock,
+                'edit_on_deleted', undefined,
+                { deviceId, claimKey: op.idempotencyKey }
+              ),
+            ];
+          }
         } else {
           const decision = this.resolveLwwDecision(existing, op.data, op.vectorClock, op.updatedAt);
           // ✅ الدمج الثلاثي: بحضور base صالحة لا يُرفض التحديث جملةً
@@ -2209,13 +2491,22 @@ export class Database {
           // تعديل جهاز على حقول لم يمسّها الخادم يُطبَّق ولو كان طابعه
           // أقدم، وحقول غيّرها الخادم وحده تبقى، والتصادم الحقيقي
           // وحده يُسجَّل ويُرجَع في merge_conflicts.
-          const mergeBase = usableMergeBase(op.base);
+          // ✅ تحديث يحمل deleted_at هو حذف ناعم بآلية العميل
+          // القائمة: يُحسم كحذف (حداثة/ساعة) ولا يمر من الدمج
+          // متجاوزاً الحسم (بند 11) — الخاسر superseded والرابح
+          // يختم القبر بقيمة العميل وجهازه وساعته المدمجة.
+          const softDeleteAt =
+            typeof op.data.deleted_at === 'number' ? op.data.deleted_at : null;
+          const mergeBase = softDeleteAt != null ? null : usableMergeBase(op.base);
           const merge = mergeBase
             ? planThreeWayMerge(existing, op.data, mergeBase)
             : null;
-          const rejectExisting = !merge && (
-            (decision.conflict === 'concurrent' && decision.timestampLoss) ||
-            (decision.conflict === 'local_newer' && decision.timestampLoss));
+          // ✅ (بند 10) مساواة الساعات لا تعني حداثة: وارد قديم بساعة
+          // مساوية كان يُطبَّق بلا حسم. الآن يخسر superseded كغيره،
+          // والمهيمن وحده (remote_newer) يتجاوز خسارة الطابع.
+          const rejectExisting =
+            !merge && decision.timestampLoss &&
+            decision.conflict !== 'remote_newer';
           if (rejectExisting) {
             // Server copy wins. ✅ بند 2: لم يعد نجاحاً صامتاً بلا
             // حالة — status:'superseded' صريحة + الصف الفائز كاملاً
@@ -2230,10 +2521,19 @@ export class Database {
               status: 'superseded',
               record: serverRecord(existing as Record<string, unknown>),
             };
-            statements = [this.claimStatement(op, entityId, responsePayload)];
-            if (decision.conflict === 'concurrent') {
+            claimGuarded = true;
+            statements = [claim(entityId, responsePayload, rowGuard(existing))];
+            if (decision.conflict === 'concurrent' || decision.conflict === 'equal') {
               statements.push(
-                this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock)
+                this.conflictStatement(
+                  op.entity, entityId, existing, op.data,
+                  existing.vector_clock ?? '{}', op.vectorClock,
+                  decision.conflict === 'equal'
+                    ? 'equal_clock_stale'
+                    : 'last_write_wins',
+                  undefined,
+                  { deviceId, claimKey: op.idempotencyKey }
+                )
               );
             }
           } else if (merge && merge.appliedFields.length === 0) {
@@ -2254,10 +2554,16 @@ export class Database {
                 ? { merge_conflicts: merge.conflictFields }
                 : {}),
             };
-            statements = [this.claimStatement(op, entityId, responsePayload)];
+            claimGuarded = true;
+            statements = [claim(entityId, responsePayload, rowGuard(existing))];
             if (merge.conflictFields.length > 0) {
               statements.push(
-                this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge')
+                this.conflictStatement(
+                  op.entity, entityId, existing, op.data,
+                  existing.vector_clock ?? '{}', op.vectorClock,
+                  'three_way_merge', undefined,
+                  { deviceId, claimKey: op.idempotencyKey }
+                )
               );
             }
           } else {
@@ -2270,6 +2576,9 @@ export class Database {
               entity: op.entity,
               entityId,
               operation: 'update',
+              ...(softDeleteAt != null
+                ? { status: 'deleted', deleted: true }
+                : {}),
               // ✅ 0019 (gap #20): report dropped fields (unknown
               // columns / NOT NULL null-clears).
               ...(build.droppedFields.length > 0
@@ -2283,8 +2592,11 @@ export class Database {
               // ✅ بند 2: دمج جزئي (حقول خادمية محفوظة/متعارضة)
               // يعيد الصف بعد الدمج ليتبنّى العميل ما لم يُطبَّق
               // من واردِه — استبعاد الجهاز في السحب يمنع وصوله.
-              ...(merge &&
-              (merge.conflictFields.length > 0 || merge.serverKeptFields.length > 0)
+              // ✅ (بند 13) دمج جزئي أو إسقاط حقول: الصف بعد التطبيق
+              // يعود ليتبنّى العميل ما لم يُطبَّق من وارده كما خُزّن.
+              ...((merge &&
+                (merge.conflictFields.length > 0 || merge.serverKeptFields.length > 0)) ||
+              build.droppedFields.length > 0
                 ? {
                     record: serverRecord({
                       ...(existing as Record<string, unknown>),
@@ -2305,17 +2617,24 @@ export class Database {
             // plan and commit makes this a 0-row no-op (verified post-commit
             // via batch results → conflict recorded, current row returned).
             statements = [
-              this.claimStatement(op, entityId, responsePayload),
+              claim(entityId, responsePayload),
               this.db
                 .prepare(
-                  `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                  softDeleteAt != null
+                    ? `UPDATE ${table} SET ${build.setClauses}, deleted_at = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                    : `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
                 )
                 // ✅ بند 1 (حرجة الغرف): الحارس يُربط بالنسخة الفعلية
                 // المخزنة لا المطهَّرة — صف ملوث (version>1e6 كغرف
                 // الإنتاج 1e12+n) كان يصيب 0 صف دائماً فيخسر كل
                 // تحديث سباقاً وهمياً. الكتابة نفسها تحمل
                 // sanitize+1 (decision.newVersion) فتُشفى النسخة.
-                .bind(...build.values, entityId, existing.version),
+                .bind(
+                  ...build.values,
+                  ...(softDeleteAt != null ? [softDeleteAt] : []),
+                  entityId,
+                  existing.version
+                ),
               // ✅ حارس الانتقال (transition_id): version وحده لا يكفي —
               // الفائز المتزامن يرفعه إلى newVersion نفسها التي خطط لها
               // الخاسر، فيمرّ حارسه ويكتب sync_log ثانياً زائفاً.
@@ -2338,7 +2657,8 @@ export class Database {
               if (merge.conflictFields.length > 0) {
                 statements.push(
                   this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'three_way_merge',
-                    { table, version: decision.newVersion, updatedAt: serverUpdatedAt })
+                    { table, version: decision.newVersion, updatedAt: serverUpdatedAt },
+                    { deviceId })
                 );
               }
             } else if (decision.conflict === 'concurrent') {
@@ -2363,7 +2683,8 @@ export class Database {
             status: 'deleted',
             deleted: true,
           };
-          statements = [this.claimStatement(op, entityId, responsePayload)];
+          claimGuarded = true;
+          statements = [claim(entityId, responsePayload, absentGuard(entityId))];
         } else if (existing.deleted_at != null) {
           // ✅ بند 6: قبر قائم — نجاح deleted صريح بلا رفع نسخة/
           // طابع وبلا سجل تعارض، والقبر يعود ليتبنّاه العميل.
@@ -2376,7 +2697,8 @@ export class Database {
             deleted: true,
             record: serverRecord(existing as Record<string, unknown>),
           };
-          statements = [this.claimStatement(op, entityId, responsePayload)];
+          claimGuarded = true;
+          statements = [claim(entityId, responsePayload, rowGuard(existing))];
         } else {
           entityId = existing.local_uuid;
           // ✅ بند 6: الحذف يُحسم بالحداثة كالتحديث تماماً (نفس
@@ -2393,10 +2715,10 @@ export class Database {
             op.vectorClock,
             op.updatedAt
           );
+          // ✅ (بند 10) حذف بساعة مساوية وطابع قديم يخسر كذلك.
           const deleteLoses =
-            (decision.conflict === 'concurrent' ||
-              decision.conflict === 'local_newer') &&
-            decision.timestampLoss;
+            decision.timestampLoss &&
+            decision.conflict !== 'remote_newer';
           if (deleteLoses) {
             responsePayload = {
               entity: op.entity,
@@ -2406,8 +2728,9 @@ export class Database {
               deleted: false,
               record: serverRecord(existing as Record<string, unknown>),
             };
+            claimGuarded = true;
             statements = [
-              this.claimStatement(op, entityId, responsePayload),
+              claim(entityId, responsePayload, rowGuard(existing)),
               this.conflictStatement(
                 op.entity,
                 entityId,
@@ -2415,7 +2738,9 @@ export class Database {
                 op.data,
                 existing.vector_clock ?? '{}',
                 op.vectorClock,
-                'delete_vs_update'
+                'delete_vs_update',
+                undefined,
+                { deviceId, claimKey: op.idempotencyKey }
               ),
             ];
           } else {
@@ -2434,13 +2759,23 @@ export class Database {
             // ✅ بند 1: الحارس بالنسخة الفعلية لا المطهَّرة (غرف
             // ملوثة 1e12 كانت تخسر كل حذف)، والكتابة sanitize+1.
             statements = [
-              this.claimStatement(op, entityId, responsePayload),
+              claim(entityId, responsePayload),
               this.db
                 .prepare(
                   // ✅ 0019 (gap #21): last_modified stamped on delete too.
-                  `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                  // ✅ (بند 1) القبر يختم جهاز الحاذف وساعته المدمجة:
+                  // بلا ذلك لا يتعلم آخر كاتب أن الحذف تجاوزه فتخسر
+                  // إعادة إحيائه/تعديله حسم الساعة. devices استثناء
+                  // هوية: device_id هوية الصف لا الكاتب.
+                  table === 'devices'
+                    ? `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                    : `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
                 )
-                .bind(serverUpdatedAt, serverUpdatedAt, serverUpdatedAt, newVersion, entityId, existing.version),
+                .bind(
+                  ...(table === 'devices'
+                    ? [serverUpdatedAt, serverUpdatedAt, serverUpdatedAt, newVersion, decision.mergedVc, entityId, existing.version]
+                    : [serverUpdatedAt, serverUpdatedAt, serverUpdatedAt, newVersion, deviceId, decision.mergedVc, entityId, existing.version])
+                ),
               this.db
                 .prepare(
                   `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
@@ -2461,7 +2796,8 @@ export class Database {
                   existing.vector_clock ?? '{}',
                   op.vectorClock,
                   'delete_vs_update',
-                  { table, version: newVersion, updatedAt: serverUpdatedAt }
+                  { table, version: newVersion, updatedAt: serverUpdatedAt },
+                  { deviceId }
                 )
               );
             }
@@ -2472,12 +2808,30 @@ export class Database {
       // ─── COMMIT (atomic) ───────────────────────────────────
       const batchResults = await this.db.batch(statements);
 
-      // Optimistic-concurrency verification for update/delete: a 0-row
-      // guarded mutation means a racing writer won between plan and commit.
+      // ✅ (بند 6) مطالبة محروسة لم تُكتب = الصف تغيّر بين التخطيط
+      // والالتزام؛ القرار المخطط باطل ولا أثر كُتب (التعارض مشروط
+      // بالمطالبة). إعادة تخطيط فورية على الحالة الجديدة (مرتين
+      // كحد أقصى) بدل تثبيت duplicate/merged/superseded/deleted قديم.
+      const claimChanges = (batchResults[0] as { meta?: { changes?: number } })
+        ?.meta?.changes;
+      if (claimGuarded && claimChanges === 0) {
+        if (attempt < 2) {
+          return this.executeOperationAtomically(op, deviceId, role, {
+            attempt: attempt + 1,
+          });
+        }
+        return {
+          kind: 'failed',
+          error: 'row changed repeatedly during push planning — retry',
+        };
+      }
+
+      // Optimistic-concurrency verification: a 0-row guarded mutation
+      // means a racing writer won between plan and commit. (المطالبات
+      // المحروسة عولجت أعلاه؛ هنا الطفرة نفسها هي الحارس.)
       const mutationResult = batchResults[1];
       if (
-        op.operation !== 'create' &&
-        existing &&
+        !claimGuarded &&
         mutationResult &&
         typeof (mutationResult as { meta?: { changes?: number } }).meta?.changes === 'number' &&
         (mutationResult as { meta: { changes: number } }).meta.changes === 0
@@ -2496,6 +2850,7 @@ export class Database {
             status: 'deleted',
             deleted: true,
             record: serverRecord(current as Record<string, unknown>),
+            _idem_fp: fingerprint,
           };
           await this.db
             .prepare('UPDATE idempotency_log SET response = ? WHERE key = ?')
@@ -2514,6 +2869,7 @@ export class Database {
           entityId,
           operation: op.operation,
           status: 'lost_race',
+          _idem_fp: fingerprint,
           // ✅ بند 2: الصف الفائز يعود فعلاً (كان يُجلب ولا يُرسل)
           // ليتبنّاه العميل بدل انتظار سحب يستبعد جهازه.
           ...(current
@@ -2527,11 +2883,12 @@ export class Database {
         await this.saveConflict(
           op.entity,
           entityId,
-          existing,
+          existing ?? current,
           op.data,
-          existing.vector_clock ?? '{}',
+          existing?.vector_clock ?? current?.vector_clock ?? '{}',
           op.vectorClock,
-          'lost_race_optimistic_guard'
+          'lost_race_optimistic_guard',
+          deviceId
         );
         console.warn(`[SYNC/PUSH] ${op.entity}/${entityId} lost an optimistic-guard race — server row returned`);
         return { kind: 'noop', entityId, note: 'lost_race_optimistic_guard', response: lostRaceResponse };
@@ -2545,6 +2902,17 @@ export class Database {
       if (/UNIQUE constraint failed[\s\S]*idempotency_log/.test(msg) || /PRIMARY KEY[\s\S]*idempotency_log/.test(msg)) {
         const saved = await this.checkIdempotency(op.idempotencyKey);
         if (saved.exists) {
+          const savedFp = (saved.response as { _idem_fp?: string } | null)?._idem_fp;
+          if (savedFp && savedFp !== fingerprint) {
+            return {
+              kind: 'failed',
+              status: 'conflict',
+              constraint: 'idempotency_key_payload_mismatch',
+              error:
+                'idempotencyKey already used for a different payload — ' +
+                'a new edit must carry a new idempotencyKey',
+            };
+          }
           return { kind: 'replayed', response: saved.response };
         }
       }
@@ -2560,20 +2928,32 @@ export class Database {
   private claimStatement(
     op: PushOperation,
     entityId: string,
-    response: unknown
+    response: unknown,
+    guard?: { sql: string; binds: unknown[] }
   ): D1PreparedStatement {
+    const binds: unknown[] = [
+      op.idempotencyKey,
+      op.entity,
+      op.operation,
+      entityId,
+      Math.floor(Date.now() / 1000),
+      JSON.stringify(response),
+    ];
+    if (guard) {
+      // ✅ (بند 6) مطالبة مشروطة بحالة الصف المخططة — 0 صف عند
+      // تغيّره، فيكتشف المنفّذ ذلك بعد الالتزام ويعيد التخطيط.
+      return this.db
+        .prepare(
+          'INSERT INTO idempotency_log (key, entity, operation, entity_id, processed_at, response) ' +
+            `SELECT ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`
+        )
+        .bind(...binds, ...guard.binds);
+    }
     return this.db
       .prepare(
         'INSERT INTO idempotency_log (key, entity, operation, entity_id, processed_at, response) VALUES (?, ?, ?, ?, ?, ?)'
       )
-      .bind(
-        op.idempotencyKey,
-        op.entity,
-        op.operation,
-        entityId,
-        Math.floor(Date.now() / 1000),
-        JSON.stringify(response)
-      );
+      .bind(...binds);
   }
 
   private conflictStatement(
@@ -2589,7 +2969,8 @@ export class Database {
     // كتبتهما طفرة هذا الطلب نفسه، فلا يكتب الخاسر المتزامن سجلاً.
     // مسارات بلا طفرة (رفض LWW، دمج بلا كتابة، تعديل على محذوف) تبقى
     // بلا حارس لأن التعارض فيها هو الأثر المقصود نفسه.
-    transitionGuard?: { table: string; version: number; updatedAt: number }
+    transitionGuard?: { table: string; version: number; updatedAt: number },
+    opts?: { deviceId?: string; claimKey?: string }
   ): D1PreparedStatement {
     const now = Math.floor(Date.now() / 1000);
     const columns =
@@ -2604,7 +2985,8 @@ export class Database {
       resolution,
       now,
       now,
-      '',
+      // ✅ (بند 1) سجل التعارض يحمل جهاز الكاتب لا فراغاً.
+      opts?.deviceId ?? '',
     ];
     if (transitionGuard) {
       return this.db
@@ -2614,6 +2996,17 @@ export class Database {
            WHERE EXISTS (SELECT 1 FROM ${transitionGuard.table} WHERE local_uuid = ? AND version = ? AND updated_at = ?)`
         )
         .bind(...values, entityId, transitionGuard.version, transitionGuard.updatedAt);
+    }
+    if (opts?.claimKey) {
+      // ✅ (بند 6) أثر بلا كتابة مشروط بنجاح المطالبة المحروسة:
+      // إن تغيّر الصف فلم تُكتب المطالبة، لا يُكتب تعارض لقرار قديم.
+      return this.db
+        .prepare(
+          `INSERT INTO sync_conflicts (${columns})
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE EXISTS (SELECT 1 FROM idempotency_log WHERE key = ?)`
+        )
+        .bind(...values, opts.claimKey);
     }
     return this.db
       .prepare(
@@ -2677,31 +3070,50 @@ export class Database {
   async deleteRecord(
     entity: string,
     recordId: string,
-    deviceId: string
+    deviceId: string,
+    vectorClock?: string
   ): Promise<{ deleted: boolean }> {
     const table = getTableName(entity);
-    // ✅ Tombstones must be pullable too — allocate a unique updated_at so
-    // the deletion surfaces exactly once in every client's delta stream.
-    const now = await this.allocateUpdatedAt();
-
     const existing = await this.db
-      .prepare(`SELECT version FROM ${table} WHERE local_uuid = ?`)
+      .prepare(`SELECT version, deleted_at, vector_clock FROM ${table} WHERE local_uuid = ?`)
       .bind(recordId)
-      .first<{ version: number }>();
+      .first<{ version: number; deleted_at: number | null; vector_clock: string | null }>();
 
     if (!existing) {
       return { deleted: false };
     }
+    if (existing.deleted_at != null) {
+      return { deleted: true }; // قبر قائم — لا إعادة ختم
+    }
 
+    // ✅ Tombstones must be pullable too — allocate a unique updated_at so
+    // the deletion surfaces exactly once in every client's delta stream.
+    const now = await this.allocateUpdatedAt();
     const newVersion = this.sanitizeVersion(existing.version) + 1;
-
-    await this.db
+    // ✅ (بند 1) ختم جهاز الحاذف ودمج ساعته في القبر.
+    const mergedVc = this.mergeVectorClocks(
+      existing.vector_clock || '{}',
+      vectorClock || '{}'
+    );
+    const res = await this.db
       .prepare(
-        // ✅ 0019 (gap #21): last_modified stamped on delete too.
-        `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ? WHERE local_uuid = ?`
+        table === 'devices'
+          ? `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+          : `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
       )
-      .bind(now, now, now, newVersion, recordId)
+      .bind(
+        ...(table === 'devices'
+          ? [now, now, now, newVersion, mergedVc, recordId, existing.version]
+          : [now, now, now, newVersion, deviceId, mergedVc, recordId, existing.version])
+      )
       .run();
+    if ((res.meta.changes ?? 0) === 0) {
+      const current = await this.db
+        .prepare(`SELECT deleted_at FROM ${table} WHERE local_uuid = ?`)
+        .bind(recordId)
+        .first<{ deleted_at: number | null }>();
+      return { deleted: current?.deleted_at != null };
+    }
 
     await this.logSync(entity, recordId, 'delete', newVersion, deviceId, null);
 
@@ -2803,7 +3215,8 @@ export class Database {
     remoteData: unknown,
     localVc: string,
     remoteVc: string,
-    resolution: string = 'last_write_wins'
+    resolution: string = 'last_write_wins',
+    deviceId: string = ''
   ): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     await this.db
@@ -2821,7 +3234,7 @@ export class Database {
         resolution,
         now,
         now,
-        ''
+        deviceId
       )
       .run();
   }
@@ -2870,7 +3283,18 @@ export class Database {
   private static readonly MAX_SANE_VERSION = 1_000_000;
 
   private sanitizeVersion(v: number): number {
-    return Number.isFinite(v) && v <= Database.MAX_SANE_VERSION ? v : 1;
+    // ✅ (2026-12-19) التلوث لا يُصفَّر إلى 1: كان يخسر كاسر التعادل
+    // أمام أي وارد قديم بنسخة 2+ داخل نافذة الانحراف فيطمس الصف.
+    // يُثبَّت عند السقف فيبقى رابحاً للتعادل، والكتابة التالية
+    // MAX+1 (هضبة ثابتة للصفوف الملوثة سابقاً، لا تراجع أبداً).
+    if (!Number.isFinite(v) || v < 1) return 1;
+    return Math.min(Math.floor(v), Database.MAX_SANE_VERSION);
+  }
+
+  /** نسخة إنشاء واردة محفوظة بسقف العقل — لا فرض 1 يخسر التعادل. */
+  private incomingCreateVersion(data: Record<string, unknown>): number {
+    const v = Number(data.version);
+    return Number.isFinite(v) && v >= 1 ? this.sanitizeVersion(v) : 1;
   }
 
   /**
@@ -2891,8 +3315,8 @@ export class Database {
       // Defense-in-depth: never interpolate an unvalidated name into SQL.
       if (!SYNC_ENTITY_TABLES.includes(table)) continue;
       const res = await this.db
-        .prepare(`UPDATE ${table} SET version = 1 WHERE version > ?`)
-        .bind(Database.MAX_SANE_VERSION)
+        .prepare(`UPDATE ${table} SET version = ? WHERE version > ?`)
+        .bind(Database.MAX_SANE_VERSION, Database.MAX_SANE_VERSION)
         .run();
       sanitized += res.meta.changes ?? 0;
     }
@@ -2907,9 +3331,14 @@ export class Database {
       }
       const out: Record<string, number> = {};
       for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        const num = Number(value);
-        if (key.length > 0 && Number.isFinite(num)) {
-          out[key] = num;
+        // ✅ تحقق أنواع صارم: عدّاد ساعة متجهة عدد صحيح غير سالب
+        // فقط — نص/سالب/كسري/ضخم يُسقط المدخل لا يُحوَّل بصمت.
+        if (
+          key.length > 0 && key.length <= 128 &&
+          typeof value === 'number' && Number.isInteger(value) &&
+          value >= 0 && value <= 1_000_000_000
+        ) {
+          out[key] = value;
         }
       }
       return out;
@@ -2926,6 +3355,109 @@ export class Database {
       merged[key] = Math.max(merged[key] || 0, val);
     }
     return JSON.stringify(merged);
+  }
+
+  /**
+   * ✅ (2026-12-19) إعادة حساب كاش مدفوعات الحجوزات النشطة — أداة
+   * آمنة لا تُنفَّذ على إنتاج إلا بقرار صريح: dry-run افتراضي يعيد
+   * الفروق فقط، والتطبيق يشترط confirm ويكتب total_paid_cached
+   * وحده (لا يخترع دلالة remaining/is_fully_paid) بحارس version
+   * وطابع مشترك واحد فتصل كل الأجهزة بالدلتا. المحسوب: دفعات حية
+   * غير مبطلة وغير معلّقة مرتبطة بالـUUID حصراً (booking_uuid_cache)
+   * وبريال كامل. لا اعتماد على id رقمي إطلاقاً.
+   */
+  async recomputeActiveBookingPaidCache(opts?: {
+    apply?: boolean;
+    limit?: number;
+  }): Promise<{
+    dryRun: boolean;
+    scanned: number;
+    mismatched: number;
+    updated: number;
+    diffs: Array<{
+      local_uuid: string;
+      room_number: string;
+      status: string;
+      cached: number;
+      computed: number;
+      payments: number;
+    }>;
+  }> {
+    const limit = Math.max(1, Math.min(opts?.limit ?? 500, 2000));
+    const rows = await this.db
+      .prepare(
+        `SELECT b.local_uuid, b.room_number, b.status, b.version,
+                COALESCE(b.total_paid_cached, 0) AS cached,
+                COALESCE(SUM(CASE WHEN p.local_uuid IS NOT NULL
+                  THEN ROUND(p.amount) ELSE 0 END), 0) AS computed,
+                COUNT(p.local_uuid) AS payments
+         FROM bookings b
+         LEFT JOIN payments p
+           ON p.booking_uuid_cache = b.local_uuid
+          AND p.deleted_at IS NULL
+          AND COALESCE(p.is_voided, 0) = 0
+          AND COALESCE(p.is_pending_balance, 0) = 0
+         WHERE b.deleted_at IS NULL
+           AND LOWER(COALESCE(b.status, '')) NOT IN
+             ('checked_out', 'checkout', 'cancelled', 'canceled', 'completed')
+         GROUP BY b.local_uuid
+         ORDER BY b.room_number
+         LIMIT ?`
+      )
+      .bind(limit)
+      .all<{
+        local_uuid: string;
+        room_number: string;
+        status: string;
+        version: number;
+        cached: number;
+        computed: number;
+        payments: number;
+      }>();
+    const diffs = rows.results
+      .filter((r) => Math.round(Number(r.cached)) !== Math.round(Number(r.computed)))
+      .map((r) => ({
+        local_uuid: r.local_uuid,
+        room_number: r.room_number,
+        status: r.status,
+        cached: Math.round(Number(r.cached)),
+        computed: Math.round(Number(r.computed)),
+        payments: Number(r.payments),
+      }));
+    let updated = 0;
+    if (opts?.apply && diffs.length > 0) {
+      const ts = await this.allocateUpdatedAt();
+      const byUuid = new Map(rows.results.map((r) => [r.local_uuid, r]));
+      const statements = diffs.map((d) =>
+        this.db
+          .prepare(
+            `UPDATE bookings
+             SET total_paid_cached = ?, updated_at = ?, last_modified = ?,
+                 version = ?, device_id = 'server-recompute'
+             WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+          )
+          .bind(
+            d.computed, ts, ts,
+            this.sanitizeVersion(Number(byUuid.get(d.local_uuid)?.version ?? 1)) + 1,
+            d.local_uuid,
+            byUuid.get(d.local_uuid)?.version
+          )
+      );
+      for (let i = 0; i < statements.length; i += 50) {
+        const results = await this.db.batch(statements.slice(i, i + 50));
+        updated += results.reduce(
+          (sum, r) => sum + ((r as { meta?: { changes?: number } }).meta?.changes ?? 0),
+          0
+        );
+      }
+    }
+    return {
+      dryRun: !opts?.apply,
+      scanned: rows.results.length,
+      mismatched: diffs.length,
+      updated,
+      diffs,
+    };
   }
 
   // ─── User Auth ─────────────────────────────────────────────
@@ -2963,10 +3495,10 @@ export class Database {
     platform?: string,
     localUuid?: string
   ): Promise<void> {
-    // ✅ Globally-unique monotonic updated_at (sync_clock) — devices is
-    // a synced entity now; raw Date.now() would break the pull cursor's
-    // losslessness guarantee.
-    const now = await this.allocateUpdatedAt();
+    // ✅ (بند 9) devices خارج السحب بقرار المالك، فلا حاجة لحرق ثانية
+    // sync_clock في كل تسجيل/نبضة حضور — طابع جداري يكفي سجل الجهاز
+    // ولا يمس مؤشر سحب أي كيان.
+    const now = Math.floor(Date.now() / 1000);
     // Ensure devices table exists (shape matches schema.sql / 0004 —
     // sync-entity shape with SyncFields mirror; device_id is BOTH the
     // device identity and the SyncFields writer column, unified).
@@ -3053,8 +3585,8 @@ export class Database {
   }
 
   async setDeviceFcmToken(deviceId: string, fcmToken: string): Promise<void> {
-    // ✅ sync_clock allocation — monotonic pull cursor (see registerDevice)
-    const now = await this.allocateUpdatedAt();
+    // ✅ (بند 9) كتسجيل الجهاز: لا حرق لثانية sync_clock (لا سحب).
+    const now = Math.floor(Date.now() / 1000);
     await this.db.prepare(
       `UPDATE devices SET fcm_token = ?, updated_at = ?, last_modified = ?, last_modified_epoch = ? WHERE device_id = ?`
     ).bind(fcmToken, now, now, now, deviceId).run();

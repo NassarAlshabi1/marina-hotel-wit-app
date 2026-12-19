@@ -13,6 +13,7 @@ import {
   canPushEntity,
   canUsePrivilegedEndpoint,
   isPrivilegedRole,
+  isTestDeviceIdentity,
 } from './access';
 
 /**
@@ -111,6 +112,47 @@ function validatePushOperation(op: PushOperation): string | null {
   }
   if (op.vectorClock.length > PUSH_FIELD_LIMITS.vectorClock) {
     return `vectorClock too long (max ${PUSH_FIELD_LIMITS.vectorClock})`;
+  }
+  // ✅ تحقق أنواع vectorClock: كائن مفاتيحه أجهزة وعدّاداته أعداد
+  // صحيحة غير سالبة — نص/سالب/كسري/متداخل رفض دائم صريح.
+  try {
+    const vc: unknown = JSON.parse(op.vectorClock);
+    if (!vc || typeof vc !== 'object' || Array.isArray(vc)) {
+      return 'vectorClock must be a JSON object';
+    }
+    const entries = Object.entries(vc as Record<string, unknown>);
+    if (entries.length > 64) return 'vectorClock has too many devices';
+    for (const [key, value] of entries) {
+      if (key.length === 0 || key.length > 128) {
+        return 'vectorClock device key invalid';
+      }
+      if (
+        typeof value !== 'number' || !Number.isInteger(value) ||
+        value < 0 || value > 1_000_000_000
+      ) {
+        return 'vectorClock counters must be non-negative integers';
+      }
+    }
+  } catch {
+    return 'vectorClock must be valid JSON';
+  }
+  // ✅ القيم المتداخلة في data/base: أعمدة D1 قياسية فقط — كائن/
+  // مصفوفة كان يصل إلى bind فيفشل خطأً داخلياً يُعاد حتى الدفن.
+  for (const [scope, obj] of [['data', op.data], ['base', op.base]] as const) {
+    if (!obj) continue;
+    for (const [key, value] of Object.entries(obj)) {
+      if (value === null || value === undefined) continue;
+      const t = typeof value;
+      if (t === 'string') {
+        if ((value as string).length > 64 * 1024) {
+          return `${scope}.${key} too long`;
+        }
+      } else if (t === 'number') {
+        if (!Number.isFinite(value as number)) return `${scope}.${key} must be finite`;
+      } else if (t !== 'boolean') {
+        return `${scope}.${key} must be a scalar value`;
+      }
+    }
   }
   if (typeof op.updatedAt !== 'number' || op.updatedAt <= 0) {
     // ✅ P1 (2026-09-24): سلوك ورسالة موحّدان — الشرط القديم (‎< 0)
@@ -252,6 +294,11 @@ export function isAllowedMigrateStatement(stmt: string, validTargets: Set<string
   const match = MIGRATE_INSERT_RE.exec(stmt);
   const target = match?.[1];
   if (!match || !target || !validTargets.has(target)) return false;
+  // ✅ (2026-12-19) INSERT OR REPLACE مرفوض: كان يستبدل الصف كاملاً
+  // متجاوزاً حراس الحداثة/النسخة ويحيي قبوراً خلف مؤشرات الأجهزة.
+  // الترحيل الآمن INSERT OR IGNORE (لا يمس قائماً/قبراً) أو إدراج
+  // عادي يفشل صراحة عند التصادم.
+  if (/^INSERT\s+OR\s+REPLACE\b/i.test(stmt)) return false;
   const skeleton = stripSqlStrings(stmt);
   const tail = skeleton.slice(match[0].length);
   return !FORBIDDEN_TAIL_RE.test(tail);
@@ -564,7 +611,9 @@ export async function handlePush(
         | 'lost_race'
         /** ✅ بند 2/6: وارد الجهاز خسر حسم الحداثة (تحديث أو حذف)
          * وبقيت نسخة الخادم — server_record يحملها ليتبنّاها. */
-        | 'superseded';
+        | 'superseded'
+        /** ✅ إحياء قبر بوارد أحدث (بند 5) — كتابة فعلية. */
+        | 'revived';
       /** ✅ بند 2: الصف الفائز كاملاً عند عدم تطبيق الوارد كما هو
        * (superseded/merged/duplicate/deleted/lost_race) — العميل
        * يتبنّاه فوراً فلا يبقى تباعد بلا مسار إغلاق. */
@@ -573,6 +622,7 @@ export async function handlePush(
       server_record?: Record<string, unknown>;
       /** علم صريح أن نسخة الخادم حسمت (مع status:'superseded'). */
       superseded?: boolean;
+      revived?: boolean;
       /** نتيجة حذف صريحة: true = الصف قبر/غائب، false = الحذف خسر. */
       deleted?: boolean;
       /** ✅ 0019 (gap #9): the violated constraint, when classified. */
@@ -593,6 +643,10 @@ export async function handlePush(
       string,
       { entityId: string; deviceId: string; operation: string }
     >();
+    // ملاحظة بند 9: طابع مشترك للدفعة جُرّب ورُفض — مجموعة الطابع
+    // الواحد تُمدّد صفحة السحب فوق حدّها وتكسر remaining/التقدم.
+    // تقليل الانجراف يبقى بإلغاء التخصيصات المهدرة (replay مبكر،
+    // لا حرق في تسجيل الأجهزة) حتى قرار مؤشر مركّب (ts,uuid).
 
     for (const op of body.operations) {
       try {
@@ -632,6 +686,25 @@ export async function handlePush(
             success: false,
             status: 'validation_error',
             error: `Manager or admin role required to push ${op.entity}`,
+          });
+          continue;
+        }
+
+        // ✅ أجهزة اختبار/CI لا تُكتب في devices الإنتاجية عبر الرفع.
+        if (
+          op.entity === 'devices' &&
+          isTestDeviceIdentity(
+            op.data.device_id as string | undefined,
+            op.data.device_name as string | undefined,
+            op.data.device_model as string | undefined,
+            op.data.platform as string | undefined
+          )
+        ) {
+          results.push({
+            idempotencyKey: op.idempotencyKey,
+            success: false,
+            status: 'validation_error',
+            error: 'Test/emulator devices cannot register',
           });
           continue;
         }
@@ -711,14 +784,15 @@ export async function handlePush(
             // إعادة المحاولة ويلتزم بالحذف. و0019: 'duplicate' كذلك.
             // و'lost_race': الطفرة خسرت سباقاً متزامناً فلم تُطبَّق —
             // إعادة التشغيل بالمفتاح نفسه لا تدّعي نجاحاً لم يحدث.
-            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged' || saved.status === 'lost_race' || saved.status === 'superseded'
-              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' | 'lost_race' | 'superseded' }
+            ...(saved.status === 'deleted' || saved.status === 'duplicate' || saved.status === 'merged' || saved.status === 'lost_race' || saved.status === 'superseded' || saved.status === 'revived'
+              ? { status: saved.status as 'deleted' | 'duplicate' | 'merged' | 'lost_race' | 'superseded' | 'revived' }
               : {}),
             // ✅ بند 2: إعادة التشغيل تحمل الصف الفائز المحفوظ نفسه.
             ...(saved.record
               ? { record: saved.record, server_record: saved.record }
               : {}),
             ...(saved.status === 'superseded' ? { superseded: true } : {}),
+            ...(saved.status === 'revived' ? { revived: true } : {}),
             ...(typeof saved.deleted === 'boolean' ? { deleted: saved.deleted } : {}),
             ...(saved.dropped_fields?.length
               ? { dropped_fields: saved.dropped_fields }
@@ -765,8 +839,8 @@ export async function handlePush(
           // status:'deleted' يوقف إعادة محاولة العميل بوعي.
           // ✅ 0019: status:'duplicate' لتخطي local_uuid المكرر.
           // ✅ الدمج الثلاثي: status:'merged' دُمج بلا كتابة.
-          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate' || appliedStatus === 'merged' || appliedStatus === 'superseded'
-            ? { status: appliedStatus as 'deleted' | 'duplicate' | 'merged' | 'superseded' }
+          ...(appliedStatus === 'deleted' || appliedStatus === 'duplicate' || appliedStatus === 'merged' || appliedStatus === 'superseded' || appliedStatus === 'revived'
+            ? { status: appliedStatus as 'deleted' | 'duplicate' | 'merged' | 'superseded' | 'revived' }
             : {}),
           ...(appliedDropped?.length ? { dropped_fields: appliedDropped } : {}),
           ...(appliedMergeConflicts?.length
@@ -777,12 +851,14 @@ export async function handlePush(
             ? { record: appliedServerRecord, server_record: appliedServerRecord }
             : {}),
           ...(appliedStatus === 'superseded' ? { superseded: true } : {}),
+          ...(appliedStatus === 'revived' ? { revived: true } : {}),
           ...(typeof appliedDeleted === 'boolean' ? { deleted: appliedDeleted } : {}),
           entity: op.entity,
           entityId: atomic.entityId,
         });
         const wroteRow =
           appliedStatus === undefined ||
+          appliedStatus === 'revived' ||
           (op.operation === 'delete' && appliedDeleted === true && !appliedServerRecord);
         if (wroteRow && !touched.has(op.entity)) {
           touched.set(op.entity, {
@@ -879,12 +955,11 @@ export async function handleSyncLog(
 // directly via D1 batch API. This bypasses the per-operation validation
 // loop and uses D1's native batch insert for ~10x speed improvement.
 //
-// ✅ P1 (2026-09-24) توثيق عزل المسار: هذا المسار migration لمرة واحدة
-// وليس sync push عادياً. `INSERT OR REPLACE` مقصود هنا (يستعيض عن الصف
-// كاملاً بقيم الترحيل) ويُعتمد عليه لإعادة المحاولة الآمنة، ولا يمس
-// مسار /sync/push الذي يفرض version/sync-fields الخادمية عبر
-// createRecord/updateRecord. version الملوثة من الترحيل تُطبَّع بعد كل
-// دفعة عبر sanitizeMigrateVersions (نفس عتبة MAX_SANE_VERSION).
+// ✅ (2026-12-19) `INSERT OR REPLACE` مرفوض هنا: كان يستبدل الصف
+// كاملاً متجاوزاً حراس الحداثة/النسخة ويحيي قبوراً خلف المؤشرات.
+// إعادة المحاولة الآمنة بـINSERT OR IGNORE (لا يمس قائماً/قبراً)،
+// وdevices خارج الأهداف. version الملوثة تُثبَّت عند السقف بعد كل
+// دفعة عبر sanitizeMigrateVersions.
 //
 // Expected request:
 //   POST /api/sync/migrate
@@ -903,7 +978,7 @@ export async function handleMigrate(
   db: Database,
   ctx: AuthContext
 ): Promise<Response> {
-  // ✅ عزل الأدوار (بند 4): الترحيل الخام INSERT OR REPLACE يتجاوز
+  // ✅ عزل الأدوار (بند 4): الترحيل الخام يتجاوز
   // الدمج والنسخة والحراس بطبيعته — مدير/مشرف فقط، ويُرفض قبل
   // قراءة الجسم أصلاً. خدمة المزامنة/الترحيل مدير فلا تنكسر.
   if (!canUsePrivilegedEndpoint(ctx.role)) {
@@ -945,7 +1020,11 @@ export async function handleMigrate(
     // individually validated to be a plain INSERT into a whitelisted entity
     // table — any comment or other prefix fails the regex and the whole
     // batch is rejected BEFORE anything executes.
-    const validTargets = new Set<string>(SYNC_ENTITY_TABLES);
+    // devices خارج الترحيل الخام: تسجيله له مساره المحروس، وكتابة
+    // CI/محاكي فيه كانت تلوث سجل الإنتاج.
+    const validTargets = new Set<string>(
+      SYNC_ENTITY_TABLES.filter((t) => t !== 'devices')
+    );
     const statements = splitSqlStatements(sqlText);
 
     if (statements.length === 0) {
@@ -967,7 +1046,7 @@ export async function handleMigrate(
         return jsonResponse(
           {
             error:
-              'Only INSERT [OR REPLACE / IGNORE] INTO <entity> (cols) VALUES (literals) statements are allowed',
+              'Only INSERT [OR IGNORE] INTO <entity> (cols) VALUES (literals) statements are allowed (OR REPLACE is rejected: it bypasses freshness guards and revives tombstones)',
             statement_index: i + 1,
           },
           400

@@ -362,21 +362,49 @@ class BookingDerivedRefreshService @Inject constructor(
         }
 
         val calculation = enhancedCalculation.calculateForBooking(booking, moment)
+        // إعادة بناء بلا outbox لا يجوز أن تدفن ليلة متزامنة خارج
+        // breakdown الحالي: لا رفع للحذف والمؤشر تجاوزها فلن تعود
+        // بسحب. تُحفظ الحية غير المشتقة محلياً وتُستعاد إن دُفنت؛
+        // مسار التعديل المحلي (enqueueOutbox) يبقى حذفاً صريحاً مرفوعاً.
+        val liveSyncedBefore = if (enqueueOutbox) {
+            emptyList()
+        } else {
+            (nightsDao.getAllByBookingIncludingDeleted(booking.id) +
+                if (booking.localUuid.isNotBlank()) {
+                    nightsDao.getAllByBookingUuidCacheIncludingDeleted(booking.localUuid)
+                } else {
+                    emptyList()
+                }).distinctBy { it.id }
+                .filter { it.deletedAt == null && it.origin != "derived" }
+        }
         enhancedCalculation.rebuildActiveNights(
             booking = booking,
             breakdown = calculation.breakdown,
             enqueueOutbox = enqueueOutbox
         )
+        for (before in liveSyncedBefore) {
+            val after = nightsDao.getByLocalUuid(before.localUuid)
+            if (after != null && after.deletedAt != null) {
+                nightsDao.update(before)
+            }
+        }
         val summary = calculation.financialSummary
         // نظير Dart (l.105-154): expectedNights ينمو مع الزمن ما دام لا
         // خروج فعلي (نشط أو مخطط مغادرة موجود)، وإلا يبقى المخزّن؛
         // isOverdue/needsCheckoutReview بصيغتيهما الحرفيتين.
         val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
         val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
+        // expectedNights مخطط إقامة لا عدّاد منقضٍ: إعادة الحساب
+        // لا تمحوه بعدد الليالي المنقضية الأصغر — ينمو فقط إن تجاوز
+        // المنقضي المخطط، ويُشتق إن كان المخزّن غير صالح.
         val expectedNightsValue = if (actualCheckout == null &&
             (StatusUtils.isBookingActive(booking.status) || plannedCheckout != null)
         ) {
-            summary.totalNights
+            if (booking.expectedNights > 0) {
+                maxOf(booking.expectedNights, summary.totalNights)
+            } else {
+                summary.totalNights
+            }
         } else {
             booking.expectedNights
         }

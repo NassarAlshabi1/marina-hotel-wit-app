@@ -4,9 +4,9 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { Database, ALL_TABLE_NAMES } from './database';
-import { authMiddleware, handleLogin, hashPassword, resolveExpiryHours, signToken } from './auth';
+import { authMiddleware, credentialsFingerprint, handleLogin, hashPassword, resolveExpiryHours, signToken } from './auth';
 import { handlePull, handlePush, handleRecord, handleSyncLog, handleConflicts, handleMigrate, setSyncCorsOrigin } from './sync';
-import { canUsePrivilegedEndpoint, isPrivilegedRole } from './access';
+import { canUsePrivilegedEndpoint, isPrivilegedRole, isTestDeviceIdentity } from './access';
 import { SyncLockDO, type RealtimeMessage } from './sync-lock';
 import { RealtimeHubDO } from './realtime-hub';
 import { handleAiRequest } from './ai';
@@ -371,7 +371,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const userId = await db.createUser(username, hash, role);
 
         const token = await signToken(
-          { sub: userId, username, role },
+          { sub: userId, username, role, cred: await credentialsFingerprint(hash) },
           env.JWT_SECRET,
           resolveExpiryHours(env.JWT_EXPIRY_HOURS)
         );
@@ -536,6 +536,30 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         }
       }
 
+      // ─── Admin: booking paid-cache recompute (dry-run default) ──
+      // ✅ (2026-12-19) أداة آمنة: بلا confirm=true لا كتابة إطلاقاً.
+      if (path === '/api/admin/bookings/recompute-paid-cache' && method === 'POST') {
+        if (ctx.role !== 'admin') {
+          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          return json({ error: 'Admin role required' }, 403, env);
+        }
+        try {
+          const body = (await request.json().catch(() => ({}))) as {
+            confirm?: boolean;
+            limit?: number;
+          };
+          const result = await db.recomputeActiveBookingPaidCache({
+            apply: body.confirm === true,
+            limit: body.limit,
+          });
+          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          return json({ success: true, ...result }, 200, env);
+        } catch (err) {
+          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          return json({ error: 'Recompute failed', detail: String(err) }, 500, env);
+        }
+      }
+
       // ─── Sync Log ───────────────────────────────────────
       if (path === '/api/sync/log' && method === 'GET') {
         const response = await handleSyncLog(request, db, ctx);
@@ -594,6 +618,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             logRequest(method, path, 400, Date.now() - startTime, clientIp);
             return json({ error: 'deviceId is required' }, 400, env);
           }
+          // ✅ (2026-12-19) أجهزة اختبار/CI لا تُسجَّل إنتاجياً، وأي
+          // مصادَق لا يكتب تسجيل جهاز غيره: مدير/مشرف (خدمة الأجهزة)
+          // أو صاحب الجهاز نفسه (device_id في التوكن يطابق الطلب).
+          if (isTestDeviceIdentity(body.deviceId, body.deviceName, body.platform)) {
+            logRequest(method, path, 403, Date.now() - startTime, clientIp);
+            return json({ error: 'Test/emulator devices cannot register' }, 403, env);
+          }
+          if (!canUsePrivilegedEndpoint(ctx.role) && ctx.deviceId !== body.deviceId) {
+            logRequest(method, path, 403, Date.now() - startTime, clientIp);
+            return json({ error: 'Manager or admin role required to register another device' }, 403, env);
+          }
           // localUuid anchors the sync identity — REST registration and
           // outbox pushes (devices is a synced entity) converge on one row.
           await db.registerDevice(body.deviceId, body.fcmToken || null, body.deviceName, body.platform, body.localUuid);
@@ -637,6 +672,16 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
       // ─── Durable Object: Sync Lock ────────────────────────
       // POST /api/sync/lock — acquire a lock on an entity
+      // ✅ (2026-12-19) قفل المزامنة وحالة المؤشرات: مدير/مشرف فقط —
+      // أي مصادَق كان يقفل المزامنة على الجميع. خدمة الأجهزة مدير.
+      if (
+        (path === '/api/sync/lock' || path === '/api/sync/unlock' ||
+          path === '/api/sync/locks' || path === '/api/realtime/status') &&
+        !canUsePrivilegedEndpoint(ctx.role)
+      ) {
+        logRequest(method, path, 403, Date.now() - startTime, clientIp);
+        return json({ error: 'Manager or admin role required' }, 403, env);
+      }
       if (path === '/api/sync/lock' && method === 'POST') {
         const lockId = env.SYNC_LOCK.idFromName('global');
         const stub = env.SYNC_LOCK.get(lockId);

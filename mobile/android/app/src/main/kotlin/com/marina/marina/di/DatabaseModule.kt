@@ -17,11 +17,42 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    /**
+     * إضافة عمود محروسة: ترقية جزئية/إعادة تشغيل بعد فشل لاحق أو
+     * عمود وصل من مسار آخر لا تفشل بـ«duplicate column» فتعلق
+     * القاعدة للأبد. fail-closed يبقى: لا fallback تدميري، وأقدم
+     * من 70 أو downgrade يفشل مغلقاً حفاظاً على البيانات (لا
+     * مخططات تاريخية آمنة لإعادة بناء عكسية).
+     */
+    internal fun addColumnIfMissing(
+        db: SupportSQLiteDatabase,
+        table: String,
+        column: String,
+        definition: String
+    ) {
+        require(table.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
+        require(column.matches(Regex("[A-Za-z_][A-Za-z0-9_]*")))
+        val exists = db.query("PRAGMA table_info($table)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (nameIndex >= 0 && cursor.getString(nameIndex) == column) {
+                    found = true
+                    break
+                }
+            }
+            found
+        }
+        if (!exists) {
+            db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+        }
+    }
+
     /** Add stable UUID references for salary-payment cycles and carry-over employees. */
     val MIGRATION_70_71 = object : Migration(70, 71) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE salary_payments ADD COLUMN cycle_uuid TEXT")
-            db.execSQL("ALTER TABLE salary_carry_over_logs ADD COLUMN employee_uuid TEXT")
+            addColumnIfMissing(db, "salary_payments", "cycle_uuid", "TEXT")
+            addColumnIfMissing(db, "salary_carry_over_logs", "employee_uuid", "TEXT")
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS idx_salary_payments_cycle_uuid " +
                     "ON salary_payments(cycle_uuid)"
@@ -35,7 +66,7 @@ object DatabaseModule {
 
     val MIGRATION_71_72 = object : Migration(71, 72) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE salary_withdrawals ADD COLUMN expense_uuid TEXT")
+            addColumnIfMissing(db, "salary_withdrawals", "expense_uuid", "TEXT")
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_salary_wd_expense_uuid ON salary_withdrawals(expense_uuid)")
             db.execSQL("CREATE TABLE IF NOT EXISTS pending_sync_links (entity TEXT NOT NULL, localUuid TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(entity, localUuid))")
         }
@@ -58,7 +89,7 @@ object DatabaseModule {
 
     val MIGRATION_74_75 = object : Migration(74, 75) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE expenses ADD COLUMN expense_kind TEXT")
+            addColumnIfMissing(db, "expenses", "expense_kind", "TEXT")
             db.execSQL("""UPDATE expenses SET expense_kind = CASE
  WHEN TRIM(expense_type) IN ('رواتب','سحب راتب','سحب من الراتب') THEN 'salary_withdrawal'
  WHEN TRIM(expense_type) = 'سلفة' THEN 'salary_advance'
@@ -86,18 +117,18 @@ object DatabaseModule {
      */
     val MIGRATION_75_76 = object : Migration(75, 76) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE expenses ADD COLUMN employee_link_cleared INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE salary_withdrawals ADD COLUMN expense_id INTEGER")
-            db.execSQL("ALTER TABLE inventory_items ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
-            db.execSQL("ALTER TABLE inventory_transactions ADD COLUMN item_local_uuid TEXT")
-            db.execSQL("ALTER TABLE inventory_transactions ADD COLUMN user_id INTEGER")
-            db.execSQL("ALTER TABLE inventory_transactions ADD COLUMN user_name TEXT")
-            db.execSQL("ALTER TABLE blacklist_entries ADD COLUMN added_by TEXT")
-            db.execSQL("ALTER TABLE blacklist_entries ADD COLUMN added_date TEXT")
+            addColumnIfMissing(db, "expenses", "employee_link_cleared", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "salary_withdrawals", "expense_id", "INTEGER")
+            addColumnIfMissing(db, "inventory_items", "is_active", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "inventory_transactions", "item_local_uuid", "TEXT")
+            addColumnIfMissing(db, "inventory_transactions", "user_id", "INTEGER")
+            addColumnIfMissing(db, "inventory_transactions", "user_name", "TEXT")
+            addColumnIfMissing(db, "blacklist_entries", "added_by", "TEXT")
+            addColumnIfMissing(db, "blacklist_entries", "added_date", "TEXT")
             // حجر السحب: عدّاد المحاولات وعمر أول عزل — يقودان الشفاء الدوري
             // وإخلاء السقف الأقدم-أولاً (نظير Dart pull_quarantine).
-            db.execSQL("ALTER TABLE sync_quarantine ADD COLUMN attempts INTEGER NOT NULL DEFAULT 1")
-            db.execSQL("ALTER TABLE sync_quarantine ADD COLUMN firstSeen INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "sync_quarantine", "attempts", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "sync_quarantine", "firstSeen", "INTEGER NOT NULL DEFAULT 0")
         }
     }
 
@@ -200,7 +231,7 @@ object DatabaseModule {
             )
 
             // Add withdrawal_uuid column to expenses table (parity with Flutter)
-            db.execSQL("ALTER TABLE expenses ADD COLUMN withdrawal_uuid TEXT")
+            addColumnIfMissing(db, "expenses", "withdrawal_uuid", "TEXT")
             // فهرس ExpenseEntity idx_expenses_withdrawal_uuid — مطلوب للتحقق.
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS idx_expenses_withdrawal_uuid " +
@@ -281,9 +312,7 @@ object DatabaseModule {
      */
     val MIGRATION_78_79 = object : Migration(78, 79) {
         override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL(
-                "ALTER TABLE booking_notes ADD COLUMN booking_uuid_cache TEXT"
-            )
+            addColumnIfMissing(db, "booking_notes", "booking_uuid_cache", "TEXT")
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS idx_booking_notes_uuid_cache " +
                     "ON booking_notes(booking_uuid_cache)"
@@ -327,20 +356,20 @@ object DatabaseModule {
                 "shift_notes", "blacklist_entries"
             )
             for (table in syncOriginTables) {
-                db.execSQL("ALTER TABLE $table ADD COLUMN sync_origin TEXT")
+                addColumnIfMissing(db, table, "sync_origin", "TEXT")
             }
-            db.execSQL("ALTER TABLE guest_infos ADD COLUMN entry_date TEXT")
-            db.execSQL("ALTER TABLE payments ADD COLUMN deleted_by_device TEXT")
-            db.execSQL("ALTER TABLE payments ADD COLUMN deleted_by_name TEXT")
-            db.execSQL("ALTER TABLE salary_withdrawals ADD COLUMN recorder_name TEXT")
-            db.execSQL("ALTER TABLE audit_logs ADD COLUMN action TEXT")
+            addColumnIfMissing(db, "guest_infos", "entry_date", "TEXT")
+            addColumnIfMissing(db, "payments", "deleted_by_device", "TEXT")
+            addColumnIfMissing(db, "payments", "deleted_by_name", "TEXT")
+            addColumnIfMissing(db, "salary_withdrawals", "recorder_name", "TEXT")
+            addColumnIfMissing(db, "audit_logs", "action", "TEXT")
             // Backfill توافقي — مطابق لهجرة D1 0018 (operation_type → action).
             db.execSQL(
                 "UPDATE audit_logs SET action = operation_type " +
                     "WHERE action IS NULL AND operation_type IS NOT NULL AND operation_type != ''"
             )
-            db.execSQL("ALTER TABLE booking_price_adjustments ADD COLUMN applied_date TEXT")
-            db.execSQL("ALTER TABLE booking_price_adjustments ADD COLUMN hotel_day_key TEXT")
+            addColumnIfMissing(db, "booking_price_adjustments", "applied_date", "TEXT")
+            addColumnIfMissing(db, "booking_price_adjustments", "hotel_day_key", "TEXT")
         }
     }
 
@@ -404,7 +433,7 @@ object DatabaseModule {
                 Triple("inventory_transactions", "user_uuid", "idx_inv_tx_user_uuid")
             )
             for ((table, column, index) in companionColumns) {
-                db.execSQL("ALTER TABLE $table ADD COLUMN $column TEXT")
+                addColumnIfMissing(db, table, column, "TEXT")
                 db.execSQL("CREATE INDEX IF NOT EXISTS $index ON $table($column)")
             }
 

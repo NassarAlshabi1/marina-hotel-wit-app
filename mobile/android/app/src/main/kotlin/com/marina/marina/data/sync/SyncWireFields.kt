@@ -193,7 +193,12 @@ object SyncWireFields {
     fun applyWireDefaults(entity: String, mapped: MutableMap<String, Any>) {
         val defaults = entityDefaults[canonicalEntity(entity)] ?: return
         for ((key, value) in defaults) {
-            if (mapped[key] == null) mapped[key] = value
+            // الافتراضيات لحقول غير قابلة للnull محلياً فقط: null
+            // الصريح لها يُملأ افتراضياً (لا يمكن تخزينه)، أما الحقول
+            // القابلة للnull فليست هنا فيبقى مسحها الصريح كما هو.
+            if (mapped[key] == null || mapped[key] is com.google.gson.JsonNull) {
+                mapped[key] = value
+            }
         }
     }
 

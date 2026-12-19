@@ -4,7 +4,7 @@
 //  الإبطال المقصود = تدوير JWT_SECRET يدوياً فقط.
 // ═══════════════════════════════════════════════════════════════
 
-import { SELF } from 'cloudflare:test';
+import { env, SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from './helpers';
 import { resolveExpiryHours } from '../src/auth';
@@ -97,6 +97,11 @@ describe('contract: long-lived token (no auto-expiry)', () => {
   });
 
   it('legacy tokens carrying exp are still honored while unexpired', async () => {
+    // ✅ (2026-12-19 بند 16) إعادة فحص الحساب: التوكن التاريخي لحساب
+    // قائم يمر؛ لحساب غائب يُرفض (كان الاختبار يزوّر sub بلا حساب).
+    await env.DB.prepare(
+      "INSERT INTO users (id, username, password_hash, role, created_at, updated_at) VALUES ('u', 'u', 'x', 'admin', 1, 1)"
+    ).run();
     const now = Math.floor(Date.now() / 1000);
     const header = b64urlEncodeJson({ alg: 'HS256', typ: 'JWT' });
     const body = b64urlEncodeJson({

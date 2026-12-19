@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.util.SalaryMirrorMatcher
@@ -171,7 +172,13 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 val directWithdrawalEntries = withdrawals
                     .filter { it.deletedAt == null }
                     .filter { w ->
-                        val key = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        val key = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(
+                            if (w.withdrawDate in 1 until 100_000_000_000L) {
+                                w.withdrawDate * 1000L
+                            } else {
+                                w.withdrawDate
+                            }
+                        )
                         key >= range.fromHotelDayKey && key <= range.toHotelDayKey
                     }
                     .filter { w ->
@@ -182,7 +189,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
                             withdrawalLocalUuid = w.localUuid,
                             expenseId = w.expenseId,
                             reason = w.reason,
-                            amount = w.amount,
+                            amount = BookingFinancials.wholeAmount(w.amount),
                             hotelDayKey = w.hotelDayKey,
                             withdrawDate = HotelTimeEngine.formatIso(w.withdrawDate).take(10),
                             employeeId = w.employeeId,
@@ -190,14 +197,24 @@ class IncomeExpenseReportViewModel @Inject constructor(
                         )
                     }
                     .map { w ->
-                        val dayKey = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        val dayKey = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(
+                            if (w.withdrawDate in 1 until 100_000_000_000L) {
+                                w.withdrawDate * 1000L
+                            } else {
+                                w.withdrawDate
+                            }
+                        )
                         IncomeExpenseEntry(
-                            date = w.withdrawDate,
+                            date = if (w.withdrawDate in 1 until 100_000_000_000L) {
+                                w.withdrawDate * 1000L
+                            } else {
+                                w.withdrawDate
+                            },
                             dateKey = dayKey,
                             isIncome = false,
                             description = w.description?.takeIf { it.isNotBlank() }
                                 ?: "سحب مباشر من شاشة الموظفين",
-                            amount = w.amount,
+                            amount = BookingFinancials.wholeAmount(w.amount),
                             roomNumber = "",
                             guestName = "",
                             paymentMethod = "",
@@ -223,7 +240,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
                         dateKey = dateKey,
                         isIncome = true,
                         description = if (!p.roomNumber.isNullOrBlank()) "دفعة من حجز رقم ${p.roomNumber}" else "دفعة من حجز",
-                        amount = p.amount,
+                        amount = BookingFinancials.wholeAmount(p.amount),
                         roomNumber = p.roomNumber ?: "",
                         guestName = "",
                         paymentMethod = p.paymentMethod,
@@ -242,10 +259,10 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     val date = HotelTimeEngine.parseDate(e.date) ?: return@mapNotNull null
                     IncomeExpenseEntry(
                         date = date,
-                        dateKey = e.date.take(10),
+                        dateKey = HotelTimeEngine.resolvePaymentHotelDayKey(e.hotelDayKey, e.date) ?: e.date.take(10),
                         isIncome = false,
                         description = e.description.ifBlank { e.expenseType },
-                        amount = e.amount,
+                        amount = BookingFinancials.wholeAmount(e.amount),
                         roomNumber = "",
                         guestName = "",
                         paymentMethod = "",
@@ -260,7 +277,8 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 val expenseTotal = (expenseEntries + directWithdrawalEntries).sumOf { it.amount }
                 val salaryTotal = (expenseEntries + directWithdrawalEntries)
                     .filter { it.isSalary }.sumOf { it.amount }
-                val unsettled = debts.filter { !it.isSettled }.sumOf { it.remainingAmount }
+                val unsettled = debts.filter { !it.isSettled }
+                    .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
 
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -272,7 +290,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     unsettledDebtsAmount = unsettled,
                     activeEmployees = activeEmployees.size,
                     terminatedEmployees = terminatedEmployees.size,
-                    totalSalaryObligation = activeEmployees.sumOf { it.basicSalary },
+                    totalSalaryObligation = activeEmployees.sumOf { BookingFinancials.wholeAmount(it.basicSalary) },
                     bookingsInPeriod = bookings.size,
                     activeBookings = bookings.count { StatusUtils.isBookingActive(it.status) },
                     checkoutBookings = bookings.count { it.status == "checked_out" }
@@ -313,15 +331,21 @@ class IncomeExpenseReportViewModel @Inject constructor(
         }
         "yearly" -> "$key م"
         else -> {
-            val cal = Calendar.getInstance()
+            val cal = Calendar.getInstance(
+                java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID),
+                java.util.Locale.US
+            )
             HotelTimeEngine.parseDate(key + " 12:00:00")?.let { cal.timeInMillis = it }
             "${cal.get(Calendar.DAY_OF_MONTH)} ${arabicMonths[cal.get(Calendar.MONTH) + 1]} ${cal.get(Calendar.YEAR)} (${arabicDayNames[cal.get(Calendar.DAY_OF_WEEK)]})"
         }
     }
 
-    /** Dart `_exportCsv` (l.2075-2145) — exact template. */
+    /** CSV بريالات صحيحة، حقول مقتبسة كلها، وتاريخ اليوم الفندقي. */
     fun buildCsv(): String {
         val state = _state.value
+        fun field(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+        fun money(value: Double): String =
+            BookingFinancials.wholeAmount(value).toLong().toString()
         val sb = StringBuilder("\uFEFF")
         sb.append("النوع,التاريخ,الوصف,المبلغ,التصنيف\n")
         state.entries.sortedBy { it.date }.forEach { e ->
@@ -331,15 +355,19 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 e.isSalary -> "راتب"
                 else -> e.revenueType
             }
-            val desc = e.description.replace("\"", "\"\"")
-            val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(e.date))
-            sb.append("$type,$date,\"$desc\",${e.amount.toInt()},$classification\n")
+            // التاريخ مفتاح اليوم الفندقي نفسه لا تاريخ جهاز/تقويم.
+            sb.append(
+                listOf(
+                    field(type), field(e.dateKey.take(10)), field(e.description),
+                    money(e.amount), field(classification)
+                ).joinToString(",") + "\n"
+            )
         }
         sb.append("\nالملخص\n")
-        sb.append("إجمالي الدخل,${state.incomeTotal.toInt()}\n")
-        sb.append("إجمالي المصروفات,${state.expenseTotal.toInt()}\n")
-        sb.append("مصروفات الرواتب,${state.salaryTotal.toInt()}\n")
-        sb.append("صافي الربح,${state.net.toInt()}\n")
+        sb.append("${field("إجمالي الدخل")},${money(state.incomeTotal)}\n")
+        sb.append("${field("إجمالي المصروفات")},${money(state.expenseTotal)}\n")
+        sb.append("${field("مصروفات الرواتب")},${money(state.salaryTotal)}\n")
+        sb.append("${field("صافي الربح")},${money(state.net)}\n")
         return sb.toString()
     }
 }

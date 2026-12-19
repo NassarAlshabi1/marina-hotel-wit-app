@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.settings
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.remote.CloudflareConfig
@@ -9,7 +10,9 @@ import com.marina.marina.data.remote.WorkerEndpoints
 import com.marina.marina.domain.model.RealtimeSyncState
 import com.marina.marina.domain.repository.RealtimeSyncRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.data.sync.OutboxPushWorker
 import com.marina.marina.data.sync.SyncOperationRunner
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.TimeoutCancellationException
@@ -39,6 +42,7 @@ import kotlinx.coroutines.withTimeout
  */
 @HiltViewModel
 class CloudflareSyncSettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val syncPreferences: SyncPreferences,
     private val syncRepository: SyncRepository,
     private val syncService: CloudflareSyncService,
@@ -173,7 +177,10 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
     // ─── الإعدادات العامة (Switches — نفس رسائل Dart) ───────────
 
     fun setAutoSyncEnabled(enabled: Boolean) = saveBoolSetting(
-        persist = { syncPreferences.setAutoSyncEnabled(enabled) },
+        persist = {
+            syncPreferences.setAutoSyncEnabled(enabled)
+            rescheduleOutboxWorker()
+        },
         update = { copy(autoSyncEnabled = enabled) },
         successMessage = if (enabled) "تم تفعيل المزامنة التلقائية" else "تم إيقاف المزامنة التلقائية"
     )
@@ -191,7 +198,10 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
     )
 
     fun setWifiOnly(enabled: Boolean) = saveBoolSetting(
-        persist = { syncPreferences.setWifiOnly(enabled) },
+        persist = {
+            syncPreferences.setWifiOnly(enabled)
+            rescheduleOutboxWorker()
+        },
         update = { copy(wifiOnly = enabled) },
         successMessage = if (enabled) "ستقتصر المزامنة على WiFi" else "ستعمل المزامنة على جميع الشبكات"
     )
@@ -203,7 +213,10 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
     )
 
     fun setCloudflareSyncEnabled(enabled: Boolean) = saveBoolSetting(
-        persist = { syncPreferences.setCloudflareSyncEnabled(enabled) },
+        persist = {
+            syncPreferences.setCloudflareSyncEnabled(enabled)
+            rescheduleOutboxWorker()
+        },
         update = { copy(cloudflareSyncEnabled = enabled) },
         successMessage = if (enabled) "تم تفعيل مزامنة Cloudflare" else "تم إيقاف مزامنة Cloudflare"
     )
@@ -231,6 +244,21 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                     snackbar = SnackbarMessage("تعذر تحديث فترة المزامنة. حاول مرة أخرى.", success = false)
                 )
             }
+        }
+    }
+
+    /**
+     * إعادة جدولة عامل الرفع بعد تبديل مفتاح مؤثر: إعادة التفعيل
+     * تنهض بصفوف عالقة، وتبديل Wi-Fi يحدّث القيد (UPDATE)،
+     * والتعطيل يلغي العمل القديم بدل نهوضه بقيد منتهٍ.
+     */
+    private fun rescheduleOutboxWorker() {
+        if (syncPreferences.getCloudflareSyncEnabled() &&
+            syncPreferences.getAutoSyncEnabled()
+        ) {
+            OutboxPushWorker.enqueue(context, syncPreferences.getWifiOnly())
+        } else {
+            OutboxPushWorker.cancel(context)
         }
     }
 

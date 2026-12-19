@@ -277,7 +277,8 @@ fun BookingPaymentScreen(
     fun guardEarlyCheckout() {
         val booking = state.booking ?: return
         val early = BookingFinancials.earlyCheckout(
-            booking, state.roomPrice, state.summary?.paidAmount ?: 0.0, state.nights
+            booking, state.roomPrice, state.summary?.paidAmount ?: 0.0, state.nights,
+            adjustments = state.adjustments
         )
         when {
             early == null -> {
@@ -1790,7 +1791,8 @@ private fun EarlyCheckoutDialog(
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     val early = BookingFinancials.earlyCheckout(
-        booking, state.roomPrice, summary.paidAmount, state.nights
+        booking, state.roomPrice, summary.paidAmount, state.nights,
+        adjustments = state.adjustments
     ) ?: return
     val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.US) }
 
@@ -2444,10 +2446,14 @@ private fun buildReceiptFile(
     receipt: PaymentReceiptUi
 ): java.io.File {
     val booking = state.booking
-    val lastPayment = state.summary?.lastPayment
-        ?: state.payments.maxByOrNull { it.paymentDate }
-    val now = java.util.Date()
+    // الدفعة صاحبة مبلغ الإيصال بهويتها، لا آخر دفعة بالتاريخ قد
+    // تكون دفعة أخرى (مؤرخة مستقبلاً/متزامنة) بمبلغ مختلف.
+    val lastPayment = receipt.paymentId?.let { id ->
+        state.payments.firstOrNull { it.id == id }
+    }
     val stampFmt = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US)
+        .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
+    val now = java.util.Date()
     return PdfExporter.buildReceipt(
         context = context,
         data = PdfExporter.ReceiptData(
@@ -2458,14 +2464,18 @@ private fun buildReceiptFile(
             amount = BookingFinancials.wholeAmount(receipt.amount),
             amountText = "${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(receipt.amount))} ريال",
             methodLabel = receipt.methodLabel,
-            purpose = lastPayment?.notes?.takeIf { it.isNotBlank() }
+            purpose = receipt.notes?.takeIf { it.isNotBlank() }
+                ?: lastPayment?.notes?.takeIf { it.isNotBlank() }
                 ?: booking?.let { "حجز رقم ${it.id}" } ?: "دفعة",
             reference = lastPayment?.referenceNumber?.takeIf { it.isNotBlank() },
-            receivedBy = lastPayment?.receivedByName?.takeIf { it.isNotBlank() }
+            receivedBy = receipt.receivedBy?.takeIf { it.isNotBlank() }
+                ?: lastPayment?.receivedByName?.takeIf { it.isNotBlank() }
                 ?: "غير محدد",
             generatedAtText = stampFmt.format(now),
-            paymentDateText = lastPayment?.paymentDate?.takeIf { it.isNotBlank() }
-                ?.let { pdfDateTimeText(it) } ?: stampFmt.format(now)
+            paymentDateText = receipt.paymentDateText?.takeIf { it.isNotBlank() }
+                ?.let { pdfDateTimeText(it) }
+                ?: lastPayment?.paymentDate?.takeIf { it.isNotBlank() }
+                    ?.let { pdfDateTimeText(it) } ?: stampFmt.format(now)
         ),
         fileName = PdfExporter.generateFileName("إيصال استلام")
     )
@@ -2497,7 +2507,8 @@ private fun buildGuestStatementFile(
     val extensionCost = BookingFinancials.nightCostsTotal(
         booking, state.roomPrice, state.nights,
         startNightIndex = summary.expectedNights.coerceAtLeast(0),
-        count = extensionDays
+        count = extensionDays,
+        adjustments = state.adjustments
     )
 
     val plannedRows = buildList {
@@ -2573,7 +2584,8 @@ private fun buildGuestStatementFile(
                     headers = listOf(
                         "التاريخ", "المبلغ", "طريقة الدفع", "رقم المرجع", "ملاحظات"
                     ),
-                    rows = state.payments.sortedBy { it.paymentDate }.map { p ->
+                    rows = state.payments.filter { !it.isVoided && !it.isPendingBalance }
+                        .sortedBy { it.paymentDate }.map { p ->
                         listOf(
                             pdfDateTimeText(p.paymentDate),
                             fmt(p.amount),
@@ -2633,7 +2645,8 @@ private fun buildInvoiceFile(
             paidText = "${fmt(summary.paidAmount)} ريال",
             remainingAmount = BookingFinancials.wholeAmount(summary.remainingAmount),
             remainingText = "${fmt(kotlin.math.abs(summary.remainingAmount))} ريال",
-            payments = state.payments.sortedBy { it.paymentDate }.map { p ->
+            payments = state.payments.filter { !it.isVoided && !it.isPendingBalance }
+                .sortedBy { it.paymentDate }.map { p ->
                 val reference = p.referenceNumber?.takeIf { it.isNotBlank() }
                     ?: p.notes?.takeIf { it.isNotBlank() } ?: "—"
                 PdfExporter.InvoicePayment(

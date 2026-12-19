@@ -1,9 +1,9 @@
 package com.marina.marina.data.remote
 
-import com.google.gson.Gson
 import com.google.gson.JsonNull
-import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.entity.OutboxEntity
+import com.marina.marina.data.sync.SyncJsonValues
+import java.security.MessageDigest
 
 /**
  * ✅ (2026-09-24) عقد السلك لدفع الـ outbox — تكافؤ sync/payload_normalizer.dart
@@ -13,7 +13,6 @@ import com.marina.marina.data.local.entity.OutboxEntity
 object PushWireContract {
 
     private const val MILLIS_EPOCH_THRESHOLD = 100_000_000_000L
-    private val gson = Gson()
 
     /** Outbox clientTs is stored in milliseconds; the Worker LWW contract is seconds. */
     private fun clientTimestampSeconds(value: Long): Long =
@@ -26,7 +25,8 @@ object PushWireContract {
      *  • vectorClock يُقرأ من الحمولة (صف الكيان يحمل vector_clock عبر
      *    BaseSyncEntity) وإلا '{}' — نفس ترتيب buildPushOperation.
      *  • operation: create|update|delete حصراً — "insert" المحلي → "create".
-     *  • idempotencyKey احتياطي: entity_op_localUuid.
+     *  • idempotencyKey لكل عملية/حمولة: المحفوظ العشوائي كما هو،
+     *    والإرثي الثابت entity_op_localUuid يُستبدل ببصمة الحمولة.
      */
     /** مفتاح محجوز داخل حمولة outbox يحمل لقطة ما قبل التعديل (base). */
     const val BASE_PAYLOAD_KEY = "__base"
@@ -101,8 +101,7 @@ object PushWireContract {
         )
         data["vector_clock"] = vectorClock
         return WorkerPushOperation(
-            idempotencyKey = row.idempotencyKey
-                ?: "${row.entity}_${row.op}_${row.localUuid}",
+            idempotencyKey = idempotencyKeyFor(row),
             entity = entity,
             operation = operation,
             data = data,
@@ -263,24 +262,42 @@ object PushWireContract {
         return builder.toString()
     }
 
+    /**
+     * مفتاح idempotency لكل عملية/حمولة (بند 7): المفتاح العشوائي
+     * المحفوظ عند الـenqueue يبقى كما هو (إعادة الإرسال بنفس الصف
+     * لا تزدوج)، أما الإرثي الثابت `entity_op_localUuid` — أو غيابه —
+     * فكان يبتلع ثاني تحديث إرثي على الخادم كأنه إعادة تشغيل للأول.
+     * البديل بصمة حتمية من (كيان/عملية/UUID/طابع إنشاء الصف/الحمولة):
+     * إعادة إرسال الصف نفسه بنفس الحمولة تعطي المفتاح نفسه، وأي
+     * تعديل لاحق بحمولة أو طابع مختلف يعطي مفتاحاً جديداً.
+     */
+    internal fun idempotencyKeyFor(row: OutboxEntity): String {
+        val legacy = "${row.entity}_${row.op}_${row.localUuid}"
+        val stored = row.idempotencyKey?.takeIf { it.isNotBlank() }
+        if (stored != null && stored != legacy) return stored
+        val material = listOf(
+            canonicalEntity(row.entity), mapOperation(row.op), row.localUuid,
+            row.clientTs.toString(), row.payload
+        ).joinToString("\u0000")
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(material.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return "${legacy}_${digest.take(32)}"
+    }
+
+    /**
+     * فك حمولة outbox بلا فقدان وبلا صمت (بند 14): null الصريح يبقى
+     * JsonNull (قصد مسح #10) والأرقام Long/BigDecimal (لا Double)،
+     * والحمولة التالفة/الفارغة/غير الكائن ترمي
+     * [SyncJsonValues.PayloadCorruptException] — كانت تتحول عملية
+     * شبه فارغة تُرسل أصفاراً. المستدعي يدفنها موثّقة بتعارض مرئي.
+     */
     internal fun decodePayload(json: String): Map<String, Any> {
-        if (json.isBlank()) return mapOf("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
-        return try {
-            val mapType = object : TypeToken<Map<String, Any>>() {}.type
-            val decoded = gson.fromJson<Map<String, Any>>(json, mapType) ?: emptyMap()
-            // ✅ تكامل #10/#17: null الخام الذي يعيده Gson للمفاتيح
-            // الحاضرة يُحوَّل JsonNull فوراً — وإلا حذفه Gson عند إعادة
-            // تسلسل حمولة التجميع (coalescing) فضاع قصد المسح الصريح
-            // قبل أن يصل buildOperation.
-            @Suppress("SENSELESS_COMPARISON")
-            val preserved = decoded.mapValues { (_, value) -> value ?: JsonNull.INSTANCE }
-            if ((preserved["vector_clock"] as? String).isNullOrBlank()) {
-                preserved + ("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
-            } else {
-                preserved
-            }
-        } catch (_: Exception) {
-            mapOf("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
+        val decoded = SyncJsonValues.parseObjectStrict(json)
+        return if ((decoded["vector_clock"] as? String).isNullOrBlank()) {
+            decoded + ("vector_clock" to com.marina.marina.data.sync.VectorClock.EMPTY)
+        } else {
+            decoded
         }
     }
 }

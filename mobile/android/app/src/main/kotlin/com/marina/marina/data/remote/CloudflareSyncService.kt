@@ -72,6 +72,49 @@ class CloudflareSyncService @Inject constructor(
                 false
             }
         }
+        /** دور JWT من claim role دون تحقق توقيع (الخادم يحسم الرؤية). */
+        internal fun jwtRole(token: String?): String? {
+            if (token.isNullOrBlank()) return null
+            return try {
+                val parts = token.split('.')
+                if (parts.size != 3) return null
+                val payload = parts[1].replace('-', '+').replace('_', '/')
+                val padded = payload.padEnd((payload.length + 3) / 4 * 4, '=')
+                val json = String(
+                    android.util.Base64.decode(padded, android.util.Base64.DEFAULT),
+                    Charsets.UTF_8
+                )
+                com.google.gson.JsonParser.parseString(json)
+                    .asJsonObject.get("role")?.takeIf { it.isJsonPrimitive }
+                    ?.asString?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** هل الدور مميّز الرؤية خادمياً (admin/manager/supervisor)؟ مجهول = null. */
+        internal fun isPrivilegedRole(role: String?): Boolean? =
+            when (role?.trim()?.lowercase()) {
+                "admin", "manager", "supervisor" -> true
+                null, "" -> null
+                else -> false
+            }
+
+        /**
+         * كشف بيئة اختبار (Robolectric) دون متغيرات CI غير مرئية
+         * داخل Android: بصمة Robolectric أو وجود صنفه. جهاز حقيقي
+         * لا يحقق أياً منهما.
+         */
+        internal fun isTestRuntime(
+            fingerprint: String? = android.os.Build.FINGERPRINT,
+            model: String? = android.os.Build.MODEL,
+            robolectricPresent: Boolean = runCatching {
+                Class.forName("org.robolectric.Robolectric")
+            }.isSuccess
+        ): Boolean =
+            robolectricPresent ||
+                fingerprint?.contains("robolectric", ignoreCase = true) == true ||
+                model?.contains("robolectric", ignoreCase = true) == true
     }
 
     /**
@@ -118,6 +161,9 @@ class CloudflareSyncService @Inject constructor(
                         lastFailureReason = null
                         lastLoginUser = body.user
                         preferences.saveAuthToken(token)
+                        preferences.notePullRoleScope(
+                            isPrivilegedRole(body.user?.role ?: jwtRole(token))
+                        )
                         return@withContext Result.success(token)
                     }
                     // 401 واضح — لا معنى لإعادة المحاولة بنفس الاعتمادات.
@@ -152,6 +198,8 @@ class CloudflareSyncService @Inject constructor(
         if (!current.isNullOrEmpty() && !LocalSessionToken.isLocal(current) &&
             !isJwtExpired(current, System.currentTimeMillis() / 1_000L)
         ) {
+            // توسّع دور على رمز قائم يصفّر مؤشر السحب قبل أي سحب به.
+            preferences.notePullRoleScope(isPrivilegedRole(jwtRole(current)))
             return true
         }
         val result = login(config.username, config.password)
@@ -210,6 +258,9 @@ class CloudflareSyncService @Inject constructor(
                 if (!response.isSuccessful || body?.token.isNullOrBlank()) return false
                 preferences.saveAuthToken(body!!.token!!)
                 lastLoginUser = body.user
+                preferences.notePullRoleScope(
+                    isPrivilegedRole(body.user?.role ?: jwtRole(body.token))
+                )
                 return true
             }
             try {
@@ -452,14 +503,14 @@ class CloudflareSyncService @Inject constructor(
      * عقد النتيجة: نجاح الاستدعاء ≠ نجاح كل عملية — يُقرأ results لكل
      * عملية على حدة (success/skipped/status).
      *
-     * ✅ لا دفن شبكي (مراجعة 2026-12-18 بند 3): [onHttpResponse]
-     * يُستدعى مرة واحدة فقط حين يصل رد HTTP فعلي غير عابر (200 أو
-     * 4xx عدا 408/429) — وهو وحده ما يستهلك من سقف محاولات الصف.
-     * فشل الشبكة (لا رد أصلاً) و408/429/5xx أعطال عابرة: فشل
-     * [PushFailureException] بـ[PushFailureException.isTransient]
-     * دون عدّ محاولة، فلا تُدفن تعديلات جهازٍ شبكته تحجب Worker.
-     * فحوص ما قبل الإرسال (حجم الدفعة/قدرة expense_kind/إعادة
-     * الدخول بعد 401) لا تعدّ أيضاً.
+     * ✅ لا دفن بالمحاولات (بندا 3 و8): [onHttpResponse] يُستدعى
+     * مرة واحدة فقط حين يصل رد نجاح فعلي (2xx) يحمل نتائج لكل
+     * عملية — الرفض الدائم الصريح داخل النتائج وحده يدفن صفه.
+     * فشل الشبكة وكل HTTP غير الناجح (401/403/404 عقد/اعتمادات،
+     * 408/429، 5xx، وحتى 400 قد يسمّمه صف واحد) عابر لأغراض
+     * الدفن: [PushFailureException.isTransient] دون عدّ محاولة،
+     * فلا تُدفن تعديلات جهازٍ شبكته تحجب Worker أو خادمه معطّل.
+     * فحوص ما قبل الإرسال لا تعدّ أيضاً.
      */
     suspend fun push(
         operations: List<WorkerPushOperation>,
@@ -538,6 +589,9 @@ class CloudflareSyncService @Inject constructor(
      * (deviceId, fcmToken) — لا طلب في كل إقلاع.
      */
     suspend fun registerDeviceIfNeeded(): Boolean = withContext(Dispatchers.IO) {
+        // لا كتابة CI في devices: اختبارات Robolectric/الإطلاق
+        // تشغّل الرسم الحقيقي وتسجيلها يلوّث D1 بجهاز وهمي.
+        if (isTestRuntime()) return@withContext false
         val deviceId = ensureDeviceId()
         val token = preferences.getFcmToken()
         val signature = "$deviceId|${token.orEmpty()}"
@@ -575,10 +629,10 @@ class CloudflareSyncService @Inject constructor(
 }
 
 /**
- * فشل دفع مصنّف (بند 3): [httpStatus] null = لم يصل رد HTTP أصلاً
- * (شبكة محجوبة/منقطعة أو فحص محلي قبل الإرسال). [isTransient]
- * يقرر backoff وعدم الدفن: الشبكة و408/429/5xx عابرة لا تستهلك
- * سقف محاولات الصف أبداً؛ الرد الفعلي غير العابر وحده يُحسب.
+ * فشل دفع مصنّف (بندا 3 و8): [httpStatus] null = لم يصل رد HTTP
+ * أصلاً. كل فشل دفعة كاملة عابر لأغراض الدفن — الشبكة و4xx
+ * (اعتمادات/عقد/صف مسمّم) و5xx — فلا يستهلك سقفاً ولا يدفن؛
+ * الرفض الدائم يصل نتيجةً صريحة لكل عملية في رد 2xx وحده.
  */
 class PushFailureException(
     val httpStatus: Int?,
@@ -595,9 +649,9 @@ class PushFailureException(
             ?: message ?: "تعذر الاتصال بالخادم"
 
     companion object {
-        /** رد يستهلك محاولة: وصل فعلاً وليس عطلاً عابراً معروفاً. */
+        /** رد يحمل نتائج لكل عملية (2xx) وحده يُحسب محاولة. */
         fun isCountableHttpStatus(status: Int?): Boolean =
-            status != null && status != 408 && status != 429 && status < 500
+            status != null && status in 200..299
     }
 }
 
@@ -634,6 +688,7 @@ class SyncPreferences @Inject constructor(
         private const val KEY_LAST_PULL_CURSOR = "last_pull_cursor"
         private const val KEY_FULL_REPLAY_PENDING = "cf_full_replay_pending"
         private const val KEY_SYNC_EPOCH = "cf_sync_epoch"
+        private const val KEY_PULL_ROLE_SCOPE = "cf_pull_role_scope"
         private const val KEY_SYNC_ERROR_HISTORY = "cf_sync_error_history"
         private const val MAX_SYNC_ERROR_RECORDS = 40
         private const val MAX_SYNC_ERROR_MESSAGE_LENGTH = 2_500
@@ -868,6 +923,31 @@ class SyncPreferences @Inject constructor(
     fun saveSyncEpoch(epoch: String) {
         preferencesManager.saveString(KEY_SYNC_EPOCH, epoch.trim())
     }
+
+    /**
+     * نطاق رؤية السحب (مؤشر فوق غير مرئي): صفوف حساسة (app_users/
+     * رواتب/تدقيق) لا يراها غير المدير، فمؤشر تقدم في جلسته يخفيها
+     * عن جلسة مدير لاحقة على الجهاز نفسه إلى الأبد. عند توسّع
+     * النطاق مقيّد→مميّز يُصفَّر المؤشر ويُطلب replay كامل؛ التضييق
+     * لا يصفّر (المرئي سابقاً لا يُنسى). دور مجهول لا يغيّر شيئاً.
+     *
+     * @return true إن صُفّر المؤشر لتوسّع النطاق.
+     */
+    fun notePullRoleScope(privileged: Boolean?): Boolean {
+        if (privileged == null) return false
+        val scope = if (privileged) "privileged" else "restricted"
+        val previous = preferencesManager.getString(KEY_PULL_ROLE_SCOPE)
+        if (previous == scope) return false
+        preferencesManager.saveString(KEY_PULL_ROLE_SCOPE, scope)
+        if (previous == "restricted" && privileged) {
+            resetPullCursorForFreshReplay()
+            return true
+        }
+        return false
+    }
+
+    fun getPullRoleScope(): String? =
+        preferencesManager.getString(KEY_PULL_ROLE_SCOPE)
 
     // ─── ✅ (2026-09-25) علم تطبيع الطوابع الخادمي ───────────────
     //

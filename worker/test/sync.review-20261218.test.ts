@@ -121,7 +121,7 @@ describe('بند 1: polluted version guard (rooms 1e12)', () => {
     const row = await roomRow(localUuid);
     expect(row.price).toBe(777);
     expect(row.status).toBe('occupied');
-    expect(row.version).toBe(2); // sanitize(1e12)=1 ثم +1
+    expect(row.version).toBe(1_000_001); // sanitize يثبّت عند السقف لا يصفّر (كاسر التعادل)
   });
 
   it('delete reaches D1 and heals version to sanitize+1', async () => {
@@ -141,7 +141,7 @@ describe('بند 1: polluted version guard (rooms 1e12)', () => {
     expect(body.results[0].deleted).toBe(true);
     const row = await roomRow(localUuid);
     expect(row.deleted_at).not.toBeNull();
-    expect(row.version).toBe(2);
+    expect(row.version).toBe(1_000_001);
   });
 });
 
@@ -501,11 +501,19 @@ describe('بند 4/9: role isolation + record endpoint', () => {
     });
     expect(mgrMig.status).toBe(200);
 
-    await SELF.fetch('https://example.com/api/devices/register', {
+    // ✅ (2026-12-19) staff لا يسجّل جهازاً عشوائياً؛ المدير يسجّل.
+    const staffReg = await SELF.fetch('https://example.com/api/devices/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: staff },
       body: JSON.stringify({ deviceId: 'device-staff', fcmToken: 'tok-1' }),
     });
+    expect(staffReg.status).toBe(403);
+    const mgrReg = await SELF.fetch('https://example.com/api/devices/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: manager },
+      body: JSON.stringify({ deviceId: 'device-staff', fcmToken: 'tok-1' }),
+    });
+    expect(mgrReg.status).toBe(200);
     const staffTokens = await SELF.fetch(
       'https://example.com/api/devices/tokens',
       { headers: { Authorization: staff } }

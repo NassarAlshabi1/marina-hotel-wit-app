@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
+import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
@@ -149,10 +150,20 @@ class BookingFinanceOperations @Inject constructor(
             )
         }
 
-        bookingsRepository.update(updatedBooking.copy(id = fresh.id))
+        // الكتابة من النسخة الطازجة داخل المعاملة: حقول المغادرة فقط
+        // من الشاشة، وباقي الحقول كما هي متزامنة الآن — نسخة شاشة
+        // قديمة لا تدهس تعديلاً وصل أثناء فتحها.
+        bookingsRepository.update(
+            fresh.toDomain().copy(
+                status = updatedBooking.status,
+                actualCheckout = updatedBooking.actualCheckout,
+                calculatedNights = updatedBooking.calculatedNights
+            )
+        )
         val refundId = preparedRefund?.let { paymentsRepository.insert(it) }
-        if (!freeRoomNumber.isNullOrBlank()) {
-            roomsRepository.getByNumber(freeRoomNumber)?.let { room ->
+        val roomToFree = fresh.roomNumber.takeIf { it.isNotBlank() } ?: freeRoomNumber
+        if (!roomToFree.isNullOrBlank()) {
+            roomsRepository.getByNumber(roomToFree)?.let { room ->
                 if (StatusUtils.isRoomOccupied(room.status)) {
                     roomsRepository.update(room.copy(status = "شاغرة"))
                 }

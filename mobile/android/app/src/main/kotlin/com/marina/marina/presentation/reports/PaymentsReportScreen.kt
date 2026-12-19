@@ -103,14 +103,14 @@ fun PaymentsReportScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             ReportStat("إجمالي المدفوعات", CurrencyFormatter.formatAmount(state.totalAll), MarinaTone.Primary, Modifier.weight(1f), large = true)
                             ReportStat(
-                                "المبلغ المتبقي", CurrencyFormatter.formatAmount(state.totalRemaining),
+                                "متبقي عمر حجوزات الفترة", CurrencyFormatter.formatAmount(state.totalRemaining),
                                 if (state.totalRemaining > 0) MarinaTone.Danger else MarinaTone.Success,
                                 Modifier.weight(1f), large = true
                             )
                         }
                         if (state.totalSurplus > 0) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                ReportStat("رصيد دائن للنزلاء", CurrencyFormatter.formatAmount(state.totalSurplus), MarinaTone.Success, Modifier.weight(1f), large = true)
+                                ReportStat("رصيد دائن عمر حجوزات الفترة", CurrencyFormatter.formatAmount(state.totalSurplus), MarinaTone.Success, Modifier.weight(1f), large = true)
                             }
                         }
                     }
@@ -266,7 +266,7 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
                                 PdfExporter.SECONDARY
                             ),
                             PdfExporter.TotalItem(
-                                "المبلغ المتبقي:",
+                                "متبقي عمر حجوزات الفترة:",
                                 CurrencyFormatter.formatAmount(state.totalRemaining),
                                 if (state.totalRemaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
                             )
@@ -287,7 +287,7 @@ internal fun exportPaymentsPdf(context: android.content.Context, state: Payments
                         add(
                             listOf(
                                 PdfExporter.TotalItem(
-                                    "إجمالي المستحق على النزلاء:",
+                                    "إجمالي مستحق عمر حجوزات الفترة (لا مستحق الفترة):",
                                     CurrencyFormatter.formatAmount(state.totalDue),
                                     PdfExporter.INFO
                                 )

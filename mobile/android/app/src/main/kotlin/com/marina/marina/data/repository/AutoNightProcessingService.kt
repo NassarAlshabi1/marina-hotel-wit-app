@@ -41,6 +41,11 @@ enum class AutoNightResult {
 interface AutoNightMarkerStore {
     fun lastProcessedHotelDay(): String?
     fun markProcessed(hotelDayKey: String)
+
+    /** حجوزات عولجت فعلاً في يوم فندقي — علامة اليوم وحدها كانت
+     * توقف حجزاً ظهر (أُنشئ/سُحب/استُعيد) بعد كتابتها. */
+    fun processedBookingUuids(hotelDayKey: String): Set<String> = emptySet()
+    fun markBookingProcessed(hotelDayKey: String, bookingUuid: String) {}
 }
 
 /**
@@ -115,9 +120,8 @@ class AutoNightProcessingService internal constructor(
         val currentHotelDayKey = HotelTimeEngine.hotelDayKey(now)
         // ② بوابة العلامة الدائمة.
         val lastProcessed = markerStore.lastProcessedHotelDay()
+        val sameDay = lastProcessed == currentHotelDayKey
         when {
-            lastProcessed == currentHotelDayKey ->
-                return@withLock AutoNightResult.SKIPPED_SAME_DAY
             lastProcessed != null && lastProcessed > currentHotelDayKey -> {
                 Log.w(
                     TAG,
@@ -131,10 +135,29 @@ class AutoNightProcessingService internal constructor(
         val active = bookingsDao.listDerivedRefreshCandidates()
             .filter { StatusUtils.isBookingActive(it.status) }
             .map { it.toDomain() }
+        // نفس اليوم: من عولج يُعاد حساب كاشه محلياً فقط (فتح التطبيق
+        // يصحح إجماليات قديمة بلا outbox لليالٍ)، ومن ظهر بعد العلامة
+        // يُعالج كاملاً — العلامة لم تعد بوابة جماعية عمياء.
+        val alreadyProcessed = if (sameDay) {
+            markerStore.processedBookingUuids(currentHotelDayKey)
+        } else {
+            emptySet()
+        }
         var failures = 0
+        var newlyProcessed = 0
         for (booking in active) {
+            val isNewToday = booking.localUuid.isBlank() ||
+                booking.localUuid !in alreadyProcessed
             try {
-                processBooking(booking, now)
+                processBooking(booking, now, writeNights = !sameDay || isNewToday)
+                if (!sameDay || isNewToday) {
+                    newlyProcessed++
+                    if (booking.localUuid.isNotBlank()) {
+                        markerStore.markBookingProcessed(
+                            currentHotelDayKey, booking.localUuid
+                        )
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -148,12 +171,15 @@ class AutoNightProcessingService internal constructor(
             return@withLock AutoNightResult.PARTIAL_FAILURE
         }
         markerStore.markProcessed(currentHotelDayKey)
+        if (sameDay && newlyProcessed == 0) {
+            return@withLock AutoNightResult.SKIPPED_SAME_DAY
+        }
         Log.d(TAG, "اكتملت المعالجة الليلية لليوم $currentHotelDayKey (${active.size} حجز نشط)")
         AutoNightResult.COMPLETED
     }
 
     /** حجز واحد ذرّياً: ④ breakdown ثم ⑤ الناقص ثم ⑥ الإجماليات والربط. */
-    private suspend fun processBooking(booking: Booking, now: Long) {
+    private suspend fun processBooking(booking: Booking, now: Long, writeNights: Boolean = true) {
         // ④ المحرك القائم وحده يحسب الليالي والأسعار والملخص.
         val calculation = enhancedCalculation.calculateForBooking(booking, now)
         val nowSeconds = now / 1000L
@@ -174,7 +200,7 @@ class AutoNightProcessingService internal constructor(
                 ).distinctBy { it.id }
             val liveByDay = existing.filter { it.deletedAt == null }
                 .groupBy { it.hotelDayKey }
-            calculation.breakdown.forEachIndexed { index, night ->
+            if (writeNights) calculation.breakdown.forEachIndexed { index, night ->
                 val live = liveByDay[night.hotelDayKey]?.firstOrNull()
                 if (live != null) {
                     if (live.bookingLocalId != booking.id) {
@@ -282,8 +308,23 @@ class AutoNightProcessingService internal constructor(
         override fun markProcessed(hotelDayKey: String) {
             // commit لا apply: العلامة يجب أن تنجو من قتل العملية فوراً
             // بعد نجاح الدورة، وإلا أُعيدت المعالجة (idempotent لكن عبثية).
-            prefs.edit().putString(MARKER_KEY, hotelDayKey).commit()
+            // تقليم أيام سابقة: مجموعة اليوم الحالي وحدها تبقى.
+            val editor = prefs.edit().putString(MARKER_KEY, hotelDayKey)
+            prefs.all.keys
+                .filter { it.startsWith(PROCESSED_PREFIX) && it != processedKey(hotelDayKey) }
+                .forEach { editor.remove(it) }
+            editor.commit()
         }
+
+        override fun processedBookingUuids(hotelDayKey: String): Set<String> =
+            prefs.getStringSet(processedKey(hotelDayKey), emptySet())?.toSet().orEmpty()
+
+        override fun markBookingProcessed(hotelDayKey: String, bookingUuid: String) {
+            val updated = processedBookingUuids(hotelDayKey) + bookingUuid
+            prefs.edit().putStringSet(processedKey(hotelDayKey), updated).commit()
+        }
+
+        private fun processedKey(hotelDayKey: String) = PROCESSED_PREFIX + hotelDayKey
     }
 
     companion object {
@@ -292,5 +333,6 @@ class AutoNightProcessingService internal constructor(
 
         /** مفتاح علامة آخر يوم فندقي عولج — كما حدده المالك حرفياً. */
         const val MARKER_KEY = "auto_night_processing_last_hotel_day_v1"
+        private const val PROCESSED_PREFIX = "auto_night_processed_bookings_v1_"
     }
 }

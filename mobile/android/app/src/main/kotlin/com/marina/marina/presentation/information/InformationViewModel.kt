@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -180,10 +181,19 @@ class InformationViewModel @Inject constructor(
     private fun pushToCloud() {
         viewModelScope.launch {
             try {
-                syncRepository.pushOnly()
-                _state.value = _state.value.copy(hasUnsyncedChanges = false)
+                val outcome = syncRepository.pushOnlyOutcome()
+                // المؤشر لا ينطفئ إلا بتسليم فعلي وفراغ غير المسلَّم:
+                // رفع فاشل/جزئي/مشغول كان يعرض «لا تغييرات» كاذباً.
+                val undelivered = syncRepository.undeliveredCount().first()
+                if (!outcome.isFailure && !outcome.isPartialTransient &&
+                    undelivered <= 0
+                ) {
+                    _state.value = _state.value.copy(hasUnsyncedChanges = false)
+                } else {
+                    _state.value = _state.value.copy(hasUnsyncedChanges = true)
+                }
             } catch (_: Exception) {
-                // نظير dlog: فشلت المزامنة الفورية — لا نزعج المستخدم.
+                _state.value = _state.value.copy(hasUnsyncedChanges = true)
             }
         }
     }

@@ -5,8 +5,11 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonSerializationContext
+import com.google.gson.JsonDeserializer
 import com.google.gson.JsonSerializer
 import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
+import com.marina.marina.data.sync.SyncJsonValues
 import java.lang.reflect.Type
 import retrofit2.Call
 import retrofit2.http.Body
@@ -159,6 +162,16 @@ object WorkerPushOperationSerializer : JsonSerializer<WorkerPushOperation> {
 fun workerWireGson(): Gson = GsonBuilder()
     .serializeNulls()
     .registerTypeAdapter(WorkerPushOperation::class.java, WorkerPushOperationSerializer)
+    // خرائط السجل الواصلة (سحب/صف فائز): null الصريح يبقى حاضراً
+    // والأرقام لا تمر بـDouble — Gson الافتراضي يحذف الأول ويفقد
+    // دقة الثاني فوق 2^53 فيُملأ افتراضي مكان مسحٍ مقصود.
+    .registerTypeAdapter(
+        object : TypeToken<Map<String, Any>>() {}.type,
+        JsonDeserializer<Map<String, Any>> { element, _, _ ->
+            if (element.isJsonObject) SyncJsonValues.fromObject(element.asJsonObject)
+            else emptyMap()
+        }
+    )
     .create()
 
 data class WorkerPushResponse(
@@ -234,24 +247,15 @@ data class WorkerPushResult(
 
 /**
  * تحويل كائن JSON خام (صف فائز مضمّن أو استجابة نقطة record) إلى
- * خريطة سلك كصفوف السحب: أرقام Double (المستوعب يقرأ Number)،
- * null الصريح يُحذف (غيابه عند المستوعب = لا قيمة، وافتراضيات
- * السلك تملأ الحقول غير القابلة للـnull)، والمتداخل نصاً.
+ * خريطة سلك كصفوف السحب بلا فقدان: null الصريح يبقى JsonNull
+ * حاضراً (مسح مقصود لا يُملأ افتراضياً عند المستوعب) والأرقام
+ * Long/BigDecimal بنصّها (لا Double يفقد الدقة فوق 2^53).
  * يعيد null إن لم يكن كائناً أو بلا local_uuid — صف بلا هوية UUID
  * لا يُعتمد أبداً.
  */
 internal fun JsonElement?.toWireRecordMap(): Map<String, Any>? {
     if (this?.isJsonObject != true) return null
-    val out = LinkedHashMap<String, Any>()
-    for ((key, value) in asJsonObject.entrySet()) {
-        if (value.isJsonNull) continue
-        out[key] = when {
-            value.isJsonPrimitive && value.asJsonPrimitive.isNumber -> value.asDouble
-            value.isJsonPrimitive && value.asJsonPrimitive.isBoolean -> value.asBoolean
-            value.isJsonPrimitive -> value.asString
-            else -> value.toString()
-        }
-    }
+    val out = SyncJsonValues.fromObject(asJsonObject)
     return out.takeIf { (it["local_uuid"] as? String)?.isNotBlank() == true }
 }
 

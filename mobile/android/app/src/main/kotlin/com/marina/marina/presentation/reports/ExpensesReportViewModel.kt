@@ -7,6 +7,7 @@ import com.marina.marina.domain.model.SalaryWithdrawal
 import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryExpenseClassifier
@@ -167,7 +168,7 @@ class ExpensesReportViewModel @Inject constructor(
                             displayDate = (e.hotelDayKey ?: e.date.take(10)),
                             type = e.expenseType,
                             description = e.description,
-                            amount = e.amount,
+                            amount = BookingFinancials.wholeAmount(e.amount),
                             employeeId = employee?.id,
                             employeeName = employee?.name,
                             isSalaryWithdrawal = false
@@ -212,6 +213,11 @@ class ExpensesReportViewModel @Inject constructor(
                         } else {
                             "سحب راتب"
                         }
+                        // فلتر نوع بعينه لا يسرّب النوع الآخر: اختيار
+                        // «سلفة» لا يعرض سحوبات راتب والعكس.
+                        if (selectedType != null && displayType != selectedType.trim()) {
+                            return@forEach
+                        }
 
                         // علامة مرآة لم تحل (رابط أجنبي/يتيم) — تُحصى للتنبيه
                         // الإضافي المضاف محلياً (لا نظير لها في Dart).
@@ -233,7 +239,7 @@ class ExpensesReportViewModel @Inject constructor(
                                 displayDate = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate),
                                 type = displayType,
                                 description = descParts.joinToString(" — "),
-                                amount = w.amount,
+                                amount = BookingFinancials.wholeAmount(w.amount),
                                 employeeId = employee?.id,
                                 employeeName = employee?.name ?: w.employeeName.ifBlank { null },
                                 isSalaryWithdrawal = true

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -67,22 +68,32 @@ class DebtsReportViewModel @Inject constructor(
                 val range = _state.value.range
                 val all = debtsRepository.getAll().firstOrNull() ?: emptyList()
 
-                // Dart l.98-97: in-memory filter on parsed paymentDate (raw
-                // DateTime comparison against the 14:01 / 14:00:59 bounds).
-                val rows = all.mapNotNull { debt ->
-                    val date = HotelTimeEngine.parseDate(debt.paymentDate) ?: return@mapNotNull null
-                    debt to date
-                }.filter { (_, date) ->
-                    date >= range.from && date <= range.to
-                }.map { it.first }
-                    .sortedByDescending { HotelTimeEngine.parseDate(it.paymentDate) ?: 0L }
+                // مفتاح اليوم الفندقي لا منتصف الليل: paymentDate تاريخ
+                // فقط هو مفتاح يومه الفندقي، والطابع الكامل يُحلّ بحدّ
+                // 14:01 — دين صباحي لا يسقط من تقرير يومه.
+                fun debtHotelDay(debt: Debt): String? {
+                    val raw = debt.paymentDate.trim()
+                    if (raw.length == 10) return raw
+                    return HotelTimeEngine.resolvePaymentHotelDayKey(null, raw)
+                }
+                val rows = all.filter { debt ->
+                    val key = debtHotelDay(debt) ?: return@filter false
+                    key >= range.fromHotelDayKey && key <= range.toHotelDayKey
+                }.sortedByDescending { debtHotelDay(it) ?: "" }
 
-                val guests = rows.groupBy { it.guestName }.map { (name, list) ->
+                // التجميع بهوية الحجز/الهاتف لا الاسم وحده: نزيلان بنفس
+                // الاسم لا يندمجان في ملخص واحد.
+                val guests = rows.groupBy { debt ->
+                    debt.bookingUuidCache?.takeIf { it.isNotBlank() }
+                        ?: debt.bookingLocalId?.let { "booking:$it" }
+                        ?: debt.guestPhone?.takeIf { it.isNotBlank() }
+                        ?: debt.guestName
+                }.map { (_, list) ->
                     DebtGuestSummary(
-                        guestName = name,
-                        totalDebt = list.sumOf { it.totalAmount },
-                        paid = list.sumOf { it.paidAmount },
-                        remaining = list.sumOf { it.remainingAmount },
+                        guestName = list.first().guestName,
+                        totalDebt = list.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
+                        paid = list.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
+                        remaining = list.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
                         count = list.size
                     )
                 }.sortedByDescending { it.remaining }
@@ -90,15 +101,15 @@ class DebtsReportViewModel @Inject constructor(
                 // نظير Dart l.127-136: خريطة سعر الغرفة من كل الحجوزات.
                 val roomPrices = (bookingsRepository.getAll().firstOrNull() ?: emptyList())
                     .filter { it.totalNightsCached > 0 }
-                    .associate { it.id to (it.totalDueCached / it.totalNightsCached) }
+                    .associate { it.id to BookingFinancials.wholeAverage(it.totalDueCached, it.totalNightsCached) }
 
                 _state.value = _state.value.copy(
                     isLoading = false,
                     rows = rows,
                     guestSummaries = guests,
-                    totalDebt = rows.sumOf { it.totalAmount },
-                    totalPaid = rows.sumOf { it.paidAmount },
-                    totalRemaining = rows.sumOf { it.remainingAmount },
+                    totalDebt = rows.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
+                    totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
+                    totalRemaining = rows.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
                     roomPriceByBookingId = roomPrices
                 )
             } catch (e: Exception) {

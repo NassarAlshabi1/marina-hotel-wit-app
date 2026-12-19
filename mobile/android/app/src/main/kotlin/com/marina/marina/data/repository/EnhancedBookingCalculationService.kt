@@ -18,13 +18,14 @@ import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.FinancialSummary
 import com.marina.marina.domain.model.NightlyBreakdown
 import com.marina.marina.domain.model.Payment
+import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.IdGen
 import com.marina.marina.domain.util.StatusUtils
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
-import kotlin.math.roundToLong
 
 /**
  * محرك الحساب التفصيلي للحجز — P0-2 من `PLAN_SYNC_FIELDS_CALCULATIONS.md`
@@ -190,7 +191,7 @@ class EnhancedBookingCalculationService @Inject constructor(
             val (rawAdjustment, applied) =
                 adjustmentsForNight(key, nightKeys, adjustments, booking)
             // كل المبالغ ريالات صحيحة بلا كسور (قرار المالك): الأساس
-            // والتعديل والنهائي تُقرَّب قبل أي جمع أو تخزين.
+            // والتعديل والنهائي تُقتطع قبل أي جمع أو تخزين.
             val adjustmentAmount = wholeRiyals(rawAdjustment)
             val storedBase = if (key < currentHotelDay) {
                 storedLiveByDay[key]?.let { wholeRiyals(storedBaseRate(it)) }
@@ -199,18 +200,19 @@ class EnhancedBookingCalculationService @Inject constructor(
                 null
             }
             val baseRate = storedBase ?: roomRate
+            // معادلة الليلة لا تنكسر بالتقريب/القص: النهائي = الأساس
+            // الصحيح + التعديل الصحيح مقيداً بنطاق الأمان، وإن قصّ
+            // القيدُ النهائي عُدّل التعديل نفسه ليبقى base+adj=final.
+            val finalRate = wholeRiyals(
+                (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0)
+            )
             NightlyBreakdown(
                 hotelDayKey = key,
                 nightStart = HotelTimeEngine.formatIso(segment.start),
                 nightEnd = HotelTimeEngine.formatIso(segment.end),
                 baseRate = baseRate,
-                adjustmentAmount = adjustmentAmount,
-                // Keep every nightly price within the documented safety band:
-                // [0, 100 * base rate]. This also protects against malformed or
-                // duplicated remote adjustments without hiding the raw ledger.
-                finalRate = wholeRiyals(
-                    (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0)
-                ),
+                adjustmentAmount = wholeRiyals(finalRate - baseRate),
+                finalRate = finalRate,
                 appliedAdjustments = applied
             )
         }
@@ -231,17 +233,25 @@ class EnhancedBookingCalculationService @Inject constructor(
         breakdown: List<NightlyBreakdown>,
         payments: List<Payment>
     ): FinancialSummary {
-        val subtotal = breakdown.sumOf { it.baseRate }
-        var totalAdjustments = breakdown.sumOf { it.adjustmentAmount }
-        var totalDue = breakdown.sumOf { it.finalRate }
+        val subtotal = wholeRiyals(breakdown.sumOf { wholeRiyals(it.baseRate) })
+        var totalAdjustments = wholeRiyals(breakdown.sumOf { wholeRiyals(it.adjustmentAmount) })
+        var totalDue = wholeRiyals(breakdown.sumOf { wholeRiyals(it.finalRate) })
         val totalDiscount =
-            if (booking.discount > 0 && booking.discountType == "total") booking.discount else 0.0
+            if (booking.discount > 0 && booking.discountType == "total") {
+                wholeRiyals(booking.discount)
+            } else {
+                0.0
+            }
         if (totalDiscount > 0) {
-            totalDue = (totalDue - totalDiscount).coerceIn(0.0, totalDue)
-            totalAdjustments -= totalDiscount
+            // لا ليالٍ مجانية من خصم كلي مخزّن: حدّ ريال لكل ليلة موجبة.
+            val floor = BookingFinancials.minNetTotal(breakdown.map { it.finalRate })
+                .coerceAtMost(totalDue)
+            val discountedDue = (totalDue - totalDiscount).coerceIn(floor, totalDue)
+            totalAdjustments -= (totalDue - discountedDue)
+            totalDue = discountedDue
         }
-        val totalPaid = validPayments(payments).sumOf { it.amount }
-        val remaining = totalDue - totalPaid
+        val totalPaid = wholeRiyals(validPayments(payments).sumOf { wholeRiyals(it.amount) })
+        val remaining = wholeRiyals(totalDue - totalPaid)
         return FinancialSummary(
             subtotal = subtotal,
             totalAdjustments = totalAdjustments,
@@ -482,7 +492,11 @@ class EnhancedBookingCalculationService @Inject constructor(
         val nightKeys = ordered.map { it.hotelDayKey }
         val adjustments = activeAdjustments(booking)
         val legacyDiscount =
-            if (booking.discount > 0 && booking.discountType != "total") booking.discount else 0.0
+            if (booking.discount > 0 && booking.discountType != "total") {
+                wholeRiyals(booking.discount)
+            } else {
+                0.0
+            }
         val hasCurrentSource = adjustments.isNotEmpty() || legacyDiscount > 0
         val now = System.currentTimeMillis() / 1000L
         val breakdown = ordered.map { entity ->
@@ -492,9 +506,13 @@ class EnhancedBookingCalculationService @Inject constructor(
             } else {
                 entity.adjustment to emptyList()
             }
-            val adjustment = outcome.first
+            val rawAdjustment = wholeRiyals(outcome.first)
             val applied = outcome.second
-            val final = (historicalBase + adjustment).coerceIn(0.0, historicalBase * 100.0)
+            val final = wholeRiyals(
+                (historicalBase + rawAdjustment).coerceIn(0.0, historicalBase * 100.0)
+            )
+            // base + adjustment = final دائماً بريالات صحيحة.
+            val adjustment = wholeRiyals(final - historicalBase)
             // بلا مصدر حالي: JSON وهوية التعديل المخزّنة هما بيانات تاريخية
             // مسحوبة — لا تُمحى لأن سجل المصدر لم يصل بعد (نظير
             // `Value.absent` في Dart).
@@ -566,17 +584,22 @@ class EnhancedBookingCalculationService @Inject constructor(
         payments.filter { !it.isVoided && !it.isPendingBalance }
 
     private fun BookingNight.toBreakdown(): NightlyBreakdown {
-        val base = if (baseRate > 0) baseRate else nightlyRate
-        val final = if (finalRate > 0) finalRate else nightlyRate
+        // صفر حقيقي (خصم 100%) يبقى صفراً هنا كما في BookingFinancials
+        // — لا يعود سعراً كاملاً من nightlyRate في مسار و صفراً في آخر.
+        val base = wholeRiyals(if (baseRate > 0) baseRate else nightlyRate)
+        val rawFinal = when {
+            wholeRiyals(finalRate) > 0 -> wholeRiyals(finalRate)
+            BookingFinancials.isGenuineZeroRate(this) -> 0.0
+            else -> wholeRiyals(nightlyRate)
+        }
+        val final = rawFinal.coerceIn(0.0, base * 100.0)
         return NightlyBreakdown(
             hotelDayKey = hotelDayKey,
             nightStart = nightStart,
             nightEnd = nightEnd,
             baseRate = base,
-            adjustmentAmount = adjustment,
-            // Remote/legacy rows are subject to the same safety band as
-            // synthesized nights before they contribute to a total.
-            finalRate = final.coerceIn(0.0, base * 100.0),
+            adjustmentAmount = wholeRiyals(final - base),
+            finalRate = final,
             appliedAdjustments = parseAppliedAdjustments(appliedAdjustmentsJson)
         )
     }
@@ -642,7 +665,7 @@ class EnhancedBookingCalculationService @Inject constructor(
         if (booking.discount > 0 && booking.discountType != "total" &&
             isLegacyDiscountApplicable(nightKey, booking.discountStartDate)
         ) {
-            val signed = -abs(booking.discount)
+            val signed = -abs(wholeRiyals(booking.discount))
             total += signed
             applied.add(
                 AppliedAdjustment(
@@ -673,11 +696,11 @@ class EnhancedBookingCalculationService @Inject constructor(
      * (نظير `_storedBaseRate` في Dart).
      */
     private fun storedBaseRate(entity: com.marina.marina.data.local.entity.BookingNightEntity): Double {
-        if (entity.baseRate > 0) return entity.baseRate
+        if (entity.baseRate > 0) return wholeRiyals(entity.baseRate)
         val recordedFinal =
             if (entity.finalRate > 0) entity.finalRate else entity.nightlyRate
-        val derived = recordedFinal - entity.adjustment
-        return if (derived < 0) 0.0 else derived
+        val derived = wholeRiyals(recordedFinal) - wholeRiyals(entity.adjustment)
+        return if (derived < 0) 0.0 else wholeRiyals(derived)
     }
 
     /**
@@ -731,13 +754,31 @@ class EnhancedBookingCalculationService @Inject constructor(
         val inRange = nightKeys.filter { it.coversHotelDayKey(this) }
         if (inRange.isEmpty() || amount == 0.0) return 0.0
         val mode = adjustmentMode?.ifBlank { "per_night" } ?: "per_night"
-        val raw = if (mode == "total" && inRange.size > 1) {
-            val roundedTotal = abs(amount).roundToLong()
-            val basePart = roundedTotal / inRange.size
-            val remainder = roundedTotal % inRange.size
-            val indexInRange = inRange.indexOf(key)
-            val distributed = basePart + if (indexInRange in 0 until remainder) 1L else 0L
-            distributed.toDouble()
+        val raw = if (mode == "total") {
+            // التوزيع على كامل مدة النطاق المعلنة لا الليالي المنقضية
+            // فقط: نهاية مستقبلية لا تركّز الخصم في الماضي فتصنع
+            // ليلة صفرية. total بلا نهاية مرة واحدة في يوم سريانه.
+            val startDay = runCatching {
+                java.time.LocalDate.parse(effectiveHotelDay.take(10))
+            }.getOrNull()
+            val endDay = endHotelDay?.takeIf { it.isNotBlank() }?.let {
+                runCatching { java.time.LocalDate.parse(it.take(10)) }.getOrNull()
+            }
+            val keyDay = runCatching { java.time.LocalDate.parse(key.take(10)) }.getOrNull()
+            if (startDay == null || keyDay == null) {
+                amount
+            } else if (endDay == null) {
+                if (keyDay == startDay) amount else 0.0
+            } else {
+                val span = (endDay.toEpochDay() - startDay.toEpochDay() + 1)
+                    .coerceAtLeast(1)
+                val indexInRange = keyDay.toEpochDay() - startDay.toEpochDay()
+                val roundedTotal = abs(amount).toLong()
+                val basePart = roundedTotal / span
+                val remainder = roundedTotal % span
+                val distributed = basePart + if (indexInRange in 0 until remainder) 1L else 0L
+                distributed.toDouble()
+            }
         } else {
             amount
         }
@@ -746,9 +787,9 @@ class EnhancedBookingCalculationService @Inject constructor(
         return if (adjustmentType == 0) -abs(raw) else abs(raw)
     }
 
-    /** ريال صحيح بلا كسور: NaN/∞ تصبح صفراً والتقريب لأقرب عدد صحيح. */
+    /** ريال صحيح بلا كسور: NaN/∞ صفر، والاقتطاع نحو الصفر كـDart. */
     private fun wholeRiyals(value: Double): Double =
-        if (value.isFinite()) value.roundToLong().toDouble() else 0.0
+        if (value.isFinite()) CurrencyFormatter.truncate(value) else 0.0
 
     private data class NightSegment(val key: String, val start: Long, val end: Long)
 

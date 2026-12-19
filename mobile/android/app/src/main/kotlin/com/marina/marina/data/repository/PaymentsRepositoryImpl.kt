@@ -100,7 +100,9 @@ class PaymentsRepositoryImpl @Inject constructor(
                 linkedDebt = entity,
                 linkedAppliedAmount = wholeAmount,
                 debtNote = debtNote,
-                debtPaymentDate = paymentDate.take(10)
+                debtPaymentDate = payment.hotelDayKey
+                    ?: HotelTimeEngine.computeHotelDayKey(paymentDate)
+                    ?: HotelTimeEngine.currentHotelDayKey()
             )
         }
     }

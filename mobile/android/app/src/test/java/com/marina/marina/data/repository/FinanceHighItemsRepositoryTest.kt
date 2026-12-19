@@ -437,7 +437,7 @@ class FinanceHighItemsRepositoryTest {
         // دفعة بالرقمي فقط + دفعة بـUUID فقط = 8,500 (كامل المستحق).
         db.paymentsDao().insert(payment("pay-by-id", 6_000.0, bookingId, null))
         db.paymentsDao().insert(payment("pay-by-uuid", 2_500.0, null, "b-transfer"))
-        // ملغاة غير محذوفة تنتقل أيضاً (نسبة إيرادها التاريخية تتبع الحجز).
+        // ملغاة غير محذوفة: غرفتها نسبة إيراد تاريخية لا تنتقل.
         db.paymentsDao().insert(payment("pay-voided", 1_000.0, bookingId, "b-transfer", voided = true))
         // محذوفة (قبر) وحجز آخر: لا تُلمس.
         db.paymentsDao().insert(payment("pay-deleted", 400.0, bookingId, "b-transfer", deletedAt = 1L))
@@ -471,16 +471,15 @@ class FinanceHighItemsRepositoryTest {
             db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-surcharge")?.bookingUuid
         )
 
-        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-by-id")?.roomNumber)
-        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-by-uuid")?.roomNumber)
-        assertEquals("102", db.paymentsDao().getByLocalUuid("pay-voided")?.roomNumber)
+        // المدفوعات القائمة لا تُعاد كتابة غرفتها: إيرادها التاريخي
+        // يبقى منسوباً لغرفة 101 التي قُبض فيها.
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-by-id")?.roomNumber)
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-by-uuid")?.roomNumber)
+        assertEquals("101", db.paymentsDao().getByLocalUuid("pay-voided")?.roomNumber)
         assertEquals("101", db.paymentsDao().getByLocalUuid("pay-deleted")?.roomNumber)
         assertEquals("101", db.paymentsDao().getByLocalUuid("pay-other")?.roomNumber)
-        assertEquals(bookingId, db.paymentsDao().getByLocalUuid("pay-by-uuid")?.bookingLocalId)
-        assertEquals("b-transfer", db.paymentsDao().getByLocalUuid("pay-by-id")?.bookingUuidCache)
 
-        // outbox update مستقل لكل صف منقول (2 تعديل + 3 دفعات)،
-        // بحمولة تحمل الغرفة الجديدة، ولا شيء لغير المنقول.
+        // outbox update للتعديلين المنقولين فقط، ولا عملية دفعات.
         val pending = db.outboxDao().getPendingPrimary().first()
         val adjustmentOps = pending.filter { it.entity == "booking_price_adjustments" }
         assertEquals(
@@ -489,11 +488,7 @@ class FinanceHighItemsRepositoryTest {
         )
         assertTrue(adjustmentOps.all { it.op == "update" && it.payload.contains("\"102\"") })
         val paymentOps = pending.filter { it.entity == "payments" }
-        assertEquals(
-            setOf("pay-by-id", "pay-by-uuid", "pay-voided"),
-            paymentOps.map { it.localUuid }.toSet()
-        )
-        assertTrue(paymentOps.all { it.op == "update" && it.payload.contains("\"102\"") })
+        assertTrue(paymentOps.isEmpty())
     }
 
     @Test

@@ -8,7 +8,10 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -23,10 +26,14 @@ data class DebtComputation(
     val nights: Int,
     val roomRate: Double,
     val total: Double,
-    val paid: Double
+    val paid: Double,
+    /** سقف الدين الجديد: متبقي الحجز بعد تغطية ديونه القائمة. */
+    val cap: Double = Double.MAX_VALUE
 ) {
-    /** Dart: `double get remaining => (total - paid).clamp(0, total)`. */
-    val remaining: Double get() = (total - paid).coerceIn(0.0, total)
+    /** المتبقي بريالات صحيحة وبسقف تغطية الحجز — لا دين فوق المستحق. */
+    val remaining: Double
+        get() = BookingFinancials.wholeAmount(total - paid)
+            .coerceIn(0.0, cap.coerceAtLeast(0.0))
 }
 
 /**
@@ -72,8 +79,14 @@ class CreateDebtFromBookingViewModel @Inject constructor(
             try {
                 // Dart l.101-169 — كل حجز ليس checked_out أو cancelled.
                 val all = bookingsRepository.getAll().firstOrNull() ?: emptyList()
+                // نشطة فعلاً فقط: مكتمل/ملغى بأي لغة حالة لا يُنشأ منه
+                // دين يدوي جديد (كان «مكتمل» العربية يمرّ).
                 val selectable = all.filter { b ->
-                    b.status != "checked_out" && b.status != "cancelled"
+                    b.deletedAt == null &&
+                        (StatusUtils.isBookingActive(b.status) ||
+                            b.status.trim().lowercase() in
+                            setOf("مؤكد", "مسجل دخول", "checked_in", "checked-in")) &&
+                        HotelTimeEngine.parseDate(b.actualCheckout) == null
                 }
                 // التطابق الافتراضي مع Dart: لا اختيار مبدئي. يُختار الحجز فقط
                 // إذا وصل عبر المسار create_debt/{bookingId} بقيمة صريحة.
@@ -130,41 +143,66 @@ class CreateDebtFromBookingViewModel @Inject constructor(
     fun computeDebt() {
         val booking = _state.value.selectedBooking ?: return
         _state.value = _state.value.copy(isComputing = true)
-        try {
-            val from = HotelTimeEngine.parseDate(_state.value.fromDate)
-            val to = HotelTimeEngine.parseDate(_state.value.toDate)
-            if (from == null || to == null) {
-                _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
-                return
+        viewModelScope.launch {
+            try {
+                val from = HotelTimeEngine.parseDate(_state.value.fromDate)
+                val to = HotelTimeEngine.parseDate(_state.value.toDate)
+                if (from == null || to == null) {
+                    _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
+                    return@launch
+                }
+                val nights = TimeUnit.MILLISECONDS.toDays(to - from).toInt()
+                if (nights <= 0) {
+                    _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
+                    return@launch
+                }
+                // ريالات صحيحة: متوسط مقتطع وإجمالي مقتطع، وسقف بمتبقي
+                // الحجز الفعلي ناقص تغطية ديونه غير المسددة القائمة
+                // فلا تكرار ولا دين فوق المستحق.
+                val dueWhole = BookingFinancials.wholeAmount(booking.totalDueCached)
+                    .coerceAtLeast(0.0)
+                val paidWhole = BookingFinancials.wholeAmount(booking.totalPaidCached)
+                    .coerceAtLeast(0.0)
+                val nightlyRate = BookingFinancials.wholeAverage(
+                    dueWhole, booking.totalNightsCached
+                )
+                val total = if (booking.totalNightsCached > 0) {
+                    BookingFinancials.wholeAmount(
+                        dueWhole * nights / booking.totalNightsCached
+                    )
+                } else {
+                    0.0
+                }
+                val existingDebts = debtsRepository.getByBookingOnce(
+                    booking.id, booking.localUuid.ifBlank { null }
+                )
+                val covered = existingDebts
+                    .filter { !it.isSettled && it.remainingAmount > 0 }
+                    .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
+                val bookingRemaining = BookingFinancials.wholeAmount(
+                    booking.remainingBalanceCached
+                ).coerceAtLeast(0.0)
+                val cap = (bookingRemaining - covered).coerceAtLeast(0.0)
+                val computation = DebtComputation(
+                    nights = nights,
+                    roomRate = nightlyRate,
+                    total = total,
+                    paid = paidWhole,
+                    cap = cap
+                )
+                _state.value = _state.value.copy(
+                    isComputing = false,
+                    error = if (cap <= 0.0) {
+                        "متبقي هذا الحجز مغطى بدين قائم أو لا متبقي عليه"
+                    } else {
+                        null
+                    },
+                    computation = computation,
+                    amountText = CurrencyFormatter.formatAmount(computation.remaining)
+                )
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(isComputing = false, error = e.message)
             }
-            val nights = TimeUnit.MILLISECONDS.toDays(to - from).toInt()
-            if (nights <= 0) {
-                _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
-                return
-            }
-
-            val nightlyRate = if (booking.totalNightsCached > 0) {
-                booking.totalDueCached / booking.totalNightsCached
-            } else {
-                0.0
-            }
-            val total = nightlyRate * nights
-            val paid = booking.totalPaidCached
-
-            val computation = DebtComputation(
-                nights = nights,
-                roomRate = nightlyRate,
-                total = total,
-                paid = paid
-            )
-            _state.value = _state.value.copy(
-                isComputing = false,
-                error = null,
-                computation = computation,
-                amountText = com.marina.marina.domain.util.CurrencyFormatter.formatAmount(computation.remaining)
-            )
-        } catch (e: Exception) {
-            _state.value = _state.value.copy(isComputing = false, error = e.message)
         }
     }
 
@@ -180,19 +218,43 @@ class CreateDebtFromBookingViewModel @Inject constructor(
             return
         }
         val booking = _state.value.selectedBooking ?: return
-        if (_state.value.computation == null) return
+        val computation = _state.value.computation ?: return
+        if (_state.value.isProcessing || _state.value.saved) return
 
-        val amount = com.marina.marina.domain.util.CurrencyFormatter.parseAmount(_state.value.amountText)
-        if (amount == null || amount <= 0) {
-            _state.value = _state.value.copy(error = "يرجى إدخال مبلغ صحيح")
+        val amount = CurrencyFormatter.parseAmount(_state.value.amountText)
+        if (amount == null || amount <= 0 || !BookingFinancials.isWholeAmount(amount)) {
+            _state.value = _state.value.copy(error = "يرجى إدخال مبلغ صحيح بريالات كاملة")
+            return
+        }
+        if (amount > computation.remaining) {
+            _state.value = _state.value.copy(
+                error = "المبلغ يتجاوز متبقي الحجز غير المغطى بدين قائم " +
+                    "(${CurrencyFormatter.formatAmount(computation.remaining)} ريال)"
+            )
             return
         }
 
         _state.value = _state.value.copy(isProcessing = true)
         viewModelScope.launch {
             try {
-                val now = System.currentTimeMillis()
-                val today = HotelTimeEngine.formatIso(now).take(10)
+                // إعادة فحص التغطية لحظة الإنشاء: دين أُنشئ بعد الحساب
+                // (أو نقرة مكررة) لا يكرر الدين.
+                val coveredNow = debtsRepository.getByBookingOnce(
+                    booking.id, booking.localUuid.ifBlank { null }
+                ).filter { !it.isSettled && it.remainingAmount > 0 }
+                    .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
+                val capNow = (
+                    BookingFinancials.wholeAmount(booking.remainingBalanceCached)
+                        .coerceAtLeast(0.0) - coveredNow
+                    ).coerceAtLeast(0.0)
+                if (amount > capNow) {
+                    _state.value = _state.value.copy(
+                        isProcessing = false,
+                        error = "متبقي الحجز صار مغطى بدين قائم — أعد الحساب"
+                    )
+                    return@launch
+                }
+                val today = HotelTimeEngine.currentHotelDayKey()
                 val from = _state.value.fromDate
                 val to = _state.value.toDate
                 debtsRepository.insert(

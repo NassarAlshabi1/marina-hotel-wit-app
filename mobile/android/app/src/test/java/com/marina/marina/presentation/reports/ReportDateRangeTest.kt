@@ -13,7 +13,7 @@ class ReportDateRangeTest {
         val range = ReportDateRange(time(4, 14, 0, 59), time(5, 14, 0, 59))
         assertEquals("2026-10-04", range.fromHotelDayKey)
         assertEquals("2026-10-04", range.toHotelDayKey)
-        assertEquals("النطاق: 2026-10-04 14:01 - 2026-10-04 14:00", range.label)
+        assertEquals("النطاق: 2026-10-04 14:01 - 2026-10-05 14:00", range.label)
     }
 
     @Test

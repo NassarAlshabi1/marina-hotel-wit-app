@@ -1,6 +1,5 @@
 package com.marina.marina.data.remote
 
-import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,7 +40,9 @@ class CloudflareD1Service @Inject constructor(
         const val PARAMS_BUDGET = MAX_PARAMS_PER_QUERY - PARAM_SAFETY_MARGIN
     }
 
-    private val gson = Gson()
+    // Gson السلك عديم الفقدان: صفوف D1 المباشرة تحمل null صريحاً
+    // وأرقاماً كبيرة لا يجوز أن تمر بـDouble أو تُحذف مفاتيحها.
+    private val gson = workerWireGson()
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)

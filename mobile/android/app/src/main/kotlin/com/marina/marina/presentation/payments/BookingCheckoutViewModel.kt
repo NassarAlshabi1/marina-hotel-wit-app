@@ -79,7 +79,18 @@ data class CheckoutUiState(
         get() {
             val booking = booking ?: return 0.0
             if (nightsAreClean && nights.isNotEmpty()) {
-                return nights.sumOf { if (it.finalRate > 0) it.finalRate else it.nightlyRate }
+                // صفر حقيقي صفر هنا كما في BookingFinancials، ودفتر
+                // متأخر تُسعَّر ناقصاته بالسعر الحدي لا بصفر.
+                val stored = nights.sumOf { BookingFinancials.effectiveNightRate(it) }
+                val missing = if (actualNights > nights.size) {
+                    BookingFinancials.nightCostsTotal(
+                        booking, roomPrice, nights, nights.size,
+                        actualNights - nights.size
+                    )
+                } else {
+                    0.0
+                }
+                return BookingFinancials.wholeAmount(stored + missing)
             }
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
             val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
@@ -90,16 +101,23 @@ data class CheckoutUiState(
                 )
                 val fullNights = (actualNights - discountedNights).coerceIn(0, actualNights)
                 val discountedRate = (roomPrice - booking.discount).coerceIn(0.0, roomPrice)
-                return (fullNights * roomPrice) + (discountedNights * discountedRate)
+                return BookingFinancials.wholeAmount(
+                    (fullNights * roomPrice) + (discountedNights * discountedRate)
+                )
             }
-            return actualNights * roomPrice
+            return BookingFinancials.wholeAmount(actualNights * roomPrice)
         }
 
     val totalDue: Double
         get() {
             val booking = booking ?: return 0.0
             val due = if (booking.discount > 0 && booking.discountType == "total") {
-                (nightTotal - booking.discount).coerceIn(0.0, nightTotal)
+                val rates = (0 until maxOf(actualNights, nightsCount)).map { index ->
+                    BookingFinancials.nightRateAtIndex(booking, roomPrice, nights, index)
+                }
+                val floor = BookingFinancials.minNetTotal(rates).coerceAtMost(nightTotal)
+                (nightTotal - BookingFinancials.wholeAmount(booking.discount))
+                    .coerceIn(floor, nightTotal)
             } else nightTotal
             return BookingFinancials.wholeAmount(due)
         }

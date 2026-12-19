@@ -22,7 +22,13 @@ data class ReportDateRange(val from: Long, val to: Long) {
         get() = fromHotelDayKey == HotelTimeEngine.currentHotelDayKey()
 
     val label: String
-        get() = "النطاق: ${fromHotelDayKey} 14:01 - ${toHotelDayKey} 14:00"
+        get() {
+            // اليوم الفندقي E ينتهي 14:00 من اليوم التقويمي التالي.
+            val endDate = runCatching {
+                java.time.LocalDate.parse(toHotelDayKey).plusDays(1).toString()
+            }.getOrDefault(toHotelDayKey)
+            return "النطاق: ${fromHotelDayKey} 14:01 - $endDate 14:00"
+        }
 
     companion object {
         /** Default on every report screen = the current hotel day. */

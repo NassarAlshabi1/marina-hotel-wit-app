@@ -136,7 +136,12 @@ class DebtsViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
-                val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+                // ختم كامل بالوقت لا تاريخ تقويمي: سداد 10:00 صباحاً
+                // ينتمي لليوم الفندقي السابق (14:01) فيظهر في تقريره
+                // ويُقبل إلغاؤه في يومه، لا يدخل يوماً تالياً.
+                val nowMillis = System.currentTimeMillis()
+                val today = HotelTimeEngine.formatIso(nowMillis)
+                val hotelDay = HotelTimeEngine.hotelDayKey(nowMillis)
                 // ريالات كاملة: مبلغ السداد هو المتبقي مقصوصاً نحو الصفر.
                 val amount = CurrencyFormatter.truncate(debt.remainingAmount)
                 if (amount > 0) {
@@ -156,7 +161,7 @@ class DebtsViewModel @Inject constructor(
                             isSettled = true,
                             paidAmount = CurrencyFormatter.truncate(debt.totalAmount),
                             remainingAmount = 0.0,
-                            paymentDate = today
+                            paymentDate = hotelDay
                         )
                     )
                 }
@@ -208,11 +213,23 @@ class DebtsViewModel @Inject constructor(
                 payments.add(Triple(wholeAmount, paymentDate, note.trim()))
                 val newNote = buildPaymentHistoryNote(debt.note, payments)
 
+                // تاريخ اليوم التقويمي المختار صباحاً يعني الآن: ختم
+                // كامل كي يقع في يومه الفندقي الصحيح؛ تاريخ آخر مختار
+                // صراحة يبقى يومه الفندقي كما اختير.
+                val nowMillis = System.currentTimeMillis()
+                val effectivePaymentDate =
+                    if (paymentDate.take(10) ==
+                        HotelTimeEngine.formatIso(nowMillis).take(10)
+                    ) {
+                        HotelTimeEngine.formatIso(nowMillis)
+                    } else {
+                        paymentDate
+                    }
                 // دفعة مرتبطة + تحديث الدين (بسجل دفعاته) ذرياً.
                 paymentsRepository.settleDebtWithPayment(
                     debt = debt,
                     amount = wholeAmount,
-                    paymentDate = paymentDate,
+                    paymentDate = effectivePaymentDate,
                     debtNote = newNote,
                     paymentNotes = note.trim().ifBlank { "دفعة جزئية من دين ${debt.guestName}" }
                 )
@@ -247,11 +264,25 @@ class DebtsViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             try {
-                val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+                val today = HotelTimeEngine.currentHotelDayKey()
                 // ريالات كاملة فقط في إنشاء/تعديل الدين.
                 val wholeTotal = CurrencyFormatter.truncate(totalAmount)
                 val wholePaid = CurrencyFormatter.truncate(paidAmount)
                 val remaining = (wholeTotal - wholePaid).coerceAtLeast(0.0)
+                if (existing != null && !existing.isSettled) {
+                    // تعديل يدوي لا يغلق ديناً ولا يرفع مدفوعه بلا نقد
+                    // صندوق: الزيادة/الإغلاق عبر سداد كامل/جزئي فقط.
+                    val existingPaid = CurrencyFormatter.truncate(existing.paidAmount)
+                    if (wholePaid > existingPaid || remaining <= 0.0) {
+                        _state.value = _state.value.copy(
+                            message = DebtsUiMessage(
+                                "لا يُغلق الدين ولا يُرفع مدفوعه من التعديل — استخدم سداد كامل/جزئي لتسجيل النقد في الصندوق",
+                                DebtsMsgKind.ERROR_RED
+                            )
+                        )
+                        return@launch
+                    }
+                }
                 if (existing == null) {
                     debtsRepository.insert(
                         Debt(

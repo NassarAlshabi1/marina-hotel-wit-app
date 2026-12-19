@@ -41,6 +41,9 @@ internal object SyncEntityGson {
             override fun shouldSkipClass(clazz: Class<*>): Boolean = false
         }
         GsonBuilder()
+            // null الصريح قصدُ مسح: بدونه يحذف Gson حقول الكيان الفارغة
+            // من الحمولة/الصف الفائز فيُملأ مكانها افتراضي بدل المسح.
+            .serializeNulls()
             .addDeserializationExclusionStrategy(strategy)
             .addSerializationExclusionStrategy(strategy)
             .create()
@@ -49,10 +52,17 @@ internal object SyncEntityGson {
     /** تسلسل أي كائن (كيان أو نموذج) — يختار Gson الصنف الصحيح تلقائياً. */
     fun toJson(value: Any): String = forClass(value.javaClass).toJson(value)
 
-    @Suppress("UNCHECKED_CAST")
-    fun toMap(value: Any): Map<String, Any> =
-        forClass(value.javaClass).fromJson(
-            forClass(value.javaClass).toJson(value),
-            Map::class.java
-        ) as? Map<String, Any> ?: emptyMap()
+    /**
+     * كائن → خريطة سلك بلا فقدان: null الصريح يبقى JsonNull حاضراً
+     * والأرقام لا تمر بـDouble (دقة >2^53) — عبر شجرة JSON لا
+     * `fromJson(Map)` الافتراضي في Gson.
+     */
+    fun toMap(value: Any): Map<String, Any> {
+        val tree = forClass(value.javaClass).toJsonTree(value)
+        return if (tree.isJsonObject) {
+            SyncJsonValues.fromObject(tree.asJsonObject)
+        } else {
+            emptyMap()
+        }
+    }
 }

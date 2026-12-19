@@ -964,6 +964,31 @@ class SyncIngestorRegistryTest {
         val unlinked = db.expensesDao().getByLocalUuid(expenseUuid)!!
         assertNull(unlinked.relatedId)
         assertNull(unlinked.employeeUuid)
+
+        // بند 2: علم فك دائم قديم (1) مع ربط جديد وارد لا يمحو
+        // الربط — إعادة الربط ترفع العلم في كل سحب لاحق.
+        val relink = registry.ingestPage(
+            listOf(
+                wireRecord(
+                    "_entity" to "expenses",
+                    "id" to 821,
+                    "local_uuid" to expenseUuid,
+                    "expense_type" to "سلفة",
+                    "related_id" to 987,
+                    "employee_uuid" to employeeUuid,
+                    "employee_link_cleared" to 1,
+                    "description" to "أعيد الربط",
+                    "amount" to 5_500.0,
+                    "date" to "2026-10-03",
+                    "last_modified" to 824L
+                )
+            )
+        )
+        assertEquals(1, relink.applied)
+        val relinked = db.expensesDao().getByLocalUuid(expenseUuid)!!
+        assertEquals(employeeId, relinked.relatedId)
+        assertEquals(employeeUuid, relinked.employeeUuid)
+        assertTrue(!relinked.employeeLinkCleared)
     }
 
     // ─── 2) ترجمة FK عبر uuid-cache — لا id خام من جهاز بعيد ───
@@ -2230,11 +2255,11 @@ class SyncIngestorRegistryTest {
 
     @Test
     fun orphanSalaryWritesRemainRetryableBeyondNormalQueueLimit() {
-        for (attempts in listOf(0, 5, 10, 1000)) {
-            assertTrue(!OutboxRepository.retryLimitReached("salary_withdrawals", attempts))
-        }
-        assertTrue(OutboxRepository.retryLimitReached("rooms", 5))
-        assertTrue(!OutboxRepository.retryLimitReached("rooms", 4))
+        // لا دفن بالمحاولات لأي كيان: internal_error عابر دائماً،
+        // والرفض الدائم وحده validation_error/conflict.
+        assertTrue(OutboxRepository.isTransientOpStatus("internal_error"))
+        assertTrue(!OutboxRepository.isTransientOpStatus("validation_error"))
+        assertTrue(!OutboxRepository.isTransientOpStatus("conflict"))
     }
 
     @Test

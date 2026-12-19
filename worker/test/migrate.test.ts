@@ -26,13 +26,13 @@ async function postMigrate(
 }
 
 describe('migrate: whitelist + SQLi defense', () => {
-  it('accepts plain INSERT OR IGNORE/REPLACE into entity tables', async () => {
+  it('accepts plain INSERT OR IGNORE into entity tables (OR REPLACE rejected — freshness guards)', async () => {
     const auth = await adminAuthHeader();
     const u1 = uniqueUuid('m1');
     const u2 = uniqueUuid('m2');
     const sql =
       `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${u1}', 'M-101', 'suite', 99.5, 'available', 1700000000, 1700000000, 1700000000);\n` +
-      `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${u2}', 'M-102', 'double', 80, 'available', 1700000000, 1700000000, 1700000000);`;
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${u2}', 'M-102', 'double', 80, 'available', 1700000000, 1700000000, 1700000000);`;
     const res = await postMigrate(auth, sql);
     expect(res.status).toBe(200);
     const body = (await res.json()) as { success: boolean; rowsInserted: number; abortedEarly: boolean };
@@ -197,7 +197,7 @@ describe('migrate: sync_clock advancement', () => {
     // ✅ العقد الجديد: القيم السليمة (تحت 2e9 = سنة 2033) تُقدّم الساعة
     // كالسابق — الحارس الجديد يقصّ فقط صنف التسمم المستقبلي/الميلي.
     const saneTs = 1_790_000_000;
-    const sqlSane = `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${uniqueUuid('clock')}', 'C-1', 'double', 5, 'available', 1, ${saneTs}, 1);`;
+    const sqlSane = `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${uniqueUuid('clock')}', 'C-1', 'double', 5, 'available', 1, ${saneTs}, 1);`;
     await postMigrate(auth, sqlSane);
 
     const afterSane = await env.DB.prepare('SELECT last_ts FROM sync_clock WHERE id = 1').first<{ last_ts: number }>();
@@ -208,7 +208,7 @@ describe('migrate: sync_clock advancement', () => {
     // إلى نطاق السم — وإلا صارت كل تخصيصات لاحقة (last_ts+1) مسمومة
     // بدورها فيعمى كل جهاز يسحبها للأبد (جذر حادثة دلتا 2026-09-17).
     const sentinel = 9_999_999_999;
-    const sqlPoison = `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${uniqueUuid('sentinel')}', 'C-P', 'double', 5, 'available', 1, ${sentinel}, 1);`;
+    const sqlPoison = `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) VALUES ('${uniqueUuid('sentinel')}', 'C-P', 'double', 5, 'available', 1, ${sentinel}, 1);`;
     await postMigrate(auth, sqlPoison);
 
     const afterPoison = await env.DB.prepare('SELECT last_ts FROM sync_clock WHERE id = 1').first<{ last_ts: number }>();
@@ -257,11 +257,11 @@ describe('migrate: sync_clock advancement', () => {
 //  clamps >MAX_SANE_VERSION back to 1 after each migrate batch.
 // ═══════════════════════════════════════════════════════════════
 describe('migrate: post-migrate version sanitization', () => {
-  it('clamps a polluted version (>1e6) to 1 after raw import', async () => {
+  it('clamps a polluted version (>1e6) to the sane cap, not 1 (tie-break preserved)', async () => {
     const auth = await adminAuthHeader();
     const u = uniqueUuid('vfix-hi');
     const sql =
-      `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
       `VALUES ('${u}', 'V-901', 'suite', 10, 'available', 1700000000, 1700000000, 1700000000, 1000000000070);`;
     const res = await postMigrate(auth, sql);
     expect(res.status).toBe(200);
@@ -271,14 +271,14 @@ describe('migrate: post-migrate version sanitization', () => {
     const row = await env.DB.prepare(
       'SELECT version FROM rooms WHERE local_uuid = ?'
     ).bind(u).first<{ version: number }>();
-    expect(row?.version).toBe(1);
+    expect(row?.version).toBe(1_000_000);
   });
 
   it('leaves sub-threshold versions untouched (9999/10000 policy)', async () => {
     const auth = await adminAuthHeader();
     const u = uniqueUuid('vfix-lo');
     const sql =
-      `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
       `VALUES ('${u}', 'V-902', 'suite', 10, 'available', 1700000000, 1700000000, 1700000000, 9999);`;
     const res = await postMigrate(auth, sql);
     expect(res.status).toBe(200);
@@ -288,25 +288,23 @@ describe('migrate: post-migrate version sanitization', () => {
     expect(row?.version).toBe(9999);
   });
 
-  it('re-sanitizes on re-import (protects manual data corrections from re-pollution)', async () => {
+  it('re-import cannot re-pollute or overwrite (OR IGNORE leaves the row)', async () => {
     const auth = await adminAuthHeader();
     const u = uniqueUuid('vfix-re');
     const mk = () =>
-      `INSERT OR REPLACE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified, version) ` +
       `VALUES ('${u}', 'V-903', 'suite', 10, 'available', 1700000000, 1700000000, 1700000000, 1000000000042);`;
-    // First import pollutes, pass clamps to 1.
     const first = await postMigrate(auth, mk());
     expect(first.status).toBe(200);
-    // Second import re-pollutes the SAME row (device re-bootstrap with a
-    // still-polluted local DB — the exact 2026-09-17 01:27 UTC pattern),
-    // the pass must clamp it again.
+    // Second import of the SAME row is ignored — no overwrite, no
+    // re-pollution (the 2026-09-17 re-bootstrap pattern is closed).
     const second = await postMigrate(auth, mk());
     expect(second.status).toBe(200);
-    const body = (await second.json()) as { versionsSanitized: number };
-    expect(body.versionsSanitized).toBeGreaterThanOrEqual(1);
+    const body = (await second.json()) as { rowsInserted: number };
+    expect(body.rowsInserted).toBe(0);
     const row = await env.DB.prepare(
       'SELECT version FROM rooms WHERE local_uuid = ?'
     ).bind(u).first<{ version: number }>();
-    expect(row?.version).toBe(1);
+    expect(row?.version).toBe(1_000_000);
   });
 });

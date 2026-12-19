@@ -472,10 +472,13 @@ class SyncWireFieldParityTest {
                 )
             )
         }
-        val evicted = registry.enforceQuarantineCap()
+        // السقف الافتراضي واسع (5000) فلا إخلاء عند 305؛ الإخلاء
+        // الاضطراري بسقف صريح يترك تعارضاً مرئياً لا اختفاء صامتاً.
+        assertEquals(0, registry.enforceQuarantineCap())
+        assertEquals(305, db.syncQuarantineDao().count())
+        val evicted = registry.enforceQuarantineCap(cap = 300)
         assertEquals(5, evicted)
         assertEquals(300, db.syncQuarantineDao().count())
-        // الأقدم أولاً — البقية الأحدث عمراً.
         assertNull(db.syncQuarantineDao().getAll().firstOrNull { it.recordKey == "uuid:cap-1" })
         assertNotNull(db.syncQuarantineDao().getAll().firstOrNull { it.recordKey == "uuid:cap-305" })
     }

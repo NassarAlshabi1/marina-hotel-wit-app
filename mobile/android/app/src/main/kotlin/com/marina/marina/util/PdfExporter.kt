@@ -268,9 +268,12 @@ object PdfExporter {
         }
 
         fun ensureSpace(height: Float) {
-            require(height <= bottom - top) { "محتوى PDF أكبر من مساحة الصفحة" }
-            if (y + height > bottom) newPage()
+            // كتلة أطول من صفحة لا تُرفض: تبدأ صفحة جديدة ويقسّمها
+            // راسمها على صفحات (أسطر/صفوف) بدل رمي استثناء.
+            if (y + height > bottom && y > top) newPage()
         }
+
+        val pageContentHeight: Float get() = bottom - top
     }
 
     internal fun layout(
@@ -285,6 +288,42 @@ object PdfExporter {
         // Use an explicit truncation marker rather than silently overflowing a cell.
         .setEllipsize(if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END)
         .build()
+
+    /** ختم بتوقيت الفندق Asia/Aden لا منطقة الجهاز. */
+    internal fun adenStamp(pattern: String, millis: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat(pattern, Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone("Asia/Aden")
+        }.format(millis)
+
+    /** قيمة مبلغ بلا تكرار «ريال ريال»: تُنزع لاحقة قائمة قبل الإضافة. */
+    internal fun amountWithRiyal(value: String): String {
+        val clean = value.trim()
+            .removeSuffix("ريال يمني").trim()
+            .removeSuffix("ريال").trim()
+        return "$clean ريال"
+    }
+
+    internal fun amountWithYemeniRiyal(value: String): String {
+        val clean = value.trim()
+            .removeSuffix("ريال يمني").trim()
+            .removeSuffix("ريال").trim()
+        return "$clean ريال يمني"
+    }
+
+    /** تقسيم نص طويل إلى قطع بعدد أسطر أقصى بحسب تخطيطه الفعلي. */
+    private fun splitByLines(text: String, layout: StaticLayout, maxLines: Int): List<String> {
+        if (layout.lineCount <= maxLines) return listOf(text)
+        val chunks = mutableListOf<String>()
+        var line = 0
+        while (line < layout.lineCount) {
+            val endLine = minOf(line + maxLines, layout.lineCount) - 1
+            val start = layout.getLineStart(line)
+            val end = layout.getLineEnd(endLine)
+            chunks += text.substring(start, end).trim()
+            line += maxLines
+        }
+        return chunks.ifEmpty { listOf(text) }
+    }
 
     private fun drawLayout(canvas: Canvas?, text: StaticLayout, left: Float, top: Float) {
         if (canvas == null) return
@@ -355,7 +394,7 @@ object PdfExporter {
         extraHeaderLine: String? = null
     ): File {
         val fonts = Fonts(context)
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(System.currentTimeMillis())
+        val stamp = adenStamp("yyyy-MM-dd HH:mm")
         fun render(cur: PageCursor) {
             cur.newPage()
             drawHeader(cur, reportTitle, periodText, compactHeader, extraHeaderLine)
@@ -518,9 +557,36 @@ object PdfExporter {
             drawLayout(cur.canvas, title, contentLeft, cur.y + 8)
             cur.y += 8 + title.height + 5
             card.rows.forEach { row ->
-                val h = infoRowHeight(cur, row, contentWidth)
-                if (row !is InfoRow.Table) cur.ensureSpace(h)
-                cur.y += drawInfoRow(cur, row, contentLeft, contentWidth, cur.y)
+                // صف نصي أطول من صفحة يُقسَّم قطعاً لا يُقصّ ولا يفيض.
+                val chunks: List<InfoRow> = when (row) {
+                    is InfoRow.TextLine -> {
+                        val probe = layout(
+                            row.text, cur.fonts.paint(row.fontSize, row.bold, row.color),
+                            contentWidth
+                        )
+                        val maxLines = maxOf(
+                            1, (cur.pageContentHeight /
+                                (probe.height.toFloat() / maxOf(1, probe.lineCount))).toInt()
+                        )
+                        splitByLines(row.text, probe, maxLines).map { row.copy(text = it) }
+                    }
+                    is InfoRow.KeyValue -> {
+                        val probe = layout(row.value, cur.fonts.paint(10f), contentWidth - 88)
+                        val maxLines = maxOf(
+                            1, (cur.pageContentHeight /
+                                (probe.height.toFloat() / maxOf(1, probe.lineCount))).toInt()
+                        )
+                        splitByLines(row.value, probe, maxLines).mapIndexed { i, chunk ->
+                            row.copy(label = if (i == 0) row.label else "", value = chunk)
+                        }
+                    }
+                    else -> listOf(row)
+                }
+                chunks.forEach { chunk ->
+                    val h = infoRowHeight(cur, chunk, contentWidth)
+                    if (chunk !is InfoRow.Table) cur.ensureSpace(h)
+                    cur.y += drawInfoRow(cur, chunk, contentLeft, contentWidth, cur.y)
+                }
             }
             cur.y += 9 + 8
         }
@@ -534,7 +600,7 @@ object PdfExporter {
         }
         is InfoRow.Amount -> {
             val label = layout("${row.label}:", cur.fonts.paint(row.fontSize), width / 2)
-            val value = layout("${row.value} ريال", cur.fonts.paint(row.fontSize, true, row.color), width / 2)
+            val value = layout(amountWithRiyal(row.value), cur.fonts.paint(row.fontSize, true, row.color), width / 2)
             max(label.height, value.height) + 6f
         }
         is InfoRow.Divider -> 12f
@@ -565,7 +631,7 @@ object PdfExporter {
             is InfoRow.Amount -> {
                 val label = layout("${row.label}:", fonts.paint(row.fontSize), width / 2)
                 val value = layout(
-                    "${row.value} ريال", fonts.paint(row.fontSize, true, row.color),
+                    amountWithRiyal(row.value), fonts.paint(row.fontSize, true, row.color),
                     width / 2, Layout.Alignment.ALIGN_OPPOSITE
                 )
                 drawLayout(cur.canvas, label, right - width / 2, y + 3)
@@ -687,7 +753,7 @@ object PdfExporter {
                     if (header) table.headerFontSize else table.cellFontSize,
                     header || table.cellBold
                 ),
-                widths[i] - table.cellPaddingH * 2, maxLines = 2
+                widths[i] - table.cellPaddingH * 2
             )
         }
         var height = 0f
@@ -703,7 +769,7 @@ object PdfExporter {
 
     /**
      * جدول Dart الاحترافي: أول عمود يساراً، محاذاة لكل عمود، رأس
-     * 11 عريض أبيض، خلايا 12 عريضة بسطرين كحد أقصى، تظليل زوجي.
+     * 11 عريض أبيض، خلايا 12 عريضة بلا قصّ أسطر، تظليل زوجي.
      * رأس الجدول يتكرر عند كسر الصفحة (Dart لا يكرره إلا كل 200
      * صف — انحراف مقصود معلَن لصالح القراءة).
      */
@@ -725,7 +791,7 @@ object PdfExporter {
                         if (header) Color.WHITE
                         else table.cellColorOverrides[rowIndex to i] ?: TEXT_DARK
                     ),
-                    widths[i] - table.cellPaddingH * 2, alignment(i), maxLines = 2
+                    widths[i] - table.cellPaddingH * 2, alignment(i)
                 )
             }
         val headers = cells(table.headers, true)
@@ -748,7 +814,7 @@ object PdfExporter {
         val titleHeight = table.title?.let {
             layout(it, cur.fonts.paint(13f, true), width).height + 6f
         } ?: 0f
-        cur.ensureSpace(titleHeight + headerHeight + firstHeight)
+        cur.ensureSpace(minOf(titleHeight + headerHeight + firstHeight, cur.pageContentHeight))
         table.title?.let {
             val savedY = cur.y
             drawSectionTitle(cur, it, table.titleStyle)
@@ -766,114 +832,113 @@ object PdfExporter {
         val count = table.rows.size + if (table.totalRow != null) 1 else 0
         for (index in 0 until count) {
             val values = if (index < table.rows.size) table.rows[index] else table.totalRow!!
-            val text = cells(values, false, index)
-            val rowHeight = height(text, table.cellPaddingV)
-            require(rowHeight + headerHeight <= cur.bottom - cur.top)
-            if (cur.y + rowHeight > cur.bottom) {
-                finishSegment()
-                cur.newPage()
-                segmentTop = cur.y
-                row(headers, headerHeight, table.headerColor, table.headerPaddingV)
+            // صف أطول من صفحة يُقسَّم قطعاً بأسطر خلاياه لا يُرفض ولا يُقصّ.
+            val probe = cells(values, false, index)
+            val lineHeight = probe.maxOf {
+                if (it.lineCount > 0) it.height.toFloat() / it.lineCount else 1f
+            }.coerceAtLeast(1f)
+            val maxLines = maxOf(
+                1,
+                ((cur.pageContentHeight - headerHeight - table.cellPaddingV * 2) /
+                    lineHeight).toInt()
+            )
+            val chunksPerCell = values.mapIndexed { i, value ->
+                splitByLines(value, probe[i], maxLines)
             }
-            val color = if (!table.stripeRows) Color.WHITE
-            else if (index % 2 == 0) STRIPE else CARD
-            row(text, rowHeight, color, table.cellPaddingV)
+            val chunkCount = chunksPerCell.maxOf { it.size }
+            for (chunk in 0 until chunkCount) {
+                val chunkValues = chunksPerCell.map { it.getOrElse(chunk) { "" } }
+                val text = cells(chunkValues, false, index)
+                val rowHeight = height(text, table.cellPaddingV)
+                if (cur.y + rowHeight > cur.bottom) {
+                    finishSegment()
+                    cur.newPage()
+                    segmentTop = cur.y
+                    row(headers, headerHeight, table.headerColor, table.headerPaddingV)
+                }
+                val color = if (!table.stripeRows) Color.WHITE
+                else if (index % 2 == 0) STRIPE else CARD
+                row(text, rowHeight, color, table.cellPaddingV)
+            }
         }
         finishSegment()
     }
 
     private fun drawPaymentsTotals(cur: PageCursor, block: PdfBlock.PaymentsTotals) {
         val fonts = cur.fonts
-        val lineLayouts = block.lines.map { line ->
-            line.map { item ->
+        // كتلة أطول من صفحة تنقسم سطراً سطراً بدل الرفض.
+        block.lines.forEachIndexed { lineIndex, line ->
+            val layouts = line.map { item ->
                 layout("${item.label} ", fonts.paint(10.5f, true), cur.contentWidth / 2) to
                     layout(item.value, fonts.paint(13f, true, item.color), cur.contentWidth / 2)
             }
-        }
-        val lineHeights = lineLayouts.map { line ->
-            line.maxOf { max(it.first.height, it.second.height) }.toFloat()
-        }
-        val height = 18f + lineHeights.sum() + 4f * (block.lines.size - 1).coerceAtLeast(0)
-        cur.ensureSpace(height)
-        val bounds = RectF(cur.left, cur.y, cur.right, cur.y + height)
-        cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
-        cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(BORDER, 0.5f))
-        var y = cur.y + 9
-        block.lines.forEachIndexed { lineIndex, line ->
-            val layouts = lineLayouts[lineIndex]
-            // أول مجموعة يميناً وآخرها يساراً (spaceBetween في RTL)؛
-            // سطر وحيد المجموعة بمحاذاة end = يساراً كما Dart.
+            val lineHeight = layouts.maxOf { max(it.first.height, it.second.height) }.toFloat()
+            val segmentHeight = lineHeight + 18f
+            cur.ensureSpace(segmentHeight)
+            val bounds = RectF(cur.left, cur.y, cur.right, cur.y + segmentHeight)
+            cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
+            cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(BORDER, 0.5f))
+            val y = cur.y + 9
             line.forEachIndexed { i, _ ->
                 val (label, value) = layouts[i]
                 val groupWidth = label.width.coerceAtMost(
-                    cur.fonts.paint(10.5f, true).measureText("${line[i].label} ").toInt()
+                    fonts.paint(10.5f, true).measureText("${line[i].label} ").toInt()
                 ) + value.width.coerceAtMost(
-                    cur.fonts.paint(13f, true).measureText(line[i].value).toInt()
+                    fonts.paint(13f, true).measureText(line[i].value).toInt()
                 )
                 val groupLeft = when {
                     line.size == 1 -> cur.left + 10
                     i == 0 -> cur.right - 10 - groupWidth
                     else -> cur.left + 10
                 }
-                // داخل المجموعة Row في RTL: التسمية يمين القيمة.
                 drawLayout(cur.canvas, value, groupLeft.toFloat(), y)
                 drawLayout(
                     cur.canvas, label,
-                    groupLeft + cur.fonts.paint(13f, true).measureText(line[i].value), y
+                    groupLeft + fonts.paint(13f, true).measureText(line[i].value), y
                 )
             }
-            y += lineHeights[lineIndex] + 4
+            cur.y += segmentHeight + if (lineIndex < block.lines.lastIndex) 4f else 0f
         }
-        cur.y += height
     }
 
     private fun drawDebtsTotals(cur: PageCursor, block: PdfBlock.DebtsTotals) {
         val fonts = cur.fonts
-        val lines = block.lines.map { item ->
-            layout(item.label, fonts.paint(12f, true, item.color), cur.contentWidth / 2) to
-                layout(item.value, fonts.paint(13f, true, item.color), cur.contentWidth / 2, Layout.Alignment.ALIGN_OPPOSITE)
+        block.lines.forEachIndexed { i, item ->
+            val label = layout(item.label, fonts.paint(12f, true, item.color), cur.contentWidth / 2)
+            val value = layout(
+                item.value, fonts.paint(13f, true, item.color),
+                cur.contentWidth / 2, Layout.Alignment.ALIGN_OPPOSITE
+            )
+            val segmentHeight = max(label.height, value.height) + 28f
+            cur.ensureSpace(segmentHeight)
+            val bounds = RectF(cur.left, cur.y, cur.right, cur.y + segmentHeight)
+            cur.canvas?.drawRoundRect(bounds, 6f, 6f, fill(BACKGROUND_LIGHT))
+            cur.canvas?.drawRoundRect(bounds, 6f, 6f, stroke(PRIMARY, 0.5f))
+            drawLayout(cur.canvas, label, cur.right - 14 - cur.contentWidth / 2, cur.y + 18)
+            drawLayout(cur.canvas, value, cur.left + 14, cur.y + 18)
+            cur.y += segmentHeight + if (i < block.lines.lastIndex) 12f else 0f
         }
-        val lineHeights = lines.map { max(it.first.height, it.second.height) + 8f }
-        val height = 28f + lineHeights.sum() + 12f * (block.lines.size - 1).coerceAtLeast(0)
-        cur.ensureSpace(height)
-        val bounds = RectF(cur.left, cur.y, cur.right, cur.y + height)
-        cur.canvas?.drawRoundRect(bounds, 6f, 6f, fill(BACKGROUND_LIGHT))
-        cur.canvas?.drawRoundRect(bounds, 6f, 6f, stroke(PRIMARY, 0.5f))
-        var y = cur.y + 14
-        lines.forEachIndexed { i, (label, value) ->
-            drawLayout(cur.canvas, label, cur.right - 14 - cur.contentWidth / 2, y + 4)
-            drawLayout(cur.canvas, value, cur.left + 14, y + 4)
-            y += lineHeights[i]
-            if (i < lines.lastIndex) {
-                cur.canvas?.drawLine(cur.left + 14, y + 6, cur.right - 14, y + 6, stroke(TEXT_LIGHT, 0.5f))
-                y += 12
-            }
-        }
-        cur.y += height
     }
 
     private fun drawSummaryGrid(cur: PageCursor, block: PdfBlock.SummaryGrid) {
         val fonts = cur.fonts
-        val boxHeights = block.rows.map { row ->
-            row.maxOf { box ->
+        block.rows.forEachIndexed { rowIndex, row ->
+            val boxHeight = row.maxOf { box ->
                 val title = layout(box.title, fonts.paint(11f), cur.contentWidth / 2)
                 val value = layout(box.value, fonts.paint(16f, true, box.color), cur.contentWidth / 2)
                 title.height + 4 + value.height + 20f
             }
-        }
-        val height = 24f + boxHeights.sum() + 8f * (block.rows.size - 1).coerceAtLeast(0)
-        cur.ensureSpace(height)
-        val bounds = RectF(cur.left, cur.y, cur.right, cur.y + height)
-        cur.canvas?.drawRoundRect(bounds, 6f, 6f, fill(BACKGROUND_LIGHT))
-        cur.canvas?.drawRoundRect(bounds, 6f, 6f, stroke(PRIMARY, 0.4f))
-        var y = cur.y + 12
-        block.rows.forEachIndexed { rowIndex, row ->
+            val segmentHeight = boxHeight + 24f
+            cur.ensureSpace(segmentHeight)
+            val bounds = RectF(cur.left, cur.y, cur.right, cur.y + segmentHeight)
+            cur.canvas?.drawRoundRect(bounds, 6f, 6f, fill(BACKGROUND_LIGHT))
+            cur.canvas?.drawRoundRect(bounds, 6f, 6f, stroke(PRIMARY, 0.4f))
+            val y = cur.y + 12
             val gap = 8f
             val boxWidth = (cur.contentWidth - 24 - gap * (row.size - 1)) / row.size
             row.forEachIndexed { i, box ->
-                // Row في RTL: أول صندوق أقصى اليمين.
                 val left = cur.right - 12 - boxWidth - i * (boxWidth + gap)
-                val boxBounds = RectF(left, y, left + boxWidth, y + boxHeights[rowIndex])
+                val boxBounds = RectF(left, y, left + boxWidth, y + boxHeight)
                 cur.canvas?.drawRoundRect(boxBounds, 4f, 4f, fill(CARD))
                 cur.canvas?.drawRoundRect(boxBounds, 4f, 4f, stroke(box.color, 0.7f))
                 val title = layout(box.title, fonts.paint(11f), boxWidth - 20, Layout.Alignment.ALIGN_CENTER)
@@ -881,27 +946,38 @@ object PdfExporter {
                 drawLayout(cur.canvas, title, left + 10, y + 10)
                 drawLayout(cur.canvas, value, left + 10, y + 10 + title.height + 4)
             }
-            y += boxHeights[rowIndex] + 8
+            cur.y += segmentHeight + if (rowIndex < block.rows.lastIndex) 8f else 0f
         }
-        cur.y += height
     }
 
     private fun drawEmptyNote(cur: PageCursor, text: String) {
-        val layout = layout(text, cur.fonts.paint(10f), cur.contentWidth - 20, Layout.Alignment.ALIGN_CENTER)
-        val height = layout.height + 20f
-        cur.ensureSpace(height)
-        val bounds = RectF(cur.left, cur.y, cur.right, cur.y + height)
-        cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
-        cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(BORDER, 0.5f))
-        drawLayout(cur.canvas, layout, cur.left + 10, cur.y + 10)
-        cur.y += height
+        val probe = layout(text, cur.fonts.paint(10f), cur.contentWidth - 20, Layout.Alignment.ALIGN_CENTER)
+        val lineHeight = if (probe.lineCount > 0) {
+            probe.height.toFloat() / probe.lineCount
+        } else {
+            1f
+        }.coerceAtLeast(1f)
+        val maxLines = maxOf(1, ((cur.pageContentHeight - 20f) / lineHeight).toInt())
+        splitByLines(text, probe, maxLines).forEach { chunk ->
+            val chunkLayout = layout(
+                chunk, cur.fonts.paint(10f), cur.contentWidth - 20,
+                Layout.Alignment.ALIGN_CENTER
+            )
+            val height = chunkLayout.height + 20f
+            cur.ensureSpace(height)
+            val bounds = RectF(cur.left, cur.y, cur.right, cur.y + height)
+            cur.canvas?.drawRoundRect(bounds, 4f, 4f, fill(CARD))
+            cur.canvas?.drawRoundRect(bounds, 4f, 4f, stroke(BORDER, 0.5f))
+            drawLayout(cur.canvas, chunkLayout, cur.left + 10, cur.y + 10)
+            cur.y += height
+        }
     }
 
     private fun drawSignatureNotes(cur: PageCursor) {
         val fonts = cur.fonts
         val notes = listOf(
             "ملاحظات:" to true,
-            "يُحتسب اليوم الفندقي من الساعة 2:00 ظهراً." to false,
+            "يُحتسب اليوم الفندقي من الساعة 2:01 ظهراً (14:01) إلى 2:00 ظهراً من اليوم التالي." to false,
             "تاريخ المغادرة التلقائي يُحسب من إجمالي المدفوعات التراكمية مقسومة على سعر الليلة." to false,
             "أي دفعة جديدة تُحدّث تاريخ المغادرة التلقائي فوراً." to false
         ).map { (text, bold) ->
@@ -964,8 +1040,7 @@ object PdfExporter {
         )
         require(rows.all { it.size == headers.size })
         val fonts = Fonts(context)
-        val printDate = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US)
-            .format(System.currentTimeMillis())
+        val printDate = adenStamp("yyyy/MM/dd HH:mm")
         val pageW = 842f
         val pageH = 595f
         val marginX = 20f
@@ -1055,8 +1130,25 @@ object PdfExporter {
                 y += 10f
             }
             fun drawRow(values: List<String>, header: Boolean) {
-                val cells = values.mapIndexed { col, v -> cellLayout(v, header, col) }
-                val rowH = cells.maxOf { it.height } + 10f
+                val probe = values.mapIndexed { col, v -> cellLayout(v, header, col) }
+                val probeH = probe.maxOf { it.height } + 10f
+                // صف أطول من مساحة الجدول يُقسَّم قطعاً بأسطره لا يفيض.
+                if (!header && probeH > tableBottom - 90f) {
+                    val lineHeight = probe.maxOf {
+                        if (it.lineCount > 0) it.height.toFloat() / it.lineCount else 1f
+                    }.coerceAtLeast(1f)
+                    val maxLines = maxOf(1, ((tableBottom - 120f) / lineHeight).toInt())
+                    val chunks = values.mapIndexed { col, v ->
+                        splitByLines(v, probe[col], maxLines)
+                    }
+                    val chunkCount = chunks.maxOf { it.size }
+                    for (chunk in 0 until chunkCount) {
+                        drawRow(chunks.map { it.getOrElse(chunk) { "" } }, false)
+                    }
+                    return
+                }
+                val cells = probe
+                val rowH = probeH
                 if (y + rowH > tableBottom) {
                     newPage()
                     if (!header) drawRow(headers, true)
@@ -1122,9 +1214,23 @@ object PdfExporter {
         val file = File(context.cacheDir, fileName)
         val doc = PdfDocument()
         try {
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, 1).create())
-            val canvas = page.canvas
+            var pageNo = 1
+            var page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
+            var canvas = page.canvas
             var y = margin
+            // إيصال A5 ينقسم على صفحات عند طول الاسم/الغرض بدل الفيض
+            // خارج الصفحة الواحدة وقصّ التوقيع/المبلغ.
+            fun ensure(height: Float) {
+                if (y + height > pageH - margin && y > margin) {
+                    doc.finishPage(page)
+                    pageNo++
+                    page = doc.startPage(
+                        PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create()
+                    )
+                    canvas = page.canvas
+                    y = margin
+                }
+            }
 
             // رأس: شعار M يميناً (أول Row في RTL)، اسم الفندق وسطاً، $ يساراً.
             val headerHeight = 48f + 28f
@@ -1160,6 +1266,7 @@ object PdfExporter {
                 width / 2, Layout.Alignment.ALIGN_OPPOSITE
             )
             val titleHeight = max(title.height, number.height) + 16f
+            ensure(titleHeight + 10)
             canvas.drawRoundRect(RectF(margin, y, margin + width, y + titleHeight), 6f, 6f, fill(BACKGROUND_LIGHT))
             canvas.drawRoundRect(RectF(margin, y, margin + width, y + titleHeight), 6f, 6f, stroke(0xFFE6E6E6.toInt(), 0.5f))
             drawLayout(canvas, title, margin + width / 2, y + 8)
@@ -1186,24 +1293,17 @@ object PdfExporter {
                 layout(label, fonts.paint(11f, true), labelWidth) to
                     layout(value, fonts.paint(11f), valueWidth)
             }
-            val detailsHeight = 24f + detailLayouts.sumOf {
-                max(it.first.height, it.second.height) + 10 + 1
-            } - 1
-            canvas.drawRoundRect(
-                RectF(margin, y, margin + width, y + detailsHeight), 8f, 8f,
-                stroke(0xFFE0E0E0.toInt(), 0.5f)
-            )
-            var dy = y + 12
             detailLayouts.forEachIndexed { i, (label, value) ->
-                drawLayout(canvas, label, margin + width - 12 - labelWidth, dy + 5)
-                drawLayout(canvas, value, margin + 12, dy + 5)
-                dy += max(label.height, value.height) + 10
-                if (i < detailLayouts.lastIndex) {
-                    canvas.drawLine(margin + 12, dy + 0.5f, margin + width - 12, dy + 0.5f, stroke(0xFFEBEBEB.toInt(), 0.5f))
-                    dy += 1
-                }
+                val rowHeight = max(label.height, value.height) + 22f
+                ensure(rowHeight)
+                canvas.drawRoundRect(
+                    RectF(margin, y, margin + width, y + rowHeight), 8f, 8f,
+                    stroke(0xFFE0E0E0.toInt(), 0.5f)
+                )
+                drawLayout(canvas, label, margin + width - 12 - labelWidth, y + 11)
+                drawLayout(canvas, value, margin + 12, y + 11)
+                y += rowHeight + if (i < detailLayouts.lastIndex) 1f else 10f
             }
-            y += detailsHeight + 10
 
             // المبلغ البارز بتدرج أزرق.
             val amountLabel = layout(
@@ -1211,7 +1311,7 @@ object PdfExporter {
                 width - 32, Layout.Alignment.ALIGN_CENTER
             )
             val amountValue = layout(
-                "${data.amountText} ريال يمني", fonts.paint(22f, true, Color.WHITE),
+                amountWithYemeniRiyal(data.amountText), fonts.paint(22f, true, Color.WHITE),
                 width - 32, Layout.Alignment.ALIGN_CENTER
             )
             val amountWords = layout(
@@ -1219,6 +1319,7 @@ object PdfExporter {
                 width - 32, Layout.Alignment.ALIGN_CENTER
             )
             val amountHeight = 28f + amountLabel.height + 6 + amountValue.height + 6 + amountWords.height
+            ensure(amountHeight + 18)
             val gradient = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = android.graphics.LinearGradient(
                     margin + width, y, margin, y,
@@ -1235,6 +1336,7 @@ object PdfExporter {
 
             // توقيع النزيل يميناً وختم الفندق يساراً.
             val half = width / 2
+            ensure(120f)
             val signTitle = layout("توقيع النزيل", fonts.paint(11f, true), half, Layout.Alignment.ALIGN_CENTER)
             val signName = layout(data.guestName, fonts.paint(10f, color = TEXT_LIGHT), half, Layout.Alignment.ALIGN_CENTER)
             drawLayout(canvas, signTitle, margin + half, y)
@@ -1260,6 +1362,7 @@ object PdfExporter {
                 "شكراً لتعاملكم معنا - نتطلع لخدمتكم مرة أخرى",
                 fonts.paint(9f, color = TEXT_LIGHT), width, Layout.Alignment.ALIGN_CENTER
             )
+            ensure(thanks.height + 12f)
             canvas.drawRoundRect(
                 RectF(margin, y, margin + width, y + thanks.height + 12), 4f, 4f, fill(BACKGROUND_LIGHT)
             )
@@ -1290,6 +1393,20 @@ object PdfExporter {
         if (number < 0) return "سالب ${convertNumberToArabicWords(-number)}"
         val segments = mutableListOf<String>()
         var remainder = number
+        // مقاييس فوق المليون: مليار/تريليون/كوادريليون — مبلغ فوق
+        // 999,999,999 لا ينهار ولا يخرج بحروف خاطئة.
+        val scales = listOf(
+            1_000_000_000_000_000L to Triple("كوادريليون", "كوادريليونان", "كوادريليونات"),
+            1_000_000_000_000L to Triple("تريليون", "تريليونان", "تريليونات"),
+            1_000_000_000L to Triple("مليار", "ملياران", "مليارات")
+        )
+        for ((scale, names) in scales) {
+            val part = remainder / scale
+            if (part > 0) {
+                segments += formatWithScale(part, names.first, names.second, names.third)
+                remainder %= scale
+            }
+        }
         val million = remainder / 1_000_000
         if (million > 0) {
             segments += formatWithScale(million, "مليون", "مليونان", "ملايين")
@@ -1390,7 +1507,7 @@ object PdfExporter {
      */
     fun buildInvoice(context: Context, data: InvoiceData, fileName: String): File {
         val fonts = Fonts(context)
-        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(System.currentTimeMillis())
+        val stamp = adenStamp("yyyy-MM-dd HH:mm")
         // محتوى بلا رأس التقرير العام: رأس/تذييل الفاتورة خاصان.
         fun render(cur: PageCursor) {
             cur.newPage()
@@ -1736,7 +1853,7 @@ object PdfExporter {
             .replace(Regex("\\s+"), "-")
             .trim('-')
         val safeTitle = sanitized.ifEmpty { "report" }
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(System.currentTimeMillis())
+        val stamp = adenStamp("yyyyMMdd_HHmm")
         return "$safeTitle-$stamp.pdf"
     }
 }

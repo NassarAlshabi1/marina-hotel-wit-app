@@ -297,7 +297,7 @@ internal fun exportGuestBalancesPdf(
     rows: List<GuestDetailRow>
 ): java.io.File {
     fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
-    val reportDate = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US)
+    val reportDate = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
         .format(java.util.Date())
     val blocks = mutableListOf<PdfExporter.PdfBlock>()
     blocks += PdfExporter.PdfBlock.InfoCard(
@@ -370,7 +370,9 @@ internal fun exportGuestBalancesPdf(
                                 "المغادرة التلقائية",
                                 java.text.SimpleDateFormat(
                                     "yyyy/MM/dd", java.util.Locale.US
-                                ).format(java.util.Date(millis))
+                                ).apply {
+                                    timeZone = java.util.TimeZone.getTimeZone("Asia/Aden")
+                                }.format(java.util.Date(millis))
                             )
                         )
                     }

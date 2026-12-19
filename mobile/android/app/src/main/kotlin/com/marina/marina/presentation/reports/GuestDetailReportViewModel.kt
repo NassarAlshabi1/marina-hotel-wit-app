@@ -109,9 +109,13 @@ class GuestDetailReportViewModel @Inject constructor(
                 val nightsUntilPlanned = if (!isAutoOverdue && planned != null && planned > now) {
                     HotelTimeEngine.nightsWithCutoff(now, planned)
                 } else 0
-                val effectiveNightly = if (roomRate > 0) roomRate else if (booking.calculatedNights > 0) {
-                    booking.totalDueCached / booking.calculatedNights
-                } else 0.0
+                val effectiveNightly = if (roomRate > 0) {
+                    BookingFinancials.wholeAmount(roomRate)
+                } else {
+                    BookingFinancials.wholeAverage(
+                        booking.totalDueCached, booking.calculatedNights
+                    )
+                }
                 GuestDetailRow(
                     booking = booking,
                     nightlyRate = effectiveNightly,
@@ -119,10 +123,10 @@ class GuestDetailReportViewModel @Inject constructor(
                     paidNights = balance.totalPaidNights,
                     autoCheckoutMillis = balance.autoCheckoutMillis,
                     isAutoExtended = balance.isAutoExtended,
-                    paidPercent = if (consumedCost > 0) (booking.totalPaidCached / consumedCost * 100) else 100.0,
+                    paidPercent = summary.paidPercentage,
                     autoOverdueDays = autoOverdueDays,
                     nightsUntilPlanned = nightsUntilPlanned,
-                    overdueCost = autoOverdueDays * effectiveNightly
+                    overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly)
                 )
             }
         _state.value = current.copy(isLoading = false, rows = rows)
@@ -163,10 +167,16 @@ class GuestDetailReportViewModel @Inject constructor(
 
     fun recalcTotals(rows: List<GuestDetailRow>) {
         _state.value = _state.value.copy(
-            totalDue = rows.sumOf { it.booking.totalDueCached },
-            totalPaid = rows.sumOf { it.booking.totalPaidCached },
-            totalRemaining = rows.sumOf { it.booking.remainingBalanceCached.coerceAtLeast(0.0) },
-            totalSurplus = rows.sumOf { (-it.booking.remainingBalanceCached).coerceAtLeast(0.0) }
+            totalDue = rows.sumOf { BookingFinancials.wholeAmount(it.booking.totalDueCached) },
+            totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.booking.totalPaidCached) },
+            totalRemaining = rows.sumOf {
+                BookingFinancials.wholeAmount(it.booking.remainingBalanceCached)
+                    .coerceAtLeast(0.0)
+            },
+            totalSurplus = rows.sumOf {
+                (-BookingFinancials.wholeAmount(it.booking.remainingBalanceCached))
+                    .coerceAtLeast(0.0)
+            }
         )
     }
 

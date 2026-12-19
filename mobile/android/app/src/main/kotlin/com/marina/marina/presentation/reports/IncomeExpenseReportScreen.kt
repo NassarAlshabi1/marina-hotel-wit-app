@@ -244,7 +244,7 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(entry.description, fontSize = 11.sp, maxLines = 1)
                         Text(
-                            "${java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).format(java.util.Date(entry.date))} • " +
+                            "${java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(java.util.Date(entry.date))} • " +
                                 when {
                                     entry.isIncome -> "دخل"
                                     entry.isSalary -> "راتب"
@@ -299,7 +299,7 @@ internal fun exportIncomeExpensePdf(
     val margin = state.profitMargin
     fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
     val band = PdfExporter.PdfTitleStyle.BAND
-    val dateFmt = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US)
+    val dateFmt = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
 
     val revenueRows = state.entries.filter { it.isIncome }.sortedBy { it.date }
     val expenseRows = state.entries.filter { !it.isIncome }.sortedBy { it.date }

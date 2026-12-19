@@ -476,18 +476,18 @@ class BookingFinancialsAccountsTest {
         )
     }
 
-    // قيد المالك: لا كسور — تقريب، نسبة، متوسط، توزيع كلي.
+    // قيد المالك: لا كسور — اقتطاع نحو الصفر كـDart، نسبة، متوسط، توزيع.
     @Test
-    fun wholeRiyalRoundingPercentageAverageAndDistribution() {
-        assertEquals(1_001.0, BookingFinancials.wholeAmount(1_000.5), 0.0)
-        assertEquals(-1_001.0, BookingFinancials.wholeAmount(-1_000.5), 0.0)
+    fun wholeRiyalTruncationPercentageAverageAndDistribution() {
+        assertEquals(1_000.0, BookingFinancials.wholeAmount(1_000.5), 0.0)
+        assertEquals(-1_000.0, BookingFinancials.wholeAmount(-1_000.5), 0.0)
         assertEquals(1_000.0, BookingFinancials.wholeAmount(1_000.4), 0.0)
         assertEquals(0.0, BookingFinancials.wholeAmount(-0.4), 0.0)
 
-        // دفعات سريعة: 75% من 10001 = 7501، و25% = 2500.
-        assertEquals(7_501.0, BookingFinancials.wholePercentage(10_001.0, 75), 0.0)
+        // دفعات سريعة باقتطاع: 75% من 10001 = 7500، و50% = 5000.
+        assertEquals(7_500.0, BookingFinancials.wholePercentage(10_001.0, 75), 0.0)
         assertEquals(2_500.0, BookingFinancials.wholePercentage(10_001.0, 25), 0.0)
-        assertEquals(5_001.0, BookingFinancials.wholePercentage(10_001.0, 50), 0.0)
+        assertEquals(5_000.0, BookingFinancials.wholePercentage(10_001.0, 50), 0.0)
 
         // متوسط صحيح: 10000/3 = 3333.
         assertEquals(3_333.0, BookingFinancials.wholeAverage(10_000.0, 3), 0.0)
@@ -526,8 +526,8 @@ class BookingFinancialsAccountsTest {
     // قيد المالك في الحساب كاملاً: مدخلات كسرية مخزّنة لا تسرّب كسراً.
     @Test
     fun fractionalStoredInputsNeverLeakFractions() {
-        // سعر غرفة 10000.5 ← 10001، خصم ليلي 1000.5 ← 1001،
-        // ليلتان بسعر فعلي 9000 ← إجمالي 18000، دفعة 1000.5 ← 1001.
+        // سعر غرفة 10000.5 ← 10000، خصم ليلي 1000.5 ← 1000،
+        // ليلتان بسعر فعلي 9000 ← إجمالي 18000، دفعة 1000.5 ← 1000.
         val stay = booking(
             checkout = "2026-09-03 14:00", discount = 1_000.5,
             discountStartDate = "2026-09-01", expectedNights = 2
@@ -540,15 +540,15 @@ class BookingFinancialsAccountsTest {
             debtRemaining = 500.5,
             nowMillis = millis(2026, 9, 3, 14, 0)
         )
-        assertEquals(10_001.0, summary.roomRate, 0.0)
+        assertEquals(10_000.0, summary.roomRate, 0.0)
         assertEquals(18_000.0, summary.totalAmount, 0.0)
-        assertEquals(2_002.0, summary.totalDiscount, 0.0)
+        assertEquals(2_000.0, summary.totalDiscount, 0.0)
         assertEquals(9_000.0, summary.effectiveNightlyRate, 0.0)
         assertEquals(9_000.0, summary.futureNightlyRate, 0.0)
-        assertEquals(1_001.0, summary.paidAmount, 0.0)
-        assertEquals(1_001.0, summary.todayPaidAmount, 0.0)
-        assertEquals(16_999.0, summary.remainingAmount, 0.0)
-        assertEquals(501.0, summary.debtAmount, 0.0)
+        assertEquals(1_000.0, summary.paidAmount, 0.0)
+        assertEquals(1_000.0, summary.todayPaidAmount, 0.0)
+        assertEquals(17_000.0, summary.remainingAmount, 0.0)
+        assertEquals(500.0, summary.debtAmount, 0.0)
         listOf(
             summary.roomRate, summary.nightTotal, summary.totalAmount,
             summary.effectiveNightlyRate, summary.futureNightlyRate,
@@ -558,7 +558,7 @@ class BookingFinancialsAccountsTest {
         ).forEach { assertTrue(BookingFinancials.isWholeAmount(it)) }
 
         // تعديل كسري في الدفتر: أساس 5000 وتعديل -1000.6 ونهائي
-        // 3999.4 ← فعلي 3999 وخصم معروض 1001، ليلتان 7998.
+        // 3999.4 ← فعلي 3999 وخصم معروض 1000/ليلة، ليلتان 7998.
         val ledgerSummary = BookingFinancials.calculate(
             booking(checkout = "2026-09-03 14:00", expectedNights = 2),
             roomRate = 5_000.0, payments = emptyList(),
@@ -575,7 +575,7 @@ class BookingFinancialsAccountsTest {
             nowMillis = millis(2026, 9, 3, 14, 0)
         )
         assertEquals(7_998.0, ledgerSummary.totalAmount, 0.0)
-        assertEquals(2_002.0, ledgerSummary.totalDiscount, 0.0)
+        assertEquals(2_000.0, ledgerSummary.totalDiscount, 0.0)
         assertEquals(3_999.0, ledgerSummary.effectiveNightlyRate, 0.0)
         assertEquals(3_999.0, ledgerSummary.futureNightlyRate, 0.0)
     }

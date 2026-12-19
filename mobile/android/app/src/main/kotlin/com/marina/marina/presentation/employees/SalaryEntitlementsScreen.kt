@@ -238,10 +238,26 @@ private fun EntitlementCard(
                                 CurrencyFormatter.formatAmount(c.remainingBalance),
                                 valueColor = if (c.remainingBalance > 0) AppColors.PrimaryColor else AppColors.SuccessColor
                             )
+                            if (c.carriedOverFromPrevious < 0) {
+                                CycleLine(
+                                    "فائض مرحّل من سابقة",
+                                    CurrencyFormatter.formatAmount(-c.carriedOverFromPrevious)
+                                )
+                            } else if (c.carriedOverFromPrevious > 0) {
+                                CycleLine(
+                                    "عجز مرحّل من سابقة",
+                                    CurrencyFormatter.formatAmount(c.carriedOverFromPrevious)
+                                )
+                            }
                             if (c.carryOverToNext > 0) {
                                 Text(
                                     "تجاوز ${CurrencyFormatter.formatAmount(c.carryOverToNext)} → يُرحّل للدورة القادمة",
                                     style = AppTypography.labelSmall, color = AppColors.DangerColor
+                                )
+                            } else if (c.carryOverToNext < 0) {
+                                Text(
+                                    "فائض ${CurrencyFormatter.formatAmount(-c.carryOverToNext)} → يُرحّل للدورة القادمة",
+                                    style = AppTypography.labelSmall, color = AppColors.SuccessColor
                                 )
                             }
                         }

@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.InventoryRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryMirrorMatcher
 import com.marina.marina.domain.util.StatusUtils
@@ -386,7 +387,7 @@ class SalaryReportViewModel @Inject constructor(
                         employeeKey = key,
                         employeeName = list.firstOrNull()?.employeeDisplayName ?: "غير محدد",
                         rows = list,
-                        totalAmount = list.sumOf { it.withdrawal.amount },
+                        totalAmount = list.sumOf { BookingFinancials.wholeAmount(it.withdrawal.amount) },
                         txCount = list.size
                     )
                 }.sortedByDescending { g -> g.rows.maxOfOrNull { it.withdrawal.withdrawDate } ?: 0L }
@@ -403,7 +404,7 @@ class SalaryReportViewModel @Inject constructor(
                     },
                     rows = rows,
                     groups = groups,
-                    totalAmount = rows.sumOf { it.withdrawal.amount }
+                    totalAmount = rows.sumOf { BookingFinancials.wholeAmount(it.withdrawal.amount) }
                 )
             } catch (e: Exception) {
                 _state.value = _state.value.copy(isLoading = false)
