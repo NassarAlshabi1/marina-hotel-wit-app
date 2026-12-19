@@ -94,7 +94,7 @@ class BookingsRepositoryImpl @Inject constructor(
             val roomChanging = existing != null &&
                 prepared.roomNumber.trim().isNotEmpty() &&
                 existing.roomNumber.trim() != prepared.roomNumber.trim()
-            if (roomChanging) {
+            if (roomChanging && existing != null) {
                 derivedRefresh.refreshForBookingId(existing.id, enqueueOutbox = false)
             }
             bookingsDao.update(
