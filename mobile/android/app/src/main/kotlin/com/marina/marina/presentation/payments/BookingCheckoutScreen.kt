@@ -1,10 +1,13 @@
 package com.marina.marina.presentation.payments
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,7 +41,7 @@ fun BookingCheckoutScreen(
     onCheckedOut: () -> Unit = {},
     viewModel: BookingCheckoutViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // إتمام الحجز (مغادرة) ببوابة bookings.checkout/bookings.update —
     // نفس شاشة مدفوعات الحجز؛ الحارس في BookingCheckoutViewModel.
     val canCheckoutBookings = rememberCurrentUser()?.canCheckoutBookings == true
@@ -232,8 +235,8 @@ fun BookingCheckoutScreen(
                                             "${CurrencyFormatter.formatAmount(p.amount)} ريال",
                                             fontWeight = FontWeight.Bold, color = if (p.amount >= 0) AppColors.SuccessColor else AppColors.DangerColor
                                         )
-                                        Text("${p.paymentMethod} • ${p.paymentDate.take(16).replace("T", " ")}", fontSize = 10.sp, color = AppColors.TextSecondary)
-                                        p.notes?.let { if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary) }
+                                        Text("${p.paymentMethod} • ${p.paymentDate.take(16).replace("T", " ")}", fontSize = 11.sp, color = AppColors.TextSecondary)
+                                        p.notes?.let { if (it.isNotBlank()) Text(it, fontSize = 11.sp, color = AppColors.TextSecondary) }
                                     }
                                     MarinaStatusChip(
                                         text = revenueLabelShort(p.revenueType),
@@ -323,6 +326,7 @@ private fun CheckoutAddPaymentDialog(
     onConfirm: (amount: Double, method: String, revenueType: String, notes: String?) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var method by remember { mutableStateOf("نقدي") }
     var revenueType by remember { mutableStateOf("room") }
     var notes by remember { mutableStateOf("") }
@@ -334,9 +338,12 @@ private fun CheckoutAddPaymentDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { c -> c.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     label = { Text("المبلغ *") },
                     prefix = { Text("ر.ي ") },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 Text("طريقة الدفع", style = AppTypography.labelLarge)
@@ -355,7 +362,7 @@ private fun CheckoutAddPaymentDialog(
                         FilterChip(
                             selected = revenueType == key,
                             onClick = { revenueType = key },
-                            label = { Text(label, fontSize = 11.sp) }
+                            label = { Text(label, fontSize = 12.sp) }
                         )
                     }
                 }
@@ -364,7 +371,7 @@ private fun CheckoutAddPaymentDialog(
                         FilterChip(
                             selected = revenueType == key,
                             onClick = { revenueType = key },
-                            label = { Text(label, fontSize = 11.sp) }
+                            label = { Text(label, fontSize = 12.sp) }
                         )
                     }
                 }
@@ -380,7 +387,9 @@ private fun CheckoutAddPaymentDialog(
             TextButton(
                 onClick = {
                     val value = CurrencyFormatter.parseAmount(amount)
-                    if (value != null && value > 0) {
+                    if (value == null || value <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                    } else {
                         onConfirm(value, method, revenueType, notes.ifBlank { null })
                     }
                 }

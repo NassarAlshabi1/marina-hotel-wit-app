@@ -1,12 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Auto Backup (API <= 30): استبعاد ملفات التفضيلات الحاملة لأسرار
-  الجهاز (توكنات/جلسة/اعتمادات مزامنة/توكن D1/مفتاح Gemini واسم
-  مستخدم/نقطة Worker) من نسخة النظام — مراجعة 2026-12-18 أمن 5.
-  بقية بيانات التطبيق تبقى قابلة للنسخ كما كانت؛ هذا ليس تشفير
-  نسخ احتياطي ولا يمس نسخ التطبيق اليدوية.
+  Auto Backup (API <= 30): استبعاد كل ما يحمل بيانات نزلاء/مالية أو
+  أسرار جهاز من نسخة النظام (تدقيق 2026-12-20 بند 4؛ قبله كانت
+  قاعدة البيانات وDataStore داخل النسخة السحابية):
+  - قاعدة Room marina_hotel.db وملفات WAL/SHM/journal المرافقة.
+  - ملفات DataStore الأربعة (مزامنة/نسخ/D1/تنبيهات قائمة سوداء)
+    تحت files/datastore/.
+  - نسخ الصيانة الداخلية files/maintenance_backups/.
+  - ملفا تفضيلات الأسرار (مراجعة 2026-12-18 أمن 5).
+  النسخ اليدوي داخل التطبيق لا يتأثر؛ هذا تغيير موضع فقط بلا تشفير
+  (قرار المالك). البيانات تعود بالمزامنة من الخادم بعد التثبيت.
 -->
 <full-backup-content>
+    <exclude domain="database" path="marina_hotel.db" />
+    <exclude domain="database" path="marina_hotel.db-wal" />
+    <exclude domain="database" path="marina_hotel.db-shm" />
+    <exclude domain="database" path="marina_hotel.db-journal" />
+    <exclude domain="file" path="datastore/" />
+    <exclude domain="file" path="datastore/marina_sync_prefs.preferences_pb" />
+    <exclude domain="file" path="datastore/backup_settings.preferences_pb" />
+    <exclude domain="file" path="datastore/cf_d1_backup_settings.preferences_pb" />
+    <exclude domain="file" path="datastore/blacklist_alerts.preferences_pb" />
+    <exclude domain="file" path="maintenance_backups/" />
     <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
     <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
 </full-backup-content>

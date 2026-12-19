@@ -37,23 +37,15 @@ class BackupSettingsStore @Inject constructor(
     val lastBackupTime: Flow<Long?> =
         context.backupDataStore.data.map { it[LAST_BACKUP_TIME]?.takeIf { v -> v > 0 } }
 
-    val lastBackupPath: Flow<String?> =
-        context.backupDataStore.data.map { it[LAST_BACKUP_PATH] }
-
-    val backupFormat: Flow<BackupFormat> =
-        context.backupDataStore.data.map {
-            BackupFormat.fromWireName(it[BACKUP_FORMAT])
-        }
+    // Dead accessors removed (audit item 24): lastBackupPath, backupFormat
+    // and setFormat had no callers anywhere in main/test. The stored keys
+    // below are still written by setLastBackup for data compatibility.
 
     suspend fun setLastBackup(timeMillis: Long, path: String) {
         context.backupDataStore.edit {
             it[LAST_BACKUP_TIME] = timeMillis
             it[LAST_BACKUP_PATH] = path
         }
-    }
-
-    suspend fun setFormat(format: BackupFormat) {
-        context.backupDataStore.edit { it[BACKUP_FORMAT] = format.wireName }
     }
 
     suspend fun lastBackupTimeOnce(): Long? = lastBackupTime.first()

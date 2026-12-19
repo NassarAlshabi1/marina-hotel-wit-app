@@ -61,4 +61,42 @@ interface SalaryWithdrawalsDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM salary_withdrawals")
     suspend fun listAllIncludingDeleted(): List<SalaryWithdrawalEntity>
+
+    /**
+     * سحبيات نطاق تقرير المصروفات (بند 16) بدل كل السحبيات: مفتاح يوم
+     * ضمن النطاق، أو بلا مفتاح وتاريخ سحب ضمن حدود ميلي يمرّرها
+     * المستدعي بوسادة حول حدود اليوم الفندقي ثم يصفّي حرفياً.
+     */
+    @Query(
+        """
+        SELECT * FROM salary_withdrawals
+        WHERE deleted_at IS NULL
+          AND ((hotel_day_key IS NOT NULL
+                AND hotel_day_key >= :fromHotelDay AND hotel_day_key <= :toHotelDay)
+               OR (hotel_day_key IS NULL
+                   AND withdraw_date >= :fromMillis AND withdraw_date < :toMillisExclusive))
+        ORDER BY withdraw_date DESC
+        """
+    )
+    suspend fun listByHotelDayRange(
+        fromHotelDay: String,
+        toHotelDay: String,
+        fromMillis: Long,
+        toMillisExclusive: Long
+    ): List<SalaryWithdrawalEntity>
+
+    /** صفحة بحث شامل مقيدة بالحياة + LIMIT؛ نطاق اليوم يُحسم حرفياً في الخدمة (بند 16). */
+    @Query(
+        """
+        SELECT * FROM salary_withdrawals
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+        ORDER BY withdraw_date DESC, id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<SalaryWithdrawalEntity>
 }

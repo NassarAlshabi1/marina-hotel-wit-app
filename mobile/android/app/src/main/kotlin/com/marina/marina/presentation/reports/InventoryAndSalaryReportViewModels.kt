@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // ---------------------------------------------------------------------------
@@ -40,6 +41,9 @@ data class InventoryReportRow(
 
 data class InventoryReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val categories: List<String> = emptyList(),
     val selectedCategory: String? = null,
@@ -49,6 +53,8 @@ data class InventoryReportUiState(
     val totalAdjustment: Double = 0.0,
     val movementCount: Int = 0
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     val lowStockCount: Int get() = rows.count { it.isLowStock }
 }
 
@@ -75,7 +81,11 @@ class InventoryReportViewModel @Inject constructor(
     fun fetch() {
         viewModelScope.launch {
             try {
-                _state.value = _state.value.copy(isLoading = true)
+                _state.value = _state.value.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
                 val range = _state.value.range
                 val items = inventoryRepository.getAllItems().firstOrNull() ?: emptyList()
                 val filteredItems = items.filter {
@@ -104,6 +114,8 @@ class InventoryReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     categories = categories,
                     rows = rows,
                     totalIn = rows.sumOf { it.totalIn },
@@ -111,8 +123,14 @@ class InventoryReportViewModel @Inject constructor(
                     totalAdjustment = rows.sumOf { it.totalAdjustment },
                     movementCount = rows.sumOf { it.movementCount }
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
             }
         }
     }
@@ -201,6 +219,9 @@ data class SalaryEmployeeOption(
 
 data class SalaryReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val employeeOptions: List<SalaryEmployeeOption> = emptyList(),
     val selectedEmployeeUuid: String? = null,
@@ -208,6 +229,8 @@ data class SalaryReportUiState(
     val groups: List<SalaryWithdrawalGroup> = emptyList(),
     val totalAmount: Double = 0.0
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     val selectedEmployeeName: String?
         get() = employeeOptions.find { it.uuid == selectedEmployeeUuid }?.name
 }
@@ -313,7 +336,11 @@ class SalaryReportViewModel @Inject constructor(
     fun fetch() {
         viewModelScope.launch {
             try {
-                _state.value = _state.value.copy(isLoading = true)
+                _state.value = _state.value.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
                 val range = _state.value.range
                 // كل الموظفين (بما فيهم المحذوفون ناعمياً) لحلّ الأسماء التاريخية.
                 val allEmployees = (employeesRepository.getAll().firstOrNull() ?: emptyList())
@@ -394,6 +421,8 @@ class SalaryReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     employeeOptions = picker.map {
                         SalaryEmployeeOption(
                             uuid = it.localUuid.takeIf { u -> u.isNotBlank() },
@@ -406,8 +435,14 @@ class SalaryReportViewModel @Inject constructor(
                     groups = groups,
                     totalAmount = rows.sumOf { BookingFinancials.wholeAmount(it.withdrawal.amount) }
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
             }
         }
     }

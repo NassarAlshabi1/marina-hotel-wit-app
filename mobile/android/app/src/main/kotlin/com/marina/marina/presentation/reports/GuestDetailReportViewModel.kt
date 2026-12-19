@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -43,6 +44,9 @@ data class GuestDetailRow(
 
 data class GuestDetailUiState(
     val isLoading: Boolean = true,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val rows: List<GuestDetailRow> = emptyList(),
     val searchQuery: String = "",
     val filterStatus: String = "all", // all | partial | unpaid | overpaid
@@ -52,7 +56,10 @@ data class GuestDetailUiState(
     val totalPaid: Double = 0.0,
     val totalRemaining: Double = 0.0,
     val totalSurplus: Double = 0.0
-)
+) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
+}
 
 @HiltViewModel
 class GuestDetailReportViewModel @Inject constructor(
@@ -67,72 +74,111 @@ class GuestDetailReportViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            bookingsRepository.getAll().collect { bookings ->
-                rebuild(bookings)
+            try {
+                bookingsRepository.getAll().collect { bookings ->
+                    rebuild(bookings)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
             }
         }
     }
 
-    private suspend fun rebuild(bookings: List<Booking>) {
-        val payments = paymentsRepository.getAllIncludingVoidedOnce()
-        val current = _state.value
-        val rows = bookings.filter { !current.showOnlyActive || StatusUtils.isBookingActive(it.status) }
-            .map { booking ->
-                val bookingPayments = payments.filter {
-                    (it.bookingLocalId == booking.id) ||
-                        (it.bookingUuidCache?.trim()?.takeIf { u -> u.isNotEmpty() }
-                            ?.let { u -> u.equals(booking.localUuid, true) ||
-                                u.replace("-", "").equals(booking.localUuid.replace("-", ""), true) }
-                            == true)
-                }
-                val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
-                val summary = BookingFinancials.calculate(booking, roomRate, bookingPayments)
-                val balance = BookingFinancials.stayBalance(booking, roomRate, summary.paidAmount)
-                // نظير Dart: consumedCost من دفتر الليالي الفعلي بالتعديلات
-                // (`coverage.consumedCost`) — بسعر الغرفة كأساس، والتعديلات
-                // النشطة تدخل عبر محرك التفكيك الليلي.
-                val consumedCost = try {
-                    enhancedCalculation.buildNightlyBreakdown(booking).sumOf { it.finalRate }
-                } catch (_: Exception) {
-                    if (summary.nightsCount > 0 && roomRate > 0) {
-                        summary.nightsCount * roomRate
-                    } else summary.totalAmount
-                }
-                // نظير `_buildDaysSection` (Dart l.1044-1053): إما ليالٍ
-                // إضافية (تجاوز المغادرة المخططة مع دفعات) أو ليالٍ متبقية.
-                val now = System.currentTimeMillis()
-                val planned = balance.autoCheckoutMillis
-                val isAutoOverdue = planned != null && now > planned && summary.paidAmount > 0
-                val autoOverdueDays = if (isAutoOverdue && planned != null) {
-                    HotelTimeEngine.nightsWithCutoff(planned, now)
-                } else 0
-                val nightsUntilPlanned = if (!isAutoOverdue && planned != null && planned > now) {
-                    HotelTimeEngine.nightsWithCutoff(now, planned)
-                } else 0
-                val effectiveNightly = if (roomRate > 0) {
-                    BookingFinancials.wholeAmount(roomRate)
-                } else {
-                    BookingFinancials.wholeAverage(
-                        booking.totalDueCached, booking.calculatedNights
-                    )
-                }
-                GuestDetailRow(
-                    booking = booking,
-                    nightlyRate = effectiveNightly,
-                    actualDays = summary.nightsCount,
-                    paidNights = balance.totalPaidNights,
-                    autoCheckoutMillis = balance.autoCheckoutMillis,
-                    isAutoExtended = balance.isAutoExtended,
-                    paidPercent = summary.paidPercentage,
-                    autoOverdueDays = autoOverdueDays,
-                    nightsUntilPlanned = nightsUntilPlanned,
-                    overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly)
-                )
-            }
-        _state.value = current.copy(isLoading = false, rows = rows)
+    /** إعادة محاولة صريحة بعد فشل — لا تصدير من بيانات قديمة قبل نجاحها. */
+    fun retry() {
+        _state.value = _state.value.copy(
+            isLoading = true,
+            error = null,
+            isStale = _state.value.rows.isNotEmpty()
+        )
+        viewModelScope.launch {
+            rebuild(bookingsRepository.getAll().firstOrNull() ?: emptyList())
+        }
     }
 
-    fun setSearch(query: String) { _state.value = _state.value.copy(searchQuery = query) }
+    private suspend fun rebuild(bookings: List<Booking>) {
+        try {
+            val payments = paymentsRepository.getAllIncludingVoidedOnce()
+            val current = _state.value
+            val rows = bookings.filter { !current.showOnlyActive || StatusUtils.isBookingActive(it.status) }
+                .map { booking ->
+                    val bookingPayments = payments.filter {
+                        (it.bookingLocalId == booking.id) ||
+                            (it.bookingUuidCache?.trim()?.takeIf { u -> u.isNotEmpty() }
+                                ?.let { u -> u.equals(booking.localUuid, true) ||
+                                    u.replace("-", "").equals(booking.localUuid.replace("-", ""), true) }
+                                == true)
+                    }
+                    val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
+                    val summary = BookingFinancials.calculate(booking, roomRate, bookingPayments)
+                    val balance = BookingFinancials.stayBalance(booking, roomRate, summary.paidAmount)
+                    // نظير Dart: consumedCost من دفتر الليالي الفعلي بالتعديلات
+                    // (`coverage.consumedCost`) — بسعر الغرفة كأساس، والتعديلات
+                    // النشطة تدخل عبر محرك التفكيك الليلي.
+                    val consumedCost = try {
+                        enhancedCalculation.buildNightlyBreakdown(booking).sumOf { it.finalRate }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        if (summary.nightsCount > 0 && roomRate > 0) {
+                            summary.nightsCount * roomRate
+                        } else summary.totalAmount
+                    }
+                    // نظير `_buildDaysSection` (Dart l.1044-1053): إما ليالٍ
+                    // إضافية (تجاوز المغادرة المخططة مع دفعات) أو ليالٍ متبقية.
+                    val now = System.currentTimeMillis()
+                    val planned = balance.autoCheckoutMillis
+                    val isAutoOverdue = planned != null && now > planned && summary.paidAmount > 0
+                    val autoOverdueDays = if (isAutoOverdue && planned != null) {
+                        HotelTimeEngine.nightsWithCutoff(planned, now)
+                    } else 0
+                    val nightsUntilPlanned = if (!isAutoOverdue && planned != null && planned > now) {
+                        HotelTimeEngine.nightsWithCutoff(now, planned)
+                    } else 0
+                    val effectiveNightly = if (roomRate > 0) {
+                        BookingFinancials.wholeAmount(roomRate)
+                    } else {
+                        BookingFinancials.wholeAverage(
+                            booking.totalDueCached, booking.calculatedNights
+                        )
+                    }
+                    GuestDetailRow(
+                        booking = booking,
+                        nightlyRate = effectiveNightly,
+                        actualDays = summary.nightsCount,
+                        paidNights = balance.totalPaidNights,
+                        autoCheckoutMillis = balance.autoCheckoutMillis,
+                        isAutoExtended = balance.isAutoExtended,
+                        paidPercent = summary.paidPercentage,
+                        autoOverdueDays = autoOverdueDays,
+                        nightsUntilPlanned = nightsUntilPlanned,
+                        overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly)
+                    )
+                }
+            _state.value = current.copy(
+                isLoading = false,
+                error = null,
+                isStale = false,
+                rows = rows
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                isLoading = false,
+                error = REPORT_LOAD_ERROR,
+                isStale = _state.value.rows.isNotEmpty()
+            )
+        }
+    }
+
+    fun setSearch(query: String) { _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query)) }
     fun setFilterStatus(status: String) { _state.value = _state.value.copy(filterStatus = status) }
     fun setSortBy(sort: String) { _state.value = _state.value.copy(sortBy = sort) }
     fun setShowOnlyActive(active: Boolean) {

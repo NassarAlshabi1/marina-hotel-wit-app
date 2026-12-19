@@ -85,7 +85,7 @@ class EmployeesViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
-        _state.value = _state.value.copy(searchQuery = query)
+        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query))
     }
 
     fun setStatusFilter(filter: String) {

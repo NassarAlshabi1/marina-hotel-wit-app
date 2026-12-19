@@ -8,6 +8,14 @@ import androidx.room.Update
 import com.marina.marina.data.local.entity.BookingEntity
 import kotlinx.coroutines.flow.Flow
 
+
+/** مدخلات سعر غرفة تقرير الديون: أعمدة لازمة فقط بدل كل الحجوزات (بند 16). */
+data class BookingRoomPriceRow(
+    val id: Long,
+    val totalDueCached: Double,
+    val totalNightsCached: Int
+)
+
 @Dao
 interface BookingsDao {
     @Query("SELECT * FROM bookings WHERE deleted_at IS NULL ORDER BY checkin_date DESC")
@@ -250,4 +258,59 @@ interface BookingsDao {
         val guest_phone: String,
         val status: String
     )
+
+    /**
+     * مرشّحو الحجوزات النشطة لشاشة المالية (بند 7/16) بدل كل الحجوزات:
+     * LIKE حول حالات StatusUtils.isBookingActive مجموعة فوقية لأي
+     * تبطين/حالة أحرف، والمستودع يعيد تطبيق isBookingActive حرفياً.
+     */
+    @Query(
+        """
+        SELECT * FROM bookings
+        WHERE deleted_at IS NULL
+          AND (status LIKE '%محجوز%' OR status LIKE '%نشط%'
+               OR status LIKE '%active%' OR status LIKE '%confirmed%'
+               OR status LIKE '%قيد الحجز%' OR status LIKE '%in_progress%'
+               OR status LIKE '%مؤقت%' OR status LIKE '%provisional%')
+        ORDER BY checkin_date DESC
+        """
+    )
+    fun watchActiveCandidates(): Flow<List<BookingEntity>>
+
+    /** أرقام غرف مميزة لقائمة تقرير المدفوعات بدل كل الحجوزات (بند 16). */
+    @Query(
+        "SELECT DISTINCT room_number FROM bookings " +
+            "WHERE deleted_at IS NULL AND TRIM(room_number) <> '' ORDER BY room_number"
+    )
+    suspend fun listDistinctRoomNumbers(): List<String>
+
+    /** مدخلات سعر الغرفة لتقرير الديون (totalNightsCached > 0 فقط، بند 16). */
+    @Query(
+        """
+        SELECT id AS id, total_due_cached AS totalDueCached,
+               total_nights_cached AS totalNightsCached
+        FROM bookings
+        WHERE deleted_at IS NULL AND total_nights_cached > 0
+        """
+    )
+    suspend fun listRoomPriceInputs(): List<BookingRoomPriceRow>
+
+    /** صفحة بحث شامل مقيدة: حياة/نطاق تاريخ دخول في SQL + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM bookings
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+          AND (:fromDay IS NULL OR checkin_date >= :fromDay)
+          AND (:toDay IS NULL OR checkin_date <= :toDay)
+        ORDER BY checkin_date DESC, id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        fromDay: String?,
+        toDay: String?,
+        limit: Int,
+        offset: Int
+    ): List<BookingEntity>
 }

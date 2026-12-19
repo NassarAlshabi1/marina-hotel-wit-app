@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +34,9 @@ data class PaymentReportRow(
 
 data class PaymentsReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val rooms: List<String> = emptyList(),
     val selectedRoom: String? = null,
@@ -48,6 +52,8 @@ data class PaymentsReportUiState(
     val unattributedCount: Int = 0,
     val unattributedTotal: Double = 0.0
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     val totalAll: Double get() = totalRoomPaid + totalOtherPaid
 
     val isRoomPayment: (Payment) -> Boolean = { p ->
@@ -82,7 +88,11 @@ class PaymentsReportViewModel @Inject constructor(
         val current = _state.value
         viewModelScope.launch {
             try {
-                _state.value = current.copy(isLoading = true)
+                _state.value = current.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = current.rows.isNotEmpty()
+                )
                 val range = _state.value.range
                 val payments = paymentsRepository.listFilteredByHotelDay(
                     fromHotelDay = range.fromHotelDayKey,
@@ -150,6 +160,8 @@ class PaymentsReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     rooms = rooms,
                     rows = rows,
                     totalRoomPaid = totalRoomPaid,
@@ -160,8 +172,14 @@ class PaymentsReportViewModel @Inject constructor(
                     unattributedCount = unattributedCount,
                     unattributedTotal = unattributedTotal
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
             }
         }
     }

@@ -47,7 +47,7 @@ class AuthRepositoryImpl @Inject constructor(
         // قديمة false مخزنة لا تحبس المستخدم في دخول كل مرة.
         preferences.setRememberMe(true)
 
-        // Built-in administrator: admin/admin unlocks the app locally.
+        // Built-in administrator: the fixed local account unlocks the app locally.
         // Checked BEFORE the network so the login screen works offline
         // and never depends on Worker availability.
         if (LocalAdminAuth.matches(username, password)) {

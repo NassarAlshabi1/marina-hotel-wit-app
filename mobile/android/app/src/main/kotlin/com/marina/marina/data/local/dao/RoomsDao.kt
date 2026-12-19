@@ -8,6 +8,13 @@ import androidx.room.Update
 import com.marina.marina.data.local.entity.RoomEntity
 import kotlinx.coroutines.flow.Flow
 
+
+/** عدّا إشغال مركز التقارير: مجموع ومشغولة في SQL (بند 16). */
+data class RoomOccupancyCountsRow(
+    val totalRooms: Int,
+    val busyRooms: Int
+)
+
 @Dao
 interface RoomsDao {
     @Query("SELECT * FROM rooms WHERE deleted_at IS NULL ORDER BY room_number")
@@ -58,4 +65,36 @@ interface RoomsDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM rooms")
     suspend fun listAllIncludingDeleted(): List<RoomEntity>
+
+    /**
+     * إشغال مركز التقارير بمسند StatusUtils.isRoomOccupied: استبعاد
+     * حالات الاكتمال أولاً ثم حالات الإشغال، بتطبيع trim/lowercase.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) AS totalRooms,
+               COALESCE(SUM(CASE
+                   WHEN LOWER(TRIM(REPLACE(REPLACE(status, CHAR(9), ' '), CHAR(10), ' '))) IN (
+                       'مكتمل', 'مكتملة', 'completed', 'checked_out', 'checked out')
+                   THEN 0
+                   WHEN LOWER(TRIM(REPLACE(REPLACE(status, CHAR(9), ' '), CHAR(10), ' '))) IN (
+                       'محجوزة', 'محجوز', 'مشغولة', 'occupied',
+                       'محجوز temporarily', 'نشط', 'active', 'مؤقت', 'provisional')
+                   THEN 1 ELSE 0 END), 0) AS busyRooms
+        FROM rooms
+        WHERE deleted_at IS NULL
+        """
+    )
+    fun watchOccupancyCounts(): Flow<RoomOccupancyCountsRow>
+
+    /** صفحة بحث شامل مقيدة بالحياة + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM rooms
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+        ORDER BY room_number ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(includeDeleted: Boolean, limit: Int, offset: Int): List<RoomEntity>
 }

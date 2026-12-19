@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +36,7 @@ fun PaymentsReportScreen(
     onBack: () -> Unit = {},
     viewModel: PaymentsReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -49,7 +50,7 @@ fun PaymentsReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = state.rows.isNotEmpty(),
+                            enabled = state.rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير مدفوعات النزلاء"
                         ) { exportPaymentsPdf(it, state) }
                     },
@@ -78,18 +79,28 @@ fun PaymentsReportScreen(
                             FilterChip(
                                 selected = state.selectedRoom == null,
                                 onClick = { viewModel.setRoom(null) },
-                                label = { Text("الكل", fontSize = 11.sp) }
+                                label = { Text("الكل", fontSize = 12.sp) }
                             )
                             state.rooms.forEach { room ->
                                 FilterChip(
                                     selected = state.selectedRoom == room,
                                     onClick = { viewModel.setRoom(room) },
-                                    label = { Text(room, fontSize = 11.sp) }
+                                    label = { Text(room, fontSize = 12.sp) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
                     }
                 }
 
@@ -139,7 +150,7 @@ fun PaymentsReportScreen(
                     }
                 }
 
-                if (state.rows.isEmpty() && !state.isLoading) {
+                if (state.rows.isEmpty() && !state.isLoading && state.error == null) {
                     item {
                         ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على دفوعات ضمن النطاق المحدد.")
                     }
@@ -189,11 +200,11 @@ private fun PaymentReportCard(row: PaymentReportRow) {
                 Text("🏠 ${row.roomNumber}", fontSize = 11.sp, color = AppColors.PrimaryColor)
                 Text("👤 ${row.payerName}", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
                 row.bookingCode?.let {
-                    Text("#$it", fontSize = 10.sp, color = AppColors.TextSecondary)
+                    Text("#$it", fontSize = 11.sp, color = AppColors.TextSecondary)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(translateMethod(payment.paymentMethod), fontSize = 10.sp, color = AppColors.TextSecondary)
+                Text(translateMethod(payment.paymentMethod), fontSize = 11.sp, color = AppColors.TextSecondary)
             }
         }
     }

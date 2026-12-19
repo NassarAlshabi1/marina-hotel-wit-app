@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +38,7 @@ fun GuestDetailReportScreen(
     onBack: () -> Unit = {},
     viewModel: GuestDetailReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val rows = remember(state) { viewModel.filteredRows() }
     LaunchedEffect(rows) { viewModel.recalcTotals(rows) }
@@ -58,7 +59,7 @@ fun GuestDetailReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = rows.isNotEmpty(),
+                            enabled = rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير مدفوعات النزلاء التفصيلي"
                         ) { exportGuestBalancesPdf(it, state, rows) }
                     },
@@ -82,12 +83,12 @@ fun GuestDetailReportScreen(
                     )
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = state.showOnlyActive, onClick = { viewModel.setShowOnlyActive(!state.showOnlyActive) },
-                            label = { Text("النشطة فقط", fontSize = 11.sp) })
+                            label = { Text("النشطة فقط", fontSize = 12.sp) })
                         listOf("all" to "الكل", "partial" to "دفع جزئي", "unpaid" to "غير مدفوع", "overpaid" to "زيادة").forEach { (key, label) ->
                             FilterChip(
                                 selected = state.filterStatus == key,
                                 onClick = { viewModel.setFilterStatus(key) },
-                                label = { Text(label, fontSize = 11.sp) }
+                                label = { Text(label, fontSize = 12.sp) }
                             )
                         }
                     }
@@ -96,10 +97,19 @@ fun GuestDetailReportScreen(
                             FilterChip(
                                 selected = state.sortBy == key,
                                 onClick = { viewModel.setSortBy(key) },
-                                label = { Text(label, fontSize = 11.sp) }
+                                label = { Text(label, fontSize = 12.sp) }
                             )
                         }
                     }
+                }
+
+                if (state.error != null) {
+                    ReportErrorBanner(
+                        error = state.error,
+                        isStale = state.isStale,
+                        onRetry = { viewModel.retry() },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
                 }
 
                 // Summary bar (Dart l.644-680).
@@ -131,7 +141,7 @@ fun GuestDetailReportScreen(
                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                } else if (rows.isEmpty()) {
+                } else if (rows.isEmpty() && state.error == null) {
                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         ReportEmptyCard("لا توجد بيانات تطابق معايير البحث", "")
                     }
@@ -143,8 +153,11 @@ fun GuestDetailReportScreen(
                     ) {
                         items(rows.size, key = { rows[it].booking.id }) { index ->
                             GuestDetailCard(rows[index]) {
-                                val phone = BookingFinancials.cleanAndFormatPhone(rows[index].booking.guestPhone)
-                                PdfExporter.openWhatsAppText(context, phone, viewModel.buildGuestStatement(rows[index]))
+                                // كشف قديم لا يُرسل: الخطأ/القدم يعطّل المشاركة كالتصدير.
+                                if (state.canExport) {
+                                    val phone = BookingFinancials.cleanAndFormatPhone(rows[index].booking.guestPhone)
+                                    PdfExporter.openWhatsAppText(context, phone, viewModel.buildGuestStatement(rows[index]))
+                                }
                             }
                         }
                     }
@@ -158,7 +171,7 @@ fun GuestDetailReportScreen(
 private fun SummaryBarItem(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 9.sp)
+        Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
     }
 }
 
@@ -177,7 +190,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                     Text(b.guestName.ifBlank { "ضيف" }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("سعر الليلة: ${CurrencyFormatter.formatAmount(row.nightlyRate)} ريال", fontSize = 10.sp, color = AppColors.TextSecondary)
+                    Text("سعر الليلة: ${CurrencyFormatter.formatAmount(row.nightlyRate)} ريال", fontSize = 11.sp, color = AppColors.TextSecondary)
                     Text(
                         if (b.remainingBalanceCached >= 0) "متبقي: ${CurrencyFormatter.formatAmount(b.remainingBalanceCached)}" else "رصيد للنزيل: ${CurrencyFormatter.formatAmount(-b.remainingBalanceCached)}",
                         fontSize = 11.sp, fontWeight = FontWeight.Bold,
@@ -190,12 +203,12 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("الدخول: ${b.checkinDate.take(10)}", fontSize = 10.sp, color = AppColors.TextSecondary)
-                Text("الليالي المدفوعة: ${row.paidNights} ليلة", fontSize = 10.sp, color = AppColors.TextSecondary)
+                Text("الدخول: ${b.checkinDate.take(10)}", fontSize = 11.sp, color = AppColors.TextSecondary)
+                Text("الليالي المدفوعة: ${row.paidNights} ليلة", fontSize = 11.sp, color = AppColors.TextSecondary)
                 row.autoCheckoutMillis?.let {
                     Text(
                         (if (row.isAutoExtended) "المغادرة المخططة (مُمدَّدة)" else "المغادرة المخططة (محسوبة)") + ": " + HotelTimeEngine.formatDisplayDateOnly(it),
-                        fontSize = 10.sp, color = if (row.isAutoExtended) AppColors.WarningColor else AppColors.TextSecondary
+                        fontSize = 11.sp, color = if (row.isAutoExtended) AppColors.WarningColor else AppColors.TextSecondary
                     )
                 }
             }
@@ -221,7 +234,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                     Text(
                         "تجاوز موعد المغادرة بـ ${row.autoOverdueDays} يوم (تكلفة إضافية: " +
                             "${CurrencyFormatter.formatAmount(row.overdueCost)} ريال)",
-                        fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         color = AppColors.DangerColor,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -234,8 +247,8 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
             // Coverage progress (Dart l.1116+).
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("تغطية التكاليف الحالية", fontSize = 9.sp, color = AppColors.TextSecondary)
-                    Text(CurrencyFormatter.formatPercent(row.paidPercent), fontSize = 9.sp, color = AppColors.TextSecondary)
+                    Text("تغطية التكاليف الحالية", fontSize = 11.sp, color = AppColors.TextSecondary)
+                    Text(CurrencyFormatter.formatPercent(row.paidPercent), fontSize = 11.sp, color = AppColors.TextSecondary)
                 }
                 LinearProgressIndicator(
                     progress = { (row.paidPercent / 100.0).coerceIn(0.0, 1.0).toFloat() },
@@ -253,16 +266,16 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 Column {
                     Text(
                         "إجمالي العقد: ${CurrencyFormatter.formatAmount(b.totalDueCached)} ريال",
-                        fontSize = 10.sp, color = AppColors.TextSecondary
+                        fontSize = 11.sp, color = AppColors.TextSecondary
                     )
                     // نظير الصف المالي في Dart (l.1139-1163): إجمالي المدفوع.
                     Text(
                         "إجمالي المدفوع: ${CurrencyFormatter.formatAmount(b.totalPaidCached)} ريال",
-                        fontSize = 10.sp, color = AppColors.SuccessColor
+                        fontSize = 11.sp, color = AppColors.SuccessColor
                     )
                 }
                 TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("إرسال كشف (واتساب)", fontSize = 10.sp, color = AppColors.SuccessColor)
+                    Text("إرسال كشف (واتساب)", fontSize = 11.sp, color = AppColors.SuccessColor)
                 }
             }
         }

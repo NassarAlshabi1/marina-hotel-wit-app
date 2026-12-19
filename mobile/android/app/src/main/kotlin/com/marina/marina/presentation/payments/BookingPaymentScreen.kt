@@ -181,7 +181,7 @@ private val Grey700: Color
     @Composable get() = AppColors.TextPrimary
 
 /** توجيه المالك 2026-12-16: حقول إدخال شاشة المدفوعات بخط 11 عريض. */
-private val PaymentInputTextStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold)
+private val PaymentInputTextStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
 /** طلب فتح حوار الدفع (Dart `_showPaymentDialog` arguments). */
 private data class PayDialogRequest(
@@ -851,13 +851,13 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     // غير مرئيين في بطاقة الملخص (عرض فقط — منطق الحساب كما هو).
                     Text(
                         "الوصول: ${checkin?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"}",
-                        fontSize = 10.sp, lineHeight = 14.sp, color = Grey600
+                        fontSize = 11.sp, lineHeight = 14.sp, color = Grey600
                     )
                     booking.actualCheckout?.let { raw ->
                         HotelTimeEngine.parseDate(raw)?.let {
                             Text(
                                 "المغادرة الفعلي: ${HotelTimeEngine.formatDisplay(it)}",
-                                fontSize = 9.sp, lineHeight = 13.sp, color = GreenPrimary
+                                fontSize = 11.sp, lineHeight = 15.sp, color = GreenPrimary
                             )
                         }
                     }
@@ -933,8 +933,8 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
-                    Text("${summary.paidPercentage.toInt()}%", fontWeight = FontWeight.Bold, fontSize = 9.sp, lineHeight = 13.sp)
+                    Text("تقدم الدفع", fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp)
+                    Text("${summary.paidPercentage.toInt()}%", fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp)
                 }
                 Spacer(Modifier.height(4.dp))
                 LinearProgressIndicator(
@@ -971,7 +971,7 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
             ) {
                 Icon(Icons.Filled.AccountBalanceWallet, null, modifier = Modifier.size(10.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 8.sp)
+                Text("إضافة دفعة رصيد تراكمي", fontWeight = FontWeight.Bold, fontSize = 11.sp)
             }
         }
     }
@@ -988,8 +988,8 @@ private fun SummaryDetailChip(icon: androidx.compose.ui.graphics.vector.ImageVec
     ) {
         Icon(icon, null, modifier = Modifier.size(12.dp), tint = color)
         Spacer(Modifier.width(4.dp))
-        Text("$label: ", fontSize = 9.sp, lineHeight = 13.sp, color = color, fontWeight = FontWeight.Bold)
-        Text(value, fontSize = 9.sp, lineHeight = 13.sp, color = color, fontWeight = FontWeight.Bold)
+        Text("$label: ", fontSize = 11.sp, lineHeight = 15.sp, color = color, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 11.sp, lineHeight = 15.sp, color = color, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1006,7 +1006,7 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
             modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, fontSize = 8.sp, lineHeight = 11.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(label, fontSize = 11.sp, lineHeight = 15.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.height(2.dp))
             Text(CurrencyFormatter.formatAmount(amount), fontSize = 11.sp, lineHeight = 14.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
         }
@@ -1060,7 +1060,7 @@ private fun LastPaymentCard(payment: Payment) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     dateText,
-                    fontSize = 9.sp, lineHeight = 12.sp,
+                    fontSize = 11.sp, lineHeight = 15.sp,
                     color = Grey600
                 )
             }
@@ -1180,11 +1180,11 @@ private fun QuickPaymentButton(
         shape = RoundedCornerShape(8.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
+            Text(label, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp)
             Spacer(Modifier.height(2.dp))
             Text(
                 CurrencyFormatter.formatAmount(amount.toDouble()),
-                fontSize = 9.sp, lineHeight = 12.sp,
+                fontSize = 11.sp, lineHeight = 15.sp,
                 maxLines = 1
             )
         }
@@ -1391,12 +1391,12 @@ private fun ActionCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                title, fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = color,
+                title, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = color,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                subtitle, fontSize = 8.sp, lineHeight = 12.sp, color = Grey600,
+                subtitle, fontSize = 11.sp, lineHeight = 15.sp, color = Grey600,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
@@ -1424,6 +1424,7 @@ private fun PaymentDialog(
     onConfirm: (amount: Double, notes: String?) -> Unit
 ) {
     var amount by remember { mutableStateOf(request.presetAmount?.let { BookingFinancials.wholeAmount(it).toLong().toString() } ?: "") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var notes by remember { mutableStateOf(request.presetNotes ?: "") }
     var reference by remember { mutableStateOf("") }
     var cardDigits by remember { mutableStateOf("") }
@@ -1446,9 +1447,11 @@ private fun PaymentDialog(
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = amount,
-                    onValueChange = { amount = it.filter { c -> c.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("المبلغ*", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text("المبلغ*", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
@@ -1456,9 +1459,9 @@ private fun PaymentDialog(
                     OutlinedTextField(
                         textStyle = PaymentInputTextStyle,
                         value = cardDigits,
-                        onValueChange = { if (it.length <= 4) cardDigits = it.filter { c -> c.isDigit() } },
+                        onValueChange = { cardDigits = CurrencyFormatter.normalizeAmountInput(it).take(4) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("آخر 4 أرقام من البطاقة", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("آخر 4 أرقام من البطاقة", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
@@ -1469,7 +1472,7 @@ private fun PaymentDialog(
                         value = bank,
                         onValueChange = { bank = it },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("اسم البنك", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("اسم البنك", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                         singleLine = true
                     )
                 }
@@ -1477,9 +1480,9 @@ private fun PaymentDialog(
                     OutlinedTextField(
                         textStyle = PaymentInputTextStyle,
                         value = reference,
-                        onValueChange = { reference = it },
+                        onValueChange = { reference = CurrencyFormatter.normalizeDigits(it) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("رقم المرجع/الشيك", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                        label = { Text("رقم المرجع/الشيك", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                         singleLine = true
                     )
                 }
@@ -1488,7 +1491,7 @@ private fun PaymentDialog(
                     value = notes,
                     onValueChange = { notes = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("ملاحظات (اختياري)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text("ملاحظات (اختياري)", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                     minLines = 2, maxLines = 2
                 )
             }
@@ -1497,7 +1500,10 @@ private fun PaymentDialog(
             Button(
                 onClick = {
                     val parsed = CurrencyFormatter.parseAmount(amount)
-                    if (parsed == null || parsed <= 0) return@Button
+                    if (parsed == null || parsed <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                        return@Button
+                    }
                     onConfirm(parsed, notes.ifBlank { null })
                 },
                 enabled = !isSaving
@@ -1531,7 +1537,7 @@ private fun NegotiatedRateDialog(
 ) {
     var increaseText by remember { mutableStateOf("") }
 
-    val increase = increaseText.trim().toIntOrNull()
+    val increase = CurrencyFormatter.parseWholeInt(increaseText)
     val errorText = when {
         increaseText.isBlank() -> null
         increase == null -> "أدخل رقماً صحيحاً"
@@ -1571,11 +1577,11 @@ private fun NegotiatedRateDialog(
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = increaseText,
-                    onValueChange = { increaseText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { increaseText = CurrencyFormatter.normalizeAmountInput(it) },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("الزيادة لكل ليلة (ريال)", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    label = { Text("الزيادة لكل ليلة (ريال)", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                     isError = errorText != null,
-                    supportingText = errorText?.let { { Text(it, fontSize = 11.sp, fontWeight = FontWeight.Bold) } },
+                    supportingText = errorText?.let { { Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold) } },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
@@ -2018,10 +2024,10 @@ private fun DiscountDialog(
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     var amountText by remember { mutableStateOf("") }
-    // لا كسور: 100.5 تُرفض صراحة لا تُقتطع إلى 100 بصمت.
-    val parsedAmount = amountText.toDoubleOrNull()
-    val hasFraction = amountText.isNotBlank() &&
-        (parsedAmount == null || !BookingFinancials.isWholeAmount(parsedAmount))
+    // لا كسور: 100.5 (أو ١٠٠٫٥) تُرفض صراحة لا تُقتطع إلى 100 بصمت،
+    // والمشوّه يُرفض بنفس الرسالة بدل أن يصبح صفراً.
+    val parsedAmount = CurrencyFormatter.parseWholeAmount(amountText)
+    val hasFraction = amountText.isNotBlank() && parsedAmount == null
     // قاعدة «لا ليالٍ مجانية»: سقف الخصم الإضافي يبقي ريالاً واحداً
     // على الأقل لكل ليلة؛ فوقه خطأ فوري وزر معطّل (وViewModel يرفض
     // دفاعياً أيضاً إن وصلته قيمة فوق السقف).
@@ -2061,10 +2067,10 @@ private fun DiscountDialog(
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = amountText,
-                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { amountText = CurrencyFormatter.normalizeAmountInput(it, allowDecimal = true) },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("0", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                    suffix = { Text("ريال", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                    placeholder = { Text("0", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                    suffix = { Text("ريال", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                     leadingIcon = { Icon(Icons.Filled.AttachMoney, null, modifier = Modifier.size(18.dp)) },
                     isError = hasFraction || exceedsCap,
                     supportingText = when {
@@ -2087,7 +2093,7 @@ private fun DiscountDialog(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.",
-                    fontSize = 10.sp, color = Grey700
+                    fontSize = 11.sp, color = Grey700
                 )
             }
         },
@@ -2230,7 +2236,7 @@ private fun StatementDialog(
                     ) {
                         Text(
                             "${message.length}/1000 حرف",
-                            fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
                             color = when {
                                 message.length > 1000 -> RedPrimary
                                 message.length > 900 -> OrangePrimary
@@ -2302,7 +2308,9 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
         return
     }
 
-    val sorted = state.payments.sortedBy { HotelTimeEngine.parseDate(it.paymentDate) ?: 0L }
+    val sorted = remember(state.payments) {
+        state.payments.sortedBy { HotelTimeEngine.parseDate(it.paymentDate) ?: 0L }
+    }
     val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd", Locale.US) }
     val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
 
@@ -2361,7 +2369,7 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
                         )
                         Text(
                             millis?.let { timeFmt.format(Date(it)) } ?: "",
-                            fontSize = 9.sp, lineHeight = 9.sp, color = Grey600
+                            fontSize = 11.sp, lineHeight = 15.sp, color = Grey600
                         )
                     }
                     Row(
@@ -2371,7 +2379,7 @@ private fun DialogPaymentsTable(state: BookingPaymentUiState) {
                     ) {
                         Icon(method.icon, null, modifier = Modifier.size(12.dp), tint = method.colorForTheme())
                         Spacer(Modifier.width(3.dp))
-                        Text(method.label, fontSize = 10.sp)
+                        Text(method.label, fontSize = 11.sp)
                     }
                     Text(
                         "${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(p.amount))} ريال",

@@ -6,7 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.ui.Modifier
@@ -79,7 +79,7 @@ private fun NavGraphBuilder.adminScreen(
     content: @Composable () -> Unit
 ) {
     composable(route) { entry ->
-        val authState by authViewModel.authState.collectAsState()
+        val authState by authViewModel.authState.collectAsStateWithLifecycle()
         AdminScaffold(
             currentRoute = entry.destination.route,
             currentUser = authState.currentUser,
@@ -170,7 +170,7 @@ private fun ModuleGatedScreen(
     deniedMessage: String = "هذه الشاشة غير متاحة لحسابك — راجع مدير النظام",
     content: @Composable () -> Unit
 ) {
-    val authState by authViewModel.authState.collectAsState()
+    val authState by authViewModel.authState.collectAsStateWithLifecycle()
     if (routeAllowed(authState.currentUser, module, adminOnly, managerialOnly)) {
         content()
     } else {
@@ -201,7 +201,7 @@ fun MarinaNavGraph(
     // يُعاد توجيهه للدخول فوراً ويمسح المكدس، فلا تبقى شاشة عاملة
     // بجلسة ميتة. الخروج اليدوي يمر من هنا أيضاً بلا ضرر (المسار
     // يصبح الدخول فلا يتكرر التوجيه).
-    val authState by authViewModel.authState.collectAsState()
+    val authState by authViewModel.authState.collectAsStateWithLifecycle()
     val currentEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentEntry?.destination?.route
     LaunchedEffect(authState.isAuthenticated, authState.isRestoring, currentRoute) {
@@ -302,7 +302,7 @@ fun MarinaNavGraph(
             // payments.void أو الدور الإداري، والإضافة بـ payments.create،
             // والمغادرة بـ bookings.checkout/bookings.update، وإنشاء الدين
             // بـ debts.create. غياب الجلسة = إغلاق آمن (كان isAdmin true).
-            val authState by authViewModel.authState.collectAsState()
+            val authState by authViewModel.authState.collectAsStateWithLifecycle()
             val paymentUser = authState.currentUser
             if (paymentUser?.canAccessModule("payments") != true &&
                 paymentUser?.canAccessModule("bookings") != true

@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +32,7 @@ fun DebtsReportScreen(
     onBack: () -> Unit = {},
     viewModel: DebtsReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -45,7 +46,7 @@ fun DebtsReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = state.rows.isNotEmpty(),
+                            enabled = state.rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير الديون"
                         ) { exportDebtsPdf(it, state) }
                     },
@@ -70,6 +71,16 @@ fun DebtsReportScreen(
                     }
                 }
 
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
+                    }
+                }
+
                 // Summary chips (Dart l.529-572).
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -87,10 +98,10 @@ fun DebtsReportScreen(
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("ملخص حسب النزلاء", fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor, fontSize = 13.sp)
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("النزيل", fontSize = 10.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1.2f))
-                                    Text("الدين", fontSize = 10.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
-                                    Text("المدفوع", fontSize = 10.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
-                                    Text("المتبقي", fontSize = 10.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+                                    Text("النزيل", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1.2f))
+                                    Text("الدين", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+                                    Text("المدفوع", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
+                                    Text("المتبقي", fontSize = 11.sp, color = AppColors.TextSecondary, modifier = Modifier.weight(1f))
                                 }
                                 HorizontalDivider(color = AppColors.DividerColor.copy(alpha = 0.5f))
                                 state.guestSummaries.forEach { guest ->
@@ -107,7 +118,7 @@ fun DebtsReportScreen(
                 }
 
                 // Details records (Dart l.622-697).
-                if (state.rows.isEmpty() && !state.isLoading) {
+                if (state.rows.isEmpty() && !state.isLoading && state.error == null) {
                     item { ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على ديون ضمن النطاق المحدد.") }
                 } else {
                     items(state.rows.size, key = { state.rows[it].id }) { index ->
@@ -122,7 +133,7 @@ fun DebtsReportScreen(
                                     Text(debt.guestName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text(
                                         if (debt.isSettled) "مسدد" else "غير مسدد",
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
                                         color = if (debt.isSettled) AppColors.SuccessColor else AppColors.DangerColor,
                                         modifier = Modifier.background(
                                             (if (debt.isSettled) AppColors.SuccessColor else AppColors.DangerColor).copy(alpha = 0.12f),
@@ -136,14 +147,14 @@ fun DebtsReportScreen(
                                 if (debt.checkinDate.isNotBlank() || debt.checkoutDate.isNotBlank()) {
                                     Text(
                                         "الدخول: ${debt.checkinDate.take(10)} • الخروج: ${debt.checkoutDate.take(10)}",
-                                        fontSize = 10.sp, color = AppColors.TextSecondary
+                                        fontSize = 11.sp, color = AppColors.TextSecondary
                                     )
                                 }
                                 debt.bookingLocalId?.let { bid ->
                                     state.roomPriceByBookingId[bid]?.takeIf { it > 0 }?.let { price ->
                                         Text(
                                             "سعر الغرفة: ${CurrencyFormatter.formatAmount(price)} ريال",
-                                            fontSize = 10.sp, color = AppColors.TextSecondary
+                                            fontSize = 11.sp, color = AppColors.TextSecondary
                                         )
                                     }
                                 }
@@ -151,12 +162,12 @@ fun DebtsReportScreen(
                                 if (!debt.pledge.isNullOrBlank() || !debt.pledgeType.isNullOrBlank()) {
                                     Text(
                                         "الرهن: ${debt.pledgeType?.takeIf { it.isNotBlank() } ?: "-"} ${debt.pledge.orEmpty()}".trim(),
-                                        fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1
+                                        fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1
                                     )
                                 }
                                 Text(
                                     "التسجيل: ${if (debt.dateRecorded.isNotBlank()) debt.dateRecorded.take(10) else debt.paymentDate.take(10)} • الدفع: ${debt.paymentDate.take(10)}",
-                                    fontSize = 10.sp, color = AppColors.TextSecondary
+                                    fontSize = 11.sp, color = AppColors.TextSecondary
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("الدين: ${CurrencyFormatter.formatAmount(debt.totalAmount)}", fontSize = 11.sp)
@@ -167,7 +178,7 @@ fun DebtsReportScreen(
                                         color = if (debt.remainingAmount > 0) AppColors.DangerColor else AppColors.SuccessColor
                                     )
                                 }
-                                debt.note?.let { if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 2) }
+                                debt.note?.let { if (it.isNotBlank()) Text(it, fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 2) }
                             }
                         }
                     }

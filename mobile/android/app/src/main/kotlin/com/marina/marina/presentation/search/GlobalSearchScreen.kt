@@ -54,7 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,7 +155,7 @@ fun GlobalSearchScreen(
     onBack: () -> Unit = {},
     viewModel: GlobalSearchViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     var showAdminMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -220,7 +220,7 @@ fun GlobalSearchScreen(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) { CircularProgressIndicator() }
-                        state.results!!.isEmpty -> EmptyStateView(
+                        state.results?.isEmpty == true -> EmptyStateView(
                             icon = Icons.Outlined.SearchOff,
                             title = "لا توجد نتائج",
                             message = "لم يُعثر على مطابقات لهذا البحث ضمن النطاق المحدد."
@@ -416,7 +416,12 @@ private fun ResultsList(state: GlobalSearchUiState) {
         item(key = "footer") {
             Text(
                 "${results.totalHits} نتيجة معروضة" +
-                    if (results.elapsedMs > 0) " في ${results.elapsedMs} م.ث" else "",
+                    (if (results.elapsedMs > 0) " في ${results.elapsedMs} م.ث" else "") +
+                    (if (results.isPartial) {
+                        " — نتيجة جزئية: تعذّر بحث ${results.failedKinds.size} نوع"
+                    } else {
+                        ""
+                    }),
                 fontSize = 10.sp,
                 color = AppColors.TextSecondary,
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),

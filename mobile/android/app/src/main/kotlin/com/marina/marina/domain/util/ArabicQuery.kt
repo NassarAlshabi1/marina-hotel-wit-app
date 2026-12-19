@@ -92,16 +92,8 @@ object ArabicQuery {
      * محاولة قراءة المدخل كرقم مبلغ — يدعم الأرقام العربية والفواصل.
      * «40,000» و«٤٠٠٠٠» تُقرأ رقمياً؛ «أحمد» و«123abc» تُرجعان null.
      */
-    fun tryParseAmount(input: String): Double? {
-        var s = input.trim()
-        val arabicDigits = "٠١٢٣٤٥٦٧٨٩"
-        val sb = StringBuilder()
-        for (ch in s) {
-            val idx = arabicDigits.indexOf(ch)
-            sb.append(if (idx >= 0) ('0' + idx) else ch)
-        }
-        s = sb.toString().replace(",", "").replace("،", "").replace(" ", "")
-        if (s.isEmpty()) return null
-        return s.toDoubleOrNull()
-    }
+    fun tryParseAmount(input: String): Double? =
+        // نفس عقد حقول المال الصارم: أرقام عربية وفواصل آلاف صحيحة فقط،
+        // والمشوّه (123abc / 12,34) يُرفض لا يُنقَذ رقماً آخر.
+        CurrencyFormatter.parseAmount(input)
 }

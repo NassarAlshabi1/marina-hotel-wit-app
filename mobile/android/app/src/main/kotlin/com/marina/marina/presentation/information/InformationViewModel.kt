@@ -2,6 +2,7 @@ package com.marina.marina.presentation.information
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.domain.repository.SyncRepository
@@ -206,8 +207,8 @@ class InformationViewModel @Inject constructor(
          * l.28-41) الذي يختبره information_screen_sort_test.dart.
          */
         fun compareByRoomNumber(a: GuestInfo, b: GuestInfo): Int {
-            val aNum = a.roomNumber.toIntOrNull()
-            val bNum = b.roomNumber.toIntOrNull()
+            val aNum = CurrencyFormatter.parseWholeInt(a.roomNumber)
+            val bNum = CurrencyFormatter.parseWholeInt(b.roomNumber)
             if (aNum != null && bNum != null) return aNum.compareTo(bNum)
             if (aNum != null) return -1
             if (bNum != null) return 1

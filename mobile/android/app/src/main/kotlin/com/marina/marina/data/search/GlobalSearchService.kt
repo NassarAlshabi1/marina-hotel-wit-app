@@ -18,6 +18,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -97,10 +99,13 @@ data class GlobalSearchQuery(
 data class GlobalSearchResults(
     val hits: Map<SearchEntityKind, List<GlobalSearchHit>>,
     val totals: Map<SearchEntityKind, Int>,
-    val elapsedMs: Long
+    val elapsedMs: Long,
+    /** أنواع فشل باحثها (بند 19): صفرها فشل لا «لا نتائج». */
+    val failedKinds: Set<SearchEntityKind> = emptySet()
 ) {
     val totalHits: Int get() = hits.values.sumOf { it.size }
     val isEmpty: Boolean get() = totals.values.all { it == 0 }
+    val isPartial: Boolean get() = failedKinds.isNotEmpty()
 
     companion object {
         val EMPTY = GlobalSearchResults(emptyMap(), emptyMap(), 0)
@@ -153,6 +158,9 @@ class GlobalSearchService @Inject constructor(
     companion object {
         /** سقف النتائج المعروضة لكل نوع (عقد Dart). */
         const val MAX_HITS_PER_KIND = 15
+
+        /** حجم صفحة مسح البحث: ذاكرة محدودة مهما كبر الجدول (بند 7/16). */
+        const val SEARCH_PAGE_SIZE = 500
     }
 
     /** null = بلا قيد (المدير يرى كل الأنواع). */
@@ -172,7 +180,7 @@ class GlobalSearchService @Inject constructor(
     }
 
     /** بحث شامل — يُرجع نتائج كل الأنواع المطلوبة المسموحة. */
-    suspend fun search(query: GlobalSearchQuery): GlobalSearchResults = withContext(Dispatchers.IO) {
+    suspend fun search(query: GlobalSearchQuery): GlobalSearchResults = withContext(Dispatchers.Default) {
         val started = System.currentTimeMillis()
         val words = ArabicQuery.tokenizeQuery(query.text)
         if (words.isEmpty()) {
@@ -183,7 +191,7 @@ class GlobalSearchService @Inject constructor(
     }
 
     private suspend fun runSearch(query: GlobalSearchQuery, words: List<String>, started: Long): GlobalSearchResults =
-        withContext(Dispatchers.IO) {
+        withContext(Dispatchers.Default) {
         val single = words.singleOrNull()
         val matchers = SharedMatchers(
             words = words,
@@ -210,38 +218,88 @@ class GlobalSearchService @Inject constructor(
                 .filter { requestedKinds.contains(it.key) && isKindAllowed(it.key) }
                 .map { entry ->
                     async {
-                        // حصن كل باحث: فشل نوع لا يُسقط البحث كله — يُرجع صفراً لذلك النوع.
-                        val result = try { entry.value() } catch (_: Exception) { KindResult(emptyList(), 0) }
-                        entry.key to result
+                        // حصن كل باحث: فشل نوع لا يُسقط البحث كله،
+                        // لكنه يُسجَّل ويُميَّز في الحصيلة (بند 19) —
+                        // صفر صامت كان يبدو «لا نتائج» وهو عطل.
+                        // الإلغاء يُعاد رميه لا يُبتلع نتيجةً جزئية.
+                        try {
+                            entry.key to entry.value()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            android.util.Log.w(
+                                "GlobalSearch",
+                                "فشل باحث ${entry.key}؛ النتيجة جزئية",
+                                failure
+                            )
+                            entry.key to null
+                        }
                     }
                 }
             val entries = jobs.awaitAll()
             val hits = linkedMapOf<SearchEntityKind, List<GlobalSearchHit>>()
             val totals = linkedMapOf<SearchEntityKind, Int>()
+            val failedKinds = linkedSetOf<SearchEntityKind>()
             for ((kind, result) in entries) {
-                if (result.total > 0) {
+                if (result == null) {
+                    failedKinds += kind
+                } else if (result.total > 0) {
                     hits[kind] = result.hits
                     totals[kind] = result.total
                 }
             }
-            GlobalSearchResults(hits, totals, System.currentTimeMillis() - started)
+            GlobalSearchResults(
+                hits, totals, System.currentTimeMillis() - started, failedKinds
+            )
         }
+    }
+
+    /**
+     * مسح صفحات مقيد (بند 7/16): DAO يصفّي الحياة/النطاق ويرتّب بترتيب
+     * العرض النهائي ويحدّ بـ LIMIT، وهنا مطابقة عربية حرفية على كل
+     * صفحة مع الاحتفاظ بأول [MAX_HITS_PER_KIND] مطابقة وعدّ الإجمالي
+     * الصادق — الذاكرة O(صفحة + 15) لا O(جدول). المسند الكامل يعاد
+     * تطبيقه حرفياً، فاستعلام SQL مرشّح أولي لا مصدر حقيقة ثانٍ.
+     */
+    private suspend fun <T> scanPages(
+        fetch: suspend (limit: Int, offset: Int) -> List<T>,
+        matches: (T) -> Boolean
+    ): Pair<List<T>, Int> {
+        val kept = ArrayList<T>(MAX_HITS_PER_KIND)
+        var total = 0
+        var offset = 0
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val page = fetch(SEARCH_PAGE_SIZE, offset)
+            if (page.isEmpty()) break
+            for (row in page) {
+                if (matches(row)) {
+                    total++
+                    if (kept.size < MAX_HITS_PER_KIND) kept.add(row)
+                }
+            }
+            if (page.size < SEARCH_PAGE_SIZE) break
+            offset += page.size
+        }
+        return kept to total
     }
 
     // ══════════════════════════ باحثو الكيانات ══════════════════════════
     private suspend fun searchBookings(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = bookingsDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { b ->
-                var match = textMatchAny(
-                    listOf(b.guestName, b.guestPhone, b.guestIdNumber, b.guestNationality, b.roomNumber, b.notes),
-                    m
-                )
-                if (!match && m.bookingId != null && b.id == m.bookingId) match = true
-                match && plainDayRange(b.checkinDate, query.fromDay, query.toDay)
+        val (rows, total) = scanPages(
+            fetch = { limit, offset ->
+                bookingsDao.searchPage(query.includeDeleted, query.fromDay, query.toDay, limit, offset)
             }
-            .sortedWith(compareByDescending<com.marina.marina.data.local.entity.BookingEntity> { it.checkinDate }.thenByDescending { it.id })
-        val hits = rows.take(MAX_HITS_PER_KIND).map { b ->
+        ) { b ->
+            var match = textMatchAny(
+                listOf(b.guestName, b.guestPhone, b.guestIdNumber, b.guestNationality, b.roomNumber, b.notes),
+                m
+            )
+            if (!match && m.bookingId != null && b.id == m.bookingId) match = true
+            alive(b.deletedAt, query.includeDeleted) && match &&
+                plainDayRange(b.checkinDate, query.fromDay, query.toDay)
+        }
+        val hits = rows.map { b ->
             GlobalSearchHit(
                 kind = SearchEntityKind.BOOKING,
                 id = b.id,
@@ -265,20 +323,19 @@ class GlobalSearchService @Inject constructor(
                 record = b
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchGuestInfos(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = guestInfosDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { g ->
-                textMatchAny(
-                    listOf(g.guestName, g.idNumber, g.guestPhone, g.nationality, g.roomNumber, g.governorate, g.notes),
-                    m
-                )
-            }
-            .sortedByDescending { it.id }
-        val hits = rows.take(MAX_HITS_PER_KIND).map { g ->
+        val (rows, total) = scanPages(
+            fetch = { limit, offset -> guestInfosDao.searchPage(query.includeDeleted, limit, offset) }
+        ) { g ->
+            alive(g.deletedAt, query.includeDeleted) && textMatchAny(
+                listOf(g.guestName, g.idNumber, g.guestPhone, g.nationality, g.roomNumber, g.governorate, g.notes),
+                m
+            )
+        }
+        val hits = rows.map { g ->
             GlobalSearchHit(
                 kind = SearchEntityKind.GUEST_INFO,
                 id = g.id,
@@ -300,23 +357,33 @@ class GlobalSearchService @Inject constructor(
                 record = g
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchPayments(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = paymentsDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { p ->
-                if (!query.includeInactivePayments && (p.isVoided || p.isPendingBalance)) return@filter false
-                var match = textMatchAny(
-                    listOf(p.roomNumber, p.notes, p.referenceNumber, p.receivedByName, p.revenueType, p.paymentMethod),
-                    m
+        val (rows, total) = scanPages(
+            fetch = { limit, offset ->
+                paymentsDao.searchPage(
+                    includeDeleted = query.includeDeleted,
+                    includeInactive = query.includeInactivePayments,
+                    fromDay = query.fromDay,
+                    toDay = query.toDay,
+                    toDayExclusive = query.toDay?.let { nextDay(it) },
+                    limit = limit,
+                    offset = offset
                 )
-                if (!match && m.amount != null && p.amount == m.amount) match = true
-                match && hotelDayRange(p.hotelDayKey, p.paymentDate, query.fromDay, query.toDay, legacyIsIso = true)
             }
-            .sortedWith(compareByDescending<com.marina.marina.data.local.entity.PaymentEntity> { it.paymentDate }.thenByDescending { it.id })
-        val hits = rows.take(MAX_HITS_PER_KIND).map { p ->
+        ) { p ->
+            if (!alive(p.deletedAt, query.includeDeleted)) return@scanPages false
+            if (!query.includeInactivePayments && (p.isVoided || p.isPendingBalance)) return@scanPages false
+            var match = textMatchAny(
+                listOf(p.roomNumber, p.notes, p.referenceNumber, p.receivedByName, p.revenueType, p.paymentMethod),
+                m
+            )
+            if (!match && m.amount != null && p.amount == m.amount) match = true
+            match && hotelDayRange(p.hotelDayKey, p.paymentDate, query.fromDay, query.toDay, legacyIsIso = true)
+        }
+        val hits = rows.map { p ->
             GlobalSearchHit(
                 kind = SearchEntityKind.PAYMENT,
                 id = p.id,
@@ -343,19 +410,21 @@ class GlobalSearchService @Inject constructor(
                 record = p
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchExpenses(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = expensesDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { e ->
-                var match = textMatchAny(listOf(e.description, e.expenseType), m)
-                if (!match && m.amount != null && e.amount == m.amount) match = true
-                match && hotelDayRange(e.hotelDayKey, e.date, query.fromDay, query.toDay, legacyIsIso = false)
+        val (rows, total) = scanPages(
+            fetch = { limit, offset ->
+                expensesDao.searchPage(query.includeDeleted, query.fromDay, query.toDay, limit, offset)
             }
-            .sortedWith(compareByDescending<com.marina.marina.data.local.entity.ExpenseEntity> { it.date }.thenByDescending { it.id })
-        val hits = rows.take(MAX_HITS_PER_KIND).map { e ->
+        ) { e ->
+            var match = textMatchAny(listOf(e.description, e.expenseType), m)
+            if (!match && m.amount != null && e.amount == m.amount) match = true
+            alive(e.deletedAt, query.includeDeleted) && match &&
+                hotelDayRange(e.hotelDayKey, e.date, query.fromDay, query.toDay, legacyIsIso = false)
+        }
+        val hits = rows.map { e ->
             GlobalSearchHit(
                 kind = SearchEntityKind.EXPENSE,
                 id = e.id,
@@ -372,29 +441,32 @@ class GlobalSearchService @Inject constructor(
                 record = e
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchWithdrawals(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
         // مطابقة اسم الموظف: أسماء الموظفين تُجلب أولاً — المحذوف ناعمياً
         // يظل اسمه يطابق سحبياته (نفس عقد Dart).
-        val employeeRows = employeesDao.listAllIncludingDeleted()
-        val nameById = employeeRows.associate { it.id to it.name }
+        // أسماء فقط بإسقاط خفيف (id/اسم) لا كل أعمدة الموظفين.
+        val nameById = employeesDao.listEmployeeLinksIncludingDeleted()
+            .associate { it.id to it.name }
         val fmt = dayFormat()
-        val rows = salaryWithdrawalsDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { w ->
-                val legacyDay = fmt.format(Date(w.withdrawDate))
-                var match = textMatchAny(listOf(w.reason, w.description, w.withdrawalType), m)
-                if (!match) {
-                    val empName = w.employeeName.ifBlank { nameById[w.employeeId] }
-                    if (!empName.isNullOrBlank() && textMatchAny(listOf(empName), m)) match = true
-                }
-                if (!match && m.amount != null && w.amount == m.amount) match = true
-                match && hotelDayRange(w.hotelDayKey, legacyDay, query.fromDay, query.toDay, legacyIsIso = false)
+        val (rows, total) = scanPages(
+            fetch = { limit, offset ->
+                salaryWithdrawalsDao.searchPage(query.includeDeleted, limit, offset)
             }
-            .sortedWith(compareByDescending<com.marina.marina.data.local.entity.SalaryWithdrawalEntity> { it.withdrawDate }.thenByDescending { it.id })
-        val hits = rows.take(MAX_HITS_PER_KIND).map { w ->
+        ) { w ->
+            val legacyDay = fmt.format(Date(w.withdrawDate))
+            var match = textMatchAny(listOf(w.reason, w.description, w.withdrawalType), m)
+            if (!match) {
+                val empName = w.employeeName.ifBlank { nameById[w.employeeId] }
+                if (!empName.isNullOrBlank() && textMatchAny(listOf(empName), m)) match = true
+            }
+            if (!match && m.amount != null && w.amount == m.amount) match = true
+            alive(w.deletedAt, query.includeDeleted) && match &&
+                hotelDayRange(w.hotelDayKey, legacyDay, query.fromDay, query.toDay, legacyIsIso = false)
+        }
+        val hits = rows.map { w ->
             val empName = w.employeeName.ifBlank { nameById[w.employeeId] }
             GlobalSearchHit(
                 kind = SearchEntityKind.WITHDRAWAL,
@@ -420,24 +492,26 @@ class GlobalSearchService @Inject constructor(
                 record = w
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchDebts(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = debtsDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { d ->
-                var match = textMatchAny(
-                    listOf(d.guestName, d.debtorName, d.debtReason, d.note, d.pledge, d.guestPhone),
-                    m
-                )
-                if (!match && m.amount != null &&
-                    (d.totalAmount == m.amount || d.paidAmount == m.amount || d.remainingAmount == m.amount)
-                ) match = true
-                match && plainDayRange(d.paymentDate, query.fromDay, query.toDay)
+        val (rows, total) = scanPages(
+            fetch = { limit, offset ->
+                debtsDao.searchPage(query.includeDeleted, query.fromDay, query.toDay, limit, offset)
             }
-            .sortedWith(compareByDescending<com.marina.marina.data.local.entity.DebtEntity> { it.paymentDate }.thenByDescending { it.id })
-        val hits = rows.take(MAX_HITS_PER_KIND).map { d ->
+        ) { d ->
+            var match = textMatchAny(
+                listOf(d.guestName, d.debtorName, d.debtReason, d.note, d.pledge, d.guestPhone),
+                m
+            )
+            if (!match && m.amount != null &&
+                (d.totalAmount == m.amount || d.paidAmount == m.amount || d.remainingAmount == m.amount)
+            ) match = true
+            alive(d.deletedAt, query.includeDeleted) && match &&
+                plainDayRange(d.paymentDate, query.fromDay, query.toDay)
+        }
+        val hits = rows.map { d ->
             val amountHit = m.amount != null &&
                 (d.totalAmount == m.amount || d.paidAmount == m.amount || d.remainingAmount == m.amount)
             GlobalSearchHit(
@@ -466,15 +540,17 @@ class GlobalSearchService @Inject constructor(
                 record = d
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchEmployees(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = employeesDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { e -> textMatchAny(listOf(e.name, e.position, e.phone, e.employeeID), m) }
-            .sortedBy { it.name }
-        val hits = rows.take(MAX_HITS_PER_KIND).map { e ->
+        val (rows, total) = scanPages(
+            fetch = { limit, offset -> employeesDao.searchPage(query.includeDeleted, limit, offset) }
+        ) { e ->
+            alive(e.deletedAt, query.includeDeleted) &&
+                textMatchAny(listOf(e.name, e.position, e.phone, e.employeeID), m)
+        }
+        val hits = rows.map { e ->
             GlobalSearchHit(
                 kind = SearchEntityKind.EMPLOYEE,
                 id = e.id,
@@ -493,15 +569,17 @@ class GlobalSearchService @Inject constructor(
                 record = e
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchRooms(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = roomsDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { r -> textMatchAny(listOf(r.roomNumber, r.type, r.status), m) }
-            .sortedBy { it.roomNumber }
-        val hits = rows.take(MAX_HITS_PER_KIND).map { r ->
+        val (rows, total) = scanPages(
+            fetch = { limit, offset -> roomsDao.searchPage(query.includeDeleted, limit, offset) }
+        ) { r ->
+            alive(r.deletedAt, query.includeDeleted) &&
+                textMatchAny(listOf(r.roomNumber, r.type, r.status), m)
+        }
+        val hits = rows.map { r ->
             GlobalSearchHit(
                 kind = SearchEntityKind.ROOM,
                 id = r.id,
@@ -519,15 +597,17 @@ class GlobalSearchService @Inject constructor(
                 record = r
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchInventoryItems(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        val rows = inventoryDao.listAllIncludingDeleted()
-            .filter { alive(it.deletedAt, query.includeDeleted) }
-            .filter { i -> textMatchAny(listOf(i.name, i.category, i.unit), m) }
-            .sortedBy { it.name }
-        val hits = rows.take(MAX_HITS_PER_KIND).map { i ->
+        val (rows, total) = scanPages(
+            fetch = { limit, offset -> inventoryDao.searchPage(query.includeDeleted, limit, offset) }
+        ) { i ->
+            alive(i.deletedAt, query.includeDeleted) &&
+                textMatchAny(listOf(i.name, i.category, i.unit), m)
+        }
+        val hits = rows.map { i ->
             GlobalSearchHit(
                 kind = SearchEntityKind.INVENTORY_ITEM,
                 id = i.id,
@@ -548,17 +628,18 @@ class GlobalSearchService @Inject constructor(
                 record = i
             )
         }
-        return KindResult(hits, rows.size)
+        return KindResult(hits, total)
     }
 
     private suspend fun searchBlacklist(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
-        // القائمة السوداء صغيرة وتُقرأ عبر DAO المعتمد — الفلترة هنا عمداً:
-        // السجلات المحذوفة ناعمياً لا تظهر (عقد getAllOnce الثابت).
-        val entries = blacklistDao.getAllOnce()
+        // السجلات المحذوفة ناعمياً لا تظهر (عقد getAllOnce الثابت) —
+        // المسح بصفحات LIMIT كالبقية فلا افتراض صِغر الجدول.
         val fmt = dayFormat()
         val fromDay = query.fromDay
         val toDay = query.toDay
-        val matched = entries.filter { entry ->
+        val (matched, total) = scanPages(
+            fetch = { limit, offset -> blacklistDao.searchPage(limit, offset) }
+        ) { entry ->
             val textHit = listOf(entry.name, entry.nationality, entry.nationalId, entry.phone, entry.reason, entry.notes)
                 .any { value -> !value.isNullOrEmpty() && wordHitsAny(value, m.words) }
             val day = fmt.format(Date(entry.createdAt))
@@ -566,7 +647,7 @@ class GlobalSearchService @Inject constructor(
             val beforeTo = toDay == null || day <= toDay
             textHit && afterFrom && beforeTo
         }
-        val hits = matched.take(MAX_HITS_PER_KIND).map { entry ->
+        val hits = matched.map { entry ->
             GlobalSearchHit(
                 kind = SearchEntityKind.BLACKLIST,
                 id = entry.id,
@@ -580,7 +661,7 @@ class GlobalSearchService @Inject constructor(
                 record = entry
             )
         }
-        return KindResult(hits, matched.size)
+        return KindResult(hits, total)
     }
 
     // ══════════════════════════ مساعدات البناء ══════════════════════════

@@ -2,6 +2,7 @@ package com.marina.marina.presentation.expenses
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.repository.EmployeesRepository
@@ -165,8 +166,8 @@ class ExpensesViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
-        _state.value = _state.value.copy(searchQuery = query)
-        searchFlow.value = query
+        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query))
+        searchFlow.value = CurrencyFormatter.normalizeDigits(query)
     }
 
     fun selectType(type: String?) {

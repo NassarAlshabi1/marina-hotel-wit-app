@@ -79,9 +79,12 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 
-# ── DataStore / WorkManager (ship consumer rules; explicit keeps as guard) ──
--keep class androidx.datastore.** { *; }
+# ── DataStore / WorkManager ──────────────────────────────────────────────────
+# DataStore ships its own consumer rules; the former blanket
+# `-keep class androidx.datastore.** { *; }` only blocked shrinking.
 -dontwarn androidx.datastore.**
+# Worker classes are instantiated by name from WorkManager's database,
+# so their names/constructors must survive.
 -keep class * extends androidx.work.Worker
 -keep class * extends androidx.work.ListenableWorker { *; }
 
@@ -91,12 +94,10 @@
 -dontwarn com.google.firebase.**
 -dontwarn com.google.android.gms.**
 
-# ── Coil image loading ───────────────────────────────────────────────────────
--keep class coil.** { *; }
--dontwarn coil.**
-
-# ── Navigation Compose ───────────────────────────────────────────────────────
--keep class androidx.navigation.** { *; }
+# Coil: no coil.* usage exists in src/main (dead dependency — removal
+# from app/build.gradle is a separate, coordinated change), so no keep.
+# Navigation Compose ships consumer rules; the former blanket keep of
+# androidx.navigation.** only blocked shrinking.
 
 # ── Enums / Parcelable / Serializable ────────────────────────────────────────
 -keepclassmembers enum * { *; }
@@ -109,3 +110,17 @@
 -dontwarn javax.annotation.**
 -dontwarn org.checkerframework.**
 -dontwarn androidx.security.**
+
+# ── Production logging ───────────────────────────────────────────────────────
+# Strip verbose/debug/info Log calls from release builds (36 Log call
+# sites in src/main; the d/i ones are success-path chatter). Log.w/Log.e
+# are deliberately kept: field diagnostics for sync/backup failures rely
+# on them, and they carry counts/UUIDs, not guest PII.
+-assumenosideeffects class android.util.Log {
+    public static int v(java.lang.String, java.lang.String);
+    public static int v(java.lang.String, java.lang.String, java.lang.Throwable);
+    public static int d(java.lang.String, java.lang.String);
+    public static int d(java.lang.String, java.lang.String, java.lang.Throwable);
+    public static int i(java.lang.String, java.lang.String);
+    public static int i(java.lang.String, java.lang.String, java.lang.Throwable);
+}

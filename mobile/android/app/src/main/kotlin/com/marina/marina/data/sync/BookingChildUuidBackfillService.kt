@@ -54,8 +54,16 @@ class BookingChildUuidBackfillService @Inject constructor(
                         "أُضيفت إلى طابور الرفع"
                 )
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            // إلغاء لا فشل: أعد العلم ليُستأنف عند المحفّز التالي
+            // (كل خطوة idempotent) وأعد الرمي (بند 19).
+            applied.set(false)
+            throw cancelled
         } catch (e: Exception) {
-            Log.w(TAG, "BookingChildUuidBackfill تعذّر: $e")
+            // فشل جزئي محتمل (خطوات سابقة أُدرجت): يُسجَّل ويُعاد
+            // العلم فلا يبقى backfill معطّلاً بقية الجلسة صامتاً.
+            applied.set(false)
+            Log.w(TAG, "BookingChildUuidBackfill تعذّر وسيُعاد لاحقاً: $e", e)
         }
     }
 

@@ -436,7 +436,7 @@ private fun DashboardHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "لوحة التحكم",
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     lineHeight = 14.sp,
                     color = DashboardColors.TextSecondary
                 )
@@ -747,7 +747,7 @@ private fun LegendItem(label: String, color: Color) {
                 .background(color, RoundedCornerShape(3.dp))
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 11.sp, lineHeight = 15.sp, color = DashboardColors.TextSecondary)
     }
 }
 
@@ -769,7 +769,7 @@ private fun LegendSplitItem(label: String, leftColor: Color, rightColor: Color) 
                 )
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 11.sp, lineHeight = 15.sp, color = DashboardColors.TextSecondary)
     }
 }
 

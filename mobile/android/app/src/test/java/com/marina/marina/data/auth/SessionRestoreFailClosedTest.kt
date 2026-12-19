@@ -59,7 +59,19 @@ class SessionRestoreFailClosedTest {
         override suspend fun delete(localUuid: String, currentUsername: String?) =
             error("unused")
         override suspend fun authenticate(username: String, password: String) =
-            LocalAppUserAuth.NotFound
+            if (username == "fixture-admin") {
+                LocalAppUserAuth.Success(
+                    AppUserAccount(
+                        localUuid = "uuid-fixture-admin",
+                        username = "fixture-admin",
+                        fullName = "Fixture Admin",
+                        userType = "admin",
+                        permissions = setOf("all")
+                    )
+                )
+            } else {
+                LocalAppUserAuth.NotFound
+            }
         override suspend fun accountByUuid(localUuid: String): AppUserAccount? =
             account?.takeIf { it.localUuid == localUuid }
     }
@@ -239,9 +251,11 @@ class SessionRestoreFailClosedTest {
 
     @Test
     fun localLoginPreservesServerToken() = runBlocking {
-        // دخول محلي admin/admin لا يكتب فوق JWT خادم قائم —
-        // الاحتفاظ بدخول الخادم كما في 1.0.0.204.
-        val result = repository().login("admin", "admin", rememberMe = true)
+        // دخول محلي لا يكتب فوق JWT خادم قائم — الاحتفاظ بدخول
+        // الخادم كما في 1.0.0.204. كلمة المدير المدمج hash فقط ولا
+        // تظهر في الاختبارات، فيُمارَس المسار المحلي بحساب fixture
+        // (نفس preserveServerTokenOrSaveLocal للدخولين المحليين).
+        val result = repository().login("fixture-admin", "synthetic-password", rememberMe = true)
         assertTrue(result.isSuccess)
         assertEquals("synthetic-jwt", preferences.getAuthToken())
     }

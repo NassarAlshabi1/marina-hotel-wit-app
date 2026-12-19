@@ -446,34 +446,6 @@ class CloudflareD1BackupService @Inject constructor(
         error("الرفع المباشر إلى D1 موقوف: المعرّفات المحلية لا تصلح للمشاركة بين الأجهزة. استخدم رفع التغييرات عبر Worker.")
     }
 
-    // ─── أدوات مساعدة (نظائر Dart) ───────────────────────────────
-
-    private fun quoteIdent(name: String): String = name.replace("\"", "\"\"")
-
-    /** قيمة SQLite خام → literal آمن (للجداول العريضة فقط). */
-    private fun sqlLiteral(v: Any?): String = when (v) {
-        null -> "NULL"
-        is Int -> v.toString()
-        is Long -> v.toString()
-        is Double -> if (v.isNaN() || v.isInfinite()) "NULL" else v.toString()
-        is Boolean -> if (v) "1" else "0"
-        is ByteArray -> "X'${v.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }}'"
-        else -> "'${v.toString().replace("'", "''")}'"
-    }
-
-    private fun sqlLiteralValue(s: String): String = s.replace("'", "''")
-
-    /** إعادة صياغة CREATE → CREATE ... IF NOT EXISTS (نظير _toIfNotExists). */
-    private fun toIfNotExists(ddl: String): String? {
-        val regex = Regex(
-            pattern = "^\\s*CREATE\\s+(TABLE|UNIQUE\\s+INDEX|INDEX|VIEW|TRIGGER)\\s+(IF\\s+NOT\\s+EXISTS\\s+)?",
-            options = setOf(RegexOption.IGNORE_CASE)
-        )
-        val m = regex.find(ddl) ?: return null
-        if (m.groupValues[2].isNotEmpty()) return ddl.trim()
-        return "CREATE ${m.groupValues[1]} IF NOT EXISTS ${ddl.substring(m.range.last + 1)}".trim()
-    }
-
     /** عدّ العمليات غير المُسلّمة في outbox — التنبيه الاستشاري بالشاشة. */
     suspend fun outboxPendingCount(): Int = withContext(Dispatchers.IO) {
         db.openHelper.writableDatabase

@@ -58,6 +58,44 @@ object PdfExporter {
     internal const val BACKGROUND_LIGHT = 0xFFFAFAFA.toInt()
     internal const val TEXT_LIGHT = 0xFF808080.toInt()
 
+    /**
+     * سقف صفوف تقرير واحد (تدقيق 2026-12-20 بند 22): فوقه يفشل
+     * التصدير صراحة برسالة بدل استنزاف ذاكرة PdfDocument الذي يحتفظ
+     * بكل الصفحات حتى writeTo. 25 ألف صف ≈ مئات الصفحات — أبعد من
+     * أي تقرير فندقي واقعي، والمخرجات دون السقف لا تتغير إطلاقاً.
+     */
+    internal const val MAX_REPORT_ROWS = 25_000
+
+    /** سقف مدخلات كاش التخطيط؛ الأقدم استخداماً يُطرد أولاً. */
+    private const val LAYOUT_CACHE_MAX_ENTRIES = 512
+
+    /** نصوص أطول من هذا لا تُخزَّن في الكاش حتى يبقى محدود الذاكرة فعلاً. */
+    private const val LAYOUT_CACHE_MAX_TEXT_LENGTH = 512
+
+    private data class LayoutCacheKey(
+        val text: String,
+        val widthPx: Int,
+        val alignment: Layout.Alignment,
+        val maxLines: Int,
+        val textSize: Float,
+        val color: Int,
+        val typefaceId: Int
+    )
+
+    /**
+     * كاش StaticLayout محدود (بند 22): مرور القياس ومرور الرسم
+     * يطلبان التخطيطات نفسها بنفس العرض والخط، فالثاني يصيب الكاش
+     * بدل إعادة بناء كل خلية — نفس المخرجات بايتاً ببايت لأن
+     * معلمات البناء جزء من المفتاح. كل Paints هذا الملف من
+     * Fonts.paint (حجم/لون/خط فقط) فالمفتاح كامل الوصف.
+     */
+    private val layoutCache =
+        object : LinkedHashMap<LayoutCacheKey, StaticLayout>(64, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<LayoutCacheKey, StaticLayout>?
+            ): Boolean = size > LAYOUT_CACHE_MAX_ENTRIES
+        }
+
     /** محاذاة خلية عمود كما `pw.TextAlign` في Dart. */
     enum class PdfAlign { LEFT, CENTER, RIGHT }
 
@@ -242,7 +280,7 @@ object PdfExporter {
                 val custom = footerDrawer
                 if (custom != null) custom(this, pageNo, totalPages)
                 else if (footer) drawFooter(current.canvas)
-                doc!!.finishPage(current)
+                doc?.finishPage(current)
             }
             page = null
         }
@@ -279,15 +317,60 @@ object PdfExporter {
     internal fun layout(
         text: String, paint: TextPaint, width: Float,
         alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL, maxLines: Int = Int.MAX_VALUE
-    ): StaticLayout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width.toInt().coerceAtLeast(1))
-        .setTextDirection(TextDirectionHeuristics.RTL)
-        .setAlignment(alignment)
-        .setIncludePad(false)
-        .setMaxLines(maxLines)
-        // StaticLayout does not stop line generation at maxLines without ellipsizing.
-        // Use an explicit truncation marker rather than silently overflowing a cell.
-        .setEllipsize(if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END)
-        .build()
+    ): StaticLayout {
+        val widthPx = width.toInt().coerceAtLeast(1)
+        val key = if (text.length <= LAYOUT_CACHE_MAX_TEXT_LENGTH) {
+            LayoutCacheKey(
+                text = text,
+                widthPx = widthPx,
+                alignment = alignment,
+                maxLines = maxLines,
+                textSize = paint.textSize,
+                color = paint.color,
+                typefaceId = System.identityHashCode(paint.typeface)
+            )
+        } else {
+            null
+        }
+        if (key != null) {
+            synchronized(layoutCache) { layoutCache[key] }?.let { return it }
+        }
+        val built = StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx)
+            .setTextDirection(TextDirectionHeuristics.RTL)
+            .setAlignment(alignment)
+            .setIncludePad(false)
+            .setMaxLines(maxLines)
+            // StaticLayout does not stop line generation at maxLines without ellipsizing.
+            // Use an explicit truncation marker rather than silently overflowing a cell.
+            .setEllipsize(if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END)
+            .build()
+        if (key != null) {
+            synchronized(layoutCache) { layoutCache[key] = built }
+        }
+        return built
+    }
+
+    /** عدّ صفوف جداول الكتل (بما فيها جداول داخل بطاقات) لسقف بند 22. */
+    private fun countReportRows(blocks: List<PdfBlock>): Int {
+        var total = 0
+        for (block in blocks) {
+            when (block) {
+                is PdfBlock.Table -> total += block.table.rows.size
+                is PdfBlock.InfoCard -> for (row in block.rows) {
+                    if (row is InfoRow.Table) total += row.table.rows.size
+                }
+                else -> Unit
+            }
+            if (total > MAX_REPORT_ROWS) return total
+        }
+        return total
+    }
+
+    private fun requireRowCap(rows: Int) {
+        require(rows <= MAX_REPORT_ROWS) {
+            "التقرير كبير جداً للتصدير دفعة واحدة ($rows صفاً، السقف $MAX_REPORT_ROWS) — ضيّق النطاق الزمني"
+        }
+    }
 
     /** ختم بتوقيت الفندق Asia/Aden لا منطقة الجهاز. */
     internal fun adenStamp(pattern: String, millis: Long = System.currentTimeMillis()): String =
@@ -327,13 +410,17 @@ object PdfExporter {
 
     private fun drawLayout(canvas: Canvas?, text: StaticLayout, left: Float, top: Float) {
         if (canvas == null) return
-        val saved = canvas.save()
-        try {
-            canvas.translate(left, top)
-            canvas.clipRect(0, 0, text.width, text.height)
-            text.draw(canvas)
-        } finally {
-            canvas.restoreToCount(saved)
+        // تخطيط مخزَّن قد يُرسم من تصديرين متزامنين — قفل على النسخة
+        // نفسها فقط، فلا تسلسل بين تخطيطات مختلفة.
+        synchronized(text) {
+            val saved = canvas.save()
+            try {
+                canvas.translate(left, top)
+                canvas.clipRect(0, 0, text.width, text.height)
+                text.draw(canvas)
+            } finally {
+                canvas.restoreToCount(saved)
+            }
         }
     }
 
@@ -393,6 +480,7 @@ object PdfExporter {
         compactHeader: Boolean = false,
         extraHeaderLine: String? = null
     ): File {
+        requireRowCap(countReportRows(blocks))
         val fonts = Fonts(context)
         val stamp = adenStamp("yyyy-MM-dd HH:mm")
         fun render(cur: PageCursor) {
@@ -734,10 +822,14 @@ object PdfExporter {
         val cellPaint = cur.fonts.paint(table.cellFontSize, table.cellBold)
         val measured = table.headers.indices.map { col ->
             var widest = headerPaint.measureText(table.headers[col])
-            (table.rows + listOfNotNull(table.totalRow)).forEach { row ->
+            // بلا نسخ قائمة الصفوف (بند 22): مرور مباشر ثم صف الإجمالي.
+            table.rows.forEach { row ->
                 row.getOrNull(col)?.split("\n")?.forEach { line ->
                     widest = max(widest, cellPaint.measureText(line))
                 }
+            }
+            table.totalRow?.getOrNull(col)?.split("\n")?.forEach { line ->
+                widest = max(widest, cellPaint.measureText(line))
             }
             max(30f, widest + table.cellPaddingH * 2)
         }
@@ -761,7 +853,10 @@ object PdfExporter {
             height += layout(it, cur.fonts.paint(13f, true), width).height + 6f
         }
         height += cells(table.headers, true).maxOf { it.height } + table.headerPaddingV * 2
-        (table.rows + listOfNotNull(table.totalRow)).forEach { row ->
+        table.rows.forEach { row ->
+            height += cells(row, false).maxOf { it.height } + table.cellPaddingV * 2
+        }
+        table.totalRow?.let { row ->
             height += cells(row, false).maxOf { it.height } + table.cellPaddingV * 2
         }
         return height
@@ -831,7 +926,7 @@ object PdfExporter {
         row(headers, headerHeight, table.headerColor, table.headerPaddingV)
         val count = table.rows.size + if (table.totalRow != null) 1 else 0
         for (index in 0 until count) {
-            val values = if (index < table.rows.size) table.rows[index] else table.totalRow!!
+            val values = table.rows.getOrElse(index) { table.totalRow.orEmpty() }
             // صف أطول من صفحة يُقسَّم قطعاً بأسطر خلاياه لا يُرفض ولا يُقصّ.
             val probe = cells(values, false, index)
             val lineHeight = probe.maxOf {
@@ -1039,6 +1134,7 @@ object PdfExporter {
             "تاريخ الإصدار", "مكان الإصدار", "المحافظة", "الملاحظات", "تاريخ الدخول"
         )
         require(rows.all { it.size == headers.size })
+        requireRowCap(rows.size)
         val fonts = Fonts(context)
         val printDate = adenStamp("yyyy/MM/dd HH:mm")
         val pageW = 842f
@@ -1095,7 +1191,7 @@ object PdfExporter {
                         layout(pageText, paint, paint.measureText(pageText) + 2, Layout.Alignment.ALIGN_OPPOSITE),
                         marginX, lineY + 4
                     )
-                    doc!!.finishPage(current)
+                    doc?.finishPage(current)
                 }
                 page = null
             }
@@ -1506,6 +1602,7 @@ object PdfExporter {
      * وتذييل صفحة — بنية Invoice في Dart.
      */
     fun buildInvoice(context: Context, data: InvoiceData, fileName: String): File {
+        requireRowCap(data.payments.size)
         val fonts = Fonts(context)
         val stamp = adenStamp("yyyy-MM-dd HH:mm")
         // محتوى بلا رأس التقرير العام: رأس/تذييل الفاتورة خاصان.

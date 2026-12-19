@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -59,6 +60,9 @@ data class ReportGroup(
 
 data class IncomeExpenseReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val detailedMode: Boolean = true,
     val groupBy: String = "daily", // daily | monthly | yearly
@@ -76,6 +80,8 @@ data class IncomeExpenseReportUiState(
     val activeBookings: Int = 0,
     val checkoutBookings: Int = 0
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     // Dart l.463-473 — financial indicators.
     val profitMargin: Double get() = if (incomeTotal > 0) net / incomeTotal * 100 else 0.0
     val expenseRatio: Double get() = if (incomeTotal > 0) expenseTotal / incomeTotal * 100 else 0.0
@@ -129,7 +135,11 @@ class IncomeExpenseReportViewModel @Inject constructor(
     fun fetch() {
         viewModelScope.launch {
             try {
-                _state.value = _state.value.copy(isLoading = true)
+                _state.value = _state.value.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = _state.value.entries.isNotEmpty()
+                )
                 val range = _state.value.range
 
                 val payments = paymentsRepository.listFilteredByHotelDay(
@@ -282,6 +292,8 @@ class IncomeExpenseReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     entries = all,
                     incomeTotal = incomeTotal,
                     expenseTotal = expenseTotal,
@@ -296,8 +308,14 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     checkoutBookings = bookings.count { it.status == "checked_out" }
                 )
                 regroup()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.entries.isNotEmpty()
+                )
             }
         }
     }

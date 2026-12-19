@@ -1,11 +1,20 @@
 package com.marina.marina.domain.repository
 
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.util.StatusUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 interface BookingsRepository {
     fun getAll(): Flow<List<Booking>>
+
+    /**
+     * الحجوزات النشطة فقط لشاشة المالية (بند 7/16) بمسند
+     * StatusUtils.isBookingActive. الافتراضي يصفّي getAll حرفياً؛
+     * التنفيذ الحقيقي مرشّحو DAO ثم نفس المسند.
+     */
+    fun watchActive(): Flow<List<Booking>> =
+        getAll().map { bookings -> bookings.filter { StatusUtils.isBookingActive(it.status) } }
     fun watchById(id: Long): Flow<Booking?> = getAll().map { rows -> rows.firstOrNull { it.id == id } }
     suspend fun getById(id: Long): Booking?
     suspend fun insert(booking: Booking): Long

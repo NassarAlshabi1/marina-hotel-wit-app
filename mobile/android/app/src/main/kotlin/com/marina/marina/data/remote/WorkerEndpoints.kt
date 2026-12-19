@@ -172,8 +172,9 @@ class WorkerEndpoints @Inject constructor(
             customUrl = normalized
             // المخصّص الجديد يتقدم فوراً (المستخدم وضعه لسبب) — والمسح يعيد
             // للمدمج. يُحفظ sticky الجديد ليُستعاد عند الإطلاق القادم.
-            activeOverride = normalized ?: builtin
-            prefs.edit().putString(ACTIVE_URL_KEY, activeOverride!!).apply()
+            val active = normalized ?: builtin
+            activeOverride = active
+            prefs.edit().putString(ACTIVE_URL_KEY, active).apply()
         }
         return normalized
     }

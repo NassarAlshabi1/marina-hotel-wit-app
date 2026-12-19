@@ -163,7 +163,7 @@ class BackupViewModel @Inject constructor(
                 )
             }
             try {
-                localBackupService.restoreFromLocalBackup(filePath)
+                val outcome = localBackupService.restoreFromLocalBackup(filePath)
 
                 // تشغيل الإصلاح التلقائي — نظير RestoreFixService.runAutoFixAfterRestore
                 _state.update {
@@ -175,16 +175,34 @@ class BackupViewModel @Inject constructor(
                 }
                 restoreFixService.runAutoFixAfterRestore().requireSuccess()
 
+                // بند 11: جزئية أو بصمة غير متحققة تُعلن صراحة —
+                // لا «نجاح كامل» لنسخة ناقصة المفاتيح/البصمة.
+                val declaration = buildString {
+                    if (outcome.isPartial) {
+                        append(
+                            "استعادة جزئية: مفاتيح غائبة لم تُمس جداولها " +
+                                "(${outcome.missingKeys.joinToString("، ")}). "
+                        )
+                    }
+                    if (!outcome.hashVerified) {
+                        append("بصمة البيانات غير متحققة (نسخة قديمة الصيغة أو بلا بصمة). ")
+                    }
+                }
                 _state.update {
                     it.copy(
                         status = BackupStatus.SUCCESS,
-                        message = "تمت الاستعادة؛ المزامنة التلقائية موقوفة. راجع البيانات قبل إعادة تفعيلها من الإعدادات.",
+                        message = declaration +
+                            "تمت الاستعادة؛ المزامنة التلقائية موقوفة. راجع البيانات قبل إعادة تفعيلها من الإعدادات.",
                         progress = 1.0
                     )
                 }
                 _snackbars.emit(
                     BackupSnackbar(
-                        "تمت الاستعادة بنجاح - سيتم تحديث البيانات",
+                        if (declaration.isEmpty()) {
+                            "تمت الاستعادة بنجاح - سيتم تحديث البيانات"
+                        } else {
+                            "تمت الاستعادة مع تنبيه: $declaration"
+                        },
                         GREEN
                     )
                 )
@@ -256,6 +274,32 @@ class BackupViewModel @Inject constructor(
                     it.copy(
                         status = BackupStatus.ERROR,
                         message = "خطأ في استيراد النسخة: $e"
+                    )
+                }
+                _snackbars.emit(BackupSnackbar("حدث خطأ", RED))
+            }
+        }
+    }
+
+    /** حفظ نسخة خارج الجهاز عبر SAF باختيار المستخدم (بند 11). */
+    fun exportBackupToUri(uri: Uri, filePath: String) {
+        viewModelScope.launch {
+            try {
+                localBackupService.copyBackupToUri(filePath, uri)
+                _state.update {
+                    it.copy(
+                        status = BackupStatus.SUCCESS,
+                        message = "تم حفظ النسخة في الوجهة المختارة"
+                    )
+                }
+                _snackbars.emit(BackupSnackbar("تم الحفظ خارج الجهاز", GREEN))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        status = BackupStatus.ERROR,
+                        message = "خطأ في حفظ النسخة خارج الجهاز: $e"
                     )
                 }
                 _snackbars.emit(BackupSnackbar("حدث خطأ", RED))

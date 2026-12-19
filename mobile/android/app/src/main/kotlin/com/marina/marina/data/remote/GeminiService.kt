@@ -9,8 +9,8 @@ import kotlinx.coroutines.withContext
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.POST
-import retrofit2.http.Query
 
 // ---------------------------------------------------------------------------
 // Gemini REST contract (v1beta generateContent)
@@ -39,9 +39,12 @@ data class GeminiCandidate(
 )
 
 interface GeminiApi {
+    // المفتاح في ترويسة x-goog-api-key لا في ?key= بالرابط: الروابط
+    // تُسجَّل في سجلات الخوادم والوسطاء (تدقيق 2026-12-20 بند 24).
+    // Gemini API يقبل الترويسة رسميًا بديلًا عن معامل الاستعلام.
     @POST("v1beta/models/gemini-2.5-flash:generateContent")
     suspend fun generateContent(
-        @Query("key") apiKey: String,
+        @Header("x-goog-api-key") apiKey: String,
         @Body request: GeminiRequest
     ): retrofit2.Response<GeminiResponse>
 }

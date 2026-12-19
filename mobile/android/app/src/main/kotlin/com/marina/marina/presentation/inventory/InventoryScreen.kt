@@ -46,7 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.InventoryItem
 import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.presentation.common.AppSnackbarHost
@@ -93,7 +94,7 @@ fun InventoryScreen(
     viewModel: InventoryViewModel = hiltViewModel(),
     syncViewModel: AppBarSyncViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by remember { mutableStateOf(false) }
     var movementItem by remember { mutableStateOf<InventoryItem?>(null) }
@@ -455,7 +456,7 @@ private fun AddItemDialog(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     fun validateNonNegativeInteger(text: String): Boolean {
-        val parsed = text.trim().toIntOrNull()
+        val parsed = CurrencyFormatter.parseWholeInt(text)
         return parsed == null || parsed < 0
     }
 
@@ -494,7 +495,7 @@ private fun AddItemDialog(
                 )
                 OutlinedTextField(
                     value = initial,
-                    onValueChange = { initial = it; showInitialError = false },
+                    onValueChange = { initial = CurrencyFormatter.normalizeAmountInput(it); showInitialError = false },
                     label = { Text("الرصيد الافتتاحي") },
                     isError = showInitialError && validateNonNegativeInteger(initial),
                     supportingText = {
@@ -508,7 +509,7 @@ private fun AddItemDialog(
                 )
                 OutlinedTextField(
                     value = minimum,
-                    onValueChange = { minimum = it; showMinimumError = false },
+                    onValueChange = { minimum = CurrencyFormatter.normalizeAmountInput(it); showMinimumError = false },
                     label = { Text("حد التنبيه الأدنى") },
                     isError = showMinimumError && validateNonNegativeInteger(minimum),
                     supportingText = {
@@ -525,8 +526,8 @@ private fun AddItemDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val initialParsed = initial.trim().toIntOrNull()
-                    val minimumParsed = minimum.trim().toIntOrNull()
+                    val initialParsed = CurrencyFormatter.parseWholeInt(initial)
+                    val minimumParsed = CurrencyFormatter.parseWholeInt(minimum)
                     val nameValid = name.trim().isNotEmpty()
                     val initialValid = initialParsed != null && initialParsed >= 0
                     val minimumValid = minimumParsed != null && minimumParsed >= 0
@@ -563,7 +564,7 @@ private fun MovementDialog(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     fun quantityInvalid(): Boolean {
-        val parsed = quantity.trim().toIntOrNull()
+        val parsed = CurrencyFormatter.parseWholeInt(quantity)
         return parsed == null || parsed <= 0
     }
 
@@ -575,7 +576,7 @@ private fun MovementDialog(
                 Text("الصنف: ${item.name} (${formatQuantity(item.currentQuantity)} ${item.unit})")
                 OutlinedTextField(
                     value = quantity,
-                    onValueChange = { quantity = it; showQuantityError = false },
+                    onValueChange = { quantity = CurrencyFormatter.normalizeAmountInput(it); showQuantityError = false },
                     label = { Text("الكمية (${item.unit})") },
                     isError = showQuantityError && quantityInvalid(),
                     supportingText = {
@@ -597,7 +598,7 @@ private fun MovementDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsed = quantity.trim().toIntOrNull()
+                    val parsed = CurrencyFormatter.parseWholeInt(quantity)
                     if (parsed == null || parsed <= 0) {
                         showQuantityError = true
                         return@Button
@@ -629,7 +630,7 @@ private fun StockDialog(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     fun quantityInvalid(): Boolean {
-        val parsed = quantity.trim().toIntOrNull()
+        val parsed = CurrencyFormatter.parseWholeInt(quantity)
         return parsed == null || parsed < 0
     }
 
@@ -641,7 +642,7 @@ private fun StockDialog(
                 Text("الرصيد الحالي: ${formatQuantity(item.currentQuantity)} ${item.unit}")
                 OutlinedTextField(
                     value = quantity,
-                    onValueChange = { quantity = it; showQuantityError = false },
+                    onValueChange = { quantity = CurrencyFormatter.normalizeAmountInput(it); showQuantityError = false },
                     label = { Text("الرصيد الفعلي (${item.unit})") },
                     isError = showQuantityError && quantityInvalid(),
                     supportingText = {
@@ -663,7 +664,7 @@ private fun StockDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsed = quantity.trim().toIntOrNull()
+                    val parsed = CurrencyFormatter.parseWholeInt(quantity)
                     if (parsed == null || parsed < 0) {
                         showQuantityError = true
                         return@Button

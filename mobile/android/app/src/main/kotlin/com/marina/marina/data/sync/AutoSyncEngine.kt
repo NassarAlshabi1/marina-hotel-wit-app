@@ -73,6 +73,18 @@ class AutoSyncEngine @Inject constructor(
     private var scope: CoroutineScope? = null
     private var pushJob: Job? = null
     private var pullCheckJob: Job? = null
+
+    /**
+     * حلقات دورية تعمل في الواجهة فقط (تدقيق 2026-12-20 بند 17):
+     * سحب دوري ومراقب رفع كل 5 دقائق ونبضة حدّ اليوم. تُطلق عند
+     * onForeground وتُلغى عند onBackground فلا استيقاظات دورية في
+     * الخلفية. ما يبقى خارجها مقصود: مراقب pendingCount الحدثي
+     * (يجدول WorkManager شبكةَ أمان الأوفلاين)، وcallback الشبكة،
+     * ودورة رفع جارية فعلاً لا تُلغى أبداً.
+     */
+    private var periodicJob: Job? = null
+    private var pendingMonitorJob: Job? = null
+    private var hotelDayJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var started = false
     @Volatile private var foreground = false
@@ -145,24 +157,57 @@ class AutoSyncEngine @Inject constructor(
             }
         }
         // معالجة الليالي التلقائية (خوارزمية المالك): عند البدء، وعند
-        // عودة الواجهة، وعند نبضة حد 14:01 — بلا Alarm/WorkManager.
-        // بوابة العلامة الدائمة وقفل الخدمة يجعلان تعدد المحفّزات آمناً:
-        // أول دورة ناجحة تكتب العلامة والبقية تتخطّى.
+        // عودة الواجهة، وعند نبضة حد 14:01 أثناء الواجهة — بلا
+        // Alarm/WorkManager وبلا outbox لليالي المولّدة. بوابة
+        // العلامة الدائمة وقفل الخدمة يجعلان تعدد المحفّزات آمناً:
+        // أول دورة ناجحة تكتب العلامة والبقية تتخطّى، وعبور الحدّ في
+        // الخلفية يُعالج عند عودة الواجهة.
         appScope.launch { recover { autoNightProvider.get().processIfNeeded() } }
-        appScope.launch {
-            hotelDayTicker.ticks().collect {
-                recover { autoNightProvider.get().processIfNeeded() }
+        // الحلقات الدورية واجهة فقط (بند 17): إن بدأ المحرك والواجهة
+        // حاضرة أصلاً تُطلق هنا، وإلا عند أول onForeground.
+        if (foreground) startForegroundLoops(appScope)
+        registerNetworkCallback(appScope)
+    }
+
+    /** إطلاق الحلقات الدورية الواجهية إن لم تكن تعمل (بند 17). */
+    @Synchronized
+    private fun startForegroundLoops(appScope: CoroutineScope) {
+        if (periodicJob?.isActive != true) {
+            periodicJob = appScope.launch { periodicLoop(appScope) }
+        }
+        if (pendingMonitorJob?.isActive != true) {
+            pendingMonitorJob = appScope.launch { pendingPushMonitor(appScope) }
+        }
+        if (hotelDayJob?.isActive != true) {
+            hotelDayJob = appScope.launch {
+                hotelDayTicker.ticks().collect {
+                    recover { autoNightProvider.get().processIfNeeded() }
+                }
             }
         }
-        appScope.launch { periodicLoop(appScope) }
-        appScope.launch { pendingPushMonitor(appScope) }
-        registerNetworkCallback(appScope)
+    }
+
+    /** إيقاف الحلقات الدورية وفحص السحب عند الخلفية (بند 17). */
+    @Synchronized
+    private fun stopForegroundLoops() {
+        periodicJob?.cancel()
+        periodicJob = null
+        pendingMonitorJob?.cancel()
+        pendingMonitorJob = null
+        hotelDayJob?.cancel()
+        hotelDayJob = null
+        pullCheckJob?.cancel()
+        pullCheckJob = null
     }
 
     /** Called at real Activity entry/resume, not each Dashboard recomposition. */
     fun onForeground() {
         if (foreground) return
         foreground = true
+        // عودة الواجهة تعيد الحلقات الدورية (بند 17)؛ فحص السحب
+        // والرفع الفوري أدناه يغطيان ما فات أثناء الخلفية فلا انتظار
+        // لموعد الحلقة التالي.
+        scope?.let { startForegroundLoops(it) }
         // Realtime في الواجهة فقط (نفس مرحلة Flutter 3.3): استئناف المقبس
         // عند العودة، ثم إن كان قد وصل حدث أثناء الغياب نسحبه فوراً.
         if (masterSyncEnabled()) realtime.ensureStarted()
@@ -190,6 +235,11 @@ class AutoSyncEngine @Inject constructor(
 
     fun onBackground() {
         foreground = false
+        // بند 17: لا حلقات دورية في الخلفية. دورة رفع جارية لا تُلغى
+        // (إلغاؤها يترك صفوفاً processing)، ومراقب pendingCount
+        // الحدثي يبقى ليجدول WorkManager عند ظهور عمل جديد، والصفوف
+        // المعلّقة تُرفع عند عودة الواجهة أو عبر WorkManager بشبكته.
+        stopForegroundLoops()
         realtime.stop()
     }
 
@@ -222,8 +272,7 @@ class AutoSyncEngine @Inject constructor(
         pushAgainAfterDrain = false
         pushForceAfterDrain = false
         drainRescheduleDelayMs = null
-        pullCheckJob?.cancel()
-        pullCheckJob = null
+        stopForegroundLoops()
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         networkCallback = null
         scope?.cancel()
@@ -354,7 +403,9 @@ class AutoSyncEngine @Inject constructor(
             delay(minOf(configured, untilDue))
             // Do not initiate an Android foreground service from an invisible app.
             // An already accepted operation still survives Home through SyncOperationRunner.
-            if (foreground) requestPullCheck(probeWhenFresh = false)
+            // الحلقة تُلغى عند الخلفية أصلاً (بند 17)؛ هذا حارس سباق الإلغاء.
+            if (!foreground) return
+            requestPullCheck(probeWhenFresh = false)
         }
     }
 
@@ -366,6 +417,9 @@ class AutoSyncEngine @Inject constructor(
     private suspend fun pendingPushMonitor(appScope: CoroutineScope) {
         while (appScope.isActive) {
             delay(PENDING_PUSH_MONITOR_MS)
+            // تُلغى الحلقة عند الخلفية (بند 17)؛ حارس سباق الإلغاء:
+            // لا استعلام ولا جدولة من عملية غير ظاهرة.
+            if (!foreground) return
             val pending = recover { outboxRepository.pendingCount().first() } ?: 0
             if (pending <= 0) continue
             if (foreground) {

@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +40,7 @@ fun InventoryReportScreen(
     onBack: () -> Unit = {},
     viewModel: InventoryReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -53,7 +54,7 @@ fun InventoryReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = state.rows.isNotEmpty(),
+                            enabled = state.rows.isNotEmpty() && state.canExport,
                             shareTitle = "التقرير المخزني"
                         ) { exportInventoryPdf(it, state) }
                     },
@@ -82,18 +83,28 @@ fun InventoryReportScreen(
                             FilterChip(
                                 selected = state.selectedCategory == null,
                                 onClick = { viewModel.setCategory(null) },
-                                label = { Text("الكل", fontSize = 11.sp) }
+                                label = { Text("الكل", fontSize = 12.sp) }
                             )
                             state.categories.forEach { category ->
                                 FilterChip(
                                     selected = state.selectedCategory == category,
                                     onClick = { viewModel.setCategory(category) },
-                                    label = { Text(category, fontSize = 11.sp) }
+                                    label = { Text(category, fontSize = 12.sp) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
                     }
                 }
 
@@ -107,7 +118,7 @@ fun InventoryReportScreen(
                     }
                 }
 
-                if (state.rows.isEmpty() && !state.isLoading) {
+                if (state.rows.isEmpty() && !state.isLoading && state.error == null) {
                     item { ReportEmptyCard("لا توجد بيانات مخزنية", "لا توجد أصناف نشطة أو حركات ضمن الفترة المحددة.") }
                 } else {
                     items(state.rows.size, key = { state.rows[it].item.id }) { index ->
@@ -127,18 +138,18 @@ fun InventoryReportScreen(
                                         Text(row.item.name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         if (row.isLowStock) {
                                             Text(
-                                                "تحت الحد", fontSize = 9.sp, color = AppColors.WarningColor,
+                                                "تحت الحد", fontSize = 11.sp, color = AppColors.WarningColor,
                                                 modifier = Modifier.background(AppColors.AccentSoft, RoundedCornerShape(6.dp)).padding(horizontal = 4.dp, vertical = 1.dp)
                                             )
                                         }
                                     }
                                     Text(
                                         "التصنيف: ${row.item.category ?: "غير مصنف"} • الحد الأدنى: ${row.item.minimumQuantity.toInt()} ${row.item.unit}",
-                                        fontSize = 10.sp, color = AppColors.TextSecondary
+                                        fontSize = 11.sp, color = AppColors.TextSecondary
                                     )
                                     Text(
                                         "وارد ${row.totalIn.toInt()} • صرف ${row.totalOut.toInt()} • تسويات ${row.totalAdjustment.toInt()} • حركات ${row.movementCount}",
-                                        fontSize = 10.sp, color = AppColors.TextSecondary
+                                        fontSize = 11.sp, color = AppColors.TextSecondary
                                     )
                                 }
                                 Text(
@@ -210,7 +221,7 @@ fun SalaryWithdrawalsReportScreen(
     onBack: () -> Unit = {},
     viewModel: SalaryReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -224,7 +235,7 @@ fun SalaryWithdrawalsReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = state.rows.isNotEmpty(),
+                            enabled = state.rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير سحبيات الرواتب"
                         ) { exportSalaryPdf(it, state) }
                     },
@@ -253,19 +264,29 @@ fun SalaryWithdrawalsReportScreen(
                             FilterChip(
                                 selected = state.selectedEmployeeUuid == null,
                                 onClick = { viewModel.setEmployee(null) },
-                                label = { Text("الكل", fontSize = 11.sp) }
+                                label = { Text("الكل", fontSize = 12.sp) }
                             )
                             // النشطون فقط في القائمة (نظير `activeEmployeesForPicker`).
                             state.employeeOptions.take(12).forEach { option ->
                                 FilterChip(
                                     selected = state.selectedEmployeeUuid == option.uuid,
                                     onClick = { viewModel.setEmployee(option.uuid) },
-                                    label = { Text(option.name, fontSize = 11.sp) }
+                                    label = { Text(option.name, fontSize = 12.sp) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
                     }
                 }
 
@@ -293,7 +314,7 @@ fun SalaryWithdrawalsReportScreen(
                     }
                 }
 
-                if (state.rows.isEmpty() && !state.isLoading) {
+                if (state.rows.isEmpty() && !state.isLoading && state.error == null) {
                     item { ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على سحبيات رواتب ضمن النطاق المحدد.") }
                 } else {
                     state.groups.forEach { group ->
@@ -307,7 +328,7 @@ fun SalaryWithdrawalsReportScreen(
                                     ) {
                                         Text(group.employeeName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AppColors.PrimaryColor)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${group.txCount} عملية", fontSize = 10.sp, color = AppColors.TextSecondary)
+                                            Text("${group.txCount} عملية", fontSize = 11.sp, color = AppColors.TextSecondary)
                                             Text(
                                                 CurrencyFormatter.formatAmount(group.totalAmount),
                                                 fontWeight = FontWeight.Bold, color = AppColors.InfoColor, fontSize = 14.sp
@@ -327,7 +348,7 @@ fun SalaryWithdrawalsReportScreen(
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                                     Text(
                                                         if (row.isDeduction) "خصم" else "سحب",
-                                                        fontSize = 9.sp, color = if (row.isDeduction) AppColors.DangerColor else AppColors.WarningColor,
+                                                        fontSize = 11.sp, color = if (row.isDeduction) AppColors.DangerColor else AppColors.WarningColor,
                                                         modifier = Modifier.background(
                                                             (if (row.isDeduction) AppColors.DangerColor else AppColors.WarningColor).copy(alpha = 0.12f),
                                                             RoundedCornerShape(6.dp)
@@ -342,19 +363,19 @@ fun SalaryWithdrawalsReportScreen(
                                                                 "$dateOnly ${SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(it))}"
                                                             } ?: dateOnly
                                                         },
-                                                        fontSize = 10.sp, color = AppColors.TextSecondary
+                                                        fontSize = 11.sp, color = AppColors.TextSecondary
                                                     )
                                                 }
                                                 w.reason?.takeIf { it.isNotBlank() && !it.startsWith("exp_") }?.let {
-                                                    Text(it, fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1)
+                                                    Text(it, fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1)
                                                 }
                                                 w.description?.let {
-                                                    if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1)
+                                                    if (it.isNotBlank()) Text(it, fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1)
                                                 }
                                                 // سطر الإسناد: منفّذ السحب → الجهاز → تلميح الساعة المتجهية
                                                 // (نظير Dart l.443-444 و l.1044-1071).
                                                 row.attribution?.let {
-                                                    Text("سجّله: $it", fontSize = 9.sp, color = AppColors.TextSecondary, maxLines = 1)
+                                                    Text("سجّله: $it", fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1)
                                                 }
                                             }
                                             Text(

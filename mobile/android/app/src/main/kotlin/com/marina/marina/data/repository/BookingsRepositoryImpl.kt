@@ -27,6 +27,12 @@ class BookingsRepositoryImpl @Inject constructor(
     override fun getAll(): Flow<List<Booking>> =
         bookingsDao.getAll().map { entities -> entities.map { it.toDomain() } }
 
+    override fun watchActive(): Flow<List<Booking>> =
+        bookingsDao.watchActiveCandidates().map { entities ->
+            entities.map { it.toDomain() }
+                .filter { StatusUtils.isBookingActive(it.status) }
+        }
+
     override fun watchById(id: Long): Flow<Booking?> =
         bookingsDao.watchById(id).map { it?.toDomain() }
 
@@ -84,7 +90,12 @@ class BookingsRepositoryImpl @Inject constructor(
         // المعاملة نفسها كي يكون كشف تغيّر الغرفة (النقل) ذرياً مع الكتابة.
         db.withTransaction {
             val existing = bookingsDao.getById(booking.id)
+            // هوية المزامنة UUID حصراً ولا تُترك فارغة أبداً (تدقيق
+            // 2026-12-20 بند 10): من النموذج، فالصف القائم، فتوليد
+            // يُحفظ في الصف نفسه أدناه — outbox بهوية فارغة لا يُجمَّع
+            // ولا يُطابَق ولا يحميه حارس السحب.
             val bookingUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                .ifBlank { UUID.randomUUID().toString() }
             assertNoConflictingActiveBooking(
                 prepared.copy(localUuid = bookingUuid)
             )
@@ -106,7 +117,10 @@ class BookingsRepositoryImpl @Inject constructor(
                     version = (existing?.version ?: prepared.version) + 1
                 )
             )
-            outboxRepository.enqueueObject("bookings", "update", prepared.localUuid, stripComputed(prepared), baseObject = existing)
+            outboxRepository.enqueueObject(
+                "bookings", "update", bookingUuid,
+                stripComputed(prepared.copy(localUuid = bookingUuid)), baseObject = existing
+            )
             // نقل الغرفة (قرار المالك): تعديلات السعر النشطة تنتقل مع
             // الحجز داخل المعاملة نفسها وقبل إعادة بناء المشتقات، وإلا
             // أسقطها المحرك لاختلاف room_number. المدفوعات القائمة لا
@@ -205,10 +219,22 @@ class BookingsRepositoryImpl @Inject constructor(
         db.withTransaction {
             val now = SyncEpochs.nowSeconds()
             val entity = bookingsDao.getById(id) ?: return@withTransaction
+            // قبر بلا UUID لا يصل الخادم بهوية (بند 10): ولّد واحفظ
+            // في الصف نفسه داخل المعاملة، كما في checkout.
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
             bookingsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-            outboxRepository.enqueueObject("bookings", "delete", deleted.localUuid, deleted)
-
+            if (uuid != entity.localUuid) {
+                bookingsDao.update(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val deleted = entity.toDomain().copy(
+                localUuid = uuid, deletedAt = now, updatedAt = now
+            )
+            outboxRepository.enqueueObject("bookings", "delete", uuid, deleted)
         }
     }
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -23,6 +24,9 @@ import kotlinx.coroutines.launch
  */
 data class DebtsReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val rows: List<Debt> = emptyList(),
     val guestSummaries: List<DebtGuestSummary> = emptyList(),
@@ -33,6 +37,8 @@ data class DebtsReportUiState(
      *  `_roomPriceMap` في Dart (l.128-136) لعمود سعر الغرفة. */
     val roomPriceByBookingId: Map<Long, Double> = emptyMap()
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     val settledCount: Int get() = rows.count { it.isSettled }
     val unsettledCount: Int get() = rows.count { !it.isSettled }
 }
@@ -64,7 +70,11 @@ class DebtsReportViewModel @Inject constructor(
     fun fetch() {
         viewModelScope.launch {
             try {
-                _state.value = _state.value.copy(isLoading = true)
+                _state.value = _state.value.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
                 val range = _state.value.range
                 val all = debtsRepository.getAll().firstOrNull() ?: emptyList()
 
@@ -105,6 +115,8 @@ class DebtsReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     rows = rows,
                     guestSummaries = guests,
                     totalDebt = rows.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
@@ -112,8 +124,14 @@ class DebtsReportViewModel @Inject constructor(
                     totalRemaining = rows.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
                     roomPriceByBookingId = roomPrices
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.rows.isNotEmpty()
+                )
             }
         }
     }

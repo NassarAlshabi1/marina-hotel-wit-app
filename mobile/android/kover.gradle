@@ -1,0 +1,52 @@
+// Kover coverage for :app (audit item 20) — kept in a separate script so
+// app/build.gradle stays untouched by this change.
+//
+// ACTIVATION (one line, by whoever next edits app/build.gradle):
+//     apply from: '../kover.gradle'
+// placed after the plugins block. Until that line lands this file is
+// inert: no plugin is applied, no task exists, CI is unaffected.
+//
+// After activation:
+//     ./gradlew :app:koverHtmlReportDebug   (or :app:koverXmlReportDebug)
+// reports land under mobile/build/app/reports/kover/ (buildDir redirect
+// in mobile/android/build.gradle). Add that step + artifact upload to
+// .github/workflows/android-quality-and-emulator.yml in the same change.
+//
+// Version: 0.7.6 is the last Kover line targeting Kotlin 1.9.x
+// (project: Kotlin 1.9.23, AGP 8.6.1); 0.8+ expects Kotlin 2.x.
+// No verification threshold is enforced yet: measure first, then set a
+// per-package floor (finance/sync) from the real baseline instead of
+// inventing a number that either fails CI on day one or means nothing.
+
+buildscript {
+    repositories {
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    dependencies {
+        classpath 'org.jetbrains.kotlinx:kover-gradle-plugin:0.7.6'
+    }
+}
+
+apply plugin: 'org.jetbrains.kotlinx.kover'
+
+kover {
+    reports {
+        filters {
+            excludes {
+                // Generated / framework glue carries no logic to cover.
+                classes(
+                        'com.marina.marina.di.*_HiltModules*',
+                        'com.marina.marina.*_Impl',
+                        'com.marina.marina.BuildConfig',
+                        'com.marina.marina.R*'
+                )
+                annotatedBy('androidx.compose.runtime.Composable')
+            }
+        }
+        total {
+            html { onCheck = false }
+            xml { onCheck = false }
+        }
+    }
+}

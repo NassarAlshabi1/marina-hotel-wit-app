@@ -1,12 +1,15 @@
 package com.marina.marina.presentation.rooms
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,7 +39,7 @@ fun RoomsListScreen(
     onOpenBookingPayment: (bookingId: Long) -> Unit = {},
     viewModel: RoomsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابات الغرف: إضافة/تعديل (ومعه تبديل الحالة)/حذف بصلاحيات rooms.*
     val currentUser = rememberCurrentUser()
     val canCreateRoom = currentUser.can("rooms", "create")
@@ -371,6 +374,7 @@ private fun RoomDialog(
     var number by remember { mutableStateOf(room?.roomNumber ?: "") }
     var type by remember { mutableStateOf(room?.type ?: "غرفة عادية") }
     var price by remember { mutableStateOf(if ((room?.price ?: 0.0) > 0) room!!.price.toInt().toString() else "") }
+    var priceError by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(room?.status ?: "شاغرة") }
 
     val roomTypes = listOf("غرفة عادية", "غرفة مزدوجة", "غرفة كبيرة", "جناح")
@@ -383,8 +387,9 @@ private fun RoomDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = number,
-                    onValueChange = { if (!isEdit) number = it },
+                    onValueChange = { if (!isEdit) number = CurrencyFormatter.normalizeDigits(it) },
                     label = { Text("رقم الغرفة") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !isEdit,
                     singleLine = true
                 )
@@ -396,8 +401,11 @@ private fun RoomDialog(
                 )
                 OutlinedTextField(
                     value = price,
-                    onValueChange = { price = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { price = CurrencyFormatter.normalizeAmountInput(it); priceError = null },
                     label = { Text("السعر / الليلة (ريال)") },
+                    isError = priceError != null,
+                    supportingText = priceError?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 Text("الحالة", style = AppTypography.labelLarge)
@@ -425,7 +433,12 @@ private fun RoomDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val priceValue = price.toDoubleOrNull() ?: 0.0
+                    val priceValue = if (price.isBlank()) 0.0
+                        else CurrencyFormatter.parseAmount(price)
+                    if (priceValue == null) {
+                        priceError = "أدخل سعراً صحيحاً (ريالات كاملة) أو اتركه فارغاً"
+                        return@TextButton
+                    }
                     if (number.isBlank()) return@TextButton
                     onSave(
                         (room ?: Room()).copy(

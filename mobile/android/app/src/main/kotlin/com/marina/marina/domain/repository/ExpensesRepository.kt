@@ -2,6 +2,7 @@ package com.marina.marina.domain.repository
 
 import com.marina.marina.domain.model.Expense
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface ExpensesRepository {
     fun getAll(): Flow<List<Expense>>
@@ -32,4 +33,18 @@ interface ExpensesRepository {
      * included (Flutter contract parity).
      */
     fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double>
+
+    /**
+     * مجموع مصروفات يوم شاشة المالية (بند 7/16) بمسندها حرفياً:
+     * مفتاح مطابق أو مفتاح فارغ/NULL وتاريخ يبدأ بالمفتاح — أوسع من
+     * [watchTotalByHotelDayKey] بمقدار المفتاح الفارغ. الافتراضي
+     * يصفّي getAll حرفياً؛ التنفيذ الحقيقي SUM في SQL.
+     */
+    fun watchFinanceTotalByHotelDay(hotelDayKey: String): Flow<Double> =
+        getAll().map { expenses ->
+            expenses.filter {
+                it.hotelDayKey == hotelDayKey ||
+                    (it.hotelDayKey.isNullOrBlank() && it.date.startsWith(hotelDayKey))
+            }.sumOf { it.amount }
+        }
 }

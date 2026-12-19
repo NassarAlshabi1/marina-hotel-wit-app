@@ -62,7 +62,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.model.BlacklistEntry
@@ -146,7 +147,7 @@ fun BookingEditScreen(
     onSaved: () -> Unit = {},
     viewModel: BookingEditViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابة الحفظ: إضافة حجز بـ bookings.create وتعديله بـ bookings.update.
     val currentUser = rememberCurrentUser()
     val canSaveBooking = currentUser.can(
@@ -408,7 +409,7 @@ fun BookingEditScreen(
                         )
                         OutlinedTextField(
                             value = guestPhone,
-                            onValueChange = { guestPhone = it.filter { ch -> ch in '0'..'9' } },
+                            onValueChange = { guestPhone = CurrencyFormatter.normalizeAmountInput(it) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("رقم الهاتف") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -438,7 +439,7 @@ fun BookingEditScreen(
                         )
                         OutlinedTextField(
                             value = idNumber,
-                            onValueChange = { idNumber = it.filter { ch -> ch in '0'..'9' } },
+                            onValueChange = { idNumber = CurrencyFormatter.normalizeAmountInput(it) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("رقم الهوية *") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -595,7 +596,7 @@ fun BookingEditScreen(
                         if (hasAdvancePayment) {
                             OutlinedTextField(
                                 value = advanceAmount,
-                                onValueChange = { advanceAmount = it.filter { ch -> ch in '0'..'9' } },
+                                onValueChange = { advanceAmount = CurrencyFormatter.normalizeAmountInput(it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 label = { Text("مبلغ الدفعة المقدمة *") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -933,7 +934,7 @@ private fun formatNowIso(): String = formatIsoSeconds(System.currentTimeMillis()
  * أرقام فقط، حذف + و00، تحويل 0XXXXXXXXX و XXXXXXXXX إلى 967XXXXXXXXX.
  */
 private fun normalizePhoneForWhatsApp(value: String): String {
-    var phone = value.filter { it.isDigit() || it == '+' }
+    var phone = CurrencyFormatter.normalizeDigits(value).filter { it in '0'..'9' || it == '+' }
     if (phone.startsWith("+")) phone = phone.substring(1)
     if (phone.startsWith("00")) phone = phone.substring(2)
     if (phone.startsWith("0") && phone.length == 10) phone = "967${phone.substring(1)}"

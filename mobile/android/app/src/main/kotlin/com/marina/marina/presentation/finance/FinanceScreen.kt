@@ -535,7 +535,7 @@ private fun BookingTile(booking: Booking) {
         ) {
             Text(
                 booking.roomNumber,
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )

@@ -70,7 +70,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -188,7 +188,7 @@ fun DebtsListScreen(
     onCreateFromBooking: () -> Unit = {},
     viewModel: DebtsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابات الديون: إضافة/تعديل/حذف بصلاحيات debts.*، والسداد
     // الكامل/الجزئي بمفتاح debts.settle (أو debts.update الفعلي) —
     // انظر AuthUser.canSettleDebts؛ الحارس نفسه في DebtsViewModel.
@@ -622,7 +622,7 @@ private fun DebtCard(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "رهن: ${debt.pledge}" + if (!debt.pledgeType.isNullOrEmpty()) " (${debt.pledgeType})" else "",
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         color = Blue700,
                         fontWeight = FontWeight.Bold
                     )
@@ -640,7 +640,7 @@ private fun DebtCard(
                         .border(1.dp, Grey200, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
-                    Text(freeNote, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(freeNote, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -659,7 +659,7 @@ private fun DebtCard(
                     ) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("سداد كامل", fontSize = 9.sp, maxLines = 1)
+                        Text("سداد كامل", fontSize = 11.sp, maxLines = 1)
                     }
                     Spacer(Modifier.width(4.dp))
                     ElevatedButton(
@@ -670,7 +670,7 @@ private fun DebtCard(
                     ) {
                         Icon(Icons.Filled.Payments, contentDescription = null, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("سداد جزئي", fontSize = 9.sp, maxLines = 1)
+                        Text("سداد جزئي", fontSize = 11.sp, maxLines = 1)
                     }
                     Spacer(Modifier.width(4.dp))
                 }
@@ -683,7 +683,7 @@ private fun DebtCard(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(12.dp), tint = FlutterGreen)
                     Spacer(Modifier.width(2.dp))
-                    Text("واتساب", fontSize = 10.sp, maxLines = 1)
+                    Text("واتساب", fontSize = 11.sp, maxLines = 1)
                 }
                 if (canUpdate) {
                     Spacer(Modifier.width(4.dp))
@@ -694,7 +694,7 @@ private fun DebtCard(
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("تعديل", fontSize = 10.sp, maxLines = 1)
+                        Text("تعديل", fontSize = 11.sp, maxLines = 1)
                     }
                 }
                 if (canDelete) {
@@ -758,8 +758,8 @@ private fun InfoRow(icon: ImageVector, label: String, value: String) {
 @Composable
 private fun AmountColumn(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(label, color = Grey600, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        Text(value, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = valueColor)
+        Text(label, color = Grey600, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(value, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = valueColor)
     }
 }
 
@@ -781,7 +781,7 @@ private fun PaymentHistory(rawNote: String?) {
             Spacer(Modifier.width(4.dp))
             Text(
                 "سجل الدفعات (${payments.size})",
-                fontSize = 10.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Blue900
             )
@@ -794,14 +794,14 @@ private fun PaymentHistory(rawNote: String?) {
             ) {
                 Text(
                     "${debtsSafeIsoToDateString(date)}" + if (note.isNotEmpty()) " — $note" else "",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     color = Blue800,
                     modifier = Modifier.weight(1f),
                     maxLines = 1
                 )
                 Text(
                     "- ${CurrencyFormatter.formatAmount(amount)}",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = Green700
                 )
@@ -836,6 +836,7 @@ private fun PartialPaymentDialog(
     onConfirm: (Double, String, String) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var selectedDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val dateText = utcDateText(selectedDateMillis)
@@ -886,7 +887,9 @@ private fun PartialPaymentDialog(
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it) } },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("0") },
                     leadingIcon = { Icon(Icons.Filled.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp)) },
@@ -927,7 +930,11 @@ private fun PartialPaymentDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsed = CurrencyFormatter.parseAmount(amount) ?: 0.0
+                    val parsed = CurrencyFormatter.parseAmount(amount)
+                    if (parsed == null || parsed <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                        return@Button
+                    }
                     onConfirm(parsed, dateText, note)
                 },
                 colors = ButtonDefaults.buttonColors(
@@ -1078,7 +1085,7 @@ private fun DebtFormDialog(
                 Row {
                     OutlinedTextField(
                         value = total,
-                        onValueChange = { total = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = { total = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("إجمالي المبلغ*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
                         textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
@@ -1088,7 +1095,7 @@ private fun DebtFormDialog(
                     Spacer(Modifier.width(8.dp))
                     OutlinedTextField(
                         value = paid,
-                        onValueChange = { paid = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = { paid = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("المدفوع", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
                         textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
@@ -1146,12 +1153,16 @@ private fun DebtFormDialog(
                     onValidationError("يرجى إدخال اسم النزيل", false)
                     return@Button
                 }
-                val t = CurrencyFormatter.parseAmount(total) ?: 0.0
-                if (t <= 0) {
-                    onValidationError("يجب إدخال مبلغ الدين الكلي أكبر من صفر", false)
+                val t = CurrencyFormatter.parseAmount(total)
+                if (t == null || t <= 0) {
+                    onValidationError("أدخل مبلغ الدين الكلي صحيحاً أكبر من صفر (ريالات كاملة)", false)
                     return@Button
                 }
-                val p = CurrencyFormatter.parseAmount(paid) ?: 0.0
+                val p = if (paid.isBlank()) 0.0 else CurrencyFormatter.parseAmount(paid)
+                if (p == null) {
+                    onValidationError("أدخل المبلغ المدفوع صحيحاً (ريالات كاملة) أو اتركه فارغاً", false)
+                    return@Button
+                }
                 if (p > t) {
                     onValidationError("المبلغ المدفوع لا يمكن أن يتجاوز إجمالي الدين", true)
                     return@Button

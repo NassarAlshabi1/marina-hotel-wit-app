@@ -3,9 +3,12 @@ package com.marina.marina.presentation.employees
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +35,7 @@ import com.marina.marina.ui.components.MarinaTone
 fun EmployeesListScreen(
     viewModel: EmployeesViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابات الموظفين: إضافة/تعديل (ومعه إنهاء/تنشيط)/حذف بصلاحيات
     // employees.*، و«سلفة / سحب» بمفتاح employees.withdraw الصريح أو
     // المدير فقط (نقد يخرج — انظر AuthUser.canWithdrawEmployee)؛
@@ -216,8 +219,9 @@ fun EmployeesListScreen(
                     }
                     OutlinedTextField(
                         value = date,
-                        onValueChange = { date = it },
+                        onValueChange = { date = CurrencyFormatter.normalizeDigits(it) },
                         label = { Text("تاريخ الإنهاء (yyyy-MM-dd)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
                     OutlinedTextField(
@@ -373,6 +377,7 @@ private fun WithdrawalDialog(
     onConfirm: (Double, String, String?) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var type by remember { mutableStateOf("سلفة") }
     var reason by remember { mutableStateOf("") }
     val types = listOf("سلفة", "سحب راتب", "خصم")
@@ -389,8 +394,11 @@ private fun WithdrawalDialog(
                 }
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     label = { Text("المبلغ (ريال)") },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
                 OutlinedTextField(
@@ -409,7 +417,11 @@ private fun WithdrawalDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val value = amount.toDoubleOrNull() ?: return@TextButton
+                    val value = CurrencyFormatter.parseAmount(amount)
+                    if (value == null || value <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                        return@TextButton
+                    }
                     onConfirm(value, type, reason.ifBlank { null })
                 }
             ) { Text("تسجيل", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
@@ -429,6 +441,7 @@ private fun EmployeeDialog(
     var name by remember { mutableStateOf(employee?.name ?: "") }
     var position by remember { mutableStateOf(employee?.position?.takeIf { it.isNotBlank() && !it.contains("employed") } ?: "موظف") }
     var salary by remember { mutableStateOf(if ((employee?.basicSalary ?: 0.0) > 0) employee!!.basicSalary.toInt().toString() else "") }
+    var salaryError by remember { mutableStateOf<String?>(null) }
     var phone by remember { mutableStateOf(employee?.phone ?: "") }
 
     AlertDialog(
@@ -440,22 +453,31 @@ private fun EmployeeDialog(
                 OutlinedTextField(value = position, onValueChange = { position = it }, label = { Text("المنصب") }, singleLine = true)
                 OutlinedTextField(
                     value = salary,
-                    onValueChange = { salary = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { salary = CurrencyFormatter.normalizeAmountInput(it); salaryError = null },
                     label = { Text("الراتب الأساسي (ريال)") },
+                    isError = salaryError != null,
+                    supportingText = salaryError?.let { { Text(it) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("الهاتف") }, singleLine = true)
+                OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     if (name.isBlank()) return@TextButton
+                    val parsedSalary = if (salary.isBlank()) 0.0
+                        else CurrencyFormatter.parseAmount(salary)
+                    if (parsedSalary == null) {
+                        salaryError = "أدخل راتباً صحيحاً (ريالات كاملة) أو اتركه فارغاً"
+                        return@TextButton
+                    }
                     onSave(
                         (employee ?: Employee()).copy(
                             name = name.trim(),
                             position = position.trim(),
-                            basicSalary = salary.toDoubleOrNull() ?: 0.0,
+                            basicSalary = parsedSalary,
                             phone = phone.trim(),
                             status = employee?.status?.ifBlank { "نشط" } ?: "نشط"
                         )

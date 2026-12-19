@@ -1,6 +1,8 @@
 package com.marina.marina.presentation.blacklist
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.util.BlacklistPrivacy
 
@@ -49,7 +52,7 @@ fun BlacklistScreen(
     viewModel: BlacklistViewModel = hiltViewModel(),
     onBack: () -> Unit = {}
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BlacklistEntry?>(null) }
@@ -142,14 +145,18 @@ fun BlacklistScreen(
             ) {
                 OutlinedTextField(
                     value = checkId,
-                    onValueChange = { checkId = it },
+                    onValueChange = { checkId = CurrencyFormatter.normalizeAmountInput(it) },
                     label = { Text("الهوية (اختياري)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 OutlinedTextField(
                     value = checkPhone,
-                    onValueChange = { checkPhone = it },
+                    onValueChange = { checkPhone = CurrencyFormatter.normalizeDigits(it) },
                     label = { Text("الهاتف (اختياري)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
@@ -263,8 +270,8 @@ private fun BlacklistEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
-                OutlinedTextField(value = nationalId, onValueChange = { nationalId = it }, label = { Text("رقم الهوية") })
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("الهاتف") })
+                OutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeAmountInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
                 OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })
             }
         },

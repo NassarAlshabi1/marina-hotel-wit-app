@@ -1,11 +1,14 @@
 package com.marina.marina.presentation.expenses
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,7 +51,7 @@ import com.marina.marina.ui.components.MarinaTone
 fun ExpensesListScreen(
     viewModel: ExpensesViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<Expense?>(null) }
@@ -387,11 +390,11 @@ private fun DateRangeFilterRow(
             Text("📅", fontSize = 12.sp)
             AssistChip(
                 onClick = { pick(isFrom = true) },
-                label = { Text("من $fromDisplay", fontSize = 11.sp, color = AppColors.InfoColor) }
+                label = { Text("من $fromDisplay", fontSize = 12.sp, color = AppColors.InfoColor) }
             )
             AssistChip(
                 onClick = { pick(isFrom = false) },
-                label = { Text("إلى $toDisplay", fontSize = 11.sp, color = AppColors.InfoColor) }
+                label = { Text("إلى $toDisplay", fontSize = 12.sp, color = AppColors.InfoColor) }
             )
             Spacer(modifier = Modifier.weight(1f))
             if (filterActive) {
@@ -591,8 +594,9 @@ private fun ExpenseDialog(
 
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it) },
                     label = { Text("المبلغ") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -622,13 +626,13 @@ private fun ExpenseDialog(
             TextButton(onClick = {
                 // Dart l.1152-1180 — validation happens INSIDE the dialog so
                 // it never closes silently on invalid input.
-                val parsedAmount = CurrencyFormatter.parseAmount(amount) ?: 0.0
+                val parsedAmount = CurrencyFormatter.parseAmount(amount)
                 if (selectedType == SALARY_TYPE && resolveEmployee() == null) {
                     error = "يجب اختيار موظف عند اختيار نوع المصروف \"رواتب\""
                     return@TextButton
                 }
-                if (parsedAmount <= 0.0) {
-                    error = "يجب إدخال مبلغ أكبر من صفر"
+                if (parsedAmount == null || parsedAmount <= 0.0) {
+                    error = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
                     return@TextButton
                 }
                 error = null

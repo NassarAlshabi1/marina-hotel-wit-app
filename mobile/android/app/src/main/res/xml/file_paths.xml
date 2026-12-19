@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  تدقيق 2026-12-20 بند 24 (FileProvider واسع): cache-path على الجذر
+  مقصود ومُبقى — PdfExporter يكتب PDF المشاركة في جذر cacheDir مباشرة
+  والنسخ المشتركة في cache/backups/، وFileProvider لا يدعم أنماط
+  ملفات (*.pdf) فتضييق المسار يكسر مشاركة PDF. المنح لكل URI على حدة
+  من التطبيق نفسه (FLAG_GRANT_READ_URI_PERMISSION)، فلا وصول خارجي
+  لملف لم يشاركه التطبيق. external-files مقيد بـbackups/ أصلًا.
+  إن نُقلت PDF يومًا لمجلد فرعي خاص يُضيَّق هذا المسار معها.
+-->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="backups" path="backups/"/>
     <cache-path name="cache" path="."/>

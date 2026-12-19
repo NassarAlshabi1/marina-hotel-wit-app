@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,7 +36,7 @@ fun ExpensesReportScreen(
     onBack: () -> Unit = {},
     viewModel: ExpensesReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -49,7 +50,7 @@ fun ExpensesReportScreen(
                     },
                     actions = {
                         PdfExportButton(
-                            enabled = state.groups.isNotEmpty(),
+                            enabled = state.groups.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير المصروفات"
                         ) { exportExpensesPdf(it, state) }
                     },
@@ -78,18 +79,28 @@ fun ExpensesReportScreen(
                             FilterChip(
                                 selected = state.selectedType == null,
                                 onClick = { viewModel.setType(null) },
-                                label = { Text("الكل", fontSize = 11.sp) }
+                                label = { Text("الكل", fontSize = 12.sp) }
                             )
                             state.availableTypes.forEach { type ->
                                 FilterChip(
                                     selected = state.selectedType == type,
                                     onClick = { viewModel.setType(type) },
-                                    label = { Text(type, fontSize = 11.sp) }
+                                    label = { Text(type, fontSize = 12.sp) }
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
                     }
                 }
 
@@ -142,7 +153,7 @@ fun ExpensesReportScreen(
                     }
                 }
 
-                if (state.groups.isEmpty() && !state.isLoading) {
+                if (state.groups.isEmpty() && !state.isLoading && state.error == null) {
                     item { ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على مصروفات ضمن النطاق المحدد.") }
                 } else {
                     state.groups.forEach { group ->
@@ -182,7 +193,7 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
                     Text(icon, fontSize = 16.sp)
                     Text(group.type, fontWeight = FontWeight.Bold, color = color, fontSize = 13.sp)
                     Text(
-                        "${group.rows.size}", fontSize = 10.sp, color = AppColors.PrimaryColor,
+                        "${group.rows.size}", fontSize = 11.sp, color = AppColors.PrimaryColor,
                         modifier = Modifier.background(AppColors.PrimaryLight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
@@ -199,7 +210,7 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "${index + 1}", fontSize = 10.sp, color = AppColors.TextSecondary,
+                        "${index + 1}", fontSize = 11.sp, color = AppColors.TextSecondary,
                         modifier = Modifier
                             .background(AppColors.LightGray, RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -207,16 +218,16 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             "${row.displayDate.take(10)} • ${row.type}",
-                            fontSize = 10.sp, color = AppColors.TextSecondary
+                            fontSize = 11.sp, color = AppColors.TextSecondary
                         )
                         if (row.description.isNotBlank()) {
                             Text(row.description, fontSize = 11.sp, color = AppColors.TextPrimary, maxLines = 2)
                         }
                         if (row.isSalaryWithdrawal) {
-                            Text("سحب راتب", fontSize = 9.sp, color = AppColors.InfoColor)
+                            Text("سحب راتب", fontSize = 11.sp, color = AppColors.InfoColor)
                         }
                         row.employeeName?.let {
-                            Text("👤 $it", fontSize = 10.sp, color = if (row.type.contains("راتب") || row.type.contains("خصم")) AppColors.InfoColor else AppColors.PrimaryColor)
+                            Text("👤 $it", fontSize = 11.sp, color = if (row.type.contains("راتب") || row.type.contains("خصم")) AppColors.InfoColor else AppColors.PrimaryColor)
                         }
                     }
                     Text(

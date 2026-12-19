@@ -484,7 +484,7 @@ class BookingEditViewModel @Inject constructor(
      * حذف الصفر الافتتاحي للطول 10، وإضافة بادئة 967 إن لم توجد.
      */
     private fun normalizePhone(value: String): String {
-        val digitsOnly = value.filter { it.isDigit() }
+        val digitsOnly = CurrencyFormatter.normalizeDigits(value).filter { it in '0'..'9' }
         if (digitsOnly.isEmpty()) return value.trim()
         var normalized = digitsOnly
         if (normalized.startsWith("00") && normalized.length > 2) {

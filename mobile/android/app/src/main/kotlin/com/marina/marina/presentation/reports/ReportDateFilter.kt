@@ -75,33 +75,33 @@ fun ReportDateFilter(
             FilterChip(
                 selected = range.isCurrentHotelDay,
                 onClick = { onChange(ReportDateRange.quick("hotelDay")) },
-                label = { Text("اليوم الفندقي", fontSize = 11.sp) }
+                label = { Text("اليوم الفندقي", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("week").from,
                 onClick = { onChange(ReportDateRange.quick("week")) },
-                label = { Text("الأسبوع", fontSize = 11.sp) }
+                label = { Text("الأسبوع", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("month").from,
                 onClick = { onChange(ReportDateRange.quick("month")) },
-                label = { Text("الشهر", fontSize = 11.sp) }
+                label = { Text("الشهر", fontSize = 12.sp) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("year").from,
                 onClick = { onChange(ReportDateRange.quick("year")) },
-                label = { Text("السنة", fontSize = 11.sp) }
+                label = { Text("السنة", fontSize = 12.sp) }
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { pickDate(isFrom = true) }, modifier = Modifier.weight(1f)) {
-                Text("من (${HotelTimeEngine.formatDisplayDateOnly(range.from).replace("/", "-")}) 14:01", fontSize = 10.sp)
+                Text("من (${HotelTimeEngine.formatDisplayDateOnly(range.from).replace("/", "-")}) 14:01", fontSize = 11.sp)
             }
             OutlinedButton(onClick = { pickDate(isFrom = false) }, modifier = Modifier.weight(1f)) {
-                Text("إلى (${HotelTimeEngine.formatDisplayDateOnly(range.to).replace("/", "-")}) 14:00", fontSize = 10.sp)
+                Text("إلى (${HotelTimeEngine.formatDisplayDateOnly(range.to).replace("/", "-")}) 14:00", fontSize = 11.sp)
             }
         }
-        Text(range.label, fontSize = 10.sp, color = AppColors.TextSecondary)
+        Text(range.label, fontSize = 11.sp, color = AppColors.TextSecondary)
     }
 }
 

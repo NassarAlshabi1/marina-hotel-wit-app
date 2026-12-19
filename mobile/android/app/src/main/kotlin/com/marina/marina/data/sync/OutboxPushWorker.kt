@@ -2,12 +2,14 @@ package com.marina.marina.data.sync
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.marina.marina.data.remote.SyncPreferences
@@ -94,10 +96,36 @@ class OutboxPushWorker(
         const val MAX_NON_TRANSIENT_ATTEMPTS = 5
 
         /**
-         * جدولة فريدة (REPLACE؛ UPDATE غير متاح في WorkManager 2.9.1): عشر تعديلات سريعة لا تصنع عشر
-         * مزامنات، وتبديل Wi-Fi/إعادة التفعيل يحدّث قيد العمل
-         * المعلّق بدل KEEP الذي كان يبقي UNMETERED قديماً بعد إيقاف
-         * «Wi-Fi فقط» فيعلق الرفع على بيانات الجوال إلى الأبد.
+         * سياسة الجدولة بحسب حالة العمل الفريد (تدقيق 2026-12-20
+         * بند 15؛ UPDATE غير متاح في WorkManager 2.9.1):
+         *  • عمل جارٍ (RUNNING): APPEND_OR_REPLACE — لا يُلغى رفع
+         *    بدأ فعلاً (REPLACE كان يلغيه في منتصف الدفعة)، ويُلحق
+         *    تشغيل لاحق بالقيد الجديد يلتقط ما أُدرج بعد فحص
+         *    المعلّق في التشغيل الجاري فلا يعلق صف حتى محفّز آخر.
+         *  • غير ذلك (معلّق/منتهٍ/لا عمل): REPLACE — تحديث قيد
+         *    المعلّق عند تبديل Wi-Fi/إعادة التفعيل بدل KEEP الذي
+         *    كان يبقي UNMETERED قديماً بعد إيقاف «Wi-Fi فقط»
+         *    فيعلق الرفع على بيانات الجوال إلى الأبد. إلغاء المعلّق
+         *    وحده لا يمس رفعاً جارياً.
+         */
+        internal fun policyFor(states: List<WorkInfo.State>): ExistingWorkPolicy = when {
+            // متابِع معلّق خلف الجاري أصلاً: جدولة أخرى لا تضيف إلا
+            // حلقة سلسلة تنتهي بفحص طابور فارغ.
+            states.any { it == WorkInfo.State.RUNNING } &&
+                states.any {
+                    it == WorkInfo.State.ENQUEUED || it == WorkInfo.State.BLOCKED
+                } -> ExistingWorkPolicy.KEEP
+            states.any { it == WorkInfo.State.RUNNING } ->
+                ExistingWorkPolicy.APPEND_OR_REPLACE
+            else -> ExistingWorkPolicy.REPLACE
+        }
+
+        /**
+         * جدولة فريدة: عشر تعديلات سريعة لا تصنع عشر مزامنات.
+         * الحالة تُقرأ أولاً ثم تُجدول بالسياسة المناسبة أعلاه؛
+         * سباق ضيّق يبقى بين القراءة والجدولة (عمل يبدأ بينهما
+         * فيُلغى بـREPLACE) لكن نافذته لحظة بدل كل جدولة، وصفوفه
+         * تبقى pending يعيدها التشغيل البديل نفسه.
          */
         fun enqueue(context: Context, wifiOnly: Boolean) {
             val constraints = Constraints.Builder()
@@ -114,9 +142,28 @@ class OutboxPushWorker(
             // شبكة الأمان الخلفية وحدها تتوقف، والرفع الفوري في
             // الواجهة (AutoSyncEngine) يبقى يعمل. في الإنتاج المزوّد
             // مدمج فيهيّئ WorkManager قبل أي نشاط فلا يتغير شيء.
+            val appContext = context.applicationContext
             try {
-                WorkManager.getInstance(context.applicationContext)
-                    .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+                val workManager = WorkManager.getInstance(appContext)
+                val infos = workManager.getWorkInfosForUniqueWork(UNIQUE_WORK_NAME)
+                infos.addListener(
+                    {
+                        val states = runCatching { infos.get() }
+                            .getOrNull().orEmpty().map { it.state }
+                        try {
+                            workManager.enqueueUniqueWork(
+                                UNIQUE_WORK_NAME, policyFor(states), request
+                            )
+                        } catch (notInitialized: IllegalStateException) {
+                            Log.w(
+                                TAG,
+                                "WorkManager غير مهيأ — تخطي جدولة رفع الخلفية",
+                                notInitialized
+                            )
+                        }
+                    },
+                    ContextCompat.getMainExecutor(appContext)
+                )
             } catch (notInitialized: IllegalStateException) {
                 Log.w(TAG, "WorkManager غير مهيأ — تخطي جدولة رفع الخلفية", notInitialized)
             }

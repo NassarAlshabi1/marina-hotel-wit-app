@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
@@ -213,6 +214,8 @@ class ReportsHubViewModel @Inject constructor(
                     monthExpense = monthExpense,
                     topRooms = topEntries
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 _state.value = _state.value.copy(
                     loadError = "تعذر تحميل مؤشرات التقارير. حاول التحديث مرة أخرى."

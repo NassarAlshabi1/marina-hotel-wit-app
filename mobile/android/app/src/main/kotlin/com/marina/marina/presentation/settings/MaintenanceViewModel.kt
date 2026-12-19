@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.diagnostics.MaintenanceReport
 import com.marina.marina.data.diagnostics.MaintenanceRepository
 import com.marina.marina.data.diagnostics.MaintenanceRepairPlan
@@ -52,7 +53,7 @@ class MaintenanceViewModel @Inject constructor(
         mutable.value = mutable.value.copy(historyPage = ((mutable.value.report?.historyPage ?: 0) + delta).coerceAtLeast(0))
         read(mutable.value.report?.page ?: 0)
     }
-    fun editSearch(value: String) { mutable.value = mutable.value.copy(draftSearch = value.take(120)) }
+    fun editSearch(value: String) { mutable.value = mutable.value.copy(draftSearch = CurrencyFormatter.normalizeDigits(value).take(120)) }
     fun search() = perform {
         mutable.value = mutable.value.copy(search = mutable.value.draftSearch.trim())
         read(0)

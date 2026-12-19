@@ -43,4 +43,15 @@ interface GuestInfosDao {
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM guest_infos")
     suspend fun listAllIncludingDeleted(): List<GuestInfoEntity>
+
+    /** صفحة بحث شامل مقيدة بالحياة + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM guest_infos
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+        ORDER BY id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(includeDeleted: Boolean, limit: Int, offset: Int): List<GuestInfoEntity>
 }

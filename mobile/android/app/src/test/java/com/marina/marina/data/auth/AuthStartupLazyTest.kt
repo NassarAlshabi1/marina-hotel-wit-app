@@ -106,8 +106,39 @@ class AuthStartupLazyTest {
 
     @Test
     fun localLoginAndLogoutRemainNetworkIndependent() = runBlocking {
-        val repository = localRepository()
-        val user = repository.login(LocalAdminAuth.ADMIN_USERNAME, LocalAdminAuth.ADMIN_PASSWORD, true).getOrThrow()
+        // The built-in admin password is hash-only (never in tests), so
+        // the network-independent local login/logout path is exercised
+        // through a fixture app_users account; the built-in matching
+        // rule itself is covered in LocalAdminAuthTest.
+        val fixtureUsers = object : com.marina.marina.domain.repository.AppUsersRepository {
+            override fun observeAccounts() = kotlinx.coroutines.flow.emptyFlow<List<com.marina.marina.domain.model.AppUserAccount>>()
+            override suspend fun create(fullName: String, username: String, password: String, confirmPassword: String, userType: String, permissions: Set<String>) = error("unused")
+            override suspend fun update(localUuid: String, fullName: String, userType: String, permissions: Set<String>, newPassword: String, confirmPassword: String, currentUsername: String?) = error("unused")
+            override suspend fun updatePermissions(localUuid: String, permissions: Set<String>, currentUsername: String?) = error("unused")
+            override suspend fun setActive(localUuid: String, active: Boolean, currentUsername: String?) = error("unused")
+            override suspend fun delete(localUuid: String, currentUsername: String?) = error("unused")
+            override suspend fun authenticate(username: String, password: String) =
+                com.marina.marina.domain.repository.LocalAppUserAuth.Success(
+                    com.marina.marina.domain.model.AppUserAccount(
+                        localUuid = "uuid-fixture-admin",
+                        username = "fixture-admin",
+                        fullName = "Fixture Admin",
+                        userType = "admin",
+                        permissions = setOf("all")
+                    )
+                )
+            override suspend fun accountByUuid(localUuid: String) = null
+        }
+        val repository = AuthRepositoryImpl(
+            Lazy {
+                remoteResolutions++
+                error("A local auth operation must not construct the remote graph")
+            },
+            preferences,
+            sessions,
+            Lazy { fixtureUsers }
+        )
+        val user = repository.login("fixture-admin", "synthetic-password", true).getOrThrow()
         assertEquals("admin", user.userType)
         assertTrue(sessions.isSessionActive)
         assertEquals(0, remoteResolutions)

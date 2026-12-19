@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaSnackbarHost as SnackbarHost
@@ -234,7 +235,9 @@ private fun CustomListTabContent(
     onDelete: (CustomListItemEntity) -> Unit,
     onToggleActive: (CustomListItemEntity) -> Unit
 ) {
-    val sortedItems = items.sortedWith(compareBy({ it.sortOrder }, { it.name }))
+    val sortedItems = remember(items) {
+        items.sortedWith(compareBy({ it.sortOrder }, { it.name }))
+    }
     androidx.compose.foundation.lazy.LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -333,7 +336,7 @@ private fun CustomListItemDialog(
     onSave: (name: String, sortOrder: Int, isSystem: Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf(entity.name) }
-    var sortOrder by remember { mutableStateOf(entity.sortOrder) }
+    var sortOrderText by remember { mutableStateOf(entity.sortOrder.toString()) }
     var isSystem by remember { mutableStateOf(entity.isSystem) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -353,8 +356,8 @@ private fun CustomListItemDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = sortOrder.toString(),
-                    onValueChange = { sortOrder = it.toIntOrNull() ?: 0 },
+                    value = sortOrderText,
+                    onValueChange = { sortOrderText = CurrencyFormatter.normalizeDigits(it) },
                     label = { Text("الترتيب") },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
@@ -382,6 +385,11 @@ private fun CustomListItemDialog(
             TextButton(onClick = {
                 if (name.trim().isEmpty()) {
                     error = "الاسم مطلوب"
+                    return@TextButton
+                }
+                val sortOrder = CurrencyFormatter.parseWholeInt(sortOrderText)
+                if (sortOrder == null) {
+                    error = "أدخل رقم ترتيب صحيحاً"
                     return@TextButton
                 }
                 error = null

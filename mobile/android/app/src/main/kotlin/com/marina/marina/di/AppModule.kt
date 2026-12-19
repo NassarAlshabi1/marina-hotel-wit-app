@@ -123,6 +123,38 @@ class EncryptedSharedPreferencesManager @Inject constructor(
 
         @Volatile private var cachedKey: javax.crypto.SecretKey? = null
         @Volatile private var keystoreUnavailable = false
+
+        /** مفتاح علم الصحة: أول تراجع لتخزين سرّ صريحًا (غير سرّي نفسه). */
+        internal const val KEY_PLAINTEXT_FALLBACK_AT_MS =
+            "keystore_plaintext_fallback_at_ms"
+    }
+
+    /**
+     * علم صحة Keystore (تدقيق 2026-12-20 بند 24): التراجع الصريح عند
+     * عطل Keystore كان سجلًا فقط لا يراه أحد. الآن يُختم أول حدوث في
+     * التفضيلات نفسها ويُقرأ من هنا لعرضه في أي شاشة صحة/تشخيص.
+     * الختم لاصق لا يُمسح تلقائيًا عند عودة Keystore، لأن نسخًا صريحة
+     * قد تبقى في مفاتيح أخرى حتى تُقرأ وتُرحَّل؛ [isKeystoreAvailable]
+     * يبين الحالة الحالية منفصلًا عن تاريخ التراجع.
+     */
+    val plaintextFallbackAtMs: Long
+        get() = prefs().getLong(KEY_PLAINTEXT_FALLBACK_AT_MS, 0L)
+
+    val keystoreDegraded: Boolean
+        get() = keystoreUnavailable || plaintextFallbackAtMs > 0L
+
+    fun isKeystoreAvailable(): Boolean = secretKey() != null
+
+    private fun recordPlaintextFallback() {
+        if (plaintextFallbackAtMs == 0L) {
+            prefs().edit()
+                .putLong(KEY_PLAINTEXT_FALLBACK_AT_MS, System.currentTimeMillis())
+                .apply()
+        }
+        android.util.Log.w(
+            "EncryptedPrefs",
+            "Secret stored as plaintext (Keystore unavailable); health flag set"
+        )
     }
 
     private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -181,13 +213,14 @@ class EncryptedSharedPreferencesManager @Inject constructor(
         check(editor.commit()) { "تعذر حفظ حالة المزامنة بأمان؛ لم تبدأ الاستعادة" }
     }
 
-    private fun encodeForStorage(key: String, value: String): String =
-        if (key in SECRET_KEYS && value.isNotEmpty()) {
-            // encryptOrNull: عطل تشفير لا يقتل الإقلاع/الدخول أبدًا.
-            secretKey()?.let { SecretValueCodec.encryptOrNull(it, value) } ?: value
-        } else {
-            value
-        }
+    private fun encodeForStorage(key: String, value: String): String {
+        if (key !in SECRET_KEYS || value.isEmpty()) return value
+        // encryptOrNull: عطل تشفير لا يقتل الإقلاع/الدخول أبدًا، لكن
+        // التراجع للصريح لم يعد صامتًا: يُختم علم الصحة أول مرة.
+        val encrypted = secretKey()?.let { SecretValueCodec.encryptOrNull(it, value) }
+        if (encrypted == null) recordPlaintextFallback()
+        return encrypted ?: value
+    }
 
     fun saveString(key: String, value: String) {
         prefs().edit().putString(key, encodeForStorage(key, value)).apply()
@@ -224,11 +257,14 @@ class EncryptedSharedPreferencesManager @Inject constructor(
         // قيمة صريحة إرثية: تُقرأ (لا كسر جلسة) وتُرحَّل مشفرة الآن.
         // فشل الترحيل يتركها صريحة ولا يرمي في مسار الفتح.
         if (raw.isNotEmpty()) {
-            secretKey()
+            val migrated = secretKey()
                 ?.let { material -> SecretValueCodec.encryptOrNull(material, raw) }
-                ?.let { encrypted ->
-                    prefs().edit().putString(key, encrypted).apply()
-                }
+            if (migrated != null) {
+                prefs().edit().putString(key, migrated).apply()
+            } else {
+                // بقيت صريحة لتعذر التشفير: علم الصحة لا صمت.
+                recordPlaintextFallback()
+            }
         }
         return raw
     }

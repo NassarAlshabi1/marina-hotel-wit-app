@@ -1,0 +1,127 @@
+package com.marina.marina.presentation.reports
+
+import com.marina.marina.domain.model.Debt
+import com.marina.marina.domain.repository.BookingsRepository
+import com.marina.marina.domain.repository.DebtsRepository
+import com.marina.marina.domain.util.HotelTimeEngine
+import java.lang.reflect.Proxy
+import java.util.Calendar
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * بند 5: خطأ تقرير لا يُبتلع — حالة خطأ صريحة، صفوف سابقة موسومة قديمة،
+ * وتصدير معطّل حتى تنجح إعادة المحاولة (لا PDF من نطاق سابق).
+ */
+class ReportLoadErrorTest {
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun exportOnlyFromSuccessfulCurrentFetch() {
+        assertTrue(DebtsReportUiState().canExport)
+        assertFalse(DebtsReportUiState(isLoading = true).canExport)
+        assertFalse(DebtsReportUiState(error = REPORT_LOAD_ERROR, isStale = true).canExport)
+        assertFalse(PaymentsReportUiState(error = REPORT_LOAD_ERROR).canExport)
+        assertFalse(ExpensesReportUiState(isStale = true).canExport)
+        assertFalse(IncomeExpenseReportUiState(error = REPORT_LOAD_ERROR, isStale = true).canExport)
+        assertFalse(InventoryReportUiState(error = REPORT_LOAD_ERROR).canExport)
+        assertFalse(SalaryReportUiState(isStale = true).canExport)
+        assertFalse(GuestDetailUiState(isLoading = false, error = REPORT_LOAD_ERROR).canExport)
+        assertTrue(GuestDetailUiState(isLoading = false).canExport)
+    }
+
+    @Test
+    fun failedRefetchKeepsRowsMarkedStaleAndRetryClearsError() {
+        var fail = false
+        val debt = Debt(
+            id = 1,
+            guestName = "نزيل",
+            totalAmount = 10_000.0,
+            remainingAmount = 10_000.0,
+            paymentDate = "2026-01-15"
+        )
+        val debtsRepository = proxy<DebtsRepository> { method ->
+            when (method) {
+                "getAll" -> if (fail) {
+                    flow<List<Debt>> { throw IllegalStateException("db down") }
+                } else {
+                    flowOf(listOf(debt))
+                }
+                else -> null
+            }
+        }
+        val bookingsRepository = proxy<BookingsRepository> { method ->
+            if (method == "getAll") flowOf(emptyList()) else null
+        }
+        val viewModel = DebtsReportViewModel(debtsRepository, bookingsRepository)
+
+        // نطاق ثابت حول 2026-01-15 بتوقيت الفندق — لا اعتماد على ساعة التشغيل.
+        val fixed = Calendar.getInstance(TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID))
+            .apply {
+                set(2026, Calendar.JANUARY, 15, 15, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        viewModel.setRange(
+            ReportDateRange(HotelTimeEngine.hotelDayStart(fixed), HotelTimeEngine.hotelDayEnd(fixed) - 1)
+        )
+        assertEquals(1, viewModel.state.value.rows.size)
+        assertNull(viewModel.state.value.error)
+        assertTrue(viewModel.state.value.canExport)
+
+        fail = true
+        viewModel.fetch()
+        val failed = viewModel.state.value
+        assertEquals(REPORT_LOAD_ERROR, failed.error)
+        assertTrue(failed.isStale)
+        assertFalse(failed.canExport)
+        // الصفوف باقية للعرض موسومة قديمة — لا تُصدَّر ولا تختفي بصمت.
+        assertEquals(1, failed.rows.size)
+        assertFalse(failed.isLoading)
+
+        fail = false
+        viewModel.fetch()
+        val recovered = viewModel.state.value
+        assertNull(recovered.error)
+        assertFalse(recovered.isStale)
+        assertTrue(recovered.canExport)
+        assertEquals(1, recovered.rows.size)
+    }
+
+    /** واجهة مستودع بلا تنفيذ كامل: فقط الطرق التي يستدعيها الـViewModel. */
+    private inline fun <reified T> proxy(crossinline handler: (String) -> Any?): T {
+        val instance = Proxy.newProxyInstance(
+            T::class.java.classLoader,
+            arrayOf(T::class.java)
+        ) { _, method, _ ->
+            when (method.name) {
+                "toString" -> "fake-${T::class.java.simpleName}"
+                "hashCode" -> 0
+                "equals" -> false
+                else -> handler(method.name)
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        return instance as T
+    }
+}

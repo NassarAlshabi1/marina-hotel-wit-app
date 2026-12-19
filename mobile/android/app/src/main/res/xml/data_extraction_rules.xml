@@ -1,17 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Auto Backup + نقل جهاز لجهاز (API 31+): استبعاد ملفات التفضيلات
-  الحاملة لأسرار الجهاز من النسخ السحابي والنقل معاً — مراجعة
-  2026-12-18 أمن 5. قيم الأسرار مشفرة بمفتاح Keystore لا يغادر
-  الجهاز أصلاً، والاستبعاد يمنع حتى وصول النص المشفر لنسخة نظام.
-  بقية بيانات التطبيق تبقى كما كانت.
+  Auto Backup + نقل جهاز لجهاز (API 31+): نفس استبعادات backup_rules.xml
+  للنسخ السحابي والنقل معاً (تدقيق 2026-12-20 بند 4): قاعدة البيانات
+  وDataStore ونسخ الصيانة وملفا أسرار الجهاز لا تغادر الجهاز بنسخة
+  نظام؛ البيانات تعود بالمزامنة من الخادم والأسرار تُدخل من جديد.
+  النسخ اليدوي داخل التطبيق لا يتأثر (قرار المالك: بلا تشفير).
 -->
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="database" path="marina_hotel.db" />
+        <exclude domain="database" path="marina_hotel.db-wal" />
+        <exclude domain="database" path="marina_hotel.db-shm" />
+        <exclude domain="database" path="marina_hotel.db-journal" />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="datastore/marina_sync_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/backup_settings.preferences_pb" />
+        <exclude domain="file" path="datastore/cf_d1_backup_settings.preferences_pb" />
+        <exclude domain="file" path="datastore/blacklist_alerts.preferences_pb" />
+        <exclude domain="file" path="maintenance_backups/" />
         <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
         <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="database" path="marina_hotel.db" />
+        <exclude domain="database" path="marina_hotel.db-wal" />
+        <exclude domain="database" path="marina_hotel.db-shm" />
+        <exclude domain="database" path="marina_hotel.db-journal" />
+        <exclude domain="file" path="datastore/" />
+        <exclude domain="file" path="datastore/marina_sync_prefs.preferences_pb" />
+        <exclude domain="file" path="datastore/backup_settings.preferences_pb" />
+        <exclude domain="file" path="datastore/cf_d1_backup_settings.preferences_pb" />
+        <exclude domain="file" path="datastore/blacklist_alerts.preferences_pb" />
+        <exclude domain="file" path="maintenance_backups/" />
         <exclude domain="sharedpref" path="marina_secure_prefs.xml" />
         <exclude domain="sharedpref" path="marina_cloudflare_prefs.xml" />
     </device-transfer>

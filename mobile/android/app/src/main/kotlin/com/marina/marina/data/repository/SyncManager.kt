@@ -258,6 +258,10 @@ class SyncManager @Inject constructor(
         _syncState.value = _syncState.value.copy(lastMessage = "جارٍ الدفع...")
         val outcome = try {
             drainOutboxWithAdoption()
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
+
         } catch (e: Exception) {
             finishWithError("فشل الدفع: ${e.message}", operation = "push")
             return _syncState.value
@@ -289,6 +293,10 @@ class SyncManager @Inject constructor(
         _syncState.value = _syncState.value.copy(lastMessage = "جارٍ السحب...", pushedCount = pushed)
         val pulled = try {
             pullDelta()
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
+
         } catch (e: Exception) {
             finishWithError("فشل السحب: ${e.message}", operation = "pull_delta")
             return _syncState.value
@@ -333,6 +341,10 @@ class SyncManager @Inject constructor(
             // لا bootstrap صامت على مؤشر صفر (نظير Dart l.1850-1851:
             // «Full Sync عملية صريحة»).
             pullDelta(deltaOnly = true)
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
+
         } catch (e: Exception) {
             finishWithError("فشل السحب: ${e.message}", operation = "pull_delta")
             return -1
@@ -460,6 +472,10 @@ class SyncManager @Inject constructor(
         preferences.saveLastPullCursor(0L)
         val pulled = try {
             pullDelta(batchSize = CloudflareConfig.FULL_PULL_BATCH_SIZE, isFullPull = true)
+        } catch (cancelled: CancellationException) {
+
+            throw cancelled
+
         } catch (e: Exception) {
             finishWithError("فشل السحب الكامل: ${e.message}", operation = "pull_full")
             return -1

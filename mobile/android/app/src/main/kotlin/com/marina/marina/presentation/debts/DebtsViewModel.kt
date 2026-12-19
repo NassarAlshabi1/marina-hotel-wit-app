@@ -100,7 +100,7 @@ class DebtsViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
-        _state.value = _state.value.copy(searchQuery = query)
+        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query))
     }
 
     fun setStatusFilter(filter: String) {
@@ -476,7 +476,7 @@ class DebtsViewModel @Inject constructor(
 
 /** Dart _cleanAndFormatPhone (debts_list l.39-62) — verbatim normalization. */
 internal fun cleanAndFormatPhone(phone: String): String {
-    var digitsOnly = phone.filter { it.isDigit() }
+    var digitsOnly = CurrencyFormatter.normalizeDigits(phone).filter { it in '0'..'9' }
     if (digitsOnly.isEmpty()) return ""
     if (digitsOnly.startsWith("00")) {
         digitsOnly = digitsOnly.substring(2)

@@ -156,13 +156,13 @@ class CloudflareSyncService @Inject constructor(
                         WorkerLoginRequest(username.trim(), password, deviceId)
                     ).execute()
                     val body = response.body()
-                    if (response.isSuccessful && !body?.token.isNullOrEmpty()) {
-                        val token = body!!.token!!
+                    val token = body?.token
+                    if (response.isSuccessful && !token.isNullOrEmpty()) {
                         lastFailureReason = null
-                        lastLoginUser = body.user
+                        lastLoginUser = body?.user
                         preferences.saveAuthToken(token)
                         preferences.notePullRoleScope(
-                            isPrivilegedRole(body.user?.role ?: jwtRole(token))
+                            isPrivilegedRole(body?.user?.role ?: jwtRole(token))
                         )
                         return@withContext Result.success(token)
                     }
@@ -175,6 +175,8 @@ class CloudflareSyncService @Inject constructor(
                     }
                     lastError = Exception("Login failed: HTTP ${response.code()}")
                     lastFailureReason = PushFailureReason.forHttp(response.code())
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     lastError = e
                     lastFailureReason = PushFailureReason.forThrowable(e)
@@ -221,6 +223,8 @@ class CloudflareSyncService @Inject constructor(
             val body = response.body()
             if (response.isSuccessful && body != null) Result.success(body)
             else Result.failure(Exception("HTTP ${response.code()}"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -244,6 +248,8 @@ class CloudflareSyncService @Inject constructor(
             }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             Result.failure(Exception("انتهت المهلة (8s)"))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -255,11 +261,12 @@ class CloudflareSyncService @Inject constructor(
             suspend fun authenticate(): Boolean {
                 val response = api.login(WorkerLoginRequest(config.username, config.password, ensureDeviceId())).awaitProbeResponse()
                 val body = response.body()
-                if (!response.isSuccessful || body?.token.isNullOrBlank()) return false
-                preferences.saveAuthToken(body!!.token!!)
-                lastLoginUser = body.user
+                val token = body?.token
+                if (!response.isSuccessful || token.isNullOrBlank()) return false
+                preferences.saveAuthToken(token)
+                lastLoginUser = body?.user
                 preferences.notePullRoleScope(
-                    isPrivilegedRole(body.user?.role ?: jwtRole(body.token))
+                    isPrivilegedRole(body?.user?.role ?: jwtRole(token))
                 )
                 return true
             }
@@ -290,6 +297,8 @@ class CloudflareSyncService @Inject constructor(
             } else {
                 Result.failure(Exception("HTTP ${response.code()}"))
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -340,6 +349,8 @@ class CloudflareSyncService @Inject constructor(
                 response.isSuccessful && body != null -> Result.success(body)
                 else -> Result.failure(Exception("HTTP ${response.code()}"))
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -491,6 +502,8 @@ class CloudflareSyncService @Inject constructor(
                 } else {
                     Result.failure(Exception("HTTP ${response.code()}"))
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -614,6 +627,8 @@ class CloudflareSyncService @Inject constructor(
             } else {
                 false
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             false
         }

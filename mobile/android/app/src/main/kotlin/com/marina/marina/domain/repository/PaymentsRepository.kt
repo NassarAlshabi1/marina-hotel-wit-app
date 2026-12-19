@@ -2,10 +2,25 @@ package com.marina.marina.domain.repository
 
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentUserHotelDaySummary
+import com.marina.marina.domain.util.HotelTimeEngine
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 interface PaymentsRepository {
     fun getAll(): Flow<List<Payment>>
+
+    /**
+     * مدفوعات يوم فندقي واحد لشاشة المالية (بند 7/16): غير ملغاة
+     * وغير معلّقة ومفتاح يومها المحسوم = [hotelDayKey]. الافتراضي
+     * يصفّي getAll حرفياً (فيكس الاختبارات)؛ التنفيذ الحقيقي DAO مقيد.
+     */
+    fun watchByHotelDay(hotelDayKey: String): Flow<List<Payment>> =
+        getAll().map { payments ->
+            payments.filter {
+                !it.isPendingBalance &&
+                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate) == hotelDayKey
+            }
+        }
     fun getByBooking(bookingId: Long): Flow<List<Payment>>
     fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): Flow<List<Payment>>
     suspend fun insert(payment: Payment): Long

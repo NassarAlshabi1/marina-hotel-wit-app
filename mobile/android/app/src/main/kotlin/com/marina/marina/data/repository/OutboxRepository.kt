@@ -17,6 +17,7 @@ import com.marina.marina.data.remote.WorkerPushResult
 import com.marina.marina.data.sync.ReconciliationAction
 import com.marina.marina.data.sync.SyncConflictGate
 import com.marina.marina.data.sync.SyncReconciliation
+import com.marina.marina.data.sync.runCatchingCancellable
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -268,40 +269,8 @@ class OutboxRepository @Inject constructor(
             val bumped = com.marina.marina.data.sync.VectorClock.bump(rawClock, deviceId)
             wirePayload["vector_clock"] = bumped
             wirePayload.remove("vectorClock")
-            runCatching { syncIngestorRegistry.persistVectorClock(canonicalEntity, localUuid, bumped) }
+            runCatchingCancellable { syncIngestorRegistry.persistVectorClock(canonicalEntity, localUuid, bumped) }
                 .onFailure { Log.w("OutboxRepository", "تعذر حفظ vectorClock محلياً لـ$canonicalEntity/$localUuid", it) }
-        }
-        // ✅ (فجوة #17) تجميع ذرّي: تعديلات متتالية على الكيان نفسه قبل
-        // أي إرسال (attempts=0) تندمج في أحدث صف معلّق بدل تضخيم
-        // الطابور — الحمولات تُدمج (الأحدث يغلب، وnull الصريح قصد
-        // مسح) كي لا تمحو حمولة جزئية لقطة إنشاء كاملة، والمطالبة
-        // الذرّية عند الدفع تمنع أي تجميع بعد بدء الإرسال.
-        if (localUuid.isNotBlank()) {
-            val existing = runCatching {
-                outboxDao.newestPending(canonicalEntity, localUuid)
-            }.getOrNull()
-            // حمولة قائمة تالفة لا تُدمج ولا تُطمس: تبقى صفاً مستقلاً
-            // يُدفن موثّقاً عند التصريف، والتعديل الجديد صف جديد.
-            val existingPayload = existing?.let {
-                runCatching { PushWireContract.decodePayload(it.payload) }.getOrNull()
-            }
-            if (existing != null && existingPayload != null) {
-                val merged = existingPayload.toMutableMap()
-                // ✅ الدمج الثلاثي: أساس المقارنة هو لقطة أول تعديل
-                // معلّق لا أحدثها — تجميع لاحق بلقطة وسيطة كان سيجعل
-                // الخادم يرى تغييراتنا الأولى «خادمية» فيبقيها أو
-                // يصدمها. لقطة الصف القائم تغلب دائماً إن وُجدت.
-                val earliestBase = merged[PushWireContract.BASE_PAYLOAD_KEY]
-                merged.putAll(wirePayload)
-                if (earliestBase != null) {
-                    merged[PushWireContract.BASE_PAYLOAD_KEY] = earliestBase
-                }
-                val coalescedId = outboxDao.coalescePending(
-                    canonicalEntity, localUuid, op,
-                    gson.toJson(merged), System.currentTimeMillis()
-                )
-                if (coalescedId != null) return coalescedId
-            }
         }
         val outbox = OutboxEntity(
             entity = canonicalEntity,
@@ -312,7 +281,18 @@ class OutboxRepository @Inject constructor(
             // Each mutation has its own key; retries reuse this persisted row/key.
             idempotencyKey = "${canonicalEntity}_${op}_${localUuid}_${UUID.randomUUID()}"
         )
-        return outboxDao.insert(outbox)
+        if (localUuid.isBlank()) return outboxDao.insert(outbox)
+        // ✅ (فجوة #17 + تدقيق 2026-12-20 بند 9) تجميع ذرّي: تعديلات
+        // متتالية على الكيان نفسه قبل أي إرسال (attempts=0) تندمج في
+        // أحدث صف معلّق بدل تضخيم الطابور — الحمولات تُدمج (الأحدث
+        // يغلب، وnull الصريح قصد مسح) كي لا تمحو حمولة جزئية لقطة
+        // إنشاء كاملة. القراءة والدمج والكتابة/الإدراج داخل معاملة
+        // DAO واحدة (coalesceOrInsert): خارجها كان enqueueان
+        // متزامنان يدمجان فوق اللقطة نفسها فيضيع حقل أحدهما.
+        return outboxDao.coalesceOrInsert(
+            canonicalEntity, localUuid, op, outbox.clientTs, outbox,
+            PushWireContract.BASE_PAYLOAD_KEY
+        )
     }
 
     /**
@@ -457,12 +437,12 @@ class OutboxRepository @Inject constructor(
         // تحت قفل SyncOperationRunner فلا دورة حية تملك حجزاً الآن،
         // وكل محجوز يتيم من دورة أُلغيت/انهارت. استرداد المهلة وحده
         // كان يترك العالق خمس دقائق يبدو فيها الرفع ناجحاً بصفر.
-        runCatching { recoverStaleProcessing() }
+        runCatchingCancellable { recoverStaleProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
         // استعادة مدفون خطأ عقد base تلقائياً بترتيب الإنشاء وبنفس
         // مفاتيح idempotency (لا ازدواج): إدراج الدفعة ثم تحديث
         // إلغائها ثم payment_voids ثم المصروف — كل الكيانات.
-        runCatching {
+        runCatchingCancellable {
             syncConflictsDao.deleteDuplicateConflicts()
             outboxDao.getDeadLetterContractErrors().forEach { buried ->
                 outboxDao.retryDeadLetter(buried.id)
@@ -837,7 +817,7 @@ class OutboxRepository @Inject constructor(
         allowDifferentUuid: Boolean = false
     ): Boolean {
         if (row.localUuid.isBlank()) return false
-        val deferredByNewerEdit = runCatching {
+        val deferredByNewerEdit = runCatchingCancellable {
             outboxDao.hasOtherPendingLocalEdit(row.entity, row.localUuid, row.id)
         }.getOrDefault(false)
         if (deferredByNewerEdit) {
@@ -848,7 +828,7 @@ class OutboxRepository @Inject constructor(
             return false
         }
         val embedded = result?.serverWinnerRecord()
-        val serverRow = embedded ?: runCatching {
+        val serverRow = embedded ?: runCatchingCancellable {
             syncService.fetchServerRecord(row.entity, row.localUuid).getOrNull()
         }.getOrNull() ?: return false
 
@@ -868,7 +848,7 @@ class OutboxRepository @Inject constructor(
 
         val tagged = if (serverRow["_entity"] is String) serverRow
             else serverRow + ("_entity" to row.entity)
-        val report = runCatching { syncIngestorRegistry.ingestServerWinner(tagged) }
+        val report = runCatchingCancellable { syncIngestorRegistry.ingestServerWinner(tagged) }
             .getOrNull() ?: return false
         noteAdoptedAffected(report.affectedBookingUuids)
         val adopted = report.applied == 1 && !report.hasFailures && !report.hasDeferred
@@ -907,7 +887,7 @@ class OutboxRepository @Inject constructor(
             return false
         }
 
-        val serverRow = runCatching {
+        val serverRow = runCatchingCancellable {
             syncService.fetchServerRecord(row.entity, row.localUuid).getOrNull()
         }.getOrNull() ?: return false
 
@@ -917,7 +897,7 @@ class OutboxRepository @Inject constructor(
         // ويُحسم الصف. فشل/تأجيل الاستيعاب يعيد القرار للمسار
         // اليدوي كالمعتاد.
         if (!SyncConflictGate.hasSubstantiveDifference(local, serverRow)) {
-            val report = runCatching {
+            val report = runCatchingCancellable {
                 syncIngestorRegistry.ingestServerWinner(serverRow)
             }.getOrNull()
             if (report != null) noteAdoptedAffected(report.affectedBookingUuids)
@@ -940,7 +920,7 @@ class OutboxRepository @Inject constructor(
         val localIsDelete = PushWireContract.mapOperation(row.op) == "delete" ||
             ((local["deleted_at"] as? Number)?.toLong()?.let { it > 0L } == true)
         if (serverDeleted && !localIsDelete) {
-            val report = runCatching {
+            val report = runCatchingCancellable {
                 syncIngestorRegistry.ingestServerWinner(serverRow)
             }.getOrNull()
             if (report != null) noteAdoptedAffected(report.affectedBookingUuids)
@@ -986,7 +966,7 @@ class OutboxRepository @Inject constructor(
             ReconciliationAction.SERVER_ADOPT -> {
                 // اعتماد قسري: حسم التسوية اختار الخادم، فلا يعيد
                 // LWW الاستيعابِ رفضَه بطابع محلي أحدث ظاهرياً.
-                val report = runCatching { syncIngestorRegistry.ingestServerWinner(serverRow) }
+                val report = runCatchingCancellable { syncIngestorRegistry.ingestServerWinner(serverRow) }
                     .getOrNull()
                 if (report != null) noteAdoptedAffected(report.affectedBookingUuids)
                 val adopted = report?.applied == 1 && !report.hasFailures && !report.hasDeferred
@@ -1017,7 +997,7 @@ class OutboxRepository @Inject constructor(
         errorText: String,
         resolution: String = "dead_letter:$status"
     ) {
-        runCatching {
+        runCatchingCancellable {
             // لا تعارض مكرر لنفس الصف والحسم والخطأ مهما أُعيدت المحاولة.
             if (syncConflictsDao.hasConflict(
                     row.entity, row.localUuid, resolution,

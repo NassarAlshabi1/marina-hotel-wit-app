@@ -95,6 +95,10 @@ class RestoreFixServiceTest {
             assertEquals(original, db.expensesDao().getById(id))
             val json = java.util.zip.GZIPInputStream(backup.inputStream()).use { it.bufferedReader().readText() }
             val tree = com.google.gson.JsonParser.parseString(json).asJsonObject
+            // نسخة قديمة الصيغة: بلا hash_format فبصمتها غير قابلة
+            // للتحقق وتُعلن كذلك (بند 11) لا تُرفض كالمعدّلة.
+            tree.getAsJsonObject("metadata").remove("hash_format")
+            tree.getAsJsonObject("metadata").remove("data_hash")
             val expense = tree.getAsJsonArray("expenses")[0].asJsonObject
             expense.remove("expense_kind")
             expense.addProperty("description", "قسط سلفة قديم")
@@ -456,6 +460,115 @@ class RestoreFixServiceTest {
         } finally {
             store.clear()
             Dispatchers.resetMain()
+            backup.delete()
+        }
+    }
+
+    // ─── تدقيق 2026-12-20 بند 11 ────────────────────────────────
+
+    @Test
+    fun partialRestoreIsDeclaredWithMissingKeys() = runBlocking {
+        val service = localBackupService()
+        val backup = File(context.cacheDir, "partial-restore.json").apply {
+            writeText("""{"rooms":[]}""")
+        }
+        try {
+            val outcome = service.restoreFromLocalBackup(backup.absolutePath)
+            assertTrue(outcome.isPartial)
+            assertTrue("bookings" in outcome.missingKeys)
+            assertFalse(outcome.hashVerified)
+            // جدول غائب لم يُمس، والحاضر استُبدل فعلاً.
+            assertEquals(originalBooking, db.bookingsDao().getById(bookingId))
+            assertNull(db.roomsDao().getById(roomId))
+        } finally {
+            backup.delete()
+        }
+    }
+
+    @Test
+    fun canonicalHashTamperingIsRejectedBeforeMutation() = runBlocking {
+        val service = localBackupService()
+        val backup = File(service.createLocalBackup(BackupFormat.JSON))
+        try {
+            val json = java.util.zip.GZIPInputStream(backup.inputStream())
+                .use { it.bufferedReader().readText() }
+            val tree = com.google.gson.JsonParser.parseString(json).asJsonObject
+            assertEquals(
+                "canonical-v1",
+                tree.getAsJsonObject("metadata").get("hash_format").asString
+            )
+            // نسخة سليمة: بصمة متحققة ولا مفاتيح غائبة.
+            val clean = service.restoreFromLocalBackup(backup.absolutePath)
+            assertTrue(clean.hashVerified)
+            assertFalse(clean.isPartial)
+            // تعديل محتوى دون تحديث البصمة: رفض قبل لمس البيانات.
+            tree.getAsJsonArray("rooms")[0].asJsonObject
+                .addProperty("price", 999999.0)
+            val tampered = File(context.cacheDir, "tampered-restore.json")
+                .apply { writeText(tree.toString()) }
+            try {
+                service.restoreFromLocalBackup(tampered.absolutePath)
+                fail("Tampered canonical-hash backup must be rejected")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("data_hash"))
+            } finally {
+                tampered.delete()
+            }
+            assertOriginalRows()
+        } finally {
+            backup.delete()
+        }
+    }
+
+    @Test
+    fun strictInsertRejectsDuplicateIdentityAndRollsBack() = runBlocking {
+        val service = localBackupService()
+        val row = db.openHelper.writableDatabase
+            .query("SELECT * FROM rooms WHERE id = $roomId").use { cursor ->
+                check(cursor.moveToFirst())
+                cursor.columnNames.mapIndexed { index, name ->
+                    name to when (cursor.getType(index)) {
+                        android.database.Cursor.FIELD_TYPE_NULL -> null
+                        android.database.Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(index)
+                        android.database.Cursor.FIELD_TYPE_FLOAT -> cursor.getDouble(index)
+                        else -> cursor.getString(index)
+                    }
+                }.toMap()
+            }
+        // صفان بنفس الهوية: INSERT OR REPLACE كان يحذف أحدهما صامتاً.
+        val json = Gson().toJson(mapOf("rooms" to listOf(row, row)))
+        val backup = File(context.cacheDir, "duplicate-restore.json")
+            .apply { writeText(json) }
+        try {
+            try {
+                service.restoreFromLocalBackup(backup.absolutePath)
+                fail("Duplicate identity in backup must fail strict insert")
+            } catch (expected: android.database.sqlite.SQLiteConstraintException) {
+                // متوقع: تراجع المعاملة كلها.
+            }
+            assertOriginalRows()
+        } finally {
+            backup.delete()
+        }
+    }
+
+    @Test
+    fun oversizedBackupFileIsRejectedBeforeReading() = runBlocking {
+        val service = localBackupService()
+        val backup = File(context.cacheDir, "oversized-restore.json")
+        try {
+            // ملف متناثر أكبر من السقف دون كتابة فعلية كاملة.
+            java.io.RandomAccessFile(backup, "rw").use {
+                it.setLength(LocalBackupService.MAX_BACKUP_FILE_BYTES + 1)
+            }
+            try {
+                service.restoreFromLocalBackup(backup.absolutePath)
+                fail("Oversized backup must be rejected")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(expected.message.orEmpty().contains("السقف"))
+            }
+            assertOriginalRows()
+        } finally {
             backup.delete()
         }
     }

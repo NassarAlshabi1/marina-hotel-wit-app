@@ -2,6 +2,7 @@ package com.marina.marina.presentation.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.search.GlobalSearchQuery
 import com.marina.marina.data.search.GlobalSearchResults
 import com.marina.marina.data.search.GlobalSearchService
@@ -83,7 +84,7 @@ class GlobalSearchViewModel @Inject constructor(
 
     /** تغيير نص البحث — يعيد ضبط مؤجّل الـ debounce (300ms). */
     fun onQueryChanged(text: String) {
-        _state.value = _state.value.copy(text = text)
+        _state.value = _state.value.copy(text = CurrencyFormatter.normalizeDigits(text))
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
             delay(300)

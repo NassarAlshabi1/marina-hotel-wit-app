@@ -47,7 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +83,7 @@ import com.marina.marina.ui.components.MarinaTone
 fun LocalBackupsTab(
     viewModel: BackupViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val busy = state.isWorking || state.isExportingExcel
     var restoreTarget by remember { mutableStateOf<LocalBackupFile?>(null) }
     var deleteTarget by remember { mutableStateOf<LocalBackupFile?>(null) }
@@ -93,6 +93,19 @@ fun LocalBackupsTab(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.importBackupFromFile(uri)
+    }
+
+    // حفظ خارج الجهاز عبر SAF (بند 11): النسخ تُكتب في الخاص
+    // أولاً، والخروج لمجلد عام باختيار المستخدم الصريح هنا فقط.
+    var exportTarget by remember { mutableStateOf<LocalBackupFile?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val target = exportTarget
+        exportTarget = null
+        if (uri != null && target != null) {
+            viewModel.exportBackupToUri(uri, target.filePath)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -124,8 +137,8 @@ fun LocalBackupsTab(
             item { Spacer(Modifier.height(BackupUi.spacingLG.dp - 8.dp)) }
 
             // آخر نسخة محلية
-            if (state.lastLocalBackupTime != null) {
-                item { LastBackupCard(state.lastLocalBackupTime!!, viewModel) }
+            state.lastLocalBackupTime?.let { lastBackupTime ->
+                item { LastBackupCard(lastBackupTime, viewModel) }
                 item { Spacer(Modifier.height(BackupUi.spacingLG.dp - 8.dp)) }
             }
 
@@ -155,6 +168,10 @@ fun LocalBackupsTab(
                         enabled = !busy,
                         onRestore = { restoreTarget = backup },
                         onShare = { viewModel.shareLocalBackup(backup.filePath) },
+                        onExport = {
+                            exportTarget = backup
+                            exportLauncher.launch(backup.fileName)
+                        },
                         onDelete = { deleteTarget = backup }
                     )
                 }
@@ -424,6 +441,7 @@ private fun BackupItem(
     enabled: Boolean,
     onRestore: () -> Unit,
     onShare: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -492,6 +510,11 @@ private fun BackupItem(
                         text = { Text("مشاركة") },
                         leadingIcon = { Icon(Icons.Filled.Share, null, modifier = Modifier.size(20.dp)) },
                         onClick = { menuOpen = false; onShare() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("حفظ خارج الجهاز") },
+                        leadingIcon = { Icon(Icons.Filled.FileDownload, null, modifier = Modifier.size(20.dp)) },
+                        onClick = { menuOpen = false; onExport() }
                     )
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text("حذف", color = AppColors.DangerColor) },

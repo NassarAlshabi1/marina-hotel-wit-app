@@ -39,4 +39,15 @@ interface BlacklistEntriesDao {
 
     @Query("DELETE FROM blacklist_entries WHERE id = :id")
     suspend fun delete(id: Long)
+
+    /** صفحة بحث شامل مقيدة: غير المحذوفة فقط (عقد getAllOnce) + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM blacklist_entries
+        WHERE deleted_at IS NULL
+        ORDER BY id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(limit: Int, offset: Int): List<BlacklistEntryEntity>
 }

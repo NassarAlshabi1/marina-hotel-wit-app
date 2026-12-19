@@ -8,6 +8,13 @@ import androidx.room.Update
 import com.marina.marina.data.local.entity.DebtEntity
 import kotlinx.coroutines.flow.Flow
 
+
+/** ملخص ديون غير مسددة لمركز التقارير: COUNT/SUM في SQL (بند 16). */
+data class DebtUnsettledSummaryRow(
+    val debtCount: Int,
+    val totalRemaining: Double
+)
+
 @Dao
 interface DebtsDao {
     // Dart debts_dao.dart l.56-63 — every list query excludes soft-deleted rows.
@@ -78,4 +85,56 @@ interface DebtsDao {
             "AND (booking_local_id IS NULL OR booking_local_id != :bookingLocalId)"
     )
     suspend fun relinkBookingLocalId(bookingUuid: String, bookingLocalId: Long): Int
+
+    /**
+     * غير المسددة بمسند التحويل حرفياً (isSettled = is_settled == 1
+     * في EntityMappers، فغير المسدد is_settled <> 1) وغير المحذوفة.
+     */
+    @Query(
+        """
+        SELECT COUNT(*) AS debtCount,
+               COALESCE(SUM(remaining_amount), 0.0) AS totalRemaining
+        FROM debts
+        WHERE deleted_at IS NULL AND is_settled <> 1
+        """
+    )
+    fun watchUnsettledSummary(): Flow<DebtUnsettledSummaryRow>
+
+    /**
+     * مرشّحو تقرير ديون نطاق (بند 16): تاريخ دفع ضمن وسادة ‎-1/+2 يوم
+     * حول النطاق أو غير ISO؛ المستدعي يحسم مفتاح اليوم الفندقي حرفياً.
+     */
+    @Query(
+        """
+        SELECT * FROM debts
+        WHERE deleted_at IS NULL
+          AND ((payment_date >= date(:fromHotelDay, '-1 day')
+                AND payment_date < date(:toHotelDay, '+2 days'))
+               OR payment_date NOT GLOB '????-??-??*')
+        ORDER BY payment_date DESC
+        """
+    )
+    suspend fun listByPaymentDateCushion(
+        fromHotelDay: String,
+        toHotelDay: String
+    ): List<DebtEntity>
+
+    /** صفحة بحث شامل مقيدة: حياة/نطاق تاريخ دفع في SQL + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM debts
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+          AND (:fromDay IS NULL OR payment_date >= :fromDay)
+          AND (:toDay IS NULL OR payment_date <= :toDay)
+        ORDER BY payment_date DESC, id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        fromDay: String?,
+        toDay: String?,
+        limit: Int,
+        offset: Int
+    ): List<DebtEntity>
 }

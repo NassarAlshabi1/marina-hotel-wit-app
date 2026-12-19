@@ -65,7 +65,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,7 +108,7 @@ fun CloudflareSyncSettingsScreen(
     onOpenDiagnostics: () -> Unit = {},
     viewModel: CloudflareSyncSettingsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // اعتمادات خدمة المزامنة ورابط Worker المخصص للمدير فقط؛ بقية
     // مفاتيح المزامنة تبقى لمن دخل بوحدة settings.
     val isAdmin = rememberCurrentUser()?.isAdmin == true

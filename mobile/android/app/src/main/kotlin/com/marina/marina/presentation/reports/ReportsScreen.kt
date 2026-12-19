@@ -41,6 +41,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -86,7 +87,7 @@ fun ReportsScreen(
     onOpenSearch: () -> Unit = {},
     viewModel: ReportsHubViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
@@ -177,7 +178,7 @@ fun ReportsScreen(
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (state.loadError != null) {
-                                ErrorRetryCard(message = state.loadError!!, onRetry = { viewModel.loadCharts() })
+                                ErrorRetryCard(message = state.loadError.orEmpty(), onRetry = { viewModel.loadCharts() })
                             }
                             Text("الإشغال اليومي (آخر 7 أيام)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = AppColors.TextPrimary)
                             SimpleBarChart(values = state.dailyOccupancy.map { it.toDouble() }, barColor = AppColors.PrimaryColor)
@@ -246,7 +247,7 @@ private fun QuickFinancialSummary(state: ReportsHubUiState) {
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     "اليوم الفندقي: ${state.hotelDayKey}",
-                    fontSize = 9.sp,
+                    fontSize = 11.sp,
                     color = AppColors.TextSecondary,
                     fontWeight = FontWeight.Bold
                 )
@@ -268,7 +269,7 @@ private fun FinIndicator(label: String, value: Double, color: Color, modifier: M
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(CurrencyFormatter.formatAmount(value), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color)
         Spacer(modifier = Modifier.height(2.dp))
-        Text(label, fontSize = 10.sp, color = AppColors.TextSecondary)
+        Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
     }
 }
 

@@ -2,6 +2,7 @@ package com.marina.marina.domain.util
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -69,5 +70,57 @@ class CurrencyFormatterTest {
     fun `parsing truncates any typed fraction`() {
         assertEquals(1000.0, CurrencyFormatter.parseAmount("1000.99")!!, 0.0)
         assertEquals(1000.0, CurrencyFormatter.parseAmount("١٠٠٠٫٩٩")!!, 0.0)
+    }
+
+    @Test
+    fun `arabic and persian digits parse as english never zero`() {
+        // بند 6: راتب ٥٠٠٠ عربي يُحفظ 5000 لا صفراً صامتاً.
+        assertEquals(5000.0, CurrencyFormatter.parseAmount("٥٠٠٠")!!, 0.0)
+        assertEquals(5000.0, CurrencyFormatter.parseAmount("۵۰۰۰")!!, 0.0)
+        assertEquals(1500.0, CurrencyFormatter.parseAmount("١٬٥٠٠")!!, 0.0)
+        assertEquals(2500.0, CurrencyFormatter.parseAmount("٢,٥٠٠")!!, 0.0)
+        assertEquals(-500.0, CurrencyFormatter.parseAmount("−٥٠٠")!!, 0.0)
+    }
+
+    @Test
+    fun `malformed amounts are rejected not salvaged`() {
+        // بند 21: المشوّه يُرفض (null) ولا يتحول رقماً آخر.
+        for (bad in listOf(
+            "", " ", "abc", "12a34", "100ريال", "1.2.3", "١٫٢٫٣", "12,34",
+            "1,5000", ",500", "500,", "5-", "--5", "- 5", ".5", "5.", "-",
+            ".", "1 000", "1_000", "+500", "9999999999999999"
+        )) {
+            assertNull("expected null for <$bad>", CurrencyFormatter.parseAmount(bad))
+        }
+    }
+
+    @Test
+    fun `whole amount rejects fraction but accepts zero fraction`() {
+        assertEquals(100.0, CurrencyFormatter.parseWholeAmount("١٠٠")!!, 0.0)
+        assertEquals(100.0, CurrencyFormatter.parseWholeAmount("100.0")!!, 0.0)
+        assertNull(CurrencyFormatter.parseWholeAmount("100.5"))
+        assertNull(CurrencyFormatter.parseWholeAmount("١٠٠٫٥"))
+    }
+
+    @Test
+    fun `typing normalization converts arabic digits to english`() {
+        assertEquals("5000", CurrencyFormatter.normalizeAmountInput("٥٠٠٠"))
+        assertEquals("5000", CurrencyFormatter.normalizeAmountInput("۵۰۰۰"))
+        assertEquals("1500", CurrencyFormatter.normalizeAmountInput("١٬٥٠٠"))
+        assertEquals("100.5", CurrencyFormatter.normalizeAmountInput("١٠٠٫٥", allowDecimal = true))
+        assertEquals("100", CurrencyFormatter.normalizeAmountInput("١٠٠٫٥"))
+        assertEquals("967734587456", CurrencyFormatter.normalizeDigits("٩٦٧٧٣٤٥٨٧٤٥٦"))
+        assertEquals("+967-734", CurrencyFormatter.normalizeDigits("+٩٦٧-٧٣٤"))
+    }
+
+    @Test
+    fun `whole int accepts arabic digits and rejects malformed`() {
+        assertEquals(42, CurrencyFormatter.parseWholeInt("٤٢"))
+        assertEquals(-3, CurrencyFormatter.parseWholeInt("-٣"))
+        assertNull(CurrencyFormatter.parseWholeInt("4.2"))
+        assertNull(CurrencyFormatter.parseWholeInt("٤٫٢"))
+        assertNull(CurrencyFormatter.parseWholeInt("1,000"))
+        assertNull(CurrencyFormatter.parseWholeInt("9999999999"))
+        assertNull(CurrencyFormatter.parseWholeInt(""))
     }
 }

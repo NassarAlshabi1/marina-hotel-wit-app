@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** Salary mirrors are suppressed only through an explicit, unique source UUID. */
@@ -40,6 +41,9 @@ data class ExpenseTypeGroup(
 
 data class ExpensesReportUiState(
     val isLoading: Boolean = false,
+    /** فشل آخر جلب — لا يُبتلع؛ أي صفوف سابقة موسومة قديمة ولا تُصدَّر. */
+    val error: String? = null,
+    val isStale: Boolean = false,
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val availableTypes: List<String> = emptyList(),
     val selectedType: String? = null, // null = الكل
@@ -49,6 +53,8 @@ data class ExpensesReportUiState(
     val unresolvedMirrorCount: Int = 0,
     val salaryCount: Int = 0
 ) {
+    /** التصدير فقط من جلب ناجح مطابق للنطاق الحالي. */
+    val canExport: Boolean get() = !isLoading && error == null && !isStale
     val operationalTotal: Double get() = totalAmount - salaryTotal
     val operationalCount: Int get() = groups.sumOf { it.rows.size } - salaryCount
 }
@@ -119,7 +125,11 @@ class ExpensesReportViewModel @Inject constructor(
     fun fetch() {
         viewModelScope.launch {
             try {
-                _state.value = _state.value.copy(isLoading = true)
+                _state.value = _state.value.copy(
+                    isLoading = true,
+                    error = null,
+                    isStale = _state.value.groups.isNotEmpty()
+                )
                 val range = _state.value.range
                 val selectedType = _state.value.selectedType
 
@@ -261,6 +271,8 @@ class ExpensesReportViewModel @Inject constructor(
 
                 _state.value = _state.value.copy(
                     isLoading = false,
+                    error = null,
+                    isStale = false,
                     availableTypes = allTypes,
                     groups = grouped,
                     totalAmount = total,
@@ -268,8 +280,14 @@ class ExpensesReportViewModel @Inject constructor(
                     salaryCount = salaryRows.size,
                     unresolvedMirrorCount = unresolvedMirrorCount
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isLoading = false)
+                _state.value = _state.value.copy(
+                    isLoading = false,
+                    error = REPORT_LOAD_ERROR,
+                    isStale = _state.value.groups.isNotEmpty()
+                )
             }
         }
     }

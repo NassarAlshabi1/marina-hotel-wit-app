@@ -38,6 +38,14 @@ class PaymentsRepositoryImpl @Inject constructor(
     override fun getAll(): Flow<List<Payment>> =
         paymentsDao.getAll().map { entities -> entities.map { it.toDomain() } }
 
+    override fun watchByHotelDay(hotelDayKey: String): Flow<List<Payment>> =
+        paymentsDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
+            entities.map { it.toDomain() }.filter {
+                !it.isPendingBalance &&
+                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate) == hotelDayKey
+            }
+        }
+
     override fun getByBooking(bookingId: Long): Flow<List<Payment>> =
         paymentsDao.getByBooking(bookingId).map { entities -> entities.map { it.toDomain() } }
 

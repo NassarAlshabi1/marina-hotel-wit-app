@@ -2,6 +2,8 @@ package com.marina.marina.presentation.information
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.presentation.common.AppSnackbarHost
@@ -109,7 +112,7 @@ fun InformationScreen(
     viewModel: InformationViewModel = hiltViewModel(),
     syncViewModel: AppBarSyncViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -147,9 +150,12 @@ fun InformationScreen(
         searchQuery = ""
     }
 
-    val sorted = InformationViewModel.sortedByRoomNumber(
-        InformationViewModel.filterByName(state.entries, searchQuery)
-    )
+    // بند 18: فلترة+فرز لا يعادان مع كل إعادة تركيب لا تمسّهما.
+    val sorted = remember(state.entries, searchQuery) {
+        InformationViewModel.sortedByRoomNumber(
+            InformationViewModel.filterByName(state.entries, searchQuery)
+        )
+    }
 
     fun openEditor(existing: GuestInfo?) {
         editorEntry = existing
@@ -298,7 +304,7 @@ fun InformationScreen(
                         if (searchVisible) {
                             OutlinedTextField(
                                 value = searchQuery,
-                                onValueChange = { searchQuery = it },
+                                onValueChange = { searchQuery = CurrencyFormatter.normalizeDigits(it) },
                                 label = { Text("بحث عن اسم النزيل") },
                                 placeholder = { Text("اكتب جزءًا من الاسم") },
                                 leadingIcon = {
@@ -675,8 +681,9 @@ private fun InformationEditorDialog(
             ) {
                 OutlinedTextField(
                     value = room,
-                    onValueChange = { room = it; roomError = false },
+                    onValueChange = { room = CurrencyFormatter.normalizeDigits(it); roomError = false },
                     label = { Text("رقم الغرفة") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = roomError && room.trim().isEmpty(),
                     supportingText = {
                         if (roomError && room.trim().isEmpty()) Text("هذا الحقل مطلوب")
@@ -708,8 +715,9 @@ private fun InformationEditorDialog(
                 )
                 OutlinedTextField(
                     value = idNumber,
-                    onValueChange = { idNumber = it; idNumberError = false },
+                    onValueChange = { idNumber = CurrencyFormatter.normalizeAmountInput(it); idNumberError = false },
                     label = { Text("رقم الهوية") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = idNumberError && idNumber.trim().isEmpty(),
                     supportingText = {
                         if (idNumberError && idNumber.trim().isEmpty()) Text("هذا الحقل مطلوب")

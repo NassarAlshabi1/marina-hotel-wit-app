@@ -2,6 +2,7 @@ package com.marina.marina.presentation.blacklist
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.session.UserSessionManager
@@ -60,7 +61,9 @@ class BlacklistViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
-    fun setQuery(query: String) {
+    fun setQuery(rawQuery: String) {
+        // أرقام عربية في البحث (هوية/هاتف) تتحول إنجليزية فوراً.
+        val query = CurrencyFormatter.normalizeDigits(rawQuery)
         _state.value = _state.value.copy(query = query)
         observe(query.trim())
     }

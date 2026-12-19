@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.domain.model.AppUserAccount
@@ -118,18 +119,21 @@ fun SettingsUsersScreen(
         }
     }
 
-    val filtered = state.accounts.filter { account ->
-        val matchesQuery = query.isBlank() ||
-            account.displayName.contains(query.trim(), ignoreCase = true) ||
-            account.username.contains(query.trim(), ignoreCase = true) ||
-            account.typeLabel.contains(query.trim())
-        val matchesStatus = when (statusFilter) {
-            "active" -> account.active
-            "inactive" -> !account.active
-            "admin" -> account.isAdminAccount
-            else -> true
+    // بند 18: فلترة الحسابات محفوظة بمفاتيح مدخلاتها.
+    val filtered = remember(state.accounts, query, statusFilter) {
+        state.accounts.filter { account ->
+            val matchesQuery = query.isBlank() ||
+                account.displayName.contains(query.trim(), ignoreCase = true) ||
+                account.username.contains(query.trim(), ignoreCase = true) ||
+                account.typeLabel.contains(query.trim())
+            val matchesStatus = when (statusFilter) {
+                "active" -> account.active
+                "inactive" -> !account.active
+                "admin" -> account.isAdminAccount
+                else -> true
+            }
+            matchesQuery && matchesStatus
         }
-        matchesQuery && matchesStatus
     }
 
     MarinaTheme {
@@ -187,7 +191,7 @@ fun SettingsUsersScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = query,
-                                onValueChange = { query = it },
+                                onValueChange = { query = CurrencyFormatter.normalizeDigits(it) },
                                 label = { Text("بحث بالاسم أو اسم المستخدم أو النوع") },
                                 leadingIcon = {
                                     Icon(Icons.Default.Search, contentDescription = null)

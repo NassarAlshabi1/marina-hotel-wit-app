@@ -57,7 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +126,7 @@ fun PaymentsMainScreen(
     onOpenBookingCheckout: (bookingId: Long) -> Unit = {},
     viewModel: PaymentsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // بوابة «دفعة جديدة» بصلاحية payments.create (المدير/all دائماً).
     val canCreatePayment = rememberCurrentUser().can("payments", "create")
     var snackbarTone by remember { mutableStateOf(MsgTone.INFO) }
@@ -437,9 +437,9 @@ private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
                         )
                     }
                 }
-                Text("الهاتف: ${booking.guestPhone}", fontSize = 10.sp, color = Grey)
-                Text("دخول: ${booking.checkinDate}", fontSize = 10.sp, color = Grey)
-                Text("الجنسية: ${booking.guestNationality}", fontSize = 10.sp, color = Grey)
+                Text("الهاتف: ${booking.guestPhone}", fontSize = 11.sp, color = Grey)
+                Text("دخول: ${booking.checkinDate}", fontSize = 11.sp, color = Grey)
+                Text("الجنسية: ${booking.guestNationality}", fontSize = 11.sp, color = Grey)
             }
             Spacer(Modifier.width(8.dp))
             // Dart l.622-643: زر دفع يتحول أحمر/برتقالي حسب التأخر.
@@ -476,6 +476,7 @@ private fun StandalonePaymentDialog(
     onSave: (amount: Double, method: String, notes: String?, reference: String?) -> Unit
 ) {
     var amount by remember { mutableStateOf("") }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var notes by remember { mutableStateOf("") }
     var reference by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(PayMethodUi.CASH) }
@@ -530,9 +531,11 @@ private fun StandalonePaymentDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.filter { c -> c.isDigit() } },
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("المبلغ *") },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it) } },
                     prefix = { Text("ر.ي ") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
@@ -540,7 +543,7 @@ private fun StandalonePaymentDialog(
                 if (selected == PayMethodUi.TRANSFER || selected == PayMethodUi.CHECK) {
                     OutlinedTextField(
                         value = reference,
-                        onValueChange = { reference = it },
+                        onValueChange = { reference = CurrencyFormatter.normalizeDigits(it) },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("رقم المرجع / الشيك") },
                         singleLine = true
@@ -560,7 +563,10 @@ private fun StandalonePaymentDialog(
             Button(
                 onClick = {
                     val parsed = CurrencyFormatter.parseAmount(amount)
-                    if (parsed == null || parsed <= 0) return@Button
+                    if (parsed == null || parsed <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                        return@Button
+                    }
                     onSave(
                         parsed,
                         selected.db,

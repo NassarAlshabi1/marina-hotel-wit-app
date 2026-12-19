@@ -158,4 +158,7 @@ class ExpensesRepositoryImpl @Inject constructor(
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =
         expensesDao.watchTotalByHotelDayKey(hotelDayKey, "${hotelDayKey}%")
+
+    override fun watchFinanceTotalByHotelDay(hotelDayKey: String): Flow<Double> =
+        expensesDao.watchFinanceTotalByHotelDayKey(hotelDayKey, "${hotelDayKey}%")
 }

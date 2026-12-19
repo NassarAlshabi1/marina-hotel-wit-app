@@ -250,4 +250,55 @@ interface PaymentsDao {
             "AND (booking_local_id IS NULL OR booking_local_id != :bookingLocalId)"
     )
     suspend fun relinkBookingLocalId(bookingUuid: String, bookingLocalId: Long): Int
+
+    /**
+     * مرشّحو مالية يوم فندقي واحد (تدقيق 2026-12-20 بند 7/16) بدل تحميل
+     * جدول المدفوعات كاملاً: مفتاح مخزّن مطابق بعد trim، أو مفتاح فارغ
+     * مع تاريخ ضمن وسادة ‎-1/+2 يوم (حدّ 14:01 وفروق المناطق) أو تاريخ
+     * غير ISO. مجموعة فوقية مقصودة — المستودع يطبّق
+     * resolvePaymentHotelDayKey حرفياً بعدها فلا تتغير الأرقام.
+     */
+    @Query(
+        """
+        SELECT * FROM payments
+        WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0
+          AND (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = :hotelDayKey
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND ((payment_date >= date(:hotelDayKey, '-1 day')
+                         AND payment_date < date(:hotelDayKey, '+2 days'))
+                        OR payment_date NOT GLOB '????-??-??*')))
+        ORDER BY payment_date DESC
+        """
+    )
+    fun watchByHotelDayCandidates(hotelDayKey: String): Flow<List<PaymentEntity>>
+
+    /**
+     * صفحة بحث شامل مقيدة (بند 16): حياة/نشاط/نطاق يوم فندقي في SQL
+     * بنفس مسندات GlobalSearchService، وLIMIT/OFFSET فلا يُحمَّل الجدول
+     * كاملاً في الذاكرة. الترتيب = ترتيب العرض النهائي.
+     */
+    @Query(
+        """
+        SELECT * FROM payments
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+          AND (:includeInactive = 1 OR (is_voided = 0 AND is_pending_balance = 0))
+          AND (:fromDay IS NULL
+               OR (hotel_day_key IS NOT NULL AND hotel_day_key >= :fromDay)
+               OR (hotel_day_key IS NULL AND payment_date >= :fromDay))
+          AND (:toDay IS NULL
+               OR (hotel_day_key IS NOT NULL AND hotel_day_key <= :toDay)
+               OR (hotel_day_key IS NULL AND payment_date < :toDayExclusive))
+        ORDER BY payment_date DESC, id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        includeInactive: Boolean,
+        fromDay: String?,
+        toDay: String?,
+        toDayExclusive: String?,
+        limit: Int,
+        offset: Int
+    ): List<PaymentEntity>
 }

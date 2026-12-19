@@ -101,4 +101,19 @@ interface InventoryDao {
 
     @Query("SELECT * FROM inventory_items WHERE server_id = :serverId ORDER BY id ASC")
     suspend fun getItemByServerIdCandidates(serverId: Long): List<InventoryItemEntity>
+
+    /** صفحة بحث شامل مقيدة بالحياة + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM inventory_items
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+        ORDER BY name ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        limit: Int,
+        offset: Int
+    ): List<InventoryItemEntity>
 }

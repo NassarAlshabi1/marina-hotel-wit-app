@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  تدقيق 2026-12-20 بند 3: كان cleartext مسموحًا عالميًا (manifest true
+  وdomain-config للـWorker وlocalhost بلا base-config مانع) بينما الكود
+  يفرض https أصلًا (WorkerEndpoints يرفض http وlocalhost، وكل النقاط
+  المدمجة https). الآن ممنوع صراحة لكل النطاقات؛ لا استثناء debug لأن
+  لا خادم تطوير محليًا في الكود.
+-->
 <network-security-config xmlns:android="http://schemas.android.com/apk/res/android">
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">marina-hotel-api.adenmarina2.workers.dev</domain>
-        <domain includeSubdomains="true">localhost</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

@@ -230,6 +230,9 @@ Thumbs.db
 /results/**
 *.xml
 *.json
+# ...but the instrumented-test manifest is source, not a test result:
+# it declares the AndroidJUnitRunner instrumentation for connectedAndroidTest.
+!/android/app/src/androidTest/AndroidManifest.xml
 
 # Test coverage HTML reports
 coverage/html/**

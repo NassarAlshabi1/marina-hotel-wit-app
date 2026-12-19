@@ -17,6 +17,14 @@ data class EmployeeFinancialHistoryCounts(
     val expenses: Int
 )
 
+
+/** رابط موظف خفيف (id/UUID/اسم) لتقارير وبحث بدل كل أعمدة الموظفين (بند 16). */
+data class EmployeeLinkRow(
+    val id: Long,
+    val localUuid: String,
+    val name: String
+)
+
 @Dao
 interface EmployeesDao {
     @Query("SELECT * FROM employees WHERE deleted_at IS NULL ORDER BY name")
@@ -108,4 +116,26 @@ interface EmployeesDao {
         """
     )
     suspend fun getByServerIdIncludingDeleted(serverId: Long): EmployeeEntity?
+
+    /** روابط موظفين أحياء لتقرير المصروفات (حلّ UUID/id دون تحميل الجدول كاملاً). */
+    @Query(
+        "SELECT id AS id, local_uuid AS localUuid, name AS name " +
+            "FROM employees WHERE deleted_at IS NULL"
+    )
+    suspend fun listEmployeeLinks(): List<EmployeeLinkRow>
+
+    /** أسماء كل الموظفين بما فيهم المحذوفون لمطابقة سحبيات البحث الشامل. */
+    @Query("SELECT id AS id, local_uuid AS localUuid, name AS name FROM employees")
+    suspend fun listEmployeeLinksIncludingDeleted(): List<EmployeeLinkRow>
+
+    /** صفحة بحث شامل مقيدة بالحياة + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM employees
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+        ORDER BY name ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(includeDeleted: Boolean, limit: Int, offset: Int): List<EmployeeEntity>
 }

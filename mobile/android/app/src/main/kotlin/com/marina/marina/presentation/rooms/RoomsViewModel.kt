@@ -2,6 +2,7 @@ package com.marina.marina.presentation.rooms
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.repository.BookingsRepository
@@ -38,7 +39,7 @@ data class RoomsUiState(
     /** Floor key = first character of the room number (Dart rooms l.35-57). */
     val floors: Map<String, List<Room>>
         get() = filtered.groupBy { room -> room.roomNumber.trim().take(1).ifBlank { "0" } }
-            .toSortedMap(compareBy { it.toIntOrNull() ?: Int.MAX_VALUE })
+            .toSortedMap(compareBy { CurrencyFormatter.parseWholeInt(it) ?: Int.MAX_VALUE })
 
     val total: Int get() = rooms.size
     val availableCount: Int get() = rooms.count { isEffectivelyAvailable(it) }
@@ -80,7 +81,7 @@ class RoomsViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
-        _state.value = _state.value.copy(searchQuery = query)
+        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query))
     }
 
     /** Dart rooms_dashboard l.238-248 — an occupied room tap with no active booking. */

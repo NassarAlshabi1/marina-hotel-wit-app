@@ -1,5 +1,8 @@
 package com.marina.marina
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,7 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.rememberNavController
 import com.marina.marina.navigation.MarinaNavGraph
@@ -48,6 +52,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // POST_NOTIFICATIONS كان معلنًا ولا يُطلب أبدًا (تدقيق 2026-12-20
+        // بند 24): على Android 13+ لا يظهر إشعار خدمة المزامنة الأمامية
+        // (SyncForegroundService) ولا إشعارات FCM دون منح فعلي. الطلب مرة
+        // عند الفتح؛ الرفض لا يعطّل شيئًا (الخدمة تعمل بلا إشعار ظاهر)
+        // ولا يُعاد إلحاحه من هنا — النظام نفسه يوقف التكرار بعد الرفض.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this, Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
         setContent {
             MarinaTheme {
                 Surface(
@@ -74,7 +90,7 @@ class MainActivity : ComponentActivity() {
                                     contentColor = MaterialTheme.colorScheme.onBackground
                                 ) {
                                     val authViewModel: AuthViewModel = hiltViewModel()
-                                    val authState by authViewModel.authState.collectAsState()
+                                    val authState by authViewModel.authState.collectAsStateWithLifecycle()
                                     val navController = rememberNavController()
                                     // شاشة الانتظار لاستعادة الجلسة الأولى فقط:
                                     // isRestoring يعود true أثناء محاولة الدخول،

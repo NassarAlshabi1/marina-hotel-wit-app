@@ -100,6 +100,20 @@ data class RestoreFixReport(
     }
 }
 
+/**
+ * حصيلة استعادة JSON (تدقيق 2026-12-20 بند 11): الاستعادة الجزئية
+ * أو غير المتحقق من hashها لا تُقدَّم نجاحاً كاملاً صامتاً —
+ * [missingKeys] مفاتيح جداول غائبة من النسخة (جداولها الحالية لم
+ * تُمس)، و[hashVerified] يعني مطابقة data_hash لمحتوى الجداول.
+ * الواجهة تعلن الحالتين صراحة في رسالة النجاح.
+ */
+data class RestoreOutcome(
+    val missingKeys: List<String> = emptyList(),
+    val hashVerified: Boolean = false
+) {
+    val isPartial: Boolean get() = missingKeys.isNotEmpty()
+}
+
 /** معلومات مجلد النسخ المحلي — نظير getBackupFolderInfo في Dart. */
 data class BackupFolderInfo(
     val path: String,

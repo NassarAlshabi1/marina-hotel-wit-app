@@ -49,7 +49,8 @@ class MaintenanceBackupStore @Inject constructor(@ApplicationContext private val
             "scope" to "local UUID cache fields only; not a full database backup", "plan" to plan)).toByteArray(Charsets.UTF_8)
         check(bytes.size <= MAX_BACKUP_BYTES) { "نسخة الأمان أكبر من الحد المسموح" }
         val file = file(plan.token)
-        check(file.parentFile!!.mkdirs() || file.parentFile!!.isDirectory)
+        val parentDir = file.parentFile
+        check(parentDir == null || parentDir.mkdirs() || parentDir.isDirectory)
         val atomic = AtomicFile(file)
         val stream = atomic.startWrite()
         try {

@@ -46,7 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,7 +101,7 @@ fun CreateDebtFromBookingScreen(
     onBack: () -> Unit = {},
     onSaved: () -> Unit = {}
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     // إنشاء الدين ببوابة debts.create (نفس شاشة الديون والمدفوعات).
     val canCreateDebt = rememberCurrentUser().can("debts", "create")
     val snackbarHostState = remember { SnackbarHostState() }
@@ -217,7 +217,7 @@ fun CreateDebtFromBookingScreen(
                     Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
                         value = state.amountText,
-                        onValueChange = { viewModel.setAmountText(it.filter { ch -> ch.isDigit() }) },
+                        onValueChange = { viewModel.setAmountText(CurrencyFormatter.normalizeAmountInput(it)) },
                         label = { Text("مبلغ الدين", style = LabelStyle) },
                         leadingIcon = { Icon(Icons.Filled.AttachMoney, contentDescription = null) },
                         textStyle = FieldStyle,

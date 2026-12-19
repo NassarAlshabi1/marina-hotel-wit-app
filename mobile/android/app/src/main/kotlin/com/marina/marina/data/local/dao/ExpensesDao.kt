@@ -100,4 +100,48 @@ interface ExpensesDao {
             "WHERE id = :id AND (withdrawal_uuid IS NULL OR withdrawal_uuid <> :uuid)"
     )
     suspend fun setWithdrawalUuid(id: Long, uuid: String): Int
+
+    /**
+     * مجموع مصروفات يوم المالية SUM في SQL (بند 7/16) بمسند شاشة
+     * المالية حرفياً: مفتاح مطابق، أو مفتاح NULL/فارغ وتاريخ يبدأ
+     * بالمفتاح. يختلف عن watchTotalByHotelDayKey الذي لا يقبل المفتاح
+     * الفارغ '' — لا يُستبدل أحدهما بالآخر.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount), 0.0) FROM expenses
+        WHERE deleted_at IS NULL
+          AND (hotel_day_key = :hotelDayKey
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND date LIKE :hotelDayKeyPrefix))
+        """
+    )
+    fun watchFinanceTotalByHotelDayKey(hotelDayKey: String, hotelDayKeyPrefix: String): Flow<Double>
+
+    /** أنواع المصروفات المميزة لقائمة تقرير المصروفات بدل تحميل الجدول (بند 16). */
+    @Query("SELECT DISTINCT expense_type FROM expenses WHERE deleted_at IS NULL")
+    suspend fun listDistinctExpenseTypes(): List<String>
+
+    /** صفحة بحث شامل مقيدة: حياة/نطاق يوم فندقي في SQL + LIMIT (بند 16). */
+    @Query(
+        """
+        SELECT * FROM expenses
+        WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
+          AND (:fromDay IS NULL
+               OR (hotel_day_key IS NOT NULL AND hotel_day_key >= :fromDay)
+               OR (hotel_day_key IS NULL AND date >= :fromDay))
+          AND (:toDay IS NULL
+               OR (hotel_day_key IS NOT NULL AND hotel_day_key <= :toDay)
+               OR (hotel_day_key IS NULL AND date <= :toDay))
+        ORDER BY date DESC, id DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun searchPage(
+        includeDeleted: Boolean,
+        fromDay: String?,
+        toDay: String?,
+        limit: Int,
+        offset: Int
+    ): List<ExpenseEntity>
 }

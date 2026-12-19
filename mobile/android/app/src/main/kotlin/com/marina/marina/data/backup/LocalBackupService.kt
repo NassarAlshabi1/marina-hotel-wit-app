@@ -28,8 +28,11 @@ import javax.inject.Singleton
  * خدمة النسخ الاحتياطي المحلي — نقل LocalBackupService من فرع Flutter
  * (mobile/lib/services/local_backup_service.dart) بنفس السلوك:
  *
- *  • مجلد النسخ: Documents/MarinaHotelBackups مع تراجع لمجلد التطبيق
- *    الخاص عند تعذّر الكتابة (نفس تراجع Dart).
+ *  • مجلد النسخ: مجلد التطبيق الخاص أولاً (تدقيق 2026-12-20
+ *    بند 11 — نسخة خام بلا تشفير بقرار المالك لا تُكتب في مجلد
+ *    عام يقرؤه كل تطبيق)؛ الخروج للعام عبر SAF باختيار المستخدم
+ *    (copyBackupToUri) أو المشاركة. نسخ المجلد العام القديمة
+ *    (Documents/MarinaHotelBackups) تبقى مدرجة للاستعادة فقط.
  *  • نسخة JSON مضغوطة gz بنفس مغلف buildBackupDataMap (نفس المفاتيح
  *    الحرفية: metadata / rooms / bookings / ... / sync_state) — فتُقرأ
  *    نسخ Flutter على Kotlin والعكس.
@@ -66,6 +69,141 @@ class LocalBackupService @Inject constructor(
             "salary_carry_over_logs", "inventory_items", "inventory_transactions"
         )
 
+        /** مفاتيح نسخة كاملة: جداول البيانات + القائمة السوداء + حالة المزامنة. */
+        val REQUIRED_BACKUP_KEYS = BACKUP_TABLE_KEYS + listOf("blacklist", "sync_state")
+
+        /**
+         * سقوف حجم (بند 11): ملف مضغوط/مستورد أكبر من هذا يُرفض قبل
+         * القراءة، وفك الضغط متدفق بسقف ثانٍ ضد قنبلة gzip — القراءة
+         * الكاملة بلا سقف كانت OOM بملف واحد خبيث/تالف.
+         */
+        const val MAX_BACKUP_FILE_BYTES = 128L * 1024 * 1024
+        const val MAX_BACKUP_DECOMPRESSED_BYTES = 256L * 1024 * 1024
+
+        /** صيغة data_hash القانونية القابلة للتحقق عند الاستعادة. */
+        const val HASH_FORMAT_CANONICAL_V1 = "canonical-v1"
+
+        /**
+         * بصمة محتوى الجداول بصيغة قانونية ثابتة (بند 11): مفاتيح
+         * مرتبة في كل مستوى وأرقام مطبّعة (5 و5.0 صورة واحدة) —
+         * فتُعاد البصمة نفسها بعد تحليل JSON حيث تتحول الأعداد
+         * الصحيحة إلى Double، بخلاف بصمة Gson الخام القديمة التي
+         * لا تُستعاد من المحلَّل. تُحسب على مفاتيح الجداول الحاضرة
+         * بترتيب REQUIRED_BACKUP_KEYS.
+         */
+        internal fun canonicalBackupHash(tables: Map<String, Any?>): String {
+            val sb = StringBuilder()
+            appendCanonical(sb, tables)
+            return java.security.MessageDigest.getInstance("SHA-256")
+                .digest(sb.toString().toByteArray(Charsets.UTF_8))
+                .joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+        }
+
+        private fun appendCanonical(sb: StringBuilder, value: Any?) {
+            when (value) {
+                null -> sb.append("null")
+                is Boolean -> sb.append(value)
+                is Number -> sb.append(canonicalNumber(value))
+                is String -> sb.append(Gson().toJson(value))
+                is ByteArray -> appendCanonical(sb, value.map { it.toInt() })
+                is Map<*, *> -> {
+                    sb.append('{')
+                    // مفاتيح null تُحذف عند كتابة Gson للملف، فغيابها
+                    // وحضورها بصمة واحدة وإلا اختلفت بصمة الإنشاء
+                    // عن بصمة ما بعد التحليل لأي صف فيه عمود فارغ.
+                    value.entries
+                        .filter { it.value != null && it.value !is com.google.gson.JsonNull }
+                        .sortedBy { it.key.toString() }
+                        .forEachIndexed { index, entry ->
+                            if (index > 0) sb.append(',')
+                            sb.append(Gson().toJson(entry.key.toString())).append(':')
+                            appendCanonical(sb, entry.value)
+                        }
+                    sb.append('}')
+                }
+                is Iterable<*> -> {
+                    sb.append('[')
+                    value.forEachIndexed { index, item ->
+                        if (index > 0) sb.append(',')
+                        appendCanonical(sb, item)
+                    }
+                    sb.append(']')
+                }
+                else -> sb.append(Gson().toJson(value.toString()))
+            }
+        }
+
+        private fun canonicalNumber(value: Number): String {
+            val asDouble = value.toDouble()
+            if (!asDouble.isFinite()) return asDouble.toString()
+            return if (asDouble == Math.floor(asDouble) &&
+                Math.abs(asDouble) <= 9.007199254740992E15
+            ) {
+                asDouble.toLong().toString()
+            } else {
+                java.math.BigDecimal.valueOf(asDouble)
+                    .stripTrailingZeros().toPlainString()
+            }
+        }
+
+        /**
+         * مطابقة data_hash المخزن: الصيغة القانونية أولاً، ثم
+         * بصمة Gson الخام لنسخ ما قبل بند 11 بصورتَي المحلَّل
+         * (Double كما هي، والصحيحة منها Long) — نسخة قديمة سليمة
+         * لا تُرفض، ومعدّلة/مقتطعة لا تطابق أي صورة فتُرفض.
+         */
+        internal fun backupHashMatches(
+            storedHash: String,
+            tables: Map<String, Any?>
+        ): Boolean {
+            val stored = storedHash.trim().lowercase(Locale.ROOT)
+            if (stored.isEmpty()) return false
+            if (canonicalBackupHash(tables) == stored) return true
+            val gson = Gson()
+            fun legacyHash(transform: (Any?) -> Any?): String {
+                val ordered = linkedMapOf<String, Any?>()
+                for (key in REQUIRED_BACKUP_KEYS) {
+                    if (tables.containsKey(key)) ordered[key] = transform(tables[key])
+                }
+                return java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(gson.toJson(ordered).toByteArray(Charsets.UTF_8))
+                    .joinToString("") { String.format(Locale.ROOT, "%02x", it) }
+            }
+            if (legacyHash { it } == stored) return true
+            fun integralToLong(value: Any?): Any? = when (value) {
+                is Double ->
+                    if (value.isFinite() && value == Math.floor(value) &&
+                        Math.abs(value) <= 9.007199254740992E15
+                    ) value.toLong() else value
+                is Map<*, *> -> value.mapValues { integralToLong(it.value) }
+                is List<*> -> value.map { integralToLong(it) }
+                else -> value
+            }
+            return legacyHash { integralToLong(it) } == stored
+        }
+
+        /**
+         * تنقية اسم ملف مستورد (بند 11): اسم العرض من منتقي
+         * الملفات قد يحمل `../` أو فواصل مسار فيكتب خارج مجلد
+         * النسخ. يُؤخذ آخر مقطع فقط وتُستبدل رموز المسار/التحكم،
+         * والنقاط البادئة تُزال فلا ملف مخفي ولا `..`.
+         */
+        internal fun sanitizeImportedFileName(pickedName: String?): String? {
+            if (pickedName.isNullOrBlank()) return null
+            val lastSegment = pickedName
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+            val cleaned = lastSegment
+                .map { ch ->
+                    if (ch == '/' || ch == '\\' || ch.code < 0x20) '_' else ch
+                }
+                .joinToString("")
+                .trim()
+                .trimStart('.')
+                .trim()
+            return cleaned.ifBlank { null }
+        }
+
         /** الجداول الداخلية المستبعدة من قائمة جداول المستخدم. */
         private val INTERNAL_TABLES = setOf(
             "android_metadata", "room_master_table", "outbox",
@@ -79,24 +217,20 @@ class LocalBackupService @Inject constructor(
 
     // ─── مجلد النسخ والأذونات ────────────────────────────────────
 
-    /** نظير checkPermissions: إمكانية الكتابة في مجلد النسخ. */
+    /** إمكانية الكتابة في مجلد النسخ الخاص — لا إذن تخزين يلزم. */
     suspend fun checkPermissions(): Boolean = withContext(Dispatchers.IO) {
         try {
-            val dir = resolveBackupDirectory()
+            val dir = appPrivateBackupDirectory()
             if (!dir.exists()) dir.mkdirs()
             val probe = File(dir, ".perm_probe")
             probe.writeText("ok")
             probe.delete()
             true
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
-            // نظير Dart: التراجع إلى مجلد التطبيق الخاص يجعل الأذونات متاحة دائماً
-            try {
-                val fallback = appPrivateBackupDirectory()
-                if (!fallback.exists()) fallback.mkdirs()
-                true
-            } catch (e2: Exception) {
-                false
-            }
+            android.util.Log.w("LocalBackup", "تعذرت الكتابة في مجلد النسخ الخاص", e)
+            false
         }
     }
 
@@ -107,40 +241,31 @@ class LocalBackupService @Inject constructor(
     }
 
     /**
-     * نظير getBackupDirectory في Dart: المسار العام
-     * /storage/emulated/0/Documents/MarinaHotelBackups أولاً، وإن تعذّرت
-     * الكتابة فمجلد التطبيق الخاص.
+     * مجلد الكتابة: الخاص أولاً دائماً (بند 11). كان العام
+     * Documents/MarinaHotelBackups أولاً فتُكتب نسخة خام كاملة
+     * (نزلاء/مالية، بلا تشفير بقرار المالك) حيث يقرؤها أي تطبيق
+     * بإذن تخزين. الخروج للعام الآن SAF/مشاركة باختيار المستخدم.
      */
-    fun resolveBackupDirectory(): File {
+    fun resolveBackupDirectory(): File = appPrivateBackupDirectory()
+
+    /** المجلد العام القديم — إدراج/استعادة فقط، لا كتابة جديدة فيه. */
+    private fun legacyPublicBackupDirectory(): File? {
         val publicDocs = Environment.getExternalStoragePublicDirectory(
             Environment.DIRECTORY_DOCUMENTS
-        )
-        if (publicDocs != null) {
-            val dir = File(publicDocs, BACKUP_FOLDER_NAME)
-            return dir
-        }
-        return appPrivateBackupDirectory()
+        ) ?: return null
+        return File(publicDocs, BACKUP_FOLDER_NAME)
     }
 
     suspend fun getBackupDirectory(): File = withContext(Dispatchers.IO) {
-        val dir = resolveBackupDirectory()
-        try {
-            if (!dir.exists()) dir.mkdirs()
-            val probe = File(dir, ".perm_probe")
-            probe.writeText("ok")
-            probe.delete()
-            dir
-        } catch (e: Exception) {
-            val fallback = appPrivateBackupDirectory()
-            if (!fallback.exists()) fallback.mkdirs()
-            fallback
-        }
+        val dir = appPrivateBackupDirectory()
+        if (!dir.exists()) dir.mkdirs()
+        dir
     }
 
     /** نظير getBackupFolderInfo: المسار + عدد النسخ + الحجم بالميجابايت. */
     suspend fun getBackupFolderInfo(): BackupFolderInfo = withContext(Dispatchers.IO) {
         val dir = getBackupDirectory()
-        val files = listBackupFiles(dir)
+        val files = listLocalBackups()
         val totalBytes = files.sumOf { it.sizeBytes }
         BackupFolderInfo(
             path = dir.absolutePath,
@@ -168,10 +293,14 @@ class LocalBackupService @Inject constructor(
                     val envelope = db.withTransaction {
                         buildJsonBackupEnvelope(deviceLabel, now)
                     }
-                    val jsonBytes = gson.toJson(envelope).toByteArray(Charsets.UTF_8)
                     val file = File(backupDir, "$baseName.json.gz")
+                    // كتابة متدفقة (بند 11): لا نسخة byte[] كاملة
+                    // من JSON فوق المغلف المقيم في الذاكرة أصلاً.
                     GZIPOutputStream(FileOutputStream(file)).use { out ->
-                        out.write(jsonBytes)
+                        java.io.OutputStreamWriter(out, Charsets.UTF_8).use { writer ->
+                            gson.toJson(envelope, writer)
+                            writer.flush()
+                        }
                     }
                     file.absolutePath
                 }
@@ -200,10 +329,22 @@ class LocalBackupService @Inject constructor(
 
     // ─── قائمة النسخ ─────────────────────────────────────────────
 
-    /** نظير listLocalBackups: امسح المجلد واستخرج الميتاداتا. */
+    /**
+     * نظير listLocalBackups: المجلد الخاص + العام القديم (نسخ ما
+     * قبل بند 11 لا تختفي من القائمة فتتعذر استعادتها) بلا تكرار
+     * مسار، مرتبة بالأحدث.
+     */
     suspend fun listLocalBackups(): List<LocalBackupFile> = withContext(Dispatchers.IO) {
-        val dir = getBackupDirectory()
-        listBackupFiles(dir)
+        val privateDir = getBackupDirectory()
+        val files = listBackupFiles(privateDir).toMutableList()
+        val legacy = legacyPublicBackupDirectory()
+        if (legacy != null &&
+            legacy.canonicalPath != privateDir.canonicalPath && legacy.exists()
+        ) {
+            val known = files.map { it.filePath }.toSet()
+            files += listBackupFiles(legacy).filter { it.filePath !in known }
+        }
+        files.sortedByDescending { it.createdTime }
     }
 
     private fun listBackupFiles(dir: File): List<LocalBackupFile> {
@@ -237,13 +378,20 @@ class LocalBackupService @Inject constructor(
         return try {
             when (format) {
                 BackupFormat.JSON -> {
-                    val json = if (file.name.endsWith(".gz")) {
-                        GZIPInputStream(FileInputStream(file)).use { inp ->
-                            inp.readBytes().toString(Charsets.UTF_8)
-                        }
-                    } else {
-                        file.readText(Charsets.UTF_8)
+                    // بسقف حجم (بند 11): إدراج القائمة لا يقرأ ملفاً
+                    // عملاقاً كاملاً لكل صف فيها.
+                    if (file.length() > MAX_BACKUP_FILE_BYTES) {
+                        android.util.Log.w(
+                            "LocalBackup",
+                            "تخطي ميتاداتا نسخة تتجاوز سقف الحجم: ${file.name}"
+                        )
+                        return null
                     }
+                    val json = readTextCapped(
+                        file,
+                        gzip = file.name.endsWith(".gz"),
+                        capBytes = MAX_BACKUP_DECOMPRESSED_BYTES
+                    ) ?: return null
                     val map = gson.fromJson<Map<String, Any>>(
                         json,
                         object : TypeToken<Map<String, Any>>() {}.type
@@ -252,13 +400,39 @@ class LocalBackupService @Inject constructor(
                 }
                 BackupFormat.SQLITE -> {
                     val sidecar = File(file.parentFile, removeExt(file.name) + ".metadata.json")
-                    if (sidecar.exists()) {
+                    if (sidecar.exists() && sidecar.length() <= 1024 * 1024) {
                         gson.fromJson(sidecar.readText(), BackupMetadata::class.java)
                     } else null
                 }
             }
         } catch (e: Exception) {
+            android.util.Log.w("LocalBackup", "تعذرت قراءة ميتاداتا ${file.name}", e)
             null
+        }
+    }
+
+    /** قراءة نص متدفقة بسقف؛ تجاوزه null مع تسجيل لا OOM. */
+    private fun readTextCapped(file: File, gzip: Boolean, capBytes: Long): String? {
+        val raw: java.io.InputStream = FileInputStream(file)
+        val input: java.io.InputStream = if (gzip) GZIPInputStream(raw) else raw
+        return input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > capBytes) {
+                    android.util.Log.w(
+                        "LocalBackup",
+                        "تجاوزت ${file.name} سقف القراءة؛ تخطي الميتاداتا"
+                    )
+                    return null
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -289,10 +463,10 @@ class LocalBackupService @Inject constructor(
         envelope["sync_state"] = dumpTable("sync_state")
 
         val total = counts.values.sum()
-        val tablesJson = gson.toJson(envelope)
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(tablesJson.toByteArray(Charsets.UTF_8))
-            .joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }
+        // بصمة قانونية قابلة لإعادة الحساب عند الاستعادة (بند 11)؛
+        // hash_format يميّزها عن بصمة Gson الخام القديمة التي لا
+        // تُستعاد من JSON المحلَّل (int وreal الصحيح يختلطان Double).
+        val digest = canonicalBackupHash(envelope)
 
         val metadata = linkedMapOf<String, Any>(
             "app_version" to "1.2.0+3",
@@ -300,7 +474,8 @@ class LocalBackupService @Inject constructor(
             "backup_timestamp" to isoTimestamp(now),
             "total_records" to total,
             "device_info" to deviceLabel,
-            "data_hash" to digest
+            "data_hash" to digest,
+            "hash_format" to HASH_FORMAT_CANONICAL_V1
         )
         val result = linkedMapOf<String, Any>()
         result["metadata"] = metadata
@@ -348,25 +523,58 @@ class LocalBackupService @Inject constructor(
     /**
      * نظير restoreFromLocalBackup — يتفرع حسب امتداد الملف:
      * .sqlite/.db مرفوضة قبل لمس البيانات؛ .json/.gz استعادة بيانات.
+     * يعيد [RestoreOutcome]: جزئية/غير متحققة البصمة تُعلن لا تُخفى.
      */
-    suspend fun restoreFromLocalBackup(filePath: String) = withContext(Dispatchers.IO) {
-        val name = filePath.substringAfterLast('/')
-        if (name.endsWith(".sqlite") || name.endsWith(".db")) {
-            error("استعادة SQLite موقوفة مؤقتًا لحماية البيانات؛ يلزم مسار استعادة آمن لقاعدة مغلقة")
+    suspend fun restoreFromLocalBackup(filePath: String): RestoreOutcome =
+        withContext(Dispatchers.IO) {
+            val name = filePath.substringAfterLast('/')
+            if (name.endsWith(".sqlite") || name.endsWith(".db")) {
+                error("استعادة SQLite موقوفة مؤقتًا لحماية البيانات؛ يلزم مسار استعادة آمن لقاعدة مغلقة")
+            } else {
+                syncRunner.withExclusiveLocalRestore { restoreFromJsonBackup(filePath) }
+            }
+        }
+
+    /**
+     * قراءة متدفقة بسقف (بند 11): حجم الملف أولاً، ثم فك الضغط
+     * مقطعاً مقطعاً مع إيقاف عند تجاوز سقف المفكوك — قنبلة gzip
+     * أو ملف عملاق لا يبتلع الذاكرة قبل أي تحقق.
+     */
+    private suspend fun readBackupJsonCapped(filePath: String): String {
+        val file = File(filePath)
+        require(file.isFile) { "ملف النسخة غير موجود" }
+        require(file.length() <= MAX_BACKUP_FILE_BYTES) {
+            "حجم ملف النسخة يتجاوز السقف المسموح (${MAX_BACKUP_FILE_BYTES / (1024 * 1024)}MB)"
+        }
+        val raw: java.io.InputStream = FileInputStream(file)
+        val input: java.io.InputStream =
+            if (filePath.endsWith(".gz")) GZIPInputStream(raw) else raw
+        val cap = if (filePath.endsWith(".gz")) {
+            MAX_BACKUP_DECOMPRESSED_BYTES
         } else {
-            syncRunner.withExclusiveLocalRestore { restoreFromJsonBackup(filePath) }
+            MAX_BACKUP_FILE_BYTES
+        }
+        return input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val read = stream.read(buffer)
+                if (read < 0) break
+                total += read
+                require(total <= cap) {
+                    "حجم النسخة بعد فك الضغط يتجاوز السقف المسموح (${cap / (1024 * 1024)}MB)"
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
         }
     }
 
     /** استعادة بيانات JSON: مسح ثم إدراج داخل معاملة واحدة. */
-    private suspend fun restoreFromJsonBackup(filePath: String) {
-        val json = if (filePath.endsWith(".gz")) {
-            GZIPInputStream(FileInputStream(filePath)).use { inp ->
-                inp.readBytes().toString(Charsets.UTF_8)
-            }
-        } else {
-            File(filePath).readText(Charsets.UTF_8)
-        }
+    private suspend fun restoreFromJsonBackup(filePath: String): RestoreOutcome {
+        val json = readBackupJsonCapped(filePath)
         val data = gson.fromJson<Map<String, Any>>(
             json, object : TypeToken<Map<String, Any>>() {}.type
         ) ?: throw Exception("ملف النسخة غير صالح")
@@ -378,9 +586,40 @@ class LocalBackupService @Inject constructor(
 
         // Validate even compatibility fields we intentionally do not restore.
         // Ignoring sync_state must not make a malformed backup look successful.
-        for (key in BACKUP_TABLE_KEYS + listOf("blacklist", "sync_state")) {
+        for (key in REQUIRED_BACKUP_KEYS) {
             if (data.containsKey(key)) requireBackupRows(key, data[key])
         }
+
+        // بند 11: كل المفاتيح أو إعلان جزئية — غائب يُذكر في
+        // الحصيلة والواجهة، وجداوله الحالية لا تُمس أصلاً أدناه.
+        val missingKeys = REQUIRED_BACKUP_KEYS.filter { !data.containsKey(it) }
+
+        // بند 11: تحقق data_hash. بصمة قانونية (hash_format) غير
+        // مطابقة = محتوى معدّل/مقتطع فتُرفض قبل لمس البيانات.
+        // بصمة قديمة/غائبة لا تُستعاد صيغتها من المحلَّل: تُستعاد
+        // مع إعلان hashVerified=false لا ادعاء تحقق.
+        val metadata = data["metadata"] as? Map<*, *>
+        val storedHash = metadata?.get("data_hash")?.toString().orEmpty()
+        val hashFormat = metadata?.get("hash_format")?.toString()
+        val presentTables = linkedMapOf<String, Any?>()
+        for (key in REQUIRED_BACKUP_KEYS) {
+            if (data.containsKey(key)) presentTables[key] = data[key]
+        }
+        val hashVerified = storedHash.isNotBlank() &&
+            backupHashMatches(storedHash, presentTables)
+        if (hashFormat == HASH_FORMAT_CANONICAL_V1) {
+            require(hashVerified) {
+                "بصمة بيانات النسخة (data_hash) غير مطابقة لمحتواها؛ " +
+                    "الملف معدّل أو تالف ولم تُستعد أي بيانات"
+            }
+        } else if (storedHash.isNotBlank() && !hashVerified) {
+            android.util.Log.w(
+                "LocalBackup",
+                "data_hash بصيغة قديمة غير قابلة للتحقق من المحلَّل؛ " +
+                    "الاستعادة ستُعلن غير متحققة البصمة"
+            )
+        }
+
         db.withTransaction {
             check(db.outboxDao().undeliveredCount().first() == 0) {
                 "توجد تغييرات محلية لم تُرفع؛ الاستعادة موقوفة لحمايتها"
@@ -408,6 +647,7 @@ class LocalBackupService @Inject constructor(
             }
             currentCoroutineContext().ensureActive()
         }
+        return RestoreOutcome(missingKeys = missingKeys, hashVerified = hashVerified)
     }
 
     private fun requireBackupRows(table: String, value: Any?): List<*> {
@@ -465,6 +705,12 @@ class LocalBackupService @Inject constructor(
         }
     }
 
+    /**
+     * مسح وإدراج صارم (بند 11): INSERT بلا OR REPLACE — صف مكرر
+     * الهوية/القيد في النسخة يُفشل المعاملة كلها ويتراجع كل شيء،
+     * بدل حذف صامت لصف سابق بنفس المفتاح. الاستثناء الوحيد
+     * الموثق dedupe ليالي ما قبل القيد أدناه.
+     */
     private suspend fun clearAndInsertRows(table: String, rows: List<*>) {
         currentCoroutineContext().ensureActive()
         val sq = db.openHelper.writableDatabase
@@ -496,7 +742,7 @@ class LocalBackupService @Inject constructor(
                 }
             }
             sq.execSQL(
-                "INSERT OR REPLACE INTO \"$safe\" (${cols.joinToString(",") { "\"$it\"" }}) VALUES ($placeholders)",
+                "INSERT INTO \"$safe\" (${cols.joinToString(",") { "\"$it\"" }}) VALUES ($placeholders)",
                 values
             )
         }
@@ -532,11 +778,16 @@ class LocalBackupService @Inject constructor(
         settings.lastBackupTimeOnce()
     }
 
-    /** نظير importBackupFromFile: نسخ ملف خارجي إلى مجلد النسخ. */
+    /**
+     * نظير importBackupFromFile: نسخ ملف خارجي إلى مجلد النسخ
+     * الخاص. اسم العرض منقّى من `../` وفواصل المسار (بند 11)
+     * والوجهة محققة داخل المجلد، والنسخ متدفق بسقف حجم مع حذف
+     * الجزئي عند التجاوز/الإلغاء فلا ملف مقتطع يبدو نسخة.
+     */
     suspend fun importBackupFromFile(uri: Uri): String = withContext(Dispatchers.IO) {
         val dir = getBackupDirectory()
         val stamp = System.currentTimeMillis()
-        val pickedName = queryDisplayName(uri)
+        val pickedName = sanitizeImportedFileName(queryDisplayName(uri))
         val hasValidExt = pickedName != null && (
             pickedName.endsWith(".json.gz") ||
                 pickedName.endsWith(".json") ||
@@ -549,11 +800,62 @@ class LocalBackupService @Inject constructor(
             "imported_backup_" + stamp + ".json.gz"
         }
         val dest = File(dir, safeName)
-        context.contentResolver.openInputStream(uri)?.use { inp ->
-            FileOutputStream(dest).use { out -> inp.copyTo(out) }
-        } ?: throw Exception("تعذر قراءة الملف المحدد")
+        require(dest.canonicalFile.parentFile == dir.canonicalFile) {
+            "اسم ملف الاستيراد غير آمن"
+        }
+        try {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw Exception("تعذر قراءة الملف المحدد")
+            input.use { inp ->
+                FileOutputStream(dest).use { out ->
+                    copyCapped(inp, out, MAX_BACKUP_FILE_BYTES)
+                }
+            }
+        } catch (failure: Exception) {
+            dest.delete()
+            throw failure
+        }
         dest.absolutePath
     }
+
+    /** نسخ متدفق بسقف: تجاوزه خطأ صريح لا اقتطاع صامت. */
+    private suspend fun copyCapped(
+        input: java.io.InputStream,
+        output: java.io.OutputStream,
+        capBytes: Long
+    ) {
+        val buffer = ByteArray(64 * 1024)
+        var total = 0L
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= capBytes) {
+                "حجم الملف يتجاوز السقف المسموح (${capBytes / (1024 * 1024)}MB)"
+            }
+            output.write(buffer, 0, read)
+        }
+        output.flush()
+    }
+
+    /**
+     * إخراج نسخة إلى وجهة SAF اختارها المستخدم (بند 11): العام
+     * باختياره الصريح فقط، متدفقاً وبسقف حجم النسخة نفسه.
+     */
+    suspend fun copyBackupToUri(filePath: String, destination: Uri) =
+        withContext(Dispatchers.IO) {
+            val src = File(filePath)
+            require(src.isFile) { "الملف غير موجود" }
+            require(src.length() <= MAX_BACKUP_FILE_BYTES) {
+                "حجم النسخة يتجاوز سقف الإخراج المسموح"
+            }
+            val output = context.contentResolver.openOutputStream(destination, "wt")
+                ?: throw Exception("تعذر فتح وجهة الحفظ المختارة")
+            FileInputStream(src).use { inp ->
+                output.use { out -> copyCapped(inp, out, MAX_BACKUP_FILE_BYTES) }
+            }
+        }
 
     private fun queryDisplayName(uri: Uri): String? {
         return try {
@@ -562,6 +864,7 @@ class LocalBackupService @Inject constructor(
                 if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
             }
         } catch (e: Exception) {
+            android.util.Log.w("LocalBackup", "تعذرت قراءة اسم ملف الاستيراد", e)
             null
         }
     }

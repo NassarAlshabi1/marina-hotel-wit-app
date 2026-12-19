@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -46,7 +47,7 @@ fun PaymentHistoryScreen(
     onBack: () -> Unit = {},
     viewModel: PaymentHistoryViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     var showFilterDialog by remember { mutableStateOf(false) }
     var detailsPayment by remember { mutableStateOf<Payment?>(null) }
     // حسم المعلّقة: تأكيد ثانٍ صريح قبل التأكيد كمدفوعة أو الإلغاء.
@@ -91,19 +92,19 @@ fun PaymentHistoryScreen(
                     ) {
                         state.selectedRevenueType?.let {
                             FilterChip(selected = true, onClick = { viewModel.setRevenueType(null) },
-                                label = { Text("النوع: ${revenueLabel(it)}", fontSize = 10.sp) })
+                                label = { Text("النوع: ${revenueLabel(it)}", fontSize = 12.sp) })
                         }
                         state.selectedPaymentMethod?.let {
                             FilterChip(selected = true, onClick = { viewModel.setMethod(null) },
-                                label = { Text("الطريقة: $it", fontSize = 10.sp) })
+                                label = { Text("الطريقة: $it", fontSize = 12.sp) })
                         }
                         state.fromDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(null, state.toDate) },
-                                label = { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 10.sp) })
+                                label = { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 12.sp) })
                         }
                         state.toDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(state.fromDate, null) },
-                                label = { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 10.sp) })
+                                label = { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 12.sp) })
                         }
                     }
                 }
@@ -377,20 +378,20 @@ private fun HistoryPaymentRow(payment: Payment, onTap: () -> Unit) {
                     fontWeight = FontWeight.Bold, fontSize = 15.sp,
                     color = if (payment.isVoided) AppColors.TextSecondary else AppColors.TextPrimary
                 )
-                Text("${payment.paymentMethod} • ${revenueLabel(payment.revenueType)}", fontSize = 10.sp, color = AppColors.TextSecondary)
-                Text(payment.paymentDate.take(16).replace("T", " "), fontSize = 10.sp, color = AppColors.TextSecondary)
+                Text("${payment.paymentMethod} • ${revenueLabel(payment.revenueType)}", fontSize = 11.sp, color = AppColors.TextSecondary)
+                Text(payment.paymentDate.take(16).replace("T", " "), fontSize = 11.sp, color = AppColors.TextSecondary)
                 payment.notes?.let {
-                    if (it.isNotBlank()) Text(it, fontSize = 10.sp, color = AppColors.TextSecondary, maxLines = 1)
+                    if (it.isNotBlank()) Text(it, fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1)
                 }
                 if (payment.isVoided) {
                     Text(
                         "ملغاة${payment.voidReason?.let { " — $it" } ?: ""}",
-                        fontSize = 9.sp, color = AppColors.DangerColor
+                        fontSize = 11.sp, color = AppColors.DangerColor
                     )
                 } else if (payment.isPendingBalance) {
                     Text(
                         "معلّقة — مستبعدة من الاحتساب حتى تُحسم يدوياً",
-                        fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
                         color = AppColors.WarningColor
                     )
                 }

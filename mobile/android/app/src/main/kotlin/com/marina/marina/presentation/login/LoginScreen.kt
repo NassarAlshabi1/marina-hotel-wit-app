@@ -35,7 +35,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,8 +67,8 @@ fun LoginScreen(
     viewModel: AuthViewModel,
     onLoginSuccess: () -> Unit = {}
 ) {
-    val authState by viewModel.authState.collectAsState()
-    val rememberMe by viewModel.rememberMe.collectAsState()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val rememberMe by viewModel.rememberMe.collectAsStateWithLifecycle()
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -234,7 +234,7 @@ fun LoginScreen(
 
                                 if (authState.error != null) {
                                     Text(
-                                        text = authState.error!!,
+                                        text = authState.error.orEmpty(),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = AppColors.DangerColor
                                     )

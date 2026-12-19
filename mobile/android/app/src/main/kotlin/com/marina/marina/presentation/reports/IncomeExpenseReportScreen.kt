@@ -1,6 +1,7 @@
 package com.marina.marina.presentation.reports
 
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -33,7 +34,7 @@ fun IncomeExpenseReportScreen(
     onBack: () -> Unit = {},
     viewModel: IncomeExpenseReportViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     MarinaTheme {
@@ -46,11 +47,23 @@ fun IncomeExpenseReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(onClick = {
-                            PdfExporter.shareText(context, viewModel.buildCsv(), "تقرير الدخل والمصروفات", "text/csv")
-                        }) { Text("CSV", color = AppColors.SuccessColor) }
+                        TextButton(
+                            onClick = {
+                                PdfExporter.shareText(context, viewModel.buildCsv(), "تقرير الدخل والمصروفات", "text/csv")
+                            },
+                            enabled = state.entries.isNotEmpty() && state.canExport
+                        ) {
+                            Text(
+                                "CSV",
+                                color = if (state.entries.isNotEmpty() && state.canExport) {
+                                    AppColors.SuccessColor
+                                } else {
+                                    AppColors.TextSecondary
+                                }
+                            )
+                        }
                         PdfExportButton(
-                            enabled = state.entries.isNotEmpty(),
+                            enabled = state.entries.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير الدخل والمصروفات الشامل"
                         ) { exportIncomeExpensePdf(it, state) }
                     },
@@ -77,12 +90,12 @@ fun IncomeExpenseReportScreen(
                         FilterChip(
                             selected = state.detailedMode,
                             onClick = { viewModel.setDetailedMode(true) },
-                            label = { Text("تفصيلي", fontSize = 11.sp) }
+                            label = { Text("تفصيلي", fontSize = 12.sp) }
                         )
                         FilterChip(
                             selected = !state.detailedMode,
                             onClick = { viewModel.setDetailedMode(false) },
-                            label = { Text("ملخص", fontSize = 11.sp) }
+                            label = { Text("ملخص", fontSize = 12.sp) }
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         if (state.detailedMode) {
@@ -91,12 +104,22 @@ fun IncomeExpenseReportScreen(
                                     FilterChip(
                                         selected = state.groupBy == key,
                                         onClick = { viewModel.setGroupBy(key) },
-                                        label = { Text(label, fontSize = 11.sp) }
+                                        label = { Text(label, fontSize = 12.sp) }
                                     )
                                 }
                             }
                         }
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+
+                if (state.error != null) {
+                    item {
+                        ReportErrorBanner(
+                            error = state.error,
+                            isStale = state.isStale,
+                            onRetry = { viewModel.fetch() }
+                        )
                     }
                 }
 
@@ -166,7 +189,7 @@ fun IncomeExpenseReportScreen(
 
                 // Detailed grouped list (Dart _buildCombinedList / grouped view).
                 if (state.detailedMode) {
-                    if (state.groups.isEmpty() && !state.isLoading) {
+                    if (state.groups.isEmpty() && !state.isLoading && state.error == null) {
                         item { ReportEmptyCard("لا توجد بيانات", "لا يوجد دخل أو مصروفات ضمن الفترة المحددة.") }
                     } else {
                         state.groups.forEach { group ->
@@ -250,7 +273,7 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                                     entry.isSalary -> "راتب"
                                     else -> "مصروف"
                                 },
-                            fontSize = 9.sp, color = AppColors.TextSecondary
+                            fontSize = 11.sp, color = AppColors.TextSecondary
                         )
                     }
                     Text(
@@ -261,7 +284,7 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                 }
             }
             if (group.entries.size > 30) {
-                Text("... و${group.entries.size - 30} معاملة أخرى", fontSize = 10.sp, color = AppColors.TextSecondary)
+                Text("... و${group.entries.size - 30} معاملة أخرى", fontSize = 11.sp, color = AppColors.TextSecondary)
             }
         }
     }

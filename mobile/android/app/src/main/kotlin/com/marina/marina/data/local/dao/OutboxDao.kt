@@ -291,6 +291,66 @@ interface OutboxDao {
         return newestPendingId(entity, localUuid)
     }
 
+    /**
+     * تجميع/إدراج ذرّي (تدقيق 2026-12-20 بند 9): قراءة أحدث صف
+     * قابل للتجميع ودمج الحمولة معه والكتابة — أو إدراج صف جديد
+     * عند غيابه — كلها داخل معاملة واحدة. القراءة والدمج خارج
+     * المعاملة كانا سباقاً: enqueueان متزامنان يقرآن الحمولة
+     * القائمة نفسها ويدمج كلٌّ حقله، فيطمس الثاني حقل الأول
+     * صامتاً؛ وenqueueان بلا صف قائم يدرجان صفين بدل واحد.
+     * مطالبة الدفع (claimProcessing) لا تتداخل أيضاً: إما تسبق
+     * المعاملة فلا صف قابلاً للتجميع فيُولَّد خليفة، أو تلحقها
+     * فترى الحمولة المدمجة كاملة.
+     *
+     * الدمج: الأحدث يغلب وnull الصريح قصد مسح، وأساس الدمج
+     * الثلاثي ([basePayloadKey]) من أول تعديل معلّق يغلب دائماً.
+     * حمولة قائمة تالفة لا تُدمج ولا تُطمس: يُدرج الجديد صفاً
+     * مستقلاً والتالف يُدفن موثّقاً عند التصريف كالمعتاد.
+     *
+     * @return id الصف المجمَّع فيه أو المُدرج حديثاً.
+     */
+    @Transaction
+    suspend fun coalesceOrInsert(
+        entity: String,
+        localUuid: String,
+        op: String,
+        clientTs: Long,
+        newRow: OutboxEntity,
+        basePayloadKey: String
+    ): Long {
+        val existing = newestPending(entity, localUuid)
+        if (existing != null) {
+            val mergedPayload = mergePayloads(existing.payload, newRow.payload, basePayloadKey)
+            if (mergedPayload != null) {
+                val updated = coalescePendingRow(entity, localUuid, op, mergedPayload, clientTs)
+                if (updated == 1) {
+                    deleteCoalescedOlder(entity, localUuid)
+                    newestPendingId(entity, localUuid)?.let { return it }
+                }
+            }
+        }
+        return insert(newRow)
+    }
+
+    /** دمج حمولتين بلا فقد null/دقة أرقام؛ null إن القائمة تالفة. */
+    private fun mergePayloads(
+        existingPayload: String,
+        newPayload: String,
+        basePayloadKey: String
+    ): String? {
+        val existing = runCatching {
+            com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(existingPayload)
+        }.getOrNull() ?: return null
+        val incoming = runCatching {
+            com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(newPayload)
+        }.getOrNull() ?: return null
+        val merged = existing.toMutableMap()
+        val earliestBase = merged[basePayloadKey]
+        merged.putAll(incoming)
+        if (earliestBase != null) merged[basePayloadKey] = earliestBase
+        return com.google.gson.GsonBuilder().serializeNulls().create().toJson(merged)
+    }
+
     // client_ts لا يتقدم أبداً عند التجميع: الترتيب الأصلي محفوظ (انظر أعلاه).
     @Query(
         "UPDATE outbox SET op = CASE " +

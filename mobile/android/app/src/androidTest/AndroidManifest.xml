@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instrumentation declaration for connectedAndroidTest.
+
+  app/build.gradle does not declare testInstrumentationRunner, so without
+  this element the test APK carries no <instrumentation> and
+  connectedAndroidTest cannot run. Declaring it here avoids editing
+  app/build.gradle (owned by another in-flight change).
+
+  Coordination: if testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  is later added to defaultConfig, AGP generates the same element; keep
+  name/targetPackage identical (manifest merger then accepts both) or
+  delete this file in that change.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="com.a.a"
+        android:label="Marina instrumented tests" />
+</manifest>

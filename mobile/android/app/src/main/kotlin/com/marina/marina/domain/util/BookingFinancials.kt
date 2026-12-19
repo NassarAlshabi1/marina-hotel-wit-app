@@ -867,7 +867,7 @@ object BookingFinancials {
 
     /** Normalizes a Yemeni/Saudi phone number to E.164-ish digits. */
     fun cleanAndFormatPhone(raw: String): String {
-        var digits = raw.filter { it.isDigit() }
+        var digits = CurrencyFormatter.normalizeDigits(raw).filter { it in '0'..'9' }
         if (digits.isBlank()) return ""
         if (digits.startsWith("00")) digits = digits.removePrefix("00")
         if (digits.startsWith("967")) return digits
