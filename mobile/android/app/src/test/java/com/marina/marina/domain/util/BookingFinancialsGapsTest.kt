@@ -150,18 +150,20 @@ class BookingFinancialsGapsTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun `total discount larger than the bill clamps to zero`() {
+    fun `total discount larger than the bill clamps to one riyal per night`() {
+        // قرار المالك: الخصم الكلي لا يصنع ليالٍ مجانية — ليلتان
+        // بسعر 5000 وخصم 15000 ← مستحق ريال لكل ليلة = 2 لا صفر.
         val summary = BookingFinancials.calculate(
             booking(discount = 15000.0, discountType = "total"),
             roomRate = 5000.0,
             payments = listOf(Payment(amount = 1000.0, paymentDate = "2026-09-02 15:00")),
             nowMillis = now
         )
-        assertEquals(0.0, summary.totalAmount, 0.001)
-        assertEquals(-1000.0, summary.remainingAmount, 0.001)
+        assertEquals(2.0, summary.totalAmount, 0.001)
+        assertEquals(-998.0, summary.remainingAmount, 0.001)
         assertTrue(summary.isFullyPaid)
-        // نسبة مدفوع على إجمالي صفري لا تنفجر قسمةً على صفر.
-        assertEquals(0.0, summary.paidPercentage, 0.001)
+        // فائض مدفوع فوق المستحق: النسبة تتجاوز 100 بلا انفجار قسمة.
+        assertEquals(50000.0, summary.paidPercentage, 0.001)
     }
 
     @Test

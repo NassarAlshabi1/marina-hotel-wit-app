@@ -216,6 +216,12 @@ class SyncIngestorRegistry @Inject constructor(
         })
         .create()
 
+    // حمولة مؤجلة تُعاد لاحقاً (pending_sync_links) لا دليل حجر:
+    // null الصريح يبقى (قصد مسح)، لكن غير المنتهي يرمي فيُعزل الصف
+    // بدل حفظه بعلامة __sync_non_finite_number التي تفسد إعادة
+    // تطبيقه (amount يعود كائناً لا رقماً فيعلق مؤجلاً للأبد).
+    private val pendingGson = GsonBuilder().serializeNulls().create()
+
     /**
      * ✅ (2026-09-25) Gson لكل صنف كيان — الإصلاح الجذري لموت الاستيعاب:
      * الكيانات تعيد إعلان حقول BaseSyncEntity (id، وبعضها local_uuid مثل
@@ -386,7 +392,7 @@ class SyncIngestorRegistry @Inject constructor(
                     applyRecord(record, forceAdopt).also { result ->
                         if (result is ApplyOutcome.Deferred) {
                             require(uuid.isNotBlank()) { "Deferred row has no local_uuid" }
-                            db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, quarantineGson.toJson(record)))
+                            db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, pendingGson.toJson(record)))
                         }
                     }
                 } catch (cancelled: CancellationException) {

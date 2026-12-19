@@ -297,7 +297,8 @@ object SalaryEntitlementCalculator {
             val totals = cycleTotals(own, direct, start.timeInMillis, end.timeInMillis)
             val remaining = money(employee.basicSalary) -
                 (totals.withdrawals + totals.deductions + totals.advances + carryOver)
-            carryOver = money(-remaining)
+            // موقّع: money() يقصّ السالب لصفر فيمحو فائض الدورة.
+            carryOver = signedMoney(-remaining)
             offset++
         }
 
@@ -475,10 +476,12 @@ object SalaryEntitlementCalculator {
         val deductions = money(input.deductions)
         val carriedOver = signedMoney(input.carriedOverFromPrevious)
 
-        val totalBeforeCarryOver = money(
+        // موقّعان: فائض مرحّل سالب يجعل المجموع/المتبقي يتجاوزان
+        // الراتب، وقصّ money() للسالب كان يمحو الفائض كله.
+        val totalBeforeCarryOver = signedMoney(
             withdrawals + advances + deductions + carriedOver
         )
-        val signedRemaining = money(basicSalary - totalBeforeCarryOver)
+        val signedRemaining = signedMoney(basicSalary - totalBeforeCarryOver)
         val remainingBalance = if (signedRemaining > 0) signedRemaining else 0.0
         // المرحّل للتالية موقّع أيضاً: فائض غير مسحوب يرحل ولا يختفي.
         val carryOverToNext = signedMoney(-signedRemaining)

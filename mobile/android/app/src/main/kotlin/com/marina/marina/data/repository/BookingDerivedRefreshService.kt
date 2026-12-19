@@ -73,19 +73,19 @@ class BookingDerivedRefreshService @Inject constructor(
 
     /**
      * إعادة بناء الحقول المشتقة لكل الحجوزات النشطة — نظير
-     * `refreshAllActiveBookings` (Dart l.172). لا تُستدعى بعد كل سحب:
-     * السحب يعيد حساب المتأثرين فقط عبر [refreshAffectedBookings]،
-     * وتجديد اليوم الفندقي في [AutoNightProcessingService] بعلامته
-     * الدائمة (استبدل حارس ذاكرة SyncManager السابق).
+     * `refreshAllActiveBookings` (Dart l.172). تُستدعى بعد كل سحب
+     * (بـenqueueOutbox=false وpromoteProvisional=false من
+     * SyncManager) حتى لا يترك سحب فارغ/متخطّى LWW إجماليات قديمة،
+     * ثم يعيد [refreshAffectedBookings] حساب المتأثرين وحدهم.
      *
      * المعاملة واحدة لكل الدفعة (فلسفة Dart الصريحة: «معالجة جميع الحجوزات
      * داخل معاملة واحدة لتفادي SQLITE_BUSY»)، وفشل حجز واحد لا يُسقط البقية
      * (يُسجَّل ويُتابع — نفس `try/catch` الداخلي في Dart).
      *
      * الافتراضيات نظير Dart حرفياً (`enqueueOutbox: true`،
-     * `promoteProvisional: true`)؛ مسار السحب لا يستدعي هذه الدالة أصلاً
-     * (يستخدم [refreshAffectedBookings] بـfalse)، و[AutoNightProcessingService]
-     * لا يستخدمها أيضاً — خوارزميته بالعلامة الدائمة مستقلة.
+     * `promoteProvisional: true`)؛ مسار السحب يمرّر false لكليهما،
+     * و[AutoNightProcessingService] لا يستخدمها — خوارزميته
+     * بالعلامة الدائمة مستقلة.
      *
      * @param enqueueOutbox true يمرَّر لليالي المعاد بناؤها ولترقية
      *   «مؤقت»؛ false إعادة اشتقاق محلية صامتة بلا outbox.

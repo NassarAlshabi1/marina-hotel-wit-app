@@ -278,10 +278,10 @@ class BookingDerivedRefreshParityTest {
         assertFalse(after.isFullyPaid)
     }
 
-    // ─── 3) البوابة: لا إعادة بناء لكيان لا يؤثر (نظير _derivedRefreshEntities) ───
+    // ─── 3) كل سحب يعيد بناء كاش النشطين ولو كان الكيان المسحوب غير مؤثر ───
 
     @Test
-    fun unrelatedPulledEntityDoesNotRebuildDerivedTotals() = runBlocking {
+    fun unrelatedPulledEntityStillRefreshesDerivedTotals() = runBlocking {
         val bookingUuid = "parity-booking-rooms-only"
         val bookingId = seedRoomAndBooking(bookingUuid)
 
@@ -293,16 +293,20 @@ class BookingDerivedRefreshParityTest {
             "updated_at" to 1_000L, "last_modified" to 1_000L
         )
         val before = db.bookingsDao().getById(bookingId)!!
+        assertEquals(0.0, before.totalDueCached, 0.001)
         assertEquals(1, pullOnce(prefs, apiReturning(listOf(roomRow))))
 
-        // لا إعادة بناء إطلاقاً: كل الحقول المخزَّنة كما كانت قبل الدورة
-        // (كتلة الغرف ليست في _derivedRefreshEntities الدارتي).
+        // السلوك الجديد: كاش كل النشطين/المجمّدين يُعاد بناؤه محلياً
+        // بعد كل سحب — سحب غرفة غير مرتبطة لا يترك إجماليات صفرية
+        // قديمة. المستحق بسعر غرفة الحجز نفسه (DR-1 = 100) لا
+        // الغرفة المسحوبة (999)، وبلا outbox لليالٍ مشتقة.
         val after = db.bookingsDao().getById(bookingId)!!
-        assertEquals(before.calculatedNights, after.calculatedNights)
-        assertEquals(before.totalDueCached, after.totalDueCached, 0.001)
-        assertEquals(before.totalPaidCached, after.totalPaidCached, 0.001)
-        assertEquals(before.remainingBalanceCached, after.remainingBalanceCached, 0.001)
-        assertEquals(before.isFullyPaid, after.isFullyPaid)
+        assertTrue(after.calculatedNights >= 1)
+        assertEquals(after.calculatedNights * 100.0, after.totalDueCached, 0.001)
+        assertEquals(0.0, after.totalPaidCached, 0.001)
+        assertEquals(after.totalDueCached, after.remainingBalanceCached, 0.001)
+        assertFalse(after.isFullyPaid)
+        assertEquals(0, db.outboxDao().pendingCount().first())
     }
 
     // ─── 4) الخدمة نفسها: النطاق (النشط فقط) وحارس إعادة الدخول ───

@@ -1,6 +1,7 @@
 package com.marina.marina.data.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -86,6 +87,7 @@ class OutboxPushWorker(
     }
 
     companion object {
+        private const val TAG = "OutboxPushWorker"
         const val UNIQUE_WORK_NAME = "marina-outbox-push"
 
         /** سقف محاولات الفشل غير العابر قبل التصعيد (لا دفن للصفوف). */
@@ -107,14 +109,27 @@ class OutboxPushWorker(
                 .setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(context.applicationContext)
-                .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+            // غياب التهيئة (Robolectric بلا مزوّد androidx.startup، أو
+            // مزوّد معطّل في بناء مستقبلي) لا يجوز أن يُسقط الإطلاق:
+            // شبكة الأمان الخلفية وحدها تتوقف، والرفع الفوري في
+            // الواجهة (AutoSyncEngine) يبقى يعمل. في الإنتاج المزوّد
+            // مدمج فيهيّئ WorkManager قبل أي نشاط فلا يتغير شيء.
+            try {
+                WorkManager.getInstance(context.applicationContext)
+                    .enqueueUniqueWork(UNIQUE_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+            } catch (notInitialized: IllegalStateException) {
+                Log.w(TAG, "WorkManager غير مهيأ — تخطي جدولة رفع الخلفية", notInitialized)
+            }
         }
 
         /** إلغاء عند تعطيل المزامنة: لا عمل قديم ينهض بعد إعادة تفعيل بقيد منتهٍ. */
         fun cancel(context: Context) {
-            WorkManager.getInstance(context.applicationContext)
-                .cancelUniqueWork(UNIQUE_WORK_NAME)
+            try {
+                WorkManager.getInstance(context.applicationContext)
+                    .cancelUniqueWork(UNIQUE_WORK_NAME)
+            } catch (notInitialized: IllegalStateException) {
+                Log.w(TAG, "WorkManager غير مهيأ — لا عمل خلفي لإلغائه", notInitialized)
+            }
         }
     }
 }

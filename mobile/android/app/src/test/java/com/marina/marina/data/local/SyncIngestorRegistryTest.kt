@@ -2624,7 +2624,8 @@ class SyncIngestorRegistryTest {
             .single { it.entity == "hotel_day_ledger" }
         assertEquals("create", op.operation)
         assertEquals(expectedUuid, op.data["local_uuid"])
-        assertEquals(1500.0, op.data["total_income"] as? Double ?: 0.0, 0.001)
+        // الأرقام الصحيحة تعود Long لا Double (SyncJsonValues بلا فقدان دقة).
+        assertEquals(1500.0, (op.data["total_income"] as Number).toDouble(), 0.001)
         // الحمولة الكاملة تحمل حقول الأساس (LWW على الخادم يقارن last_modified).
         assertTrue(op.data.containsKey("last_modified"))
         assertTrue(op.data.containsKey("version"))

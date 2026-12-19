@@ -304,7 +304,10 @@ class ServerWinnerAdoptionTest {
     }
 
     @Test
-    fun httpClientErrorAtLimitBuriesWithVisibleConflict() = runBlocking {
+    fun httpClientErrorNeverBuriesBatch() = runBlocking {
+        // فشل دفعة كاملة عابر لأغراض الدفن (بند 8): 400 قد يسمّمه
+        // صف واحد، فلا تُدفن الدفعة ولا تُحرق محاولة مهما تكرر —
+        // الرفض الدائم يصل نتيجةً لكل عملية على حدة فيُدفن وحده.
         val id = seedRoomAndOutbox(attempts = 4)
         val outbox = outboxWith { method, _ ->
             check(method == "push")
@@ -313,16 +316,21 @@ class ServerWinnerAdoptionTest {
 
         assertEquals(0, outbox.processPending())
 
-        assertEquals(listOf(id), db.outboxDao().getDeadLetterPrimary().first().map { it.id })
-        assertEquals(5, db.outboxDao().getById(id)!!.attempts)
+        val row = db.outboxDao().getById(id)!!
+        assertEquals("pending", row.processingStatus)
+        assertEquals(4, row.attempts)
+        assertTrue(outbox.lastDrainHadTransientFailure)
+        assertTrue(db.outboxDao().getDeadLetterPrimary().first().isEmpty())
         assertTrue(
             db.syncConflictsDao().getAllOnce()
-                .any { it.resolution == "dead_letter:max_attempts" }
+                .none { it.resolution.startsWith("dead_letter") }
         )
     }
 
     @Test
-    fun internalErrorResultAtLimitBuries() = runBlocking {
+    fun internalErrorResultNeverBuries() = runBlocking {
+        // internal_error عطل خادمي عابر (بند 8): لا حرق محاولة ولا
+        // دفن مهما تكرر — يبقى pending مع تصعيد backoff.
         val id = seedRoomAndOutbox(attempts = 4)
         val outbox = outboxWith { method, _ ->
             check(method == "push")
@@ -336,7 +344,11 @@ class ServerWinnerAdoptionTest {
         }
 
         assertEquals(0, outbox.processPending())
-        assertEquals(listOf(id), db.outboxDao().getDeadLetterPrimary().first().map { it.id })
+        val row = db.outboxDao().getById(id)!!
+        assertEquals("pending", row.processingStatus)
+        assertEquals(4, row.attempts)
+        assertTrue(outbox.lastDrainHadTransientFailure)
+        assertTrue(db.outboxDao().getDeadLetterPrimary().first().isEmpty())
     }
 
     @Test

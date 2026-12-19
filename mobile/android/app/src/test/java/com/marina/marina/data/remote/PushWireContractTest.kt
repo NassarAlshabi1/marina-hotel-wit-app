@@ -127,16 +127,21 @@ class PushWireContractTest {
 
     @Test
     fun `operation carries wire contract fields`() {
-        val op = PushWireContract.buildOperation(
-            outboxRow(
-                entity = "bookings",
-                op = "insert",
-                payload = mapOf("guest_name" to "أحمد", "is_active" to true),
-                idempotencyKey = "bookings_insert_uuid-1"
-            ),
-            deviceId = "cf_dev_1"
+        val row = outboxRow(
+            entity = "bookings",
+            op = "insert",
+            payload = mapOf("guest_name" to "أحمد", "is_active" to true),
+            idempotencyKey = "bookings_insert_uuid-1"
         )
-        assertEquals("bookings_insert_uuid-1", op.idempotencyKey)
+        val op = PushWireContract.buildOperation(row, deviceId = "cf_dev_1")
+        // المفتاح الإرثي الثابت entity_op_uuid يُستبدل ببصمة حمولة
+        // حتمية: إعادة إرسال الصف نفسه تعطي المفتاح نفسه.
+        assertTrue(op.idempotencyKey.startsWith("bookings_insert_uuid-1_"))
+        assertEquals("bookings_insert_uuid-1_".length + 32, op.idempotencyKey.length)
+        assertEquals(
+            op.idempotencyKey,
+            PushWireContract.buildOperation(row, deviceId = "cf_dev_1").idempotencyKey
+        )
         assertEquals("bookings", op.entity)
         assertEquals("create", op.operation)
         assertEquals("أحمد", op.data["guest_name"])
@@ -155,7 +160,8 @@ class PushWireContractTest {
             deviceId = "cf_dev_1"
         )
 
-        assertEquals(12.5, op.data["quantity"])
+        // الكسري يعود BigDecimal بنصّه الأصلي لا Double (بلا فقدان دقة).
+        assertEquals(12.5, (op.data["quantity"] as Number).toDouble(), 0.0)
         assertFalse(op.data.containsKey("current_quantity"))
     }
 
@@ -188,7 +194,8 @@ class PushWireContractTest {
             deviceId = "cf_dev_1"
         )
 
-        assertEquals(7.0, op.data["quantity"])
+        // الصحيح يعود Long لا Double (بلا فقدان دقة).
+        assertEquals(7.0, (op.data["quantity"] as Number).toDouble(), 0.0)
         assertFalse(op.data.containsKey("current_quantity"))
     }
 
@@ -278,12 +285,14 @@ class PushWireContractTest {
     }
 
     @Test
-    fun `missing idempotency key falls back to entity_op_uuid`() {
+    fun `missing idempotency key falls back to fingerprinted entity_op_uuid`() {
         val op = PushWireContract.buildOperation(
             outboxRow(idempotencyKey = null),
             deviceId = "cf_dev_1"
         )
-        assertEquals("rooms_insert_uuid-1", op.idempotencyKey)
+        // بصمة حمولة لاحقة: تحديث إرثي ثانٍ لا يُبتلع كإعادة تشغيل.
+        assertTrue(op.idempotencyKey.startsWith("rooms_insert_uuid-1_"))
+        assertEquals("rooms_insert_uuid-1_".length + 32, op.idempotencyKey.length)
     }
 
     // ─── ثوابت العقد ─────────────────────────────────────────────

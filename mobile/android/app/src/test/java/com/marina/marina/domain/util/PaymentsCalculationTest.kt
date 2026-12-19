@@ -235,7 +235,9 @@ class PaymentsCalculationTest {
 
     @Test
     fun `clean ledger trailing live nights wins count and total`() {
-        // 4 live nights, only 2 clean stored nights: Dart bills the ledger.
+        // 4 live nights, only 2 clean stored nights: the lagging
+        // ledger no longer erases the missing nights — they are
+        // priced at the marginal rate (4000, adjustment included).
         val summary = BookingFinancials.calculate(
             booking(), roomRate = 5000.0, payments = emptyList(),
             nights = listOf(night(1, 4000.0, -1000.0), night(2, 4000.0, -1000.0)),
@@ -244,7 +246,7 @@ class PaymentsCalculationTest {
         assertTrue(summary.nightsAreClean)
         assertEquals(4, summary.actualNights)
         assertEquals(2, summary.nightsCount)
-        assertEquals(8000.0, summary.totalAmount, 0.001)
+        assertEquals(16000.0, summary.totalAmount, 0.001)
         assertEquals(4000.0, summary.effectiveNightlyRate, 0.001)
         assertEquals(2, summary.discountedNights)
         assertEquals(0, summary.normalNights)

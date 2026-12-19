@@ -132,7 +132,8 @@ class ReconciliationDecisionTest {
 
         assertEquals("test-uuid", decoded["local_uuid"])
         assertEquals("{\"devA\":2}", decoded["vector_clock"])
-        assertEquals(100.0, decoded["amount"])
+        // الرقم الصحيح يعود Long لا Double (SyncJsonValues بلا فقدان دقة).
+        assertEquals(100.0, (decoded["amount"] as Number).toDouble(), 0.0)
     }
 
     @Test
