@@ -22,23 +22,19 @@
 // buildscript blocks are ignored by Gradle, which broke CI).
 apply plugin: 'org.jetbrains.kotlinx.kover'
 
+// Kover 0.7.x DSL (reports{} is 0.8+ and broke CI configuration).
 kover {
-    reports {
-        filters {
-            excludes {
-                // Generated / framework glue carries no logic to cover.
-                classes(
-                        'com.marina.marina.di.*_HiltModules*',
-                        'com.marina.marina.*_Impl',
-                        'com.marina.marina.BuildConfig',
-                        'com.marina.marina.R*'
-                )
-                annotatedBy('androidx.compose.runtime.Composable')
-            }
-        }
-        total {
-            html { onCheck = false }
-            xml { onCheck = false }
+    filters {
+        excludes {
+            classes(
+                    'com.marina.marina.di.*_HiltModules*',
+                    'com.marina.marina.*_Impl',
+                    'com.marina.marina.BuildConfig',
+                    'com.marina.marina.R*'
+            )
+            annotatedBy('androidx.compose.runtime.Composable')
         }
     }
+    htmlReport { onCheck = false }
+    xmlReport { onCheck = false }
 }
