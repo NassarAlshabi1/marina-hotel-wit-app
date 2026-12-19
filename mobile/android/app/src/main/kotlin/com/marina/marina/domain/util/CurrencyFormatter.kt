@@ -110,12 +110,6 @@ object CurrencyFormatter {
         }
         return sb.toString()
     }
-                else -> Unit
-            }
-        }
-        return sb.toString()
-    }
-
     // Strict amount shape after digit/separator normalization: optional
     // leading minus, plain digits or correctly grouped thousands
     // (1,500 / 12,500,000). No decimal point and no fraction ever
