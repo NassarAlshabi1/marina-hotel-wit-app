@@ -351,31 +351,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
               .getSingleOrNull();
 
       if (existing != null) {
-        // دمج حقلي لا استبدال كلي: حمولة جزئية (صلاحيات app_users
-        // مثلاً) كانت تمسح بقية حقول الحمولة المعلقة. الجديد يفوز
-        // حقلًا بحقل، وnull الصريح يفوز أيضاً (مسح مقصود).
-        var mergedPayloadJson = payloadJson;
-        try {
-          final oldPayload = jsonDecode(existing.payload);
-          if (oldPayload is Map) {
-            final merged = <String, dynamic>{
-              ...oldPayload.map((k, v) => MapEntry(k.toString(), v)),
-              ...payload,
-            };
-            if (existing.op == 'delete' && op == 'create') {
-              // إحياء: لا يرث طابع حذف الحمولة القديمة.
-              if (merged.containsKey('deleted_at')) {
-                merged['deleted_at'] = null;
-              }
-              if (merged.containsKey('deletedAt')) {
-                merged['deletedAt'] = null;
-              }
-            }
-            mergedPayloadJson = jsonEncode(merged);
-          }
-        } catch (_) {
-          // حمولة قديمة غير قابلة للفك: الجديدة وحدها أأمن من فقدانها.
-        }
+        final mergedPayloadJson = _mergedPayloadJson(
+          existing.payload,
+          existing.op,
+          payload,
+          op,
+        );
         await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
           OutboxCompanion(
             // حذف معلّق لا يُستبدل بتعديل لاحق (قد يكون صدى قديماً)؛
@@ -413,21 +394,78 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         return existing.id;
       }
 
+      // لا صف pending: إن كان للكيان صف processing في الطيران فهذا
+      // التعديل خلفٌ له. يرث الخلف حمولة الطائر دمجاً حقلياً (الجديد
+      // يفوز) ونسخة حمولة تالية، حتى لا يعزل عامل قديمٌ الحمولة
+      // الأحدث بـsetDead/setError على صفّه، ولا تضيع حقول الطائر
+      // الجزئية إن انتهى صفّه dead قبل وصولها الخادم.
+      final flying =
+          await (select(outbox)
+                ..where(
+                  (t) =>
+                      t.entity.equals(entity) &
+                      t.localUuid.equals(normalizedUuid) &
+                      t.processingStatus.equals('processing'),
+                )
+                ..orderBy([(t) => OrderingTerm.desc(t.id)])
+                ..limit(1))
+              .getSingleOrNull();
+
       return into(outbox).insert(
         OutboxCompanion.insert(
           entity: entity,
-          op: op,
+          op: flying != null && flying.op == 'delete' && op == 'update'
+              ? 'delete'
+              : op,
           localUuid: normalizedUuid,
           serverId: Value(serverId),
-          payload: payloadJson,
+          payload: flying == null
+              ? payloadJson
+              : _mergedPayloadJson(flying.payload, flying.op, payload, op),
           clientTs: clientTs,
           idempotencyKey: Value(idempKey),
           source: Value(source),
           // ✅ إصلاح P0-1: ضبط delivered_to_secondary ديناميكياً
           deliveredToSecondary: const Value(deliveredToSecondary),
+          payloadVersion: flying == null
+              ? const Value.absent()
+              : Value(flying.payloadVersion + 1),
         ),
       );
     });
+  }
+
+  /// دمج حقلي لا استبدال كلي: حمولة جزئية (صلاحيات app_users مثلاً)
+  /// كانت تمسح بقية حقول الحمولة السابقة. الجديد يفوز حقلًا بحقل،
+  /// وnull الصريح يفوز أيضاً (مسح مقصود).
+  String _mergedPayloadJson(
+    String oldPayloadJson,
+    String oldOp,
+    Map<String, dynamic> payload,
+    String op,
+  ) {
+    try {
+      final oldPayload = jsonDecode(oldPayloadJson);
+      if (oldPayload is Map) {
+        final merged = <String, dynamic>{
+          ...oldPayload.map((k, v) => MapEntry(k.toString(), v)),
+          ...payload,
+        };
+        if (oldOp == 'delete' && op == 'create') {
+          // إحياء: لا يرث طابع حذف الحمولة القديمة.
+          if (merged.containsKey('deleted_at')) {
+            merged['deleted_at'] = null;
+          }
+          if (merged.containsKey('deletedAt')) {
+            merged['deletedAt'] = null;
+          }
+        }
+        return jsonEncode(merged);
+      }
+    } catch (_) {
+      // حمولة قديمة غير قابلة للفك: الجديدة وحدها أأمن من فقدانها.
+    }
+    return jsonEncode(payload);
   }
 
   /// جلب دفعة من عناصر outbox للمعالجة

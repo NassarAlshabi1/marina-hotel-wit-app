@@ -116,6 +116,59 @@ void main() {
       expect(result.shouldApplyRemote, isTrue);
     });
 
+    test('إعادة سحب بلا VC وبنفس المحتوى تُتخطى رغم updatedAt أحدث', () async {
+      // $updatedAt وقت استلام الخادم يتجاوز lastModified طبيعياً؛
+      // اعتماده في LWW كان يعيد كتابة كل الصفوف في كل سحب كامل.
+      final result = await pull.checkAndResolveConflict(
+        {
+          'status': 'active',
+          'lastModified': 5000,
+          'deviceId': 'devB',
+          'vectorClock': '{}',
+        },
+        5000,
+        remoteUpdatedAtSec: 9000,
+        localVectorClock: '{}',
+        entityName: 'booking_nights',
+        localUuid: 'night-1',
+        localData: {
+          'status': 'active',
+          'lastModified': 5000,
+          'deviceId': 'devB',
+          'vectorClock': '{}',
+          'bookingLocalId': 7,
+          'isProcessedByAutoFix': false,
+        },
+      );
+      expect(result.shouldApplyRemote, isFalse);
+    });
+
+    test(
+      'تعادل lastModified بلا VC ومحتوى مختلف وupdatedAt أحدث → يُطبَّق',
+      () async {
+        final result = await pull.checkAndResolveConflict(
+          {
+            'status': 'checked_out',
+            'lastModified': 5000,
+            'deviceId': 'devB',
+            'vectorClock': '{}',
+          },
+          5000,
+          remoteUpdatedAtSec: 9000,
+          localVectorClock: '{}',
+          entityName: 'booking_nights',
+          localUuid: 'night-1',
+          localData: {
+            'status': 'active',
+            'lastModified': 5000,
+            'deviceId': 'devB',
+            'vectorClock': '{}',
+          },
+        );
+        expect(result.shouldApplyRemote, isTrue);
+      },
+    );
+
     test('محلي أحدث → لا يُطبَّع البعيد (يحمي التعديل المحلي)', () async {
       final result = await pull.checkAndResolveConflict(
         {'status': 'remote', 'lastModified': 4000, 'deviceId': 'devB'},

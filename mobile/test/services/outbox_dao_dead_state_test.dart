@@ -68,7 +68,7 @@ void main() {
         entity: 'rooms',
         op: 'update',
         localUuid: 'room-stale-worker',
-        payload: {'status': 'محجوزة'},
+        payload: {'status': 'محجوزة', 'roomNumber': '101'},
         clientTs: 100,
       );
       final staleClaim = (await outboxDao.takeBatch(
@@ -76,13 +76,16 @@ void main() {
         workerId: 'worker-old',
       )).single;
 
-      await outboxDao.merge(
+      // التعديل أثناء الطيران يصنع صفاً خلفاً pending ولا يلمس الطائر،
+      // فلا يستطيع عامل الطائر القديم عزل الحمولة الأحدث مع صفّه.
+      final successorId = await outboxDao.merge(
         entity: 'rooms',
         op: 'update',
         localUuid: 'room-stale-worker',
         payload: {'status': 'شاغرة', 'revision': 'new'},
         clientTs: 101,
       );
+      expect(successorId, isNot(id));
 
       await outboxDao.setDead(
         id,
@@ -92,12 +95,22 @@ void main() {
         processingPayloadVersion: staleClaim.processingPayloadVersion,
       );
 
-      final current = await (db.select(
+      final flying = await (db.select(
         db.outbox,
       )..where((row) => row.id.equals(id))).getSingle();
+      expect(flying.processingStatus, 'dead');
+      expect(flying.payload, isNot(contains('revision')));
+
+      final current = await (db.select(
+        db.outbox,
+      )..where((row) => row.id.equals(successorId))).getSingle();
       expect(current.processingStatus, 'pending');
       expect(current.payload, contains('revision'));
       expect(current.payload, contains('new'));
+      // الخلف يرث حقول الطائر الجزئية دمجاً حقلياً حتى لا تضيع إن
+      // انتهى صف الطائر dead قبل وصولها الخادم.
+      expect(current.payload, contains('roomNumber'));
+      expect(current.payload, contains('101'));
       expect(current.lastError, isNull);
       expect(current.attempts, 0);
       expect(current.payloadVersion, staleClaim.payloadVersion + 1);

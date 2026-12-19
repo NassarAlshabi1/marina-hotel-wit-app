@@ -138,12 +138,18 @@ class SyncPullService {
         _asIntNullable(remoteData['lastModifiedEpoch']);
     // استخدم أحدث طابع متاح؛ قد يكون lastModified وقت كتابة الجهاز، بينما
     // remoteUpdatedAtSec يعكس تحديث Appwrite اللاحق الذي يجب ألا نتجاهله.
+    // يُستخدم هذا الأحدث في مسارات Vector Clock فقط؛ أما حسم LWW عند
+    // غياب VC فيعتمد طابع محتوى البعيد نفسه (انظر أدناه)، لأن $updatedAt
+    // وقت استلام الخادم يتجاوز lastModified طبيعياً، واعتماده وحده يجعل
+    // كل إعادة سحب بلا تغييرات تعيد كتابة كل الصفوف إلى ما لا نهاية
+    // (الصف المطبَّق يحفظ lastModified الأقدم فلا يتقدم أبداً نحوه).
     final effectiveRemoteTs = [
       remoteLastModified,
       remoteUpdatedAtSec,
     ].whereType<int>().fold<int?>(null, (latest, value) {
       return latest == null || value > latest ? value : latest;
     });
+    final lwwRemoteTs = remoteLastModified ?? remoteUpdatedAtSec;
 
     if (effectiveRemoteTs == null) {
       // لا timestamp متاح → تطبيق البعيد كحل آمن
@@ -166,14 +172,25 @@ class SyncPullService {
             localVectorClock.isEmpty ||
             localVectorClock == '{}') &&
         (remoteVcStr.isEmpty || remoteVcStr == '{}')) {
-      final normalizedRemoteTs = effectiveRemoteTs > 10000000000
-          ? effectiveRemoteTs ~/ 1000
-          : effectiveRemoteTs;
-      final normalizedLocalTs = localLastModified > 10000000000
-          ? localLastModified ~/ 1000
-          : localLastModified;
+      final normalizedRemoteTs = _normalizeSyncEpoch(lwwRemoteTs!);
+      final normalizedLocalTs = _normalizeSyncEpoch(localLastModified);
+      if (normalizedRemoteTs != normalizedLocalTs) {
+        return RemoteCheckResult(
+          shouldApplyRemote: normalizedRemoteTs > normalizedLocalTs,
+        );
+      }
+      // تعادل طابع المحتوى: تحديث Appwrite لاحق ($updatedAt) بمحتوى
+      // مختلف فعلاً (تعديل خارج التطبيق لم يرفع lastModified) يُطبَّق،
+      // أما إعادة سحب المحتوى نفسه فتُتخطى حتى تبقى idempotent.
+      final serverUpdatedLater =
+          remoteLastModified != null &&
+          remoteUpdatedAtSec != null &&
+          _normalizeSyncEpoch(remoteUpdatedAtSec) > normalizedLocalTs;
       return RemoteCheckResult(
-        shouldApplyRemote: normalizedRemoteTs > normalizedLocalTs,
+        shouldApplyRemote:
+            serverUpdatedLater &&
+            localData != null &&
+            !_remoteContentMatchesLocal(localData, remoteData),
       );
     }
 
@@ -193,12 +210,9 @@ class SyncPullService {
     // إثبات السببية من VC أحادي الطرف، لذا نعود إلى LWW بدلاً من اعتبار
     // الساعة المحلية غير الفارغة أحدث دائماً وإسقاط تحديث بعيد أحدث.
     if (localVc.isEmpty || remoteVc.isEmpty) {
-      final normalizedRemoteTs = effectiveRemoteTs > 10000000000
-          ? effectiveRemoteTs ~/ 1000
-          : effectiveRemoteTs;
-      final normalizedLocalTs = localLastModified > 10000000000
-          ? localLastModified ~/ 1000
-          : localLastModified;
+      // LWW بطابع محتوى البعيد لا بوقت استلام الخادم (انظر lwwRemoteTs).
+      final normalizedRemoteTs = _normalizeSyncEpoch(lwwRemoteTs!);
+      final normalizedLocalTs = _normalizeSyncEpoch(localLastModified);
       final remoteDeviceId = (remoteData['deviceId'] as String?) ?? '';
       final localDeviceId = _currentDeviceId ?? '';
       return RemoteCheckResult(
@@ -249,7 +263,9 @@ class SyncPullService {
               supersedeOutbox: remoteWins,
             );
           }
-          return RemoteCheckResult(shouldApplyRemote: remoteWins);
+          return RemoteCheckResult(
+          shouldApplyRemote: remoteWins,
+        );
         }
         return const RemoteCheckResult(shouldApplyRemote: false);
 
@@ -590,52 +606,7 @@ class SyncPullService {
   /// بياناته رغم تطابق vectorClock — الحالة التي تحدث عندما يرفع نفس الجهاز
   /// نفس السجل بقيم مختلفة دون أن يزيد Appwrite الـ VC تلقائياً.
   static bool _contentEquals(Map<String, dynamic> a, Map<String, dynamic> b) {
-    const skip = {
-      'lastModified',
-      'updatedAt',
-      'version',
-      'vectorClock',
-      'vector_clock',
-      'last_modified',
-      'last_modified_epoch',
-      'updated_at',
-      'createdAt',
-      'created_at',
-      'deletedAt',
-      'deleted_at',
-      'syncTimestamp',
-      'sync_origin',
-      'localUuid',
-      'serverId',
-      'id',
-      'idempotencyKey',
-      'lastModifiedEpoch',
-      'createdAtEpoch',
-      'createdAtIso',
-      'updatedAtIso',
-      'deletedAtIso',
-      '\$id',
-      '\$createdAt',
-      '\$updatedAt',
-      '\$permissions',
-      // ✅ (2026-11-02) معرفات FK الرقمية المحلية لكل جهاز — مطابقة لقائمة
-      // ConflictDetector._deviceLocalIdFields: بدون تخطيها كانت مقارنة
-      // المحتوى تفشل دائماً بين جهازين (relatedId/employeeId/… تختلف حتماً)
-      // فيُعاد تطبيق نفس السجل الذي لم يتغير فعلياً في كل دورة سحب، مع
-      // إشعارات «تغييرات جديدة» متكررة لنفس البيانات.
-      'relatedId',
-      'related_id',
-      'cashTransactionId',
-      'cash_transaction_id',
-      'employeeId',
-      'employee_id',
-      'expenseId',
-      'expense_id',
-      'bookingId',
-      'booking_id',
-      'cycleId',
-      'cycle_id',
-    };
+    const skip = _contentSkipKeys;
     final keys = <String>{...a.keys, ...b.keys}..removeWhere(skip.contains);
     const eq = DeepCollectionEquality();
     for (final k in keys) {
@@ -643,6 +614,84 @@ class SyncPullService {
     }
     return true;
   }
+
+  /// هل كل حقول محتوى البعيد مطابقة للمحلي؟ مقارنة جزئية بمفاتيح
+  /// البعيد فقط: المحلي (toJson) يحمل أعمدة إضافية بقيم افتراضية
+  /// (isProcessedByAutoFix=false مثلاً) لا وجود لها في المستند البعيد،
+  /// ومقارنتها بغيابها كانت تجعل المحتوى «مختلفاً» دائماً. الحقول
+  /// الوصفية ومعرفات FK الرقمية المحلية لكل جهاز تُتخطى كما في
+  /// [_contentEquals]، وbool المحلي يقابل 1/0 البعيد.
+  static bool _remoteContentMatchesLocal(
+    Map<String, dynamic> localData,
+    Map<String, dynamic> remoteData,
+  ) {
+    const eq = DeepCollectionEquality();
+    for (final entry in remoteData.entries) {
+      final key = entry.key;
+      if (_contentSkipKeys.contains(key) ||
+          key.endsWith('LocalId') ||
+          key.endsWith('_local_id')) {
+        continue;
+      }
+      final localValue = localData[key];
+      final remoteValue = entry.value;
+      if (eq.equals(localValue, remoteValue)) continue;
+      if (localValue is bool &&
+          remoteValue is num &&
+          (remoteValue != 0) == localValue) {
+        continue;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  static const Set<String> _contentSkipKeys = {
+    'lastModified',
+    'updatedAt',
+    'version',
+    'vectorClock',
+    'vector_clock',
+    'last_modified',
+    'last_modified_epoch',
+    'updated_at',
+    'createdAt',
+    'created_at',
+    'deletedAt',
+    'deleted_at',
+    'syncTimestamp',
+    'sync_origin',
+    'localUuid',
+    'serverId',
+    'id',
+    'idempotencyKey',
+    'lastModifiedEpoch',
+    'createdAtEpoch',
+    'createdAtIso',
+    'updatedAtIso',
+    'deletedAtIso',
+    '\$id',
+    '\$createdAt',
+    '\$updatedAt',
+    '\$permissions',
+    // ✅ (2026-11-02) معرفات FK الرقمية المحلية لكل جهاز — مطابقة لقائمة
+    // ConflictDetector._deviceLocalIdFields: بدون تخطيها كانت مقارنة
+    // المحتوى تفشل دائماً بين جهازين (relatedId/employeeId/… تختلف حتماً)
+    // فيُعاد تطبيق نفس السجل الذي لم يتغير فعلياً في كل دورة سحب، مع
+    // إشعارات «تغييرات جديدة» متكررة لنفس البيانات.
+    'relatedId',
+    'related_id',
+    'cashTransactionId',
+    'cash_transaction_id',
+    'employeeId',
+    'employee_id',
+    'expenseId',
+    'expense_id',
+    'bookingId',
+    'booking_id',
+    'cycleId',
+    'cycle_id',
+  };
 
   /// يحدد ما إذا كان الطابع الزمني البعيد مُعبَّرًا عنه بالميلي ثانية أم بالثواني.
   /// يُستخدم لبناء delta queries بالوحدة الصحيحة.
