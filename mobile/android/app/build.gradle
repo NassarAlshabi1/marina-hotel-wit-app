@@ -251,6 +251,10 @@ dependencies {
     // Retrofit + OkHttp + Gson
     implementation "com.squareup.retrofit2:retrofit:2.11.0"
     implementation "com.squareup.retrofit2:converter-gson:2.11.0"
+    // OkHttp 4 explicit: Retrofit 2.11 alone pulls 3.14.9, but code uses
+    // Companion/toRequestBody (4.x API). logging-interceptor previously
+    // forced 4.12 transitively; removing it broke compilation in CI.
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
 
     // DataStore
     implementation "androidx.datastore:datastore-preferences:1.1.0"
