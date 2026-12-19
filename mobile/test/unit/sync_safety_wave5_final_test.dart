@@ -354,12 +354,9 @@ void main() {
     test('4c. stale ack يُرفض عندما payload_version تغير', () async {
       // ✅ السيناريو الكامل لمنع stale ack:
       // 1. worker-A يلتقط السجل (payload_version=1, processing_payload_version=1)
-      // 2. أثناء المعالجة، payload يُحدَّث (payload_version=2)
-      //    - merge يُعيد processing_status لـ pending
-      //    - merge يمسح processing_payload_version
-      // 3. worker-A يحاول تأكيد التسليم
-      // 4. _markDelivered يرى processing_status != 'processing' → يرفض التأكيد
-      //    (لا يصل حتى لفحص payload_version لأن status mismatch يأخذ الأولوية)
+      // 2. أثناء المعالجة، payload يُحدَّث فيُصنع خلف pending
+      //    والصف الطائر يبقى كما التقطه worker-A
+      // 3. تأكيد worker-A يسلّم v1 فقط ولا يمس الخلف v2
 
       final id = await outboxDao.merge(
         entity: 'rooms',
@@ -381,7 +378,9 @@ void main() {
       expect(batch.first.processingPayloadVersion, 1);
       expect(batch.first.processingStatus, 'processing');
 
-      // 2. أثناء المعالجة، payload يُحدَّث (payload_version=2)
+      // 2. أثناء المعالجة، payload يُحدَّث: الصف الطائر لا يُلمس
+      // (تعديله أثناء الطيران كان بنداً في تدقيق الأخطاء الخفية)
+      // ويُصنع خلف pending بالحمولة الجديدة.
       await outboxDao.merge(
         entity: 'rooms',
         op: 'update',
@@ -391,36 +390,26 @@ void main() {
         source: 'local',
       );
 
-      // تحقق أن payloadVersion زاد
       var record = await (db.select(
         db.outbox,
       )..where((t) => t.id.equals(id))).getSingle();
-      expect(record.payloadVersion, 2);
-      // ✅ merge يُعيد processing_status لـ pending ويمسح processing_payload_version
-      expect(record.processingStatus, 'pending');
-      expect(record.processingPayloadVersion, isNull);
+      expect(record.payloadVersion, 1);
+      expect(record.processingStatus, 'processing');
+      expect(record.processingPayloadVersion, 1);
+      expect(record.payload, contains('v1'));
 
-      // 3. worker-A يحاول تأكيد التسليم
+      // 3. تأكيد worker-A يخص v1؛ الخلف v2 يبقى pending غير مسلّم.
       await outboxDao.markDeliveredToPrimary(id);
 
-      // 4. التأكيد يُرفض (status != 'processing')
-      record = await (db.select(
-        db.outbox,
-      )..where((t) => t.id.equals(id))).getSingle();
+      final rows = await db.select(db.outbox).get();
+      final successor = rows.where((r) => r.id != id).toList();
+      expect(successor, hasLength(1));
+      expect(successor.single.processingStatus, 'pending');
+      expect(successor.single.payload, contains('v2'));
       expect(
-        record.processingStatus,
-        'pending',
-        reason: 'stale ack يجب أن يُرفض والسجل يبقى في pending',
-      );
-      expect(
-        record.deliveredToPrimary,
+        successor.single.deliveredToPrimary,
         isFalse,
         reason: 'payload v2 لم تُسلّم بعد',
-      );
-      expect(
-        record.processingPayloadVersion,
-        isNull,
-        reason: 'processing_payload_version يجب أن يُمسح',
       );
     });
 

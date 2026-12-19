@@ -58,9 +58,15 @@ class AuthUser {
   bool get canManageRecords =>
       AuthLocalStore.isManagerialRole(userType) || permissions.contains('all');
 
-  /// إلغاء الدفعات (void) متاح للمدير والمشرف فقط — لا يكفي
-  /// امتلاك صلاحية القسم؛ الدور نفسه يجب أن يكون admin أو manager أو supervisor.
-  bool get canVoidPayments => canManageRecords;
+  /// بوابات العمليات الخاصة — نظير AuthUser في Kotlin (قواعدها في
+  /// AuthLocalStore.canPerform): مفاتيح صريحة أو دور/تحديث فعلي
+  /// حسب العملية، لا مفتاح الوحدة القديم وحده.
+  bool get canVoidPayments => canPerform('payments', 'void');
+  bool get canDiscountPayments => canPerform('payments', 'discount');
+  bool get canSettleDebts => canPerform('debts', 'settle');
+  bool get canWithdrawEmployee => canPerform('employees', 'withdraw');
+  bool get canCompleteNotes => canPerform('notes', 'complete');
+  bool get canCheckoutBookings => canPerform('bookings', 'checkout');
 
   bool canPerform(String module, String action) => AuthLocalStore.canPerform(
     userType: userType,
@@ -185,6 +191,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return;
     }
     final valid = await _store.checkSessionValidity();
+    if (valid && mounted) {
+      // لقطة الصلاحيات جُدّدت في المخزن — اعكسها في الحالة فوراً.
+      final json = await _store.loadCurrentUser();
+      if (json != null && mounted && state.isAuthenticated) {
+        state = state.copyWith(currentUser: AuthUser.fromJson(json));
+      }
+      return;
+    }
     if (!valid && mounted) {
       AppLogger.warning(
         'Session invalidated — credentials changed from another device',

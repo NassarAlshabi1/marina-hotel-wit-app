@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'appwrite_config.dart';
+import 'device_secrets.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 class AppwriteConfigManager {
@@ -16,7 +17,7 @@ class AppwriteConfigManager {
   static String _databaseId = AppwriteConfig.databaseId;
   // ✅ القيمة الافتراضية لمفتاح API فارغة؛ لا تضمّن مفتاحاً سرياً في التطبيق.
   // عند أول تشغيل، _apiKeyValue = AppwriteConfig.defaultApiKey.
-  // إذا أعاد المستخدم تعيينه لاحقاً، تُحفظ القيمة الجديدة في SharedPreferences
+  // إذا أعاد المستخدم تعيينه لاحقاً، تُحفظ القيمة الجديدة في التخزين الآمن
   // وتُحمَّل بدلاً من الافتراضي عند بدء التشغيل التالي.
   static String _apiKeyValue = AppwriteConfig.defaultApiKey;
 
@@ -48,7 +49,9 @@ class AppwriteConfigManager {
       _apiKeyValue = AppwriteConfig.defaultApiKey;
       await prefs.remove(_apiKey);
     } else {
-      _apiKeyValue = prefs.getString(_apiKey) ?? '';
+      // مفتاح API سر جهازي: تخزين آمن بمفتاح جهاز، مع ترحيل أي نسخة
+      // SharedPreferences صريحة قائمة وحذفها.
+      _apiKeyValue = await DeviceSecrets.read(DeviceSecrets.appwriteApiKey);
     }
 
     if (kDebugMode) {
@@ -75,7 +78,7 @@ class AppwriteConfigManager {
     if (buildApiKey.isNotEmpty) {
       await prefs.remove(_apiKey);
     } else {
-      await prefs.setString(_apiKey, apiKey);
+      await DeviceSecrets.write(DeviceSecrets.appwriteApiKey, apiKey);
     }
 
     _endpoint = endpoint;
@@ -98,6 +101,7 @@ class AppwriteConfigManager {
     await prefs.remove(_projectIdKey);
     await prefs.remove(_databaseIdKey);
     await prefs.remove(_apiKey);
+    await DeviceSecrets.write(DeviceSecrets.appwriteApiKey, '');
 
     _endpoint = AppwriteConfig.endpoint;
     _projectId = AppwriteConfig.projectId;

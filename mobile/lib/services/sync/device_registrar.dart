@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../appwrite_config.dart';
+import '../device_registration_guard.dart';
 import '../appwrite_logger.dart';
 import '../appwrite_service.dart';
 import '../sync_enums.dart';
@@ -68,6 +69,9 @@ class DeviceRegistrar {
     String? deviceModel,
     String? osVersion,
   }) async {
+    if (DeviceRegistrationGuard.isDisabled) {
+      return _currentDeviceId ?? 'ci-device-registration-disabled';
+    }
     try {
       String finalDeviceName = deviceName ?? 'Unknown Device';
       String finalDeviceModel = deviceModel ?? 'Unknown Model';
@@ -129,6 +133,9 @@ class DeviceRegistrar {
               'origin': 'mobile',
               'deviceId': _deviceLocalUuid,
               'isActive': true,
+              'deletedAt': null,
+              'deletedAtIso': null,
+              'deleted_at': null,
               if (_fcmToken != null) 'fcmToken': _fcmToken,
             },
           );

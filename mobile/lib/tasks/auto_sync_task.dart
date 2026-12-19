@@ -87,6 +87,8 @@ class AutoSyncTask {
         _kImmediateWorkName,
         _kImmediateWorkName,
         existingWorkPolicy: ExistingWorkPolicy.replace,
+        backoffPolicy: BackoffPolicy.exponential,
+        backoffPolicyDelay: const Duration(seconds: 30),
         constraints: Constraints(networkType: NetworkType.connected),
         inputData: const <String, dynamic>{},
       );
@@ -126,7 +128,14 @@ class AutoSyncTask {
     if (!pending && !force) {
       return;
     }
-    await UnifiedSyncOrchestrator.instance.syncNow(reason: 'pending_sync');
-    await prefs.setBool(_kPendingFlagKey, false);
+    final success = await UnifiedSyncOrchestrator.instance.syncNow(
+      reason: 'pending_sync',
+    );
+    // لا مسح لعلامة المعلّق عند الفشل: تبقى لإعادة محاولة لاحقة،
+    // وتُجدول مهمة WorkManager بbackoff صريح.
+    await prefs.setBool(_kPendingFlagKey, !success);
+    if (!success && _initialized) {
+      await scheduleImmediateSync(delay: const Duration(seconds: 30));
+    }
   }
 }

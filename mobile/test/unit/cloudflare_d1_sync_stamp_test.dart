@@ -83,10 +83,7 @@ class FakeSyncClockD1 {
             },
           )
           .toList();
-      return http.Response(
-        jsonEncode({'success': true, 'result': sets}),
-        200,
-      );
+      return http.Response(jsonEncode({'success': true, 'result': sets}), 200);
     }
     return http.Response('{"success":true,"result":[]}', 200);
   });
@@ -213,9 +210,7 @@ void main() {
 
       final inserts = fake.insertsInto('bookings');
       expect(inserts, hasLength(3));
-      final stamps = inserts
-          .map((s) => intValueOf(s, 'updated_at'))
-          .toList();
+      final stamps = inserts.map((s) => intValueOf(s, 'updated_at')).toList();
       // فريدة متزايدة وفوق الأرضية المستقبلية: يعاد تقديمها لمن تقدّم
       // مؤشرهم فوق الطابع القديم، ولا مجموعة ثانية واحدة مشتركة.
       expect(stamps.toSet(), hasLength(3));
@@ -227,17 +222,14 @@ void main() {
       // last_modified مقصوص بوقت الخادم (لا مستقبل جهاز)، والفارغ
       // يُختم بوقت الخادم، والسليم يبقى كما هو.
       expect(intValueOf(inserts[0], 'last_modified'), kServerNow);
-      expect(
-        intValueOf(inserts[0], 'last_modified_epoch'),
-        kServerNow * 1000,
-      );
+      expect(intValueOf(inserts[0], 'last_modified_epoch'), kServerNow * 1000);
       expect(intValueOf(inserts[1], 'last_modified'), kServerNow - 1000);
       expect(intValueOf(inserts[2], 'last_modified'), kServerNow);
       // المشتقة والوصفية لا تُرفع.
       for (final insert in inserts) {
         expect(insert, isNot(contains('"server_id"')));
         expect(insert, isNot(contains('"total_paid_cached"')));
-        expect(insert, endsWith('ON CONFLICT DO NOTHING'));
+        expect(insert, endsWith('ON CONFLICT("local_uuid") DO NOTHING'));
       }
     },
   );
@@ -248,7 +240,9 @@ void main() {
       final fake = FakeSyncClockD1();
       final result = await serviceFor(fake).uploadData(
         overwrite: true,
-        tables: [bookingsTable([bookingRow('u-1', version: 6)])],
+        tables: [
+          bookingsTable([bookingRow('u-1', version: 6)]),
+        ],
       );
 
       expect(result.ok, isTrue, reason: result.errors.join('؛ '));
@@ -348,9 +342,6 @@ void main() {
     );
 
     expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    expect(
-      fake.requests.where((s) => s.contains('sync_clock')),
-      isEmpty,
-    );
+    expect(fake.requests.where((s) => s.contains('sync_clock')), isEmpty);
   });
 }

@@ -292,6 +292,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// ✅ إصلاح إضافي: البحث عن السجلات الموجودة في حالة 'pending' أو 'processing'
   /// إذا كان السجل في حالة 'processing'، نحدثه بدلاً من إنشاء سجل جديد
   /// لأن السجل 'processing' سيعود لاحقاً كـ 'completed' أو 'failed'
+  static final RegExp _compactUuid = RegExp(r'^[0-9a-fA-F]{32}$');
+
+  static String _normalizeUuid(String value) {
+    final trimmed = value.trim();
+    if (!_compactUuid.hasMatch(trimmed)) return trimmed;
+    final hex = trimmed.toLowerCase();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
+  }
+
   Future<int> merge({
     required String entity,
     required String op,
@@ -301,8 +312,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     int? serverId,
     String source = 'local',
   }) async {
+    // UUID مضغوط بلا شرطات كان يختفي عند Kotlin؛ طبّعه عند الباب
+    // حتى لا يتفرع صفا outbox لنفس الكيان بصيغتين.
+    final normalizedUuid = _normalizeUuid(localUuid);
     final payloadJson = jsonEncode(payload);
-    final idempKey = '$entity:$op:$localUuid:$clientTs';
+    final idempKey = '$entity:$op:$normalizedUuid:$clientTs';
 
     // ✅ إصلاح P0-1 (2026-06-28): احسب delivered_to_secondary ديناميكياً
     // القيمة الافتراضية في schema هي true (لمنع الحجب عند تعطيل Secondary).
@@ -318,28 +332,58 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       // ✅ P0-VC fix: زيادة Vector Clock عند كل كتابة محلية (لا عند الدفع فقط)
       // هذا يضمن كشف كل التعديلات المتزامنة حتى لو حدثت عدة تعديلات بين مزامنتين
       if (source == 'local' && op != 'delete') {
-        await _bumpVectorClockForLocalWrite(entity, localUuid);
+        await _bumpVectorClockForLocalWrite(entity, normalizedUuid);
       }
 
-      // ✅ البحث عن أي سجل موجود لنفس الكيان والـ UUID بغض النظر عن حالته
-      // ('pending' أو 'processing') — هذا يمنع إنشاء سجل مكرر
+      // صف pending أولاً: صف processing في الطيران لا يُعدَّل أبداً —
+      // تعديله وإعادته pending أثناء عمل عامل عليه كان يسمح لعامل
+      // ثانٍ بالتقاطه بالتوازي وسباق تأكيدات. التعديل الجديد يذهب
+      // لصف pending خلفٍ يُرفع بعد حسم الطائر.
       final existing =
           await (select(outbox)
                 ..where(
                   (t) =>
                       t.entity.equals(entity) &
-                      t.localUuid.equals(localUuid) &
-                      t.processingStatus.isIn(const ['pending', 'processing']),
+                      t.localUuid.equals(normalizedUuid) &
+                      t.processingStatus.equals('pending'),
                 )
                 ..limit(1))
               .getSingleOrNull();
 
       if (existing != null) {
+        // دمج حقلي لا استبدال كلي: حمولة جزئية (صلاحيات app_users
+        // مثلاً) كانت تمسح بقية حقول الحمولة المعلقة. الجديد يفوز
+        // حقلًا بحقل، وnull الصريح يفوز أيضاً (مسح مقصود).
+        var mergedPayloadJson = payloadJson;
+        try {
+          final oldPayload = jsonDecode(existing.payload);
+          if (oldPayload is Map) {
+            final merged = <String, dynamic>{
+              ...oldPayload.map((k, v) => MapEntry(k.toString(), v)),
+              ...payload,
+            };
+            if (existing.op == 'delete' && op == 'create') {
+              // إحياء: لا يرث طابع حذف الحمولة القديمة.
+              if (merged.containsKey('deleted_at')) {
+                merged['deleted_at'] = null;
+              }
+              if (merged.containsKey('deletedAt')) {
+                merged['deletedAt'] = null;
+              }
+            }
+            mergedPayloadJson = jsonEncode(merged);
+          }
+        } catch (_) {
+          // حمولة قديمة غير قابلة للفك: الجديدة وحدها أأمن من فقدانها.
+        }
         await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
           OutboxCompanion(
-            // ✅ P0-3 fix: لا نستبدل 'delete' بـ 'update'
-            op: existing.op == 'delete' ? const Value.absent() : Value(op),
-            payload: Value(payloadJson),
+            // حذف معلّق لا يُستبدل بتعديل لاحق (قد يكون صدى قديماً)؛
+            // الإحياء الصريح يكون بـcreate فقط، وحذف جديد يفوز دائماً.
+            op: Value(
+              existing.op == 'delete' && op == 'update' ? 'delete' : op,
+            ),
+            payload: Value(mergedPayloadJson),
             clientTs: Value(clientTs),
             idempotencyKey: Value(idempKey),
             serverId: Value(serverId),
@@ -353,17 +397,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             // الآن: أي تحديث لـ payload يعيد ضبط delivery flags لـ false
             // لضمان أن النسخة الجديدة تُسلّم للوجهتين.
             deliveredToPrimary: const Value(false),
-            // deliveredToSecondary تم ضبطه أعلاه ديناميكياً
-            // ✅ إذا كان السجل في حالة 'processing'، نعيده لـ 'pending'
-            processingStatus: existing.processingStatus == 'processing'
-                ? const Value('pending')
-                : const Value.absent(),
-            processingStartedAt: existing.processingStatus == 'processing'
-                ? const Value(null)
-                : const Value.absent(),
-            processingWorker: existing.processingStatus == 'processing'
-                ? const Value(null)
-                : const Value.absent(),
             // ✅ Sync Safety Fix: إعادة ضبط attempts عند تغيّر payload
             // لأن الأخطاء السابقة كانت للنسخة القديمة
             attempts: const Value(0),
@@ -384,7 +417,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         OutboxCompanion.insert(
           entity: entity,
           op: op,
-          localUuid: localUuid,
+          localUuid: normalizedUuid,
           serverId: Value(serverId),
           payload: payloadJson,
           clientTs: clientTs,
@@ -638,7 +671,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
     if (workerId != null && changed == 0) {
       dlog(
-        () => '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
+        () =>
+            '⏭️ Ignored stale Outbox dead-state update for id=$id from worker=$workerId',
       );
       return;
     }
@@ -1119,13 +1153,19 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     Map<String, dynamic> resolvedData, {
     required String resolution,
   }) async {
-    // تحديث السجل ليعكس الحل وإعادته إلى pending ليُرفع فعلياً
+    // تحديث السجل ليعكس الحل وإعادته إلى pending ليُرفع فعلياً.
+    // رفع payloadVersion حتى لا يقبل تأكيد عامل قديم كان يعالج
+    // الحمولة قبل الحل فيحذف الحل الجديد.
+    final current = await (select(
+      outbox,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
     await (update(outbox)..where((t) => t.id.equals(id))).write(
       OutboxCompanion(
         processingStatus: const Value('pending'),
         lastError: const Value(null),
         attempts: const Value(0),
         payload: Value(jsonEncode(resolvedData)),
+        payloadVersion: Value((current?.payloadVersion ?? 0) + 1),
         processingStartedAt: const Value(null),
         processingWorker: const Value(null),
       ),

@@ -583,8 +583,13 @@ class CloudflareD1Service {
             localColumns.addAll(_columnFragments(ddlSql).keys);
           }
         }
+        var d1Columns = const <String>{};
         if (localColumns.isNotEmpty) {
-          await _reconcileSchema(t, localColumns.toList(), warnings);
+          d1Columns = await _reconcileSchema(
+            t,
+            localColumns.toList(),
+            warnings,
+          );
           await _ensureIndexes(t, warnings);
         }
         if (t.rowCount == 0) {
@@ -606,7 +611,6 @@ class CloudflareD1Service {
         }
 
         var offset = 0;
-        List<Map<String, Object?>>? firstChunk;
         List<String> columns = const [];
         var rowsForTable = 0;
         var appliedForTable = 0;
@@ -636,25 +640,26 @@ class CloudflareD1Service {
           if (_cancelled || firstBatchError != null) break;
           final chunk = await t.readChunk(_chunkSize, offset);
           if (chunk.isEmpty) break;
-          firstChunk ??= chunk;
-          if (columns.isEmpty) {
-            // لا نستبعد id إلا عندما يكون local_uuid فريداً في DDL المحلي.
-            // في الجداول المحلية/المساعدة غير ذات الهوية الفريدة يبقى id
-            // مفتاحاً يمنع تكرار السجل عند تكرار رفع النسخة الاحتياطية.
-            final localIdIsAutoIncrement = _hasAutoIncrementId(t);
-            final hasStableLocalUuid =
-                firstChunk.first.containsKey('local_uuid') &&
-                _hasUniqueLocalUuid(t);
-            columns = firstChunk.first.keys
-                .where(
-                  (c) =>
-                      !(c == 'id' &&
-                          localIdIsAutoIncrement &&
-                          hasStableLocalUuid) &&
-                      !_neverUploadColumns.contains(c.toLowerCase()),
-                )
-                .toList();
-          }
+          // الأعمدة تُستنتج من كل دفعة على حدة (اتحاد مفاتيح كل صفوفها
+          // وأعمدة DDL الحاضرة فيها) لا من أول صف في أول دفعة: عمود يظهر
+          // في صف لاحق أو دفعة لاحقة كان يُسقط صامتاً من كل الرفع.
+          // لا نستبعد id إلا عندما يكون local_uuid فريداً في DDL المحلي.
+          // في الجداول المحلية/المساعدة غير ذات الهوية الفريدة يبقى id
+          // مفتاحاً يمنع تكرار السجل عند تكرار رفع النسخة الاحتياطية.
+          final localIdIsAutoIncrement = _hasAutoIncrementId(t);
+          final chunkKeys = <String>{for (final row in chunk) ...row.keys};
+          final hasStableLocalUuid =
+              chunkKeys.contains('local_uuid') && _hasUniqueLocalUuid(t);
+          columns =
+              <String>{...chunkKeys, ...localColumns.where(chunkKeys.contains)}
+                  .where(
+                    (c) =>
+                        !(c == 'id' &&
+                            localIdIsAutoIncrement &&
+                            hasStableLocalUuid) &&
+                        !_neverUploadColumns.contains(c.toLowerCase()),
+                  )
+                  .toList();
           final colCount = columns.length;
           if (colCount <= 0) {
             offset += chunk.length;
@@ -670,7 +675,6 @@ class CloudflareD1Service {
           // محروسة (انظر _guardedOverwriteClause): لا تحديث إلا بوارد
           // أحدث فعلاً، والهوية لا تُستبدل، وversion يُرفع وvector_clock
           // يُدمج ويُقدَّم.
-          final setColumns = columns.where((c) => !_isIdentityKey(c)).toList();
           final lowerColumns = columns.map((c) => c.toLowerCase()).toSet();
           final hasUpdatedAt = lowerColumns.contains('updated_at');
           final hasLastModified = lowerColumns.contains('last_modified');
@@ -701,7 +705,16 @@ class CloudflareD1Service {
             remoteIdsByTable: remoteIdsByTable,
             onQuery: () => callCount++,
           );
-          for (final row in chunk) {
+          // رفقاء UUID لا يمكن اشتقاقهم من الصف (رابط رقمي بلا سلسلة
+          // UUID محلية): نقارن الرقم الوارد بالموجود في D1 — إن تغيّر
+          // الرابط صُفّر الرفيق القديم بدل بقائه يشير لصف آخر يفضّله
+          // Kotlin، وإن لم يتغير تُرك العمود خارج الكتابة فيبقى الرفيق
+          // الصحيح الذي كتبه Kotlin/Worker.
+          final existingCompanions = overwrite
+              ? await _existingCompanionRows(t.name, chunk, d1Columns)
+              : const <String, Map<String, Object?>>{};
+          for (final rawRow in chunk) {
+            final row = _effectiveRow(t.name, rawRow, d1Columns);
             // صف رابطه الأجنبي غير قابل للمطابقة يُتخطى وحده ويُحسب
             // متجاوزاً غير مطبق (لا يُفشل الجدول كله ولا يتقدم فوقه
             // مؤشر)، بدل ربطه برقم محلي قد يشير لصف آخر في D1.
@@ -709,15 +722,15 @@ class CloudflareD1Service {
             for (final entry in fkColumns.entries) {
               final relation = entry.value;
               if (relation.parentColumn.toLowerCase() != 'id') continue;
-              final rawFk = row[columns.firstWhere(
-                (c) => c.toLowerCase() == entry.key,
-                orElse: () => entry.key,
-              )];
+              final rawFk =
+                  row[columns.firstWhere(
+                    (c) => c.toLowerCase() == entry.key,
+                    orElse: () => entry.key,
+                  )];
               if (rawFk is! num) continue;
               final parentMap =
                   remoteIdsByTable[relation.parentTable.toLowerCase()];
-              if (parentMap == null ||
-                  !parentMap.containsKey(rawFk.toInt())) {
+              if (parentMap == null || !parentMap.containsKey(rawFk.toInt())) {
                 unresolvedFk =
                     '${t.name}.${entry.key}: لم يُعثر على معرّف D1 '
                     'المقابل للسجل المحلي ${rawFk.toInt()} في جدول '
@@ -730,6 +743,22 @@ class CloudflareD1Service {
               if (!fkErrors.contains(unresolvedFk)) {
                 fkErrors.add(unresolvedFk);
               }
+              continue;
+            }
+            // NaN/Infinity لا يقبلهما SQLite؛ تحويلهما إلى NULL صامتاً
+            // كان يطمس قيمة مالية/كمية بلا أثر. الصف يُتخطى ويُحسب
+            // متجاوزاً (علامة الماء لا تتقدم فوقه) مع خطأ صريح.
+            final nonFinite = columns.where((c) {
+              final v = row[c];
+              return v is double && (v.isNaN || v.isInfinite);
+            }).toList();
+            if (nonFinite.isNotEmpty) {
+              skippedForTable++;
+              final msg =
+                  '${t.name}.${nonFinite.join(',')}: قيمة غير منتهية '
+                  '(NaN/Infinity) في صف local_uuid='
+                  '${row['local_uuid']} — لم تُرفع ولم تُحوّل إلى NULL.';
+              if (!fkErrors.contains(msg)) fkErrors.add(msg);
               continue;
             }
             // طابع فريد لهذا الصف وحده من النطاق المحجوز ذرياً — لا
@@ -748,21 +777,58 @@ class CloudflareD1Service {
                           (c) => c.toLowerCase() == 'updated_at',
                         )]
                       : null);
-            final incomingFreshSec = _clippedFreshSeconds(
-              freshRaw,
-              serverNow,
+            final incomingFreshSec = _clippedFreshSeconds(freshRaw, serverNow);
+            // أعمدة هذا الصف: الأساس + مرايا/رفقاء أضافهم _effectiveRow
+            // (مفاتيح row الزائدة عن columns) + تصفير رفقاء تغيّر رابطهم.
+            final rowColumns = <String>[
+              ...columns,
+              // فقط ما أضافه _effectiveRow (مرايا) — لا إعادة إدخال
+              // أعمدة استُبعدت عمداً من الأساس مثل id المحلي.
+              ...row.keys.where(
+                (c) =>
+                    !columns.contains(c) &&
+                    !rawRow.containsKey(c) &&
+                    !_neverUploadColumns.contains(c.toLowerCase()),
+              ),
+            ];
+            final companionExprs = _companionSqlExprs(
+              table: t.name,
+              row: row,
+              d1Columns: d1Columns,
+              fkColumns: fkColumns,
+              remoteIdsByTable: remoteIdsByTable,
+              existing:
+                  existingCompanions[_normalizeUuidValue(row['local_uuid'])],
             );
-            final conflictClause = overwrite && setColumns.isNotEmpty
+            for (final c in companionExprs.keys) {
+              if (!rowColumns.contains(c)) rowColumns.add(c);
+            }
+            final rowSetColumns = rowColumns
+                .where((c) => !_isIdentityKey(c))
+                .toList();
+            // هدف التعارض صريح بالهوية: ON CONFLICT بلا هدف كان يدمج
+            // صفّي UUID مختلفين عند تعارض فريد آخر (room_number مثلاً)
+            // فيكتب فوق صف آخر. بهدف local_uuid يصبح التعارض الآخر
+            // خطأً صريحاً يوقف الجدول ولا يتقدم فوقه مؤشر.
+            final conflictTarget = _conflictTarget(t, rowColumns);
+            final conflictClause =
+                overwrite && rowSetColumns.isNotEmpty && conflictTarget != null
                 ? _guardedOverwriteClause(
                     t.name,
-                    columns,
-                    setColumns,
+                    rowColumns,
+                    rowSetColumns,
                     serverNow: serverNow,
                     incomingFreshSec: incomingFreshSec,
+                    conflictTarget: conflictTarget,
                   )
-                : 'ON CONFLICT DO NOTHING';
-            final values = columns
+                : (conflictTarget != null
+                      ? 'ON CONFLICT(${_quotedIdent(conflictTarget)}) '
+                            'DO NOTHING'
+                      : 'ON CONFLICT DO NOTHING');
+            final values = rowColumns
                 .map((c) {
+                  final companionExpr = companionExprs[c];
+                  if (companionExpr != null) return companionExpr;
                   final relation = fkColumns[c.toLowerCase()];
                   final raw = row[c];
                   if (relation != null &&
@@ -806,7 +872,7 @@ class CloudflareD1Service {
                 .join(',');
             statements.add(
               'INSERT INTO ${_quotedIdent(t.name)} '
-              '(${columns.map(_quotedIdent).join(',')}) VALUES ($values) '
+              '(${rowColumns.map(_quotedIdent).join(',')}) VALUES ($values) '
               '$conflictClause',
             );
           }
@@ -829,9 +895,10 @@ class CloudflareD1Service {
                 // إلى نهاية معاملة الدفعة يجعل التداخل داخل الدفعة الواحدة
                 // مقبولاً، والترتيب الجدولي أعلاه يضمن الصفوف العابرة
                 // للدفعات (البراغما يُعاد ضبطه تلقائياً بعد كل معاملة).
-                final changes = await executeStatementsWithChanges(
-                  <String>[_deferFkPragma, ...batch],
-                );
+                final changes = await executeStatementsWithChanges(<String>[
+                  _deferFkPragma,
+                  ...batch,
+                ]);
                 // changes لكل INSERT: 1 = طُبّق، 0 = تخطّاه الحارس أو
                 // DO NOTHING، null = نتيجة غير معروفة فلا يُحسب مطبقاً.
                 var applied = 0;
@@ -1044,7 +1111,8 @@ class CloudflareD1Service {
           ? '${entry.key.substring(0, entry.key.length - 3)}_uuid'
           : null;
       for (final row in chunk) {
-        final raw = row[entry.key] ??
+        final raw =
+            row[entry.key] ??
             row.entries
                 .where((e) => e.key.toLowerCase() == entry.key)
                 .map((e) => e.value)
@@ -1054,7 +1122,8 @@ class CloudflareD1Service {
         if (parentMap.containsKey(localId)) continue;
         String? uuid;
         if (uuidColumn != null) {
-          final value = row[uuidColumn] ??
+          final value =
+              row[uuidColumn] ??
               row.entries
                   .where((e) => e.key.toLowerCase() == uuidColumn)
                   .map((e) => e.value)
@@ -1302,7 +1371,10 @@ class CloudflareD1Service {
   /// مُثبت تجريبياً على هذا الحساب (2026-09-05): ALTER TABLE ADD COLUMN
   /// يُسمح به لتوكن بصلاحية DML فقط بينما CREATE TABLE يُرفض بـ SQLITE_AUTH
   /// — لذا الجداول الغائبة كلياً تُنشأ فقط عبر مرحلة DDL أعلاه.
-  Future<void> _reconcileSchema(
+  /// يعيد أعمدة الجدول في D1 بعد المصالحة (فارغة إن غاب الجدول أو
+  /// تعذّر الفحص) — تُستخدم لكتابة أعمدة المرآة/الرفقاء الموجودة فعلاً
+  /// في D1 فقط، فلا يفشل الرفع بعمود غير موجود في مخطط أقدم.
+  Future<Set<String>> _reconcileSchema(
     CloudflareD1SourceTable t,
     List<String> columns,
     List<String> warnings,
@@ -1310,9 +1382,11 @@ class CloudflareD1Service {
     try {
       final d1Cols = await _d1TableColumns(t.name);
       // قائمة فارغة = الجدول غير موجود أصلاً؛ تُنشئه مرحلة DDL.
-      if (d1Cols.isEmpty) return;
+      if (d1Cols.isEmpty) return const <String>{};
       final missing = columns.where((c) => !d1Cols.contains(c)).toList();
-      if (missing.isEmpty) return;
+      if (missing.isEmpty) {
+        return d1Cols.map((c) => c.toLowerCase()).toSet();
+      }
       String? createSql;
       for (final s in t.createSqlList) {
         if (s.trim().toUpperCase().startsWith('CREATE TABLE')) {
@@ -1320,7 +1394,9 @@ class CloudflareD1Service {
           break;
         }
       }
-      if (createSql == null) return;
+      if (createSql == null) {
+        return d1Cols.map((c) => c.toLowerCase()).toSet();
+      }
       final frags = _columnFragments(createSql);
       final alters = <String>[];
       for (final c in missing) {
@@ -1332,7 +1408,9 @@ class CloudflareD1Service {
           'ALTER TABLE ${_quotedIdent(t.name)} ADD COLUMN ${_quotedIdent(c)} $add',
         );
       }
-      if (alters.isEmpty) return;
+      if (alters.isEmpty) {
+        return d1Cols.map((c) => c.toLowerCase()).toSet();
+      }
       var ai = 0;
       while (ai < alters.length) {
         final end = _batchEnd(alters, ai);
@@ -1342,9 +1420,14 @@ class CloudflareD1Service {
       warnings.add(
         'مصالحة مخطط: أُضيف ${alters.length} عموداً غائباً في ${t.name}',
       );
+      return <String>{
+        ...d1Cols.map((c) => c.toLowerCase()),
+        ...missing.map((c) => c.toLowerCase()),
+      };
     } on CloudflareD1Exception catch (e) {
       // بلا صلاحية كتابة: يُسجّل تحذيراً ويفشل الجدول المتأثر بخطأ واضح.
       warnings.add('تعذر مصالحة مخطط ${t.name}: ${e.message}');
+      return const <String>{};
     }
   }
 
@@ -1441,9 +1524,7 @@ class CloudflareD1Service {
   /// الدلتا فوق كتابات لاحقة. الفارغ/الصفر يختم بوقت الخادم (صف بلا
   /// طابع تعديل معروف يُعامل كمعدَّل الآن، ويحسم التعادلَ version).
   static int _clippedFreshSeconds(Object? raw, int serverNow) {
-    var v = raw is num
-        ? raw.toInt()
-        : int.tryParse(raw?.toString() ?? '') ?? 0;
+    var v = raw is num ? raw.toInt() : int.tryParse(raw?.toString() ?? '') ?? 0;
     if (v > 2000000000) v ~/= 1000;
     if (v <= 0) return serverNow;
     return v > serverNow ? serverNow : v;
@@ -1469,10 +1550,7 @@ class CloudflareD1Service {
         // updated_at في تعريف الجدول يكفي لغرض المسح (جدول بلا العمود
         // فعلاً يفشل المسح كله فيُترك الأرضية صفراً بأمان).
         if (ddlSql.trimLeft().toUpperCase().startsWith('CREATE TABLE') &&
-            RegExp(
-              r'\bupdated_at\b',
-              caseSensitive: false,
-            ).hasMatch(ddlSql)) {
+            RegExp(r'\bupdated_at\b', caseSensitive: false).hasMatch(ddlSql)) {
           hasUpdatedAt = true;
           break;
         }
@@ -1673,6 +1751,7 @@ class CloudflareD1Service {
     List<String> setColumns, {
     required int serverNow,
     required int incomingFreshSec,
+    required String conflictTarget,
   }) {
     final lower = columns.map((c) => c.toLowerCase()).toSet();
     String existing(String c) => '${_quotedIdent(table)}.${_quotedIdent(c)}';
@@ -1753,8 +1832,361 @@ class CloudflareD1Service {
         guard = ' WHERE $timestampWin';
       }
     }
-    return 'ON CONFLICT DO UPDATE SET ${assignments.join(', ')}$guard';
+    return 'ON CONFLICT(${_quotedIdent(conflictTarget)}) DO UPDATE SET '
+        '${assignments.join(', ')}$guard';
   }
+
+  /// هدف ON CONFLICT الصريح: local_uuid الفريد أولاً، وإلا id إن كان
+  /// مفتاحاً أساسياً في DDL المحلي، وإلا null (لا كتابة فوق أبداً —
+  /// DO NOTHING بلا هدف آمن لأنه لا يدمج صفين).
+  static String? _conflictTarget(
+    CloudflareD1SourceTable table,
+    List<String> columns,
+  ) {
+    final lower = columns.map((c) => c.toLowerCase()).toSet();
+    if (lower.contains('local_uuid') && _hasUniqueLocalUuid(table)) {
+      return columns.firstWhere((c) => c.toLowerCase() == 'local_uuid');
+    }
+    if (lower.contains('id') &&
+        table.createSqlList.any(
+          (sql) => RegExp(
+            r'(?:(?:"id")|(?:`id`)|(?:\[id\])|(?:\bid\b))\s+INTEGER(?:\s+NOT\s+NULL)?\s+PRIMARY\s+KEY',
+            caseSensitive: false,
+          ).hasMatch(sql),
+        )) {
+      return columns.firstWhere((c) => c.toLowerCase() == 'id');
+    }
+    return null;
+  }
+
+  /// تطبيع UUID مضغوط (32 hex بلا شرطات) إلى الصيغة المشروطة الصغيرة:
+  /// Kotlin يطابق local_uuid حرفياً، فصف مضغوط يختفي عنه كأنه صف آخر.
+  /// القيم غير الـUUID (معرفات نصية أخرى) تبقى كما هي.
+  static String? _normalizeUuidValue(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    final compact = text.replaceAll('-', '');
+    if (compact.length == 32 &&
+        RegExp(r'^[0-9a-fA-F]{32}$').hasMatch(compact)) {
+      final lower = compact.toLowerCase();
+      return '${lower.substring(0, 8)}-${lower.substring(8, 12)}-'
+          '${lower.substring(12, 16)}-${lower.substring(16, 20)}-'
+          '${lower.substring(20)}';
+    }
+    return text;
+  }
+
+  static bool _isUuidColumn(String column) {
+    final c = column.toLowerCase();
+    return c == 'local_uuid' ||
+        c.endsWith('_uuid') ||
+        c.endsWith('_uuid_cache');
+  }
+
+  /// أزواج أعمدة المرآة (canonical في Kotlin/Worker ↔ legacy في Dart)
+  /// نظير mirrorAliasedFields في Worker: الكتابة المباشرة إلى D1 كانت
+  /// تكتب جانب Dart وحده فيبقى جانب Kotlin قديماً ويفضّله قارئه
+  /// (كمية مخزون 5→3 تظهر 5). الآن يُكتب الجانبان بقيمة واحدة.
+  static const Map<String, List<(String, String)>> _mirrorPairs =
+      <String, List<(String, String)>>{
+        'employees': [('employee_id', 'employee_i_d')],
+        'inventory_items': [('current_quantity', 'quantity')],
+        'inventory_transactions': [('transaction_type', 'movement_type')],
+        'blacklist': [
+          ('name', 'guest_name'),
+          ('phone', 'guest_phone'),
+          ('national_id', 'guest_id_number'),
+          ('active', 'is_active'),
+          ('reported_by', 'added_by'),
+        ],
+      };
+
+  /// الصف الفعّال للرفع: نسخة مطبّعة الـUUID ومكتملة المرايا وقيم
+  /// Worker الافتراضية، مقيدة بأعمدة موجودة فعلاً في D1 ([d1Columns]
+  /// فارغة = مخطط غير معروف فلا تُضاف أعمدة جديدة).
+  static Map<String, Object?> _effectiveRow(
+    String table,
+    Map<String, Object?> rawRow,
+    Set<String> d1Columns,
+  ) {
+    final row = Map<String, Object?>.of(rawRow);
+    for (final key in row.keys.toList()) {
+      if (_isUuidColumn(key) && row[key] != null) {
+        row[key] = _normalizeUuidValue(row[key]);
+      }
+    }
+    final lowerTable = table.toLowerCase();
+    for (final (canonical, legacy)
+        in _mirrorPairs[lowerTable] ?? const <(String, String)>[]) {
+      final hasCanonical = row.containsKey(canonical);
+      final hasLegacy = row.containsKey(legacy);
+      if (!hasCanonical && !hasLegacy) continue;
+      // canonical يفوز عند حضوره (نظير Worker)، وإلا legacy يملؤه.
+      final value = hasCanonical ? row[canonical] : row[legacy];
+      if (d1Columns.contains(canonical)) row[canonical] = value;
+      if (d1Columns.contains(legacy)) row[legacy] = value;
+    }
+    switch (lowerTable) {
+      case 'employees':
+        if ((row['position'] == null || row['position'] == '') &&
+            row.containsKey('position')) {
+          row['position'] = 'موظف';
+        }
+      case 'blacklist':
+        final createdIso = row['created_at_iso']?.toString() ?? '';
+        if (!row.containsKey('added_date') &&
+            d1Columns.contains('added_date') &&
+            createdIso.length >= 10) {
+          row['added_date'] = createdIso.substring(0, 10);
+        }
+      case 'salary_withdrawals':
+        final raw = row['withdraw_date'];
+        if (raw != null) row['withdraw_date'] = _normalizeWithdrawDate(raw);
+      case 'booking_price_adjustments':
+        if (row.containsKey('adjustment_type') &&
+            row['adjustment_type'] == null) {
+          row['adjustment_type'] = 0;
+        }
+        if (row.containsKey('adjustment_mode') &&
+            (row['adjustment_mode'] == null || row['adjustment_mode'] == '')) {
+          row['adjustment_mode'] = 'per_night';
+        }
+        if (row['applied_at'] != null) {
+          row['applied_at'] = _normalizeAppliedAtSeconds(row['applied_at']);
+        }
+      case 'price_adjustments':
+        if (row.containsKey('hotel_day_key') && row['hotel_day_key'] == null) {
+          row['hotel_day_key'] = '';
+        }
+        if (row.containsKey('adjustment_mode') &&
+            (row['adjustment_mode'] == null || row['adjustment_mode'] == '')) {
+          row['adjustment_mode'] = 'per_night';
+        }
+        if (row['applied_at'] != null) {
+          row['applied_at'] = _normalizeAppliedAtSeconds(row['applied_at']);
+        }
+    }
+    return row;
+  }
+
+  /// withdraw_date بصيغة yyyy-MM-dd (عقد Worker): epoch ثوانٍ/ميلي
+  /// يُحوّل بتوقيت عدن، والنص الجاهز يبقى، وغيره يبقى كما هو.
+  static Object? _normalizeWithdrawDate(Object? raw) {
+    int? epochMs;
+    if (raw is num && raw > 0) {
+      epochMs = raw >= 1000000000000 ? raw.toInt() : (raw * 1000).toInt();
+    } else if (raw is String) {
+      final text = raw.trim();
+      if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return text;
+      if (RegExp(r'^\d{10,13}$').hasMatch(text)) {
+        final n = int.parse(text);
+        epochMs = n >= 1000000000000 ? n : n * 1000;
+      } else if (text.length >= 10 &&
+          RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(text)) {
+        return text.substring(0, 10);
+      } else {
+        return raw;
+      }
+    }
+    if (epochMs == null) return raw;
+    // عدن UTC+3 بلا توقيت صيفي.
+    final aden = DateTime.fromMillisecondsSinceEpoch(
+      epochMs,
+      isUtc: true,
+    ).add(const Duration(hours: 3));
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${aden.year}-${two(aden.month)}-${two(aden.day)}';
+  }
+
+  static Object? _normalizeAppliedAtSeconds(Object? raw) {
+    final n = raw is num
+        ? raw
+        : (raw is String ? num.tryParse(raw.trim()) : null);
+    if (n != null && n > 4102444800) return (n / 1000).floor();
+    return raw;
+  }
+
+  /// رفقاء لا يُشتقون من الصف: (الرفيق، العمود الرقمي، عمود النوع).
+  static const Map<String, List<(String, String, String?)>>
+  _companionClearSpecs = <String, List<(String, String, String?)>>{
+    'cash_transactions': [
+      ('reference_uuid', 'reference_id', 'reference_type'),
+      ('register_uuid', 'register_id', null),
+      ('created_by_uuid', 'created_by', null),
+    ],
+    'inventory_transactions': [('user_uuid', 'user_id', null)],
+  };
+
+  /// الصفوف الموجودة في D1 لهذه الدفعة (لأعمدة الرفقاء فقط) بمفتاح
+  /// local_uuid المطبّع. فشل الاستعلام يترك الخريطة فارغة: عندها لا
+  /// يُصفَّر رفيق ولا يُكتب — الحفاظ على الموجود أأمن من مسح أعمى.
+  Future<Map<String, Map<String, Object?>>> _existingCompanionRows(
+    String table,
+    List<Map<String, Object?>> chunk,
+    Set<String> d1Columns,
+  ) async {
+    final specs = _companionClearSpecs[table.toLowerCase()];
+    if (specs == null || d1Columns.isEmpty) {
+      return const <String, Map<String, Object?>>{};
+    }
+    final wanted = <String>{
+      'local_uuid',
+      for (final (companion, numeric, typeCol) in specs) ...[
+        companion,
+        numeric,
+        if (typeCol != null) typeCol,
+      ],
+    }.where(d1Columns.contains).toList();
+    if (!wanted.contains('local_uuid')) {
+      return const <String, Map<String, Object?>>{};
+    }
+    final uuids = <String>{
+      for (final row in chunk)
+        if (_normalizeUuidValue(row['local_uuid']) case final u?
+            when u.isNotEmpty)
+          u,
+    };
+    if (uuids.isEmpty) return const <String, Map<String, Object?>>{};
+    try {
+      final sets = await _query(
+        'SELECT ${wanted.map(_quotedIdent).join(',')} '
+        'FROM ${_quotedIdent(table)} WHERE "local_uuid" IN '
+        '(${uuids.map(_sqlLiteral).join(',')})',
+      );
+      final rows = sets.isEmpty
+          ? const <dynamic>[]
+          : (sets.first['results'] as List? ?? const <dynamic>[]);
+      return <String, Map<String, Object?>>{
+        for (final value in rows)
+          if (value is Map)
+            _normalizeUuidValue(value['local_uuid']) ?? '': value.map(
+              (k, v) => MapEntry(k.toString(), v),
+            ),
+      };
+    } on CloudflareD1Exception {
+      return const <String, Map<String, Object?>>{};
+    }
+  }
+
+  /// تعبيرات SQL لأعمدة الرفقاء المشتقة/المصفّرة لهذا الصف. الاشتقاق
+  /// بسلسلة UUID قائمة فقط أو بمعرّف D1 المحلول بالـUUID — لا ربط
+  /// برقم محلي خام (مبدأ المالك).
+  static Map<String, String> _companionSqlExprs({
+    required String table,
+    required Map<String, Object?> row,
+    required Set<String> d1Columns,
+    required Map<String, _D1ForeignKey> fkColumns,
+    required Map<String, Map<int, int>> remoteIdsByTable,
+    required Map<String, Object?>? existing,
+  }) {
+    if (d1Columns.isEmpty) return const <String, String>{};
+    final exprs = <String, String>{};
+    final lowerTable = table.toLowerCase();
+
+    String? remappedParentUuid(String fkColumn, String parentTable) {
+      final raw = row[fkColumn];
+      if (raw == null) return 'NULL';
+      if (raw is! num) return null;
+      final remoteId = remoteIdsByTable[parentTable]?[raw.toInt()];
+      if (remoteId == null) return null;
+      return '(SELECT "local_uuid" FROM ${_quotedIdent(parentTable)} '
+          'WHERE "id" = $remoteId)';
+    }
+
+    if (lowerTable == 'payments' &&
+        d1Columns.contains('cash_transaction_uuid')) {
+      final expr = remappedParentUuid(
+        'cash_transaction_local_id',
+        'cash_transactions',
+      );
+      if (expr != null) exprs['cash_transaction_uuid'] = expr;
+    }
+    if (lowerTable == 'payments' &&
+        d1Columns.contains('received_by_user_uuid')) {
+      final cloudId = row['received_by_cloud_id']?.toString().trim() ?? '';
+      exprs['received_by_user_uuid'] = cloudId.isEmpty
+          ? 'NULL'
+          : 'CASE WHEN EXISTS (SELECT 1 FROM "app_users" '
+                'WHERE "local_uuid" = ${_sqlLiteral(_normalizeUuidValue(cloudId))}) '
+                'THEN ${_sqlLiteral(_normalizeUuidValue(cloudId))} '
+                'ELSE NULL END';
+    }
+    if (lowerTable == 'expenses' &&
+        d1Columns.contains('cash_transaction_uuid')) {
+      final flowUuid = row['cash_flow_uuid']?.toString().trim() ?? '';
+      if (flowUuid.isNotEmpty) {
+        exprs['cash_transaction_uuid'] = _sqlLiteral(
+          _normalizeUuidValue(flowUuid),
+        );
+      } else {
+        final expr = remappedParentUuid(
+          'cash_transaction_id',
+          'cash_transactions',
+        );
+        if (expr != null) exprs['cash_transaction_uuid'] = expr;
+      }
+    }
+    if (lowerTable == 'expenses' &&
+        d1Columns.contains('employee_link_cleared')) {
+      final employeeUuid = row['employee_uuid']?.toString().trim() ?? '';
+      // نظير عقد Worker: رابط قائم = 0، ولا رابط = فكّ صريح 1 حتى لا
+      // يُحيي سحبٌ لاحق رابطاً فكّه Dart وبقي علمه القديم صفراً.
+      exprs['employee_link_cleared'] = employeeUuid.isNotEmpty ? '0' : '1';
+    }
+    // تصفير رفيق تغيّر رابطه الرقمي ولا سلسلة UUID لاشتقاق الجديد.
+    if (existing != null) {
+      for (final (companion, numeric, typeCol)
+          in _companionClearSpecs[lowerTable] ??
+              const <(String, String, String?)>[]) {
+        if (!d1Columns.contains(companion)) continue;
+        final incomingNumeric = row[numeric];
+        final existingNumeric = existing[numeric];
+        bool sameNum(Object? a, Object? b) =>
+            (a == null && b == null) ||
+            (a is num && b is num && a.toInt() == b.toInt());
+        final typeChanged =
+            typeCol != null &&
+            (row[typeCol]?.toString() ?? '') !=
+                (existing[typeCol]?.toString() ?? '');
+        if (typeChanged || !sameNum(incomingNumeric, existingNumeric)) {
+          exprs[companion] = 'NULL';
+        }
+      }
+    }
+    return exprs;
+  }
+
+  /// مرشح «التغييرات فقط» لعلامة الماء: updated_at وcreated_at
+  /// وlast_modified كلها مطبّعة للثواني (طابع ميلي كان يخرج من النافذة
+  /// نهائياً لأن شرطه <= قطع بالثواني لا يتحقق أبداً، وتغيّر
+  /// last_modified وحده كان غير مرئي). يعيد WHERE ومتغيراته بالترتيب.
+  static ({String where, List<int> variables}) changesOnlyFilter({
+    required Set<String> columns,
+    required int watermark,
+    required int cutoff,
+  }) {
+    final clauses = <String>[];
+    final variables = <int>[];
+    for (final column in const ['updated_at', 'created_at', 'last_modified']) {
+      if (!columns.contains(column)) continue;
+      final seconds =
+          '(CASE WHEN CAST("$column" AS INTEGER) > 2000000000 '
+          'THEN CAST("$column" AS INTEGER) / 1000 '
+          'ELSE CAST("$column" AS INTEGER) END)';
+      clauses.add('($seconds > ? AND $seconds <= ?)');
+      variables.addAll([watermark, cutoff]);
+    }
+    return (
+      where: clauses.isEmpty ? '(0)' : '(${clauses.join(' OR ')})',
+      variables: variables,
+    );
+  }
+
+  /// علامة الماء التالية بعد رفع ناجح حتى [cutoff]: ثانية القطع نفسها
+  /// تُعاد مسحها في الرفع التالي (تعديل وقع فيها بعد قراءة الدفعة كان
+  /// يخرج نهائياً لأن علامته = القطع وشرطه > العلامة). الإعادة آمنة:
+  /// الكتابة محروسة بالحداثة والهوية.
+  static int nextWatermark(int cutoff) => cutoff > 0 ? cutoff - 1 : 0;
 
   /// تحويل قيمة SQLite خام إلى literal آمن (للجداول العريضة فقط).
   static String _sqlLiteral(Object? v) {

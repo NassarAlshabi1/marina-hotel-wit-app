@@ -41,9 +41,9 @@ void main() {
     },
   );
 
-  test('view-only permission allows access and create but not mutations', () {
-    // العرض والإضافة متاحان لدخول الوحدة؛ ومفتاح العرض وحده لا يمنح
-    // التعديل أو الحذف ما لم يكن الدور إدارياً أو يُمنح الفعل صراحةً.
+  test('view-only permission allows access but not create or mutations', () {
+    // نظير Kotlin: مفتاح العرض وحده لا يمنح الإنشاء ولا التعديل ولا
+    // الحذف؛ كل فعل يحتاج مفتاحه أو المفتاح القديم للوحدة.
     const user = AuthUser(
       id: 12,
       username: 'viewer',
@@ -54,7 +54,7 @@ void main() {
 
     expect(user.canAccessModule('inventory'), isTrue);
     expect(user.canPerform('inventory', 'view'), isTrue);
-    expect(user.canPerform('inventory', 'create'), isTrue);
+    expect(user.canPerform('inventory', 'create'), isFalse);
     expect(user.canPerform('inventory', 'update'), isFalse);
     expect(user.canPerform('inventory', 'delete'), isFalse);
   });

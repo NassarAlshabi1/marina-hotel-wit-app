@@ -63,8 +63,9 @@ class ActionsTab extends ConsumerWidget {
               : booking.actualCheckout!)
         : null;
 
-    final canVoidPayments =
-        ref.watch(authProvider).currentUser?.canVoidPayments ?? false;
+    final currentUser = ref.watch(authProvider).currentUser;
+    final canVoidPayments = currentUser?.canVoidPayments ?? false;
+    final canCheckout = currentUser?.canCheckoutBookings ?? false;
 
     final actions = <Widget>[
       _buildActionCard(
@@ -81,7 +82,7 @@ class ActionsTab extends ConsumerWidget {
         Colors.purple,
         onShowPaymentHistory,
       ),
-      if (canCheckOut) ...[
+      if (canCheckOut && canCheckout) ...[
         _buildActionCard(
           'تسجيل المغادرة',
           summary.isFullyPaid
@@ -98,7 +99,7 @@ class ActionsTab extends ConsumerWidget {
           Colors.amber.shade700,
           () => onShowEarlyCheckout(summary),
         ),
-      ] else
+      ] else if (!canCheckOut)
         _buildActionCard(
           'تمت المغادرة',
           checkoutDateLabel != null
@@ -127,7 +128,8 @@ class ActionsTab extends ConsumerWidget {
 
     final hasRemainingBalance = summary.remainingAmount > 0;
     final hasUnsettledDebt = debtAmount > 0 && unsettledDebts.isNotEmpty;
-    final isAdmin = ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    final canDiscount =
+        ref.watch(authProvider).currentUser?.canDiscountPayments ?? false;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(10),
@@ -208,7 +210,7 @@ class ActionsTab extends ConsumerWidget {
                       ),
                     ),
                   ),
-                if (isAdmin) ...[
+                if (canDiscount) ...[
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(left: 4),

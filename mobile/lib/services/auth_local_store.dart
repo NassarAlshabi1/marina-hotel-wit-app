@@ -103,23 +103,51 @@ class AuthLocalStore {
   static bool isManagerialRole(String? userType) =>
       userType == 'admin' || userType == 'manager' || userType == 'supervisor';
 
-  /// يتحقق من صلاحية عملية محددة مع إبقاء مفاتيح الوحدة القديمة متوافقة.
-  /// view/create متاحان لمن يملك دخول الوحدة؛ update/delete متاحان للأدوار
-  /// الإدارية أو عند منح المفتاح الدقيق `module.action` صراحةً.
+  /// يتحقق من صلاحية عملية محددة — نظير AuthUser.canPerform في
+  /// Kotlin وقواعد عملياته الخاصة، مع إصلاح منح module.delete
+  /// الضمني: مفتاح الحذف وحده لا يمنح view ولا create، ومفتاح
+  /// العرض وحده لا يمنح create. مفتاح الوحدة القديم يمنح view/create
+  /// كما كان (توافق الحسابات القائمة)، وupdate/delete للدور الإداري
+  /// أو المفتاح الدقيق، ولا يمنح العمليات الخاصة لغير الإداري.
   static bool canPerform({
     required String? userType,
     required List<String> permissions,
     required String module,
     required String action,
   }) {
-    if (userType == 'admin' || permissions.contains('all')) return true;
-    final canEnter =
-        permissions.contains(module) ||
-        permissionKeysForModule(module).any(permissions.contains);
-    if (!canEnter) return false;
-    if (action == 'view' || action == 'create') return true;
-    return isManagerialRole(userType) ||
-        permissions.contains('$module.$action');
+    final isAdmin = userType == 'admin' || permissions.contains('all');
+    bool has(String key) => permissions.contains(key);
+    bool basic(String basicAction) {
+      if (isAdmin || has('$module.$basicAction')) return true;
+      if (basicAction == 'view' || basicAction == 'create') {
+        return has(module);
+      }
+      // update/delete: دور إداري مع دخول الوحدة، لا المفتاح القديم وحده.
+      return isManagerialRole(userType) &&
+          (has(module) ||
+              permissionKeysForModule(module).any(permissions.contains));
+    }
+
+    // العمليات الخاصة بقواعد Kotlin حرفياً.
+    switch ((module, action)) {
+      case ('payments', 'void'):
+        return isAdmin || isManagerialRole(userType) || has('payments.void');
+      case ('payments', 'discount'):
+        return isAdmin || has('payments.discount');
+      case ('debts', 'settle'):
+        return isAdmin || has('debts.settle') || basic('update');
+      case ('employees', 'withdraw'):
+        return isAdmin || has('employees.withdraw');
+      case ('notes', 'complete'):
+        return isAdmin || has('notes.complete') || basic('update');
+      case ('bookings', 'checkout'):
+        return isAdmin || has('bookings.checkout') || basic('update');
+    }
+    if (isAdmin) return true;
+    if (action == 'view' || action == 'create') {
+      return has(module) || has('$module.$action');
+    }
+    return basic(action);
   }
 
   /// يستخدم لحارس الصفحة والقائمة: يكفي امتلاك أي صلاحية تشغيلية.
@@ -411,14 +439,19 @@ class AuthLocalStore {
   ) async {
     final normalized = username.trim();
 
-    // 1️⃣ البحث في الحسابات المحلية (hardcoded + custom)
+    // الحساب الثابت (admin) محلي بقرار المالك ولا يُستبدل سحابياً.
     Map<String, dynamic>? account = _fixedAccounts[normalized];
-    account ??= await _getCustomAccount(normalized);
 
-    // 2️⃣ البحث في Appwrite Cloud
+    // غير الثابت: السحابة مرجعية عند وجود الحساب فيها (شاملاً المعطّل).
+    // سابقاً كانت النسخة المحلية المخصصة تسبق السحابة، فحساب عطّله
+    // المدير سحابياً أو غيّر كلمته يبقى يدخل بالنسخة المحلية القديمة.
+    // عند تعذر الشبكة تعيد loadCloudAccounts النسخة الآمنة المحلية
+    // (نشطة فقط) فيبقى الدخول الأوفلاين يعمل؛ وإن لم يوجد الحساب
+    // سحابياً أصلاً يُستخدم المحلي المخصص.
     if (account == null) {
-      final cloudAccounts = await loadCloudAccounts();
+      final cloudAccounts = await loadCloudAccounts(includeInactive: true);
       account = cloudAccounts[normalized];
+      account ??= await _getCustomAccount(normalized);
     }
 
     if (account == null) {
@@ -870,8 +903,21 @@ class AuthLocalStore {
         }
       }
 
-      // غياب المستند يعني أن الحساب حُذف أو لم يعد حساباً سحابياً. بما أن
-      // هذا الفحص داخل try، فإن فشل الشبكة يبقى في catch ويُبقي الجلسة مؤقتاً.
+      if (cloudData == null) {
+        // حساب محلي مخصص بلا مستند سحابي: جلسة صالحة، ولا تُطرد
+        // لمجرد غيابها عن السحابة. تُجدَّد صلاحياتها من المحلي.
+        final custom = await _getCustomAccount(username);
+        if (custom != null) {
+          final refreshed = Map<String, dynamic>.of(currentUser);
+          refreshed['permissions'] = await getPermissions(username);
+          refreshed['user_type'] =
+              custom['user_type']?.toString() ?? refreshed['user_type'];
+          await saveCurrentUser(refreshed);
+          return true;
+        }
+      }
+      // غياب المستند لحساب سحابي يعني أنه حُذف. بما أن هذا الفحص داخل
+      // try، فإن فشل الشبكة يبقى في catch ويُبقي الجلسة مؤقتاً.
       if (cloudData == null || cloudData['active'] == false) {
         AppLogger.warning(
           'Session invalid for $username: account deleted or inactive',
@@ -894,6 +940,36 @@ class AuthLocalStore {
           tag: 'AUTH',
         );
         return false;
+      }
+      // تجديد لقطة الصلاحيات/الدور/الاسم من السحابة: تعديل مصفوفة من
+      // جهاز آخر (Kotlin) قد لا يزيد credentials_version، فلا تبقى
+      // الجلسة تعمل بصلاحيات لحظة الدخول إلى الأبد.
+      try {
+        final refreshed = Map<String, dynamic>.of(currentUser);
+        final permsJson = cloudData['permissions']?.toString();
+        if (permsJson != null && permsJson.isNotEmpty) {
+          final parsed = await JsonIsolate.decode(permsJson);
+          if (parsed is List) {
+            refreshed['permissions'] = parsed.map((e) => e.toString()).toList();
+          }
+        }
+        final cloudType =
+            cloudData['user_type']?.toString() ?? cloudData['role']?.toString();
+        if (cloudType != null && cloudType.isNotEmpty) {
+          refreshed['user_type'] = cloudType;
+        }
+        final cloudName = cloudData['full_name']?.toString();
+        if (cloudName != null && cloudName.isNotEmpty) {
+          refreshed['full_name'] = cloudName;
+        }
+        await saveCurrentUser(refreshed);
+      } catch (e, st) {
+        AppLogger.warning(
+          'تعذر تجديد لقطة صلاحيات الجلسة لـ $username',
+          tag: 'AUTH',
+          error: e,
+          stackTrace: st,
+        );
       }
       return true;
     } catch (e) {
@@ -995,9 +1071,16 @@ class AuthLocalStore {
     return result;
   }
 
+  /// حفظ لقطة الجلسة مع طابعي إصدار/آخر تحقق. لا انتهاء مطلقاً
+  /// بقرار المالك (الجلسة محفوظة عبر الفتحات وتُقطع فقط عند تعطيل
+  /// الحساب أو تغيير الاعتمادات) — الطابعان للتدقيق وتجديد الصلاحيات.
   Future<void> saveCurrentUser(Map<String, dynamic> userJson) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kCurrentUser, jsonEncode(userJson));
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final stamped = Map<String, dynamic>.of(userJson);
+    stamped['session_issued_at'] ??= nowSec;
+    stamped['session_last_verified_at'] = nowSec;
+    await prefs.setString(_kCurrentUser, jsonEncode(stamped));
   }
 
   Future<Map<String, dynamic>?> loadCurrentUser() async {

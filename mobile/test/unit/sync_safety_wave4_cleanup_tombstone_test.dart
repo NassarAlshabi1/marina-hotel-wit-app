@@ -338,8 +338,9 @@ void main() {
         ),
       );
 
-      // محاكاة تحديث payload بواسطة عملية أخرى
-      // (merge تُعيد الحالة لـ 'pending' وتُفرغ processingWorker)
+      // تحديث أثناء الطيران: لا يُلمس الصف الطائر (تعديله وإعادته
+      // pending كان يسمح لعامل ثانٍ بالتقاطه بالتوازي) بل يصنع
+      // merge صفاً خلفاً pending بالحمولة الجديدة.
       await outboxDao.merge(
         entity: 'rooms',
         op: 'update',
@@ -349,26 +350,21 @@ void main() {
         source: 'local',
       );
 
-      // الحالة الآن 'pending' (أعيدت من قبل merge)
       final record = await (db.select(
         db.outbox,
       )..where((t) => t.id.equals(id))).getSingle();
-      expect(record.processingStatus, 'pending');
-      expect(record.processingWorker, isNull);
+      expect(record.processingStatus, 'processing');
+      expect(record.processingWorker, 'worker-A');
+      expect(record.payload, contains('v1'));
 
-      // محاولة worker-A تأكيد التسليم — يجب أن تُرفض
+      // تأكيد worker-A يخص v1 وحدها؛ الخلف v2 يبقى pending غير مسلّم.
       await outboxDao.markDeliveredToPrimary(id);
-
-      // السجل يجب أن يبقى موجوداً (لم يُحذف)
-      final after = await (db.select(
-        db.outbox,
-      )..where((t) => t.id.equals(id))).getSingleOrNull();
-      expect(after, isNotNull, reason: 'السجل يجب أن يبقى — لم يُؤكد تسليمه');
-      expect(
-        after!.deliveredToPrimary,
-        isFalse,
-        reason: 'payload v2 لم تُسلّم',
-      );
+      final rows = await db.select(db.outbox).get();
+      final successor = rows.where((r) => r.id != id).toList();
+      expect(successor, hasLength(1));
+      expect(successor.single.processingStatus, 'pending');
+      expect(successor.single.payload, contains('v2'));
+      expect(successor.single.deliveredToPrimary, isFalse);
     });
   });
 

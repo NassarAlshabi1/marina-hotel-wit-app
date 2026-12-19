@@ -9,12 +9,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
-
 import 'secondary_appwrite_config.dart';
 import 'appwrite_config_manager.dart';
 import 'unified_sync_orchestrator.dart';
 import 'sync_continuation_service.dart';
-
 
 // ═══════════════════════════════════════════════════════════════
 //  Unified WorkManager Callback Dispatcher
@@ -129,12 +127,12 @@ Future<bool> _executeSyncCompletionTask(
           '⚠️ [SyncContinuation] تجاوز الحد الزمني (${elapsedMs ~/ 1000}s) — إلغاء',
           name: 'SyncContinuation',
         );
-        // تنظيف flags لأن المهمة قديمة جداً
+        // لا مسح لأعلام المعلّق: تجاوز المهلة لا يعني إنجاز المزامنة.
+        // يُصفَّر وقت البدء فقط وتُعاد false فيعيد WorkManager المحاولة
+        // بbackoff، والفحص الدوري/الاستهلاك عند العودة يلتقطانها أيضاً.
         await prefs.setBool(kSyncActiveFlag, false);
-        await prefs.setBool(kSyncPendingPushFlag, false);
-        await prefs.setBool(kSyncPendingPullFlag, false);
         await prefs.remove(kSyncStartTimeKey);
-        return true; // نجاح (ألغينا المهمة عمداً)
+        return false;
       }
     }
 

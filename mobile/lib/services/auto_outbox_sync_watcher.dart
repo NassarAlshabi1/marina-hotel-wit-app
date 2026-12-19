@@ -33,6 +33,17 @@ class AutoOutboxSyncWatcher {
   bool _started = false;
   bool _isOnline = false;
 
+  /// محاولات فاشلة متتالية — تقود backoff صريحاً (5s→10s→…→5m) بدل
+  /// انتظار تغيّر outbox التالي الذي قد لا يأتي أبداً.
+  int _consecutiveFailures = 0;
+
+  /// مهلة إعادة المحاولة بعد [failures] فشل متتالٍ: أسّية بسقف 5 دقائق.
+  static Duration retryBackoffFor(int failures) {
+    if (failures <= 0) return const Duration(seconds: 5);
+    final seconds = 5 << (failures - 1).clamp(0, 6);
+    return Duration(seconds: seconds > 300 ? 300 : seconds);
+  }
+
   /// The push function — set during app init.
   /// Returns number of records pushed.
   static Future<int> Function()? _pushFn;
@@ -87,6 +98,7 @@ class AutoOutboxSyncWatcher {
 
       if (_isOnline && !wasOnline) {
         // Just came back online → flush pending outbox
+        _consecutiveFailures = 0;
         dlog('🌐 AutoSync: back online → flushing outbox');
         _schedulePush();
       } else if (!_isOnline && wasOnline) {
@@ -128,6 +140,21 @@ class AutoOutboxSyncWatcher {
     _debounceTimer = Timer(const Duration(seconds: 5), _doPush);
   }
 
+  /// بعد فشل دفع: إعادة جدولة صريحة بـbackoff أسّي ما دام المراقب
+  /// يعمل والجهاز متصلاً — لا اعتماد على تغيّر outbox أو عودة شبكة.
+  void _scheduleRetryAfterFailure() {
+    if (!_started || !_isOnline) return;
+    _consecutiveFailures++;
+    final delay = retryBackoffFor(_consecutiveFailures);
+    dlog(
+      () =>
+          '🔁 AutoSync: retry #$_consecutiveFailures in '
+          '${delay.inSeconds}s (exponential backoff)',
+    );
+    _debounceTimer?.cancel();
+    _debounceTimer = Timer(delay, _doPush);
+  }
+
   Future<void> _doPush() async {
     // ✅ Offline check: don't attempt push if no internet
     if (!_isOnline) {
@@ -159,12 +186,17 @@ class AutoOutboxSyncWatcher {
       if (fn == null) return;
       final result = await fn();
       if (result > 0) {
+        _consecutiveFailures = 0;
         dlog(() => '📤 AutoSync: pushed $result changes');
+      } else if (result < 0) {
+        // pushLocalChanges يعيد -1 عند فشل sync() — فشل صريح لا نجاح
+        // صفري، فيُعاد بجدولة backoff بدل انتظار تغيّر قادم.
+        dlog('⚠️ AutoSync push failed (result=$result)');
+        _scheduleRetryAfterFailure();
       }
     } catch (e) {
-      dlog(
-        () => '⚠️ AutoSync push error: $e (will retry on next outbox change)',
-      );
+      dlog(() => '⚠️ AutoSync push error: $e');
+      _scheduleRetryAfterFailure();
     } finally {
       _pushing = false;
       SyncGuard.release(token);

@@ -23,6 +23,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'device_registration_guard.dart';
 import 'package:appwrite/appwrite.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,6 +129,7 @@ class AppwriteMessagingService {
     required String fcmToken,
     String? userId,
   }) async {
+    if (DeviceRegistrationGuard.isDisabled) return null;
     if (!_isInitialized) {
       dlog('⚠️ Messaging Service not initialized');
       return null;
@@ -157,6 +159,10 @@ class AppwriteMessagingService {
           data: {
             'fcmToken': fcmToken,
             'status': 'active',
+            'isActive': true,
+            'deletedAt': null,
+            'deletedAtIso': null,
+            'deleted_at': null,
             'lastSeen': DateTime.now().toIso8601String(),
             if (userId != null) 'userId': userId,
           },

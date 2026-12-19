@@ -188,7 +188,7 @@ void main() {
       );
       expect(insert, contains('"entry_date"'));
       expect(insert, contains("'2026-10-22'"));
-      expect(insert, endsWith('ON CONFLICT DO NOTHING'));
+      expect(insert, endsWith('ON CONFLICT("local_uuid") DO NOTHING'));
       expect(insert, isNot(contains('"id"')));
     },
   );
@@ -307,7 +307,7 @@ void main() {
       // 3) وضع الكتابة فوق التعارض: DO UPDATE SET يشمل entry_date —
       //    هذا ما يجعل إعادة الرفع تحدّث الصفوف الموجودة مسبقاً في D1
       //    (الوضع الافتراضي DO NOTHING يتخطاها فتبقى قيمها القديمة).
-      expect(insert, contains('ON CONFLICT DO UPDATE SET'));
+      expect(insert, contains('ON CONFLICT("local_uuid") DO UPDATE SET'));
       expect(insert, contains('"entry_date"=excluded."entry_date"'));
     },
   );
@@ -349,7 +349,7 @@ void main() {
         .map((s) => s.trim())
         .singleWhere((sql) => sql.startsWith('INSERT INTO "sync_state"'));
     expect(insert, contains('("id","version") VALUES (1,4)'));
-    expect(insert, endsWith('ON CONFLICT DO NOTHING'));
+    expect(insert, endsWith('ON CONFLICT("id") DO NOTHING'));
   });
 
   test(
@@ -420,19 +420,21 @@ void main() {
         (sql) => sql.startsWith('INSERT INTO "integrity_violations"'),
       );
       expect(violations, contains('("id","run_id") VALUES (7,2)'));
-      expect(violations, endsWith('ON CONFLICT DO NOTHING'));
+      expect(violations, endsWith('ON CONFLICT("id") DO NOTHING'));
       final ancestor = statements.singleWhere(
         (sql) => sql.startsWith('INSERT INTO "ancestor_cache"'),
       );
       expect(ancestor, contains('("id","entity","local_uuid"'));
       expect(ancestor, contains("VALUES (3,'guest_infos','guest-1','{}',1)"));
-      expect(ancestor, endsWith('ON CONFLICT DO NOTHING'));
+      expect(ancestor, endsWith('ON CONFLICT("id") DO NOTHING'));
       final dataInserts = statements
           .where((sql) => sql.startsWith('INSERT INTO "'))
           .toList();
       expect(dataInserts, hasLength(2));
       expect(
-        dataInserts.every((sql) => sql.endsWith('ON CONFLICT DO NOTHING')),
+        dataInserts.every(
+          (sql) => sql.endsWith('ON CONFLICT("id") DO NOTHING'),
+        ),
         isTrue,
       );
       expect(
@@ -871,8 +873,7 @@ void main() {
       final client = MockClient((request) async {
         captured.add(request.body);
         final sql =
-            (jsonDecode(request.body) as Map<String, dynamic>)['sql']
-                as String;
+            (jsonDecode(request.body) as Map<String, dynamic>)['sql'] as String;
         // حلّ FK من D1 بالـUUID: الموظف موجود في D1 بمعرّفه المحلي نفسه.
         if (sql.contains('FROM "employees"') &&
             sql.contains('"local_uuid" IN')) {
@@ -968,7 +969,7 @@ void main() {
 
       // 1) salary_cycles: عمود employee_uuid موجود وقيمته الحرفية تصل.
       final cyclesSql = insertFor('salary_cycles');
-      expect(cyclesSql, endsWith('ON CONFLICT DO NOTHING'));
+      expect(cyclesSql, endsWith('ON CONFLICT("local_uuid") DO NOTHING'));
       final cyclesCols = insertColsOf(cyclesSql);
       expect(cyclesCols, contains('employee_uuid'));
       expect(
@@ -979,13 +980,13 @@ void main() {
 
       // 2) salary_withdrawals: نفس التثبيت.
       final wdSql = insertFor('salary_withdrawals');
-      expect(wdSql, endsWith('ON CONFLICT DO NOTHING'));
+      expect(wdSql, endsWith('ON CONFLICT("local_uuid") DO NOTHING'));
       expect(insertColsOf(wdSql), contains('employee_uuid'));
       expect(wdSql, contains("'emp-uuid-9'"));
 
       // 3) expenses: employee_uuid يصل وrelated_id يصل NULL صراحةً (P0.4).
       final expSql = insertFor('expenses');
-      expect(expSql, endsWith('ON CONFLICT DO NOTHING'));
+      expect(expSql, endsWith('ON CONFLICT("local_uuid") DO NOTHING'));
       expect(insertColsOf(expSql), contains('employee_uuid'));
       expect(expSql, contains("'emp-uuid-9'"));
       // التحقق الحرفي: الصف المحلي related_id == NULL ويجب أن يُرسل NULL
@@ -1360,7 +1361,7 @@ void main() {
       // updated_at وحده، فيُختم بطابع فريد محجوز من sync_clock
       // (الاحتياطي هنا لأن المرآة لا تحاكي الحجز) لا بوقت جهاز مشترك
       // ولا MAX مع طابع مستقبلي موجود يمنع إعادة التقديم.
-      expect(insert, contains('ON CONFLICT DO UPDATE SET'));
+      expect(insert, contains('ON CONFLICT("local_uuid") DO UPDATE SET'));
       expect(insert, contains('WHERE ((EXISTS (SELECT 1 FROM json_each'));
       expect(
         insert,

@@ -8,6 +8,7 @@ import '../services/auth_local_store.dart';
 import 'appwrite_providers.dart' as ap;
 import 'auth_provider.dart';
 import '../services/daos/bookings_dao.dart';
+import '../services/device_secrets.dart';
 import '../services/daos/debts_dao.dart';
 import '../services/daos/employees_dao.dart';
 import '../services/daos/expenses_dao.dart';
@@ -186,27 +187,25 @@ final blacklistEntriesProvider =
 /// قابل للتنبيه (بلا أي بيانات حساسة — أيقونة فقط في القائمة).
 /// يُعاد حسابه عند تغيّر الحجوزات أو القائمة، والمرشحون محصورون
 /// بفهرس الحرف الأول داخل المستودع.
-final blacklistFlaggedBookingUuidsProvider =
-    Provider.autoDispose<Set<String>>((ref) {
-      final bookings = ref.watch(bookingsListProvider).valueOrNull ?? const [];
-      final entries =
-          ref.watch(blacklistEntriesProvider).valueOrNull ?? const [];
-      if (bookings.isEmpty || entries.isEmpty) return const {};
-      final guests =
-          <({String uuid, String name, String? nationalId, String? phone})>[
-            for (final b in bookings)
-              if (!_isClosedBookingStatus(b.status))
-                (
-                  uuid: b.localUuid,
-                  name: b.guestName,
-                  nationalId: b.guestIdNumber,
-                  phone: b.guestPhone,
-                ),
-          ];
-      return ref
-          .watch(blacklistRepoProvider)
-          .flaggedBookingUuids(entries, guests);
-    });
+final blacklistFlaggedBookingUuidsProvider = Provider.autoDispose<Set<String>>((
+  ref,
+) {
+  final bookings = ref.watch(bookingsListProvider).valueOrNull ?? const [];
+  final entries = ref.watch(blacklistEntriesProvider).valueOrNull ?? const [];
+  if (bookings.isEmpty || entries.isEmpty) return const {};
+  final guests =
+      <({String uuid, String name, String? nationalId, String? phone})>[
+        for (final b in bookings)
+          if (!_isClosedBookingStatus(b.status))
+            (
+              uuid: b.localUuid,
+              name: b.guestName,
+              nationalId: b.guestIdNumber,
+              phone: b.guestPhone,
+            ),
+      ];
+  return ref.watch(blacklistRepoProvider).flaggedBookingUuids(entries, guests);
+});
 
 bool _isClosedBookingStatus(String status) {
   final s = status.toLowerCase();
@@ -229,7 +228,9 @@ final whatsappSettingsProvider = FutureProvider<Map<String, String>>((
         prefs.getString('wa_api_base_url') ?? 'https://7103.api.greenapi.com',
     'instanceId':
         prefs.getString('wa_api_instance_id') ?? Env.whatsappInstanceId,
-    'token': prefs.getString('wa_api_token') ?? Env.whatsappApiToken,
+    'token': await DeviceSecrets.read(
+      DeviceSecrets.waApiToken,
+    ).then((t) => t.isEmpty ? Env.whatsappApiToken : t),
     'customUrlTemplate': prefs.getString('wa_custom_url_template') ?? '',
   };
 });

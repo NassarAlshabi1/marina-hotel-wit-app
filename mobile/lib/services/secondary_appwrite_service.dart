@@ -616,7 +616,8 @@ class SecondaryAppwriteService {
       'wa_api_base_url': prefs.getString('wa_api_base_url') ?? '',
       'wa_api_instance_id': prefs.getString('wa_api_instance_id') ?? '',
       'wa_custom_url_template': prefs.getString('wa_custom_url_template') ?? '',
-      'wa_sendzen_api_key': prefs.getString('wa_sendzen_api_key') ?? '',
+      // السر لا يُزامَن؛ فارغ لمسح النسخة الإرثية.
+      'wa_sendzen_api_key': '',
       'wa_sendzen_from_number': prefs.getString('wa_sendzen_from_number') ?? '',
       'telegram_enabled': prefs.getBool('telegram_enabled') ?? false,
       'telegram_chat_id': prefs.getString('telegram_chat_id') ?? '',

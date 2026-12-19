@@ -46,12 +46,32 @@ abstract final class PermissionCatalog {
     PermissionAction('delete', 'حذف', 'ح'),
   ];
 
+  /// عمليات خاصة حساسة بوحدة بعينها — نظير PermissionCatalog في
+  /// Kotlin حرفياً، بنفس مفاتيح التخزين المتزامنة في
+  /// app_users.permissions. لا تُورَث من مفتاح الوحدة القديم؛ قواعد
+  /// منحها في AuthLocalStore.canPerform.
+  static const Map<String, List<PermissionAction>> specialActions = {
+    'payments': [
+      PermissionAction('void', 'إلغاء دفعة', 'ل'),
+      PermissionAction('discount', 'خصم', 'خ'),
+    ],
+    'debts': [PermissionAction('settle', 'سداد دين', 'سد')],
+    'employees': [PermissionAction('withdraw', 'سلفة / سحب', 'سل')],
+    'notes': [PermissionAction('complete', 'إنجاز ملاحظة', 'نج')],
+    'bookings': [PermissionAction('checkout', 'تسجيل مغادرة', 'مغ')],
+  };
+
+  static List<PermissionAction> actionsForModule(String moduleKey) => [
+    ...actions,
+    ...?specialActions[moduleKey],
+  ];
+
   static List<String> get moduleKeys => [for (final m in modules) m.key];
 
   static List<String> get actionKeys => [for (final a in actions) a.key];
 
   static List<String> keysForModule(String moduleKey) => [
-    for (final a in actions) '$moduleKey.${a.key}',
+    for (final a in actionsForModule(moduleKey)) '$moduleKey.${a.key}',
   ];
 
   /// كل المفاتيح التي يعرضها محرر الصلاحيات: مفاتيح الوحدات القديمة
@@ -83,6 +103,12 @@ abstract final class PermissionCatalog {
     'create' => 'إضافة',
     'update' => 'تعديل',
     'delete' => 'حذف',
+    'void' => 'إلغاء دفعة',
+    'discount' => 'خصم',
+    'settle' => 'سداد دين',
+    'withdraw' => 'سلفة / سحب',
+    'complete' => 'إنجاز ملاحظة',
+    'checkout' => 'تسجيل مغادرة',
     _ => key,
   };
 
@@ -90,20 +116,25 @@ abstract final class PermissionCatalog {
   static String labelFor(String key) {
     final dot = key.indexOf('.');
     if (dot < 0) return moduleLabel(key);
-    return '${actionLabel(key.substring(dot + 1))} '
-        '${moduleLabel(key.substring(0, dot))}';
+    final module = key.substring(0, dot);
+    final action = key.substring(dot + 1);
+    // العملية الخاصة تسميتها كاملة بذاتها كما في Kotlin.
+    final special = specialActions[module]?.where((a) => a.key == action);
+    if (special != null && special.isNotEmpty) return special.first.label;
+    return '${actionLabel(action)} ${moduleLabel(module)}';
   }
 
   /// ملخّص مختصر لوحدة واحدة داخل مجموعة صلاحيات: يعيد اسم العمليات
   /// المملوكة ('الكل' عند امتلاك مفتاح الوحدة القديم أو العمليات الأربع).
   static String? moduleSummary(String moduleKey, Set<String> perms) {
     if (perms.contains(moduleKey) || perms.contains('all')) return 'الكل';
+    final moduleActions = actionsForModule(moduleKey);
     final owned = [
-      for (final a in actions)
+      for (final a in moduleActions)
         if (perms.contains('$moduleKey.${a.key}')) a.label,
     ];
     if (owned.isEmpty) return null;
-    if (owned.length == actions.length) return 'الكل';
+    if (owned.length == moduleActions.length) return 'الكل';
     return owned.join('، ');
   }
 

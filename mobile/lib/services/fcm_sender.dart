@@ -245,6 +245,17 @@ class FcmSender {
 
       final tokens = <String>[];
       for (final doc in documents) {
+        // قبر جهاز أو معطّل لا يكون هدف FCM ولو بقي status=active
+        // في مستند قديم وتوكنه محفوظاً.
+        final deletedAt = doc.data['deletedAt'] ?? doc.data['deleted_at'];
+        if (deletedAt != null &&
+            deletedAt.toString().isNotEmpty &&
+            deletedAt.toString() != '0') {
+          continue;
+        }
+        if (doc.data['isActive'] == false || doc.data['active'] == false) {
+          continue;
+        }
         final token = doc.data['fcmToken'] as String?;
         final deviceId = doc.data['localUuid'] as String? ?? doc.$id;
 

@@ -1445,6 +1445,61 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 76;
 
+  /// مقارنة المخطط الفعلي بمخطط Drift وإصلاح الجداول/الأعمدة
+  /// الناقصة. يعيد قائمة ما أُصلح أو تعذّر إصلاحه (للاختبار
+  /// والتشخيص). لا يحذف ولا يعيد بناء أي جدول قائم.
+  Future<List<String>> verifyAndRepairSchema() async {
+    final report = <String>[];
+    final migrator = Migrator(this);
+    for (final table in allTables) {
+      final tableName = table.actualTableName;
+      try {
+        final existing = await customSelect(
+          "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+          variables: [Variable.withString(tableName)],
+        ).get();
+        if (existing.isEmpty) {
+          await migrator.createTable(table);
+          report.add('created table $tableName');
+          continue;
+        }
+        final pragma = await customSelect(
+          'PRAGMA table_info("${tableName.replaceAll('"', '""')}")',
+        ).get();
+        final actualColumns = pragma
+            .map((row) => row.data['name']?.toString().toLowerCase())
+            .whereType<String>()
+            .toSet();
+        for (final column in table.$columns) {
+          if (actualColumns.contains(column.$name.toLowerCase())) continue;
+          try {
+            await migrator.addColumn(table, column);
+            report.add('added column $tableName.${column.$name}');
+          } catch (e) {
+            report.add('FAILED column $tableName.${column.$name}: $e');
+            developer.log(
+              'Schema repair failed for $tableName.${column.$name}: $e',
+              name: 'AppDatabase',
+            );
+          }
+        }
+      } catch (e) {
+        report.add('FAILED table $tableName: $e');
+        developer.log(
+          'Schema verify failed for $tableName: $e',
+          name: 'AppDatabase',
+        );
+      }
+    }
+    if (report.isNotEmpty) {
+      developer.log(
+        'Schema verify/repair: ${report.join('; ')}',
+        name: 'AppDatabase',
+      );
+    }
+    return report;
+  }
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
     beforeOpen: (details) async {
@@ -1482,6 +1537,13 @@ class AppDatabase extends _$AppDatabase {
       for (final ddl in kPendingLinksIndexStatements) {
         await customStatement(ddl);
       }
+      // تحقق مخطط بعد الترقية: onUpgrade مليء بـcatch تاريخية قد
+      // تبتلع فشل إضافة عمود ثم يرفع Drift user_version رغم نقصه،
+      // فينهار التطبيق لاحقاً عند أول استعلام. هنا نقارن المخطط
+      // الفعلي بمخطط Drift المتوقع ونصلح الناقص (جدول/عمود) عند كل
+      // فتح — idempotent وفاشل-ناعم: تعذّر إصلاح عنصر يُسجَّل ولا
+      // يمنع فتح التطبيق، ويُعاد في الفتح التالي.
+      await verifyAndRepairSchema();
     },
     onUpgrade: (m, from, to) async {
       // تعريف الترحيلين 75/76 هنا، لكن تنفيذهما يكون بعد كل migrations

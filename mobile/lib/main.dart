@@ -36,6 +36,7 @@ import 'services/connectivity_service.dart';
 import 'services/crashlytics_service.dart';
 import 'services/database_startup_guard.dart';
 import 'services/database_sync_coordinator.dart';
+import 'services/device_secrets.dart';
 import 'services/diagnostics/diagnostics_logger.dart';
 import 'services/fcm_service.dart';
 import 'services/google_drive_backup_service.dart';
@@ -403,6 +404,9 @@ Future<void> _initializeFullyAutomatedSyncSystem() async {
 
     dlog('📦 Initializing Appwrite Config Manager...');
     await AppwriteConfigManager.init();
+    // ترحيل الأسرار الإرثية (prefs صريحة/ENC:) للتخزين الآمن بمفتاح
+    // الجهاز — فاشل-ناعم، لا يمنع بدء التطبيق ولا يكسر جلسة قائمة.
+    await DeviceSecrets.migrateAll();
     await AppwriteService().initialize();
     dlog('✅ Appwrite Config loaded');
 
@@ -1065,4 +1069,3 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     );
   }
 }
-

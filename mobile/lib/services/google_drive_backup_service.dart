@@ -471,11 +471,11 @@ class GoogleDriveBackupService {
       // إعدادات الواتساب من SharedPreferences
       final prefs = await SharedPreferences.getInstance();
       final whatsappSettings = <String, dynamic>{};
+      // wa_api_token سر جهازي في DeviceSecrets — لا يدخل نسخة احتياطية.
       const waKeys = [
         'wa_api_type',
         'wa_api_base_url',
         'wa_api_instance_id',
-        'wa_api_token',
         'wa_custom_url_template',
       ];
       for (final key in waKeys) {

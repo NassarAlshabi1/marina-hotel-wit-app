@@ -268,7 +268,6 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         );
       }
 
-
       if (!mounted) return;
       setState(() {
         _localTables = tables;
@@ -390,15 +389,24 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
           .map((r) => r.data['name']?.toString().toLowerCase())
           .whereType<String>()
           .toSet();
-      final hasUpdatedAt = columns.contains('updated_at');
-      if (changesOnly && !hasUpdatedAt) {
-        _logs.add('تخطي ${table.name}: لا يحتوي updated_at لتحديد التغييرات');
+      final hasChangeStamp =
+          columns.contains('updated_at') ||
+          columns.contains('created_at') ||
+          columns.contains('last_modified');
+      if (changesOnly && !hasChangeStamp) {
+        _logs.add('تخطي ${table.name}: لا يحتوي طابع تغيير لتحديد التغييرات');
         continue;
       }
       final watermark = changesOnly
           ? await CloudflareD1Settings.tableWatermark(_config, table.name)
           : 0;
-      if (changesOnly) watermarks[table.name] = uploadCutoff;
+      // علامة الماء تقف قبل ثانية القطع: تعديل وقع فيها بعد قراءة
+      // الدفعة يُلتقط في الرفع التالي بدل خروجه نهائياً.
+      if (changesOnly) {
+        watermarks[table.name] = CloudflareD1Service.nextWatermark(
+          uploadCutoff,
+        );
+      }
 
       final filters = <String>[];
       final filterVariables = <Variable>[];
@@ -406,28 +414,17 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
         filters.add(kShiftNotesD1ExclusionWhere);
       }
       if (changesOnly) {
-        // لا updated_at وحده: صف لم يُرفع قط قد يحمل طابعاً قديماً
-        // (استيراد/ترحيل) فيخرج من النافذة نهائياً. يُلتقط أيضاً
-        // بحداثة إنشائه، وعلامة الماء لا تتقدم فوق متجاوز فلا
-        // يضيع ما التُقط ولم يُطبق.
-        final clauses = <String>['(updated_at > ? AND updated_at <= ?)'];
-        filterVariables.addAll([
-          Variable.withInt(watermark),
-          Variable.withInt(uploadCutoff),
-        ]);
-        if (columns.contains('created_at')) {
-          // created_at قد يكون ms في جداول محلية: تطبيع للثواني.
-          const createdSec =
-              '(CASE WHEN CAST(created_at AS INTEGER) > 2000000000 '
-              'THEN CAST(created_at AS INTEGER) / 1000 '
-              'ELSE CAST(created_at AS INTEGER) END)';
-          clauses.add('($createdSec > ? AND $createdSec <= ?)');
-          filterVariables.addAll([
-            Variable.withInt(watermark),
-            Variable.withInt(uploadCutoff),
-          ]);
-        }
-        filters.add('(${clauses.join(' OR ')})');
+        // updated_at/created_at/last_modified مطبّعة للثواني كلها:
+        // طابع ميلي لا يخرج من النافذة، وتغيّر last_modified وحده
+        // مرئي، وعلامة الماء لا تتقدم فوق متجاوز فلا يضيع ما التُقط
+        // ولم يُطبق.
+        final filter = CloudflareD1Service.changesOnlyFilter(
+          columns: columns,
+          watermark: watermark,
+          cutoff: uploadCutoff,
+        );
+        filters.add(filter.where);
+        filterVariables.addAll(filter.variables.map(Variable.withInt));
       }
       final uploadWhere = filters.isEmpty
           ? ''

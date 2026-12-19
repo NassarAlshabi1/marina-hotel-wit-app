@@ -118,6 +118,10 @@ class SyncContinuationService {
         kSyncCompletionImmediateTask,
         kSyncCompletionImmediateTask,
         initialDelay: const Duration(seconds: 2), // تأخير بسيط
+        // backoff صريح: فشل المهمة (return false في dispatcher) يعيدها
+        // WorkManager بمهلة أسّية بدل موتها أو إعادة فورية حارقة.
+        backoffPolicy: BackoffPolicy.exponential,
+        backoffPolicyDelay: const Duration(seconds: 30),
         constraints: Constraints(networkType: NetworkType.connected),
         existingWorkPolicy: ExistingWorkPolicy.replace,
         inputData: <String, dynamic>{
@@ -215,14 +219,29 @@ class SyncContinuationService {
         name: 'SyncContinuation',
       );
 
-      // تنفيذ المزامنة في التطبيق الرئيسي
-      await UnifiedSyncOrchestrator.instance.syncNow(
+      // تنفيذ المزامنة في التطبيق الرئيسي. syncNow يعيد bool ولا يرمي
+      // عند فشل المزامنة — مسح الأعلام وإلغاء WorkManager عند الفشل
+      // كان يفقد المعلّق نهائياً.
+      final success = await UnifiedSyncOrchestrator.instance.syncNow(
         push: hasPendingPush,
         pull: hasPendingPull,
         reason: 'consume_pending_sync',
       );
+      if (!success) {
+        developer.log(
+          '⚠️ SyncContinuation: فشل استهلاك المعلّق — الأعلام باقية '
+          'ومهمة WorkManager باقية لإعادة المحاولة',
+          name: 'SyncContinuation',
+        );
+        // إعادة جدولة صريحة بمهلة backoff بدل انتظار الفحص الدوري.
+        await scheduleSyncCompletion(
+          push: hasPendingPush,
+          pull: hasPendingPull,
+        );
+        return;
+      }
 
-      // تنظيف الأعلام
+      // تنظيف الأعلام بعد نجاح مؤكد فقط
       await _clearAllFlags(prefs);
 
       // إلغاء مهمة WorkManager (لم تعد ضرورية)

@@ -9,6 +9,7 @@ import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/appwrite_config.dart';
+import '../../services/device_secrets.dart';
 import '../../services/whatsapp_service.dart';
 import '../../services/whatsapp_settings_sync.dart';
 import '../../utils/snackbar_helper.dart';
@@ -57,6 +58,7 @@ class _WhatsAppSettingsScreenState
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final storedToken = await DeviceSecrets.read(DeviceSecrets.waApiToken);
     if (!mounted) {
       return;
     }
@@ -65,7 +67,7 @@ class _WhatsAppSettingsScreenState
           prefs.getString('wa_api_base_url') ?? _defaultBaseUrl;
       _instanceIdController.text =
           prefs.getString('wa_api_instance_id') ?? _defaultInstanceId;
-      _tokenController.text = prefs.getString('wa_api_token') ?? _defaultToken;
+      _tokenController.text = storedToken.isEmpty ? _defaultToken : storedToken;
       _customUrlController.text =
           prefs.getString('wa_custom_url_template') ?? '';
       final typeStr = prefs.getString('wa_api_type');
@@ -88,7 +90,10 @@ class _WhatsAppSettingsScreenState
       'wa_api_instance_id',
       _instanceIdController.text.trim(),
     );
-    await prefs.setString('wa_api_token', _tokenController.text.trim());
+    await DeviceSecrets.write(
+      DeviceSecrets.waApiToken,
+      _tokenController.text.trim(),
+    );
     await prefs.setString(
       'wa_custom_url_template',
       _customUrlController.text.trim(),

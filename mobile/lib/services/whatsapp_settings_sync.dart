@@ -2,6 +2,7 @@ import 'package:appwrite/appwrite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'appwrite_config_manager.dart';
 import 'appwrite_service.dart';
+import 'device_secrets.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
 /// خدمة مزامنة إعدادات الواتساب مع Appwrite Console
@@ -24,7 +25,8 @@ class WhatsAppSettingsSync {
         'wa_api_type': prefs.getString('wa_api_type') ?? 'custom',
         'wa_api_base_url': prefs.getString('wa_api_base_url') ?? '',
         'wa_api_instance_id': prefs.getString('wa_api_instance_id') ?? '',
-        'wa_api_token': prefs.getString('wa_api_token') ?? '',
+        // السر لا يغادر الجهاز؛ فارغ لمسح النسخة السحابية الإرثية.
+        'wa_api_token': '',
         'wa_custom_url_template':
             prefs.getString('wa_custom_url_template') ?? '',
       };
@@ -78,11 +80,14 @@ class WhatsAppSettingsSync {
 
       final prefs = await SharedPreferences.getInstance();
 
+      await DeviceSecrets.importLegacyIfAbsent(
+        DeviceSecrets.waApiToken,
+        doc.data['wa_api_token']?.toString() ?? '',
+      );
       final fields = [
         'wa_api_type',
         'wa_api_base_url',
         'wa_api_instance_id',
-        'wa_api_token',
         'wa_custom_url_template',
       ];
 
