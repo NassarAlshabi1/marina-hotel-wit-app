@@ -45,7 +45,7 @@ void main() {
         .where((s) => s.toUpperCase().contains('INSERT INTO'))
         .join('\n');
     expect(insertSql, contains('INSERT INTO "employees"'));
-    expect(insertSql, contains('ON CONFLICT DO NOTHING'));
+    expect(insertSql, contains('ON CONFLICT("local_uuid") DO NOTHING'));
     expect(insertSql, isNot(contains('INSERT OR REPLACE INTO "employees"')));
     expect(insertSql, isNot(contains('"id"')));
   });
@@ -95,7 +95,7 @@ void main() {
       final insertSql = requests
           .where((s) => s.toUpperCase().contains('INSERT INTO'))
           .join('\n');
-      expect(insertSql, contains('ON CONFLICT DO UPDATE'));
+      expect(insertSql, contains('ON CONFLICT("local_uuid") DO UPDATE'));
       expect(
         insertSql,
         isNot(contains('"local_uuid"=excluded."local_uuid"')),
@@ -103,7 +103,7 @@ void main() {
       );
       expect(insertSql, contains('"name"=excluded."name"'));
       expect(insertSql, isNot(contains('"id"=excluded')));
-      expect(insertSql, isNot(contains('ON CONFLICT DO NOTHING')));
+      expect(insertSql, isNot(contains('DO NOTHING')));
     },
   );
 
@@ -156,11 +156,11 @@ void main() {
           .join('\n');
       expect(insertSql, contains('INSERT INTO "app_config"'));
       expect(insertSql, contains('("id","key","value")'));
-      expect(insertSql, contains('ON CONFLICT DO UPDATE'));
+      expect(insertSql, contains('ON CONFLICT("id") DO UPDATE'));
       expect(insertSql, contains('"key"=excluded."key"'));
       expect(insertSql, contains('"value"=excluded."value"'));
       expect(insertSql, isNot(contains('"id"=excluded')));
-      expect(insertSql, isNot(contains('ON CONFLICT DO NOTHING')));
+      expect(insertSql, isNot(contains('DO NOTHING')));
     },
   );
 }

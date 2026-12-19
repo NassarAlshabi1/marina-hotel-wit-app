@@ -191,7 +191,7 @@ void main() {
           .where(
             (s) =>
                 s.startsWith('INSERT INTO "rooms"') &&
-                s.endsWith('ON CONFLICT DO NOTHING'),
+                s.endsWith('DO NOTHING'),
           )
           .toList();
       expect(inserts, hasLength(rows), reason: 'فقدان صفوف في الرفع');
