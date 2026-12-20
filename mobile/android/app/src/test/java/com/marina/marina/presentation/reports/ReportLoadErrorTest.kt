@@ -72,7 +72,7 @@ class ReportLoadErrorTest {
             }
         }
         val bookingsRepository = proxy<BookingsRepository> { method ->
-            if (method == "getAll") flowOf(emptyList()) else null
+            if (method == "getAll") flowOf(emptyList<Any>()) as Any? else null
         }
         val viewModel = DebtsReportViewModel(debtsRepository, bookingsRepository)
 
