@@ -19,7 +19,11 @@ import javax.inject.Singleton
  *
  *    1. النطاق المخصّص (يضبطه المستخدم من شاشة الدخول) — أولوية دائمة
  *       ما دام موجوداً: وجوده بحد ذاته إشارة أن المدمج محجوب.
- *    2. النطاق المدمج workers.dev (CloudflareConfig.BUILTIN_WORKER_URL).
+ *    2. النطاق المخصّص المدمج api.adenmarina.dpdns.org
+ *       (CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL) — zone مفعّلة على
+ *       Cloudflare منذ 2026-12-21، SNI غير محجوب.
+ *    3. النطاق المدمج workers.dev (CloudflareConfig.BUILTIN_WORKER_URL)
+ *       احتياطي أخير.
  *
  * ويثبّت آخر نقطة نجحت (sticky) محفوظة في SharedPreferences — الفشل يُنزّل
  * الفائز مؤقتاً ويمرّر الطلب للمرشح التالي (ينفَّذ فعلياً داخل
@@ -84,8 +88,11 @@ class WorkerEndpoints @Inject constructor(
         context.getSharedPreferences("marina_cloudflare_prefs", Context.MODE_PRIVATE)
     }
 
-    /** النقطة المدمجة من بيئة البناء (workers.dev). */
+    /** النقطة المدمجة الاحتياطية من بيئة البناء (workers.dev). */
     val builtin: String get() = CloudflareConfig.BUILTIN_WORKER_URL
+
+    /** النطاق المخصّص المدمج — المرشح الأول عند غياب نطاق المستخدم. */
+    val customDomainBuiltin: String get() = CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL
 
     /** تحميل الحالة المحفوظة — يستدعى مرة واحدة مبكراً (fail-open للمدمج). */
     fun loadIfNeeded() {
@@ -95,8 +102,10 @@ class WorkerEndpoints @Inject constructor(
             val sticky = sanitize(prefs.getString(ACTIVE_URL_KEY, null))
             customUrl = custom
             // نطاق مخصّص موجود = إشارة أن المدمج غير موثوق (سبب وضعه أصلاً).
-            // ابدأ الجلسة عليه؛ الفشل يصحّح التثبيت تلقائياً عبر التدوير.
-            activeOverride = if (custom != null && sticky == builtin) custom else sticky
+            // ابدأ الجلسة عليه؛ وsticky قديم على workers.dev لا يبقي المحجوب
+            // أولاً — تبدأ الجلسة على النطاق المخصّص المدمج، والفشل يصحّح
+            // التثبيت تلقائياً عبر التدوير.
+            activeOverride = if (sticky == builtin) custom ?: customDomainBuiltin else sticky
             initialized = true
         }
     }
@@ -107,7 +116,7 @@ class WorkerEndpoints @Inject constructor(
             loadIfNeeded()
             val sticky = sanitize(activeOverride)
             if (sticky != null && isRegisteredBase(sticky)) return sticky
-            return customUrl ?: builtin
+            return customUrl ?: customDomainBuiltin
         }
 
     /** النطاق المخصّص الحالي (null = غير مضبوط). */
@@ -171,8 +180,8 @@ class WorkerEndpoints @Inject constructor(
             }
             customUrl = normalized
             // المخصّص الجديد يتقدم فوراً (المستخدم وضعه لسبب) — والمسح يعيد
-            // للمدمج. يُحفظ sticky الجديد ليُستعاد عند الإطلاق القادم.
-            val active = normalized ?: builtin
+            // للنطاق المخصّص المدمج. يُحفظ sticky الجديد ليُستعاد عند الإطلاق.
+            val active = normalized ?: customDomainBuiltin
             activeOverride = active
             prefs.edit().putString(ACTIVE_URL_KEY, active).apply()
         }
@@ -190,6 +199,7 @@ class WorkerEndpoints @Inject constructor(
         }
         add(toBaseUrl(requestUrl).toString())
         customUrl?.let { add(it) }
+        add(customDomainBuiltin)
         add(builtin)
         return result
     }
@@ -212,15 +222,15 @@ class WorkerEndpoints @Inject constructor(
         val normalized = sanitize(toBaseUrl(base).toString()) ?: return
         synchronized(lock) {
             if (sanitize(activeOverride) != normalized) return
-            // انتقل للمرشح التالي: فشل المخصّص → المدمج، وفشل المدمج → المخصّص.
-            activeOverride = if (customUrl != null && normalized == builtin) {
-                customUrl
-            } else if (normalized == customUrl) {
-                builtin
+            // انتقل للمرشح التالي في الترتيب (دورياً): مخصّص المستخدم →
+            // النطاق المخصّص المدمج → workers.dev → العودة للأول.
+            val bases = orderedBases().distinct()
+            val index = bases.indexOf(normalized)
+            activeOverride = if (index >= 0 && bases.size > 1) {
+                bases[(index + 1) % bases.size]
             } else {
                 null
             }
-            if (sanitize(activeOverride) == normalized) activeOverride = null
         }
     }
 
@@ -233,7 +243,8 @@ class WorkerEndpoints @Inject constructor(
 
     // ─── internals ───────────────────────────────────────────────
 
-    private fun orderedBases(): List<String> = listOfNotNull(customUrl, builtin)
+    private fun orderedBases(): List<String> =
+        listOfNotNull(customUrl, customDomainBuiltin, builtin)
 
     private fun isRegisteredBase(base: String): Boolean {
         val bu = runCatching { URI(base) }.getOrNull() ?: return false

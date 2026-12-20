@@ -26,7 +26,16 @@ class CloudflareConfig @Inject constructor(
 ) {
     companion object {
         // ─── Worker endpoint (builtin) ───────────────────────────
-        /** النطاق المدمج من بيئة البناء (workers.dev) — يغذّي [WorkerEndpoints]. */
+        /**
+         * النطاق المخصّص المدمج (2026-12-21): zone ‏adenmarina.dpdns.org
+         * صارت Active على Cloudflare (NS: coen/hattie) دون فصل استضافة
+         * DigitalPlat، فهذا المضيف هو المرشح الأول — SNI غير محجوب.
+         * يلزم ربطه بالـ Worker (Custom Domain أو Route) حتى يردّ بدل 522؛
+         * قبل الربط يدوّر [WorkerFailoverInterceptor] تلقائياً للاحتياطي.
+         */
+        const val CUSTOM_DOMAIN_WORKER_URL = "https://api.adenmarina.dpdns.org"
+
+        /** النطاق المدمج الاحتياطي (workers.dev) — يغذّي [WorkerEndpoints]. */
         const val BUILTIN_WORKER_URL = "https://marina-hotel-api.adenmarina2.workers.dev"
 
         // ─── Default credentials (auto-login) ────────────────────

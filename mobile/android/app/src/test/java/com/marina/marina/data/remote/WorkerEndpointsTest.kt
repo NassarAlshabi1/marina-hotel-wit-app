@@ -41,8 +41,8 @@ class WorkerEndpointsTest {
     }
 
     @Test
-    fun `active falls back to builtin without custom url`() {
-        assertEquals(CloudflareConfig.BUILTIN_WORKER_URL, endpoints.active)
+    fun `active falls back to builtin custom domain without custom url`() {
+        assertEquals(CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL, endpoints.active)
         assertNull(endpoints.custom)
         assertFalse(endpoints.hasCustom)
     }
@@ -108,7 +108,7 @@ class WorkerEndpointsTest {
         endpoints.setCustomUrl("sync.natak.com")
         assertEquals("https://sync.natak.com", endpoints.active)
         endpoints.setCustomUrl(null)
-        assertEquals(CloudflareConfig.BUILTIN_WORKER_URL, endpoints.active)
+        assertEquals(CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL, endpoints.active)
     }
 
     @Test
@@ -133,10 +133,13 @@ class WorkerEndpointsTest {
     @Test
     fun `failure demotes endpoint and rotates to the other candidate`() {
         endpoints.setCustomUrl("sync.natak.com")
-        // فشل المخصّص → التدوير للمدمج.
+        // فشل مخصّص المستخدم → النطاق المخصّص المدمج.
         endpoints.reportFailure(URI("https://sync.natak.com"))
+        assertEquals(CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL, endpoints.active)
+        // فشله → workers.dev الاحتياطي.
+        endpoints.reportFailure(URI(CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL))
         assertEquals(CloudflareConfig.BUILTIN_WORKER_URL, endpoints.active)
-        // فشل المدمج → العودة للمخصّص.
+        // فشل الاحتياطي → العودة دورياً لمخصّص المستخدم.
         endpoints.reportFailure(URI(CloudflareConfig.BUILTIN_WORKER_URL))
         assertEquals("https://sync.natak.com", endpoints.active)
     }
@@ -148,9 +151,21 @@ class WorkerEndpointsTest {
         // في WorkerFailoverInterceptor).
         endpoints.setCustomUrl("sync.natak.com")
         val candidates = endpoints.candidatesFor(URI(endpoints.active))
-        assertEquals(2, candidates.size)
+        assertEquals(3, candidates.size)
         assertEquals("sync.natak.com", candidates[0].host)
+        assertEquals("api.adenmarina.dpdns.org", candidates[1].host)
+        assertEquals("marina-hotel-api.adenmarina2.workers.dev", candidates[2].host)
+    }
+
+    @Test
+    fun `without custom url candidates are custom domain then workers dev`() {
+        val candidates = endpoints.candidatesFor(URI(endpoints.active))
+        assertEquals(2, candidates.size)
+        assertEquals("api.adenmarina.dpdns.org", candidates[0].host)
         assertEquals("marina-hotel-api.adenmarina2.workers.dev", candidates[1].host)
+        // فشل النطاق المخصّص (522 قبل ربط الـ Route مثلاً) يدوّر للاحتياطي.
+        endpoints.reportFailure(URI(CloudflareConfig.CUSTOM_DOMAIN_WORKER_URL))
+        assertEquals(CloudflareConfig.BUILTIN_WORKER_URL, endpoints.active)
     }
 
     @Test

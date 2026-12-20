@@ -18,16 +18,14 @@ database_id = "607f1090-83b1-4281-975f-d81b8f6154e7"
 
 # ─── Custom Domain (الدومين المجاني dpdns.org — حل حجب اليمن الدائم) ───
 # adenmarina.dpdns.org (DigitalPlat، ملك حتى 2027-09-28، على Public
-# Suffix List فيُقبل كـ zone مستقلة). فعّل الأسطر التالية بعد:
-#   1) إضافة الـ zone على Cloudflare (لوحة → Add a domain → Free)
-#   2) تغيير NS عند DigitalPlat نحو الـ NS المعيّنين من Cloudflare
-#   3) تفعيل الـ zone (status = active)
-# بعدها `wrangler deploy` يلحق النطاق تلقائياً (DNS + شهادة تلقائية).
-# بديل بلا توكن: لوحة Cloudflare → Workers & Pages → marina-hotel-api
-#   → Settings → Domains & Routes → Add → Custom domain.
-# أو: scripts/attach_dpdns_domain.sh (توكن بـ Zone:Edit + Routes:Edit).
+# Suffix List فيُقبل كـ zone مستقلة).
+# ✅ 2026-12-21: الـ zone Active على Cloudflare (NS: coen/hattie.
+# ns.cloudflare.com) دون فصل استضافة DigitalPlat، و
+# api.adenmarina.dpdns.org مربوط بالـ Worker كـ Custom Domain
+# (enabled، شهادة TLS). الأسطر التالية معلّقة لأن الربط تم عبر API؛
+# فعّلها فقط إن أردت إعلانه في الكود عند نشر wrangler لاحق.
 # [[routes]]
-# pattern = "adenmarina.dpdns.org"
+# pattern = "api.adenmarina.dpdns.org"
 # custom_domain = true
 
 # ─── Scheduled (cron) maintenance ──────────────────────────
