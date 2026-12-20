@@ -585,6 +585,7 @@ private fun InformationTable(
                                     Text(
                                         value,
                                         fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = AppColors.TextPrimary,
                                         textAlign = TextAlign.Center
                                     )
