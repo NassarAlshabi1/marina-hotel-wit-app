@@ -44,9 +44,9 @@ object DomainRenewalReminder {
                 Level.URGENT ->
                     "اقترب انتهاء نطاق $DOMAIN: يتبقى $daysLeft يومًا (ينتهي 2027-09-28) — جدّده عند DigitalPlat"
                 Level.WARNING ->
-                    "تذكير: نطاق $DOMAIN ينتهي بعد $daysLeft يومًا (2027-09-28) — خطّط للتجديد عند DigitalPlat"
+                    "تذكير: نطاق $DOMAIN ينتهي بعد $daysLeft يومًا (2027-09-28) — جدّده عند DigitalPlat، وإن تعذّر أنشئ بديلًا واربطه قبل الانتهاء"
                 Level.INFO ->
-                    "تذكير مبكر: نطاق $DOMAIN ينتهي بعد $daysLeft يومًا (2027-09-28)"
+                    "فُتح التجديد المجاني لنطاق $DOMAIN (ينتهي بعد $daysLeft يومًا، 2027-09-28) — جدّده عند DigitalPlat، وإن تعذّر أنشئ نطاقًا بديلًا واربطه قبل الانتهاء"
             }
     }
 
@@ -57,7 +57,7 @@ object DomainRenewalReminder {
             days <= 7 -> Level.CRITICAL
             days <= 30 -> Level.URGENT
             days <= 90 -> Level.WARNING
-            days <= 180 -> Level.INFO
+            days <= 120 -> Level.INFO
             else -> Level.NONE
         }
         return State(level, days)

@@ -11,8 +11,8 @@ class DomainRenewalReminderTest {
         DomainRenewalReminder.EXPIRY.minusDays(days)
 
     @Test
-    fun `hidden when more than 180 days remain`() {
-        val state = DomainRenewalReminder.stateOn(daysBefore(181))
+    fun `hidden when more than 120 days remain`() {
+        val state = DomainRenewalReminder.stateOn(daysBefore(121))
         assertEquals(DomainRenewalReminder.Level.NONE, state.level)
         assertFalse(state.visible)
     }
@@ -21,7 +21,7 @@ class DomainRenewalReminderTest {
     fun `levels escalate as expiry approaches`() {
         assertEquals(
             DomainRenewalReminder.Level.INFO,
-            DomainRenewalReminder.stateOn(daysBefore(180)).level
+            DomainRenewalReminder.stateOn(daysBefore(120)).level
         )
         assertEquals(
             DomainRenewalReminder.Level.WARNING,
