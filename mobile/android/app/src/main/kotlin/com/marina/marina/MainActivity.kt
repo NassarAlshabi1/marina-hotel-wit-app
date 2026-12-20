@@ -52,18 +52,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // POST_NOTIFICATIONS كان معلنًا ولا يُطلب أبدًا (تدقيق 2026-12-20
-        // بند 24): على Android 13+ لا يظهر إشعار خدمة المزامنة الأمامية
-        // (SyncForegroundService) ولا إشعارات FCM دون منح فعلي. الطلب مرة
-        // عند الفتح؛ الرفض لا يعطّل شيئًا (الخدمة تعمل بلا إشعار ظاهر)
-        // ولا يُعاد إلحاحه من هنا — النظام نفسه يوقف التكرار بعد الرفض.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
-        }
         setContent {
             MarinaTheme {
                 Surface(
@@ -99,6 +87,24 @@ class MainActivity : ComponentActivity() {
                                     var sessionResolved by remember { mutableStateOf(false) }
                                     LaunchedEffect(authState.isRestoring) {
                                         if (!authState.isRestoring) sessionResolved = true
+                                    }
+                                    // POST_NOTIFICATIONS يُطلب بعد الدخول لا عند
+                                    // الفتح (تدقيق بند 24): حوار الإذن فوق شاشة
+                                    // الدخول يسرق الواجهة ويكسر فحص الإطلاق،
+                                    // والرفض لا يعطّل شيئًا.
+                                    LaunchedEffect(authState.isAuthenticated) {
+                                        if (authState.isAuthenticated &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(
+                                                this@MainActivity,
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            requestPermissions(
+                                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                                1001
+                                            )
+                                        }
                                     }
 
                                     // Resolve the saved session before choosing the start route.
