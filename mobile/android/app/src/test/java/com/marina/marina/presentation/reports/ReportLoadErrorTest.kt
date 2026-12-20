@@ -63,11 +63,11 @@ class ReportLoadErrorTest {
         )
         val debtsRepository = proxy<DebtsRepository> { method ->
             when (method) {
-                "getAll" -> if (fail) {
+                "getAll" -> (if (fail) {
                     flow<List<Debt>> { throw IllegalStateException("db down") }
                 } else {
                     flowOf(listOf(debt))
-                }
+                }) as Any?
                 else -> null
             }
         }
