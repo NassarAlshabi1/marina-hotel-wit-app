@@ -444,7 +444,10 @@ class PaymentsRepositoryImpl @Inject constructor(
 
     private suspend fun voidInternal(
         id: Long, voidedBy: String, voidReason: String,
-        allowPendingResolution: Boolean
+        allowPendingResolution: Boolean,
+        // نظير Dart payment_void_service.dart l.76: حذف حجز/ضيف
+        // كاملاً يلغي دفعاته مهما كان يومها الفندقي.
+        allowOutsideCurrentHotelDayForBookingDeletion: Boolean = false
     ) {
         // Dart payment_void_service.dart l.64-223 — the full void contract:
         // 1) a payment_voids audit record, 2) the payment row flip
@@ -467,17 +470,23 @@ class PaymentsRepositoryImpl @Inject constructor(
             if (originalEntity.isVoided) return@withTransaction
             // المعلقة الإرثية مستبعدة حتى تُحسم يدوياً (قرار المالك
             // 2026-12-18) — لا تُلغى كدفعة محتسبة ولا تدخل الرصيد.
-            if (originalEntity.isPendingBalance && !allowPendingResolution) {
+            // حذف الحجز الكامل حسمٌ نهائي لها مع حجزها، فلا تبقى
+            // معلّقة على حجز محذوف بلا سبيل لحسمها.
+            if (originalEntity.isPendingBalance && !allowPendingResolution &&
+                !allowOutsideCurrentHotelDayForBookingDeletion
+            ) {
                 throw IllegalStateException("الدفعة المعلقة لا تُلغى — احسمها يدوياً أولاً")
             }
             if (originalEntity.deletedAt != null) return@withTransaction
             // قرار المالك الأحدث 2026-12-18: إلغاء الدفعات لليوم
             // الفندقي الحالي فقط (حدّ 14:01 Asia/Aden)، حتى بصلاحية
-            // payments.void. الاستثناء الوحيد حسم المعلّقة الإرثية
-            // اليدوي الصريح — قرار مستقل، فلا يخضع لقيد اليوم.
+            // payments.void. الاستثناءان المسمّيان: حسم المعلّقة
+            // الإرثية اليدوي الصريح، وحذف حجز/ضيف كاملاً (نظير Dart).
             val isExplicitPendingResolution =
                 originalEntity.isPendingBalance && allowPendingResolution
-            if (!isExplicitPendingResolution) {
+            if (!isExplicitPendingResolution &&
+                !allowOutsideCurrentHotelDayForBookingDeletion
+            ) {
                 val paymentHotelDay = HotelTimeEngine.resolvePaymentHotelDayKey(
                     originalEntity.hotelDayKey, originalEntity.paymentDate
                 )
@@ -630,12 +639,17 @@ class PaymentsRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun softDelete(id: Long, voidReason: String, allowPendingResolution: Boolean) {
+    override suspend fun softDelete(
+        id: Long,
+        voidReason: String,
+        allowPendingResolution: Boolean,
+        allowOutsideCurrentHotelDayForBookingDeletion: Boolean
+    ) {
         // Dart `paymentsRepo.delete(id, voidReason)` — لا حذف نهائياً:
         // «الحذف» هو إلغاء (void) يختم voidedBy/voidReason ويبقي الأثر
         // قابلاً للتدقيق، وببوابة canVoidPayments (مفتاح payments.void
         // الصريح أو الدور الإداري القديم أو المدير/all)، ولليوم الفندقي
-        // الحالي فقط عدا حسم المعلّقة اليدوي الصريح (حارس voidInternal).
+        // الحالي فقط عدا الاستثناءين المسمّيين (حارس voidInternal).
         val user = userSessionManager.currentUser.value
         if (user?.canVoidPayments != true) {
             throw IllegalStateException("ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام")
@@ -643,8 +657,12 @@ class PaymentsRepositoryImpl @Inject constructor(
         if (paymentsDao.getById(id) == null) return
         // void owns one transaction for the payment, audit row, cache rebuild,
         // and both outbox events.
-        voidInternal(id, voidedBy = user.name, voidReason = voidReason,
-            allowPendingResolution = allowPendingResolution)
+        voidInternal(
+            id, voidedBy = user.name, voidReason = voidReason,
+            allowPendingResolution = allowPendingResolution,
+            allowOutsideCurrentHotelDayForBookingDeletion =
+                allowOutsideCurrentHotelDayForBookingDeletion
+        )
     }
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =

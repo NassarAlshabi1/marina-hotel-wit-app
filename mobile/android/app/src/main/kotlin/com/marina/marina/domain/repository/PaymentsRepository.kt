@@ -63,7 +63,13 @@ interface PaymentsRepository {
         // true فقط لحسم المعلّقة الإرثية يدوياً؛ الإلغاء العادي
         // لليوم الفندقي الحالي فقط ويرفض المعلّقة حتى تُحسم، بينما
         // حسم المعلّقة الصريح قرار مستقل لا يخضع لقيد اليوم.
-        allowPendingResolution: Boolean = false
+        allowPendingResolution: Boolean = false,
+        // استثناء مسمّى نظير Dart
+        // `allowOutsideCurrentHotelDayForBookingDeletion`: حذف
+        // حجز/ضيف كاملاً يلغي دفعاته مهما كان يومها الفندقي
+        // (ومعلّقتها معه، إذ لا حجز يبقى لحسمها عليه). لا يُمرَّر
+        // من أي مسار إلغاء عادي، وبوابة canVoidPayments تبقى.
+        allowOutsideCurrentHotelDayForBookingDeletion: Boolean = false
     )
 
     /**

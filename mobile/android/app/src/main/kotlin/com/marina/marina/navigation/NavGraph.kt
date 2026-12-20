@@ -35,6 +35,7 @@ import com.marina.marina.presentation.debts.DebtsListScreen
 import com.marina.marina.presentation.employees.EmployeesListScreen
 import com.marina.marina.presentation.expenses.ExpensesListScreen
 import com.marina.marina.presentation.finance.FinanceScreen
+import com.marina.marina.presentation.guests.GuestsScreen
 import com.marina.marina.presentation.information.InformationScreen
 import com.marina.marina.presentation.inventory.InventoryScreen
 import com.marina.marina.presentation.login.LoginScreen
@@ -401,6 +402,17 @@ fun MarinaNavGraph(
             // No pay button on the finance screen (owner directive
             // 2026-12-13): active bookings are display-only there.
             FinanceScreen()
+        }
+
+        // إدارة الضيوف (settings_guests.dart): بيانات حجوزات، فوحدتها
+        // bookings وأفعالها bookings.update/delete داخل الشاشة — لا
+        // سجل المعلومية. تُفتح من بطاقة الإعدادات.
+        adminScreen(navController, authViewModel, Screen.Guests.route, module = "bookings") {
+            GuestsScreen(
+                onEditBooking = { bookingId ->
+                    navController.navigate(Screen.BookingEdit.createRoute(bookingId))
+                }
+            )
         }
 
         adminScreen(navController, authViewModel, Screen.Information.route, module = "information") {

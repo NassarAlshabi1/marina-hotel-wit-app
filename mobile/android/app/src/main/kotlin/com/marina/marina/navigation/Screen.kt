@@ -27,6 +27,9 @@ sealed class Screen(val route: String) {
     object Reports : Screen("reports")
     object Finance : Screen("finance")
     object Information : Screen("information")
+
+    /** إدارة الضيوف — نظير settings_guests.dart (من الإعدادات). */
+    object Guests : Screen("guests")
     object Blacklist : Screen("blacklist")
     object PaymentHistory : Screen("payment_history?bookingId={bookingId}") {
         const val ARG_BOOKING_ID = "bookingId"

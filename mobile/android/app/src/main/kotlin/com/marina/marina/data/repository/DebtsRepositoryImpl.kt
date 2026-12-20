@@ -165,10 +165,22 @@ class DebtsRepositoryImpl @Inject constructor(
             // Dart debts_dao l.169-180 — delete is soft AND syncs to the cloud.
             val now = SyncEpochs.nowSeconds()
             val entity = debtsDao.getById(id) ?: return@withTransaction
+            // قبر بلا UUID لا يصل الخادم بهوية: ولّد واحفظ في الصف
+            // نفسه داخل المعاملة، كما في حذف الحجز.
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
             debtsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-            outboxRepository.enqueueObject("debts", "delete", deleted.localUuid, deleted)
-
+            if (uuid != entity.localUuid) {
+                debtsDao.update(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val deleted = entity.toDomain().copy(
+                localUuid = uuid, deletedAt = now, updatedAt = now
+            )
+            outboxRepository.enqueueObject("debts", "delete", uuid, deleted)
         }
     }
 }

@@ -112,6 +112,7 @@ import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -231,7 +232,7 @@ fun BookingPaymentScreen(
     var showCreateDebt by remember { mutableStateOf(false) }
     var showDiscount by remember { mutableStateOf(false) }
     var showStatement by remember { mutableStateOf(false) }
-    var showInvoice by remember { mutableStateOf(false) }
+    var isGeneratingInvoice by remember { mutableStateOf(false) }
     var showSavingBlock by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.setAdmin(isAdmin) }
@@ -294,6 +295,47 @@ fun BookingPaymentScreen(
                 scope.launch { snackbarHostState.showSnackbar("لا توجد ليالي غير مستخدمة للرد") }
             }
             else -> showEarlyCheckout = true
+        }
+    }
+
+    // «عرض الفاتورة الشاملة»: توليد ومشاركة مباشران بـ scope.launch ككشف
+    // الحساب والإيصال. لا LaunchedEffect مشروط بعلم يُطفأ داخل الأثر نفسه:
+    // إطفاء العلم كان يزيل الأثر من التركيب فيُلغي كوروتينه قبل اكتمال
+    // توليد PDF على IO، ويبتلع catch الإلغاء فلا يظهر شيء إطلاقاً.
+    fun shareInvoice() {
+        if (isGeneratingInvoice) return
+        val invoiceState = state
+        val booking = invoiceState.booking
+        if (booking == null || invoiceState.summary == null) {
+            snackbarTone = MsgTone.ERROR
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    "خطأ في إنشاء الفاتورة: بيانات الحجز غير مكتملة"
+                )
+            }
+            return
+        }
+        // يُرفع العلم تزامنياً قبل الإطلاق حتى لا يمر نقر ثانٍ قبل بدء الكوروتين.
+        isGeneratingInvoice = true
+        scope.launch {
+            val error = runInvoiceGeneration(
+                build = {
+                    withContext(Dispatchers.IO) {
+                        buildInvoiceFile(context, invoiceState)
+                    }
+                },
+                share = { file ->
+                    PdfExporter.sharePdf(
+                        context, file,
+                        "فاتورة - ${booking.guestName} - غرفة ${booking.roomNumber}"
+                    )
+                },
+                onGeneratingChange = { isGeneratingInvoice = it }
+            )
+            if (error != null) {
+                snackbarTone = MsgTone.ERROR
+                snackbarHostState.showSnackbar(error)
+            }
         }
     }
 
@@ -475,7 +517,7 @@ fun BookingPaymentScreen(
                                             showStatement = true
                                         }
                                     },
-                                    onInvoice = { showInvoice = true },
+                                    onInvoice = { shareInvoice() },
                                     onPaymentHistory = onOpenPaymentHistory
                                 )
                             }
@@ -775,29 +817,19 @@ fun BookingPaymentScreen(
         )
     }
 
-    if (showInvoice) {
-        val booking = state.booking
-        val summary = state.summary
-        if (booking != null && summary != null) {
-            LaunchedEffect(booking.id) {
-                showInvoice = false
-                try {
-                    val file = withContext(Dispatchers.IO) {
-                        buildInvoiceFile(context, state)
-                    }
-                    PdfExporter.sharePdf(
-                        context, file,
-                        "فاتورة - ${booking.guestName} - غرفة ${booking.roomNumber}"
-                    )
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar(
-                        "خطأ في إنشاء الفاتورة: ${e.message ?: "تعذر توليد PDF"}"
-                    )
+    if (isGeneratingInvoice) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Text("جاري توليد الفاتورة")
                 }
-            }
-        } else {
-            showInvoice = false
-        }
+            },
+            text = { Text("يرجى الانتظار حتى يتم إنشاء الفاتورة الشاملة...") },
+            confirmButton = {}
+        )
     }
 }
 
@@ -2612,6 +2644,34 @@ private fun buildGuestStatementFile(
             "كشف_حساب_${booking.guestName}_${booking.roomNumber}"
         )
     )
+}
+
+/**
+ * توليد الفاتورة ثم مشاركتها، مستخرجاً للاختبار.
+ *
+ * يعيد رسالة خطأ مرئية عند فشل التوليد أو المشاركة، و`null` عند النجاح.
+ * الإلغاء لا يُبتلع: يُعاد رميه كما هو حتى لا يتحول إلغاء حقيقي إلى
+ * «خطأ» مضلل أو يختفي بصمت، وحالة التوليد تُصفَّر في كل المسارات.
+ * أرقام رسالة الخطأ إنجليزية دائماً (normalizeDigits)؛ مبالغ الفاتورة
+ * نفسها ريالات كاملة عبر CurrencyFormatter في [buildInvoiceFile].
+ */
+internal suspend fun <T> runInvoiceGeneration(
+    build: suspend () -> T,
+    share: (T) -> Unit,
+    onGeneratingChange: (Boolean) -> Unit
+): String? {
+    onGeneratingChange(true)
+    return try {
+        share(build())
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val detail = e.message?.takeIf { it.isNotBlank() } ?: "تعذر توليد PDF"
+        "خطأ في إنشاء الفاتورة: ${CurrencyFormatter.normalizeDigits(detail)}"
+    } finally {
+        onGeneratingChange(false)
+    }
 }
 
 /** فاتورة A4 نظير Invoice.generatePDF في Dart. */

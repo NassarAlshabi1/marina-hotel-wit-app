@@ -146,7 +146,7 @@ fun SettingsScreen(
     val dataItems = remember(colorScheme) { listOf(
         HubItem("المستخدمون والصلاحيات", "حسابات التطبيق وصلاحياتها — للمدير فقط", Icons.Default.AdminPanelSettings, dartPurple, route = "settings_users", adminOnly = true),
         HubItem("إدارة الموظفين", "إضافة وتعديل بيانات الموظفين", Icons.Default.People, dartBlue, route = "employees", module = "employees"),
-        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, dartGreen, route = "information", module = "information"),
+        HubItem("إدارة الضيوف", "عرض تاريخ وإحصائيات الضيوف", Icons.Default.Person, dartGreen, route = "guests", module = "bookings"),
         HubItem("المخزون", "الأصناف والرصيد والوارد والصرف والجرد", Icons.Default.Inventory2, dartBrown, route = "inventory", module = "inventory"),
         HubItem("الاستحقاقات", "استحقاقات الرواتب للموظفين", Icons.Default.Payment, dartIndigo, route = "salary_entitlements", module = "employees"),
         HubItem("القوائم المنسدلة", "إدارة أنواع المصروفات والهوية والدفع", Icons.AutoMirrored.Filled.ListAlt, dartTeal, route = "custom_lists")

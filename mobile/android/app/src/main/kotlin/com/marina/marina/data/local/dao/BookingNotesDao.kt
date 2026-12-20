@@ -16,6 +16,36 @@ interface BookingNotesDao {
     @Query("SELECT * FROM booking_notes WHERE booking_id = :bookingId AND is_active = 1 ORDER BY created_at DESC")
     fun getByBooking(bookingId: Long): Flow<List<BookingNoteEntity>>
 
+    /**
+     * ملاحظات حجز باتحاد الربطين (booking_id المحلي أو
+     * booking_uuid_cache العابر للأجهزة) وغير المحذوفة — نظير Dart
+     * `watchByBooking` (deleted_at IS NULL، بلا شرط is_active) مع
+     * إغلاق فجوة ملاحظة مسحوبة بـUUID فقط. لحذف الحجز/الضيف المرتبط.
+     */
+    @Query(
+        "SELECT * FROM booking_notes WHERE deleted_at IS NULL AND " +
+            "(booking_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid <> '' AND booking_uuid_cache = :bookingUuid)) " +
+            "ORDER BY created_at DESC"
+    )
+    suspend fun getByBookingOrUuidOnce(
+        bookingId: Long,
+        bookingUuid: String?
+    ): List<BookingNoteEntity>
+
+    /** حذف ناعم — نظير Dart `BookingNotesDao.softDelete` (قبر + طوابع). */
+    @Query(
+        "UPDATE booking_notes SET deleted_at = :deletedAt, updated_at = :updatedAt, " +
+            "last_modified = :lastModified, last_modified_epoch = :lastModified, " +
+            "version = version + 1 WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: Long,
+        deletedAt: Long,
+        updatedAt: Long,
+        lastModified: Long
+    ): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(note: BookingNoteEntity): Long
 
