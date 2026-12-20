@@ -183,7 +183,7 @@ class Audit20261220FixesTest {
                 localUuid = ""
             )
         )
-        val stored = requireNotNull(db.bookingsDao().getById(id))
+        val stored = requireNotNull(db.bookingsDao().listAllIncludingDeleted().firstOrNull { it.id == id })
         assertTrue(stored.localUuid.isNotBlank())
         val rows = db.outboxDao().getPendingPrimary().first()
             .filter { it.entity == "bookings" }
@@ -203,7 +203,7 @@ class Audit20261220FixesTest {
             )
         )
         bookingsRepository().softDelete(id)
-        val stored = requireNotNull(db.bookingsDao().getById(id))
+        val stored = requireNotNull(db.bookingsDao().listAllIncludingDeleted().firstOrNull { it.id == id })
         assertTrue(stored.localUuid.isNotBlank())
         assertNotNull(stored.deletedAt)
         val rows = db.outboxDao().getPendingPrimary().first()
