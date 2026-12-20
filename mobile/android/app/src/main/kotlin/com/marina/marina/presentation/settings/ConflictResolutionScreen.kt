@@ -423,7 +423,8 @@ private fun ErrorCard(entry: SyncErrorRecord, onCopy: () -> Unit) {
                 fontSize = 14.sp
             )
             Text(
-                ConflictReport.formatTime(entry.occurredAtMillis),
+                ConflictReport.formatTime(entry.occurredAtMillis) +
+                    if (entry.repeatCount > 1) " · تكرر ${entry.repeatCount} مرة" else "",
                 color = AppColors.TextSecondary,
                 fontSize = 11.sp
             )

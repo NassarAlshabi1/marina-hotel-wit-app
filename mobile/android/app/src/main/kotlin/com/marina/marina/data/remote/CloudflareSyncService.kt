@@ -673,11 +673,16 @@ class PushFailureException(
 /** تفاصيل آمنة ومحدودة لخطأ مزامنة محفوظ محلياً لعرضه في شاشة التشخيص. */
 data class SyncErrorRecord(
     val id: String = "",
+    /** آخر مرة وقع فيها هذا الخطأ (يُحدَّث عند التكرار). */
     val occurredAtMillis: Long = 0L,
     val operation: String = "sync",
     val message: String = "",
     val pullCursor: Long = 0L,
-    val deviceId: String? = null
+    val deviceId: String? = null,
+    /** أول مرة وقع فيها؛ 0 في السجلات الإرثية = [occurredAtMillis]. */
+    val firstOccurredAtMillis: Long = 0L,
+    /** عدد مرات وقوعه مجمّعة في هذا السجل الواحد. */
+    val repeatCount: Int = 1
 )
 
 /**
@@ -705,7 +710,6 @@ class SyncPreferences @Inject constructor(
         private const val KEY_SYNC_EPOCH = "cf_sync_epoch"
         private const val KEY_PULL_ROLE_SCOPE = "cf_pull_role_scope"
         private const val KEY_SYNC_ERROR_HISTORY = "cf_sync_error_history"
-        private const val MAX_SYNC_ERROR_RECORDS = 40
         private const val MAX_SYNC_ERROR_MESSAGE_LENGTH = 2_500
 
         // ✅ (2026-09-24) مفاتيح إعدادات المزامنة — نفس سلاسل Dart حرفياً
@@ -761,16 +765,38 @@ class SyncPreferences @Inject constructor(
             pullCursor = pullCursor,
             deviceId = deviceId?.take(100)
         )
-        val updated = (listOf(entry) + getSyncErrorHistory()).take(MAX_SYNC_ERROR_RECORDS)
+        // تجميع المتكرر (DNS كل دورة) في سجل واحد بعدّاد، مع انتهاء
+        // القديم وسقف السجلات المميزة — لا تراكم بلا حد.
+        val updated = com.marina.marina.data.sync.SyncErrorHistoryPolicy.record(
+            getSyncErrorHistoryRaw(), entry, entry.occurredAtMillis
+        )
         preferencesManager.saveString(KEY_SYNC_ERROR_HISTORY, syncErrorHistoryGson.toJson(updated))
     }
 
-    fun getSyncErrorHistory(): List<SyncErrorRecord> {
+    private fun getSyncErrorHistoryRaw(): List<SyncErrorRecord> {
         val serialized = preferencesManager.getString(KEY_SYNC_ERROR_HISTORY) ?: return emptyList()
         return runCatching {
             syncErrorHistoryGson.fromJson<List<SyncErrorRecord>>(serialized, syncErrorHistoryType)
                 .orEmpty()
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * السجل معروضاً مضغوطاً: المكرر الإرثي (قبل التجميع) يُدمج بعدّاد
+     * والمنتهي يُحذف، ويُحفظ الضغط مرة واحدة إن تغيّر شيء.
+     */
+    @Synchronized
+    fun getSyncErrorHistory(): List<SyncErrorRecord> {
+        val raw = getSyncErrorHistoryRaw()
+        val compacted = com.marina.marina.data.sync.SyncErrorHistoryPolicy.compact(
+            raw, System.currentTimeMillis()
+        )
+        if (compacted != raw) {
+            preferencesManager.saveString(
+                KEY_SYNC_ERROR_HISTORY, syncErrorHistoryGson.toJson(compacted)
+            )
+        }
+        return compacted
     }
 
     @Synchronized

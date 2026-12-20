@@ -280,6 +280,58 @@ class SyncCoreGapsTest {
         )
     }
 
+    @Test
+    fun orphanedDeadLetterConflictsCleanedRealAndPendingKept() = runBlocking {
+        val conflicts = db.syncConflictsDao()
+        fun conflict(uuid: String, resolution: String) =
+            com.marina.marina.data.local.entity.SyncConflictEntity(
+                logId = 0, targetTable = "payments", uuid = uuid,
+                resolution = resolution, localPayload = "{}",
+                remotePayload = "validation_error: base must be an object when present",
+                createdAt = "2026-12-19T01:55:06"
+            )
+        // وصل الخادم ونُظّف من الطابور: لا صف outbox مقابله — يتيم يُحذف.
+        conflicts.insert(conflict("pay-arrived", "dead_letter:validation_error"))
+        // تعارض حقيقي لنفس الصف لا يُمس.
+        conflicts.insert(conflict("pay-arrived", "lost_race:optimistic_guard"))
+        // ما زال معلّقاً للمحاولة: تعارضه يبقى حتى يحسم.
+        db.outboxDao().insert(
+            OutboxEntity(
+                entity = "payments", op = "create", localUuid = "pay-pending",
+                payload = "{}", clientTs = 1L
+            )
+        )
+        conflicts.insert(conflict("pay-pending", "dead_letter:validation_error"))
+        // ما زال مدفوناً: تعارضه يبقى ظاهراً للمراجعة.
+        val buriedId = db.outboxDao().insert(
+            OutboxEntity(
+                entity = "payments", op = "create", localUuid = "pay-buried",
+                payload = "{}", clientTs = 2L
+            )
+        )
+        db.outboxDao().markDeadLetterPrimary(buriedId, "validation_error: x")
+        conflicts.insert(conflict("pay-buried", "dead_letter:validation_error"))
+
+        assertEquals(1, conflicts.deleteOrphanedDeadLetterConflicts())
+        val remaining = conflicts.getAllOnce()
+        assertEquals(
+            setOf("lost_race:optimistic_guard", "dead_letter:validation_error"),
+            remaining.map { it.resolution }.toSet()
+        )
+        assertEquals(
+            setOf("pay-arrived", "pay-pending", "pay-buried"),
+            remaining.map { it.uuid }.toSet()
+        )
+
+        // نجاح رفع/سحب صف بعينه ينظّف دفنه وحده دون تعارضه الحقيقي.
+        assertEquals(
+            1,
+            conflicts.deleteResolvedDeadLetterConflicts("payments", "pay-pending")
+        )
+        assertTrue(conflicts.getAllOnce().none { it.uuid == "pay-pending" })
+        assertTrue(conflicts.getAllOnce().any { it.resolution.startsWith("lost_race") })
+    }
+
     // ─── #14 روابط رقمية تُحلّ من رفقاء UUID حصراً ───
 
     @Test

@@ -71,7 +71,12 @@ object ConflictReport {
 
     fun errorText(entry: SyncErrorRecord): String = buildString {
         appendLine("خطأ مزامنة: ${entry.operation}")
-        appendLine("الوقت: ${formatTime(entry.occurredAtMillis)}")
+        appendLine("آخر وقت: ${formatTime(entry.occurredAtMillis)}")
+        if (entry.repeatCount > 1) {
+            val first = if (entry.firstOccurredAtMillis > 0) entry.firstOccurredAtMillis
+                else entry.occurredAtMillis
+            appendLine("تكرر: ${entry.repeatCount} مرة منذ ${formatTime(first)}")
+        }
         appendLine("آخر مؤشر سحب معتمد: ${entry.pullCursor}")
         entry.deviceId?.takeIf { it.isNotBlank() }?.let { appendLine("الجهاز: $it") }
         append("الخطأ: ${entry.message}")

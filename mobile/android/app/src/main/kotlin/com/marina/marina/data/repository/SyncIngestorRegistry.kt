@@ -408,6 +408,12 @@ class SyncIngestorRegistry @Inject constructor(
                 }
                 if (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped) {
                     db.pendingSyncLinksDao().remove(entity, uuid)
+                    // نسخة الخادم لهذا الصف وصلت وطُبّقت/طابقت المحلي:
+                    // تعارض dead-letter التاريخي له حُسم فيُنظَّف،
+                    // والتعارضات الحقيقية الأخرى لا تُمس.
+                    if (uuid.isNotBlank()) {
+                        syncConflictsDao.deleteResolvedDeadLetterConflicts(entity, uuid)
+                    }
                 }
                 // تسوية إلغاء الدفعات (Dart `_applyVoidToLocalPayment`
                 // l.11910 + `_reconcilePaymentWithLocalVoids` l.11969):

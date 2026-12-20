@@ -447,6 +447,12 @@ class OutboxRepository @Inject constructor(
             outboxDao.getDeadLetterContractErrors().forEach { buried ->
                 outboxDao.retryDeadLetter(buried.id)
             }
+            // تعارض dead-letter بلا صف معلّق/مدفون مقابله: الصف وصل
+            // الخادم ونُظّف من الطابور أو تُجاهل صراحة — سجل تاريخي
+            // يُنظَّف تلقائياً بدل بقائه في كل تقرير (2026-12-20).
+            // بعد إعادة المدفون للطابور أعلاه فلا يُحذف تعارضه وهو
+            // عائد للمحاولة، والتعارضات الحقيقية لا تُمس.
+            syncConflictsDao.deleteOrphanedDeadLetterConflicts()
         }.onFailure { Log.w("OutboxRepository", "تعذرت استعادة مدفون خطأ العقد", it) }
         val pending = outboxDao.getPendingPrimary().first()
         if (pending.isEmpty()) return DrainOutcome()
@@ -637,7 +643,17 @@ class OutboxRepository @Inject constructor(
                                 }
                                 outboxDao.markDeliveredPrimary(row.id)
                                 outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
-                                if (isSupersededOutcome(opResult)) superseded++ else applied++
+                                if (isSupersededOutcome(opResult)) {
+                                    superseded++
+                                } else {
+                                    applied++
+                                    // وصل الصف الخادم مطبَّقاً: أي تعارض
+                                    // dead-letter تاريخي له حُسم، فيُنظَّف
+                                    // فوراً ولا ينتظر مسح اليتيم.
+                                    syncConflictsDao.deleteResolvedDeadLetterConflicts(
+                                        row.entity, row.localUuid
+                                    )
+                                }
                             }
                             isDuplicateRejection(opResult) -> {
                                 // ✅ (فجوة #9) duplicate: نفس الهوية

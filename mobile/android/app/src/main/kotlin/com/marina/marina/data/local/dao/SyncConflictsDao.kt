@@ -63,6 +63,38 @@ interface SyncConflictsDao {
     """)
     suspend fun deleteDuplicateConflicts(): Int
 
+    /**
+     * تنظيف تعارض dead-letter تاريخي لصف وصل الخادم فعلاً (نجاح رفع
+     * مطبَّق أو سحب نسخته): يُحذف سجل الدفن وحده، ولا يُمس أي تعارض
+     * حقيقي آخر لنفس الصف (lost_race/superseded/دمج...).
+     */
+    @Query("""
+        DELETE FROM sync_conflicts
+        WHERE targetTable = :targetTable AND uuid = :uuid
+          AND substr(resolution, 1, 12) = 'dead_letter:'
+    """)
+    suspend fun deleteResolvedDeadLetterConflicts(targetTable: String, uuid: String): Int
+
+    /**
+     * تنظيف تعارضات dead-letter اليتيمة: لا صف outbox غير مسلَّم ولا
+     * مدفوناً لنفس (كيان، UUID) — أي أن الصف سُلّم ونُظّف من الطابور
+     * (وصل الخادم) أو تجاهله المستخدم صراحة، فبقاء سجل الدفن ضجيج
+     * تاريخي (2026-12-20: 4 تعارضات لصفوف وصلت ومدفونها صفر).
+     * ما زال معلّقاً أو مدفوناً يبقى تعارضه ظاهراً حتى يحسم.
+     */
+    @Query("""
+        DELETE FROM sync_conflicts
+        WHERE substr(resolution, 1, 12) = 'dead_letter:'
+          AND NOT EXISTS (
+              SELECT 1 FROM outbox
+              WHERE outbox.entity = sync_conflicts.targetTable
+                AND outbox.local_uuid = sync_conflicts.uuid
+                AND (outbox.delivered_to_primary = 0
+                     OR outbox.primary_processing_status = 'failed')
+          )
+    """)
+    suspend fun deleteOrphanedDeadLetterConflicts(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SyncConflictEntity): Long
 
