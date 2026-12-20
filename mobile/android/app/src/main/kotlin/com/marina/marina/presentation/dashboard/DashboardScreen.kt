@@ -188,6 +188,8 @@ fun DashboardScreen(
             ) {
                 DashboardLiveHeader(viewModel, onNavigate)
 
+                DomainRenewalReminderCard()
+
                 // المسافات الدقيقة من Dart: header→stats 16 · stats→rooms 20
                 // · rooms→الاستلامات 24 (بطاقة «إجمالي استلاماتي» أُزيلت
                 // بالكامل في Dart مع الحفاظ على الفراغ البصري 24).
