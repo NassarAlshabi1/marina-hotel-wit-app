@@ -467,7 +467,7 @@ private data class InfoColumn(val title: String, val width: Dp)
 
 /**
  * جدول بنفس تصميم PDF في Dart (_handleExport): رأس blue800 ‏(#1565C0)
- * بنص أبيض عريض 10sp، خلايا 9sp موسّطة، حدود grey400 ‏(#BDBDBD)،
+ * بنص أبيض عريض 12sp، خلايا 11sp موسّطة (كُبّرت بأمر المالك)، حدود grey400 ‏(#BDBDBD)،
  * وعمود تاريخ الدخول أخيرًا كما في ترتيب PDF البصري. نصوص الخلايا
  * TextPrimary فتبقى بيضاء ناصعة في الوضع الليلي.
  */
@@ -478,18 +478,18 @@ private fun InformationTable(
     onDelete: (GuestInfo) -> Unit
 ) {
     val columns = listOf(
-        InfoColumn("#", 44.dp),
-        InfoColumn("", 56.dp),
-        InfoColumn("الغرفة", 76.dp),
-        InfoColumn("اسم النزيل", 140.dp),
-        InfoColumn("الجنسية", 100.dp),
-        InfoColumn("رقم الهوية", 120.dp),
-        InfoColumn("نوع الهوية", 120.dp),
-        InfoColumn("تاريخ الإصدار", 110.dp),
-        InfoColumn("مكان الإصدار", 120.dp),
-        InfoColumn("المحافظة", 110.dp),
-        InfoColumn("الملاحظات", 170.dp),
-        InfoColumn("تاريخ الدخول", 110.dp)
+        InfoColumn("#", 52.dp),
+        InfoColumn("", 64.dp),
+        InfoColumn("الغرفة", 88.dp),
+        InfoColumn("اسم النزيل", 164.dp),
+        InfoColumn("الجنسية", 116.dp),
+        InfoColumn("رقم الهوية", 140.dp),
+        InfoColumn("نوع الهوية", 140.dp),
+        InfoColumn("تاريخ الإصدار", 128.dp),
+        InfoColumn("مكان الإصدار", 140.dp),
+        InfoColumn("المحافظة", 128.dp),
+        InfoColumn("الملاحظات", 196.dp),
+        InfoColumn("تاريخ الدخول", 128.dp)
     )
     val headerBg = Color(0xFF1565C0)
     val borderColor = Color(0xFFBDBDBD)
@@ -503,13 +503,13 @@ private fun InformationTable(
                             modifier = Modifier
                                 .width(column.width)
                                 .border(0.5.dp, borderColor)
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 column.title,
                                 color = Color.White,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
@@ -523,7 +523,7 @@ private fun InformationTable(
                                 modifier = Modifier
                                     .width(column.width)
                                     .border(0.5.dp, borderColor)
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                    .padding(horizontal = 6.dp, vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (columnIndex == 1) {
@@ -534,7 +534,7 @@ private fun InformationTable(
                                             Icon(
                                                 Icons.Outlined.MoreVert,
                                                 contentDescription = "إجراءات",
-                                                modifier = Modifier.size(20.dp)
+                                                modifier = Modifier.size(22.dp)
                                             )
                                         }
                                         DropdownMenu(
@@ -584,7 +584,7 @@ private fun InformationTable(
                                     }
                                     Text(
                                         value,
-                                        fontSize = 9.sp,
+                                        fontSize = 11.sp,
                                         color = AppColors.TextPrimary,
                                         textAlign = TextAlign.Center
                                     )
