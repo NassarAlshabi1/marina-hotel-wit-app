@@ -70,8 +70,13 @@ class WorkerFailoverInterceptor(
 ) : Interceptor {
 
     companion object {
-        /** حالات Cloudflare التي تعني «الأصل المضيف غير متاح». */
-        private val ROTATABLE_STATUS = setOf(521, 522, 530)
+        /**
+         * حالات تعني «هذا المضيف لا يخدم الـ Worker» فيُدوَّر للاحتياطي
+         * (workers.dev) تلقائيًا دون تدخل: انتهاء النطاق/حذف الربط يظهر
+         * 404 أو 403 أو أخطاء أصل Cloudflare ‏520–530. ‏404 شرعي من الـ API
+         * يدوّر مرة ثم تُعاد أول استجابة إن فشل الكل — لا ضرر وظيفي.
+         */
+        internal val ROTATABLE_STATUS = setOf(403, 404) + (520..530).toSet()
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {

@@ -200,4 +200,15 @@ class WorkerEndpointsTest {
             if (!T::class.java.isInstance(expected)) throw expected
         }
     }
+
+    @Test
+    fun `expired domain statuses rotate to workers dev fallback`() {
+        // انتهاء النطاق أو حذف الربط: 404/403/52x كلها قابلة للتدوير،
+        // والمرشح الأخير دائمًا workers.dev فيعمل التطبيق كالسابق.
+        for (code in listOf(403, 404, 520, 521, 522, 525, 526, 530)) {
+            assertTrue(code in WorkerFailoverInterceptor.ROTATABLE_STATUS)
+        }
+        val candidates = endpoints.candidatesFor(URI(endpoints.active))
+        assertEquals("marina-hotel-api.adenmarina2.workers.dev", candidates.last().host)
+    }
 }
