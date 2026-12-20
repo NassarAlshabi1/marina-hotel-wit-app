@@ -221,7 +221,11 @@ class WorkerEndpoints @Inject constructor(
         loadIfNeeded()
         val normalized = sanitize(toBaseUrl(base).toString()) ?: return
         synchronized(lock) {
-            if (sanitize(activeOverride) != normalized) return
+            // قارن بالفعّال لا بالتثبيت وحده: بلا sticky يكون الفعّال هو
+            // النطاق المخصّص المدمج، وفشله يجب أن يدوّر للاحتياطي.
+            val effective = sanitize(activeOverride)?.takeIf { isRegisteredBase(it) }
+                ?: customUrl ?: customDomainBuiltin
+            if (effective != normalized) return
             // انتقل للمرشح التالي في الترتيب (دورياً): مخصّص المستخدم →
             // النطاق المخصّص المدمج → workers.dev → العودة للأول.
             val bases = orderedBases().distinct()
