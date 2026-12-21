@@ -2126,7 +2126,8 @@ class SyncIngestorRegistryTest {
         val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
             service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
         val before = manager.syncState.value
-        val running = launch { assertEquals(0, manager.pullOnly(silent = true)) }
+        // UNDISPATCHED: حجب الخيط بالـlatch قبل بدء الطفل يجمّد الاختبار.
+        val running = launch(start = CoroutineStart.UNDISPATCHED) { assertEquals(0, manager.pullOnly(silent = true)) }
         try {
             assertTrue("Pull reached network", started.await(15, TimeUnit.SECONDS))
             assertEquals(before, manager.syncState.value)
