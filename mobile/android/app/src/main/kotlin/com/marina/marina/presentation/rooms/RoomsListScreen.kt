@@ -205,21 +205,29 @@ private fun RoomFloorsView(
                         Text(
                             "الطابق $floorKey",
                             style = AppTypography.titleSmall,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
                             color = AppColors.PrimaryColor
                         )
                         Text(
                             "محجوزة: $occupied",
                             style = AppTypography.labelSmall,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
                             color = AppColors.DangerColor
                         )
                         Text(
                             "شاغرة: $available",
                             style = AppTypography.labelSmall,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
                             color = AppColors.SuccessColor
                         )
                         Text(
                             "المجموع: ${roomsOnFloor.size}",
                             style = AppTypography.labelSmall,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp,
                             color = AppColors.InfoColor
                         )
                     }

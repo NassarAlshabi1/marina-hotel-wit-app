@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.marina.marina.ui.theme.AppColors
 
@@ -257,6 +258,9 @@ fun MarinaRoomTile(
     modifier: Modifier = Modifier,
     statusLabel: String? = null,
     contentColor: Color = roomTileContentColor(containerColor),
+    // Optional smaller room-number size (Dashboard board); null keeps
+    // the titleMedium default so other callers are unchanged.
+    roomNumberFontSize: TextUnit? = null,
     onClick: (() -> Unit)? = null
 ) {
     val tileModifier = modifier
@@ -273,6 +277,9 @@ fun MarinaRoomTile(
                 text = roomNumber,
                 color = contentColor,
                 style = MaterialTheme.typography.titleMedium,
+                fontSize = roomNumberFontSize ?: TextUnit.Unspecified,
+                lineHeight = roomNumberFontSize?.let { it * 1.3f }
+                    ?: TextUnit.Unspecified,
                 fontWeight = FontWeight.Bold
             )
             if (statusLabel != null) {

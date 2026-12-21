@@ -691,7 +691,7 @@ private fun RoomsSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "حالة الغرف",
-                    fontSize = 16.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = DashboardColors.TextPrimary
                 )
@@ -739,7 +739,7 @@ private fun LegendItem(label: String, color: Color) {
                 .background(color, RoundedCornerShape(3.dp))
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 11.sp, lineHeight = 15.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
     }
 }
 
@@ -761,7 +761,7 @@ private fun LegendSplitItem(label: String, leftColor: Color, rightColor: Color) 
                 )
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 11.sp, lineHeight = 15.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
     }
 }
 
@@ -850,6 +850,9 @@ private fun RoomTile(
             roomNumber = roomNumber,
             containerColor = Color.Transparent,
             contentColor = tileContentColor,
+            // Owner asked for slightly smaller room-status text on the
+            // Dashboard board; status colors are untouched.
+            roomNumberFontSize = 14.sp,
             modifier = Modifier.fillMaxWidth()
         )
         // Early-warning (22:00) corner icon.
@@ -925,13 +928,13 @@ private fun UserReceiptsCard(
                     color = DashboardColors.TextSecondary
                 )
                 else -> {
-                    summaries.take(12).forEach { summary ->
+                    summaries.forEach { summary ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(bottom = 6.dp)
                     ) {
                         Text(
-                            text = summary.userName,
+                            text = "${summary.userName} استلم",
                             fontSize = 11.sp, lineHeight = 14.sp,
                             fontWeight = FontWeight.W600,
                             color = DashboardColors.TextPrimary,

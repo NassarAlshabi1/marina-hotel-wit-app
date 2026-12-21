@@ -8,14 +8,6 @@ import androidx.room.Update
 import com.marina.marina.data.local.entity.PaymentEntity
 import kotlinx.coroutines.flow.Flow
 
-/** Projection row for the per-user hotel-day receipts aggregation. */
-data class PaymentUserHotelDaySummaryRow(
-    val userId: Long?,
-    val userName: String?,
-    val totalAmount: Double?,
-    val paymentCount: Int
-)
-
 @Dao
 interface PaymentsDao {
     @Query("SELECT * FROM payments WHERE deleted_at IS NULL AND is_voided = 0 ORDER BY payment_date DESC")
@@ -190,50 +182,6 @@ interface PaymentsDao {
         """
     )
     fun watchTotalByCurrentPaymentSession(userId: Long, sessionUuid: String): Flow<Double>
-
-    /**
-     * Per-user receipt summaries for a hotel day, grouped by a stable receiver
-     * identity (cloud id when present, else `legacy:<user_id>`), ordered by
-     * total amount descending.
-     *
-     * Exclusion mirrors the Dart contract: rows bound to the excluded local
-     * user id / name are skipped unless they carry a cloud identity that
-     * differs from [excludedCloudId] (a NULL [excludedCloudId] disables the
-     * cloud filter entirely, matching the Dart conditional assembly).
-     */
-    @Query(
-        """
-        SELECT MIN(received_by_user_id) AS userId,
-               COALESCE(NULLIF(TRIM(MAX(received_by_name)), ''), 'مستخدم غير معروف') AS userName,
-               COALESCE(SUM(amount), 0.0) AS totalAmount,
-               COUNT(*) AS paymentCount
-        FROM payments
-        WHERE deleted_at IS NULL AND is_voided = 0
-          AND is_pending_balance = 0
-          AND received_by_user_id IS NOT NULL
-          AND (received_by_cloud_id IS NOT NULL OR received_by_name IS NOT NULL)
-          AND (:excludedUserId IS NULL
-               OR received_by_cloud_id IS NOT NULL
-               OR received_by_user_id != :excludedUserId)
-          AND (:excludedUserName IS NULL
-               OR received_by_cloud_id IS NOT NULL
-               OR COALESCE(NULLIF(TRIM(received_by_name), ''), 'مستخدم غير معروف') != :excludedUserName)
-          AND (:excludedCloudId IS NULL
-               OR received_by_cloud_id IS NULL
-               OR received_by_cloud_id != :excludedCloudId)
-          AND (hotel_day_key = :hotelDayKey
-               OR (hotel_day_key IS NULL AND payment_date LIKE :hotelDayKeyPrefix))
-        GROUP BY COALESCE(received_by_cloud_id, 'legacy:' || received_by_user_id)
-        ORDER BY totalAmount DESC
-        """
-    )
-    fun watchPaymentUserHotelDaySummaries(
-        hotelDayKey: String,
-        hotelDayKeyPrefix: String,
-        excludedUserId: Long?,
-        excludedUserName: String?,
-        excludedCloudId: String?
-    ): Flow<List<PaymentUserHotelDaySummaryRow>>
 
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM payments")

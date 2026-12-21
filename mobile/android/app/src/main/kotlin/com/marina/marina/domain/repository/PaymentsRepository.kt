@@ -96,9 +96,9 @@ interface PaymentsRepository {
     fun watchTotalByCurrentPaymentSession(): Flow<Double>
 
     /**
-     * Per-user receipt summaries for the given hotel day, excluding the
-     * current user's own rows. Feeds the Dashboard
-     * "استلامات المستخدمين الآخرين" card.
+     * Per-user receipt summaries for the given hotel day: every receiver
+     * (exclusions are null for the Dashboard card), counted payments only.
+     * Feeds the Dashboard "استلامات المستخدمين" card.
      */
     fun watchPaymentUserHotelDaySummaries(
         hotelDayKey: String,

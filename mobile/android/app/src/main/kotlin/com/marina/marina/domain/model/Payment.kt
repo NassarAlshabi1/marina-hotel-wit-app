@@ -51,6 +51,7 @@ data class Payment(
     val voidReason: String? = null,
     val receivedByName: String? = null,
     val receivedByUserId: Long? = null,
+    val receivedByUserUuid: String? = null,
     val receivedSessionUuid: String? = null,
     val receivedByCloudId: String? = null,
     val localUuid: String = "",

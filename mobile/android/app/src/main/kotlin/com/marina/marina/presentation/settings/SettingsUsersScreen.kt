@@ -348,7 +348,7 @@ private fun CurrentUserCard(state: SettingsUsersViewModel.UiState) {
             Column {
                 Text(
                     state.currentUser?.name ?: "غير معروف",
-                    fontSize = 14.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -361,7 +361,7 @@ private fun CurrentUserCard(state: SettingsUsersViewModel.UiState) {
                     fontSize = 13.sp
                 )
                 state.currentUser?.username?.takeIf { it.isNotBlank() }?.let {
-                    Text("@$it", color = AppColors.TextSecondary, fontSize = 12.sp)
+                    Text("@$it", color = AppColors.TextSecondary, fontSize = 11.sp)
                 }
             }
         }
@@ -408,10 +408,10 @@ private fun UserAccountCard(
                 Icon(Icons.Default.Person, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(account.displayName, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(account.displayName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Text(
                         "@${account.username}",
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         color = AppColors.TextSecondary
                     )
                 }

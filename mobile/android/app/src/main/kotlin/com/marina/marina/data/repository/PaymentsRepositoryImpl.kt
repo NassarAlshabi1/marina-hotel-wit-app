@@ -2,7 +2,6 @@ package com.marina.marina.data.repository
 
 import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
-import com.marina.marina.data.local.dao.PaymentUserHotelDaySummaryRow
 import com.marina.marina.data.local.dao.PaymentVoidsDao
 import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.mapper.toDomain
@@ -12,6 +11,7 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentUserHotelDaySummary
 import com.marina.marina.domain.model.PaymentVoid
 import com.marina.marina.domain.model.isAutoRemainingDebt
+import com.marina.marina.domain.model.paymentUserHotelDaySummaries
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.session.PaymentSessionContext
 import com.marina.marina.domain.session.UserSessionManager
@@ -139,6 +139,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                 ?: HotelTimeEngine.currentHotelDayKey(),
             receivedByUserId = payment.receivedByUserId ?: PaymentSessionContext.userId,
             receivedByName = payment.receivedByName ?: PaymentSessionContext.userName,
+            receivedByUserUuid = payment.receivedByUserUuid ?: PaymentSessionContext.cloudUserId,
             receivedSessionUuid = payment.receivedSessionUuid ?: PaymentSessionContext.sessionUuid,
             receivedByCloudId = payment.receivedByCloudId ?: PaymentSessionContext.cloudUserId,
             createdAt = if (payment.createdAt == 0L) now else payment.createdAt,
@@ -680,24 +681,19 @@ class PaymentsRepositoryImpl @Inject constructor(
         excludedUserName: String?,
         excludedUserCloudId: String?
     ): Flow<List<PaymentUserHotelDaySummary>> =
-        paymentsDao
-            .watchPaymentUserHotelDaySummaries(
+        // مرشحو اليوم الفندقي ثم حسم 14:01 حرفياً والتجميع بالـUUID
+        // أولاً — الاستعلام القديم اشترط معرفاً رقمياً محلياً فاختفت
+        // استلامات مستخدم متزامن معروف بالـUUID/الاسم فقط، وقسّم نفس
+        // المستخدم بين الأجهزة، وحسب صفاً إرثياً بتاريخه التقويمي.
+        paymentsDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
+            paymentUserHotelDaySummaries(
+                payments = entities.map { it.toDomain() },
                 hotelDayKey = hotelDayKey,
-                hotelDayKeyPrefix = "$hotelDayKey%",
                 excludedUserId = excludedUserId,
                 excludedUserName = excludedUserName,
-                excludedCloudId = excludedUserCloudId
+                excludedUserCloudId = excludedUserCloudId
             )
-            .map { rows ->
-                rows.map { row ->
-                    PaymentUserHotelDaySummary(
-                        userId = row.userId,
-                        userName = row.userName ?: "مستخدم غير معروف",
-                        totalAmount = wholeRiyals(row.totalAmount ?: 0.0),
-                        paymentCount = row.paymentCount
-                    )
-                }
-            }
+        }
 
     private suspend fun withBookingUuid(
         entity: com.marina.marina.data.local.entity.PaymentEntity
