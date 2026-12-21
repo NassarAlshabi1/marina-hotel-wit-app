@@ -827,9 +827,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
     // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
     // (منطق refactor/performance-fixes-v2).
-    final amountNow = (debt.totalAmount - debt.paidAmount)
-        .clamp(0.0, double.infinity)
-        .toDouble();
+    final amountNow = (debt.totalAmount - debt.paidAmount).clamp(
+      0.0,
+      double.infinity,
+    );
     var selectedMethod = _kDebtPaymentMethods.first;
 
     final confirmed = await showDialog<bool>(
@@ -1098,7 +1099,11 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     final amountController = TextEditingController();
     // التاريخ الافتراضي = اليوم الفندقي (عدن لا منطقة الجهاز)
     final hotelNow = HotelTimezone.now();
-    DateTime selectedDate = DateTime(hotelNow.year, hotelNow.month, hotelNow.day);
+    DateTime selectedDate = DateTime(
+      hotelNow.year,
+      hotelNow.month,
+      hotelNow.day,
+    );
     var selectedMethod = _kDebtPaymentMethods.first;
     final dateController = TextEditingController(
       text: DateFormat('yyyy-MM-dd').format(selectedDate),
@@ -1150,9 +1155,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     const SizedBox(height: 4),
                     TextField(
                       controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: false,
-                      ),
+                      keyboardType: const TextInputType.numberWithOptions(),
                       inputFormatters: const [englishIntegerInputFormatter],
                       decoration: const InputDecoration(
                         hintText: '0',
@@ -1383,37 +1386,31 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       return;
     }
     final guestNameCtrl = TextEditingController(
-      text: existing?.guestName ?? '',
+      text: existing.guestName,
     );
     final checkinCtrl = TextEditingController(
-      text: Time.safeIsoToDateString(existing?.checkinDate),
+      text: Time.safeIsoToDateString(existing.checkinDate),
     );
     final checkoutCtrl = TextEditingController(
-      text: Time.safeIsoToDateString(existing?.checkoutDate),
+      text: Time.safeIsoToDateString(existing.checkoutDate),
     );
     final totalCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.totalAmount)
-          : '0',
+      text: CurrencyFormatter.formatAmount(existing.totalAmount),
     );
     final paidCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.paidAmount)
-          : '0',
+      text: CurrencyFormatter.formatAmount(existing.paidAmount),
     );
     final remainingCtrl = TextEditingController(
-      text: existing != null
-          ? CurrencyFormatter.formatAmount(existing.remainingAmount)
-          : '0',
+      text: CurrencyFormatter.formatAmount(existing.remainingAmount),
     );
     final debtReasonCtrl = TextEditingController(
-      text: existing?.debtReason ?? 'عدم سداد قيمة أيام إضافية',
+      text: existing.debtReason,
     );
-    final pledgeCtrl = TextEditingController(text: existing?.pledge ?? '');
+    final pledgeCtrl = TextEditingController(text: existing.pledge ?? '');
     final pledgeTypeCtrl = TextEditingController(
-      text: existing?.pledgeType ?? '',
+      text: existing.pledgeType ?? '',
     );
-    final noteCtrl = TextEditingController(text: existing?.note ?? '');
+    final noteCtrl = TextEditingController(text: existing.note ?? '');
     const titleStyle = TextStyle(fontSize: 14, fontWeight: FontWeight.bold);
     const labelStyle = TextStyle(fontSize: 13, fontWeight: FontWeight.bold);
     const fieldStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.bold);
@@ -1452,8 +1449,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
           return Directionality(
             textDirection: ui.TextDirection.rtl,
             child: AlertDialog(
-              title: Text(
-                existing == null ? 'إضافة دين جديد' : 'تعديل الدين',
+              title: const Text(
+                'تعديل الدين',
                 style: titleStyle,
               ),
               content: SizedBox(
@@ -1669,7 +1666,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     }
                     Navigator.pop(dialogContext, true);
                   },
-                  child: Text(existing == null ? 'إضافة الدين' : 'تحديث الدين'),
+                  child: const Text('تحديث الدين'),
                 ),
               ],
             ),
@@ -1707,46 +1704,28 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       final note = noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim();
 
       final repo = ref.read(debtsRepoProvider);
-      if (existing == null) {
-        await repo.create(
-          guestName: guestName,
-          checkinDate: checkinDate,
-          checkoutDate: checkoutDate,
-          dateRecorded: Time.nowDateString(),
-          debtReason: debtReason,
-          totalAmount: totalAmount,
-          paidAmount: paidAmount,
-          paymentDate: Time.nowDateString(),
-          pledge: pledge,
-          pledgeType: pledgeType,
-          note: note,
-        );
-      } else {
-        await repo.update(
-          id: existing.id,
-          guestName: guestName,
-          checkinDate: checkinDate,
-          checkoutDate: checkoutDate,
-          debtReason: debtReason,
-          totalAmount: totalAmount,
-          paidAmount: paidAmount,
-          paymentDate: Time.nowDateString(),
-          pledge: pledge,
-          pledgeType: pledgeType,
-          note: note,
-        );
-      }
+      await repo.update(
+        id: existing.id,
+        guestName: guestName,
+        checkinDate: checkinDate,
+        checkoutDate: checkoutDate,
+        debtReason: debtReason,
+        totalAmount: totalAmount,
+        paidAmount: paidAmount,
+        paymentDate: Time.nowDateString(),
+        pledge: pledge,
+        pledgeType: pledgeType,
+        note: note,
+      );
       markDataChanged();
       // ✅ رفع فوري لدين جديد/محدَّث إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
+          const SnackBar(
             content: Text(
-              existing == null
-                  ? 'تم إضافة الدين بنجاح'
-                  : 'تم تحديث الدين بنجاح',
+              'تم تحديث الدين بنجاح',
             ),
           ),
         );
