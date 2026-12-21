@@ -63,6 +63,14 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# firebase_auth (transitive via firebase_ai, unused directly) emits MSVC
+# warning C4238 in firebase_auth_plugin.cpp, which /WX promotes to error
+# C2220 and breaks the Windows build. Silence only this diagnostic for
+# this plugin target; /WX stays in force everywhere else.
+if(TARGET firebase_auth_plugin)
+  target_compile_options(firebase_auth_plugin PRIVATE /wd4238)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
