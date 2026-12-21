@@ -13,8 +13,10 @@
 //    2. runIfNeeded يُصلح المفاتيح الخاطئة وnull القديمة فقط —
 //       لا يلمس الصحيح ولا المحذوف (deleted_at) — ويرفع version+1
 //       للصفوف المُصلَحة فقط.
-//    3. كل تصحيح يُنتج عنصر outbox (entity/op=update/localUuid/
-//       payload['hotelDayKey']) — أي أن السحابة ستستلم التصحيح.
+//    3. تصحيحات expenses/payments تُنتج عناصر outbox
+//       (entity/op=update/localUuid/payload['hotelDayKey'])، أما
+//       booking_nights فمشتقة تُصلح محلياً فقط وبلا outbox
+//       (مطابقة Kotlin) — لا عنصر لها في outbox أبداً.
 //    4. الاستدعاء الثاني في نفس الجلسة no-op (حارس _applied) —
 //       لا صفوف جديدة في outbox ولا version إضافي. نتحقق من ذلك
 //       داخل نفس الاختبار لأن الحارس على مستوى singleton لا يمكن
@@ -155,7 +157,8 @@ void main() {
       await db.close();
     });
 
-    test('fixes wrong/null keys in expenses, payments, booking_nights; '
+    test('fixes wrong/null keys in expenses, payments, booking_nights '
+        '(nights local-only, no outbox); '
         'skips correct & deleted; bumps version; enqueues outbox; '
         'second run is a session no-op', () async {
       // ── expenses ──────────────────────────────────────────────
@@ -341,9 +344,11 @@ void main() {
       expect(outboxAfter.length, greaterThan(outboxBefore.length));
       final fixEntries = outboxAfter.where((o) => o.op == 'update').toList();
       final entities = fixEntries.map((o) => o.entity).toSet();
+      expect(entities, containsAll(<String>['expenses', 'payments']));
       expect(
         entities,
-        containsAll(<String>['expenses', 'payments', 'booking_nights']),
+        isNot(contains('booking_nights')),
+        reason: 'الليالي مشتقة محلياً بلا outbox (مطابقة Kotlin)',
       );
       for (final entry in fixEntries) {
         final payload = jsonDecode(entry.payload) as Map<String, dynamic>;

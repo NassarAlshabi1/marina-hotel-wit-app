@@ -200,71 +200,83 @@ void main() {
           .toSet();
       expect(uuids, hasLength(rows), reason: 'تكرار/فقدان هويات local_uuid');
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
-  test('صفوف عريضة: سقف الحجم 128KB يبقى الحارس وعدد النداءات ينخفض', () async {
-    const rows = 5000;
-    final fake = FakeD1();
+  test(
+    'صفوف عريضة: سقف الحجم 128KB يبقى الحارس وعدد النداءات ينخفض',
+    () async {
+      const rows = 5000;
+      final fake = FakeD1();
 
-    final result = await serviceFor(
-      fake,
-    ).uploadData(tables: [sourceTable('rooms', rows)]);
+      final result = await serviceFor(
+        fake,
+      ).uploadData(tables: [sourceTable('rooms', rows)]);
 
-    expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    expect(result.rowsUploaded, rows);
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+      expect(result.rowsUploaded, rows);
 
-    // كل نداء يبقى تحت سقف الأحرف (عبارة واحدة قد تتجاوزه وحدها — تُسمح وحدها).
-    for (final sql in fake.requestSqls) {
-      final stmts = insertStatementsOf(sql);
-      if (stmts.length <= 1) continue;
+      // كل نداء يبقى تحت سقف الأحرف (عبارة واحدة قد تتجاوزه وحدها — تُسمح وحدها).
+      for (final sql in fake.requestSqls) {
+        final stmts = insertStatementsOf(sql);
+        if (stmts.length <= 1) continue;
+        expect(
+          sql.length,
+          lessThanOrEqualTo(kMaxBatchChars),
+          reason: 'نداء تجاوز سقف الحجم: ${sql.length} حرفاً',
+        );
+      }
+
+      // المرجع القديم: 200 عبارة/نداء → 25 نداءً؛ الآن أقل بوضوح.
+      final dataCalls = statementsPerCall(fake).where((n) => n > 0).length;
       expect(
-        sql.length,
-        lessThanOrEqualTo(kMaxBatchChars),
-        reason: 'نداء تجاوز سقف الحجم: ${sql.length} حرفاً',
+        dataCalls,
+        lessThan((rows / kLegacyBatchStatements).ceil()),
+        reason: 'ما زال الرفع يستخدم دفعات $kLegacyBatchStatements القديمة',
       );
-    }
+    },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
+  );
 
-    // المرجع القديم: 200 عبارة/نداء → 25 نداءً؛ الآن أقل بوضوح.
-    final dataCalls = statementsPerCall(fake).where((n) => n > 0).length;
-    expect(
-      dataCalls,
-      lessThan((rows / kLegacyBatchStatements).ceil()),
-      reason: 'ما زال الرفع يستخدم دفعات $kLegacyBatchStatements القديمة',
-    );
-  });
+  test(
+    'التوازي محدود بـ 3 نداءات داخل الجدول وترتيب الجداول متسلسل',
+    () async {
+      final fake = FakeD1(latency: const Duration(milliseconds: 30));
 
-  test('التوازي محدود بـ 3 نداءات داخل الجدول وترتيب الجداول متسلسل', () async {
-    final fake = FakeD1(latency: const Duration(milliseconds: 30));
+      final result = await serviceFor(fake).uploadData(
+        tables: [
+          sourceTable('rooms', 3000, narrow: true),
+          sourceTable('bookings', 3000, narrow: true),
+        ],
+      );
 
-    final result = await serviceFor(fake).uploadData(
-      tables: [
-        sourceTable('rooms', 3000, narrow: true),
-        sourceTable('bookings', 3000, narrow: true),
-      ],
-    );
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+      expect(result.rowsUploaded, 6000);
 
-    expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    expect(result.rowsUploaded, 6000);
+      // توازٍ فعلي حدث، ولم يتجاوز السقف المعلن.
+      expect(
+        fake.maxInFlight,
+        greaterThan(1),
+        reason: 'الدفعات لم تُرسل متوازية — التسريع معطّل',
+      );
+      expect(
+        fake.maxInFlight,
+        lessThanOrEqualTo(kMaxParallelCalls),
+        reason: 'تجاوز سقف التوازي: ${fake.maxInFlight}',
+      );
 
-    // توازٍ فعلي حدث، ولم يتجاوز السقف المعلن.
-    expect(
-      fake.maxInFlight,
-      greaterThan(1),
-      reason: 'الدفعات لم تُرسل متوازية — التسريع معطّل',
-    );
-    expect(
-      fake.maxInFlight,
-      lessThanOrEqualTo(kMaxParallelCalls),
-      reason: 'تجاوز سقف التوازي: ${fake.maxInFlight}',
-    );
-
-    // لا تتقاطع دفعات جدولين: قيود FOREIGN KEY تبقى محفوظة بترتيب الجداول.
-    expect(
-      fake.foreignOverlap,
-      0,
-      reason: 'تزامنت دفعات من جدولين مختلفين في ${fake.foreignOverlap} نداء',
-    );
-  });
+      // لا تتقاطع دفعات جدولين: قيود FOREIGN KEY تبقى محفوظة بترتيب الجداول.
+      expect(
+        fake.foreignOverlap,
+        0,
+        reason: 'تزامنت دفعات من جدولين مختلفين في ${fake.foreignOverlap} نداء',
+      );
+    },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
+  );
 
   test(
     'الزمن: الرفع المتوازي أقصر من مجموع أزمنة النداءات (المسار المتسلسل)',
@@ -291,6 +303,8 @@ void main() {
             'المرجع المتسلسل ${sequentialMs}ms',
       );
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
   test(
@@ -314,30 +328,37 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(seconds: 30)),
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
-  test('الرد غير العابر (400 خطأ SQL) لا يُعاد ويُسجَّل خطأ الجدول', () async {
-    final fake = FakeD1()
-      ..responder = (sql, _) => http.Response(
-        '{"success": false, "errors": [{"code": 7500, "message": "SQLITE_ERROR"}]}',
-        400,
+  test(
+    'الرد غير العابر (400 خطأ SQL) لا يُعاد ويُسجَّل خطأ الجدول',
+    () async {
+      final fake = FakeD1()
+        ..responder = (sql, _) => http.Response(
+          '{"success": false, "errors": [{"code": 7500, "message": "SQLITE_ERROR"}]}',
+          400,
+        );
+
+      final result = await serviceFor(
+        fake,
+      ).uploadData(tables: [sourceTable('rooms', 1, narrow: true)]);
+
+      expect(result.ok, isFalse);
+      expect(result.errors, isNotEmpty);
+      final insertCalls = fake.requestSqls
+          .where((sql) => insertStatementsOf(sql).isNotEmpty)
+          .length;
+      expect(
+        insertCalls,
+        1,
+        reason: 'أُعيد إرسال خطأ SQL غير عابر $insertCalls مرات',
       );
-
-    final result = await serviceFor(
-      fake,
-    ).uploadData(tables: [sourceTable('rooms', 1, narrow: true)]);
-
-    expect(result.ok, isFalse);
-    expect(result.errors, isNotEmpty);
-    final insertCalls = fake.requestSqls
-        .where((sql) => insertStatementsOf(sql).isNotEmpty)
-        .length;
-    expect(
-      insertCalls,
-      1,
-      reason: 'أُعيد إرسال خطأ SQL غير عابر $insertCalls مرات',
-    );
-  });
+    },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
+  );
 }
 
 /// أول نداء بيانات يُرد بـ 429 ثم تنجح كل النداءات التالية.

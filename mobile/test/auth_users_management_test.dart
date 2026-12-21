@@ -3,7 +3,8 @@
 // + صف app_users المحلي (مرآة D1) + عمليات Outbox المحجوزة للرفع.
 //
 // ✅ (2026-09-07) تغطي إصلاحات: اتساق كلمة المرور المحلية بعد التعديل
-// السحابي، عدم رفع credentials_version مع تعديل الصلاحيات فقط، tombstone
+// السحابي، رفع credentials_version مع تعديل الصلاحيات الفعلي
+// (مطابقة Kotlin)، tombstone
 // الحساب المحلي المرفوع سابقاً (منع الزومبي)، وعدم كسر الإضافة أوفلاين.
 import 'dart:convert';
 
@@ -141,7 +142,8 @@ void main() {
   );
 
   test(
-    'تعديل الصلاحيات فقط لا يرفع credentials_version (لا قطع جلسات بلا سبب)',
+    'تعديل الصلاحيات الفعلي يرفع credentials_version (مطابقة Kotlin: '
+    'تُقطع جلسات الأجهزة الأخرى)، والحفظ بلا تغيير لا يرفعه',
     () async {
       await store.addUser(
         username: 'kareem',
@@ -152,15 +154,16 @@ void main() {
       );
 
       final before = await appUsersRows('kareem').then((r) => r.first);
-      final credBefore = before['credentials_version'];
+      final credBefore = before['credentials_version'] as int;
       final versionBefore = before['version'] as int;
 
       final saved = await store.setPermissions('kareem', ['reports']);
       expect(saved, isTrue);
 
       final after = await appUsersRows('kareem').then((r) => r.first);
-      // ✅ الإصلاح: عدّاد إبطال الجلسات لا يتحرك مع الصلاحيات
-      expect(after['credentials_version'], credBefore);
+      // مطابقة Kotlin updatePermissions: تغيير الصلاحيات الفعلي
+      // يرفع عدّاد إبطال الجلسات فتُقطع جلسة الحساب على الأجهزة الأخرى.
+      expect(after['credentials_version'], credBefore + 1);
       // version (LWW) ارتفع كي يفوز الرفع في فصل التعارضات
       expect(after['version'], versionBefore + 1);
 
@@ -172,7 +175,17 @@ void main() {
       final payload =
           jsonDecode(ops.last['payload'] as String) as Map<String, dynamic>;
       expect(jsonDecode(payload['permissions'] as String), ['reports']);
-      expect(payload.containsKey('credentials_version'), isFalse);
+      expect(payload['credentials_version'], credBefore + 1);
+
+      // حفظ بنفس الصلاحيات: لا رفع نسخة ولا عملية outbox جديدة.
+      final opsBefore = await outboxRows();
+      expect(await store.setPermissions('kareem', ['reports']), isTrue);
+      final afterNoChange = await appUsersRows('kareem').then((r) => r.first);
+      expect(
+        afterNoChange['credentials_version'],
+        after['credentials_version'],
+      );
+      expect((await outboxRows()).length, opsBefore.length);
     },
   );
 

@@ -53,6 +53,7 @@ void main() {
     expect(user, isNotNull);
     expect(user!['username'], 'frontdesk');
     expect(user['permissions'], ['dashboard', 'bookings']);
+    expect(user['credentials_version'], 7);
     expect(await offlineStore.getCredentialsVersion(), 7);
   });
 

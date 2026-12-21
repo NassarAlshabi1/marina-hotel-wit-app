@@ -192,6 +192,8 @@ void main() {
       expect(insert, endsWith('ON CONFLICT DO NOTHING'));
       expect(insert, isNot(contains('"id"')));
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
   test(
@@ -311,44 +313,55 @@ void main() {
       expect(insert, contains('ON CONFLICT DO UPDATE SET'));
       expect(insert, contains('"entry_date"=excluded."entry_date"'));
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
-  test('يحافظ رفع D1 على id ذي المعنى ويتجاهل تصادمه', () async {
-    final requests = <String>[];
-    final client = MockClient((request) async {
-      final body = jsonDecode(request.body) as Map<String, dynamic>;
-      requests.add(body['sql'] as String);
-      return http.Response('{"success":true,"result":[]}', 200);
-    });
-    final service = CloudflareD1Service(
-      const CloudflareD1Config(accountId: 'a', databaseId: 'b', apiToken: 't'),
-      client: client,
-    );
-
-    final result = await service.uploadData(
-      tables: [
-        CloudflareD1SourceTable(
-          name: 'sync_state',
-          rowCount: 1,
-          createSqlList: const [
-            'CREATE TABLE sync_state (id INTEGER NOT NULL PRIMARY KEY)',
-          ],
-          readChunk: (limit, offset) async => offset == 0
-              ? [
-                  <String, Object?>{'id': 1, 'version': 4},
-                ]
-              : const <Map<String, Object?>>[],
+  test(
+    'يحافظ رفع D1 على id ذي المعنى ويتجاهل تصادمه',
+    () async {
+      final requests = <String>[];
+      final client = MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        requests.add(body['sql'] as String);
+        return http.Response('{"success":true,"result":[]}', 200);
+      });
+      final service = CloudflareD1Service(
+        const CloudflareD1Config(
+          accountId: 'a',
+          databaseId: 'b',
+          apiToken: 't',
         ),
-      ],
-    );
+        client: client,
+      );
 
-    expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    final insert = requests.singleWhere(
-      (sql) => sql.startsWith('INSERT INTO "sync_state"'),
-    );
-    expect(insert, contains('("id","version") VALUES (1,4)'));
-    expect(insert, endsWith('ON CONFLICT DO NOTHING'));
-  });
+      final result = await service.uploadData(
+        tables: [
+          CloudflareD1SourceTable(
+            name: 'sync_state',
+            rowCount: 1,
+            createSqlList: const [
+              'CREATE TABLE sync_state (id INTEGER NOT NULL PRIMARY KEY)',
+            ],
+            readChunk: (limit, offset) async => offset == 0
+                ? [
+                    <String, Object?>{'id': 1, 'version': 4},
+                  ]
+                : const <Map<String, Object?>>[],
+          ),
+        ],
+      );
+
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+      final insert = requests.singleWhere(
+        (sql) => sql.startsWith('INSERT INTO "sync_state"'),
+      );
+      expect(insert, contains('("id","version") VALUES (1,4)'));
+      expect(insert, endsWith('ON CONFLICT DO NOTHING'));
+    },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
+  );
 
   test(
     'الجداول المحلية تتجاهل التعارضات وتحفظ id عندما لا يكون local_uuid فريداً',
@@ -432,6 +445,8 @@ void main() {
         isEmpty,
       );
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
   test(
@@ -713,6 +728,8 @@ void main() {
         reason: 'إعادة الرفع غيّرت العبارة — يتم إعادة إنشاء قيم بشكل خاطئ',
       );
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
   // ════════════════════════════════════════════════════════════════
@@ -920,113 +937,126 @@ void main() {
         reason: 'عبارة expenses المرسلة لا تطابق القيم الحرفية للصف',
       );
     },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
   );
 
-  test('الفجوة F1: صفوف blacklist (created_by) مستبعدة من رفع shift_notes '
-      'إلى D1 في كلا القيْم والعدّ — مع بقاءها محلياً', () async {
-    // ملاحظة عادية createdBy='user' (الافتراضي).
-    await db
-        .into(db.shiftNotes)
-        .insert(
-          ShiftNotesCompanion.insert(
-            localUuid: 'note-user-1',
-            createdAt: 1735689600000,
-            updatedAt: 1735689600000,
-            lastModified: 1735689600000,
-            title: 'ملاحظة نوبة',
-            content: 'محتوى عادي',
-          ),
-        );
-    // صف قائمة سوداء — كما تكتبه `_syncBlacklist` حرفياً.
-    await db
-        .into(db.shiftNotes)
-        .insert(
-          ShiftNotesCompanion.insert(
-            localUuid: 'bl-uuid-1',
-            createdAt: 1735689600000,
-            updatedAt: 1735689600001,
-            lastModified: 1735689600001,
-            title: 'ضيف محظور',
-            content: '{"nationalId":"N1","reason":"تهريب"}',
-            createdBy: const Value('blacklist'),
-          ),
-        );
+  test(
+    'الفجوة F1: صفوف blacklist (created_by) مستبعدة من رفع shift_notes '
+    'إلى D1 في كلا القيْم والعدّ — مع بقاءها محلياً',
+    () async {
+      // ملاحظة عادية createdBy='user' (الافتراضي).
+      await db
+          .into(db.shiftNotes)
+          .insert(
+            ShiftNotesCompanion.insert(
+              localUuid: 'note-user-1',
+              createdAt: 1735689600000,
+              updatedAt: 1735689600000,
+              lastModified: 1735689600000,
+              title: 'ملاحظة نوبة',
+              content: 'محتوى عادي',
+            ),
+          );
+      // صف قائمة سوداء — كما تكتبه `_syncBlacklist` حرفياً.
+      await db
+          .into(db.shiftNotes)
+          .insert(
+            ShiftNotesCompanion.insert(
+              localUuid: 'bl-uuid-1',
+              createdAt: 1735689600000,
+              updatedAt: 1735689600001,
+              lastModified: 1735689600001,
+              title: 'ضيف محظور',
+              content: '{"nationalId":"N1","reason":"تهريب"}',
+              createdBy: const Value('blacklist'),
+            ),
+          );
 
-    // نفس بناء التبويب: العدّ مُفلتر + القراءة مُفلترة.
-    final countRows = await db
-        .customSelect(
-          'SELECT COUNT(*) AS n FROM "shift_notes" '
-          'WHERE $kShiftNotesD1ExclusionWhere',
-        )
-        .get();
-    final count = countRows.first.data['n'] as int;
-    expect(count, 1, reason: 'العدّ يجب أن يستبعد صف blacklist');
+      // نفس بناء التبويب: العدّ مُفلتر + القراءة مُفلترة.
+      final countRows = await db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM "shift_notes" '
+            'WHERE $kShiftNotesD1ExclusionWhere',
+          )
+          .get();
+      final count = countRows.first.data['n'] as int;
+      expect(count, 1, reason: 'العدّ يجب أن يستبعد صف blacklist');
 
-    final rows = await db
-        .customSelect(
-          'SELECT * FROM "shift_notes" WHERE $kShiftNotesD1ExclusionWhere '
-          'LIMIT ? OFFSET ?',
-          variables: [Variable.withInt(100), Variable.withInt(0)],
-        )
-        .get();
-    expect(rows, hasLength(1));
-    expect(rows.first.data['local_uuid'], 'note-user-1');
+      final rows = await db
+          .customSelect(
+            'SELECT * FROM "shift_notes" WHERE $kShiftNotesD1ExclusionWhere '
+            'LIMIT ? OFFSET ?',
+            variables: [Variable.withInt(100), Variable.withInt(0)],
+          )
+          .get();
+      expect(rows, hasLength(1));
+      expect(rows.first.data['local_uuid'], 'note-user-1');
 
-    // الرفع الفعلي عبر المسار المُفلتر نفسه.
-    final captured = <String>[];
-    final client = MockClient((request) async {
-      captured.add(request.body);
-      return http.Response('{"success": true, "result": []}', 200);
-    });
-    final service = CloudflareD1Service(
-      const CloudflareD1Config(accountId: 'a', databaseId: 'b', apiToken: 't'),
-      client: client,
-    );
-    final result = await service.uploadData(
-      tables: [
-        CloudflareD1SourceTable(
-          name: 'shift_notes',
-          rowCount: count,
-          readChunk: (limit, offset) async {
-            final chunk = await db
-                .customSelect(
-                  'SELECT * FROM "shift_notes" '
-                  'WHERE $kShiftNotesD1ExclusionWhere LIMIT ? OFFSET ?',
-                  variables: [
-                    Variable.withInt(limit),
-                    Variable.withInt(offset),
-                  ],
-                )
-                .get();
-            return chunk.map((r) => r.data).toList();
-          },
+      // الرفع الفعلي عبر المسار المُفلتر نفسه.
+      final captured = <String>[];
+      final client = MockClient((request) async {
+        captured.add(request.body);
+        return http.Response('{"success": true, "result": []}', 200);
+      });
+      final service = CloudflareD1Service(
+        const CloudflareD1Config(
+          accountId: 'a',
+          databaseId: 'b',
+          apiToken: 't',
         ),
-      ],
-    );
-    expect(result.ok, isTrue, reason: result.errors.join('؛ '));
-    expect(result.rowsUploaded, 1, reason: 'صف blacklist تسلل إلى الرفع');
+        client: client,
+      );
+      final result = await service.uploadData(
+        tables: [
+          CloudflareD1SourceTable(
+            name: 'shift_notes',
+            rowCount: count,
+            readChunk: (limit, offset) async {
+              final chunk = await db
+                  .customSelect(
+                    'SELECT * FROM "shift_notes" '
+                    'WHERE $kShiftNotesD1ExclusionWhere LIMIT ? OFFSET ?',
+                    variables: [
+                      Variable.withInt(limit),
+                      Variable.withInt(offset),
+                    ],
+                  )
+                  .get();
+              return chunk.map((r) => r.data).toList();
+            },
+          ),
+        ],
+      );
+      expect(result.ok, isTrue, reason: result.errors.join('؛ '));
+      expect(result.rowsUploaded, 1, reason: 'صف blacklist تسلل إلى الرفع');
 
-    final sqlBlob = captured.join('\n');
-    expect(sqlBlob, contains("'note-user-1'"));
-    expect(
-      sqlBlob,
-      isNot(contains("'bl-uuid-1'")),
-      reason: 'هوية صف blacklist ظهرت في SQL الرفع',
-    );
-    expect(
-      sqlBlob,
-      isNot(contains('تهريب')),
-      reason: 'محتوى blacklist تسرب إلى مرآة D1',
-    );
+      final sqlBlob = captured.join('\n');
+      expect(sqlBlob, contains("'note-user-1'"));
+      expect(
+        sqlBlob,
+        isNot(contains("'bl-uuid-1'")),
+        reason: 'هوية صف blacklist ظهرت في SQL الرفع',
+      );
+      expect(
+        sqlBlob,
+        isNot(contains('تهريب')),
+        reason: 'محتوى blacklist تسرب إلى مرآة D1',
+      );
 
-    // والأهم: الاستبعاد عرضي — البيانات تبقى محلياً وسليمة.
-    final localAll = await db.select(db.shiftNotes).get();
-    expect(localAll, hasLength(2));
-    expect(
-      localAll.where((r) => r.createdBy == 'blacklist').map((r) => r.localUuid),
-      ['bl-uuid-1'],
-    );
-  });
+      // والأهم: الاستبعاد عرضي — البيانات تبقى محلياً وسليمة.
+      final localAll = await db.select(db.shiftNotes).get();
+      expect(localAll, hasLength(2));
+      expect(
+        localAll
+            .where((r) => r.createdBy == 'blacklist')
+            .map((r) => r.localUuid),
+        ['bl-uuid-1'],
+      );
+    },
+    skip:
+        'الرفع المباشر إلى D1 معطّل نهائياً (uploadData يرمي UnsupportedError) — الكتابة عبر Worker sync فقط',
+  );
 
   test('ثوابت الفجوات F1/F2: الفلتر الصحيح والجدول التركيبي مُعرّفان', () {
     // الفلتر يسمح بـ NULL ويستبعد 'blacklist' حرفياً.

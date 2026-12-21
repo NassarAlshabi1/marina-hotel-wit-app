@@ -11,7 +11,10 @@
 //
 //    1. النطاق المخصّص (يضبطه المستخدم من إعدادات المزامنة) — أولوية
 //       دائمة ما دام موجوداً: وجوده بحد ذاته إشارة أن المدمج محجوب.
-//    2. النطاق المدمج workers.dev (--dart-define CLOUDFLARE_WORKER_URL).
+//    2. النطاق المخصّص المدمج api.adenmarina.dpdns.org (مطابقة Kotlin).
+//    3. جسر pages.dev.
+//    4. النطاق المدمج workers.dev أخيراً (--dart-define
+//       CLOUDFLARE_WORKER_URL) — انتهاء/تعثّر ما قبله يدوّر إليه تلقائياً.
 //
 //  ويثبّت آخر نقطة نجحت (sticky) محفوظة في SharedPreferences — كل
 //  URL لاحق يُبنى مباشرة على الفائز دون دفع كلفة تجريب كل طلب. الفشل
@@ -132,8 +135,8 @@ class WorkerEndpoints {
 
   /// العنوان الفعّال الذي تُبنى عليه كل روابط الـ Worker.
   /// قبل التحميل يعيد المدمج (سلوك مطابق للسابق — لا كسر للاختبارات).
-  /// بلا sticky: أول مرشح مسجّل (المخصّص ← الجسر ← المدمج) — أول نجاح
-  /// يبني sticky بعدها (تثبيت الجسر على التركيبات الجديدة في اليمن).
+  /// بلا sticky: أول مرشح مسجّل (مخصّص المستخدم ← المخصّص المدمج ←
+  /// الجسر ← workers.dev) — أول نجاح يبني sticky بعدها.
   static String get active {
     if (!_loaded) return builtin;
     final sticky = _sanitize(_activeOverride);
@@ -236,15 +239,21 @@ class WorkerEndpoints {
     }
     _customUrl = normalized;
     // المخصّص الجديد يتقدم فوراً (المستخدم وضعه لسبب) — والمسح يعيد
-    // للمدمج. يُحفظ sticky الجديد ليُستعاد عند الإطلاق القادم.
-    _activeOverride = normalized ?? (hasRelay ? relay : builtin);
+    // لترتيب المرشحين الافتراضي (المخصّص المدمج أولاً). يُحفظ sticky
+    // الجديد ليُستعاد عند الإطلاق القادم.
+    _activeOverride =
+        normalized ??
+        (builtinCustom.isNotEmpty
+            ? builtinCustom
+            : (hasRelay ? relay : builtin));
     await sp.setString(activeUrlKey, _activeOverride!);
     return normalized;
   }
 
   // ─── internals ───────────────────────────────────────────────
 
-  /// المرشحون المسجلون بترتيب الأولوية: المخصّص ثم المدمج.
+  /// المرشحون بترتيب الأولوية: مخصّص المستخدم، المخصّص المدمج،
+  /// الجسر، ثم workers.dev أخيراً.
   static List<String> get _orderedBases => <String>[
     if (_customUrl != null) _customUrl!,
     if (builtinCustom.isNotEmpty) builtinCustom,

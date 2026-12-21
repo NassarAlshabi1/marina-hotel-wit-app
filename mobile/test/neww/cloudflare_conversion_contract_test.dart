@@ -26,8 +26,9 @@
 //          GET /accounts (اكتشاف معرّف الحساب)
 //          GET /accounts/{accountId}/d1/database     (سرد قواعد D1)
 //          POST /accounts/{accountId}/d1/database/{db}/query (SQL)
-//      - نقاط الـ Worker: المخصّص ← الجسر (pages.dev) ← المدمج
-//        (workers.dev) بترتيب الأولوية، والطلبات خارج عائلة الـ Worker
+//      - نقاط الـ Worker: مخصّص المستخدم ← المخصّص المدمج
+//        (api.adenmarina.dpdns.org) ← الجسر (pages.dev) ←
+//        workers.dev أخيراً، والطلبات خارج عائلة الـ Worker
 //        لا تُدار تدويراً.
 //      ثوابت الحساب/القاعدة هنا هي القيم الموثقة حياً من جلسة التحقق
 //      بتوكن cfat_ الحقيقي (2026-11): الحساب 81a73bba… والقاعدة
@@ -388,17 +389,19 @@ void main() {
     });
 
     test(
-      'بلا مفاتيح محفوظة: الجسر ثم المدمج — والرابط الفعّال من الحياكة',
+      'بلا مفاتيح محفوظة: النطاق المخصّص المدمج أولاً — والرابط الفعّال من الحياكة',
       () async {
         final sp = await SharedPreferences.getInstance();
         await WorkerEndpoints.load(prefs: sp);
 
         expect(WorkerEndpoints.hasCustom, isFalse);
-        // بلا sticky: أول مرشح مسجّل (الجسر pages.dev قبل workers.dev).
+        // بلا sticky: أول مرشح مسجّل هو النطاق المخصّص المدمج
+        // (مطابقة Kotlin)، ثم الجسر، وworkers.dev أخيراً.
         expect(
-          WorkerEndpoints.active,
-          anyOf(Env.cloudflareRelayUrl, WorkerEndpoints.builtin),
+          Env.cloudflareCustomDomainUrl,
+          'https://api.adenmarina.dpdns.org',
         );
+        expect(WorkerEndpoints.active, Env.cloudflareCustomDomainUrl);
       },
     );
   });
@@ -517,7 +520,8 @@ void main() {
       },
     );
 
-    test('مرشحو نقاط الـ Worker: المخصّص أولاً ثم الجسر ثم المدمج', () async {
+    test('مرشحو نقاط الـ Worker: مخصّص المستخدم، المخصّص المدمج، الجسر، '
+        'ثم workers.dev أخيراً', () async {
       final sp = await SharedPreferences.getInstance();
       await sp.setString(
         WorkerEndpoints.customUrlKey,
@@ -528,18 +532,16 @@ void main() {
       final candidates = WorkerEndpoints.candidatesFor(
         Uri.parse('https://marina.example.com/health'),
       );
-      // المرشح الأول هو الطلب نفسه (محاولة صفر كلفة إعادة كتابة)
-      expect(candidates.first.toString(), 'https://marina.example.com/health');
-      // ثم الجسر والمدمج من Env
+      // المرشح الأول هو الطلب نفسه (محاولة صفر كلفة إعادة كتابة)،
+      // ثم النطاق المخصّص المدمج، فالجسر، وworkers.dev ملاذاً أخيراً.
       expect(
-        candidates.any((u) => u.toString() == Env.cloudflareRelayUrl),
-        isTrue,
-        reason: 'الجسر pages.dev يجب أن يبقى مرشحاً دائماً',
-      );
-      expect(
-        candidates.any((u) => u.toString() == WorkerEndpoints.builtin),
-        isTrue,
-        reason: 'المدمج workers.dev يجب أن يبقى ملاذاً أخيراً',
+        candidates.map((u) => u.toString()).toList(),
+        <String>[
+          'https://marina.example.com/health',
+          Env.cloudflareCustomDomainUrl,
+          Env.cloudflareRelayUrl,
+          WorkerEndpoints.builtin,
+        ],
       );
 
       // طلب خارج عائلة الـ Worker لا يُدار تدويراً إطلاقاً

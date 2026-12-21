@@ -866,8 +866,7 @@ class HotelDayKeyFixService {
     }
   }
 
-  /// إصلاح booking_nights
-  /// ✅ تحسين أداء: batch + mergeBatch
+  /// إصلاح booking_nights محلياً فقط (ليالي مشتقة بلا outbox).
   Future<int> _fixBookingNights(AppDatabase db) async {
     try {
       final rows = await db.select(db.bookingNights).get();
@@ -892,6 +891,9 @@ class HotelDayKeyFixService {
       }
       if (toFix.isEmpty) return 0;
 
+      // الليالي مشتقة تُبنى محلياً على كل جهاز بهويات حتمية
+      // (مطابقة Kotlin) — تُصلح محلياً فقط وبلا outbox أبداً؛
+      // OutboxDao يرفض booking_nights أصلاً.
       await db.transaction(() async {
         for (final item in toFix) {
           await (db.update(
@@ -903,22 +905,6 @@ class HotelDayKeyFixService {
             ),
           );
         }
-
-        final outboxDao = OutboxDao(db);
-        final now = Time.nowEpoch();
-        await outboxDao.mergeBatch(
-          toFix
-              .map(
-                (item) => <String, dynamic>{
-                  'entity': 'booking_nights',
-                  'op': 'update',
-                  'localUuid': item.localUuid,
-                  'payload': <String, dynamic>{'hotelDayKey': item.correctKey},
-                  'clientTs': now,
-                },
-              )
-              .toList(),
-        );
       });
 
       dlog(() => '  📋 booking_nights: تم إصلاح ${toFix.length} سجل');

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/providers/auth_provider.dart';
@@ -5,6 +7,7 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/password_hasher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -39,16 +42,22 @@ void main() {
   });
 
   test('تُحفظ جلسة الدخول وتُستعاد بعد إعادة إنشاء AuthNotifier', () async {
-    final first = AuthNotifier(restoreSessionOnCreate: false);
+    // كلمة مرور admin الحقيقية ليست في الاختبارات (مطابقة Kotlin) —
+    // مخزن اختباري يتحقق فقط، والحفظ/الاستعادة حقيقيان.
+    final testStore = _SessionTestAuthStore();
+    final first = AuthNotifier(store: testStore, restoreSessionOnCreate: false);
     addTearDown(first.dispose);
 
-    await first.login('admin', 'admin');
+    await first.login('admin', 'test-only-password');
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('remember_me'), isTrue);
     expect(prefs.getString('current_user'), isNotNull);
 
-    final restored = AuthNotifier(restoreSessionOnCreate: false);
+    final restored = AuthNotifier(
+      store: testStore,
+      restoreSessionOnCreate: false,
+    );
     addTearDown(restored.dispose);
     await restored.restoreSession();
 
@@ -58,12 +67,16 @@ void main() {
   });
 
   test('إلغاء تذكر الجلسة يمنع الاستعادة بعد إعادة التشغيل', () async {
-    final first = AuthNotifier(restoreSessionOnCreate: false);
+    final testStore = _SessionTestAuthStore();
+    final first = AuthNotifier(store: testStore, restoreSessionOnCreate: false);
     addTearDown(first.dispose);
 
-    await first.login('admin', 'admin', rememberMe: false);
+    await first.login('admin', 'test-only-password', rememberMe: false);
 
-    final restored = AuthNotifier(restoreSessionOnCreate: false);
+    final restored = AuthNotifier(
+      store: testStore,
+      restoreSessionOnCreate: false,
+    );
     addTearDown(restored.dispose);
     await restored.restoreSession();
 
@@ -71,14 +84,31 @@ void main() {
     expect(restored.state.currentUser, isNull);
   });
 
-  test('التحقق الحقيقي من الحساب المحلي لا ينشئ Outbox', () async {
+  test('التحقق الحقيقي من حساب محلي مخصص لا ينشئ Outbox، '
+      'وكلمة admin القديمة مرفوضة', () async {
+    SharedPreferences.setMockInitialValues({
+      'custom_accounts': jsonEncode({
+        'operator': {
+          'password': PasswordHasher.hash('operator-pass'),
+          'full_name': 'موظف الاستقبال',
+          'user_type': 'employee',
+          'id': 7,
+        },
+      }),
+      'user_permissions': jsonEncode({
+        'operator': ['dashboard'],
+      }),
+    });
     final store = AuthLocalStore();
     final outbox = OutboxDao(db, AdapterRegistry.testing(db));
 
-    final user = await store.validateCredentials('admin', 'admin');
+    final user = await store.validateCredentials('operator', 'operator-pass');
 
     expect(user, isNotNull);
-    expect(user?['username'], 'admin');
+    expect(user?['username'], 'operator');
+    expect(user?['permissions'], ['dashboard']);
+    // مطابقة Kotlin: كلمة المرور الافتراضية القديمة للحساب الثابت أُبطلت.
+    expect(await store.validateCredentials('admin', 'admin'), isNull);
     expect(await outbox.count(), 0);
   });
 
@@ -126,4 +156,24 @@ class _LocalOnlyAuthStore extends AuthLocalStore {
 
   @override
   bool isFixedAccount(String username) => true;
+}
+
+/// يتحقق بكلمة اختبار فقط؛ حفظ الجلسة واستعادتها من المخزن الحقيقي.
+class _SessionTestAuthStore extends AuthLocalStore {
+  @override
+  Future<Map<String, dynamic>?> validateCredentials(
+    String username,
+    String password,
+  ) async {
+    if (username != 'admin' || password != 'test-only-password') {
+      return null;
+    }
+    return <String, dynamic>{
+      'id': 1,
+      'username': 'admin',
+      'full_name': 'مدير اختبار',
+      'user_type': 'admin',
+      'permissions': <String>['all'],
+    };
+  }
 }

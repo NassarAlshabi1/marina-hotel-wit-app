@@ -367,12 +367,9 @@ class AuthLocalStore {
     return next;
   }
 
-  /// حسابات افتراضية للوصول المحلي (fallback عند عدم توفر Appwrite Cloud).
-  ///
-  /// admin/admin — مدير النظام
-  ///
-  /// ⚠️ مهم: هذه الحسابات تعمل فقط على الأجهزة التي لم تُهاجر لـ Appwrite Cloud.
-  /// الأجهزة المُهاجرة تستخدم `app_users` collection في Cloud.
+  /// حساب ثابت للوصول المحلي (مطابقة Kotlin): `admin` بكلمة مرور
+  /// المالك المشفّرة PBKDF2 أدناه — كلمة `admin` القديمة مرفوضة.
+  /// إن وُجد له صف متزامن في `app_users` خضع لحارس النشاط/النسخة.
   static const Map<String, Map<String, dynamic>> _fixedAccounts = {
     'admin': {
       // ✅ (v2 من فرع الأداء) كلمة مرور المدير الافتراضية المشفّرة PBKDF2 —
@@ -649,6 +646,14 @@ class AuthLocalStore {
       await _migratePasswordToHashed(normalized, account, hashedPassword);
     }
 
+    // نسخة الاعتماد الفعّالة: صف app_users المتزامن هو المرجع إن
+    // وُجد، وإلا نسخة الحساب السحابي نفسه (من الكاش الآمن أوفلاين
+    // قبل أي سحب) — إسقاطها إلى 0 كان يفقد لقطة الجلسة نسختها.
+    final effectiveCredentialsVersion =
+        synced?.credentialsVersion ??
+        (account['credentials_version'] as num?)?.toInt() ??
+        0;
+
     // تحميل الصلاحيات: admin = all, cloud = من JSON, local = من SharedPreferences
     List<String> perms;
     if (normalized == 'admin') {
@@ -670,9 +675,7 @@ class AuthLocalStore {
       }
       // حفظ credentials_version لمراقبة الجلسة (توافق قديم؛
       // اللقطة الأساسية الآن داخل JSON الجلسة نفسه).
-      if (synced != null) {
-        await saveCredentialsVersion(synced.credentialsVersion);
-      }
+      await saveCredentialsVersion(effectiveCredentialsVersion);
     } else {
       perms = await getPermissions(normalized);
     }
@@ -684,7 +687,7 @@ class AuthLocalStore {
       'full_name': (account['full_name'] ?? normalized).toString(),
       'user_type': (account['user_type'] ?? 'employee').toString(),
       'permissions': perms,
-      'credentials_version': synced?.credentialsVersion ?? 0,
+      'credentials_version': effectiveCredentialsVersion,
     };
   }
 
@@ -1006,7 +1009,9 @@ class AuthLocalStore {
             if (newPermissions != null) {
               List<String> currentPerms = const [];
               try {
-                final parsed = jsonDecode((d['permissions'] ?? '[]').toString());
+                final parsed = jsonDecode(
+                  (d['permissions'] ?? '[]').toString(),
+                );
                 if (parsed is List) {
                   currentPerms = [for (final e in parsed) e.toString()];
                 }
@@ -1714,8 +1719,7 @@ class AuthLocalStore {
             return true;
           }
           credentialsVersion =
-              ((rows.first.data['credentials_version'] as num?)?.toInt() ??
-                  0) +
+              ((rows.first.data['credentials_version'] as num?)?.toInt() ?? 0) +
               1;
         }
       }

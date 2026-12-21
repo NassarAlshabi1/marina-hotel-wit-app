@@ -8,7 +8,9 @@
 //  C3 — ميزانية لكل مرشح غير أخير: مرشح معلّق (إسقاط SNI صامت) لا
 //       يستهلك مهلة المُنادي قبل الوصول إلى الجسر؛ والمحاولة المتروكة
 //       لا تكمل إلى النفق.
-//  C4 — sticky قديم على workers.dev يبدأ على الجسر بعد الترقية.
+//  C4 — sticky قديم على workers.dev يبدأ على النطاق المخصّص
+//       المدمج api.adenmarina.dpdns.org بعد الترقية (ثم الجسر،
+//       وworkers.dev أخيراً).
 //  C5 — الدخول يعيد المحاولة على 429 (Retry-After) و5xx العابرة فقط.
 //  C7 — نوع فشل D1 صادق + إبطال التوكن المرفوض (401).
 //
@@ -33,6 +35,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const String _relayUrl = 'https://marina-hotel-api-relay.pages.dev';
 const String _relayHost = 'marina-hotel-api-relay.pages.dev';
+// النطاق المخصّص المدمج (مطابقة Kotlin): أول مرشح، ثم الجسر،
+// وworkers.dev أخيراً.
+final String _customDomainUrl = WorkerEndpoints.builtinCustom;
+final String _customDomainHost = Uri.parse(WorkerEndpoints.builtinCustom).host;
 final String _builtinUrl = WorkerEndpoints.builtin;
 final String _builtinHost = Uri.parse(WorkerEndpoints.builtin).host;
 
@@ -57,31 +63,38 @@ void main() {
   });
 
   // ─── C4 ─────────────────────────────────────────────────────
-  group('C4 — ترقية sticky القديم إلى الجسر عند التحميل', () {
-    test('sticky = workers.dev + جسر مفعّل بلا مخصّص → البداية على الجسر '
-        '(في الذاكرة فقط — لا يُكتب إلى prefs قبل نجاح فعلي)', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        WorkerEndpoints.activeUrlKey: _builtinUrl,
-      });
-      await WorkerEndpoints.load();
-      expect(WorkerEndpoints.active, _relayUrl);
+  group('C4 — ترقية sticky القديم إلى النطاق المخصّص المدمج عند التحميل', () {
+    test(
+      'sticky = workers.dev بلا مخصّص مستخدم → البداية على النطاق '
+      'المخصّص المدمج (في الذاكرة فقط — لا يُكتب إلى prefs قبل نجاح فعلي)',
+      () async {
+        expect(_customDomainUrl, 'https://api.adenmarina.dpdns.org');
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          WorkerEndpoints.activeUrlKey: _builtinUrl,
+        });
+        await WorkerEndpoints.load();
+        expect(WorkerEndpoints.active, _customDomainUrl);
 
-      final prefs = await SharedPreferences.getInstance();
-      expect(
-        prefs.getString(WorkerEndpoints.activeUrlKey),
-        _builtinUrl,
-        reason: 'الترقية عند التحميل ظنية — النجاح وحده ما يُحفظ',
-      );
-    });
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getString(WorkerEndpoints.activeUrlKey),
+          _builtinUrl,
+          reason: 'الترقية عند التحميل ظنية — النجاح وحده ما يُحفظ',
+        );
+      },
+    );
 
-    test('الجسر معطّل → sticky المدمج يبقى كما هو (لا تغيير سلوك)', () async {
-      WorkerEndpoints.setRelayForTests('');
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        WorkerEndpoints.activeUrlKey: _builtinUrl,
-      });
-      await WorkerEndpoints.load();
-      expect(WorkerEndpoints.active, _builtinUrl);
-    });
+    test(
+      'الجسر معطّل → sticky القديم يترقّى للنطاق المخصّص المدمج أيضاً',
+      () async {
+        WorkerEndpoints.setRelayForTests('');
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          WorkerEndpoints.activeUrlKey: _builtinUrl,
+        });
+        await WorkerEndpoints.load();
+        expect(WorkerEndpoints.active, _customDomainUrl);
+      },
+    );
 
     test('نطاق مخصّص موجود → المخصّص يتقدم (العقد السابق محفوظ)', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
@@ -107,14 +120,14 @@ void main() {
       return container;
     }
 
-    test('الجسر (الفعّال) يفشل عابراً والمدمج محجوب → لا تنزيل: '
-        'الفعّال يبقى الجسر', () async {
+    test('كل المرشحين يفشلون عابراً → لا تنزيل: الفعّال يبقى النطاق '
+        'المخصّص المدمج، والترتيب مخصّص ← جسر ← workers.dev', () async {
       await WorkerEndpoints.load();
-      expect(WorkerEndpoints.active, _relayUrl);
+      expect(WorkerEndpoints.active, _customDomainUrl);
 
       final hits = <String>[];
       // الفعّال لحظة كل طلب — يكشف أي تنزيل وسيط (لا النهائي فقط):
-      // تنزيلان متتاليان على مرشحين قد يلتفّان عائدين للجسر فيخفيان الخلل.
+      // تنزيلات متتالية على مرشحين قد تلتفّ عائدة للأول فتخفي الخلل.
       final activeDuring = <String>[];
       final container = containerWith(
         MockClient((request) async {
@@ -128,24 +141,24 @@ void main() {
 
       final state = container.read(connectionStatusProvider);
       expect(state.isConnected, isFalse);
-      expect(hits, <String>[_relayHost, _builtinHost]);
-      expect(activeDuring, everyElement(_relayUrl));
+      expect(hits, <String>[_customDomainHost, _relayHost, _builtinHost]);
+      expect(activeDuring, everyElement(_customDomainUrl));
       expect(
         WorkerEndpoints.active,
-        _relayUrl,
+        _customDomainUrl,
         reason: 'فشل فحص البطاقة ليس دليلاً كافياً لتنزيل نقطة المزامنة',
       );
     });
 
-    test('sticky على المدمج المحجوب + الجسر يعمل → متصل، ترقية الجسر، '
-        'وD1 يُفحص على نفس القاعدة التي أجابت', () async {
+    test('sticky قديم على workers.dev المحجوب → البداية على النطاق '
+        'المخصّص المدمج، متصل، وD1 يُفحص على نفس القاعدة التي أجابت', () async {
       WorkerEndpoints.setRelayForTests('');
       SharedPreferences.setMockInitialValues(<String, Object>{
         WorkerEndpoints.activeUrlKey: _builtinUrl,
       });
       await WorkerEndpoints.load();
       WorkerEndpoints.setRelayForTests(_relayUrl); // الجسر يظهر بعد التحميل
-      expect(WorkerEndpoints.active, _builtinUrl);
+      expect(WorkerEndpoints.active, _customDomainUrl);
 
       Env.cloudflareAuthToken = 'valid-jwt';
       final d1Hosts = <String>[];
@@ -168,8 +181,8 @@ void main() {
       expect(state.isConnected, isTrue);
       expect(state.isD1Connected, isTrue);
       expect(state.d1LatencyMs, 9);
-      expect(d1Hosts, <String>[_relayHost]);
-      expect(WorkerEndpoints.active, _relayUrl);
+      expect(d1Hosts, <String>[_customDomainHost]);
+      expect(WorkerEndpoints.active, _customDomainUrl);
     });
 
     test('فحوص متزامنة تُدمج في طلب واحد لكل مرحلة', () async {
@@ -327,7 +340,9 @@ void main() {
 
       expect(response.statusCode, 200);
       expect(sw.elapsed, lessThan(const Duration(seconds: 1)));
-      expect(WorkerEndpoints.active, _relayUrl);
+      // المرشح الثاني بعد workers.dev المعلّق هو النطاق المخصّص
+      // المدمج (قبل الجسر) — نجاحه يثبّته فعّالاً.
+      expect(WorkerEndpoints.active, _customDomainUrl);
 
       // انتظر انتهاء المسار السريع المتروك: يجب ألا يكمل إلى DoH.
       await Future<void>.delayed(const Duration(milliseconds: 900));
@@ -339,13 +354,15 @@ void main() {
     });
 
     test('المرشح الأخير لا يُقطع بالميزانية (لا بديل بعده)', () async {
-      await WorkerEndpoints.load(); // الفعّال = الجسر، الأخير = المدمج
+      await WorkerEndpoints.load(); // الفعّال = المخصّص المدمج، الأخير = workers.dev
+      expect(WorkerEndpoints.active, _customDomainUrl);
       final client = ResilientHttpClient(
         innerClient: _RoutingClient((request) async {
-          if (request.url.host == _relayHost) {
-            throw http.ClientException('relay down', request.url);
+          if (request.url.host == _customDomainHost ||
+              request.url.host == _relayHost) {
+            throw http.ClientException('down', request.url);
           }
-          // المدمج (الأخير) بطيء لكن ينجح — أبطأ من الميزانية.
+          // workers.dev (الأخير) بطيء لكن ينجح — أبطأ من الميزانية.
           await Future<void>.delayed(const Duration(milliseconds: 300));
           return http.StreamedResponse(Stream.value(utf8.encode('ok')), 200);
         }),
@@ -359,7 +376,7 @@ void main() {
       );
       addTearDown(client.close);
 
-      final r = await client.get(Uri.parse('$_relayUrl/health'));
+      final r = await client.get(Uri.parse('$_customDomainUrl/health'));
       expect(r.statusCode, 200);
       expect(WorkerEndpoints.active, _builtinUrl);
     });
