@@ -100,44 +100,23 @@ class SidebarDestinationsTest {
     }
 
     @Test
-    fun `employees entry only for employees without settings`() {
+    fun `employees never in sidebar for anyone`() {
         fun routesFor(user: AuthUser?) =
             visibleSidebarDestinations(user).map { it.route }
-
-        // يملك employees دون settings: مدخل جانبي واحد، بعد المصروفات.
+        // حتى من يملك employees دون settings: لا مدخل جانبي —
+        // الشاشة من الإعدادات فقط بأمر المالك 2026-12-21.
         val employeesOnly = AuthUser(
             username = "hr", userType = "employee",
             permissions = listOf("employees.view")
         )
-        val routes = routesFor(employeesOnly)
-        assertEquals(1, routes.count { it == Screen.Employees.route })
-        // بلا وحدة expenses لا مدخل مصروفات أصلاً؛ الموظفون وحدهم.
-        assertEquals(listOf(Screen.Employees.route), routes)
-        assertTrue(Screen.Settings.route !in routes)
-        // مفتاح السلفة وحده دخول employees أيضاً.
-        val withdrawOnly = employeesOnly.copy(
-            permissions = listOf("employees.withdraw")
-        )
-        assertTrue(Screen.Employees.route in routesFor(withdrawOnly))
-
-        // يملك الاثنين أو settings فقط: من بطاقة الإعدادات كما كان.
+        assertTrue(Screen.Employees.route !in routesFor(employeesOnly))
         val both = employeesOnly.copy(
             permissions = listOf("employees", "settings.view")
         )
         assertTrue(Screen.Employees.route !in routesFor(both))
         assertTrue(Screen.Settings.route in routesFor(both))
-        val settingsOnly = employeesOnly.copy(permissions = listOf("settings"))
-        assertTrue(Screen.Employees.route !in routesFor(settingsOnly))
-
-        // المدير/all: بلا مدخل مشروط (الإعدادات تكفي) ولا تكرار.
         val admin = AuthUser(username = "a", userType = "admin")
         assertTrue(Screen.Employees.route !in routesFor(admin))
-        val all = employeesOnly.copy(permissions = listOf("all"))
-        assertTrue(Screen.Employees.route !in routesFor(all))
-
-        // لا employees ولا settings، وغياب الجلسة: لا مدخل.
-        val neither = employeesOnly.copy(permissions = listOf("rooms", "payments"))
-        assertTrue(Screen.Employees.route !in routesFor(neither))
         assertTrue(Screen.Employees.route !in routesFor(null))
     }
 }

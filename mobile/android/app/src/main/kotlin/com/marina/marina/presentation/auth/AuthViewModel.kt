@@ -6,12 +6,16 @@ import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.usecase.auth.LoginUseCase
 import com.marina.marina.domain.usecase.auth.LogoutUseCase
+import com.marina.marina.domain.repository.AppUsersRepository
+import com.marina.marina.domain.session.AppUserSessionGuard
 import com.marina.marina.domain.usecase.auth.RestoreSessionUseCase
+import dagger.Lazy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -19,7 +23,9 @@ class AuthViewModel @Inject constructor(
     private val loginUseCase: LoginUseCase,
     private val restoreSessionUseCase: RestoreSessionUseCase,
     private val logoutUseCase: LogoutUseCase,
-    private val syncPreferences: SyncPreferences
+    private val syncPreferences: SyncPreferences,
+    // كسول: مراقبة حساب الجلسة تبدأ بعد دخول app_users فقط.
+    private val appUsersRepositoryProvider: Lazy<AppUsersRepository>
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow(AuthState(isAuthenticated = false, isRestoring = true))
@@ -29,9 +35,37 @@ class AuthViewModel @Inject constructor(
     private val _rememberMe = MutableStateFlow(true)
     val rememberMe: StateFlow<Boolean> = _rememberMe.asStateFlow()
 
+    private var sessionGuardJob: Job? = null
+
     init {
         _rememberMe.value = syncPreferences.getRememberMe()
         restoreSession()
+    }
+
+    /**
+     * جلسة app_users محفوظة عبر الإغلاق والفتح، لكن تعطيل الحساب أو
+     * تغيير كلمته/صلاحياته الواصل بالمزامنة والتطبيق مفتوح يقطعها
+     * فوراً؛ والصلاحيات تتجدد من الحساب الحي دون دخول جديد.
+     */
+    private fun watchAppUserSession(user: AuthUser) {
+        sessionGuardJob?.cancel()
+        val uuid = user.cloudUserId?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        sessionGuardJob = viewModelScope.launch {
+            appUsersRepositoryProvider.get().observeAccounts().collect { accounts ->
+                val current = _authState.value.currentUser ?: return@collect
+                if (current.cloudUserId != uuid) return@collect
+                when (val decision = AppUserSessionGuard.evaluate(
+                    current, accounts.firstOrNull { it.localUuid == uuid }
+                )) {
+                    is AppUserSessionGuard.Decision.Keep -> {
+                        if (decision.user != current) {
+                            _authState.value = _authState.value.copy(currentUser = decision.user)
+                        }
+                    }
+                    AppUserSessionGuard.Decision.Cut -> logout()
+                }
+            }
+        }
     }
 
     fun setRememberMe(value: Boolean) {
@@ -44,6 +78,7 @@ class AuthViewModel @Inject constructor(
                 .onSuccess { user ->
                     _authState.value = if (user != null) {
                         AuthState(isAuthenticated = true, currentUser = user, rememberMe = true)
+                            .also { watchAppUserSession(user) }
                     } else {
                         AuthState(isAuthenticated = false, isRestoring = false)
                     }
@@ -72,6 +107,7 @@ class AuthViewModel @Inject constructor(
                         currentUser = user,
                         rememberMe = true
                     )
+                    watchAppUserSession(user)
                 }
                 .onFailure { error ->
                     _authState.value = AuthState(
@@ -84,6 +120,7 @@ class AuthViewModel @Inject constructor(
     }
 
     fun logout() {
+        sessionGuardJob?.cancel()
         logoutUseCase()
         _authState.value = AuthState(isAuthenticated = false, isRestoring = false)
     }
